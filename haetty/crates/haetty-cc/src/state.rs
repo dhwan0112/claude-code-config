@@ -28,10 +28,22 @@ const MAX_FILES: usize = 200;
 const ASK: &[&str] = &["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"];
 
 struct EditRec {
+    id: String,
     meta: EditMeta,
     status: SnapStatus,
     before: String,
     after: String,
+}
+
+impl EditRec {
+    fn view(&self) -> EditView {
+        EditView {
+            meta: self.meta.clone(),
+            status: self.status,
+            before: Secret(self.before.clone()),
+            after: Secret(self.after.clone()),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -236,7 +248,8 @@ impl Claude {
         }
         let Some(input) = j.get("tool_input") else { return };
         let Some(path) = edit::target(input).map(str::to_string) else { return };
-        let snap = j.get("tool_use_id").and_then(Json::str).and_then(|id| self.pending.remove(id));
+        let id = text(j, &["tool_use_id"]);
+        let snap = self.pending.remove(&id);
         let status = snap.as_ref().map_or(SnapStatus::Error, |s| s.status);
         let before = snap.as_ref().and_then(edit::base).map(str::to_string);
         let after = edit::apply_edit(&tool, input, before.as_deref());
@@ -271,7 +284,7 @@ impl Claude {
         self.info.last_edit = Some(meta.clone());
         let (before, after) =
             if diffable { (before.unwrap_or_default(), after.unwrap_or_default()) } else { Default::default() };
-        self.edits.push_back(EditRec { meta, status, before, after });
+        self.edits.push_back(EditRec { id, meta, status, before, after });
         while self.edits.len() > KEEP_EDITS {
             self.edits.pop_front();
         }
@@ -339,12 +352,12 @@ impl Claude {
     }
 
     pub fn last_edit(&self) -> Option<EditView> {
-        self.edits.back().map(|e| EditView {
-            meta: e.meta.clone(),
-            status: e.status,
-            before: Secret(e.before.clone()),
-            after: Secret(e.after.clone()),
-        })
+        self.edits.back().map(EditRec::view)
+    }
+
+    /// A kept edit by its tool call id (stage PL: a correction's evidence); `None` once it has been dropped.
+    pub fn edit_by(&self, id: &str) -> Option<EditView> {
+        self.edits.iter().rev().find(|e| !id.is_empty() && e.id == id).map(EditRec::view)
     }
 }
 

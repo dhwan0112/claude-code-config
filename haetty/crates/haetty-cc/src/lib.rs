@@ -4,10 +4,12 @@
 //! No GUI code; used by the daemon and the GUI.
 
 pub mod agents;
+pub mod correct;
 pub mod edit;
 pub mod ide;
 pub mod json;
 pub mod launch;
+pub mod lessons;
 pub mod msg;
 pub mod orch;
 pub mod patch;

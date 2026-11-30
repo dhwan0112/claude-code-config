@@ -585,3 +585,61 @@ fn rows_of_the_scrollback_for_control_and_observe_only_when_observable() {
     ctl.close(&id).unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_check_is_caught() {
+    let dir = tmp("corrections");
+    let (ep, _daemon) = start(&dir, Duration::from_secs(60));
+    let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let mut sp = spec("sleep 30");
+    sp.claude_integration = true;
+    let id = ctl.create(sp).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join(".haetty")).unwrap();
+    std::fs::write(
+        repo.join(".haetty").join("lessons.tsv"),
+        "# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident\n\
+         L1\t2026-12-01T00:00:00Z\t\tnote\tmode bits\texec bits\tencoded\t#137 tools/check-exec.sh\t\t\n",
+    )
+    .unwrap();
+    let cwd = repo.to_string_lossy().into_owned();
+    let hook = |event: &str, json: String, ts_ms: u64| {
+        rep.send(&ClientMsg::Hook {
+            session: Some(id.clone()),
+            event: event.into(),
+            json: Secret(json),
+            ts_ms,
+            snapshot: None,
+        })
+        .unwrap();
+    };
+    let write = r#"{"tool_name":"Write","tool_use_id":"t1","tool_input":{"file_path":"/w/a.py","content":"x"}}"#;
+    hook("UserPromptSubmit", "{}".into(), 10);
+    hook("PreToolUse", write.into(), 11);
+    hook("PermissionRequest", r#"{"tool_name":"Write","tool_input":{"file_path":"/w/a.py","content":"x"}}"#.into(), 12);
+    assert!(rep.sync(Duration::from_secs(5)));
+    assert_eq!(ctl.claude_state(&id).unwrap().correction, None, "no mark while the question is open");
+    hook("UserPromptSubmit", "{}".into(), 20);
+    assert!(rep.sync(Duration::from_secs(5)));
+    let c = ctl.claude_state(&id).unwrap().correction.expect("a rejected write is a candidate");
+    assert_eq!((c.kind.as_str(), c.file.as_str(), c.evidence.as_str(), c.at_ms), ("rejected", "/w/a.py", "t1", 20));
+    let edit = r#"{"tool_name":"Edit","tool_use_id":"t2","tool_input":{"file_path":"/w/b.py","old_string":"b","new_string":"B"}}"#;
+    hook("PostToolUse", edit.into(), 30);
+    assert!(rep.sync(Duration::from_secs(5)));
+    assert_eq!(ctl.get_edit_by(&id, Some("t2")).unwrap().map(|e| e.meta.path), Some("/w/b.py".into()));
+    assert!(ctl.get_edit_by(&id, Some("t9")).unwrap().is_none(), "an unknown id is no evidence");
+    let fail = format!(
+        r#"{{"tool_name":"Bash","tool_use_id":"t3","cwd":{cwd:?},"tool_input":{{"command":"tools/check-exec.sh"}},"error":"FAIL tools/check-exec.sh: 1 file","is_interrupt":false}}"#
+    );
+    hook("PostToolUseFailure", fail, 40);
+    assert!(rep.sync(Duration::from_secs(5)));
+    let log = ctl.session_log(&id).unwrap();
+    let caught = log.iter().find(|e| e.kind == "lesson_caught").expect("the named check's group is caught");
+    assert!(caught.fields.contains(&("group".into(), "exec bits".into())), "{:?}", caught.fields);
+    let text = std::fs::read_to_string(dir.join("state").join("events.log")).unwrap();
+    assert!(!text.contains("FAIL tools/check-exec.sh: 1 file"), "the failure's text is not logged");
+    ctl.close(&id).unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}

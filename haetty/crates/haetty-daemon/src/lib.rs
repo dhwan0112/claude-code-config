@@ -6,6 +6,7 @@
 //! writer thread, each session a thread forwarding its events. No lock is
 //! held across a socket write.
 
+mod corrections;
 mod health;
 mod ide;
 mod log_file;
@@ -106,6 +107,10 @@ struct Sess {
     typed: bool,
     /// A message was pasted and its turn has not started yet.
     delivering: bool,
+    /// The hook events read for correction candidates (stage PL).
+    signals: haetty_cc::correct::Signals,
+    /// The turn count when the newest candidate was marked.
+    mark_turns: u32,
 }
 
 /// Key → screen-update latency of a session: the time from a key (or
@@ -829,6 +834,7 @@ impl Daemon {
                 self.claude_report(session.clone(), |cl, j| cl.hook(&event, j, ts_ms, snapshot), &json.0, &event);
                 if let Some(sid) = session {
                     self.after_report(&sid, before);
+                    self.corrections(&sid, &event, &json.0, ts_ms);
                 }
             }
             ClientMsg::ClaudeArgs { session, args } => {
@@ -851,12 +857,15 @@ impl Daemon {
                     self.push_claude(&session);
                 }
             }
-            ClientMsg::GetEdit { session } => {
+            ClientMsg::GetEdit { session, id } => {
                 let edit = self
                     .sessions
                     .get(&session)
                     .and_then(|s| s.claude.as_ref())
-                    .and_then(Claude::last_edit)
+                    .and_then(|cl| match &id {
+                        Some(id) => cl.edit_by(id),
+                        None => cl.last_edit(),
+                    })
                     .map(Box::new);
                 self.reply(c, DaemonMsg::Edit { session, edit });
             }
@@ -1439,6 +1448,8 @@ impl Daemon {
                         receive: true,
                         typed: false,
                         delivering: false,
+                        signals: Default::default(),
+                        mark_turns: 0,
                     },
                 );
                 // A session's threads and descriptors are there now: the largest counts follow them.

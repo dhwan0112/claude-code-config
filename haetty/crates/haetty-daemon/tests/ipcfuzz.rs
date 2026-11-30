@@ -163,7 +163,7 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
         ClientMsg::Focus { session: id.clone(), focused: true },
         ClientMsg::Attach { session: id.clone() },
         ClientMsg::Detach { session: id.clone() },
-        ClientMsg::GetEdit { session: id.clone() },
+        ClientMsg::GetEdit { session: id.clone(), id: None },
         ClientMsg::ListSessions,
         ClientMsg::Sync,
     ];

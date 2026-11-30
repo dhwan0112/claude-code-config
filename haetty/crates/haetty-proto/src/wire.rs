@@ -17,7 +17,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 22;
+pub const VERSION: u32 = 23;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -292,6 +292,9 @@ pub enum ClientMsg {
     /// The last edit of the session, before and after (answer: `Edit`).
     GetEdit {
         session: SessionId,
+        /// An earlier edit by its tool call id (stage PL), else the last.
+        #[serde(default)]
+        id: Option<String>,
     },
     /// Answered with `Synced` once every earlier message was handled.
     Sync,
@@ -637,6 +640,21 @@ pub struct ClaudeInfo {
     /// The tab's messages, set by the daemon (stage PT; version 22).
     #[serde(default)]
     pub messages: MessageMarks,
+    /// The newest correction candidate, set by the daemon (stage PL; version 23): a mark, never a record.
+    #[serde(default)]
+    pub correction: Option<Correction>,
+}
+
+/// A moment the person probably corrected Claude (stage PL): where and how it was seen, never what was said.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct Correction {
+    /// `rejected`, `interrupted`, `person-edit`, `repeated-failure` or `re-edited`.
+    pub kind: String,
+    pub file: String,
+    pub lines: Option<(u32, u32)>,
+    /// The tool call's id: the edit snapshot's id when the call was an edit.
+    pub evidence: String,
+    pub at_ms: u64,
 }
 
 /// What a tab shows of its messages (stage PT): no text, only counts and who.

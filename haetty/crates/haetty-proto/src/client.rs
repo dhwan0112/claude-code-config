@@ -170,8 +170,13 @@ impl Client {
 
     /// The session's last edit, before and after (the diff view).
     pub fn get_edit(&self, id: &str) -> io::Result<Option<Box<EditView>>> {
+        self.get_edit_by(id, None)
+    }
+
+    /// One edit of a session by its tool call id (stage PL), or the last when `edit` is `None`.
+    pub fn get_edit_by(&self, id: &str, edit: Option<&str>) -> io::Result<Option<Box<EditView>>> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
-        self.send(&ClientMsg::GetEdit { session: id.to_owned() })?;
+        self.send(&ClientMsg::GetEdit { session: id.to_owned(), id: edit.map(str::to_string) })?;
         self.wait_reply(Duration::from_secs(5), |m| match m {
             DaemonMsg::Edit { session, edit } if session == id => Some(edit),
             _ => None,
