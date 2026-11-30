@@ -200,8 +200,6 @@ impl Action {
             Action::ReopenClosedTab,
             Action::DetachTab,
             Action::MoveTabToNewWindow,
-            Action::StopMessages,
-            Action::ReceiveMessages,
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));
@@ -216,6 +214,8 @@ impl Action {
             Action::AttachDetached,
             Action::NewTask,
             Action::MessageWorker,
+            Action::StopMessages,
+            Action::ReceiveMessages,
             Action::RemoveTaskWorktree,
             Action::Settings,
             Action::Updates,

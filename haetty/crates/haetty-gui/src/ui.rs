@@ -985,6 +985,8 @@ mod tests {
         assert_eq!(p.matches().len(), Action::all().len());
         p.query = "tab go 3".into();
         assert_eq!(p.matches(), vec![Action::GotoTab(3)]);
+        p.query = "message".into();
+        assert_eq!(p.current(), Some(Pick::Action(Action::MessageWorker)));
         p.query = "TAB".into();
         let n = p.matches().len();
         p.move_by(-1);

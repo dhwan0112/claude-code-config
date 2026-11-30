@@ -16,7 +16,9 @@ messages waiting, the sidebar's `messages` line, Workers' `asks` line with an an
 tasks. Palette: "Stop messages to this tab", "Receive messages in this tab", "Move tab to new window" (a second window
 for one session; it never writes the tab sets).
 
-**Fixes:** main's gate failed on "exec bits" since PK (two scripts' mode never reached git; bfa3659).
+**Fixes:** main's gate failed on "exec bits" since PK (two scripts' mode never reached git; bfa3659); the palette's
+"message" chose "Stop messages to this tab" before "Message the worker" (found by the candidate check's
+`orchestrator.sh`; the two message actions now come after it).
 
 **Windows:** unverified for this commit; its build and clippy pass for `x86_64-pc-windows-gnu` (the gate). Not run on
 Windows: `tests/messages.rs` and `messages.sh` (Unix only), "Move tab to new window", and everything 0.4.2 lists.
