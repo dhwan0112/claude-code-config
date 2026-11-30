@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage pt (branch `haetty/pt`, worktree `~/projects/claude-code-config-wt/pt`). Remaining: PT: queued messages (daemon, protected), send/ask/handoff CLI, GUI marks, move tab to new window, messages.sh, candidate
+
 ## 1. Current state
 
 - **Version** 0.4.2 candidate **`6005817`** (stage PD; Linux candidate check passed 2026-11-27, record
