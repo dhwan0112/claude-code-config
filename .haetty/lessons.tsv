@@ -1,0 +1,5 @@
+# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident
+L1	2026-11-30T19:06:56Z		note	A commit carried an AI co-author line; the person asked to remove it again	attribution	encoded	#43 tools/test-push-attribution.sh		
+L2	2026-11-30T19:06:56Z	haetty/tools/stage/push.sh:3	note	push.sh printed the attribution count but pushed anyway	attribution	encoded	#43 tools/test-push-attribution.sh		
+L3	2026-11-30T19:06:56Z	haetty/docs/RULES.md	note	A RULES.md row changed without its derived footer (the encode worker, PL)	rules-footer	encoded	lessons::tests::rules_summary_counts_the_real_file		
+L4	2026-11-30T19:06:56Z	haetty/crates/haetty-gui/src/keymap.rs	note	A new palette action came before the one an e2e's pal word picks (PT's candidate check)	palette-order	encoded	ui::tests::palette_filters_and_wraps		

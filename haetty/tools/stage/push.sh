@@ -1,6 +1,8 @@
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../machine.sh"
 cd "$HAETTY_REPO"
-echo "attribution: $(git log origin/main..HEAD --format=%B | grep -ci 'co-authored\|claude-session\|generated with')"
+attr=$(git log origin/main..HEAD --format=%B | grep -ci 'co-authored\|claude-session\|generated with')
+echo "attribution: $attr"
+[ "$attr" = 0 ] || { echo "NOT PUSHED: unpushed commits name an AI co-author or generator (rule 43); reword them and push again"; exit 1; }
 # CLAUDE.md: every new commit passes the quick gate on its own before a push.
 cr=$(cd haetty && HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD 2>&1); rc=$?
 echo "$cr" | grep -E "FAIL|KNOWN|NOTE|TOTAL|no commit"

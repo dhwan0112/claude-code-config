@@ -766,9 +766,19 @@ mod tests {
         assert_eq!(ids.len(), 80);
     }
 
+    /// The "N of M." of the file's own "Rules without an enforcement" section.
+    fn footer(text: &str) -> (usize, usize) {
+        let line = text.lines().find(|l| l.starts_with(NONE_COUNT)).expect("the count line");
+        let tail = &line[line.rfind(": ").unwrap() + 2..];
+        let (n, m) = tail.trim_end_matches('.').split_once(" of ").unwrap();
+        (n.parse().unwrap(), m.parse().unwrap())
+    }
+
     #[test]
     fn rules_summary_counts_the_real_file() {
-        assert_eq!(rules_summary(RULES), Rules { total: 137, none: 86, partial: 18 });
+        let r = rules_summary(RULES);
+        assert_eq!((r.none, r.total), footer(RULES), "docs/RULES.md's footer must match its rows");
+        assert!(r.total >= 137 && r.partial >= 18, "{r:?}");
         let (rule, enf, wh) = rule_row(RULES, 93).unwrap();
         assert!(rule.contains("\\| grep -q"));
         assert!(enf.starts_with("Code: `scripts/gate.sh`"));
@@ -779,8 +789,10 @@ mod tests {
 
     #[test]
     fn set_enforcement_changes_only_what_is_derived() {
+        let r = rules_summary(RULES);
         let changed = set_enforcement(RULES, 4, "Test: `tests/win.sh` | checked").unwrap();
-        assert_eq!(rules_summary(&changed), Rules { total: 137, none: 85, partial: 18 });
+        assert_eq!(rules_summary(&changed), Rules { none: r.none - 1, ..r });
+        assert_eq!(footer(&changed), (r.none - 1, r.total));
         assert_eq!(rule_row(&changed, 4).unwrap().1, "Test: `tests/win.sh` \\| checked");
         let before: Vec<&str> = RULES.split_inclusive('\n').collect();
         let after: Vec<&str> = changed.split_inclusive('\n').collect();
@@ -788,7 +800,7 @@ mod tests {
         let diff: Vec<usize> = (0..before.len()).filter(|&i| before[i] != after[i]).collect();
         assert_eq!(diff.len(), 3, "{diff:?}");
         assert!(before[diff[0]].starts_with("| 4 |"));
-        assert!(after[diff[1]].contains(": 85 of 137."));
+        assert!(after[diff[1]].contains(&format!(": {} of {}.", r.none - 1, r.total)));
         assert!(!after[diff[2]].contains("#4,"));
         let back = set_enforcement(&changed, 4, "`none`").unwrap();
         assert_eq!(back, RULES);

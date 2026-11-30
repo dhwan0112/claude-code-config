@@ -181,14 +181,19 @@ pub fn encode(
     if items.is_empty() {
         return Err(format!("group \"{group}\" has no open lesson"));
     }
-    let rules = rules_file(dir, Some(root)).and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let rules_path = rules_file(dir, Some(root));
+    let rules = rules_path.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
     let mut rows: Vec<(u32, String)> = vec![];
     for n in items.iter().flat_map(|l| l.link.split_whitespace()).filter_map(|t| t.strip_prefix('#')?.parse().ok()) {
         if let (false, Some((rule, _, _))) = (rows.iter().any(|(m, _)| *m == n), lessons::rule_row(&rules, n)) {
             rows.push((n, rule));
         }
     }
-    let text = lessons::encode_prompt(group, &items, &rows, "this task's briefing (the sidebar's Workers: summary)");
+    let mut text =
+        lessons::encode_prompt(group, &items, &rows, "this task's briefing (the sidebar's Workers: summary)");
+    if let Some(f) = rules_path.map(|f| relative(&f.to_string_lossy(), Some(root))).filter(|f| f != "docs/RULES.md") {
+        text = text.replace("docs/RULES.md", &f);
+    }
     let description = text.strip_suffix(haetty_cc::orch::REPORT).unwrap_or(&text).trim_end().to_string();
     let n = crate::coord::NewTask {
         draft: tasks::Draft {

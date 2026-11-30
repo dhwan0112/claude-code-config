@@ -3,6 +3,9 @@
 One row per rule of `CLAUDE.md`, `docs/HANDOFF.md` §3 and §4, `docs/OPERATING.md` and `docs/dev-commands.md`: the rule, what really stops a violation (`none` when only a person or a session has to remember it), and where the rule and its enforcement live.
 The documents stay the source of each rule's wording; this table only says in one line what the rule is and how it is held.
 A new rule gets a row here in the same commit; a rule that gains or loses an enforcement changes its row.
+The person's notes on corrections (`.haetty/lessons.tsv`, stage PL; README "Lessons") point at rows here as `#N`: a
+group of notes becomes a check through `haetty lesson encode` (a worker changes the row) or `haetty lesson encoded
+GROUP --by CHECK --rule N` (haetty changes a `none` row to name the check; the list below follows, nothing else).
 
 Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-range.sh`; known-gate-failures = `tools/known-gate-failures`; test-guard = `scripts/test-guard.sh` / `.ps1` and `haetty_testkit`. "Only when used" means the enforcement runs when the script is run; a plain `git` or shell command beside it is not stopped.
 
@@ -62,7 +65,7 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 | # | Rule | Enforcement | Where |
 |---|---|---|---|
 | 42 | Code, comments, docs and commit messages in English. | `none` | CLAUDE.md Conventions |
-| 43 | Commits carry the user's git identity and no AI attribution or co-author lines. | `none` (`tools/stage/push.sh` prints the count of unpushed commit lines matching co-authored, claude-session or generated with; it does not stop the push) | CLAUDE.md Conventions; HANDOFF §3; `tools/stage/push.sh` |
+| 43 | Commits carry the user's git identity and no AI attribution or co-author lines. | Partial: `tools/stage/push.sh` refuses to push when an unpushed commit line matches co-authored, claude-session or generated with; `tools/test-push-attribution.sh` checks the refusal against a scratch remote. A plain `git push`, or a commit that is never pushed: nothing. | CLAUDE.md Conventions; HANDOFF §3; `tools/stage/push.sh`, `tools/test-push-attribution.sh` |
 | 44 | Do not push, tag or publish without asking. | `none` | CLAUDE.md Conventions |
 | 45 | A release tag needs the full Linux candidate check, short soak included (`scripts/e2e/soak-short.sh`), and `tools/check-range.sh haetty-v<previous>..<commit>` with 0 failing (KNOWN does not count as failing). | `none` (`tools/release.sh` runs neither; the scripts print `VERDICT` and the failing count, the person or session reads them) | CLAUDE.md Conventions; dev-commands "Commits", "Short soak"; `scripts/e2e/soak-short.sh`, `tools/check-range.sh` |
 | 46 | The release's CHANGELOG section says "Windows: verified / unverified / known problems". | `none` | CLAUDE.md Conventions; dev-commands "Windows-only checks" |
@@ -200,6 +203,6 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 
 ## Rules without an enforcement
 
-Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 86 of 137.
+Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 85 of 137.
 
-#4, #5, #6, #7, #8, #10, #12, #18, #21, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #43, #44, #45, #46, #47, #48, #49, #50, #51, #52, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #105, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135
+#4, #5, #6, #7, #8, #10, #12, #18, #21, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #46, #47, #48, #49, #50, #51, #52, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #105, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135
