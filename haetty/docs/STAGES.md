@@ -599,7 +599,7 @@ Changes to the order (the person, 2026-11-21, after the text above): "PD, the si
 after PX and before PK; "PT, messages between sessions" goes after PK and before P4; P9's proposal for P19 is replaced
 by PT. The order is now PX → PD → PK → PT → P4 → P5 → P6 → P7·P8 → P9 → PW. PD and PT also end with a release
 candidate (the version is the next number at that time). Changed by the person (2026-11-30): PL goes after PT and before P4
-(section "PL" below PT; its text was not received).
+(section "PL" below PT; its text came 2026-12-01).
 
 ### Common rules (every stage)
 
@@ -1045,13 +1045,108 @@ marks on the tab and in the sidebar, the inbox line).
 - These tools are not put into `haetty mcp` (P5) (what external tools may send is decided by the person in P8).
 - At the end, a release candidate.
 
-### PL. Order change of 2026-11-30 (registered only; the text is missing)
+### PL. A path from hand corrections to checks (points 3 and 1; the person's text of 2026-12-01)
 
-The person (2026-11-30, during stage PT): register an order change in STAGES and HANDOFF, registration only — "PT,
-then PL, then P4". The message carried a placeholder where the text was to be ("the whole text I gave the day before
-yesterday: order change: after PT, before P4, PL …"); the text itself is not in the repository, the git history or
-the session transcripts on kramers. Registered: the order (HANDOFF "Next session", number 1). **The session that
-reaches PL asks the person for the text first** and puts it here, in English, without changing its meaning.
+The person's order change of 2026-11-30 put PL after PT and before P4; its text came on 2026-12-01 (the person's
+words, in English, meaning unchanged).
+
+Background: when the person keeps correcting the AI's output by hand, line by line, that experience has to become a
+lint rule or a CI failure (the encode-in-structure skill, `docs/RULES.md`). haetty already receives the signals of the
+moment of correction, so it makes sure that moment is not lost, and hands the work of turning it into a rule to a
+worker. PQ's common rules apply. The stage runs to the end in one session and asks for no confirmation midway.
+
+Approved:
+- DESIGN §2 change: the sidebar's Lessons section and the correction-candidate mark (one dim character), the note input
+  line, the Lessons overlay. Code and reference frames in one commit.
+- Real claude up to 3 runs (dev instance, haiku): 2 to check the flow in which L3's worker receives the evidence and
+  makes a check, and 1 for the real check PT could not do: "one tab asks another (`haetty ask`), gets the answer and
+  carries on".
+- Protected areas are not touched. What is handed to the worker goes by PT's handoff path as it is.
+- Hooks: only what is received now is used. The hooks' content and output rules are not changed.
+
+L0. Research (before code)
+- A table of the signals received now that could be "correction candidates": an edit proposal rejected (`d` in the
+  diff overlay; how a rejection at a permission question appears in the hooks), a turn cut with Esc (the next
+  UserPromptSubmit without a Stop), a line Claude wrote that the person changed (the file changed after the edit
+  snapshot without a tool call), the same Bash command failing repeatedly (PostToolUse's exit code; command strings
+  compared only as hashes), the same range of the same file edited again three times or more in one conversation. For
+  each signal: its source, how it can be a false positive, and whether it is in the code now.
+- From the past stage records (`docs/history/`), pick the cases written down as "the same mistake twice", and divide
+  them into those the signals above would have caught and those they would not. Write that the kinds that cannot be
+  caught are left to the person's notes.
+- Check that the format of `docs/RULES.md` can be read by a machine and one line of it changed (the table's columns,
+  the "none" notation). If not, tidy the format (without changing the content).
+
+L1. Keeping a correction
+- When a candidate appears, one dim mark beside that tab's line in the sidebar. Nothing is recorded automatically.
+- One key (chosen from the conflict table), the palette's "Note a correction", and the command line `haetty lesson add
+  "text"`: they take a one-line note. If there is a candidate its evidence is attached; without one the note alone
+  works.
+- Stored in the repository's `.haetty/lessons.tsv` (tab-separated, one per line: id, time, file and line range within
+  the repository, signal kind, the person's note, group name, state open | encoded | dropped, the linked `RULES.md`
+  line number or check name). Outside a repository: haetty's state folder. Whether it goes into `.gitignore` or is
+  committed is the person's choice (default: committed; written in the README).
+- Only the person's note and the location are stored. Prompts, conversations, file contents and command strings are not
+  stored. The diff that is the evidence is pointed to only by a commit hash or an edit snapshot's id (when the
+  snapshot is gone it shows as "no evidence").
+- Files that look secret are not made candidates (the existing exclusion rule).
+
+L2. Telling at the second time
+- Groups: when leaving a note the person picks an existing group name or writes a new one (a list filtered as they
+  type). haetty never groups by itself.
+- When a group has two or more open, the sidebar's Lessons section gets a line "encode: <group>". One marked by the
+  person as an incident that cannot be undone or that touched the real environment makes it appear with one alone.
+- The Lessons section (one summary line on top + a list that folds): `RULES.md`'s number of rules, how many are
+  enforced, the number of "none", the number of open corrections, the groups waiting to be encoded. The numbers are
+  read from the files, never made up.
+- The Lessons overlay: a list by group; on each line Enter opens the evidence (the diff overlay), `e` makes a rule
+  (L3), `x` drops it, `m` moves it to another group.
+- Command line: `haetty lesson list [--json]`, `haetty lesson show ID`.
+
+L3. Handing the making of a rule to a worker
+- `e` in the Lessons overlay, or `haetty lesson encode <group>`: starts a worker in a new worktree by PT's handoff. Its
+  first prompt is a summary haetty writes: the group's notes, where the evidence is, the related lines of `RULES.md`,
+  and the instruction — "Follow the encode-in-structure skill. Choose the smallest means of enforcement (structure or
+  types > lint > test > CI). First show the new check failing by reproducing the past mistake, then show it passing on
+  the current code. Change that line of RULES.md. Do not build a tool that grows bigger than the work; report it as a
+  proposal. Do not touch protected areas."
+- The summary stays as a file and can be opened from the sidebar. Since PT's record says "the summary file cannot be
+  opened from the sidebar", PT's proposal (a "summary" line under a handed-over task in Workers, a read-only view) is
+  built in this stage. `haetty send --wait` (returns when delivered) goes in too.
+- When the worker's report (STATUS format) is verified, that group's lines become encoded and get the check's name.
+  When it is blocked or needs review they stay open and the reason shows. Putting it into main is done as now, after
+  the person or a coordinating session has passed it through the gate (`haetty merge` if there is one).
+- When the worker stops at a permission question it is left stopped. haetty does not answer.
+- When the person made a check directly without a worker: `haetty lesson encoded <group> --by <check name>`.
+
+L4. Showing when a check caught something
+- When the gate or a test fails and the failed check's name is linked to a group in `lessons.tsv`, one line "caught by
+  <group>" in the sidebar's Log. The link is made only by the check name matching (no guessing).
+- This stage goes only this far. Comments on hunks in the diff overlay (sending a comment to Claude while also keeping
+  it as a correction) are decided after seeing use, so they are written only as a proposal.
+
+L5. Tests and docs
+- Unit: tsv read and write (notes with tabs and newlines, broken lines, two windows writing at once), changing one line
+  of `RULES.md` (the other lines byte for byte the same), signal → candidate (a replay test of each signal and its
+  false-positive cases).
+- Xvfb e2e `lessons.sh`: with a fake claude make a rejection and a repeated failure → mark → note → the encode line at
+  the second → `e` starts a worker (a fake worker reports verified) → the switch to encoded and the `RULES.md` line
+  changed. Put into run-all.
+- Real claude (within the approved 3 runs): carry L3 through to the end with one open case of this repository, and
+  check that the check made fails on the past mistake. Write the result in the record (whether it was useful, what the
+  summary lacked). And check PT's ask/answer round once with a real model.
+- README "Lessons", `docs/RULES.md`'s head on its relation to `lessons.tsv`, DESIGN §2 and §13, HANDOFF (the order's PL
+  line to Done), NORTH-STAR, CHANGELOG, `docs/look/pl-*` dumps (wide window, narrow window, three themes; together with
+  the narrow-window and other-theme dumps of the message marks that PT could not leave).
+- At the end the release candidate check and the commands the person runs (exact hashes, `HAETTY_MINISIGN_KEY`
+  included). At the start, read `releases/latest/download/manifest.json` and correct HANDOFF's version line to the
+  facts (0.4.3 was tagged and published by the person on 2026-11-30).
+- PW's list: Windows reference frames, a Windows version of `lessons.sh`.
+
+Stop conditions:
+- When rejections or cut turns cannot be known from the hooks, so that half or more of the candidate signals cannot be
+  made (report that it goes on with notes only, and continue with L1's automatic candidates left out; do not stop).
+- When a protected-area change beyond the scope above is needed.
 
 The stages P4–P9 and PW: their PQ text is under each section, "Added in PQ".
 

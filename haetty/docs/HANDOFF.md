@@ -12,8 +12,9 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.4.3 candidate **`9cded3e`** (stage PT; `873e501` failed its check; Linux candidate check passed: record
-  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); not tagged). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
+- **Version** 0.4.3: **`haetty-v0.4.3` = `9cded3e`** (stage PT; `873e501` failed its check; record
+  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); tagged and published by the person 2026-11-30, Latest; the
+  published manifest read 2026-12-01: 0.4.3, `9cded3ee4b97`, protocol 22). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
   published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1: **`haetty-v0.4.1` = `ec3e923`** (PX and
   P3c; record [history/2026-11-21-px.md](history/2026-11-21-px.md); tagged, built, signed and published by the person
   2026-11-22; the published manifest read 2026-11-22: 0.4.1, `ec3e9230e822`). 0.4.0: **`haetty-v0.4.0` = `b1fd31b`**
@@ -52,8 +53,8 @@ Stages:
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
-  1. **PL** (the person's order change of 2026-11-30: after PT, before P4). **Its text is not in the repository**: the
-     message that registered it carried only a placeholder. Ask the person for the text before starting (STAGES "PL").
+  1. **PL** corrections → checks: Lessons, `haetty lesson`, the worker that encodes a rule (points 3, 1; STAGES "PL",
+     the person's text of 2026-12-01). Candidate.
   2. **P4** session browser (point 1), `haetty sessions --json`, a `claude` started outside the proxy found; its resume
      gives a claude its saved start arguments (`haetty_cc::launch::resume_line`, PK). Candidate.
   3. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
