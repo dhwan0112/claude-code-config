@@ -823,6 +823,31 @@ undoes it); "Move tab to new window" opens the tab in a second window (both wind
 "Attach detached sessions" brings a tab into a window). The message text is shown on screen only; logs keep ids and
 sizes. These commands are not part of an MCP server.
 
+**Lessons (from hand corrections to checks).** When you correct Claude Code by hand — reject an edit at its
+permission question, cut a turn with Esc, change a line it wrote, or watch it run the same failing command again —
+haetty notices from the hooks it already receives and puts a dim `✎` on the tab's first line in the sidebar. Nothing is
+recorded by itself. Ctrl+Shift+N (or the palette's "Note a correction", or a click on the mark) asks for a one-line
+note, then its group (the known groups filter as you type; Tab marks an incident that cannot be undone or touched the
+real environment); the candidate's place and kind are attached.
+
+- Notes are kept in the repository's `.haetty/lessons.tsv` (outside a repository: haetty's state folder), one line
+  each: id, time, file and lines, the signal, your note, the group, open/encoded/dropped, the linked `docs/RULES.md`
+  row or check, and the evidence — only an edit snapshot's id or a commit hash, never a prompt, a file's text or a
+  command. **Commit it** with the repository (the default) or put `.haetty/` into `.gitignore`: your choice.
+- A group with two open notes (or one incident) shows `encode: <group>` in the sidebar's Lessons section, which also
+  counts `docs/RULES.md`'s rules, enforced and `none`. The Lessons overlay ("Lessons" in the palette, or a click)
+  lists them: Enter shows the evidence in the diff overlay, `e` hands the group to a worker, `x` drops a note, `m`
+  moves it to another group.
+- `e` (or `haetty lesson encode GROUP`) starts a worker in a new worktree, as `haetty handoff --to worktree` does, with
+  a summary of the group's notes and the instruction to make the smallest check that fails on the old mistake and
+  passes now, and to change that row of `docs/RULES.md`. Its summary opens from the `summary` line under the task in
+  Workers. A verified report that names `CHECK: <name>` turns the group encoded; merging stays yours. haetty never
+  answers the worker's permission questions.
+- `haetty lesson add TEXT [--group G] [--incident]`, `list [--json]`, `show ID`, `drop ID`, `move ID GROUP`,
+  `encoded GROUP --by CHECK [--rule N]` (a check you made yourself; a `none` row N of `docs/RULES.md` is changed to
+  name it). When a failed command later names an encoded check, the sidebar's Log says "caught by <group>".
+- `haetty send --wait` returns when the message is delivered (exit 124 after `--timeout`, default 110 s).
+
 **Restarting.** Worker tabs are saved in tab sets like other tabs; after a
 restart the worker's conversation is resumed (`--resume`) without the task
 being submitted again. Tasks are files in the `tasks` folder of the state

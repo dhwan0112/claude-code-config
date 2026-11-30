@@ -15,13 +15,11 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 - **Version** 0.4.3: **`haetty-v0.4.3` = `9cded3e`** (stage PT; `873e501` failed its check; record
   [history/2026-11-30-pt.md](history/2026-11-30-pt.md); tagged and published by the person 2026-11-30, Latest; the
   published manifest read 2026-12-01: 0.4.3, `9cded3ee4b97`, protocol 22). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
-  published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1: **`haetty-v0.4.1` = `ec3e923`** (PX and
-  P3c; record [history/2026-11-21-px.md](history/2026-11-21-px.md); tagged, built, signed and published by the person
-  2026-11-22; the published manifest read 2026-11-22: 0.4.1, `ec3e9230e822`). 0.4.0: **`haetty-v0.4.0` = `b1fd31b`**
-  (after PM, P2b, PI; tagged and published by the person 2026-11-20; record
-  [history/2026-11-20-pi.md](history/2026-11-20-pi.md)); the first candidate `98a9b71` was never tagged. Earlier tags (0.1.0–0.3.3): [history/2026-11-30-pt.md](history/2026-11-30-pt.md), "Moved from HANDOFF".
+  published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1
+  (`ec3e923`), 0.4.0 (`b1fd31b`): [history/2026-12-01-pl.md](history/2026-12-01-pl.md); 0.1.0–0.3.3:
+  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); both "Moved from HANDOFF".
 - **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
-  2026-11-30: `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
+  2026-12-01, 0.4.3 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
   the settings panel's Updates; older versions stay for rollback. This line changes only
   when the user installs another.
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
@@ -47,29 +45,27 @@ Stages:
 - **Done:** P0, P1a–P1c, PS, PU, P3 research, v0.3.3, PH, PM (P2 in real use, P3b), P2b — their lines, as they stood,
   are in [history/2026-11-20-p3c.md](history/2026-11-20-p3c.md), "Moved from HANDOFF", each with its record.
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
-  "Moved from HANDOFF". **PT**
-  (2026-11-30, [record](history/2026-11-30-pt.md)): `haetty send`, `ask`, `handoff`, message marks, "Move tab to new
-  window"; the daemon's queue (protocol 22); 0.4.3 candidate.
+  "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
+  HANDOFF".
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
-  1. **PL** corrections → checks: Lessons, `haetty lesson`, the worker that encodes a rule (points 3, 1; STAGES "PL",
-     the person's text of 2026-12-01). Candidate.
-  2. **P4** session browser (point 1), `haetty sessions --json`, a `claude` started outside the proxy found; its resume
+  1. **P4** session browser (point 1), `haetty sessions --json`, a `claude` started outside the proxy found; its resume
      gives a claude its saved start arguments (`haetty_cc::launch::resume_line`, PK). Candidate.
-  3. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
-  4. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
-  5. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides).
-  6. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  2. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
+  3. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
+  4. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides).
+  5. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  7. **PW** below (kramers does W-a only, then reports the list for the Windows PC).
+  6. **PW** below (kramers does W-a only, then reports the list for the Windows PC).
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: Windows catch-up (last).** Inputs, untouched until then: the branches `checks/windows-2026-11-17` (record
   `docs/checks/2026-11-17-windows.md`; its list "Not fixed here" is under "For kramers"), `windows/2026-11-17-fixes`
   (11 commits on `e8a48be`; three merge conflicts and their resolution in that record's "For kramers" table) and
   `windows/2026-11-17-ph-fixes` (4 commits on `58386ab`); the Windows check list in `docs/dev-commands.md`; and the
   lines stages add here:
+  - PL (2026-12-01): Windows reference frames `lessons-*`, a Windows `lessons.sh`, the lessons lock on NTFS.
   - PT (2026-11-30): `tests/messages.rs` and `messages.sh` Unix only; "Move tab to new window" (`HAETTY_ATTACH`, a
     second GUI process) and `handoff --to new-window` unverified; `haetty ask`/`send` quoting from cmd/PowerShell.
   - PK (2026-11-27): `test-guard.ps1` has no run-folder cleanup and no claude guard; the restored `claude ARGS
@@ -177,7 +173,9 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - `script -c CMD` runs `$SHELL -c CMD`: dash drops `BASH_FUNC_…%%` variables (haetty's bash hook) and a zsh `$SHELL` reads haetty's `.zshenv` first in a non-interactive shell; test shells as the tab's own program (PI).
 - `haetty …` with a non-zero exit prints its line on stderr: an e2e check of that line captures `2>&1` (P2b).
 - An e2e run from a Claude Code session inside haetty inherits `HAETTY_PROXIED=1` and the tab's other markers: `scripts/e2e/lib.sh` clears them since PX (P3c, PX: sidebar.sh and coordinator.sh failed); a script that does not source lib.sh must clear them itself.
-- Claude Code 2.1.329's folder-trust question selects "No, exit" first: a script answers Down, Enter (P3c).
+- Claude Code 2.1.329's folder-trust question selects "No, exit" first: a script answers Down, Enter on the tab that
+  shows it, made observable first (P3c; hit again in PL: two real runs lost). A `worker-command` naming the versioned
+  binary (`…/claude/versions/X`) gets no integration: name the `claude` link (PL).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
 
 ## 6. Next tasks
