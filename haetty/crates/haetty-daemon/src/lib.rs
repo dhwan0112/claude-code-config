@@ -9,6 +9,7 @@
 mod health;
 mod ide;
 mod log_file;
+mod messages;
 
 use std::collections::HashMap;
 use std::io;
@@ -99,6 +100,12 @@ struct Sess {
     recent: std::collections::VecDeque<LogEvent>,
     /// Key → screen latency (DESIGN.md §3.8, friction log).
     lat: Latency,
+    /// Messages are delivered to this tab (stage PT); off: "Stop messages to this tab".
+    receive: bool,
+    /// The person typed at the idle prompt since its last prompt was sent: a message would join their line.
+    typed: bool,
+    /// A message was pasted and its turn has not started yet.
+    delivering: bool,
 }
 
 /// Key → screen-update latency of a session: the time from a key (or
@@ -286,6 +293,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
         health: health::Health::new(now_ms()),
         health_every: cfg.health_every,
         next_health: Instant::now() + cfg.health_every,
+        book: messages::Book::default(),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -396,6 +404,8 @@ struct Daemon {
     health: health::Health,
     health_every: Duration,
     next_health: Instant,
+    /// Messages between sessions (stage PT, DESIGN.md §8.6).
+    book: messages::Book,
 }
 
 impl Daemon {
@@ -572,6 +582,9 @@ impl Daemon {
                 if let Some(c) = self.clients.remove(&id) {
                     log::info!("client {id} ({}) gone", c.name);
                 }
+                for ask in self.book.asks_of_client(id) {
+                    let _ = self.cancel_message(ask, "asker_gone");
+                }
             }
             Ev::Msg(id, m) => self.message(id, m),
             Ev::Session(sid, e) => self.session_event(sid, e),
@@ -719,6 +732,7 @@ impl Daemon {
                 | ClientMsg::GetRows { .. }
                 // The inline diff's edits (stage PD, PQ's rule for read-only queries): on GetClaude's line.
                 | ClientMsg::GetPatches { .. }
+                | ClientMsg::GetMessages { .. }
                 | ClientMsg::Attach { .. }
                 | ClientMsg::Detach { .. }
                 | ClientMsg::NextFrame { .. },
@@ -756,6 +770,7 @@ impl Daemon {
                             i.background = cl.info.background;
                             i.report.clone_from(&cl.info.report);
                         }
+                        i.messages = self.book.marks(id, s.receive);
                         i
                     })
                     .collect();
@@ -793,6 +808,9 @@ impl Daemon {
                 self.push_frames(&session);
             }
             ClientMsg::Close { session } => {
+                for id in self.book.waiting_for(&session) {
+                    let _ = self.cancel_message(id, "closed");
+                }
                 if let Some(mut s) = self.sessions.remove(&session) {
                     s.drop_settings_file();
                     if let Some(f) = s.lat.summary() {
@@ -807,7 +825,11 @@ impl Daemon {
                 }
             }
             ClientMsg::Hook { session, event, json, ts_ms, snapshot } => {
-                self.claude_report(session, |cl, j| cl.hook(&event, j, ts_ms, snapshot), &json.0, &event)
+                let before = session.as_deref().and_then(|sid| self.turn_of(sid));
+                self.claude_report(session.clone(), |cl, j| cl.hook(&event, j, ts_ms, snapshot), &json.0, &event);
+                if let Some(sid) = session {
+                    self.after_report(&sid, before);
+                }
             }
             ClientMsg::ClaudeArgs { session, args } => {
                 let Some(s) = self.sessions.get_mut(&session).filter(|s| s.proxy) else { return };
@@ -818,7 +840,11 @@ impl Daemon {
                 }
             }
             ClientMsg::StatusLine { session, json, ts_ms } => {
-                self.claude_report(session, |cl, j| cl.statusline(j, ts_ms), &json.0, "statusline")
+                let before = session.as_deref().and_then(|sid| self.turn_of(sid));
+                self.claude_report(session.clone(), |cl, j| cl.statusline(j, ts_ms), &json.0, "statusline");
+                if let Some(sid) = session {
+                    self.after_report(&sid, before);
+                }
             }
             ClientMsg::ClearAttention { session } => {
                 if self.sessions.get_mut(&session).and_then(|s| s.claude.as_mut()).is_some_and(Claude::clear_wait) {
@@ -848,6 +874,28 @@ impl Daemon {
             {
                 self.denied(c, "not observable")
             }
+            ClientMsg::GetMessages { session }
+                if role == Role::Observe
+                    && !session.as_ref().and_then(|s| self.sessions.get(s)).is_some_and(|s| s.info.observable) =>
+            {
+                self.denied(c, "not observable")
+            }
+            ClientMsg::GetMessages { session } => {
+                let messages = self.book.list(session.as_deref());
+                self.reply(c, DaemonMsg::Messages { session, messages });
+            }
+            ClientMsg::SendMessage { req, from, from_name, to, ask, text } => {
+                let result = self.send_message(c, messages::New { from, from_name, to, ask, text: text.0 });
+                self.reply(c, DaemonMsg::MessageResult { req, result });
+            }
+            ClientMsg::CancelMessage { req, id } => {
+                let result = match self.book.get(id).map(|m| m.state) {
+                    None => Err(format!("no message {id}")),
+                    Some(_) => self.cancel_message(id, "cancel").map(|_| id),
+                };
+                self.reply(c, DaemonMsg::MessageResult { req, result });
+            }
+            ClientMsg::SetReceive { session, on } => self.set_receive(&session, on),
             ClientMsg::GetClaude { session } => {
                 let info = self.sessions.get(&session).and_then(|s| s.claude.as_ref()).map(|cl| cl.info.clone());
                 match info {
@@ -929,6 +977,12 @@ impl Daemon {
             _ => return,
         };
         // A person's typing may answer a permission dialog: the mark goes at once, and the subscribers hear of it (K1).
+        if origin == Some(Origin::Human) && answers(&m) {
+            if let Some(s) = self.sessions.get_mut(&session).filter(|s| s.claude.as_ref().is_some_and(|c| !c.info.busy))
+            {
+                s.typed = true;
+            }
+        }
         if origin == Some(Origin::Human)
             && answers(&m)
             && self.sessions.get_mut(&session).is_some_and(|s| s.human_input())
@@ -1042,6 +1096,135 @@ impl Daemon {
             }
             self.event("claude_ended", &sid, &[("via", "proxy")]);
         }
+    }
+
+    fn turn_of(&self, sid: &str) -> Option<(bool, u32)> {
+        self.sessions.get(sid).and_then(|s| s.claude.as_ref()).map(|c| (c.info.busy, c.info.turns))
+    }
+
+    /// After a hook or status line: a prompt that started a turn empties the person's typed mark and ends a delivery;
+    /// then the next message goes if the session is ready.
+    fn after_report(&mut self, sid: &str, before: Option<(bool, u32)>) {
+        let now = self.turn_of(sid);
+        if let (Some(s), Some((busy, turns))) = (self.sessions.get_mut(sid), now) {
+            let (was_busy, was_turns) = before.unwrap_or((false, 0));
+            if busy && !was_busy {
+                s.typed = false;
+                s.delivering = false;
+            }
+            if turns > was_turns {
+                s.delivering = false;
+            }
+        }
+        self.deliver(sid);
+    }
+
+    fn send_message(&mut self, c: ClientId, n: messages::New) -> Result<u64, String> {
+        if n.text.trim().is_empty() {
+            return Err("the message is empty".into());
+        }
+        if n.text.len() > haetty_cc::msg::MAX_TEXT {
+            return Err(format!("the message is longer than {} KiB", haetty_cc::msg::MAX_TEXT >> 10));
+        }
+        for sid in n.from.iter().chain(n.to.iter()) {
+            if !self.sessions.contains_key(sid) {
+                return Err(format!("no session {sid}"));
+            }
+        }
+        if let Some(to) = n.to.as_deref() {
+            if !self.sessions.get(to).is_some_and(|s| s.receive) {
+                return Err(format!("session {to} does not receive messages"));
+            }
+        }
+        let (from, to, ask, bytes) = (n.from.clone(), n.to.clone(), n.ask, n.text.len().to_string());
+        let added = self.book.add(n, Some(c), now_ms())?;
+        let id = match added {
+            messages::Added::Queued(id) | messages::Added::Answered { id, .. } => id,
+        };
+        let ids = id.to_string();
+        let from_s = from.clone().unwrap_or_else(|| "person".into());
+        let to_s = to.clone().unwrap_or_else(|| "person".into());
+        let kind = if ask { "ask" } else { "message" };
+        let fields = [("id", ids.as_str()), ("from", from_s.as_str()), ("to", to_s.as_str()), ("kind", kind)];
+        if let Some(f) = &from {
+            self.event("message_sent", f, &fields);
+        }
+        match (&to, added) {
+            (Some(t), messages::Added::Answered { ask, .. }) => {
+                let a = ask.to_string();
+                self.event("message_answered", t, &[("id", &ids), ("ask", &a), ("from", &from_s), ("bytes", &bytes)]);
+            }
+            (Some(t), _) => {
+                self.event("message_queued", t, &[("id", &ids), ("from", &from_s), ("kind", kind), ("bytes", &bytes)])
+            }
+            (None, _) => {}
+        }
+        for sid in from.iter().chain(to.iter()) {
+            self.marks_changed(sid);
+        }
+        if let Some(t) = to {
+            self.deliver(&t);
+        }
+        Ok(id)
+    }
+
+    fn cancel_message(&mut self, id: u64, why: &str) -> Result<(), String> {
+        let m = self.book.cancel(id)?;
+        let ids = id.to_string();
+        for sid in m.to.iter().chain(m.from.iter()) {
+            self.event("message_cancelled", sid, &[("id", &ids), ("why", why)]);
+            self.marks_changed(sid);
+        }
+        Ok(())
+    }
+
+    /// "Stop messages to this tab": the queue emptied and further messages refused, in one step; or receive again.
+    fn set_receive(&mut self, sid: &str, on: bool) {
+        let Some(s) = self.sessions.get_mut(sid) else { return };
+        if s.receive == on {
+            return;
+        }
+        s.receive = on;
+        if !on {
+            for id in self.book.queue_of(sid) {
+                let _ = self.cancel_message(id, "stopped");
+            }
+        }
+        self.event("messages_receive", sid, &[("on", if on { "1" } else { "0" })]);
+        self.marks_changed(sid);
+    }
+
+    fn marks_changed(&mut self, sid: &str) {
+        let Some(s) = self.sessions.get_mut(sid) else { return };
+        let marks = self.book.marks(sid, s.receive);
+        if let Some(cl) = s.claude.as_mut() {
+            if cl.info.messages != marks {
+                cl.info.messages = marks;
+                self.push_claude(sid);
+            }
+        }
+    }
+
+    /// Delivers the session's next message (DESIGN.md §8.4, §8.6): only as program input, one paste and one Enter,
+    /// only when its turn has ended and no permission question is open or answered within the turn.
+    fn deliver(&mut self, sid: &str) {
+        let Some(s) = self.sessions.get(sid) else { return };
+        if !s.receive || s.input_held() {
+            return;
+        }
+        let Some(m) = self.book.next_for(sid) else { return };
+        let to_self = m.from.as_deref() == Some(sid);
+        if haetty_cc::msg::deliverable(s.claude.as_ref().map(|c| &c.info), s.delivering, s.typed, to_self).is_err() {
+            return;
+        }
+        let (id, text) = (m.id, haetty_cc::msg::delivery_text(m));
+        let Some(s) = self.sessions.get_mut(sid) else { return };
+        s.session.handle.paste(text);
+        s.session.handle.write(b"\r".to_vec());
+        s.delivering = true;
+        self.book.delivered(id);
+        self.event("message_delivered", sid, &[("id", &id.to_string())]);
+        self.marks_changed(sid);
     }
 
     fn log_latency(&mut self, sid: &str, f: Vec<(&'static str, String)>) {
@@ -1217,6 +1400,7 @@ impl Daemon {
                     report: None,
                     observable: false,
                     scrollback: 0,
+                    messages: MessageMarks::default(),
                 };
                 let events = session.events.clone();
                 let tx = self.tx.clone();
@@ -1252,6 +1436,9 @@ impl Daemon {
                         ide,
                         recent: Default::default(),
                         lat: Latency::default(),
+                        receive: true,
+                        typed: false,
+                        delivering: false,
                     },
                 );
                 // A session's threads and descriptors are there now: the largest counts follow them.
@@ -1305,6 +1492,10 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::GetPatches { .. } => "GetPatches",
         ClientMsg::ClaudeArgs { .. } => "ClaudeArgs",
         ClientMsg::IdeAnswer { .. } => "IdeAnswer",
+        ClientMsg::SendMessage { .. } => "SendMessage",
+        ClientMsg::CancelMessage { .. } => "CancelMessage",
+        ClientMsg::GetMessages { .. } => "GetMessages",
+        ClientMsg::SetReceive { .. } => "SetReceive",
     }
 }
 

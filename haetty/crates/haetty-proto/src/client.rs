@@ -251,6 +251,61 @@ impl Client {
         })?
     }
 
+    /// Queues a message (stage PT): its id, or why the daemon did not take it.
+    pub fn send_message(
+        &self,
+        from: Option<&str>,
+        from_name: &str,
+        to: Option<&str>,
+        ask: bool,
+        text: &str,
+    ) -> io::Result<Result<u64, String>> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g += 1;
+        let req = *g;
+        self.send(&ClientMsg::SendMessage {
+            req,
+            from: from.map(str::to_owned),
+            from_name: from_name.to_owned(),
+            to: to.map(str::to_owned),
+            ask,
+            text: crate::wire::Secret(text.to_owned()),
+        })?;
+        self.message_result(req)
+    }
+
+    /// Withdraws a message that was not delivered yet.
+    pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g += 1;
+        let req = *g;
+        self.send(&ClientMsg::CancelMessage { req, id })?;
+        self.message_result(req)
+    }
+
+    fn message_result(&self, req: u32) -> io::Result<Result<u64, String>> {
+        self.wait_reply(Duration::from_secs(5), |m| match m {
+            DaemonMsg::MessageResult { req: r, result } if r == req => Some(result),
+            _ => None,
+        })
+    }
+
+    /// Messages to or from `session` (all with `None`), oldest first.
+    pub fn messages(&self, session: Option<&str>) -> io::Result<Vec<crate::wire::WireMessage>> {
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        let want = session.map(str::to_owned);
+        self.send(&ClientMsg::GetMessages { session: want.clone() })?;
+        self.wait_reply(Duration::from_secs(5), |m| match m {
+            DaemonMsg::Messages { session: s, messages } if s == want => Some(messages),
+            _ => None,
+        })
+    }
+
+    /// "Stop messages to this tab" (`false`) or receive again (`true`).
+    pub fn set_receive(&self, session: &str, on: bool) -> io::Result<()> {
+        self.send(&ClientMsg::SetReceive { session: session.to_owned(), on })
+    }
+
     pub fn list_sessions(&self) -> io::Result<Vec<SessionInfo>> {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
         self.send(&ClientMsg::ListSessions)?;

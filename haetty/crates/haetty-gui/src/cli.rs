@@ -512,6 +512,7 @@ mod tests {
             report: None,
             observable: false,
             scrollback: 0,
+            messages: Default::default(),
         };
         let j = status_json(7, &[s]);
         assert!(j.starts_with(r#"{"daemon_pid":7,"sessions":[{"id":"x-1","title":"✳ Claude Code","cwd":"/tmp/p","state":"exited","exit_code":3,"#), "{j}");
@@ -564,6 +565,8 @@ mod tests {
             observable: false,
 
             scrollback: 0,
+
+            messages: Default::default(),
         };
         let j = workers_json(&[t], &[s]);
         assert!(j.starts_with(r#"[{"id":"t1","title":"Fix \"it\"","repository":"/r""#), "{j}");

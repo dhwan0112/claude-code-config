@@ -397,6 +397,7 @@ mod tests {
             report: None,
             observable: false,
             scrollback: 0,
+            messages: Default::default(),
         }
     }
 

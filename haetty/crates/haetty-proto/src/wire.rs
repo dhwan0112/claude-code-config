@@ -17,7 +17,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 21;
+pub const VERSION: u32 = 22;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -193,6 +193,8 @@ pub struct SessionInfo {
     /// change (version 11): the soak tells from it when the scrollback is
     /// full (it stops growing).
     pub scrollback: u64,
+    /// The session's messages (stage PT; version 22).
+    pub messages: MessageMarks,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -359,6 +361,33 @@ pub enum ClientMsg {
         origin: Origin,
         id: u64,
         accept: bool,
+    },
+    /// A message to a session, delivered as program input after its turn ends, never during a permission question
+    /// (stage PT, DESIGN.md §8.4; Control only; answer: `MessageResult`). An `ask` waits for an answer: the next
+    /// message sent to the asking session answers it instead of being pasted.
+    SendMessage {
+        req: u32,
+        from: Option<SessionId>,
+        from_name: String,
+        to: Option<SessionId>,
+        ask: bool,
+        text: Secret<String>,
+    },
+    /// Withdraws a message that has not been delivered (Control only; answer: `MessageResult`).
+    CancelMessage {
+        req: u32,
+        id: u64,
+    },
+    /// Messages to or from a session, or all (`None`; Control only) — the waiting ones and the latest others (answer:
+    /// `Messages`; read-only, on `GetClaude`'s line).
+    GetMessages {
+        session: Option<SessionId>,
+    },
+    /// "Stop messages to this tab" (`on: false`: the queue emptied and further messages refused) or receive again
+    /// (Control only).
+    SetReceive {
+        session: SessionId,
+        on: bool,
     },
 }
 
@@ -605,6 +634,59 @@ pub struct ClaudeInfo {
     /// The files changed in this conversation, the most recent first (version 14).
     #[serde(default)]
     pub files: Vec<FileStat>,
+    /// The tab's messages, set by the daemon (stage PT; version 22).
+    #[serde(default)]
+    pub messages: MessageMarks,
+}
+
+/// What a tab shows of its messages (stage PT): no text, only counts and who.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MessageMarks {
+    /// Messages waiting for this session's turn to end.
+    pub queued: u32,
+    /// The tab receives messages (the default); off: "Stop messages to this tab".
+    pub receive: bool,
+    /// This session waits for an answer to its `haetty ask`.
+    pub asking: bool,
+    /// The sender of the latest message delivered to or waiting for this session (`MessageFrom::label`).
+    pub last_from: String,
+}
+
+impl Default for MessageMarks {
+    fn default() -> MessageMarks {
+        MessageMarks { queued: 0, receive: true, asking: false, last_from: String::new() }
+    }
+}
+
+/// Where a message stands (stage PT).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MessageState {
+    /// Waits for the receiver's turn to end (an ask to the person only: waits for the person's answer).
+    Queued,
+    /// Pasted into the receiver as one program paste and one Enter.
+    Delivered,
+    /// An ask that got its answer.
+    Answered,
+    /// Withdrawn by `haetty send --cancel`, by "Stop messages to this tab", or by the asking command's end.
+    Cancelled,
+}
+
+/// A message between sessions (stage PT). The text stays on screen: never in a log.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct WireMessage {
+    pub id: u64,
+    /// The sending session; `None`: the person (the window).
+    pub from: Option<SessionId>,
+    /// A short name of the sender the sender gave (a task id such as `t3`), may be empty.
+    pub from_name: String,
+    /// The receiving session; `None`: an ask for the person only.
+    pub to: Option<SessionId>,
+    pub ask: bool,
+    pub state: MessageState,
+    pub at_ms: u64,
+    pub text: Secret<String>,
+    /// An ask's answer, once it has one.
+    pub answer: Option<Secret<String>>,
 }
 
 /// A worker's report (`STATUS:` … `NEXT_ACTION:` at the end of its final
@@ -830,6 +912,16 @@ pub enum DaemonMsg {
     Ide {
         session: SessionId,
         proposal: Option<Box<IdeProposal>>,
+    },
+    /// Answer to `SendMessage` and `CancelMessage` (version 22): the message's id, or why not.
+    MessageResult {
+        req: u32,
+        result: Result<u64, String>,
+    },
+    /// Answer to `GetMessages` (version 22), oldest first. Message text: never logged.
+    Messages {
+        session: Option<SessionId>,
+        messages: Vec<WireMessage>,
     },
 }
 

@@ -204,19 +204,19 @@ pub fn send(h: &RemoteHandle, info: Option<&ClaudeInfo>, text: &str) -> Result<(
 pub fn prompt(id: &str, title: &str, briefing: &str, branch: &str, base: &str) -> String {
     let mut p = format!("haetty task {id}: {title}\n\n");
     p.push_str(&format!("The briefing (scope, related files, when the task is done):\n\n{}\n\n", briefing.trim_end()));
-    p.push_str(&format!(
-        "You work in a git worktree on branch {branch} (from {base}); stay in it. \
-         End your final message with exactly this report and nothing after it:\n\n\
-         STATUS: verified | blocked | needs_review\n\
-         ARTIFACT: <changed files or commits, or the findings>\n\
-         EVIDENCE: <each check you actually ran: the command and what it showed>\n\
-         BLOCKERS: <what stopped you, or none>\n\
-         NEXT_ACTION: <what the person must decide or do next>\n\n\
-         Never list a check you did not run. If you could not finish, use STATUS: blocked and say why. \
-         Use needs_review when the work is done but correctness depends on a judgement you could not verify.\n"
-    ));
+    p.push_str(&format!("You work in a git worktree on branch {branch} (from {base}); stay in it. {REPORT}"));
     p
 }
+
+/// The report a worker's final message ends with (DESIGN.md §8.2), as the task prompt asks for it.
+pub const REPORT: &str = "End your final message with exactly this report and nothing after it:\n\n\
+     STATUS: verified | blocked | needs_review\n\
+     ARTIFACT: <changed files or commits, or the findings>\n\
+     EVIDENCE: <each check you actually ran: the command and what it showed>\n\
+     BLOCKERS: <what stopped you, or none>\n\
+     NEXT_ACTION: <what the person must decide or do next>\n\n\
+     Never list a check you did not run. If you could not finish, use STATUS: blocked and say why. \
+     Use needs_review when the work is done but correctness depends on a judgement you could not verify.\n";
 
 /// `2026-11-06T12:34:56.789Z` → Unix ms (UTC only; else `None`).
 fn iso_ms(s: &str) -> Option<u64> {
