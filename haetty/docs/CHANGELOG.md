@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.4.4 (2026-12-01, candidate)
+
+Stage PL's path from hand corrections to checks, and the new icon (since 0.4.3); the candidate is checked on Linux
+under the P1c rule (`docs/history/2026-12-01-pl.md`).
+
+**Lessons** (stage PL; README "Lessons"; DESIGN §2.1, §13.11): when the person corrects Claude Code by hand — a
+rejected edit at its permission question, a turn cut with Esc, a line Claude wrote changed by the person, the same
+command failing twice, the same lines edited three times — haetty sees it in the hooks it already receives and puts a
+dim `✎` on the tab's first line in the sidebar (protocol 23: `ClaudeInfo.correction`; nothing is recorded by itself).
+Ctrl+Shift+N, the palette's "Note a correction" or the mark opens a note line: the note, then its group (Tab: an
+incident). Notes are kept in the repository's `.haetty/lessons.tsv` with the place, the kind and, as evidence, only an
+edit snapshot's id or a commit. The sidebar's Lessons section counts `docs/RULES.md`'s rules and shows `encode: <group>`
+for a group noted twice (or once as an incident); the Lessons overlay lists the notes (Enter: evidence, `e`: encode, `x`:
+drop, `m`: move). `e` or `haetty lesson encode GROUP` starts a worker in a new worktree with a summary of the group;
+its verified report naming `CHECK: <name>` turns the group encoded. `haetty lesson add|list|show|drop|move|encode|
+encoded`; `encoded --rule N` changes a `none` row of `docs/RULES.md`. A later failure that names the check: "caught by
+<group>" in the sidebar's Log.
+
+**Also:** `haetty send --wait` (returns when the message is delivered; 124 after the time limit). A handed-over or
+encoding task shows a `summary` line in Workers that opens its summary read-only (PT's proposal). **The icon**: no
+gradients; the bar and `>` #C8531F on #23140E, the underscore #B4B2AF (the person's drawing).
+
+**Development tools:** `tools/stage/push.sh` refuses to push commits that name an AI co-author or generator (RULES
+#43; made by the first real encode worker, `tools/test-push-attribution.sh`); the lessons tests compare
+`docs/RULES.md`'s rows with its own footer.
+
+**Fixes:** the lessons look for the nearest `docs/RULES.md` from the tab's folder up to the repository's top (a
+project in a folder of its repository, as haetty is here).
+
+**Windows:** unverified for this commit; its build and clippy pass for `x86_64-pc-windows-gnu` (the gate). Not run on
+Windows: `lessons.sh` (Unix only), the `lessons-*` reference frames (Linux only), the lessons file's lock on NTFS, and
+everything 0.4.3 lists.
+
 ## 0.4.3 (2026-11-30, candidate)
 
 Stage PT's messages and hand-over between sessions (since 0.4.2); the candidate is checked on Linux under the P1c
