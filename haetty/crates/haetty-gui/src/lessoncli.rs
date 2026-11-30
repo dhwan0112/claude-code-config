@@ -23,9 +23,18 @@ pub fn place(dir: &Path) -> (PathBuf, Option<PathBuf>) {
     (lessons::path_for(dir, &haetty_proto::paths::state_dir()), lessons::repo_root(dir))
 }
 
-/// `docs/RULES.md` of the repository, when it has one.
-pub fn rules_text(root: Option<&Path>) -> Option<String> {
-    std::fs::read_to_string(root?.join("docs").join("RULES.md")).ok()
+/// The `docs/RULES.md` nearest to `dir`, looking up to the repository's top (a project can be a folder of it).
+pub fn rules_file(dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    let root = root?;
+    let mut at = Some(dir);
+    while let Some(d) = at.filter(|d| d.starts_with(root)) {
+        let f = d.join("docs").join("RULES.md");
+        if f.is_file() {
+            return Some(f);
+        }
+        at = d.parent();
+    }
+    None
 }
 
 /// A path as the lessons file keeps it: relative to the repository when it is inside.
@@ -161,6 +170,7 @@ pub fn sync(path: &Path, tasks: &[Task], list: &[SessionInfo]) -> Vec<(String, S
 /// the first prompt is the summary of the group's notes. Returns the task and its session.
 pub fn encode(
     path: &Path,
+    dir: &Path,
     root: &Path,
     group: &str,
     model: &str,
@@ -171,7 +181,7 @@ pub fn encode(
     if items.is_empty() {
         return Err(format!("group \"{group}\" has no open lesson"));
     }
-    let rules = rules_text(Some(root)).unwrap_or_default();
+    let rules = rules_file(dir, Some(root)).and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
     let mut rows: Vec<(u32, String)> = vec![];
     for n in items.iter().flat_map(|l| l.link.split_whitespace()).filter_map(|t| t.strip_prefix('#')?.parse().ok()) {
         if let (false, Some((rule, _, _))) = (rows.iter().any(|(m, _)| *m == n), lessons::rule_row(&rules, n)) {
@@ -427,7 +437,7 @@ fn run_inner(args: &[String]) -> Result<String, String> {
             }
             let root = root.ok_or("not in a git repository: a worker needs one")?;
             let parent = connect().as_ref().and_then(own_session);
-            let (t, sid) = encode(&path, &root, &group, &flag(rest, "--model").unwrap_or_default(), parent)?;
+            let (t, sid) = encode(&path, &cwd, &root, &group, &flag(rest, "--model").unwrap_or_default(), parent)?;
             Ok(format!(
                 "{} on {} in {}: session {sid}, detached (open it from the sidebar's Workers); its report turns \"{group}\" encoded; wait: haetty wait worker {}",
                 t.id, t.branch, t.worktree, t.id
@@ -454,7 +464,7 @@ fn run_inner(args: &[String]) -> Result<String, String> {
             }
             let mut out = format!("{n} lesson(s) of \"{group}\" encoded by {check}");
             if let (Some(n), Some(root)) = (rule, root.as_deref()) {
-                let file = root.join("docs").join("RULES.md");
+                let file = rules_file(&cwd, Some(root)).ok_or("no docs/RULES.md in this repository")?;
                 let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
                 let (_, enforcement, _) =
                     lessons::rule_row(&text, n).ok_or(format!("docs/RULES.md has no row #{n}"))?;
@@ -490,6 +500,25 @@ mod tests {
         let (at, kind, ev) = from_candidate(Some(&corr("interrupted", "", 1)), "s1", Some(root));
         assert_eq!((at.as_str(), kind.as_str(), ev.as_str()), ("", "interrupted", ""));
         assert_eq!(from_candidate(None, "s1", None), (String::new(), "note".into(), String::new()));
+    }
+
+    #[test]
+    fn the_nearest_rules_file_up_to_the_repository_top() {
+        let top = std::env::temp_dir().join(format!("haetty-rulesfile-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let src = top.join("haetty").join("crates").join("x");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(top.join(".git")).unwrap();
+        assert_eq!(rules_file(&src, Some(&top)), None);
+        std::fs::create_dir_all(top.join("docs")).unwrap();
+        std::fs::write(top.join("docs").join("RULES.md"), "| 1 | a | `none` | b |\n").unwrap();
+        assert_eq!(rules_file(&src, Some(&top)), Some(top.join("docs").join("RULES.md")));
+        std::fs::create_dir_all(top.join("haetty").join("docs")).unwrap();
+        std::fs::write(top.join("haetty").join("docs").join("RULES.md"), "x").unwrap();
+        assert_eq!(rules_file(&src, Some(&top)), Some(top.join("haetty").join("docs").join("RULES.md")));
+        assert_eq!(rules_file(&src, None), None);
+        assert_eq!(place(&src).1.as_deref(), Some(top.as_path()));
+        let _ = std::fs::remove_dir_all(&top);
     }
 
     #[test]

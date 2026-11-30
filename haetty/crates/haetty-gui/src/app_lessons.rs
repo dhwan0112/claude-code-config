@@ -57,7 +57,7 @@ impl Win {
             return had;
         }
         let (path, root) = lessoncli::place(Path::new(&dir));
-        let rules_path = root.as_ref().map(|r| r.join("docs").join("RULES.md"));
+        let rules_path = lessoncli::rules_file(Path::new(&dir), root.as_deref());
         let stamp = (mtime(&path), rules_path.as_deref().and_then(mtime));
         if dir == self.lessons.dir && self.lessons.stamp == Some(stamp) {
             return false;
@@ -288,7 +288,8 @@ impl Win {
             return;
         };
         let parent = Some(self.tab().session.id.clone());
-        match lessoncli::encode(&self.lessons.path, &root, group, "", parent) {
+        let dir = PathBuf::from(&self.lessons.dir);
+        match lessoncli::encode(&self.lessons.path, &dir, &root, group, "", parent) {
             Ok((t, _)) => {
                 self.lesson_view = None;
                 self.show_hint(format!(
