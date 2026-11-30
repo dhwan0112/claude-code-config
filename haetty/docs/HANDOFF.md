@@ -10,7 +10,7 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.4.3 candidate **`873e501`** (stage PT; Linux candidate check: record
+- **Version** 0.4.3 candidate **`9cded3e`** (stage PT; `873e501` failed its check; Linux candidate check passed: record
   [history/2026-11-30-pt.md](history/2026-11-30-pt.md); not tagged). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
   published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1: **`haetty-v0.4.1` = `ec3e923`** (PX and
   P3c; record [history/2026-11-21-px.md](history/2026-11-21-px.md); tagged, built, signed and published by the person
