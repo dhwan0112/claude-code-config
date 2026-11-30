@@ -24,7 +24,7 @@ scaling), but they are kept as `png/haetty-20.png` / `png/haetty-40.png` so the
 
 No file is hand-adjusted. Every PNG is the unmodified resvg output; the review
 of the 16, 24, 32 and 48 px renders (see "Small-size check") found the prompt
-`❯`, the underscore cursor and the top bar recognisable at every size.
+`>`, the underscore cursor and the top bar recognisable at every size.
 
 ## Source
 
@@ -51,12 +51,20 @@ pathlib.Path("haetty.svg").write_bytes(out)
 EOF
 ```
 
+2026-12-01, at the person's request: the gradients were removed, and the bar
+and the `>` became solid #C8531F, the background #23140E; the underscore stays
+#B4B2AF. `haetty.svg` is the person's drawing as given (723 bytes); every file
+below was made again from it with the commands below.
+
 ## Tools and versions
 
 - resvg 0.49.0 (CLI), installed with `cargo install resvg --root ~/m4/tools`
   (cargo 1.99.1, rustc 1.99.1), binary at `~/m4/tools/bin/resvg`.
 - Python 3.12.3, standard library only (`struct`, `zlib`).
-- Produced on WSL Ubuntu, 2026-11-05.
+- Produced on WSL Ubuntu, 2026-11-05. Made again on kramers (Ubuntu 26.04)
+  2026-12-01 with resvg 0.49.0 (`cargo install resvg --version 0.49.0 --locked`)
+  and Python 3; that resvg rendered the previous `haetty.svg` byte-identical to
+  the committed PNGs at all ten sizes before the new design was rendered.
 
 Byte-identical PNGs need the same resvg version.
 
@@ -98,17 +106,18 @@ skip that size in step 1, and rebuild the `.ico` with step 2.
 ## Small-size check
 
 Each small render was magnified with nearest-neighbour scaling (pixels copied
-as blocks, alpha kept) and inspected:
+as blocks, alpha kept) and inspected (2026-12-01, the solid design):
 
-- 16 px (`check/haetty-16-rendered-x16.png`): the bar is two orange rows,
-  bright on the left and fading to the right; the `❯` is a one-pixel diagonal
-  staircase, the cursor a four-pixel line on the `❯`'s lower baseline with a
-  two-pixel gap. The stroke is about one pixel wide, so the symbols render in a
-  mid grey (about #84807C) rather than full #B4B2AF. Recognisable; not adjusted.
-- 24 px (`check/haetty-24-rendered-x12.png`): clear `❯` and cursor; the
-  cursor covers one full row plus two partial rows. Not adjusted.
-- 32 px (`check/haetty-32-rendered-x8.png`) and 48 px
-  (`check/haetty-48-rendered-x6.png`): clean, no issues.
+- 16 px (`check/haetty-16-rendered-x16.png`): the bar is one #C8531F row over
+  one darker row (#4D2413); the `>` is a one-pixel staircase whose strongest
+  pixels are #923F1A (contrast 2.5:1 on #23140E: the thin stroke blends with
+  the background); the cursor is a four-pixel line in #908B87 (5.3:1) to the
+  right of the `>`'s lower end. The bar, the `>` and the `_` are told apart by
+  place and shape. Not adjusted.
+- 24 px (`check/haetty-24-rendered-x12.png`) and 32 px
+  (`check/haetty-32-rendered-x8.png`): the `>` reaches full #C8531F (4.0:1)
+  and the cursor full #B4B2AF (8.4:1). Not adjusted.
+- 48 px (`check/haetty-48-rendered-x6.png`): clean, no issues.
 
 ## Where haetty uses them
 

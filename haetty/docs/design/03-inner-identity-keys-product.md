@@ -215,14 +215,14 @@ within 3 s, with a short hint over the bottom row; no dialog.
 ### 3.12 Icon and desktop integration
 
 The icon is the user's design (`assets/icon/haetty.svg`, 256×256: a
-window-shaped body #0A0A0B with transparent margins, an orange #FF6A2C
-gradient bar on top and an orange glow fading into the black from the top
-left, a grey #B4B2AF `❯` and underscore cursor). Its colours, shapes and
+window-shaped body #23140E with transparent margins, a solid #C8531F bar on
+top, a #C8531F `>` and a grey #B4B2AF underscore cursor; no gradients since
+2026-12-01, the person's change). Its colours, shapes and
 proportions are not changed by code. Everything derived from it is
 generated once and committed (`assets/icon/README.md`: resvg 0.49 and
 small Python scripts), so a build needs no conversion tool:
 - `png/haetty-N.png` for N = 16, 20, 24, 32, 40, 48, 64, 128, 256, 512;
-  16 and 24 px were checked magnified (`assets/icon/check/`) and are the
+  16, 24 and 32 px were checked magnified (`assets/icon/check/`) and are the
   plain renders (the shapes hold; no hand-tuned pixels);
 - `haetty.ico` with 16, 20, 24, 32, 40, 48, 64, 256 (PNG entries);
 - `rgba/haetty-64.rgba`, the 64 px image as raw RGBA.

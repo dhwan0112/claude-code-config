@@ -71,16 +71,16 @@ mod tests {
             assert_eq!(png_size(png), (*s, *s), "{s} px");
             assert_eq!(png[25], 6, "{s} px is RGBA");
         }
-        // The user's drawing, unchanged (only the metadata block removed).
         assert!(SVG.starts_with("<svg ") && SVG.contains(r#"viewBox="0 0 256 256""#));
         for part in [
-            r##"<rect x="12" y="36" width="232" height="184" fill="#0A0A0B"/>"##,
-            r##"<polyline points="58,104 100,136 58,168" fill="none" stroke="#B4B2AF" stroke-width="16""##,
+            r##"<rect x="12" y="36" width="232" height="184" fill="#23140E"/>"##,
+            r##"<rect x="12" y="36" width="232" height="30" fill="#C8531F"/>"##,
+            r##"<polyline points="58,104 100,136 58,168" fill="none" stroke="#C8531F" stroke-width="16""##,
             r##"<rect x="116" y="158" width="58" height="15" rx="2" fill="#B4B2AF"/>"##,
         ] {
             assert!(SVG.contains(part), "{part}");
         }
-        assert!(!SVG.contains("<metadata"));
+        assert!(!SVG.contains("<metadata") && !SVG.contains("Gradient"));
         assert!(window_icon().is_some());
         // The Windows icon file: 8 images, PNG entries, sizes as asked.
         let ico: &[u8] = include_bytes!("../../../assets/icon/haetty.ico");
