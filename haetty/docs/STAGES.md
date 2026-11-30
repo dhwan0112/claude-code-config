@@ -598,7 +598,8 @@ A release candidate after each of P4, P5 and P6 ("Release" below).
 Changes to the order (the person, 2026-11-21, after the text above): "PD, the side-by-side diff inside the chat" goes
 after PX and before PK; "PT, messages between sessions" goes after PK and before P4; P9's proposal for P19 is replaced
 by PT. The order is now PX → PD → PK → PT → P4 → P5 → P6 → P7·P8 → P9 → PW. PD and PT also end with a release
-candidate (the version is the next number at that time).
+candidate (the version is the next number at that time). Changed by the person (2026-11-30): PL goes after PT and before P4
+(section "PL" below PT; its text was not received).
 
 ### Common rules (every stage)
 
@@ -1043,6 +1044,14 @@ marks on the tab and in the sidebar, the inbox line).
   (haiku: one tab asks another and continues with the answer).
 - These tools are not put into `haetty mcp` (P5) (what external tools may send is decided by the person in P8).
 - At the end, a release candidate.
+
+### PL. Order change of 2026-11-30 (registered only; the text is missing)
+
+The person (2026-11-30, during stage PT): register an order change in STAGES and HANDOFF, registration only — "PT,
+then PL, then P4". The message carried a placeholder where the text was to be ("the whole text I gave the day before
+yesterday: order change: after PT, before P4, PL …"); the text itself is not in the repository, the git history or
+the session transcripts on kramers. Registered: the order (HANDOFF "Next session", number 1). **The session that
+reaches PL asks the person for the text first** and puts it here, in English, without changing its meaning.
 
 The stages P4–P9 and PW: their PQ text is under each section, "Added in PQ".
 

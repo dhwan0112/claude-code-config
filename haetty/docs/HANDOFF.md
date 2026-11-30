@@ -8,25 +8,19 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage pt (branch `haetty/pt`, worktree `~/projects/claude-code-config-wt/pt`). Remaining: PT: queued messages (daemon, protected), send/ask/handoff CLI, GUI marks, move tab to new window, messages.sh, candidate
-
 ## 1. Current state
 
-- **Version** 0.4.2 candidate **`6005817`** (stage PD; Linux candidate check passed 2026-11-27, record
-  [history/2026-11-22-pd.md](history/2026-11-22-pd.md); not tagged). 0.4.1: **`haetty-v0.4.1` = `ec3e923`** (PX and
+- **Version** 0.4.3 candidate **`873e501`** (stage PT; Linux candidate check: record
+  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); not tagged). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
+  published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1: **`haetty-v0.4.1` = `ec3e923`** (PX and
   P3c; record [history/2026-11-21-px.md](history/2026-11-21-px.md); tagged, built, signed and published by the person
   2026-11-22; the published manifest read 2026-11-22: 0.4.1, `ec3e9230e822`). 0.4.0: **`haetty-v0.4.0` = `b1fd31b`**
   (after PM, P2b, PI; tagged and published by the person 2026-11-20; record
-  [history/2026-11-20-pi.md](history/2026-11-20-pi.md)); the first candidate `98a9b71` was never tagged. Earlier tags: **`haetty-v0.3.3` = `ca70269`** (2026-11-17, [history](history/2026-11-17-v0.3.3.md)),
-  **`haetty-v0.3.2` = `622d629`** (2026-11-16, [history](history/2026-11-12-p1.md), "v0.3.2"), `haetty-v0.1.0` =
-  `4d75fcd`, `haetty-v0.1.1` = `d5ba833`, **`haetty-v0.2.0` = `63822de`** (2026-11-08,
-  [history](history/2026-11-06-07-stages-t-u-v.md)).
-- **Stable (installed by the user):** kramers has **v0.4.1 (`ec3e923`)**, installed by the person 2026-11-22 from the
-  settings panel's Updates (0.4.0 → 0.4.1; restart and tab restore checked by the person). 0.4.0 was installed
-  2026-11-20 with `tools/install-stable.sh haetty-v0.4.0`; older versions stay for rollback. This line changes only
+  [history/2026-11-20-pi.md](history/2026-11-20-pi.md)); the first candidate `98a9b71` was never tagged. Earlier tags (0.1.0–0.3.3): [history/2026-11-30-pt.md](history/2026-11-30-pt.md), "Moved from HANDOFF".
+- **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
+  2026-11-30: `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
+  the settings panel's Updates; older versions stay for rollback. This line changes only
   when the user installs another.
-- **After `63822de`, in 0.3.2:** V3's observe-only interface, V6's palette fix, the native engine (E1–E5, F0–F4),
-  K1–K4, #1, #2, P1a–P1c (CHANGELOG; protocol 12).
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
   values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
@@ -49,14 +43,15 @@ the least that builds (a fallback or one line "not supported on Windows yet") an
 Stages:
 - **Done:** P0, P1a–P1c, PS, PU, P3 research, v0.3.3, PH, PM (P2 in real use, P3b), P2b — their lines, as they stood,
   are in [history/2026-11-20-p3c.md](history/2026-11-20-p3c.md), "Moved from HANDOFF", each with its record.
-  **PI**, **P3c**, **PX**, **PD** (2026-11-20 to 22): their lines in [history/2026-11-22-pd.md](history/2026-11-22-pd.md)
-  and [history/2026-11-27-pk.md](history/2026-11-27-pk.md), "Moved from HANDOFF". **PK** (2026-11-27, [record](history/2026-11-27-pk.md)):
-  claude's start arguments kept for resuming; working rules, [RULES.md](RULES.md), gate and run-all checks.
+  **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
+  "Moved from HANDOFF". **PT**
+  (2026-11-30, [record](history/2026-11-30-pt.md)): `haetty send`, `ask`, `handoff`, message marks, "Move tab to new
+  window"; the daemon's queue (protocol 22); 0.4.3 candidate.
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
-  1. **PT** messages and hand-over between sessions (point 3; §8.4's delivery path approved within its scope):
-     `haetty send`, `ask`, `handoff`, moving tabs between windows. Candidate at the end.
+  1. **PL** (the person's order change of 2026-11-30: after PT, before P4). **Its text is not in the repository**: the
+     message that registered it carried only a placeholder. Ask the person for the text before starting (STAGES "PL").
   2. **P4** session browser (point 1), `haetty sessions --json`, a `claude` started outside the proxy found; its resume
      gives a claude its saved start arguments (`haetty_cc::launch::resume_line`, PK). Candidate.
   3. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
@@ -72,6 +67,8 @@ Stages:
   (11 commits on `e8a48be`; three merge conflicts and their resolution in that record's "For kramers" table) and
   `windows/2026-11-17-ph-fixes` (4 commits on `58386ab`); the Windows check list in `docs/dev-commands.md`; and the
   lines stages add here:
+  - PT (2026-11-30): `tests/messages.rs` and `messages.sh` Unix only; "Move tab to new window" (`HAETTY_ATTACH`, a
+    second GUI process) and `handoff --to new-window` unverified; `haetty ask`/`send` quoting from cmd/PowerShell.
   - PK (2026-11-27): `test-guard.ps1` has no run-folder cleanup and no claude guard; the restored `claude ARGS
     --resume ID` line is quoted for POSIX shells (cmd and PowerShell need their own quoting).
   - PD (2026-11-22): the inline diff unverified on Windows (built, clippy clean); no Windows reference frames
