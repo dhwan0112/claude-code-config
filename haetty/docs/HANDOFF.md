@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage pl (branch `haetty/pl`, worktree `~/projects/claude-code-config-wt/pl`). Remaining: icon change (own commit), STAGES PL text, L0 research, L1-L5, candidate
+
 ## 1. Current state
 
 - **Version** 0.4.3 candidate **`9cded3e`** (stage PT; `873e501` failed its check; Linux candidate check passed: record
