@@ -49,6 +49,7 @@ mod install;
 mod keymap;
 mod links;
 mod migrate;
+mod msgcli;
 #[cfg(test)]
 mod reftest;
 mod render;
@@ -124,6 +125,9 @@ pub const SUBCOMMANDS: &[&str] = &[
     "release-manifest",
     "workers",
     "task",
+    "send",
+    "ask",
+    "handoff",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -145,6 +149,9 @@ pub const IMPLEMENTED: &[&str] = &[
     "release-manifest",
     "workers",
     "task",
+    "send",
+    "ask",
+    "handoff",
 ];
 
 /// What the command line asks for.
@@ -215,6 +222,10 @@ pub enum Command {
         json: bool,
     },
     TaskNew(Box<coord::NewTask>),
+    /// `send`, `ask`, `handoff` (stage PT, `msgcli.rs`).
+    Send(msgcli::Send),
+    Ask(msgcli::Ask),
+    Handoff(msgcli::Handoff),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -360,6 +371,9 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             _ => Err("usage: haetty workers [--json]".into()),
         },
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
+        Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
+        Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
+        Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
         Some("release-manifest") => Ok(Command::ReleaseManifest(args[1..].to_vec())),
         Some("install-desktop") => match args.len() {
@@ -722,6 +736,21 @@ fn main() {
         Command::TaskNew(n) => {
             init_log(None);
             let (text, code) = coord::task_new(&n);
+            exit_with(&text, code)
+        }
+        Command::Send(c) => {
+            init_log(None);
+            let (text, code) = msgcli::send(&c);
+            exit_with(&text, code)
+        }
+        Command::Ask(a) => {
+            init_log(None);
+            let (text, code) = msgcli::ask(&a);
+            exit_with(&text, code)
+        }
+        Command::Handoff(h) => {
+            init_log(None);
+            let (text, code) = msgcli::handoff(&h);
             exit_with(&text, code)
         }
         Command::Agents { json, tab } => {

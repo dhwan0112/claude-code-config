@@ -54,6 +54,8 @@ pub enum Hit {
     Worker(String),
     /// The file's diff (its path).
     File(String),
+    /// The worker's open `haetty ask` (its session id): Enter writes the answer.
+    Answer(String),
 }
 
 /// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
@@ -65,6 +67,8 @@ pub struct WorkerRow {
     pub blockers: Option<String>,
     pub next: Option<String>,
     pub tokens: Option<String>,
+    /// The first line of the worker's open `haetty ask`.
+    pub question: Option<String>,
 }
 
 /// A shell tab's git state (collected off the UI thread).
@@ -228,6 +232,10 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             for wr in m.workers {
                 let n = if wr.agents > 0 { format!("{} agents", wr.agents) } else { String::new() };
                 o.line(0, &[(&wr.text, g.normal, false)], Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
+                if let Some(q) = &wr.question {
+                    let hit = Some(Hit::Answer(wr.session.clone()));
+                    o.line(2, &[("asks", g.dim, false), (" ", g.dim, false), (q, g.normal, false)], None, hit);
+                }
                 for (k, v) in [("tokens", &wr.tokens), ("blockers", &wr.blockers), ("next", &wr.next)] {
                     if let Some(v) = v {
                         o.line(2, &[(k, g.dim, false), (" ", g.dim, false), (v, g.normal, false)], None, None);
@@ -360,6 +368,24 @@ fn lead(o: &mut Out, c: &ClaudeInfo, m: &Model) {
     if let Some(t) = m.tokens {
         kv(o, "tokens", t, g.normal);
     }
+    if let Some(t) = inbox(&c.messages) {
+        kv(o, "messages", &t, g.normal);
+    }
+}
+
+/// The inbox line of a Claude Code tab (stage PT), when there is something to say.
+pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
+    let from = |s: &str| if s.is_empty() { String::new() } else { format!(" · from {s}") };
+    if !m.receive {
+        return Some("stopped".into());
+    }
+    if m.asking {
+        return Some("asked, waiting for the answer".into());
+    }
+    if m.queued > 0 {
+        return Some(format!("{} waiting{}", m.queued, from(&m.last_from)));
+    }
+    (!m.last_from.is_empty()).then(|| format!("last from {}", m.last_from))
 }
 
 fn shell_lead(o: &mut Out, m: &Model) {

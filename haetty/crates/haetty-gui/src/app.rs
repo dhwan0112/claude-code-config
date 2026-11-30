@@ -273,6 +273,10 @@ struct Win {
     tasks: Vec<Task>,
     /// Worker sessions no window shows (`haetty task new` makes them so); the sidebar's Workers opens one on a click.
     detached_workers: Vec<SessionInfo>,
+    /// Open `haetty ask` questions by asking session: (question id, first line) (stage PT).
+    open_asks: std::collections::HashMap<String, (u64, String)>,
+    /// A window started for one session (`HAETTY_ATTACH`): it never writes the "last" tab set.
+    secondary: bool,
     workers_at: Option<Instant>,
     /// The worker program and its arguments (`worker-command`).
     worker_command: Vec<String>,
@@ -544,6 +548,8 @@ impl App {
             closed: vec![],
             tasks: tasks::load_all(&tasks::dir()),
             detached_workers: vec![],
+            open_asks: Default::default(),
+            secondary: false,
             workers_at: None,
             worker_command: self.opts.config.worker_command.split_whitespace().map(str::to_string).collect(),
             hint: None,
@@ -620,7 +626,9 @@ impl App {
             requested_grid,
         };
         // "last" becomes "previous" before the first tab rewrites "last".
-        let previous = if self.opts.config.restore_tabs { tabsets::rotate_last(&tabsets::dir()) } else { vec![] };
+        let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
+        let previous =
+            if self.opts.config.restore_tabs && !one_session { tabsets::rotate_last(&tabsets::dir()) } else { vec![] };
         let start =
             PendingStart { previous, explicit: self.opts.explicit_program, first_hint: self.opts.first_hint.take() };
         if ws == crate::config::WindowSystem::Wayland {
@@ -646,6 +654,15 @@ impl Win {
         // the daemon: take them back first; restore only the saved tabs the
         // daemon does not have (DESIGN.md §3.8).
         let live = self.client.list_sessions().unwrap_or_default();
+        if let Some(sid) = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty()) {
+            std::env::remove_var(crate::msgcli::ATTACH_ENV);
+            if let Some(s) = live.iter().find(|s| s.id == sid && s.state == SessionState::Running) {
+                self.secondary = true;
+                self.reattach(s)?;
+                return Ok(());
+            }
+            log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
+        }
         for s in live.iter().filter(|s| s.attached == 0 && s.state != SessionState::Running) {
             let _ = self.client.close(&s.id); // exited, and no window shows it
         }
@@ -1003,7 +1020,7 @@ impl Win {
 
     /// Keeps the tab set "last" equal to the open tabs.
     fn save_last(&self) {
-        if self.shutting_down || self.daemon_lost {
+        if self.shutting_down || self.daemon_lost || self.secondary {
             return;
         }
         if let Err(e) = tabsets::save(&tabsets::dir(), "last", &self.saved_tabs()) {
@@ -1118,12 +1135,9 @@ impl Win {
             waiting_since: None,
             patches: Default::default(),
         };
-        tab.task = tab
-            .spec
-            .cwd
-            .as_deref()
-            .and_then(|c| self.tasks.iter().find(|k| k.is_folder(c)))
-            .map(|k| (k.id.clone(), k.title.clone()));
+        let folder = tab.spec.cwd.clone().unwrap_or_default();
+        tab.task =
+            self.tasks.iter().find(|k| k.owns(&folder, &tab.session.id)).map(|k| (k.id.clone(), k.title.clone()));
         tab.refresh_git();
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
@@ -1288,8 +1302,9 @@ impl Win {
                 let report = (active.as_deref() == Some(t.id.as_str()))
                     .then(|| self.tab().claude.as_ref().and_then(|c| c.report.clone()))
                     .flatten();
+                let child = if t.parent == self.tab().session.id { "↳ " } else { "" };
                 ui::WorkerLine {
-                    text: format!("{glyph} {} {} · {name}", t.id, t.title),
+                    text: format!("{child}{glyph} {} {} · {name}", t.id, t.title),
                     blockers: report.as_ref().map(|r| first(&r.blockers.0)).filter(|s| !s.is_empty()),
                     next: report.as_ref().map(|r| first(&r.next_action.0)).filter(|s| !s.is_empty()),
                     tokens: self.worker_tab(&t.id).and_then(|w| self.token_line_of(w)),
@@ -1340,6 +1355,31 @@ impl Win {
                 self.show_hint(format!("task {} started on {}", t.id, t.branch))
             }
             Err(e) => self.show_hint(format!("task {} made, worker not started: {e}", t.id)),
+        }
+    }
+
+    /// The active tab in a window of its own: detached here, then a new window of this executable attaches it.
+    fn move_tab_to_window(&mut self) {
+        if self.tabs.len() < 2 {
+            self.show_hint("the only tab is already a window of its own".into());
+            return;
+        }
+        let i = self.active;
+        let sid = self.tabs[i].session.id.clone();
+        let t = self.tabs.remove(i);
+        if let Err(e) = self.client.detach(&t.session.id) {
+            log::warn!("detach session {}: {e}", t.session.id);
+        }
+        self.after_removal(i);
+        match crate::coord::open_window(&sid) {
+            Ok(()) => {
+                log::info!("tab {} moved to a new window: session {sid}", i + 1);
+                self.show_hint("tab moved to a new window".into());
+            }
+            Err(e) => {
+                let key = Action::AttachDetached.label();
+                self.show_hint(format!("{e}; the tab is detached: \"{key}\" shows it again"));
+            }
         }
     }
 
@@ -1631,6 +1671,16 @@ impl Win {
                 self.recompose();
             }
             Action::DetachTab => self.detach_tab(),
+            Action::MoveTabToNewWindow => self.move_tab_to_window(),
+            Action::StopMessages | Action::ReceiveMessages => {
+                let on = a == Action::ReceiveMessages;
+                let sid = self.tab().session.id.clone();
+                match self.client.set_receive(&sid, on) {
+                    Ok(()) if on => self.show_hint("this tab receives messages again".into()),
+                    Ok(()) => self.show_hint("messages to this tab stopped; waiting ones withdrawn".into()),
+                    Err(e) => self.show_hint(format!("not changed: {e}")),
+                }
+            }
             Action::ToggleInlineDiff => {
                 let next = if self.cfg.inline_split { "unified" } else { "split" };
                 let note = self.change_setting("inline-diff", Some(next)).unwrap_or_else(|e| e);
@@ -2014,6 +2064,7 @@ impl Win {
                     attention: t.attention(),
                     observed: t.observable,
                     clear: self.clear_mark(t),
+                    mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
                 })
                 .collect();
             if self.integrated {
@@ -2385,6 +2436,25 @@ impl Win {
                         self.save_last();
                         self.update_title();
                         self.show_hint(if auto { "automatic tab name".into() } else { "tab renamed".into() });
+                        return;
+                    }
+                    Some(Pick::Answer(session, text)) => {
+                        let r = if text.trim().is_empty() {
+                            Ok(Err("an empty answer is not sent".to_string()))
+                        } else {
+                            self.client.send_message(None, "", Some(&session), false, &text)
+                        };
+                        let note = match r {
+                            Ok(Ok(id)) => {
+                                self.open_asks.remove(&session);
+                                log::info!("answer {id} to the question of session {session}");
+                                "answer sent".to_string()
+                            }
+                            Ok(Err(e)) => format!("not sent: {e}"),
+                            Err(e) => format!("not sent: {e}"),
+                        };
+                        self.recompose();
+                        self.show_hint(note);
                         return;
                     }
                     Some(Pick::NewTask(draft, place)) => {

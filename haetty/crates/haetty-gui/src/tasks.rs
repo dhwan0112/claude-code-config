@@ -31,6 +31,10 @@ pub struct Task {
     /// The briefing file, a copy of what the first prompt carries: beside the task record, not in the repository.
     pub briefing: String,
     pub created_ms: u64,
+    /// The worker's session when the task has no worktree of its own (`haetty handoff` to a new tab or window).
+    pub session: String,
+    /// The session that handed over to this one (`haetty handoff`), or that made the task (`haetty task new`).
+    pub parent: String,
 }
 
 impl Task {
@@ -43,11 +47,21 @@ impl Task {
         let t = |s: &str| s.trim_end_matches(['/', '\\']).to_string();
         !self.worktree.is_empty() && t(folder) == t(&self.worktree)
     }
+
+    /// Whether a session in `folder` with the id `session` is this task's worker.
+    pub fn owns(&self, folder: &str, session: &str) -> bool {
+        if self.session.is_empty() {
+            self.is_folder(folder)
+        } else {
+            self.session == session
+        }
+    }
 }
 
 /// A worker's start arguments without the task prompt (it is given once).
 pub fn is_prompt_arg(a: &str) -> bool {
-    a.starts_with("haetty task ") && a.contains("\nSTATUS: verified | blocked | needs_review\n")
+    (a.starts_with("haetty task ") || a.starts_with("haetty handoff "))
+        && a.contains("\nSTATUS: verified | blocked | needs_review\n")
 }
 
 pub fn dir() -> PathBuf {
@@ -93,6 +107,8 @@ pub fn format(t: &Task) -> String {
         ("worktree", &t.worktree),
         ("briefing", &t.briefing),
         ("created_ms", &t.created_ms.to_string()),
+        ("session", &t.session),
+        ("parent", &t.parent),
     ] {
         s.push_str(&format!("{k}={}\n", esc(v)));
     }
@@ -118,10 +134,12 @@ pub fn parse(text: &str) -> Option<Task> {
             "branch" => t.branch = v,
             "worktree" => t.worktree = v,
             "created_ms" => t.created_ms = v.parse().unwrap_or(0),
+            "session" => t.session = v,
+            "parent" => t.parent = v,
             _ => {}
         }
     }
-    (!t.id.is_empty() && !t.worktree.is_empty()).then_some(t)
+    (!t.id.is_empty() && (!t.worktree.is_empty() || !t.session.is_empty())).then_some(t)
 }
 
 /// What the person typed for a new task. The optional answers may be blank.
@@ -206,6 +224,10 @@ fn num(id: &str) -> u64 {
     id.strip_prefix('t').and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
+pub fn next_id(dir: &Path) -> String {
+    format!("t{}", load_all(dir).iter().map(|t| num(&t.id)).max().unwrap_or(0) + 1)
+}
+
 /// Every task, by number.
 pub fn load_all(dir: &Path) -> Vec<Task> {
     let mut v: Vec<Task> = std::fs::read_dir(dir)
@@ -249,7 +271,7 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
     }
     git(&top, &["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")])
         .map_err(|_| format!("{base}: not a branch or commit of {}", top.display()))?;
-    let id = format!("t{}", load_all(dir).iter().map(|t| num(&t.id)).max().unwrap_or(0) + 1);
+    let id = next_id(dir);
     let slug = orch::slug(title);
     let branch = format!("task/{id}-{slug}");
     if git(&top, &["rev-parse", "--verify", "-q", &format!("refs/heads/{branch}")]).is_ok() {
@@ -281,6 +303,8 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
         created_ms: std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_millis() as u64),
+        session: String::new(),
+        parent: String::new(),
     };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(&t.briefing, briefing_text(&t)).map_err(|e| e.to_string())?;
@@ -321,9 +345,14 @@ mod tests {
             worktree: "/r-tasks/t12-fix-parser".into(),
             briefing: "/state/tasks/t12.briefing.md".into(),
             created_ms: 7,
+            session: String::new(),
+            parent: "s9".into(),
         };
         assert_eq!(parse(&format(&t)), Some(t.clone()));
         assert!(parse("# x\nid=t1\n").is_none(), "no worktree: not a task");
+        let h = parse("id=t13\nsession=s4\nparent=s9\n").expect("a hand-over: a session, no worktree");
+        assert!(h.owns("/anywhere", "s4") && !h.owns("/anywhere", "s5"));
+        assert!(!t.owns("/elsewhere", "s4") && t.owns("/r-tasks/t12-fix-parser/", "x"));
         assert!(t.is_folder("/r-tasks/t12-fix-parser/") && !t.is_folder("/r-tasks/t1"));
         assert!(is_prompt_arg(&t.prompt()) && !is_prompt_arg("haetty task t1: x"));
         assert!(t.prompt().contains("## Scope\n\nparser.rs only\n") && !t.prompt().contains("/state/tasks/"));

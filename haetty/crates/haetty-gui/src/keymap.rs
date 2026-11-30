@@ -42,6 +42,11 @@ pub enum Action {
     /// Take the active tab out of the window; its session keeps running
     /// (`AttachDetached` brings it back).
     DetachTab,
+    /// The active tab in a window of its own (stage PT).
+    MoveTabToNewWindow,
+    /// The active tab's message queue emptied and further messages refused (stage PT).
+    StopMessages,
+    ReceiveMessages,
     /// Orchestrator (DESIGN.md §8): a task → a worker tab in a worktree.
     NewTask,
     /// Send a message to the active worker (as a program, when it is ready).
@@ -88,6 +93,9 @@ impl Action {
             Action::RenameTab => "rename_tab".into(),
             Action::ReopenClosedTab => "reopen_closed_tab".into(),
             Action::DetachTab => "detach_tab".into(),
+            Action::MoveTabToNewWindow => "move_tab_to_new_window".into(),
+            Action::StopMessages => "stop_messages".into(),
+            Action::ReceiveMessages => "receive_messages".into(),
             Action::NewTask => "new_task".into(),
             Action::MessageWorker => "message_worker".into(),
             Action::RemoveTaskWorktree => "remove_task_worktree".into(),
@@ -123,6 +131,9 @@ impl Action {
             Action::RenameTab => "Rename tab".into(),
             Action::ReopenClosedTab => "Reopen a closed tab".into(),
             Action::DetachTab => "Detach tab (keeps running)".into(),
+            Action::MoveTabToNewWindow => "Move tab to new window".into(),
+            Action::StopMessages => "Stop messages to this tab".into(),
+            Action::ReceiveMessages => "Receive messages in this tab".into(),
             Action::NewTask => "New task (a worker in a git worktree)".into(),
             Action::MessageWorker => "Message the worker".into(),
             Action::RemoveTaskWorktree => "Remove a task's worktree".into(),
@@ -156,6 +167,9 @@ impl Action {
             "rename_tab" => Action::RenameTab,
             "reopen_closed_tab" => Action::ReopenClosedTab,
             "detach_tab" => Action::DetachTab,
+            "move_tab_to_new_window" => Action::MoveTabToNewWindow,
+            "stop_messages" => Action::StopMessages,
+            "receive_messages" => Action::ReceiveMessages,
             "new_task" => Action::NewTask,
             "message_worker" => Action::MessageWorker,
             "remove_task_worktree" => Action::RemoveTaskWorktree,
@@ -185,6 +199,9 @@ impl Action {
             Action::RenameTab,
             Action::ReopenClosedTab,
             Action::DetachTab,
+            Action::MoveTabToNewWindow,
+            Action::StopMessages,
+            Action::ReceiveMessages,
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));

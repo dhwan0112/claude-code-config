@@ -180,6 +180,8 @@ pub struct TabView<'a> {
     pub observed: bool,
     /// A worker whose context has passed `clear-hint`: a dim `/clear` at the right end of its share (a hint only).
     pub clear: bool,
+    /// Messages wait for this tab's turn to end (stage PT): a dim `✉`.
+    pub mail: bool,
 }
 
 /// Cells per tab in a tab bar `cols` wide with `n` tabs (equal shares, 6–32).
@@ -224,6 +226,9 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         if t.observed {
             cx = put(&mut row[..end], cx, "◦ ", g.dim, bg, false);
         }
+        if t.mail {
+            cx = put(&mut row[..end], cx, "✉ ", g.dim, bg, false);
+        }
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
@@ -267,6 +272,8 @@ pub enum PaletteMode {
     NewTask { step: u8, answers: Vec<String>, prefill: String },
     /// A message for the active worker.
     Message,
+    /// The person's answer to a session's `haetty ask` (stage PT): the asking session and the question's first line.
+    Answer { session: String, question: String },
     /// Tasks whose worktree can be removed: (task, details) each.
     Tasks(Vec<(String, String)>),
     /// Every tab's agents (stage PH, H3): (agent line, tab · waiting) each.
@@ -283,6 +290,8 @@ pub enum Pick {
     /// The new task's answers, and "repository base".
     NewTask(crate::tasks::Draft, String),
     Message(String),
+    /// The asking session and the answer.
+    Answer(String, String),
     /// Index into the list given to [`Palette::tasks`].
     Task(usize),
     /// Index into the list given to [`Palette::agents`].
@@ -316,6 +325,10 @@ impl Palette {
 
     pub fn message() -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Message }
+    }
+
+    pub fn answer(session: String, question: String) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
@@ -370,13 +383,17 @@ impl Palette {
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
             PaletteMode::Message => Some(Pick::Message(self.query.clone())),
+            PaletteMode::Answer { session, .. } => Some(Pick::Answer(session.clone(), self.query.clone())),
         }
     }
 
     pub fn move_by(&mut self, d: isize) {
         let n = match self.mode {
             PaletteMode::Actions => self.matches().len(),
-            PaletteMode::Rename { .. } | PaletteMode::NewTask { .. } | PaletteMode::Message => 0,
+            PaletteMode::Rename { .. }
+            | PaletteMode::NewTask { .. }
+            | PaletteMode::Message
+            | PaletteMode::Answer { .. } => 0,
             PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) => self.closed_matches().len(),
         };
         if n == 0 {
@@ -435,6 +452,9 @@ impl Palette {
             PaletteMode::Message => {
                 vec![("Enter sends it as a program, only when the worker is ready".to_string(), String::new(), false)]
             }
+            PaletteMode::Answer { question, .. } => {
+                vec![(format!("asks: {question} · Enter answers it"), String::new(), false)]
+            }
         };
         let prompt = match self.mode {
             PaletteMode::Actions => "> ",
@@ -450,6 +470,7 @@ impl Palette {
             PaletteMode::NewTask { step: 5, .. } => "Effort (optional, blank: Claude Code's default): ",
             PaletteMode::NewTask { .. } => "Repository and base: ",
             PaletteMode::Message => "To the worker: ",
+            PaletteMode::Answer { .. } => "Answer: ",
         };
         let h = (items.len() + 1).min(rows.saturating_sub(1)).max(2);
         let panel = g.bar;
@@ -899,8 +920,22 @@ mod tests {
             &haetty_core::theme::Theme::base().palette,
         );
         let tabs = [
-            TabView { name: "one", exited: false, attention: Attention::None, observed: true, clear: false },
-            TabView { name: "two", exited: false, attention: Attention::None, observed: false, clear: false },
+            TabView {
+                name: "one",
+                exited: false,
+                attention: Attention::None,
+                observed: true,
+                clear: false,
+                mail: false,
+            },
+            TabView {
+                name: "two",
+                exited: false,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
@@ -914,8 +949,22 @@ mod tests {
     fn tab_bar_marks_active_tab_without_accent_colours() {
         let g = Greys::from(FG, BG);
         let tabs = [
-            TabView { name: "one", exited: false, attention: Attention::None, observed: false, clear: false },
-            TabView { name: "two", exited: true, attention: Attention::None, observed: false, clear: false },
+            TabView {
+                name: "one",
+                exited: false,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+            TabView {
+                name: "two",
+                exited: true,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
         let text: String = row.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
@@ -1015,7 +1064,14 @@ mod tests {
         s.cells = vec![Cell { text: "x".into(), ..Default::default() }; 8];
         s.cursor = Some(Cursor { x: 1, y: 1, shape: haetty_core::CursorShape::Block, blinking: false });
         let g = Greys::from(FG, BG);
-        let tv = |name| TabView { name, exited: false, attention: Attention::None, observed: false, clear: false };
+        let tv = |name| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+        };
         let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
         let out = Compose {
             screen: &s,
@@ -1087,8 +1143,14 @@ mod tests {
     #[test]
     fn a_worker_past_its_context_share_shows_a_dim_clear_mark() {
         let g = Greys::from(FG, BG);
-        let mut tab =
-            TabView { name: "t1 Fix", exited: false, attention: Attention::None, observed: false, clear: true };
+        let mut tab = TabView {
+            name: "t1 Fix",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: true,
+            mail: false,
+        };
         let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
         assert!(marked.contains("/clear"), "{marked}");
         tab.clear = false;
@@ -1098,7 +1160,14 @@ mod tests {
     #[test]
     fn tab_bar_on_the_body_background_with_the_active_tab_underlined() {
         let g = Greys::from(FG, BG);
-        let tv = |name| TabView { name, exited: false, attention: Attention::None, observed: false, clear: false };
+        let tv = |name| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+        };
         let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
         let line = |c: &Cell| c.flags.has(CellFlags::TAB_ACTIVE);
@@ -1113,9 +1182,23 @@ mod tests {
     fn attention_marks_only_on_other_tabs() {
         let g = Greys::from(FG, BG);
         let tabs = [
-            TabView { name: "a", exited: false, attention: Attention::Wait, observed: false, clear: false },
-            TabView { name: "b", exited: false, attention: Attention::Wait, observed: false, clear: false },
-            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false },
+            TabView {
+                name: "a",
+                exited: false,
+                attention: Attention::Wait,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+            TabView {
+                name: "b",
+                exited: false,
+                attention: Attention::Wait,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false, mail: false },
         ];
         let row = tab_bar(&tabs, 0, 60, g);
         let t = text(&row);
@@ -1131,9 +1214,23 @@ mod tests {
     fn ui_colours_follow_the_theme() {
         use haetty_core::theme::Theme;
         let tabs = [
-            TabView { name: "a", exited: false, attention: Attention::None, observed: false, clear: false },
-            TabView { name: "b", exited: false, attention: Attention::Wait, observed: false, clear: false },
-            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false },
+            TabView {
+                name: "a",
+                exited: false,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+            TabView {
+                name: "b",
+                exited: false,
+                attention: Attention::Wait,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false, mail: false },
         ];
         let mut seen = vec![];
         for name in ["IBM 5153 CGA", "IBM 5153 CGA (Black)", "haetty classic"] {

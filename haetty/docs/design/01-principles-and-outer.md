@@ -73,6 +73,14 @@ away. Functions stay; what changes is when they are visible.
   grid, the layout and the bytes the program gets never change while selecting. A drag over the sidebar, the tab
   bar or the settings panel is not a selection; inside the diff overlay and an agent's record it selects their drawn
   text. Reference frames `selection`, `selection-rect`, `selection-diff`.
+- Messages between sessions (stage PT, approved): a tab with messages waiting for its turn to end gets a dim `✉`
+  after its number in the tab bar (beside the observable `◦`; no accent). A Claude Code tab's sidebar Lead gets one
+  `messages` line only when there is something to say: `N waiting · from t3`, `last from t3`, `asked, waiting for the
+  answer` or `stopped`. A worker whose `haetty ask` waits shows `? t3 title · asks` in Workers and a dim `asks` line
+  with the question's first line under it; Enter or a click on that line opens the palette frame as `Answer:` (the
+  same keys, Esc closes it). "Move tab to new window" opens a second window only from the person's palette choice;
+  `haetty handoff --to new-tab` leaves the new session detached (opened from its Workers line), as `haetty task new`
+  does. Nothing else changes; dumps `docs/look/pt-*`.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use crate::agentview::{self, AgentView};
 use crate::keymap::Chord;
+use haetty_proto::wire::MessageState;
+
 use crate::sidebar::{self, GitSummary, Hit, Section, WorkerRow};
 use crate::ui::Greys;
 
@@ -120,18 +122,22 @@ impl Win {
             .zip(lines)
             .map(|(t, l)| {
                 let tab = self.worker_tab(&t.id);
+                let session = tab
+                    .map(|x| x.session.id.clone())
+                    .or_else(|| self.detached_worker(t).map(|s| s.id.clone()))
+                    .unwrap_or_default();
+                let question = self.open_asks.get(&session).map(|(_, q)| q.clone());
+                let text = if question.is_some() { format!("? {} {} · asks", t.id, t.title) } else { l.text };
                 WorkerRow {
-                    text: l.text,
+                    text,
                     agents: tab
                         .and_then(|x| x.claude.as_ref())
                         .map_or(0, |c| c.workers.iter().filter(|a| a.ended_ms.is_none()).count()),
-                    session: tab
-                        .map(|x| x.session.id.clone())
-                        .or_else(|| self.detached_worker(t).map(|s| s.id.clone()))
-                        .unwrap_or_default(),
+                    session,
                     blockers: l.blockers,
                     next: l.next,
                     tokens: l.tokens,
+                    question,
                 }
             })
             .collect()
@@ -237,6 +243,14 @@ impl Win {
             Hit::Agent(id) => {
                 self.sidebar_focus = false;
                 self.open_agent(&id);
+            }
+            Hit::Answer(sid) => {
+                if let Some((_, q)) = self.open_asks.get(&sid).cloned() {
+                    self.sidebar_overlay = false;
+                    self.sidebar_focus = false;
+                    self.palette = Some(crate::ui::Palette::answer(sid, q));
+                    self.recompose();
+                }
             }
             Hit::Worker(sid) => {
                 if let Some(s) = self.detached_workers.iter().find(|s| s.id == sid).cloned() {
@@ -401,11 +415,23 @@ impl Win {
             .into_iter()
             .filter(|s| s.attached == 0 && s.state == haetty_proto::SessionState::Running)
             .filter(|s| self.tabs.iter().all(|t| t.session.id != s.id))
-            .filter(|s| tasks.iter().any(|t| t.is_folder(&super::osc7_path(&s.cwd))))
+            .filter(|s| tasks.iter().any(|t| t.owns(&super::osc7_path(&s.cwd), &s.id)))
             .collect();
-        let changed = tasks != self.tasks || detached != self.detached_workers;
+        let asks: std::collections::HashMap<String, (u64, String)> = if tasks.is_empty() {
+            Default::default()
+        } else {
+            self.client
+                .messages(None)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|m| m.ask && matches!(m.state, MessageState::Queued | MessageState::Delivered))
+                .filter_map(|m| Some((m.from.clone()?, (m.id, haetty_cc::msg::first_line(&m.text.0)))))
+                .collect()
+        };
+        let changed = tasks != self.tasks || detached != self.detached_workers || asks != self.open_asks;
         self.tasks = tasks;
         self.detached_workers = detached;
+        self.open_asks = asks;
         changed
     }
 

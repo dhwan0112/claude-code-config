@@ -799,6 +799,30 @@ also read them with `haetty screen` and `haetty wait event` (off by default, lik
 reach the dev daemon. Notes for writing briefs that do not stop at a permission question are in
 `docs/SELF-HOSTING.md`, "Coordinating workers".
 
+**Messages between sessions.** Tabs running Claude Code can send each other text, and a worker can ask and wait for
+an answer. haetty delivers a message as one paste and one Enter **after the receiving tab's turn ends** — never while
+it waits for a permission question (no message can answer one), never while you have typed at its prompt and not sent
+it, one message per turn. Run them in a tab (Claude Code runs them with its Bash tool):
+
+- `haetty send SESSION|TASK "text"` (or `--file FILE`): queues the message; the receiver sees a header with who sent it
+  and how to answer (`haetty send <sender> "..."`). `haetty send --list [--json]` lists what waits, `haetty send
+  --cancel ID` withdraws one. A message to a tab that waits in `haetty ask` is its answer instead.
+- `haetty ask "question" [--to SESSION|TASK] [--timeout S]`: the question goes to the session that made this worker
+  (`haetty task new`, `haetty handoff`), or `--to`, or only to you; the command waits and prints the answer (exit 0;
+  124 after `--timeout`, 110 s by default so it ends before Claude Code's 120 s Bash limit; 1 when withdrawn). The sidebar's Workers shows `? t3 … · asks` and the question's first
+  line; Enter (or a click) on that line lets you type the answer.
+- `haetty handoff [--to new-tab|new-window|worktree] [--model M]`: the tab writes a hand-over summary (what was done,
+  what is left, the files, when it is done) when its turn ends, then starts a new session with it as the first prompt
+  (`--summary FILE` skips the first part). The new session is a task (`↳` under this tab in Workers; the summary stays
+  in the state folder's `handoffs/`); `haetty wait worker ID` waits for its report. `new-tab` leaves it detached (one
+  click in Workers opens it), `new-window` opens a window for it, `worktree` gives it a branch and worktree.
+
+A tab with messages waiting shows a dim `✉` in the tab bar; its sidebar says how many and from whom. Palette: "Stop
+messages to this tab" empties its queue and refuses further messages in one step ("Receive messages in this tab"
+undoes it); "Move tab to new window" opens the tab in a second window (both windows show the same daemon's sessions;
+"Attach detached sessions" brings a tab into a window). The message text is shown on screen only; logs keep ids and
+sizes. These commands are not part of an MCP server.
+
 **Restarting.** Worker tabs are saved in tab sets like other tabs; after a
 restart the worker's conversation is resumed (`--resume`) without the task
 being submitted again. Tasks are files in the `tasks` folder of the state

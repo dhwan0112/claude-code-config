@@ -214,3 +214,41 @@ polled `status --json`). Commands for a coordinating Claude Code session, in `cr
 - Protected, approved 2026-11-19 (P13, P2): the hooks' executable is the file now at the daemon's path when it was
   replaced in place (`product::live_path`), and a session gets no integration when it is gone; the proxy folder also
   holds `haetty` (Unix; Windows in PW).
+
+### 8.6 Messages between sessions (stage PT, 2026-11-30)
+
+Protected area, approved (the person's text of 2026-11-21, STAGES "PT"): a queued message through which haetty
+delivers text to a session, within §8.4.
+
+- **The queue is the daemon's** (`haetty-daemon/src/messages.rs`, protocol 22): `SendMessage`, `CancelMessage`,
+  `SetReceive` (Control only), `GetMessages` (read-only, on `GetClaude`'s line: Control always, Observe only for an
+  observable session). Texts stay in the daemon's memory; the event log gets `message_sent`, `message_queued`,
+  `message_delivered`, `message_answered`, `message_cancelled` and `messages_receive` with ids, sessions and sizes only.
+- **Delivery** (`Daemon::deliver`, rule `haetty_cc::msg::deliverable`): one program paste (a header naming the sender
+  and how to answer, then the text, control characters dropped) and one Enter, only when §8.4's `ready` holds (a turn
+  finished, not busy, no permission question open or answered within the turn) and the daemon's own input hold is
+  open; one message per turn (the next waits until the turn the previous one started has begun); and not while the
+  person has typed at the idle prompt since their last prompt (their unsent line is not mixed with a message; a
+  session's message to itself excepted). It is tried after every hook and status line, on send and on receive-again.
+  No path answers a permission question: the daemon never writes while `asking`, whatever a client saw.
+- **Asks**: `haetty ask` is a message with `ask` set; the next message sent to the asking session answers it (stored,
+  not pasted) and the command prints it. The receiver is `--to`, else `HAETTY_COORDINATOR` (set in a worker made by
+  `haetty task new` or `haetty handoff`: the session that made it), else the person alone (the sidebar's asks line).
+  The ask is withdrawn when its command ends (time limit: exit 124) or its connection goes.
+- **"Stop messages to this tab"** (palette): the queue emptied and further messages refused in one step;
+  "Receive messages in this tab" undoes it. Default: receive.
+- **`haetty handoff`**: without `--summary`, a message to the session itself (delivered when its turn ends) asks it to
+  write the summary (done, left, files, end condition) to `<state>/handoffs/<session>-<ms>.md` and run `haetty
+  handoff --summary FILE`. With it: a task record without a worktree (`session=`, `parent=`), the summary kept as
+  `<state>/handoffs/<task>.md`, and a new detached session (`worker-command`, `--model`) whose first prompt is the
+  summary and §8.2's report; `--to worktree` makes a normal task instead; `--to new-window` also opens a window for
+  it. The original waits for its report with `haetty wait worker ID`; the sidebar marks a task whose parent is the
+  tab with `↳`.
+- **Windows**: "Move tab to new window" detaches the tab and starts this executable with `HAETTY_ATTACH=<session>`: a
+  window that attaches only that session and never rotates or writes the tab sets (the first window keeps them). Two
+  windows of one daemon share its sessions; "Attach detached sessions" brings a tab into an existing window.
+- Not in `haetty mcp` (P5): what external tools may send is the person's decision in P8.
+- Tests: `tests/messages.rs` (a real daemon, fake `claude`s recording every byte: 0 bytes before a turn and during a
+  question, one whole paste and Enter after, one per turn, cancel, the person's typing, Stop messages, Observe cannot
+  send, an ask answered without a paste, withdrawn when its client goes; no `Origin::Human` in the message code);
+  `scripts/e2e/messages.sh` (35 checks under Xvfb).

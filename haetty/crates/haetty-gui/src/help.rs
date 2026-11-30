@@ -102,6 +102,36 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "send",
+        usage: "haetty send SESSION|TASK TEXT | --file FILE | --cancel ID | --list [--json]",
+        about: "queue a message for a Claude Code tab: pasted as a program when its turn ends, never during a permission question; a message to a tab that waits in `haetty ask` is its answer",
+        options: &[
+            ("--file FILE", "the text from a file (- for standard input; at most 32 KiB)"),
+            ("--cancel ID", "withdraw a message that was not delivered yet"),
+            ("--list", "the messages and questions waiting"),
+            ("--json", "with --list: a JSON array"),
+        ],
+    },
+    Sub {
+        name: "ask",
+        usage: "haetty ask [--to SESSION|TASK] [--timeout SECONDS] QUESTION",
+        about: "ask the coordinating session (or --to, or only the person) and wait: the answer is printed (exit 0); 124 at the time limit, 1 when withdrawn",
+        options: &[
+            ("--to SESSION|TASK", "who gets the question (default: the session that made this worker, else the person)"),
+            ("--timeout SECONDS", "give up after this long (default 110, under the 120 s Claude Code gives a Bash command; for longer, also raise the tool's timeout or run it in the background)"),
+        ],
+    },
+    Sub {
+        name: "handoff",
+        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE]",
+        about: "hand this session's work to a new one: it writes a summary (what was done, what is left, the files, the end condition), and a new session starts with it; its report: haetty wait worker ID",
+        options: &[
+            ("--to WHERE", "new-tab (default; detached until opened from the sidebar), new-window, or worktree (a task on a new branch)"),
+            ("--model MODEL", "Claude Code's --model for the new session"),
+            ("--summary FILE", "the summary is written: start the new session now"),
+        ],
+    },
+    Sub {
         name: "run",
         usage: "haetty run [--summary-lines N] -- COMMAND [ARGS...]",
         about: "run a command quietly: its output goes to a run log; the terminal gets the exit code, the error lines and the last lines",

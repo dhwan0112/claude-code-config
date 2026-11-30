@@ -14,7 +14,7 @@ use crate::tasks::{self, Task};
 
 /// The session in the task's worktree: a running one first, then the newest.
 pub fn task_session<'a>(t: &Task, list: &'a [SessionInfo]) -> Option<&'a SessionInfo> {
-    let mut mine: Vec<&SessionInfo> = list.iter().filter(|s| t.is_folder(&crate::app::osc7_path(&s.cwd))).collect();
+    let mut mine: Vec<&SessionInfo> = list.iter().filter(|s| t.owns(&crate::app::osc7_path(&s.cwd), &s.id)).collect();
     mine.sort_by_key(|s| (s.state != SessionState::Running, std::cmp::Reverse(s.created_ms)));
     mine.first().copied()
 }
@@ -215,6 +215,8 @@ pub struct NewTask {
     pub repo: Option<String>,
     pub base: Option<String>,
     pub json: bool,
+    /// The session that made the task (`haetty handoff --to worktree`); else this process's tab, when it has one.
+    pub parent: Option<String>,
 }
 
 pub const TASK_USAGE: &str = "usage: haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] \
@@ -320,7 +322,7 @@ pub fn task_new(n: &NewTask) -> (String, i32) {
     }
 }
 
-fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
+pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
     let mut draft = n.draft.clone();
     if let Some(b) = &n.brief {
         draft.description = read_brief(b)?;
@@ -342,18 +344,47 @@ fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
         Err(ConnectError::NotRunning) => return Err("no haetty daemon runs: open haetty first".into()),
         Err(e) => return Err(e.to_string()),
     };
-    let t = tasks::create(&tasks::dir(), &draft, &repo, &base)?;
+    let parent = n.parent.clone().or_else(|| {
+        let own = std::env::var(haetty_proto::product::SESSION_ENV).ok()?;
+        client.list_sessions().ok()?.iter().any(|s| s.id == own).then_some(own)
+    });
+    let mut t = tasks::create(&tasks::dir(), &draft, &repo, &base)?;
     log::info!("orchestrator: task {} made from the command line (worktree and branch created)", t.id);
+    if let Some(p) = &parent {
+        t.parent = p.clone();
+        tasks::save(&tasks::dir(), &t).map_err(|e| e.to_string())?;
+    }
+    let mut args = tasks::worker_args(base_args, &t);
+    args.push(t.prompt());
+    let (spec, observe) = spec(&cfg, program, args, &t.worktree, parent.as_deref());
+    let sid = client.create(spec).map_err(|e| format!("task {} made, worker not started: {e}", t.id))?;
+    let observable = observe && client.set_observable(&sid, true).is_ok();
+    client.disconnect();
+    Ok((t, sid, observable))
+}
+
+/// A worker session as the GUI would make it (theme, scrollback, engine, integration, saving mode from the config),
+/// with the coordinating session for `haetty ask`; and whether workers start observable.
+pub fn spec(
+    cfg: &crate::config::Config,
+    program: &str,
+    args: Vec<String>,
+    folder: &str,
+    coordinator: Option<&str>,
+) -> (CreateSpec, bool) {
     let (theme, _) = cfg.resolve_theme(&haetty_proto::paths::config_dir());
     let inherited: Vec<(String, String)> =
         std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
-    let mut args = tasks::worker_args(base_args, &t);
-    args.push(t.prompt());
+    let mut env = worker_env(inherited, cfg.saving_mode && haetty_cc::settings::is_claude(program));
+    env.retain(|(k, _)| k != crate::msgcli::COORDINATOR_ENV);
+    if let Some(c) = coordinator {
+        env.push((crate::msgcli::COORDINATOR_ENV.into(), c.into()));
+    }
     let spec = CreateSpec {
-        program: program.clone(),
+        program: program.into(),
         args,
-        cwd: Some(t.worktree.clone()),
-        env: worker_env(inherited, cfg.saving_mode && haetty_cc::settings::is_claude(program)),
+        cwd: Some(folder.into()),
+        env,
         size: Grid { cols: 120, rows: 36, cell_width: 0, cell_height: 0 },
         scrollback_limit: cfg.scrollback_limit as u64,
         default_fg: rgb(theme.foreground),
@@ -365,10 +396,22 @@ fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
         ide_integration: false,
         engine: cfg.engine.name().into(),
     };
-    let sid = client.create(spec).map_err(|e| format!("task {} made, worker not started: {e}", t.id))?;
-    let observable = cfg.observe_workers && client.set_observable(&sid, true).is_ok();
-    client.disconnect();
-    Ok((t, sid, observable))
+    (spec, cfg.observe_workers)
+}
+
+/// A new window of this executable that shows only the session `sid` (it must be detached first).
+pub fn open_window(sid: &str) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    std::process::Command::new(exe)
+        .arg("gui")
+        .env(crate::msgcli::ATTACH_ENV, sid)
+        .env_remove(haetty_proto::product::SESSION_ENV)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("a new window did not start: {e}"))
 }
 
 #[cfg(test)]

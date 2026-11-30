@@ -139,7 +139,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     let a = fake(&client, &dir, "a");
     let b = fake(&client, &dir, "b");
 
-    // 1. Before any turn: queued, nothing reaches the program.
     hook(&ep, &b.id, "SessionStart", &format!(r#"{{"session_id":"c-{}"}}"#, b.id));
     let m1 =
         client.send_message(Some(&a.id), "t1", Some(&b.id), false, "first\u{1b}[2~ line\nsecond").unwrap().unwrap();
@@ -148,7 +147,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     let i = claude_until(&b.s, |i| i.messages.queued == 1);
     assert_eq!(i.messages.last_from, "t1", "the receiver sees who sent it");
 
-    // 2. A turn with a permission question: still nothing, also after the person's answer, until the turn ends.
     hook(&ep, &b.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, b.id));
     hook(&ep, &b.id, "PermissionRequest", &format!(r#"{{"session_id":"c-{}","tool_name":"Bash"}}"#, b.id));
     claude_until(&b.s, |i| i.asking);
@@ -170,7 +168,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     }
     assert_eq!(state(&client, m1), MessageState::Delivered);
 
-    // 3. One message per turn: the second waits for the turn the first one starts.
     let m2 = client.send_message(None, "", Some(&b.id), false, "two").unwrap().unwrap();
     let m3 = client.send_message(None, "", Some(&b.id), false, "three").unwrap().unwrap();
     let after_m1 = settled(&b.got);
@@ -180,14 +177,12 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     until("the second message did not arrive", || read(&b.got).contains("]\rtwo"));
     assert_eq!(state(&client, m2), MessageState::Delivered);
 
-    // 4. Cancel: a waiting message never arrives.
     assert_eq!(client.cancel_message(m3).unwrap(), Ok(m3));
     assert!(client.cancel_message(m3).unwrap().is_err(), "twice");
     hook(&ep, &b.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, b.id));
     turn_ends(&ep, &b, 3);
     assert!(!settled(&b.got).contains("three"), "a cancelled message never arrives");
 
-    // 5. The person typed at the idle prompt: a message waits for the next turn.
     b.s.handle.write(Origin::Human, b"x".to_vec());
     let m4 = client.send_message(None, "", Some(&b.id), false, "four").unwrap().unwrap();
     assert!(!settled(&b.got).contains("four"), "not mixed into the person's line");
@@ -196,7 +191,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     until("the fourth message did not arrive", || read(&b.got).contains("]\rfour"));
     assert_eq!(state(&client, m4), MessageState::Delivered);
 
-    // 6. Stop messages: the queue emptied and further messages refused, in one step.
     hook(&ep, &b.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, b.id));
     let m5 = client.send_message(None, "", Some(&b.id), false, "five").unwrap().unwrap();
     client.set_receive(&b.id, false).unwrap();
@@ -208,7 +202,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     client.set_receive(&b.id, true).unwrap();
     claude_until(&b.s, |i| i.messages.receive);
 
-    // 7. An Observe client cannot send, cancel or stop.
     let obs = Client::connect(&ep, Role::Observe, "messages-observer").unwrap();
     let r = obs.send_message(None, "", Some(&b.id), false, "seven");
     assert!(r.is_err(), "Observe: {r:?}");
@@ -216,7 +209,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     assert!(r.is_err(), "Observe: {r:?}");
     obs.disconnect();
 
-    // 8. An ask: the question to the other tab, the answer to the asking command, no paste into the asker.
     hook(&ep, &a.id, "SessionStart", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
     hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
     claude_until(&a.s, |i| i.busy);
@@ -232,7 +224,6 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     turn_ends(&ep, &a, 1);
     assert_eq!(settled(&a.got), "", "an answer is not pasted into the asker");
 
-    // 9. The asking command goes: its open question is withdrawn.
     let q2 = asker.send_message(Some(&a.id), "", None, true, "for the person").unwrap().unwrap();
     assert_eq!(state(&client, q2), MessageState::Queued);
     asker.disconnect();
@@ -240,10 +231,10 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     let l = client.messages(Some(&a.id)).unwrap();
     assert!(l.iter().all(|m| m.state != MessageState::Queued));
 
-    // The message code sends no Human input.
     for (name, src) in [
         ("haetty-cc/src/msg.rs", include_str!("../../haetty-cc/src/msg.rs")),
         ("haetty-daemon/src/messages.rs", include_str!("../../haetty-daemon/src/messages.rs")),
+        ("haetty-gui/src/msgcli.rs", include_str!("../src/msgcli.rs")),
     ] {
         assert!(!src.contains("Origin::Human"), "{name} must not send Human input");
     }
