@@ -17,8 +17,8 @@ pub const COORDINATOR_ENV: &str = "HAETTY_COORDINATOR";
 /// A window started for one session (`haetty handoff --to new-window`, "Move tab to new window"): it shows only that one.
 pub const ATTACH_ENV: &str = "HAETTY_ATTACH";
 
-pub const SEND_USAGE: &str = "usage: haetty send SESSION|TASK TEXT | haetty send SESSION|TASK --file FILE | \
-     haetty send --cancel ID | haetty send --list [--json]";
+pub const SEND_USAGE: &str = "usage: haetty send SESSION|TASK TEXT [--wait [--timeout S]] | haetty send SESSION|TASK \
+     --file FILE [--wait] | haetty send --cancel ID | haetty send --list [--json]";
 /// Under the 120 s Claude Code gives a Bash command by default, so the command ends before the tool kills it.
 pub const ASK_TIMEOUT: u64 = 110;
 
@@ -28,20 +28,51 @@ pub const HANDOFF_USAGE: &str =
 
 #[derive(Debug, PartialEq)]
 pub enum Send {
-    Text { to: String, text: Option<String>, file: Option<String> },
+    /// `wait`: seconds to wait until it is delivered or answered (stage PL), `None` to return at once.
+    Text {
+        to: String,
+        text: Option<String>,
+        file: Option<String>,
+        wait: Option<u64>,
+    },
     Cancel(u64),
-    List { json: bool },
+    List {
+        json: bool,
+    },
 }
 
 pub fn parse_send(args: &[String]) -> Result<Send, String> {
+    let mut wait = None;
+    let mut rest: Vec<String> = vec![];
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--wait" => wait = Some(wait.unwrap_or(ASK_TIMEOUT)),
+            "--timeout" => {
+                let n = it.next().and_then(|v| v.parse().ok()).ok_or(SEND_USAGE)?;
+                wait = Some(n);
+            }
+            _ => rest.push(a.clone()),
+        }
+    }
+    match parse_send_plain(&rest)? {
+        Send::Text { to, text, file, .. } => Ok(Send::Text { to, text, file, wait }),
+        _ if wait.is_some() => Err(SEND_USAGE.into()),
+        other => Ok(other),
+    }
+}
+
+fn parse_send_plain(args: &[String]) -> Result<Send, String> {
     match args {
         [c, id] if c == "--cancel" => id.parse().map(Send::Cancel).map_err(|_| SEND_USAGE.to_string()),
         [l] if l == "--list" => Ok(Send::List { json: false }),
         [l, j] | [j, l] if l == "--list" && j == "--json" => Ok(Send::List { json: true }),
         [to, f, file] if f == "--file" && !to.starts_with('-') => {
-            Ok(Send::Text { to: to.clone(), text: None, file: Some(file.clone()) })
+            Ok(Send::Text { to: to.clone(), text: None, file: Some(file.clone()), wait: None })
         }
-        [to, text] if !to.starts_with('-') => Ok(Send::Text { to: to.clone(), text: Some(text.clone()), file: None }),
+        [to, text] if !to.starts_with('-') => {
+            Ok(Send::Text { to: to.clone(), text: Some(text.clone()), file: None, wait: None })
+        }
         _ => Err(SEND_USAGE.into()),
     }
 }
@@ -155,7 +186,10 @@ fn read_text(path: &str) -> Result<String, String> {
 pub fn send(cmd: &Send) -> (String, i32) {
     match send_inner(cmd) {
         Ok(s) => (s, 0),
-        Err(e) => (format!("haetty send: {e}"), 1),
+        Err(e) => {
+            let code = if e.contains(" still waits for ") { 124 } else { 1 };
+            (format!("haetty send: {e}"), code)
+        }
     }
 }
 
@@ -175,7 +209,7 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
                 .collect();
             Ok(if *json { list_json(&waiting) } else { list_text(&waiting) })
         }
-        Send::Text { to, text, file } => {
+        Send::Text { to, text, file, wait } => {
             let text = match (text, file) {
                 (Some(t), _) => t.clone(),
                 (None, Some(f)) => read_text(f)?,
@@ -187,7 +221,23 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
             let from = own_session(&list);
             let name = from.as_deref().map(|f| name_of(f, &list, &tasks)).unwrap_or_default();
             let id = c.send_message(from.as_deref(), &name, Some(&to), false, &text).map_err(r)??;
-            let state = c.messages(Some(&to)).map_err(r)?.into_iter().find(|m| m.id == id).map(|m| m.state);
+            let mut state = c.messages(Some(&to)).map_err(r)?.into_iter().find(|m| m.id == id).map(|m| m.state);
+            if let Some(secs) = wait {
+                let end = Instant::now() + Duration::from_secs(*secs);
+                while state == Some(MessageState::Queued) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(300));
+                    state = c.messages(Some(&to)).map_err(r)?.into_iter().find(|m| m.id == id).map(|m| m.state);
+                }
+                match state {
+                    Some(MessageState::Queued) => {
+                        return Err(format!(
+                            "message {id} still waits for {to} after {secs} s (withdraw: haetty send --cancel {id})"
+                        ))
+                    }
+                    Some(MessageState::Cancelled) | None => return Err(format!("message {id} was withdrawn")),
+                    _ => {}
+                }
+            }
             Ok(match state {
                 Some(MessageState::Answered) => format!("message {id} answered the question of {to}"),
                 Some(MessageState::Delivered) => format!("message {id} delivered to {to}"),
@@ -397,12 +447,21 @@ mod tests {
     fn arguments() {
         assert_eq!(
             parse_send(&v(&["t3", "go on"])),
-            Ok(Send::Text { to: "t3".into(), text: Some("go on".into()), file: None })
+            Ok(Send::Text { to: "t3".into(), text: Some("go on".into()), file: None, wait: None })
         );
         assert_eq!(
             parse_send(&v(&["s1", "--file", "a.md"])),
-            Ok(Send::Text { to: "s1".into(), text: None, file: Some("a.md".into()) })
+            Ok(Send::Text { to: "s1".into(), text: None, file: Some("a.md".into()), wait: None })
         );
+        assert_eq!(
+            parse_send(&v(&["t3", "go on", "--wait"])),
+            Ok(Send::Text { to: "t3".into(), text: Some("go on".into()), file: None, wait: Some(ASK_TIMEOUT) })
+        );
+        assert_eq!(
+            parse_send(&v(&["--wait", "--timeout", "30", "s1", "--file", "a.md"])),
+            Ok(Send::Text { to: "s1".into(), text: None, file: Some("a.md".into()), wait: Some(30) })
+        );
+        assert!(parse_send(&v(&["--list", "--wait"])).is_err());
         assert_eq!(parse_send(&v(&["--cancel", "4"])), Ok(Send::Cancel(4)));
         assert_eq!(parse_send(&v(&["--json", "--list"])), Ok(Send::List { json: true }));
         assert!(parse_send(&v(&["--cancel", "x"])).is_err());

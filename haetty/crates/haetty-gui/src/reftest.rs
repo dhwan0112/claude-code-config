@@ -435,6 +435,8 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             folded: &[],
             hidden: &[],
             tokens: None,
+            lessons: None,
+            mark: false,
             now_ms: NOW_MS,
             selected,
         };
@@ -530,6 +532,68 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "workers",
         Compose { tab_bar: Some(bar), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
+    let lessons = crate::sidebar::LessonsModel {
+        summary: "3 open · rules 137, 86 none".into(),
+        waiting: vec!["names".into()],
+        reasons: vec![("stable".into(), "t5 blocked: no deny rule yet".into())],
+    };
+    let rows = [crate::sidebar::WorkerRow {
+        text: format!("{} t4 lesson: names · running", W::Running.glyph()),
+        session: "s4".into(),
+        summary: Some("/state/tasks/t4.briefing.md".into()),
+        ..Default::default()
+    }];
+    let info = ClaudeInfo { turns: 3, name: "Fix the parser".into(), updated_ms: NOW_MS - 2_000, ..Default::default() };
+    let m = crate::sidebar::Model {
+        claude: Some(&info),
+        folder: "~/projects/haetty".into(),
+        root: "/home/u/projects/haetty".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &rows,
+        log: &[],
+        unintegrated: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: Some(&lessons),
+        mark: true,
+        now_ms: NOW_MS,
+        selected: None,
+    };
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
+    out.push((
+        "lessons-sidebar",
+        Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+    let keys = crate::keymap::Keymap::default();
+    let mut note =
+        ui::Palette::note("rejected · src/parser.rs:12-18 is attached".into(), vec!["names".into(), "stable".into()]);
+    note.query = "the loop bound again".into();
+    note.note_step();
+    note.query = "na".into();
+    let s = screen(COLS, ROWS, &["> ", ""], Some((2, 0)));
+    out.push(("lessons-note", Compose { palette: Some((&note, &keys)), ..compose(&s) }.build(), None, None));
+    let book = haetty_cc::lessons::Book::parse(
+        "# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident\n\
+         L1\t2026-12-01T09:00:00Z\tsrc/parser.rs:12-18\trejected\tthe loop bound again\tnames\topen\t\t\t\n\
+         L2\t2026-12-01T09:20:00Z\t\tnote\tlen used as an index\tnames\topen\t\t\t\n\
+         L3\t2026-12-01T09:40:00Z\t\tnote\ta test talked to the stable daemon\tstable\topen\t\t\tyes\n\
+         L4\t2026-11-30T15:00:00Z\t\trepeated-failure\tgate pipefail\tgate\tencoded\t#93 scripts/gate.sh\t\t\n",
+    );
+    let rules = haetty_cc::lessons::Rules { total: 137, none: 86, partial: 18 };
+    let view = crate::lessonview::LessonView::list(&book, Some(&rules), &[]);
+    let s = screen(COLS, ROWS, &[""], Some((0, 0)));
+    out.push((
+        "lessons-overlay",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
         None,
         None,
     ));
@@ -1185,4 +1249,132 @@ fn update_selection_dumps() {
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..compose(&s, &t.palette) }.build();
     let cv = render(&mut painter, &selected(diff, (point(3, 60), point(5, 80)), false), None, None);
     std::fs::write(dir.join("px-diff.png"), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+}
+
+/// `docs/look/pl-*.png` (stage PL): the correction mark, the Lessons section and a summary line, the note line and the
+/// Lessons overlay, wide and narrow, in the three built-in themes; with PT's message marks (the tab's `✉`, the
+/// sidebar's `messages` line), which PT showed only wide and in the default theme.
+/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ignored`
+#[test]
+#[ignore]
+fn update_lessons_dumps() {
+    use haetty_cc::orch::WorkerState as W;
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let lessons = crate::sidebar::LessonsModel {
+        summary: "3 open · rules 137, 86 none".into(),
+        waiting: vec!["names".into()],
+        reasons: vec![("stable".into(), "t5 blocked: no deny rule yet".into())],
+    };
+    let rows = [crate::sidebar::WorkerRow {
+        text: format!("{} t4 lesson: names · running", W::Running.glyph()),
+        session: "s4".into(),
+        summary: Some("/state/tasks/t4.briefing.md".into()),
+        ..Default::default()
+    }];
+    let info = ClaudeInfo {
+        turns: 3,
+        name: "Fix the parser".into(),
+        model: "Opus".into(),
+        updated_ms: NOW_MS - 2_000,
+        messages: haetty_proto::wire::MessageMarks { queued: 1, receive: true, asking: false, last_from: "t1".into() },
+        ..Default::default()
+    };
+    let book = haetty_cc::lessons::Book::parse(
+        "# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident\n\
+         L1\t2026-12-01T09:00:00Z\tsrc/parser.rs:12-18\trejected\tthe loop bound again\tnames\topen\t\t\t\n\
+         L2\t2026-12-01T09:20:00Z\t\tnote\tlen used as an index\tnames\topen\t\t\t\n\
+         L3\t2026-12-01T09:40:00Z\t\tnote\ta test talked to the stable daemon\tstable\topen\t\t\tyes\n\
+         L4\t2026-11-30T15:00:00Z\t\trepeated-failure\tgate pipefail\tgate\tencoded\t#93 scripts/gate.sh\t\t\n",
+    );
+    let rules = haetty_cc::lessons::Rules { total: 137, none: 86, partial: 18 };
+    let keys = crate::keymap::Keymap::default();
+    fn write(painter: &mut Painter, dir: &Path, name: String, snap: &Snapshot) {
+        let cv = render(painter, snap, None, None);
+        std::fs::write(dir.join(format!("{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    }
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let tabs = [
+            TabView {
+                name: "Fix the parser",
+                exited: false,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: true,
+            },
+            TabView {
+                name: "logs",
+                exited: false,
+                attention: Attention::None,
+                observed: false,
+                clear: false,
+                mail: false,
+            },
+        ];
+        for (size, cols, panel_cols) in [("wide", 110u16, 36usize), ("narrow", 64u16, PANEL_COLS)] {
+            let rows_n = 20u16;
+            let area = rows_n as usize - 1;
+            let m = crate::sidebar::Model {
+                claude: Some(&info),
+                folder: "~/projects/haetty".into(),
+                root: "/home/u/projects/haetty".into(),
+                branch: Some("main".into()),
+                git: None,
+                workers: &rows,
+                log: &[],
+                unintegrated: false,
+                folded: &[],
+                hidden: &[],
+                tokens: None,
+                lessons: Some(&lessons),
+                mark: true,
+                now_ms: NOW_MS,
+                selected: None,
+            };
+            let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
+            let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
+            let base = Compose {
+                cols,
+                rows: rows_n,
+                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                panel: Some(panel),
+                ..compose(&s, &t.palette)
+            };
+            write(&mut painter, &dir, format!("pl-sidebar-{size}-{slug}"), &base.build());
+            let mut note = ui::Palette::note(
+                "rejected · src/parser.rs:12-18 is attached".into(),
+                vec!["names".into(), "stable".into()],
+            );
+            note.query = "the loop bound again".into();
+            note.note_step();
+            note.query = "na".into();
+            let s = screen_in(&t, cols, area as u16, &["> ", ""], Some((2, 0)));
+            let c = Compose {
+                cols,
+                rows: rows_n,
+                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                palette: Some((&note, &keys)),
+                ..compose(&s, &t.palette)
+            };
+            write(&mut painter, &dir, format!("pl-note-{size}-{slug}"), &c.build());
+            let view = crate::lessonview::LessonView::list(&book, Some(&rules), &[]);
+            let c = Compose {
+                cols,
+                rows: rows_n,
+                tab_bar: Some(ui::tab_bar(&tabs, 0, cols as usize, g)),
+                settings: Some((view.draw(cols as usize, area, g), None)),
+                ..compose(&s, &t.palette)
+            };
+            write(&mut painter, &dir, format!("pl-overlay-{size}-{slug}"), &c.build());
+        }
+    }
 }

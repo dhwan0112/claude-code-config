@@ -103,10 +103,12 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "send",
-        usage: "haetty send SESSION|TASK TEXT | --file FILE | --cancel ID | --list [--json]",
+        usage: "haetty send SESSION|TASK TEXT | --file FILE [--wait [--timeout S]] | --cancel ID | --list [--json]",
         about: "queue a message for a Claude Code tab: pasted as a program when its turn ends, never during a permission question; a message to a tab that waits in `haetty ask` is its answer",
         options: &[
             ("--file FILE", "the text from a file (- for standard input; at most 32 KiB)"),
+            ("--wait", "return when it is delivered or answered (exit 0), 124 after the time limit, 1 when withdrawn"),
+            ("--timeout S", "with --wait: seconds (default 110, under Claude Code's 120 s for a command)"),
             ("--cancel ID", "withdraw a message that was not delivered yet"),
             ("--list", "the messages and questions waiting"),
             ("--json", "with --list: a JSON array"),
@@ -129,6 +131,19 @@ pub const SUBS: &[Sub] = &[
             ("--to WHERE", "new-tab (default; detached until opened from the sidebar), new-window, or worktree (a task on a new branch)"),
             ("--model MODEL", "Claude Code's --model for the new session"),
             ("--summary FILE", "the summary is written: start the new session now"),
+        ],
+    },
+    Sub {
+        name: "lesson",
+        usage: "haetty lesson add TEXT [--group NAME] [--incident] [--at FILE[:A-B]] [--commit HASH] | list [--json] | show ID | drop ID | move ID GROUP | encode GROUP [--model MODEL] | encoded GROUP --by CHECK [--rule N]",
+        about: "notes on corrections, kept in the repository's .haetty/lessons.tsv: add one (the tab's correction candidate is attached), list them by group, hand a group to a worker that makes its check (encode), or record a check made by hand (encoded)",
+        options: &[
+            ("--group NAME", "the group the note belongs to; two open notes in a group ask for a check"),
+            ("--incident", "an incident that cannot be undone or touched the real environment: one note asks for a check"),
+            ("--at FILE[:A-B]", "where it happened, when no candidate gives it"),
+            ("--commit HASH", "the commit that shows it"),
+            ("--by CHECK", "encoded: the check's name (a script, a test or a lint)"),
+            ("--rule N", "encoded: the docs/RULES.md row it enforces; a row that says none is changed to name the check"),
         ],
     },
     Sub {

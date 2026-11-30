@@ -35,6 +35,8 @@ pub struct Task {
     pub session: String,
     /// The session that handed over to this one (`haetty handoff`), or that made the task (`haetty task new`).
     pub parent: String,
+    /// The lesson group the worker encodes (stage PL, `haetty lesson encode`).
+    pub lesson: String,
 }
 
 impl Task {
@@ -109,6 +111,7 @@ pub fn format(t: &Task) -> String {
         ("created_ms", &t.created_ms.to_string()),
         ("session", &t.session),
         ("parent", &t.parent),
+        ("lesson", &t.lesson),
     ] {
         s.push_str(&format!("{k}={}\n", esc(v)));
     }
@@ -136,6 +139,7 @@ pub fn parse(text: &str) -> Option<Task> {
             "created_ms" => t.created_ms = v.parse().unwrap_or(0),
             "session" => t.session = v,
             "parent" => t.parent = v,
+            "lesson" => t.lesson = v,
             _ => {}
         }
     }
@@ -305,6 +309,7 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
             .map_or(0, |d| d.as_millis() as u64),
         session: String::new(),
         parent: String::new(),
+        lesson: String::new(),
     };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(&t.briefing, briefing_text(&t)).map_err(|e| e.to_string())?;
@@ -347,6 +352,7 @@ mod tests {
             created_ms: 7,
             session: String::new(),
             parent: "s9".into(),
+            lesson: "names".into(),
         };
         assert_eq!(parse(&format(&t)), Some(t.clone()));
         assert!(parse("# x\nid=t1\n").is_none(), "no worktree: not a task");

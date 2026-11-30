@@ -53,6 +53,10 @@ pub enum Action {
     MessageWorker,
     /// `git worktree remove` for a task whose worker is closed.
     RemoveTaskWorktree,
+    /// The note line for a correction (stage PL).
+    NoteCorrection,
+    /// The Lessons overlay (stage PL).
+    Lessons,
     /// Allow or stop observe-only readers (`haetty screen`, `haetty events`)
     /// for the active tab (DESIGN.md §6.1).
     ToggleObserve,
@@ -95,6 +99,8 @@ impl Action {
             Action::DetachTab => "detach_tab".into(),
             Action::MoveTabToNewWindow => "move_tab_to_new_window".into(),
             Action::StopMessages => "stop_messages".into(),
+            Action::NoteCorrection => "note_correction".into(),
+            Action::Lessons => "lessons".into(),
             Action::ReceiveMessages => "receive_messages".into(),
             Action::NewTask => "new_task".into(),
             Action::MessageWorker => "message_worker".into(),
@@ -133,6 +139,8 @@ impl Action {
             Action::DetachTab => "Detach tab (keeps running)".into(),
             Action::MoveTabToNewWindow => "Move tab to new window".into(),
             Action::StopMessages => "Stop messages to this tab".into(),
+            Action::NoteCorrection => "Note a correction".into(),
+            Action::Lessons => "Lessons".into(),
             Action::ReceiveMessages => "Receive messages in this tab".into(),
             Action::NewTask => "New task (a worker in a git worktree)".into(),
             Action::MessageWorker => "Message the worker".into(),
@@ -169,6 +177,8 @@ impl Action {
             "detach_tab" => Action::DetachTab,
             "move_tab_to_new_window" => Action::MoveTabToNewWindow,
             "stop_messages" => Action::StopMessages,
+            "note_correction" => Action::NoteCorrection,
+            "lessons" => Action::Lessons,
             "receive_messages" => Action::ReceiveMessages,
             "new_task" => Action::NewTask,
             "message_worker" => Action::MessageWorker,
@@ -217,6 +227,8 @@ impl Action {
             Action::StopMessages,
             Action::ReceiveMessages,
             Action::RemoveTaskWorktree,
+            Action::NoteCorrection,
+            Action::Lessons,
             Action::Settings,
             Action::Updates,
             Action::ReloadConfig,
@@ -320,6 +332,8 @@ impl Default for Keymap {
         b("ctrl+shift+e", Action::FocusSidebar);
         // Claude Code binds Ctrl+R (history search), not this.
         b("ctrl+shift+r", Action::RenameTab);
+        // Claude Code binds Ctrl+N (next history line), not this.
+        b("ctrl+shift+n", Action::NoteCorrection);
         // Claude Code binds Ctrl+C (interrupt), not this.
         b("ctrl+shift+c", Action::Copy);
         b("ctrl+shift+v", Action::Paste);

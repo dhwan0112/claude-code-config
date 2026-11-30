@@ -47,6 +47,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_inline.rs"]
 mod app_inline;
+#[path = "app_lessons.rs"]
+mod app_lessons;
 #[path = "app_select.rs"]
 mod app_select;
 #[path = "app_settings.rs"]
@@ -354,6 +356,11 @@ struct Win {
     sidebar_focus: bool,
     sidebar_press: bool,
     agent_view: Option<crate::agentview::AgentView>,
+    /// The Lessons overlay, or a summary file read-only (stage PL).
+    lesson_view: Option<crate::lessonview::LessonView>,
+    /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
+    lessons: app_lessons::LessonsState,
+    lessons_at: Option<Instant>,
     /// The next redraw of running agents' elapsed times (each second).
     sidebar_second: Option<Instant>,
     /// "All agents": the tab of each line in the palette.
@@ -589,6 +596,9 @@ impl App {
             sidebar_focus: false,
             sidebar_press: false,
             agent_view: None,
+            lesson_view: None,
+            lessons: Default::default(),
+            lessons_at: None,
             sidebar_second: None,
             agent_pick: vec![],
             diff: None,
@@ -1466,7 +1476,7 @@ impl Win {
     /// An edit by Claude Code in the active tab: with `diff-after-edit` on, the overlay opens on that file, or the
     /// open one switches to it. Never over the palette or the settings panel, never while the tab awaits permission.
     fn after_edit(&mut self, path: &str) {
-        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.agent_view.is_some();
+        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal();
         let tab = self.tab();
         if !after_edit_allowed(self.cfg.diff_after_edit, tab.asking(), tab.attention(), busy) {
             return;
@@ -1491,7 +1501,7 @@ impl Win {
             self.recompose();
         }
         let Some(p) = p else { return };
-        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.agent_view.is_some();
+        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal();
         if busy || self.tab().ide_seen == Some(p.id) {
             return;
         }
@@ -1766,6 +1776,8 @@ impl Win {
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),
             Action::AllAgents => self.open_all_agents(),
+            Action::NoteCorrection => self.open_note(),
+            Action::Lessons => self.open_lessons(),
             Action::FocusSidebar => self.focus_sidebar(),
             Action::AttachDetached => {
                 let n = self.attach_detached();
@@ -2093,10 +2105,14 @@ impl Win {
             new_hits = hits;
             rows
         });
-        let agent_rows = self.agent_view.as_ref().map(|v| {
-            let w = (self.grid.cols as usize).saturating_sub(docked);
-            (v.draw(w, area, g, now_ms()), None)
-        });
+        let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+            (None, Some(v)) => {
+                let w = (self.grid.cols as usize).saturating_sub(docked);
+                Some((v.draw(w, area, g, now_ms()), None))
+            }
+            (None, None) => None,
+        };
         let settings = settings.or(agent_rows);
         let mut next = Compose {
             screen,
@@ -2155,8 +2171,7 @@ impl Win {
         let snap = self.tab().snap.as_ref()?;
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let row = row.checked_sub(self.top())?;
-        if col >= self.grid.cols.saturating_sub(self.panel_cols().max(self.overlay_cols())) || self.agent_view.is_some()
-        {
+        if col >= self.grid.cols.saturating_sub(self.panel_cols().max(self.overlay_cols())) || self.over_terminal() {
             return None;
         }
         snap.cell(col, row)?.link.clone()
@@ -2280,8 +2295,14 @@ impl Win {
                 return;
             }
             let action = self.keys.action(&chord);
-            if action.is_none() && (self.agent_view.is_some() || self.sidebar_keys()) {
-                let taken = if self.agent_view.is_some() { self.agent_key(&chord) } else { self.sidebar_key(&chord) };
+            if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
+                let taken = if self.lesson_view.is_some() {
+                    self.lesson_key(&chord)
+                } else if self.agent_view.is_some() {
+                    self.agent_key(&chord)
+                } else {
+                    self.sidebar_key(&chord)
+                };
                 if taken {
                     if let Some(c) = code {
                         self.swallowed.insert(c);
@@ -2376,7 +2397,7 @@ impl Win {
             }
             return;
         }
-        if self.palette.is_some() || self.tab().exited.is_some() || self.agent_view.is_some() {
+        if self.palette.is_some() || self.tab().exited.is_some() || self.over_terminal() {
             return;
         }
         let unshifted = match ev.key_without_modifiers() {
@@ -2400,7 +2421,8 @@ impl Win {
         let plain = !chord.ctrl && !chord.alt && !chord.sup;
         match chord.key.as_str() {
             "escape" => self.palette = None,
-            "enter" if p.task_step() => {}
+            "enter" if p.task_step() || p.note_step() => {}
+            "tab" if p.toggle_incident() => {}
             "enter" => {
                 let pick = p.current();
                 self.palette = None;
@@ -2460,6 +2482,16 @@ impl Win {
                     Some(Pick::NewTask(draft, place)) => {
                         self.recompose();
                         self.start_task(&draft, &place);
+                        return;
+                    }
+                    Some(Pick::Note(text, group, incident)) => {
+                        self.save_note(text, group, incident);
+                        self.recompose();
+                        return;
+                    }
+                    Some(Pick::Group(id, group)) => {
+                        self.move_lesson(&id, &group);
+                        self.recompose();
                         return;
                     }
                     Some(Pick::Message(text)) => {

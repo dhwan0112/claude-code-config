@@ -81,6 +81,18 @@ away. Functions stay; what changes is when they are visible.
   same keys, Esc closes it). "Move tab to new window" opens a second window only from the person's palette choice;
   `haetty handoff --to new-tab` leaves the new session detached (opened from its Workers line), as `haetty task new`
   does. Nothing else changes; dumps `docs/look/pt-*`.
+- Lessons (stage PL, approved): a Claude Code tab with a correction candidate (§13.11) that no note followed gets one
+  dim `✎` at the right end of its sidebar Lead's first line; a click (or Enter with the keyboard) opens the note line.
+  It goes when a note is written or three turns later; nothing is recorded by itself. The note line is the palette
+  frame: `Correction:` (the candidate it attaches, or "the note alone"), then `Group:` with the known groups filtered
+  as typed and the typed name as a new one, Tab marking an incident, Enter keeping it, Esc keeping nothing. The
+  sidebar's Lessons section (after Workers; shown when the repository has lessons or a `docs/RULES.md`) has one title
+  line with the counts read from the files, an `encode: <group>` line for each group waiting (two open, or one
+  incident), a worker's reason when it did not verify, and `all lessons`. The Lessons overlay (over the terminal like
+  an agent's record) lists the groups and their lessons, grey only; its keys are ↑/↓, Enter (evidence in the diff
+  overlay), `e`, `x`, `m`, `r`, Esc. A hand-over's or an encode's task shows a dim `summary` line in Workers that opens
+  its file read-only in the same overlay. Reference frames `lessons-sidebar`, `lessons-note`, `lessons-overlay`; dumps
+  `docs/look/pl-*` (wide and narrow, three themes, PT's marks with them).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

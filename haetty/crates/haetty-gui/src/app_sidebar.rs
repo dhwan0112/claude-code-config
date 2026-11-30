@@ -19,6 +19,8 @@ const GIT_EVERY: Duration = Duration::from_secs(10);
 const FG_EVERY: Duration = Duration::from_secs(2);
 const LOG_EVERY: Duration = Duration::from_secs(5);
 const WORKERS_EVERY: Duration = Duration::from_secs(3);
+/// The lessons file and the correction mark (two file times per check).
+const LESSONS_EVERY: Duration = Duration::from_secs(1);
 
 impl Win {
     /// The sidebar is on screen (docked or over the terminal).
@@ -29,7 +31,7 @@ impl Win {
     /// The sidebar has the keyboard: over a narrow window, or docked after Ctrl+Shift+E.
     pub(super) fn sidebar_keys(&self) -> bool {
         self.diff.is_none()
-            && self.agent_view.is_none()
+            && !self.over_terminal()
             && (self.overlay_cols() > 0 || (self.sidebar_focus && self.panel_cols() > 0))
     }
 
@@ -84,6 +86,7 @@ impl Win {
         .map(|(s, _)| s)
         .collect();
         let tokens = self.token_line_of(tab);
+        let lessons = self.lessons_model();
         let m = sidebar::Model {
             claude: tab.claude.as_deref(),
             root: tab.folder().unwrap_or_default(),
@@ -96,6 +99,8 @@ impl Win {
             folded: &self.folded,
             hidden: &hidden,
             tokens: tokens.as_deref(),
+            lessons: lessons.as_ref(),
+            mark: self.open_candidate().is_some(),
             now_ms: now_ms(),
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
         };
@@ -138,6 +143,9 @@ impl Win {
                     next: l.next,
                     tokens: l.tokens,
                     question,
+                    summary: (!t.parent.is_empty() || !t.lesson.is_empty())
+                        .then(|| t.briefing.clone())
+                        .filter(|b| !b.is_empty()),
                 }
             })
             .collect()
@@ -271,6 +279,9 @@ impl Win {
                 self.sidebar_focus = false;
                 self.open_file_diff(&full);
             }
+            Hit::Note => self.open_note(),
+            Hit::Lessons => self.open_lessons(),
+            Hit::Summary(path) => self.open_text_file(&path),
         }
         self.full = true;
         self.recompose();
@@ -412,10 +423,11 @@ impl Win {
         let tasks = crate::tasks::load_all(&crate::tasks::dir());
         let live = if tasks.is_empty() { vec![] } else { self.client.list_sessions().unwrap_or_default() };
         let detached: Vec<haetty_proto::SessionInfo> = live
-            .into_iter()
+            .iter()
             .filter(|s| s.attached == 0 && s.state == haetty_proto::SessionState::Running)
             .filter(|s| self.tabs.iter().all(|t| t.session.id != s.id))
             .filter(|s| tasks.iter().any(|t| t.owns(&super::osc7_path(&s.cwd), &s.id)))
+            .cloned()
             .collect();
         let asks: std::collections::HashMap<String, (u64, String)> = if tasks.is_empty() {
             Default::default()
@@ -432,7 +444,8 @@ impl Win {
         self.tasks = tasks;
         self.detached_workers = detached;
         self.open_asks = asks;
-        changed
+        let lessons = self.sync_lessons(&live);
+        changed || lessons
     }
 
     pub(super) fn sidebar_tick(&mut self, now: Instant) -> Option<Instant> {
@@ -448,6 +461,11 @@ impl Win {
             }
             next = min(next, self.workers_at.map(|t| t + WORKERS_EVERY));
         }
+        if self.lessons_at.is_none_or(|t| now.duration_since(t) >= LESSONS_EVERY) {
+            self.lessons_at = Some(now);
+            redraw |= self.lessons_tick();
+        }
+        next = min(next, self.lessons_at.map(|t| t + LESSONS_EVERY));
         let i = self.active;
         // Shell tab: git changes (off the UI thread) and whether a claude runs without the integration.
         if self.tabs[i].claude.is_none() && !haetty_cc::settings::is_claude(&self.tabs[i].spec.program) {

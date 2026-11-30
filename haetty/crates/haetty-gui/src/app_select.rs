@@ -105,7 +105,7 @@ impl Win {
     }
 
     pub(super) fn overlay_open(&self) -> bool {
-        self.diff.is_some() || self.agent_view.is_some()
+        self.diff.is_some() || self.over_terminal()
     }
 
     fn word_chars(&self) -> String {

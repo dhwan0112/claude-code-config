@@ -318,3 +318,35 @@ the 98 % match rate of two real runs).
   inline diff layout".
 - **Tests:** the replay set `crates/haetty-gui/tests/data/inline-diff/` (built with `scripts/record-edits/`), unit
   tests, reference frames `inline-diff*`, `scripts/e2e/inline-diff.sh`, `tests/permission.rs`.
+
+## 13.11 Stage PL: from hand corrections to checks, as built (2026-12-01)
+
+The person's text: STAGES, "PL". When the person corrects the AI by hand, haetty keeps the moment as a note and
+hands the making of a rule (lint, test, CI) to a worker; `docs/RULES.md` says which rule is enforced by what.
+
+- **Signals** (`haetty_cc::correct`, the daemon's `corrections.rs`), only from the hooks haetty already receives
+  (record [2026-12-01-pl](../history/2026-12-01-pl.md), L0): a permission question answered with Esc or "tell Claude
+  differently" (an asked call with no `PostToolUse` before the next prompt) → `rejected`; a prompt while a turn runs
+  with no asked call → `interrupted`; a file Claude edited that differs at the next prompt with no other tool call in
+  between → `person-edit`; the same Bash command (a 64-bit hash, in memory) failing twice → `repeated-failure`; three
+  overlapping edits of the same lines → `re-edited`. Subagents' events, secret-looking files and files over 512 KiB
+  are left out. The newest candidate is `ClaudeInfo.correction` (protocol 23); it goes after three turns.
+- **Notes** (`haetty_cc::lessons`, `lessoncli.rs`): the repository's `.haetty/lessons.tsv` (outside one: the state
+  folder's `lessons.tsv`), one tab-separated line each — id, time, location, signal, note, group, state, link,
+  evidence, incident — with `\t`, `\n`, `\\` escaped; lines that do not parse are kept as they are. Writers take
+  `lessons.tsv.lock` (`create_new`, stale after 10 s) and replace the file by a rename. Evidence is an edit snapshot's
+  id (`edit:TOOL_ID@SESSION`, answered by `GetEdit` with an id while the daemon keeps it) or `commit:HASH`; never a
+  prompt, a file's text or a command.
+- **Groups and the second time:** the person names the group; a group with two open notes, or one incident, shows
+  `encode: <group>`.
+- **Encoding** (L3): `e` or `haetty lesson encode GROUP` makes a task with a worktree the way `haetty handoff --to
+  worktree` does (`coord::make`), with the task record's `lesson=` field; its briefing (the summary) is the group's
+  notes, their places, the linked `RULES.md` rows and the instruction of the stage text, and asks for `CHECK: <name>`
+  first in ARTIFACT. A verified report turns the group's open notes `encoded` with that name; blocked or needs_review
+  leave them open with the reason shown. A permission question of the worker is left to the person.
+  `haetty lesson encoded GROUP --by CHECK --rule N` records a check made by hand and changes row N of `RULES.md` when
+  it says `none` (the row and the derived "Rules without an enforcement" lines only).
+- **Caught** (L4): a failed Bash call whose error names an encoded group's check (a whole word) logs
+  `lesson_caught`; the sidebar's Log shows "caught by <group>".
+- **Also:** `haetty send --wait` (returns when delivered or answered; 124 after the time limit), and the Workers
+  `summary` line (PT's proposal).

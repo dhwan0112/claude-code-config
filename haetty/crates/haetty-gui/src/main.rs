@@ -47,6 +47,8 @@ mod inline_diff;
 mod input;
 mod install;
 mod keymap;
+mod lessoncli;
+mod lessonview;
 mod links;
 mod migrate;
 mod msgcli;
@@ -128,6 +130,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "send",
     "ask",
     "handoff",
+    "lesson",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -152,6 +155,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "send",
     "ask",
     "handoff",
+    "lesson",
 ];
 
 /// What the command line asks for.
@@ -226,6 +230,8 @@ pub enum Command {
     Send(msgcli::Send),
     Ask(msgcli::Ask),
     Handoff(msgcli::Handoff),
+    /// `lesson` (stage PL, `lessoncli.rs`).
+    Lesson(Vec<String>),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -374,6 +380,8 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
+        Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
+        Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
         Some("release-manifest") => Ok(Command::ReleaseManifest(args[1..].to_vec())),
         Some("install-desktop") => match args.len() {
@@ -751,6 +759,11 @@ fn main() {
         Command::Handoff(h) => {
             init_log(None);
             let (text, code) = msgcli::handoff(&h);
+            exit_with(&text, code)
+        }
+        Command::Lesson(a) => {
+            init_log(None);
+            let (text, code) = lessoncli::run(&a);
             exit_with(&text, code)
         }
         Command::Agents { json, tab } => {

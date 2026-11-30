@@ -278,6 +278,11 @@ pub enum PaletteMode {
     Tasks(Vec<(String, String)>),
     /// Every tab's agents (stage PH, H3): (agent line, tab · waiting) each.
     Agents(Vec<(String, String)>),
+    /// A correction note (stage PL): step 0 the note (`about` says what candidate is attached), step 1 its group
+    /// from `groups` or a new name; Tab marks it as an incident.
+    Note { step: u8, note: String, about: String, groups: Vec<String>, incident: bool },
+    /// Another group for lesson `id` (stage PL).
+    Group { id: String, groups: Vec<String> },
 }
 
 /// What Enter picks.
@@ -296,12 +301,27 @@ pub enum Pick {
     Task(usize),
     /// Index into the list given to [`Palette::agents`].
     Agent(usize),
+    /// The note, its group and whether it is an incident.
+    Note(String, String, bool),
+    /// A lesson and its new group.
+    Group(String, String),
 }
 
 /// The answers to the new-task questions, in order (a missing answer is blank).
 fn draft(a: &[String]) -> crate::tasks::Draft {
     let g = |i: usize| a.get(i).cloned().unwrap_or_default();
     crate::tasks::Draft { title: g(0), description: g(1), scope: g(2), related: g(3), model: g(4), effort: g(5) }
+}
+
+fn group_rows(items: &[String], known: &[String]) -> Vec<(String, String, bool)> {
+    items
+        .iter()
+        .map(|g| match g.as_str() {
+            "" => ("(no group)".to_string(), String::new(), true),
+            g if known.iter().any(|k| k == g) => (g.to_string(), String::new(), true),
+            g => (format!("new group: {g}"), String::new(), true),
+        })
+        .collect()
 }
 
 fn words_match(q: &str, text: &str) -> bool {
@@ -337,6 +357,47 @@ impl Palette {
 
     pub fn tasks(items: Vec<(String, String)>) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Tasks(items) }
+    }
+
+    pub fn note(about: String, groups: Vec<String>) -> Palette {
+        let mode = PaletteMode::Note { step: 0, note: String::new(), about, groups, incident: false };
+        Palette { query: String::new(), selected: 0, mode }
+    }
+
+    pub fn move_lesson(id: String, groups: Vec<String>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Group { id, groups } }
+    }
+
+    /// The note's first Enter: the note is kept and the group is asked (true); an empty note asks again.
+    pub fn note_step(&mut self) -> bool {
+        let PaletteMode::Note { step: step @ 0, note, .. } = &mut self.mode else { return false };
+        if !self.query.trim().is_empty() {
+            *note = std::mem::take(&mut self.query);
+            *step = 1;
+            self.selected = 0;
+        }
+        true
+    }
+
+    /// Tab in the note's group step: the note is (not) an incident. True when taken.
+    pub fn toggle_incident(&mut self) -> bool {
+        let PaletteMode::Note { step: 1, incident, .. } = &mut self.mode else { return false };
+        *incident = !*incident;
+        true
+    }
+
+    /// The group choices: the known groups the typed text matches, then the typed name when it is new; "" for none.
+    fn group_items(&self) -> Vec<String> {
+        let (PaletteMode::Note { groups, .. } | PaletteMode::Group { groups, .. }) = &self.mode else { return vec![] };
+        let q = self.query.split_whitespace().collect::<Vec<_>>().join(" ");
+        let mut v: Vec<String> = groups.iter().filter(|g| words_match(&q, g)).cloned().collect();
+        if !q.is_empty() && !groups.contains(&q) {
+            v.push(q.clone());
+        }
+        if v.is_empty() {
+            v.push(String::new());
+        }
+        v
     }
 
     /// New task: Enter takes the answer and asks the next question (true); the title is required, the optional answers
@@ -383,6 +444,13 @@ impl Palette {
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
             PaletteMode::Message => Some(Pick::Message(self.query.clone())),
+            PaletteMode::Note { step: 0, .. } => None,
+            PaletteMode::Note { note, incident, .. } => {
+                self.group_items().get(self.selected).map(|g| Pick::Note(note.clone(), g.clone(), *incident))
+            }
+            PaletteMode::Group { id, .. } => {
+                self.group_items().get(self.selected).map(|g| Pick::Group(id.clone(), g.clone()))
+            }
             PaletteMode::Answer { session, .. } => Some(Pick::Answer(session.clone(), self.query.clone())),
         }
     }
@@ -395,6 +463,8 @@ impl Palette {
             | PaletteMode::Message
             | PaletteMode::Answer { .. } => 0,
             PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) => self.closed_matches().len(),
+            PaletteMode::Note { step: 0, .. } => 0,
+            PaletteMode::Note { .. } | PaletteMode::Group { .. } => self.group_items().len(),
         };
         if n == 0 {
             self.selected = 0;
@@ -455,6 +525,21 @@ impl Palette {
             PaletteMode::Answer { question, .. } => {
                 vec![(format!("asks: {question} · Enter answers it"), String::new(), false)]
             }
+            PaletteMode::Note { step: 0, about, .. } => vec![
+                (about.clone(), String::new(), false),
+                ("Enter: its group · Esc: nothing is kept".to_string(), String::new(), false),
+            ],
+            PaletteMode::Note { incident, groups, .. } => {
+                let mut v = group_rows(&self.group_items(), groups);
+                let mark = if *incident { "yes" } else { "no" };
+                v.push((
+                    format!("Tab: incident (irreversible or real environment): {mark} · Enter: keep"),
+                    String::new(),
+                    false,
+                ));
+                v
+            }
+            PaletteMode::Group { groups, .. } => group_rows(&self.group_items(), groups),
         };
         let prompt = match self.mode {
             PaletteMode::Actions => "> ",
@@ -471,6 +556,9 @@ impl Palette {
             PaletteMode::NewTask { .. } => "Repository and base: ",
             PaletteMode::Message => "To the worker: ",
             PaletteMode::Answer { .. } => "Answer: ",
+            PaletteMode::Note { step: 0, .. } => "Correction: ",
+            PaletteMode::Note { .. } => "Group: ",
+            PaletteMode::Group { .. } => "Move to group: ",
         };
         let h = (items.len() + 1).min(rows.saturating_sub(1)).max(2);
         let panel = g.bar;
@@ -977,6 +1065,34 @@ mod tests {
                 assert!(col.r == col.g && col.g == col.b, "{col:?} is not grey");
             }
         }
+    }
+
+    #[test]
+    fn the_note_line_takes_a_note_then_a_group_and_an_incident_mark() {
+        let mut p = Palette::note("no candidate: the note alone".into(), vec!["names".into(), "stable".into()]);
+        assert_eq!(p.current(), None);
+        p.query = "  ".into();
+        assert!(p.note_step());
+        assert!(matches!(p.mode, PaletteMode::Note { step: 0, .. }), "an empty note asks again");
+        p.query = "the loop bound again".into();
+        assert!(p.note_step() && !p.task_step());
+        assert_eq!(p.current(), Some(Pick::Note("the loop bound again".into(), "names".into(), false)));
+        p.query = "na".into();
+        assert_eq!(p.group_items(), ["names", "na"]);
+        p.move_by(1);
+        assert!(p.toggle_incident());
+        assert_eq!(p.current(), Some(Pick::Note("the loop bound again".into(), "na".into(), true)));
+        p.query = "stable".into();
+        p.selected = 0;
+        assert_eq!(p.group_items(), ["stable"]);
+        let mut e = Palette::note(String::new(), vec![]);
+        e.query = "x".into();
+        e.note_step();
+        assert_eq!(e.current(), Some(Pick::Note("x".into(), String::new(), false)));
+        let mut m = Palette::move_lesson("L2".into(), vec!["names".into()]);
+        assert!(!m.toggle_incident());
+        m.query = "gate".into();
+        assert_eq!(m.current(), Some(Pick::Group("L2".into(), "gate".into())));
     }
 
     #[test]

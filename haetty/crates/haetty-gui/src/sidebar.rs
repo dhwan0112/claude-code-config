@@ -15,17 +15,19 @@ pub enum Section {
     Agents,
     Files,
     Workers,
+    Lessons,
     Log,
 }
 
 impl Section {
-    pub const ALL: [Section; 4] = [Section::Agents, Section::Files, Section::Workers, Section::Log];
+    pub const ALL: [Section; 5] = [Section::Agents, Section::Files, Section::Workers, Section::Lessons, Section::Log];
 
     pub fn name(self) -> &'static str {
         match self {
             Section::Agents => "agents",
             Section::Files => "files",
             Section::Workers => "workers",
+            Section::Lessons => "lessons",
             Section::Log => "log",
         }
     }
@@ -39,6 +41,7 @@ impl Section {
             Section::Agents => "Agents",
             Section::Files => "Files",
             Section::Workers => "Workers",
+            Section::Lessons => "Lessons",
             Section::Log => "Log",
         }
     }
@@ -56,6 +59,12 @@ pub enum Hit {
     File(String),
     /// The worker's open `haetty ask` (its session id): Enter writes the answer.
     Answer(String),
+    /// The correction mark: the note line (stage PL).
+    Note,
+    /// The Lessons overlay (stage PL).
+    Lessons,
+    /// A task's summary file, shown read-only (its path).
+    Summary(String),
 }
 
 /// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
@@ -69,6 +78,17 @@ pub struct WorkerRow {
     pub tokens: Option<String>,
     /// The first line of the worker's open `haetty ask`.
     pub question: Option<String>,
+    /// The summary a hand-over or an encode started from (its file).
+    pub summary: Option<String>,
+}
+
+/// The Lessons section (stage PL): counts read from the files, the groups waiting to be encoded, the reasons of their
+/// workers that did not verify.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LessonsModel {
+    pub summary: String,
+    pub waiting: Vec<String>,
+    pub reasons: Vec<(String, String)>,
 }
 
 /// A shell tab's git state (collected off the UI thread).
@@ -98,6 +118,9 @@ pub struct Model<'a> {
     pub hidden: &'a [Section],
     pub tokens: Option<&'a str>,
     pub now_ms: u64,
+    pub lessons: Option<&'a LessonsModel>,
+    /// The tab has a correction candidate no note followed yet: a dim mark on its first line (stage PL).
+    pub mark: bool,
     /// The keyboard selection while the sidebar has the keyboard (over a narrow window, or docked after Ctrl+Shift+E):
     /// an index into the returned hits, drawn as a `›` before the row and the row in the normal grey.
     pub selected: Option<usize>,
@@ -241,7 +264,26 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
                         o.line(2, &[(k, g.dim, false), (" ", g.dim, false), (v, g.normal, false)], None, None);
                     }
                 }
+                if let Some(p) = &wr.summary {
+                    let name = p.rsplit(['/', '\\']).next().unwrap_or(p);
+                    let hit = Some(Hit::Summary(p.clone()));
+                    o.line(2, &[("summary", g.dim, false), (" ", g.dim, false), (name, g.normal, false)], None, hit);
+                }
             }
+        }
+    }
+    if let Some(l) = m.lessons.filter(|_| on(Section::Lessons)) {
+        o.gap();
+        section_title(&mut o, Section::Lessons, &l.summary, folded(Section::Lessons));
+        if !folded(Section::Lessons) {
+            for group in &l.waiting {
+                let hit = Some(Hit::Lessons);
+                o.line(0, &[("encode: ", g.dim, false), (group, g.normal, false)], None, hit);
+            }
+            for (group, why) in &l.reasons {
+                o.line(2, &[(group, g.dim, false), (" ", g.dim, false), (why, g.normal, false)], None, None);
+            }
+            o.line(0, &[("all lessons", g.dim, false)], None, Some(Hit::Lessons));
         }
     }
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
@@ -328,7 +370,8 @@ fn lead(o: &mut Out, c: &ClaudeInfo, m: &Model) {
     let name = if c.name.is_empty() { "Claude Code" } else { &c.name };
     let via = if c.via_proxy { "  shell" } else { "" };
     let mode = if haetty_cc::launch::bypasses(&c.launch_args.0) { "  bypass permissions" } else { "" };
-    o.line(0, &[(name, g.strong, true), (via, g.dim, false), (mode, g.dim, false)], None, None);
+    let (mark, hit) = if m.mark { (Some(("✎", g.dim)), Some(Hit::Note)) } else { (None, None) };
+    o.line(0, &[(name, g.strong, true), (via, g.dim, false), (mode, g.dim, false)], mark, hit);
     let me: Vec<&str> = [c.model.as_str(), c.effort.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
     if !me.is_empty() {
         o.line(0, &[(&me.join(" · "), g.dim, false)], None, None);
@@ -532,6 +575,7 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
         "attention" if f("attention") == "None" && f("event") != "SessionStart" => return None,
         "claude_started" => "claude started".into(),
         "claude_ended" => "claude ended".into(),
+        "lesson_caught" => format!("caught by {}", f("group")),
         _ => return None,
     };
     Some((t, age(now_ms.saturating_sub(e.ms))))
@@ -574,6 +618,8 @@ mod tests {
             folded: &[],
             hidden: &[],
             tokens: None,
+            lessons: None,
+            mark: false,
             now_ms: now,
             selected: None,
         }
@@ -757,5 +803,12 @@ mod tests {
             fields: vec![("agent".into(), "main".into()), ("file".into(), "lib.rs".into())],
         };
         assert_eq!(log_text(&e, 61_000), Some(("main edit lib.rs".into(), "1m00".into())));
+        let caught = LogEvent {
+            kind: "lesson_caught".into(),
+            fields: vec![("group".into(), "exec bits".into()), ("check".into(), "tools/check-exec.sh".into())],
+            ..e.clone()
+        };
+        assert_eq!(log_text(&caught, 61_000), Some(("caught by exec bits".into(), "1m00".into())));
+        assert_eq!(log_text(&LogEvent { kind: "correction".into(), ..e }, 61_000), None, "a candidate is a mark only");
     }
 }
