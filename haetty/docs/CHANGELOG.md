@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.3 (2026-11-30, candidate)
+
+Stage PT's messages and hand-over between sessions (since 0.4.2); the candidate is checked on Linux under the P1c
+rule (`docs/history/2026-11-30-pt.md`).
+
+**Messages between sessions** (stage PT; README "Messages between sessions"; DESIGN §8.6): `haetty send`, `haetty
+ask`, `haetty handoff`. The daemon queues a message and delivers it as one program paste and one Enter when the
+receiving tab's turn has ended — never during a permission question, never into the person's unsent line, one per
+turn (protocol 22: `SendMessage`, `CancelMessage`, `SetReceive`, `GetMessages`). An ask waits for the next message
+sent to the asking tab, which is stored as its answer (never pasted). A worker made by `haetty task new` or `haetty
+handoff` knows its coordinator (`HAETTY_COORDINATOR`). `haetty handoff` has the tab write a hand-over summary, then
+starts a new session with it, recorded as a task with a parent (`haetty wait worker`). Marks: a dim `✉` on a tab with
+messages waiting, the sidebar's `messages` line, Workers' `asks` line with an answer prompt, `↳` for a tab's own
+tasks. Palette: "Stop messages to this tab", "Receive messages in this tab", "Move tab to new window" (a second window
+for one session; it never writes the tab sets).
+
+**Fixes:** main's gate failed on "exec bits" since PK (two scripts' mode never reached git; bfa3659).
+
+**Windows:** unverified for this commit; its build and clippy pass for `x86_64-pc-windows-gnu` (the gate). Not run on
+Windows: `tests/messages.rs` and `messages.sh` (Unix only), "Move tab to new window", and everything 0.4.2 lists.
+
 ## 0.4.2 (2026-11-22, candidate)
 
 Stage PD's side-by-side diff in the chat (since 0.4.1); the candidate is checked on Linux under the P1c rule
