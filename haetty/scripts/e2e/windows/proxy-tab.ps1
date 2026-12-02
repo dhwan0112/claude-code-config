@@ -112,7 +112,8 @@ function Invoke-Tab([string]$shell, [string]$line, [string]$realDir, [bool]$sett
     $path = (@($bin, $realDir) + $sys) -join ';'
     $a = @("--cols", "150", "--rows", "30", "--timeout", "70", "--cwd", $w, "--env", "PATH=$path", "--env", "HAETTY_PROXY_DIR=$bin",
         "--env", "FAKE_CLAUDE_OUT=$out", "--env", "USERPROFILE=$w\home", "--env", "HOME=$w\home", "--env", "HAETTY_INSTANCE=dev",
-        "--env", "LOCALAPPDATA=$w\home\local", "--env", "APPDATA=$w\home\roaming")
+        "--env", "LOCALAPPDATA=$w\home\local", "--env", "APPDATA=$w\home\roaming",
+        "--env", "HAETTY_SOCKET=\\.\pipe\haetty-test-proxytab-none-$PID", "--env", "HAETTY_STATE_DIR=$w\state-none")
     if ($settings) { $a += @("--env", "HAETTY_CLAUDE_SETTINGS=$w\settings-s1.json") }
     $a += @("-e", "wait-idle 1500 25000", "-e", "type $line\n") + $extra + @("-e", "wait-idle 1500 12000", "-e", "type $($d.code)\n",
         "-e", "wait-text EXITCODE= 8000", "-e", "wait-idle 800 4000", "-e", "print", "-e", "type exit\n", "-e", "wait-exit 8000", "--dump", "none", "--") + $d.prog
@@ -143,6 +144,16 @@ foreach ($shell in ($Shells -split ',')) {
     Ok ($r.Screen -match 'claude: command not found' -and $r.Code -eq 127) "$shell 7: no claude: one line, exit 127 (got $($r.Code))"
     $r = Invoke-Tab $shell 'haetty --version' "$w\real" $true
     Ok ($r.Screen -match 'haetty \d+\.\d+\.\d+ \(commit') "$shell 8: haetty in the tab is this build (haetty.cmd)"
+    $pipe = @{ cmd = 'findstr daemon_pid'; powershell = 'Select-String daemon_pid'; pwsh = 'Select-String daemon_pid'; gitbash = 'grep daemon_pid' }[$shell]
+    $r = Invoke-Tab $shell "haetty status --json | $pipe" "$w\real" $true
+    Ok ($r.Screen -match '"daemon_pid":null') "$shell 10: haetty's output through a pipe in the tab (status --json)"
+    $r = Invoke-Tab $shell 'haetty wait pid 4 --timeout 1' "$w\real" $true
+    if ($shell -eq 'gitbash') {
+        Ok ($r.Code -eq 124) "$shell 11: haetty's exit code in the tab (wait: 124, got $($r.Code))"
+        Write-Host "INFO $shell 11: haetty's error line on the screen: $($r.Screen -match 'timed out after 1 s') (known: a GUI-subsystem haetty.exe gets bash's console handles without a console)"
+    } else {
+        Ok ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
+    }
     $r = Invoke-Tab $shell 'claude --wait' "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
     $seen = ($r.Screen -split "`r?`n" | Where-Object { $_ -match 'FAKE-CLAUDE|EXITCODE=|Terminate|\^C' } | ForEach-Object { $_.Trim() } | Select-Object -Unique) -join ' ; '
     Write-Host "INFO $shell 9: Ctrl+C while the real claude waits for a key: $seen"
