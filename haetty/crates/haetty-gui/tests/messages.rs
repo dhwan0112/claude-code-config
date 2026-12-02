@@ -1,8 +1,9 @@
 //! Messages between sessions (stage PT, DESIGN.md §8.6), end to end: a real daemon, the real `haetty hook` reporter,
 //! fake `claude` programs that record every byte they read. Checked on the bytes that reach the program: nothing while
 //! a permission question waits or before a turn ended, one whole paste and one Enter after, nothing after a cancel or
-//! "Stop messages", an Observe client cannot send, and an ask is answered without a paste. Unix only (PW).
-#![cfg(unix)]
+//! "Stop messages", an Observe client cannot send, and an ask is answered without a paste. The fake reads a raw
+//! terminal on Unix (python3) and each key through the pseudo console on Windows (`[Console]::ReadKey` in a
+//! `haetty_testkit::fake::named` claude.exe).
 
 mod common;
 
@@ -68,7 +69,9 @@ fn fake(client: &Client, dir: &Path, name: &str) -> Fake {
     let bin = dir.join(name);
     std::fs::create_dir_all(&bin).unwrap();
     let got = dir.join(format!("{name}.bin"));
-    let py = "import os, sys, tty\n\
+    #[cfg(unix)]
+    let exe = {
+        let py = "import os, sys, tty\n\
               tty.setraw(0)\n\
               out = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)\n\
               open(sys.argv[1] + '.up', 'w').write('ready')\n\
@@ -77,12 +80,28 @@ fn fake(client: &Client, dir: &Path, name: &str) -> Fake {
               \x20   if not b:\n\
               \x20       break\n\
               \x20   os.write(out, b)\n";
-    let script = dir.join("fake.py");
-    std::fs::write(&script, py).unwrap();
-    let exe = bin.join("claude");
-    std::fs::write(&exe, format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display())).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let script = dir.join("fake.py");
+        std::fs::write(&script, py).unwrap();
+        let exe = bin.join("claude");
+        std::fs::write(&exe, format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display()))
+            .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    };
+    #[cfg(windows)]
+    let exe = {
+        let exe = bin.join("claude.exe");
+        let g = got.display().to_string().replace('\'', "''");
+        haetty_testkit::fake::named(
+            &exe,
+            &format!(
+                "[IO.File]::WriteAllText('{g}.up', 'ready')\n\
+                 while ($true) {{ $k = [Console]::ReadKey($true); [IO.File]::AppendAllText('{g}', [string]$k.KeyChar) }}\n"
+            ),
+        );
+        exe
+    };
     let id = client
         .create(CreateSpec {
             program: exe.to_string_lossy().into_owned(),
@@ -226,7 +245,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
 
     let q2 = asker.send_message(Some(&a.id), "", None, true, "for the person").unwrap().unwrap();
     assert_eq!(state(&client, q2), MessageState::Queued);
-    asker.disconnect();
+    drop(asker);
     until("the ask was not withdrawn", || state(&client, q2) == MessageState::Cancelled);
     let l = client.messages(Some(&a.id)).unwrap();
     assert!(l.iter().all(|m| m.state != MessageState::Queued));
