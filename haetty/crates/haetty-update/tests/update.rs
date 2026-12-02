@@ -85,7 +85,7 @@ fn env(tag: &str) -> Env {
 
 /// The layout as it is: the folders and the link's target.
 fn snapshot(e: &Env) -> (Vec<String>, Option<String>) {
-    let mut v: Vec<String> = layout::list(&e.opt, &e.link).into_iter().map(|x| x.0).collect();
+    let mut v: Vec<String> = layout::list(&e.opt, &e.link).into_iter().map(|v| v.name().to_string()).collect();
     v.sort();
     (v, layout::active(&e.link))
 }
@@ -104,8 +104,8 @@ fn keys() -> Vec<String> {
 }
 
 fn done(e: Env) {
-    for (n, _, _) in layout::list(&e.opt, &e.link) {
-        let _ = layout::remove_version(&e.opt, &n);
+    for v in layout::list(&e.opt, &e.link) {
+        let _ = layout::remove_version(&e.opt, v.name());
     }
     haetty_testkit::remove_dir_all(&e.base);
 }
