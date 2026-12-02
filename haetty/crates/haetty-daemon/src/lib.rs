@@ -1300,18 +1300,20 @@ impl Daemon {
             (haetty_cc::proxy::DIR_ENV.to_string(), dir.to_string_lossy().into_owned()),
             (haetty_cc::proxy::SETTINGS_ENV.to_string(), path.to_string_lossy().into_owned()),
         ];
-        if let Some(z) = self.zsh_dir.as_ref().filter(|_| spec.shell_integration && spec.args.is_empty()) {
-            let own = |k: &str| {
-                spec.env
-                    .iter()
-                    .find(|(n, _)| n == k)
-                    .map(|(_, v)| std::ffi::OsString::from(v))
-                    .or_else(|| std::env::var_os(k))
-            };
-            if haetty_cc::shell::is_zsh(&spec.program) {
-                env.extend(haetty_cc::shell::zsh_env(z, own("ZDOTDIR")));
-            } else if haetty_cc::shell::is_bash(&spec.program) {
-                env.extend(haetty_cc::shell::bash_env(own("PROMPT_COMMAND").as_deref().and_then(|v| v.to_str())));
+        let own = |k: &str| {
+            spec.env
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+                .or_else(|| std::env::var_os(k))
+        };
+        let hooked = spec.shell_integration && spec.args.is_empty();
+        if let Some(z) = self.zsh_dir.as_ref().filter(|_| hooked && haetty_cc::shell::is_zsh(&spec.program)) {
+            env.extend(haetty_cc::shell::zsh_env(z, own("ZDOTDIR")));
+        } else if hooked && haetty_cc::shell::is_bash(&spec.program) {
+            env.extend(haetty_cc::shell::bash_env(own("PROMPT_COMMAND").as_deref().and_then(|v| v.to_str())));
+            if let Some(p) = haetty_cc::shell::msys_path(dir).filter(|_| cfg!(windows)) {
+                env.push((haetty_cc::shell::POSIX_DIR_ENV.to_string(), p));
             }
         }
         Some((env, path))
