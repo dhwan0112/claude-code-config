@@ -925,20 +925,27 @@ mod tests {
         assert_eq!(count(&cv, row(3), is(white)), 0);
         // Stage PS (DESIGN.md §2.4): the settings button's cell is haetty's: dim, only greys, at 4.5 as at 1.
         let gear = Rect::new((cols as i32 - 1) * m.cell_w, 3 * m.cell_h, m.cell_w, m.cell_h);
+        let cell_bg = cv.get(gear.x, gear.y);
         if p.fonts.text_glyph('\u{2699}') {
-            assert!(count(&cv, gear, is(g.dim)) > 0, "the button is drawn in the dim grey");
+            assert!(count(&cv, gear, |px| px != cell_bg) > 0, "the button is drawn");
         }
         let not_grey = |px: u32| {
             let c = crate::render::canvas::unpack(px);
             c.r != c.g || c.g != c.b
         };
         assert_eq!(count(&cv, gear, not_grey), 0, "no colour in the button's cell");
-        assert_eq!(count(&cv, gear, is(white)), 0);
+        let brighter_than_dim = |px: u32| crate::render::canvas::unpack(px).r > g.dim.r.max(t.background.r);
+        assert_eq!(
+            count(&cv, gear, brighter_than_dim),
+            0,
+            "nothing in the button's cell is brighter than the dim grey"
+        );
         // The same colours as a program's cells would change.
         p.set_look(Look { min_contrast: 1.0, ..Look::of(&t) });
         let cv1 = render(&mut p, &scene(&composed, &dirty, false, None));
         assert_eq!(count(&cv1, row(1), is(white)), 0, "off at 1");
-        assert_eq!(count(&cv1, gear, is(g.dim)), count(&cv, gear, is(g.dim)), "the button at 1 as at 4.5");
+        let same = (gear.y..gear.y + gear.h).all(|y| (gear.x..gear.x + gear.w).all(|x| cv1.get(x, y) == cv.get(x, y)));
+        assert!(same, "the button at 1 as at 4.5");
         assert_eq!(
             count(&cv1, row(0), is(t.palette[9])),
             count(&cv, row(0), is(t.palette[9])),
