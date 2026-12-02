@@ -1619,7 +1619,9 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     }
     o.open(path)?.write_all(bytes)?;
     #[cfg(windows)]
-    owner_only(path)?;
+    if let Err(e) = owner_only(path) {
+        log::warn!("{}: not made private to this user: {e}", path.display());
+    }
     Ok(())
 }
 
