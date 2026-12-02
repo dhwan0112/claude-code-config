@@ -44,6 +44,15 @@ pub fn exe_name() -> &'static str {
     }
 }
 
+/// `haetty-headless`'s name beside the executable (on Windows the claude proxy of shell tabs runs it).
+pub fn headless_name() -> &'static str {
+    if cfg!(windows) {
+        "haetty-headless.exe"
+    } else {
+        "haetty-headless"
+    }
+}
+
 /// `0.3.2-622d629bb224`.
 pub fn version_name(version: &str, commit: &str) -> String {
     format!("{version}-{}", &commit[..commit.len().min(12)])

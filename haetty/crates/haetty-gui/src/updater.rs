@@ -304,6 +304,7 @@ pub fn start_guard() -> bool {
         state::Start::Normal => {
             if let Form::Single { exe } = &form {
                 layout::clean_old(exe);
+                layout::clean_old(&exe.with_file_name(layout::headless_name()));
             }
             false
         }

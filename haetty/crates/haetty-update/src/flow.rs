@@ -243,9 +243,18 @@ pub fn install(
             checked?;
             crate::state::set_pending(state, "single", "single").map_err(|e| e.to_string())?;
             layout::replace_single(path, &exe.1)?;
+            replace_headless_beside(path, files)?;
             Ok(Done { new: "single".into(), previous: "single".into() })
         }
         _ => unreachable!("refused above"),
+    }
+}
+
+fn replace_headless_beside(exe: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let beside = exe.with_file_name(layout::headless_name());
+    match files.iter().find(|(n, _)| n == layout::headless_name()) {
+        Some((_, bytes)) if beside.is_file() => layout::replace_single(&beside, bytes),
+        _ => Ok(()),
     }
 }
 
@@ -266,4 +275,28 @@ pub fn self_check(exe: &Path, commit: &str) -> Result<(), String> {
 /// The update folder in the instance's state folder.
 pub fn dir(state_dir: &Path) -> PathBuf {
     state_dir.join("update")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_single_file_update_also_replaces_the_headless_program_beside_it() {
+        let dir = haetty_testkit::run_dir("flow-single-headless");
+        let exe = dir.join(layout::exe_name());
+        let headless = dir.join(layout::headless_name());
+        std::fs::write(&exe, b"new haetty").unwrap();
+        std::fs::write(&headless, b"old headless").unwrap();
+        let files = vec![(layout::headless_name().to_string(), b"new headless".to_vec())];
+        replace_headless_beside(&exe, &files).unwrap();
+        assert_eq!(std::fs::read(&headless).unwrap(), b"new headless");
+        layout::clean_old(&headless);
+        assert!(!headless.with_file_name(format!("{}.old", layout::headless_name())).exists());
+        let lone = haetty_testkit::run_dir("flow-single-alone");
+        replace_headless_beside(&lone.join(layout::exe_name()), &files).unwrap();
+        assert!(!lone.join(layout::headless_name()).exists(), "nothing is added where there was none");
+        haetty_testkit::remove_dir_all(&dir);
+        haetty_testkit::remove_dir_all(&lone);
+    }
 }
