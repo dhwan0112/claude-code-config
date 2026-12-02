@@ -152,8 +152,12 @@ mod embedded {
     /// Write conpty.dll, OpenConsole.exe and Microsoft's licence once per
     /// version to `<dir>\<version>` (default `%LOCALAPPDATA%\haetty\conpty`) and return the
     /// DLL path. Files already present with the right size are left alone
-    /// (another haetty may have them loaded).
+    /// (another haetty may have them loaded). Sessions that start at the same
+    /// time in one process write one after the other: the temporary file is
+    /// named by the process alone.
     pub(super) fn install(dir: Option<&Path>) -> io::Result<PathBuf> {
+        static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _writing = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let base = match dir {
             Some(d) => d.to_path_buf(),
             None => std::env::var_os("LOCALAPPDATA")
