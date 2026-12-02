@@ -72,6 +72,19 @@ pub fn daemon(dir: &Path, ep: &Endpoint) -> Child {
     c.spawn().expect("start daemon")
 }
 
+/// Closes every session of the daemon and waits until it has none. A test that kills its daemon calls this first:
+/// on Windows a Git Bash session's bash and its console host stay behind when their daemon is killed.
+pub fn close_sessions(client: &Client) {
+    let ids: Vec<String> = client.list_sessions().map(|v| v.into_iter().map(|s| s.id).collect()).unwrap_or_default();
+    for id in &ids {
+        let _ = client.close(id);
+    }
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end && client.list_sessions().is_ok_and(|v| !v.is_empty()) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub fn connect(ep: &Endpoint, name: &str) -> Client {
     let end = Instant::now() + Duration::from_secs(10);
     loop {

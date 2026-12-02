@@ -24,6 +24,7 @@ struct Daemon {
 
 impl Drop for Daemon {
     fn drop(&mut self) {
+        common::close_sessions(&self.client);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
