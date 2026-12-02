@@ -567,11 +567,8 @@ fn exit_with(msg: &str, code: i32) -> ! {
             std::process::exit(code);
         }
     }
-    if code == 0 {
-        println!("{msg}");
-    } else {
-        eprintln!("{msg}");
-    }
+    use std::io::Write as _;
+    let _ = if code == 0 { writeln!(std::io::stdout(), "{msg}") } else { writeln!(std::io::stderr(), "{msg}") };
     std::process::exit(code);
 }
 
