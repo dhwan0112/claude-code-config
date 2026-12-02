@@ -103,36 +103,29 @@ Items a stage could not check because they need Windows; the PC works through th
 - `70f97a4` (#1): `Focused` and `Occluded(false)` now draw a full frame on every platform. On Windows: restore from
   minimized and switch focus a few times — the window looks as before, idle CPU stays about 0 %.
 - Stage PS (settings button and panel, DESIGN §2.4, §3.16):
-  - the reference frames: `claude-panel` and `workers` gained the ⚙, `settings` and `shell-gear` are new — run the
-    Windows test binary once with `HAETTY_UPDATE_REFERENCE=1` and `HAETTY_REFERENCE_DIR` (then a rerun: every frame
-    identical), and commit `tests/reference/windows/` with the reason;
   - the ⚙ glyph is single-colour (Segoe UI Symbol expected, not the Segoe UI Emoji colour one; the log line
     `settings button: ⚙` at start, `≡` would mean no single-colour face);
   - at 150 % DPI a click on the ⚙ cell (bottom-right) opens the panel, a click next to it does not;
   - a config file with CRLF line ends keeps them after a change in the panel (`config.bak` beside it);
   - `scripts/e2e/windows/orchestrator.ps1` and `windows/soak.ps1` with the seven-question New task wizard (S7).
 - Stage PU (updates, DESIGN §2.4, §3.17):
-  - the build: `haetty.exe` imports only system DLLs (Schannel: `secur32`, `crypt32`), `--version` works;
   - `scripts/e2e/windows/update.ps1` (written, **not run**): an update over HTTPS through Schannel with the test CA,
     and form (b): the running `haetty.exe` renamed to `haetty.exe.old`, the new one in its place, the `.old` gone at
     the next start;
   - form (a) by hand: `install-stable.ps1` a version, then update from the panel: a new version folder (read-only
     files), the junction `current` re-pointed (`haetty install-layout` makes it without a shell), the Start menu
     shortcut and the taskbar pin (through `current\haetty.exe`) start the new version; Roll back re-points it;
-  - the reference frames `claude-gear-update` and `settings-updates` (new) with the Windows test binary and
-    `HAETTY_UPDATE_REFERENCE=1`, together with the PS frames;
   - a system proxy set only in Windows' settings (not `HTTPS_PROXY`) is not used (ureq reads the environment).
 - Stage PH (the claude proxy, the sidebar; DESIGN §13):
-  - `scripts/e2e/windows/proxy.ps1` (written, **not run**): `claude.cmd` in the proxy folder found first by cmd and
-    PowerShell, the real claude (claude.exe of the native installer, or npm's claude.cmd) runs with the same arguments
-    and exit code, `-p` passes, a missing claude gives 127 and one line;
   - by hand in a dev window: `claude` typed in a cmd tab and a PowerShell tab becomes a Claude Code tab (the sidebar's
-    Lead and Agents fill), its end makes it a shell tab again; Ctrl+C inside claude: the batch file's "Terminate batch
-    job (Y/N)?" may follow claude's exit — note what happens; Git Bash finds npm's extensionless `claude` before
-    `claude.cmd` (expected: no integration there, no sidebar line either: the foreground check is Linux only);
-  - the reference frames `claude-sidebar`, `workers`, `settings` with the Windows test binary and
-    `HAETTY_UPDATE_REFERENCE=1` (`claude-panel` and the old `workers` were removed);
+    Lead and Agents fill), its end makes it a shell tab again; the same in a Git Bash tab (the sh form, PW); leaving a
+    real Claude Code there with Ctrl+C twice: does cmd ask "Terminate batch job (Y/N)?" afterwards (PW saw the next
+    typed character swallowed with a fake claude)?
   - the sidebar's agent record reads `%USERPROFILE%\.claude\projects\…\subagents\agent-<id>.jsonl`.
+- Stage PW (2026-12-02; record `docs/history/2026-12-02-pw.md`, "Not done, unverified"): HANDOFF's PW lines from W5
+  on; the GUI scripts through `tools\windows-catchup.ps1` on an idle desktop; the editor server with a real Claude
+  Code (`ide-integration = true`); `haetty send`/`ask` from cmd and PowerShell (through `haetty.cmd`: an `&` without
+  spaces from PowerShell is cut, as for `claude`).
 
 ## Short soak (candidate check, P1c)
 

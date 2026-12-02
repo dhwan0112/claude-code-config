@@ -66,8 +66,8 @@ Stages:
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: Windows catch-up, in progress on the Windows PC (2026-12-02)**: branch `windows/2026-12-02-pw`, not in `main`
   (no WSL there, so no Linux gate: kramers runs the Linux gate and check-range on it, then merges); record
-  [history/2026-12-02-pw.md](history/2026-12-02-pw.md). Done: W0-W4 (W2 took both 2026-11-17 branches but the frames).
-  **"PW 이어서" resumes at W5**, then W3's open small items, W6-W9. The lines stages added (W5):
+  [history/2026-12-02-pw.md](history/2026-12-02-pw.md). Done: W0-W4, W8; W5 and W9 in part (the record's tables).
+  **"PW 이어서" resumes at W5's open lines** (P2b, PT, PM, PD), then W6, W7, W9's rest. Lines stages added:
   - PT (2026-11-30): `tests/messages.rs` and `messages.sh` Unix only; "Move tab to new window" (`HAETTY_ATTACH`, a
     second GUI process) and `handoff --to new-window` unverified; `haetty ask`/`send` quoting from cmd/PowerShell.
   - PK (2026-11-27): `test-guard.ps1` has no run-folder cleanup and no claude guard; the restored `claude ARGS
