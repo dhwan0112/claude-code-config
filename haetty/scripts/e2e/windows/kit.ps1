@@ -14,11 +14,13 @@
 # $W\fake\starts.log; it prints "fake claude ready", then every new $W\fake\out\*.txt in name order, and ends on Enter
 # while $W\fake\exit-on-enter exists. mouseprog.exe: the alternate screen with SGR mouse reports (select.sh's
 # select-prog.py), the bytes it reads in $W\fake\mouse.bin, its first row rewritten when $W\fake\rewrite appears,
-# ended by $W\fake\quit. Nothing here reads or writes the clipboard.
+# ended by $W\fake\quit. Nothing here reads or writes the clipboard; Clip-Seq reads only its sequence number, which
+# changes whenever any program writes it.
 if (-not ('HaettyFrame' -as [type])) {
     Add-Type -TypeDefinition @'
-using System; using System.IO;
+using System; using System.IO; using System.Runtime.InteropServices;
 public static class HaettyFrame {
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
   public static byte[] Load(string p, out int w, out int h, out int off) {
     w = 0; h = 0; off = 0;
     byte[] b; try { b = File.ReadAllBytes(p); } catch (IOException) { return null; }
@@ -85,6 +87,7 @@ function Snap([string]$Name, [int]$WaitMs = 800) {
     }
     throw "kit.ps1: no complete frame in $W\f.ppm"
 }
+function Clip-Seq { [HaettyFrame]::GetClipboardSequenceNumber() }
 function Grey-Count([string]$Name) { [HaettyFrame]::NonGrey("$W\$Name.ppm") }
 function Same-Left([string]$A, [string]$B) { [HaettyFrame]::SameLeft("$W\$A.ppm", "$W\$B.ppm", $script:TermPx) }
 
@@ -281,8 +284,8 @@ public static class FakeProgram {
     Set-HaettyClaudeGuard
     $fd
 }
-function Fake-Args([int]$FakePid) { $f = "$W\fake\in\$FakePid.args"; if (Test-Path $f) { ,@([IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) -split "`n") } else { ,@() } }
+function Fake-Args([int]$FakePid) { $f = "$W\fake\in\$FakePid.args"; if (Test-Path $f) { [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) -split "`n" } }
 function Fake-In([int]$FakePid) { $f = "$W\fake\in\$FakePid.in"; if (Test-Path $f) { [IO.File]::ReadAllText($f, [Text.Encoding]::UTF8) } else { "" } }
-function Fake-Starts { ,@(Get-Content "$W\fake\starts.log" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ }) }
-function Fake-LastPid { $s = Fake-Starts; if ($s.Count) { [int](($s[-1] -split '\|')[0]) } else { 0 } }
+function Fake-Starts { @(Get-Content "$W\fake\starts.log" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ }) }
+function Fake-LastPid { $s = @(Fake-Starts); if ($s.Count) { [int](($s[-1] -split '\|')[0]) } else { 0 } }
 function Fake-Print([string]$Name, [string]$Text) { [IO.File]::WriteAllText("$W\fake\out\$Name.tmp", $Text, (New-Object Text.UTF8Encoding $false)); Move-Item -Force "$W\fake\out\$Name.tmp" "$W\fake\out\$Name.txt" }
