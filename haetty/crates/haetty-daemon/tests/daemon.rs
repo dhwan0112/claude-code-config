@@ -697,9 +697,7 @@ fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_che
     let dir = tmp("corrections");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let mut sp = spec("sleep 30");
-    sp.claude_integration = true;
-    let id = ctl.create(sp).unwrap();
+    let id = ctl.create(integrated(&dir)).unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let repo = dir.join("repo");
     std::fs::create_dir_all(repo.join(".git")).unwrap();
