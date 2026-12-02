@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (0.5.0 with stage P4)
+## 0.5.0 (2026-12-02, candidate)
+
+Stage P4 (since 0.4.5); the candidate is checked on Linux under the P1c rule (`docs/history/2026-12-02-p4.md`).
 
 **Sessions (stage P4):** a session browser over the terminal — the palette's `Sessions`, Ctrl+Shift+O, or a click on
 the sidebar's top line — lists every Claude Code conversation from its transcript, grouped by project, newest first:
