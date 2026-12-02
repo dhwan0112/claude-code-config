@@ -152,7 +152,7 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 | 102 | `script -c CMD` runs `$SHELL -c CMD`: test shells as the tab's own program. | `none` | HANDOFF §4 |
 | 103 | An e2e check of a non-zero `haetty …` exit line captures `2>&1`. | `none` | HANDOFF §4 |
 | 104 | An e2e run from a session inside haetty inherits `HAETTY_PROXIED=1` and other tab markers: clear them (a script that does not source `lib.sh` clears them itself). | `scripts/e2e/lib.sh` unsets them; `ide.sh` and `select.sh` unset their own. A script that does neither: nothing. | HANDOFF §4; `scripts/e2e/lib.sh` |
-| 105 | Claude Code 2.1.329's folder-trust question selects "No, exit" first: a script answers Down, Enter. | `none` | HANDOFF §4 |
+| 105 | Claude Code 2.1.329's folder-trust question selects "No, exit" first: a script answers Down, Enter. | Check: `scripts/e2e/real-claude-check.sh` (lessons, "real-runs"). | HANDOFF §4 |
 
 ## OPERATING
 
@@ -210,6 +210,6 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 
 ## Rules without an enforcement
 
-Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 85 of 139.
+Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 84 of 139.
 
-#4, #5, #6, #7, #8, #10, #12, #18, #21, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #46, #47, #48, #49, #50, #51, #52, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #105, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135
+#4, #5, #6, #7, #8, #10, #12, #18, #21, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #46, #47, #48, #49, #50, #51, #52, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135

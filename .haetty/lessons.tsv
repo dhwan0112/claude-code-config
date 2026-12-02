@@ -3,5 +3,5 @@ L1	2026-11-30T19:06:56Z		note	A commit carried an AI co-author line; the person 
 L2	2026-11-30T19:06:56Z	haetty/tools/stage/push.sh:3	note	push.sh printed the attribution count but pushed anyway	attribution	encoded	#43 tools/test-push-attribution.sh		
 L3	2026-11-30T19:06:56Z	haetty/docs/RULES.md	note	A RULES.md row changed without its derived footer (the encode worker, PL)	rules-footer	encoded	lessons::tests::rules_summary_counts_the_real_file		
 L4	2026-11-30T19:06:56Z	haetty/crates/haetty-gui/src/keymap.rs	note	A new palette action came before the one an e2e's pal word picks (PT's candidate check)	palette-order	encoded	ui::tests::palette_filters_and_wraps		
-L5	2026-11-30T19:15:50Z	haetty/docs/HANDOFF.md	note	The folder-trust pitfall of P3c (No, exit first) was hit again by PL's real-run script	real-runs	open			
-L6	2026-11-30T19:15:50Z		note	A worker-command naming the versioned claude binary got no haetty integration	real-runs	open			
+L5	2026-11-30T19:15:50Z	haetty/docs/HANDOFF.md	note	The folder-trust pitfall of P3c (No, exit first) was hit again by PL's real-run script	real-runs	encoded	#105 scripts/e2e/real-claude-check.sh		
+L6	2026-11-30T19:15:50Z		note	A worker-command naming the versioned claude binary got no haetty integration	real-runs	encoded	#105 scripts/e2e/real-claude-check.sh		
