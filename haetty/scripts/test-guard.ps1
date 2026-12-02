@@ -2,6 +2,14 @@
 #
 #   Initialize-HaettyGuard -Name HAETTY_TEST_TMP   # the NAME of the environment variable holding the base
 #   Assert-HaettyPath $path                        # before writing or removing $path
+#   Set-HaettyClaudeGuard                          # no claude outside the run directory on PATH; markers removed
+#   Complete-HaettyRun $rc                         # at the end: the run directory goes when $rc is 0
+#
+# Complete-HaettyRun removes the run directory (read-only files included) when the script ends well and is the one
+# that made it; a failed run keeps it and says where; HAETTY_KEEP_RUN=1 keeps every run. Set-HaettyClaudeGuard
+# drops every PATH folder outside the run directory that holds a claude (claude.exe, .cmd, .bat, .ps1 or npm's
+# extensionless file), removes CLAUDECODE, CLAUDE_CODE_* and CLAUDE_*SESSION*, and throws when a claude outside the
+# run directory is still found. Same rules: scripts/test-guard.sh (haetty_guard_claude, the exit trap).
 #
 # Initialize-HaettyGuard throws when the variable is unset, empty or not a
 # fully qualified path (a relative base, or `C:foo`, lands in the current
@@ -57,7 +65,45 @@ function Initialize-HaettyGuard([string]$Name) {
     $run = Join-Path $base ("haetty-run." + [IO.Path]::GetRandomFileName().Replace('.', ''))
     New-Item -ItemType Directory $run | Out-Null
     $env:HAETTY_RUN = $run
+    $script:HaettyRunOwner = $run
     $run
+}
+
+function Complete-HaettyRun([int]$Rc) {
+    $run = $env:HAETTY_RUN
+    if (-not $run -or -not (Test-Path -LiteralPath $run) -or $script:HaettyRunOwner -ne $run) { return }
+    if ($Rc -eq 0 -and -not $env:HAETTY_KEEP_RUN) {
+        Assert-HaettyPath $run
+        Get-ChildItem -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.PSIsContainer -and $_.IsReadOnly } | ForEach-Object { $_.IsReadOnly = $false }
+        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
+        if (Test-Path -LiteralPath $run) { [Console]::Error.WriteLine("test-guard: could not remove $run") }
+    } else {
+        [Console]::Error.WriteLine("test-guard: kept $run (exit $Rc)")
+    }
+}
+
+function Test-HaettyClaudeIn([string]$Dir) {
+    foreach ($n in "claude", "claude.exe", "claude.cmd", "claude.bat", "claude.ps1", "claude.com") {
+        if (Test-Path -LiteralPath (Join-Path $Dir $n) -PathType Leaf) { return $true }
+    }
+    $false
+}
+
+function Set-HaettyClaudeGuard {
+    if (-not $env:HAETTY_RUN) { throw "test-guard: refusing: Initialize-HaettyGuard was not called" }
+    foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'CLAUDECODE' -or $_.Name -like 'CLAUDE_CODE_*' -or $_.Name -like 'CLAUDE_*SESSION*' })) {
+        Remove-Item -LiteralPath "env:$($v.Name)"
+    }
+    $keep = foreach ($d in ($env:PATH -split ';')) {
+        if (-not $d) { continue }
+        if ((Test-HaettyClaudeIn $d) -and -not (Test-HaettyInside $d $env:HAETTY_RUN)) { continue }
+        $d
+    }
+    $env:PATH = $keep -join ';'
+    foreach ($c in @(Get-Command claude -All -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)) {
+        if (-not (Test-HaettyInside $c.Source $env:HAETTY_RUN)) { throw "test-guard: refusing: a claude outside the run directory is on PATH: $($c.Source)" }
+    }
 }
 
 function Assert-HaettyPath([string]$Path) {

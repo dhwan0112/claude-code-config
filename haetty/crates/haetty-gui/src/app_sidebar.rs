@@ -96,6 +96,7 @@ impl Win {
             workers: &workers,
             log: &tab.log,
             unintegrated: tab.unintegrated && tab.claude.is_none(),
+            proxy_missing: self.cfg.claude_integration && proxy_missing() && tab.claude.is_none(),
             folded: &self.folded,
             hidden: &hidden,
             tokens: tokens.as_deref(),
@@ -565,6 +566,14 @@ fn mark_row(row: &mut [haetty_core::Cell], g: Greys) {
     if let Some(c) = row.get_mut(1) {
         *c = haetty_core::Cell { text: "›".into(), fg: Some(g.strong), bg: Some(g.bg), ..Default::default() };
     }
+}
+
+fn proxy_missing() -> bool {
+    static MISSING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *MISSING.get_or_init(|| {
+        cfg!(windows)
+            && !haetty_proto::product::exe_path().with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE).is_file()
+    })
 }
 
 #[cfg(test)]

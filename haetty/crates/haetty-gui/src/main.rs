@@ -575,11 +575,8 @@ fn exit_with(msg: &str, code: i32) -> ! {
             std::process::exit(code);
         }
     }
-    if code == 0 {
-        println!("{msg}");
-    } else {
-        eprintln!("{msg}");
-    }
+    use std::io::Write as _;
+    let _ = if code == 0 { writeln!(std::io::stdout(), "{msg}") } else { writeln!(std::io::stderr(), "{msg}") };
     std::process::exit(code);
 }
 
@@ -592,8 +589,46 @@ fn windows_console(stderr: bool) -> bool {
         fn AttachConsole(pid: u32) -> i32;
     }
     const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    if std_handle_valid(stderr) && !console_handle_without_console(stderr) {
+        return true;
+    }
     // SAFETY: plain Win32 call without pointer arguments.
-    std_handle_valid(stderr) || unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 }
+    let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 };
+    if attached && console_handle_without_console(stderr) {
+        reopen_console_output();
+    }
+    attached
+}
+
+/// Whether the inherited stdout (or stderr) is a console handle while this GUI-subsystem process has no console:
+/// Git Bash hands its console handles to every child, and writes to them go nowhere until the process attaches.
+#[cfg(windows)]
+fn console_handle_without_console(stderr: bool) -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+        fn GetFileType(h: *mut core::ffi::c_void) -> u32;
+        fn GetConsoleWindow() -> *mut core::ffi::c_void;
+    }
+    const FILE_TYPE_CHAR: u32 = 2;
+    let which = if stderr { -12i32 as u32 } else { -11i32 as u32 };
+    // SAFETY: plain Win32 calls on this process's own standard handle.
+    unsafe { GetFileType(GetStdHandle(which)) == FILE_TYPE_CHAR && GetConsoleWindow().is_null() }
+}
+
+#[cfg(windows)]
+fn reopen_console_output() {
+    use std::os::windows::io::IntoRawHandle as _;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetStdHandle(which: u32, h: *mut core::ffi::c_void) -> i32;
+    }
+    for which in [-11i32 as u32, -12i32 as u32] {
+        if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$") {
+            // SAFETY: the handle is a fresh console output handle this process keeps open for its standard stream.
+            unsafe { SetStdHandle(which, f.into_raw_handle()) };
+        }
+    }
 }
 
 /// Whether stderr (or stdout) is a real handle, e.g. redirected to a file.

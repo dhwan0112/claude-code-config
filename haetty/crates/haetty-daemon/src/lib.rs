@@ -290,6 +290,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
         tx,
         log,
         events_path: cfg.state_dir.join("events.log"),
+        conpty_dir: cfg.state_dir.join("conpty"),
         observed: HashMap::new(),
         counter: 0,
         proxy_dir: proxy_folder(&cfg.run_dir),
@@ -394,6 +395,7 @@ struct Daemon {
     tx: Sender<Ev>,
     log: EventLog,
     events_path: PathBuf,
+    conpty_dir: PathBuf,
     /// Per session, the event-log ranges (`seq` from, to) during which the
     /// person allowed observing it (DESIGN.md §6.1): observe-only readers see
     /// a session's events only from those times — not what happened before it
@@ -1307,18 +1309,20 @@ impl Daemon {
             (haetty_cc::proxy::DIR_ENV.to_string(), dir.to_string_lossy().into_owned()),
             (haetty_cc::proxy::SETTINGS_ENV.to_string(), path.to_string_lossy().into_owned()),
         ];
-        if let Some(z) = self.zsh_dir.as_ref().filter(|_| spec.shell_integration && spec.args.is_empty()) {
-            let own = |k: &str| {
-                spec.env
-                    .iter()
-                    .find(|(n, _)| n == k)
-                    .map(|(_, v)| std::ffi::OsString::from(v))
-                    .or_else(|| std::env::var_os(k))
-            };
-            if haetty_cc::shell::is_zsh(&spec.program) {
-                env.extend(haetty_cc::shell::zsh_env(z, own("ZDOTDIR")));
-            } else if haetty_cc::shell::is_bash(&spec.program) {
-                env.extend(haetty_cc::shell::bash_env(own("PROMPT_COMMAND").as_deref().and_then(|v| v.to_str())));
+        let own = |k: &str| {
+            spec.env
+                .iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, v)| std::ffi::OsString::from(v))
+                .or_else(|| std::env::var_os(k))
+        };
+        let hooked = spec.shell_integration && spec.args.is_empty();
+        if let Some(z) = self.zsh_dir.as_ref().filter(|_| hooked && haetty_cc::shell::is_zsh(&spec.program)) {
+            env.extend(haetty_cc::shell::zsh_env(z, own("ZDOTDIR")));
+        } else if hooked && haetty_cc::shell::is_bash(&spec.program) {
+            env.extend(haetty_cc::shell::bash_env(own("PROMPT_COMMAND").as_deref().and_then(|v| v.to_str())));
+            if let Some(p) = haetty_cc::shell::msys_path(dir).filter(|_| cfg!(windows)) {
+                env.push((haetty_cc::shell::POSIX_DIR_ENV.to_string(), p));
             }
         }
         Some((env, path))
@@ -1338,7 +1342,7 @@ impl Daemon {
                 .map(|(_, v)| std::ffi::OsString::from(v))
                 .or_else(|| std::env::var_os(k))
         };
-        let home = own("HOME").map(PathBuf::from);
+        let home = own(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
         let dir = haetty_cc::ide::lock_dir(own("CLAUDE_CONFIG_DIR").as_deref(), home.as_deref())?;
         match ide::Server::start(&id.to_string(), &dir, self.tx.clone()) {
             Ok(s) => {
@@ -1377,6 +1381,7 @@ impl Daemon {
         cmd = cmd.env(product::INSTANCE_ENV, product::instance());
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
+        cfg.pty.conpty_dir = Some(self.conpty_dir.clone());
         cfg.scrollback_limit = spec.scrollback_limit as usize;
         cfg.default_fg = from_rgb(spec.default_fg);
         cfg.default_bg = from_rgb(spec.default_bg);
@@ -1562,7 +1567,8 @@ fn hook_exe(id: &str) -> Option<PathBuf> {
 }
 
 /// `<run dir>/bin` holding `claude`: on Unix a link to this executable, on Windows `claude.cmd` calling
-/// `haetty claude-proxy` (stage PH, H1). Remade at each daemon start (the executable may have moved). On Unix also
+/// `haetty-headless claude-proxy` and `haetty.cmd` calling this executable (stage PH, H1; PW: not made without
+/// `haetty-headless.exe`). Remade at each daemon start (the executable may have moved). On Unix also
 /// `haetty`, a link to this executable, so a tab's `haetty` is the build that runs it (protected area, approved
 /// 2026-11-19: P2).
 fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
@@ -1580,8 +1586,20 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         }
         #[cfg(windows)]
         {
-            let text = format!("@\"{}\" {} %*\r\n", exe.display(), haetty_cc::proxy::SUBCOMMAND);
-            std::fs::write(dir.join("claude.cmd"), text)?;
+            for stale in ["claude.cmd", "haetty.cmd", "claude", product::EXE] {
+                let _ = std::fs::remove_file(dir.join(stale));
+            }
+            let console = exe.with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE);
+            if !console.is_file() {
+                for stale in ["claude.exe", "haetty.exe", haetty_cc::proxy::WINDOWS_TARGET_FILE] {
+                    let _ = std::fs::remove_file(dir.join(stale));
+                }
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is missing", console.display())));
+            }
+            std::fs::write(dir.join(haetty_cc::proxy::WINDOWS_TARGET_FILE), exe.display().to_string())?;
+            for name in ["claude.exe", "haetty.exe"] {
+                place_console(&console, &dir.join(name), |a, b| std::fs::hard_link(a, b))?;
+            }
         }
         Ok(())
     })();
@@ -1592,6 +1610,31 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// Windows: `dst` becomes the console program `src`, a hard link where the volume allows one, else a copy. A `dst`
+/// with the same bytes stays (a proxied claude of an earlier daemon may be running it, and a running file cannot be
+/// removed); a different one in use stays too, with a warning.
+#[cfg(any(windows, test))]
+fn place_console(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+    link: impl Fn(&std::path::Path, &std::path::Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if dst.is_file() {
+        if std::fs::read(dst).ok() == std::fs::read(src).ok() {
+            return Ok(());
+        }
+        if let Err(e) = std::fs::remove_file(dst) {
+            log::warn!("{}: kept, cannot be replaced: {e}", dst.display());
+            return Ok(());
+        }
+    }
+    if let Err(e) = link(src, dst) {
+        log::info!("{}: no hard link ({e}): a copy", dst.display());
+        std::fs::copy(src, dst)?;
+    }
+    Ok(())
 }
 
 fn zsh_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
@@ -1612,5 +1655,63 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(path)?.write_all(bytes)
+    o.open(path)?.write_all(bytes)?;
+    #[cfg(windows)]
+    if let Err(e) = owner_only(path) {
+        log::warn!("{}: not made private to this user: {e}", path.display());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn owner_only(path: &std::path::Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{SetFileSecurityW, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+    let sid = haetty_proto::transport::current_user_sid()?;
+    let sddl: Vec<u16> = format!("D:P(A;;FA;;;{sid})").encode_utf16().chain(Some(0)).collect();
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: NUL-terminated buffers that outlive the calls; the descriptor Windows allocates is freed below.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let ok = SetFileSecurityW(wide.as_ptr(), DACL_SECURITY_INFORMATION, sd) != 0;
+        let err = io::Error::last_os_error();
+        LocalFree(sd);
+        if ok {
+            Ok(())
+        } else {
+            Err(err)
+        }
+    }
+}
+
+#[cfg(test)]
+mod proxy_folder_tests {
+    use super::*;
+
+    #[test]
+    fn the_console_program_is_linked_or_copied_and_a_same_one_stays() {
+        let dir = haetty_testkit::run_dir("proxy-console");
+        let (src, dst) = (dir.join("haetty-headless.exe"), dir.join("claude.exe"));
+        std::fs::write(&src, b"console program v2").unwrap();
+        place_console(&src, &dst, |_, _| Err(io::Error::other("no hard links on this volume"))).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "a copy when no link can be made");
+        std::fs::write(&dst, b"console program v1").unwrap();
+        place_console(&src, &dst, |a, b| std::fs::hard_link(a, b)).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "an older one is replaced");
+        place_console(&src, &dst, |_, _| panic!("a file with the same bytes is not made again")).unwrap();
+        haetty_testkit::remove_dir_all(&dir);
+    }
 }

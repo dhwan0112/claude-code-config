@@ -107,6 +107,7 @@ mod win {
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
     use std::ptr::{null, null_mut};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
 
     use windows_sys::Win32::Foundation::*;
@@ -129,8 +130,16 @@ mod win {
         }
     }
 
+    /// A pipe end and whether [`Stream::shutdown`] was called on it (an operation started after the shutdown's
+    /// `CancelIoEx` cancels itself).
     #[derive(Clone)]
-    pub struct Stream(Arc<Handle>);
+    pub struct Stream(Arc<Handle>, Arc<AtomicBool>);
+
+    impl Stream {
+        fn new(h: Handle) -> Stream {
+            Stream(Arc::new(h), Arc::new(AtomicBool::new(false)))
+        }
+    }
 
     impl std::fmt::Debug for Stream {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -143,7 +152,7 @@ mod win {
     }
 
     /// Runs one overlapped operation to completion.
-    fn overlapped(h: HANDLE, op: impl FnOnce(*mut OVERLAPPED) -> BOOL) -> io::Result<usize> {
+    fn overlapped(h: HANDLE, closed: &AtomicBool, op: impl FnOnce(*mut OVERLAPPED) -> BOOL) -> io::Result<usize> {
         // SAFETY: the event and OVERLAPPED live until GetOverlappedResult
         // returned, i.e. until the operation is complete.
         unsafe {
@@ -163,6 +172,9 @@ mod win {
                     } else {
                         Err(io::Error::from_raw_os_error(e as i32))
                     };
+                }
+                if closed.load(Ordering::SeqCst) {
+                    CancelIoEx(h, &ov);
                 }
             }
             let mut n = 0u32;
@@ -185,6 +197,7 @@ mod win {
             Ok(self.clone())
         }
         pub fn shutdown(&self) {
+            self.1.store(true, Ordering::SeqCst);
             // SAFETY: cancels pending I/O on our own handle.
             unsafe {
                 CancelIoEx(self.0 .0, null());
@@ -198,7 +211,7 @@ mod win {
             let h = self.0 .0;
             let len = buf.len().min(u32::MAX as usize) as u32;
             // SAFETY: buf outlives the operation (overlapped waits for it).
-            overlapped(h, |ov| unsafe { ReadFile(h, buf.as_mut_ptr(), len, null_mut(), ov) })
+            overlapped(h, &self.1, |ov| unsafe { ReadFile(h, buf.as_mut_ptr(), len, null_mut(), ov) })
         }
     }
 
@@ -207,7 +220,7 @@ mod win {
             let h = self.0 .0;
             let len = buf.len().min(u32::MAX as usize) as u32;
             // SAFETY: buf outlives the operation.
-            let n = overlapped(h, |ov| unsafe { WriteFile(h, buf.as_ptr(), len, null_mut(), ov) })?;
+            let n = overlapped(h, &self.1, |ov| unsafe { WriteFile(h, buf.as_ptr(), len, null_mut(), ov) })?;
             if n == 0 && !buf.is_empty() {
                 return Err(io::Error::new(io::ErrorKind::BrokenPipe, "pipe closed"));
             }
@@ -262,7 +275,7 @@ mod win {
                 )
             };
             if h != INVALID_HANDLE_VALUE {
-                return Dial::Connected(Stream(Arc::new(Handle(h))));
+                return Dial::Connected(Stream::new(Handle(h)));
             }
             // SAFETY: no preconditions.
             let e = unsafe { GetLastError() };
@@ -393,7 +406,36 @@ mod win {
                 res?;
             }
             *self.next.lock().unwrap() = Some(self.instance(false)?);
-            Ok(Stream(Arc::new(h)))
+            Ok(Stream::new(h))
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    #[test]
+    fn a_read_started_after_the_shutdown_ends_and_the_other_end_sees_the_close() {
+        let ep = Endpoint(format!(r"\\.\pipe\haetty-test-shutdown-{}", std::process::id()).into());
+        let listener = Listener::bind(&ep).unwrap();
+        let Dial::Connected(client) = dial(&ep, Duration::from_secs(5)) else { panic!("no connection") };
+        let mut server = listener.accept().unwrap();
+        client.shutdown();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut reader = client.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let mut b = [0u8; 16];
+            let _ = tx.send(reader.read(&mut b).map_err(|e| e.kind()));
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the read after the shutdown did not end");
+        drop(client);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = [0u8; 16];
+            let _ = tx.send(server.read(&mut b).ok());
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Some(0)), "the server did not see the client go");
     }
 }

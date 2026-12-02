@@ -1,8 +1,9 @@
 //! The `claude` proxy (stage PH, H1; DESIGN.md §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
 //!
 //! The daemon puts its instance folder `<run dir>/bin` first on a shell tab's `PATH`, holding `claude` (Linux: a link
-//! to haetty's executable; Windows: `claude.cmd` calling `haetty claude-proxy`). Started that way, haetty removes the
-//! folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a Claude Code
+//! to haetty's executable; Windows: `claude.cmd` calling `haetty-headless claude-proxy`). Started that way, haetty
+//! removes the folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a
+//! Claude Code
 //! tab gets (hooks and the status line: observing only), merged with a `--settings` the user gave. Nothing else of
 //! Claude Code's arguments or behaviour changes, except that with `ide-integration` on the real claude also gets the
 //! tab's editor port (`CLAUDE_CODE_SSE_PORT`, DESIGN.md §13.9). Without injection (integration off, `-p`, not a terminal, a
@@ -20,8 +21,34 @@ pub const DIR_ENV: &str = "HAETTY_PROXY_DIR";
 pub const SETTINGS_ENV: &str = "HAETTY_CLAUDE_SETTINGS";
 /// Set for the real claude: a `claude` started inside it passes unchanged (recursion).
 pub const PROXIED_ENV: &str = "HAETTY_PROXIED";
-/// The Windows shim's subcommand (`claude.cmd` → `haetty claude-proxy ARGS`).
+/// The Windows shim's subcommand (`claude.cmd` → `haetty-headless claude-proxy ARGS`).
 pub const SUBCOMMAND: &str = "claude-proxy";
+/// The console-subsystem program beside `haetty.exe` that `claude.cmd` runs: `haetty.exe` itself is a GUI-subsystem
+/// program in release builds, started without the tab's console, so the proxy would see no terminal and the real
+/// claude would get a console of its own (stage PW, W4).
+pub const WINDOWS_CONSOLE_EXE: &str = "haetty-headless.exe";
+/// Windows: the file in the proxy folder naming the `haetty.exe` that the folder's console `haetty.exe` (a link or
+/// copy of [`WINDOWS_CONSOLE_EXE`]) runs.
+pub const WINDOWS_TARGET_FILE: &str = "haetty.path";
+
+/// What a console program started under the name `name` (its file stem) is in the proxy folder: the claude proxy,
+/// or `haetty` standing in for the GUI executable; `None` for any other name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Claude,
+    Haetty,
+}
+
+impl Role {
+    pub fn of(argv0: &std::ffi::OsStr) -> Option<Role> {
+        let stem = Path::new(argv0).file_stem()?.to_str()?.to_ascii_lowercase();
+        match stem.as_str() {
+            "claude" => Some(Role::Claude),
+            "haetty" => Some(Role::Haetty),
+            _ => None,
+        }
+    }
+}
 
 /// Claude Code's subcommands that are not a conversation (`claude --help`, 2.1.326).
 pub const NOT_CONVERSATION: &[&str] = &[
@@ -222,6 +249,8 @@ pub fn main(args: Vec<String>) -> ! {
         eprintln!("haetty: {}: {e}", real.display());
         std::process::exit(126);
     }
+    #[cfg(windows)]
+    outlive_ctrl_c();
     #[cfg(not(unix))]
     match cmd.status() {
         Ok(s) => std::process::exit(s.code().unwrap_or(1)),
@@ -229,6 +258,24 @@ pub fn main(args: Vec<String>) -> ! {
             eprintln!("haetty: {}: {e}", real.display());
             std::process::exit(126);
         }
+    }
+}
+
+/// Windows: Ctrl+C and Ctrl+Break reach every process of the console. The real claude decides what they mean; this
+/// process must live until it ends, or the shell takes the console back while claude still reads keys. A handler
+/// routine (unlike ignoring the events) is not inherited by the child.
+#[cfg(windows)]
+fn outlive_ctrl_c() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
+    }
+    unsafe extern "system" fn handled(event: u32) -> i32 {
+        i32::from(event <= 1)
+    }
+    // SAFETY: registers a handler that touches nothing and only answers whether the event was handled.
+    unsafe {
+        SetConsoleCtrlHandler(Some(handled), 1);
     }
 }
 

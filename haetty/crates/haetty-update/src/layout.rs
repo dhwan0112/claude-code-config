@@ -44,6 +44,15 @@ pub fn exe_name() -> &'static str {
     }
 }
 
+/// `haetty-headless`'s name beside the executable (on Windows the claude proxy of shell tabs runs it).
+pub fn headless_name() -> &'static str {
+    if cfg!(windows) {
+        "haetty-headless.exe"
+    } else {
+        "haetty-headless"
+    }
+}
+
 /// `0.3.2-622d629bb224`.
 pub fn version_name(version: &str, commit: &str) -> String {
     format!("{version}-{}", &commit[..commit.len().min(12)])
@@ -204,13 +213,38 @@ pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &I
             set_read_only(&e?.path(), true)?;
         }
         set_read_only(&stage, true)?;
-        std::fs::rename(&stage, &dest)
+        rename_into_place(&stage, &dest)
     })();
     if let Err(e) = res {
         let _ = remove_version(opt, &format!(".{name}.partial"));
         return Err(format!("installing {name}: {e}"));
     }
     Ok(dest)
+}
+
+/// Windows refuses to rename a folder while a file in it is open (access denied or a sharing violation): a virus
+/// scanner, the search indexer or a reader of the versions folder; such readers are gone within milliseconds.
+#[cfg(windows)]
+fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
+    const ACCESS_DENIED: i32 = 5;
+    const SHARING_VIOLATION: i32 = 32;
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match std::fs::rename(stage, dest) {
+            Err(e)
+                if matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
+                    && std::time::Instant::now() < end =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(15));
+            }
+            r => return r,
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
+    std::fs::rename(stage, dest)
 }
 
 /// Points the link at `opt/name`; returns the version it pointed at before.
@@ -251,23 +285,50 @@ pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, S
     Ok(prev.filter(|p| p != name))
 }
 
+/// An installed version: a real folder of the versions folder holding `INSTALLED`. Never the link (on Windows the
+/// junction `current` lies in the versions folder), another link, or a staging folder (`.<name>.partial`); only
+/// [`list`] makes one, so [`prune`] and a rollback target name versions only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    name: String,
+    active: bool,
+    installed: String,
+}
+
+impl Version {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the link points at it.
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// The `installed=` time of its `INSTALLED` file.
+    pub fn installed(&self) -> &str {
+        &self.installed
+    }
+
+    fn of(e: &std::fs::DirEntry, active: Option<&str>) -> Option<Version> {
+        let name = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
+        let kind = e.file_type().ok()?;
+        if !kind.is_dir() || kind.is_symlink() || junction::is_junction(&e.path()) {
+            return None;
+        }
+        let info = std::fs::read_to_string(e.path().join("INSTALLED")).ok()?;
+        let installed = info.lines().find_map(|l| l.strip_prefix("installed=")).unwrap_or("").to_string();
+        Some(Version { active: active == Some(name.as_str()), name, installed })
+    }
+}
+
 /// The installed versions, newest first (by their `installed=` line), with the active one marked.
-pub fn list(opt: &Path, link: &Path) -> Vec<(String, bool, String)> {
+pub fn list(opt: &Path, link: &Path) -> Vec<Version> {
     let cur = active(link);
-    let mut v: Vec<(String, bool, String)> = std::fs::read_dir(opt)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().join("INSTALLED").is_file())
-                .map(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    let info = std::fs::read_to_string(e.path().join("INSTALLED")).unwrap_or_default();
-                    let at = info.lines().find_map(|l| l.strip_prefix("installed=")).unwrap_or("").to_string();
-                    (n.clone(), cur.as_deref() == Some(n.as_str()), at)
-                })
-                .collect()
-        })
+    let mut v: Vec<Version> = std::fs::read_dir(opt)
+        .map(|rd| rd.filter_map(|e| e.ok()).filter_map(|e| Version::of(&e, cur.as_deref())).collect())
         .unwrap_or_default();
-    v.sort_by(|a, b| b.2.cmp(&a.2).then(b.0.cmp(&a.0)));
+    v.sort_by(|a, b| b.installed.cmp(&a.installed).then(b.name.cmp(&a.name)));
     v
 }
 
@@ -275,16 +336,16 @@ pub fn list(opt: &Path, link: &Path) -> Vec<(String, bool, String)> {
 pub fn prune(opt: &Path, link: &Path, keep: usize, also: Option<&str>) -> Vec<String> {
     let mut removed = vec![];
     let mut kept = 0;
-    for (name, is_active, _) in list(opt, link) {
-        if is_active || Some(name.as_str()) == also {
+    for v in list(opt, link) {
+        if v.active || Some(v.name.as_str()) == also {
             continue;
         }
         if kept < keep {
             kept += 1;
             continue;
         }
-        if remove_version(opt, &name).is_ok() {
-            removed.push(name);
+        if remove_version(opt, &v.name).is_ok() {
+            removed.push(v.name);
         }
     }
     removed
@@ -488,7 +549,7 @@ mod tests {
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Prune: the active one, the rollback target and one more stay.
         let removed = prune(&opt, &link, 1, Some("0.3.2-aaaaaaaaaaaa"));
-        let left: Vec<String> = list(&opt, &link).into_iter().map(|x| x.0).collect();
+        let left: Vec<String> = list(&opt, &link).into_iter().map(|v| v.name).collect();
         assert!(left.contains(&"0.3.5-dddddddddddd".to_string()) && left.contains(&"0.3.2-aaaaaaaaaaaa".to_string()));
         assert_eq!(left.len(), 3, "{left:?} (removed {removed:?})");
         // A real file at the link's place is not replaced.
@@ -496,8 +557,8 @@ mod tests {
         std::fs::write(&link, b"mine").unwrap();
         assert!(activate(&opt, &link, "0.3.5-dddddddddddd").is_err());
         assert_eq!(std::fs::read(&link).unwrap(), b"mine");
-        for (n, _, _) in list(&opt, &link) {
-            remove_version(&opt, &n).unwrap();
+        for v in list(&opt, &link) {
+            remove_version(&opt, &v.name).unwrap();
         }
         haetty_testkit::remove_dir_all(&base);
     }
@@ -518,5 +579,123 @@ mod tests {
         let missing = base.join("nope/haetty");
         assert!(replace_single(&missing, b"x").is_err());
         haetty_testkit::remove_dir_all(&base);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    fn files(tag: &str) -> Vec<(String, Vec<u8>)> {
+        vec![(exe_name().into(), format!("not a program: {tag}").into_bytes()), ("LICENSE".into(), b"MIT".to_vec())]
+    }
+
+    fn info<'a>(v: &'a str) -> Installed<'a> {
+        Installed { version: v, reference: "test", commit: "0123456789ab", source: "test" }
+    }
+
+    #[test]
+    fn the_junction_is_not_a_version() {
+        let dir = haetty_testkit::run_dir("layout-junction");
+        let opt = dir.join("Programs").join("haetty");
+        let link = link_of(&opt).unwrap();
+        for v in ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb", "0.3.0-cccccccccccc"] {
+            put_version(&opt, v, &files(v), &info(v)).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        activate(&opt, &link, "0.3.0-cccccccccccc").unwrap();
+        let names = |o: &Path, l: &Path| list(o, l).into_iter().map(|v| v.name).collect::<Vec<_>>();
+        assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
+        activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
+        assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
+        assert_eq!(prune(&opt, &link, 1, None), ["0.2.0-bbbbbbbbbbbb"]);
+        assert!(junction::is_junction(&link), "the junction is still there");
+        assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"));
+        let exe = opt.join("0.1.0-aaaaaaaaaaaa").join(exe_name());
+        assert!(std::fs::metadata(&exe).unwrap().permissions().readonly(), "the active version keeps its attribute");
+        for v in ["0.1.0-aaaaaaaaaaaa", "0.3.0-cccccccccccc"] {
+            remove_version(&opt, v).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_version_is_put_while_the_folder_is_read() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = haetty_testkit::run_dir("layout-readers");
+        let opt = dir.join("Programs").join("haetty");
+        let link = link_of(&opt).unwrap();
+        put_version(&opt, "0.0.1-base", &files("base"), &info("0.0.1-base")).unwrap();
+        activate(&opt, &link, "0.0.1-base").unwrap();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let readers: Vec<_> = (0..4)
+            .map(|_| {
+                let (opt, link, stop) = (opt.clone(), link.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = list(&opt, &link);
+                    }
+                })
+            })
+            .collect();
+        let mut failed = vec![];
+        for i in 0..150 {
+            let v = format!("0.1.{i}-test");
+            if let Err(e) = put_version(&opt, &v, &files(&v), &info(&v)) {
+                failed.push(e);
+            }
+        }
+        stop.store(true, Ordering::Relaxed);
+        for r in readers {
+            r.join().unwrap();
+        }
+        assert!(failed.is_empty(), "{} of 150 failed: {:?}", failed.len(), failed.first());
+        for v in list(&opt, &link) {
+            remove_version(&opt, &v.name).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    fn put(opt: &Path, v: &str) {
+        let files = vec![(exe_name().to_string(), format!("not a program: {v}").into_bytes())];
+        let info = Installed { version: v, reference: "test", commit: "0123456789ab", source: "test" };
+        put_version(opt, v, &files, &info).unwrap();
+    }
+
+    fn link_inside(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        junction::create(target, link).unwrap();
+    }
+
+    #[test]
+    fn only_version_folders_are_listed_pruned_or_rolled_back_to() {
+        let dir = haetty_testkit::run_dir("layout-versions");
+        let opt = dir.join("opt").join("haetty");
+        let link = opt.parent().unwrap().parent().unwrap().join("bin").join("haetty");
+        let link = if cfg!(windows) { opt.join("current") } else { link };
+        for v in ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb"] {
+            put(&opt, v);
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
+        let staging = opt.join(".0.3.0-cccccccccccc.partial");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("INSTALLED"), "version=0.3.0-cccccccccccc\ninstalled=2999-01-01T00:00:00Z\n")
+            .unwrap();
+        link_inside(&opt.join("0.2.0-bbbbbbbbbbbb"), &opt.join("zz-link"));
+        let names: Vec<String> = list(&opt, &link).iter().map(|v| v.name().to_string()).collect();
+        assert_eq!(names, ["0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
+        assert!(list(&opt, &link).iter().any(|v| v.is_active() && v.name() == "0.1.0-aaaaaaaaaaaa"));
+        assert_eq!(prune(&opt, &link, 0, None), ["0.2.0-bbbbbbbbbbbb"]);
+        assert!(staging.is_dir(), "a staging folder is not a version to prune");
+        assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"));
+        assert_eq!(list(&opt, &link).len(), 1);
+        remove_version(&opt, "0.1.0-aaaaaaaaaaaa").unwrap();
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

@@ -949,7 +949,8 @@ impl Win {
                 })
             {
                 let saved = if self.restore_claude_args { t.claude_args.as_slice() } else { &[] };
-                resume_in_shell = Some(haetty_cc::launch::resume_line(saved, &t.claude_session));
+                let shell = haetty_cc::launch::LineShell::of(&t.program);
+                resume_in_shell = Some(haetty_cc::launch::resume_line_for(shell, saved, &t.claude_session));
             }
             if claude_tab && !t.claude_session.is_empty() {
                 // The conversation is already open: do not open it twice. A
@@ -1011,11 +1012,12 @@ impl Win {
             // An exited tab's name without " [exited …]".
             name: t.custom_name.clone().unwrap_or_else(|| {
                 let n = t.name();
-                if t.exited.is_some() {
+                let n = if t.exited.is_some() {
                     n.rsplit_once(" [exited").map_or(n.clone(), |(a, _)| a.to_string())
                 } else {
                     n
-                }
+                };
+                saved_name(&t.spec.program, n)
             }),
             cwd: t.folder().unwrap_or_default(),
             program: t.spec.program.clone(),
@@ -3191,8 +3193,24 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
 }
 
 /// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
+/// The name a tab set keeps for a tab: cmd puts the command line it runs into the console title (`<title> - <command>`),
+/// arguments and prompts included, so only the part before it is kept.
+fn saved_name(program: &str, name: String) -> String {
+    let cmd = haetty_cc::launch::LineShell::of(program) == haetty_cc::launch::LineShell::Cmd
+        || cfg!(windows) && program.is_empty();
+    match name.split_once(" - ") {
+        Some((head, _)) if cmd => head.to_string(),
+        _ => name,
+    }
+}
+
 fn same_file(a: &str, b: &str) -> bool {
-    a.replace('\\', "/") == b.replace('\\', "/")
+    let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
+    if cfg!(windows) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
 }
 
 /// The list of files with the shown view's own file in it, and its index: the view's file is put first when the list
@@ -3300,7 +3318,7 @@ mod tests {
         }
     }
 
-    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, step_index};
+    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, saved_name, step_index};
     use crate::diffview::{DiffFile, DiffLayoutPref, DiffView, Key as DKey, Layout as DLayout};
     use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, Secret, SnapStatus};
 
@@ -3386,8 +3404,17 @@ mod tests {
         assert_eq!(step_index(0, 3, false), Some(2));
         assert_eq!(step_index(0, 1, true), None);
         assert_eq!(step_index(0, 0, false), None);
+        assert_eq!(
+            saved_name(
+                "cmd.exe",
+                r#"Administrator: C:\Windows\system32\cmd.exe - claude --api-key=sk-ant-0 "fix it""#.into()
+            ),
+            r"Administrator: C:\Windows\system32\cmd.exe"
+        );
+        assert_eq!(saved_name("/bin/bash", "vim - notes".into()), "vim - notes");
         assert!(same_file("/r/a.rs", "/r/a.rs"));
         assert!(same_file("C:\\r\\a.rs", "C:/r/a.rs"));
+        assert_eq!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), cfg!(windows), "case counts only off Windows");
         assert!(!same_file("/r/src/a.rs", "src/a.rs"), "full paths only");
         assert!(!same_file("/wt1/src/a.rs", "/wt2/src/a.rs"), "the same tail in another worktree is another file");
         assert!(!same_file("/r/xa.rs", "a.rs"));

@@ -1,6 +1,7 @@
-# Builds this working tree for Windows (in WSL, in a heavy-job slot) and starts it as the dev instance
-# (HAETTY_INSTANCE=dev) beside the stable one (docs/SELF-HOSTING.md). Run with pwsh from the WSL checkout:
-#   pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\<distro>\…\haetty\tools\dev-run.ps1 [-Debug] [-NoBuild] [-Check] [-- HAETTY-ARGS…]
+# Builds this working tree for Windows (in a heavy-job slot) and starts it as the dev instance (HAETTY_INSTANCE=dev)
+# beside the stable one (docs/SELF-HOSTING.md). Run with pwsh from a Windows checkout (built natively by
+# tools\build.ps1) or from a WSL checkout (built in WSL):
+#   pwsh -ExecutionPolicy Bypass -File <checkout>\haetty\tools\dev-run.ps1 [-Debug] [-NoBuild] [-Check] [-- HAETTY-ARGS…]
 # Every run prints what the dev instance uses next to the stable one — pipe, state and config directories, app
 # id, window title prefix, binary — and refuses to start when anything would be shared: an override
 # (HAETTY_SOCKET / _STATE_DIR / _CONFIG_DIR / _LOG_FILE) or a path in the dev config
@@ -16,8 +17,9 @@ for ($i = 0; $i -lt $args.Count; $i++) {
 }
 function Die([string]$m) { Write-Host "dev-run: REFUSED: $m"; exit 3 }
 $p = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
-if ($p -notmatch '^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(\\.*)\\tools$') { Die "run it from the WSL checkout (\\wsl.localhost\<distro>\…\haetty\tools)" }
-$distro = $Matches[1]; $proj = ($Matches[2] -replace '\\', '/'); $projUnc = Split-Path $p
+$inWsl = $p -match '^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(\\.*)\\tools$'
+if ($inWsl) { $distro = $Matches[1]; $proj = ($Matches[2] -replace '\\', '/') }
+$projUnc = Split-Path $p
 # Parent markers out (a dev window started from a stable tab or a Claude Code session is not their child).
 Get-ChildItem env: | Where-Object { $_.Name -match '^(HAETTY_SESSION_ID|CLAUDE_CODE_.*|CLAUDECODE|CLAUDE_.*SESSION.*)$' } |
     ForEach-Object { Remove-Item "env:$($_.Name)" }
@@ -46,9 +48,16 @@ if (Test-Path "$cfg\config") {
     }
 }
 $prof = if ($DebugBuild) { "debug" } else { "release" }
-$built = "$projUnc\target\x86_64-pc-windows-gnu\$prof\haetty.exe"
+$targetDir = if ($inWsl) { "$projUnc\target" } elseif ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { "$projUnc\target-win" }
+$built = "$targetDir\x86_64-pc-windows-gnu\$prof\haetty.exe"
 $bin = "$state\bin\haetty.exe"
-if (-not $NoBuild -and -not $CheckOnly) {
+if (-not $NoBuild -and -not $CheckOnly -and -not $inWsl) {
+    & pwsh -NoProfile -File (Join-Path $p "build.ps1") -Profile $prof
+    if ($LASTEXITCODE -ne 0) { Write-Host "dev-run: build failed"; exit 2 }
+    New-Item -ItemType Directory -Force "$state\bin" | Out-Null
+    Copy-Item -LiteralPath $built $bin -Force
+    Copy-Item -LiteralPath (Join-Path (Split-Path $built) "haetty-headless.exe") "$state\bin\haetty-headless.exe" -Force
+} elseif (-not $NoBuild -and -not $CheckOnly) {
     $flag = if ($DebugBuild) { "" } else { "--release" }
     & wsl.exe -d $distro --exec bash -c "cd '$proj' && . ~/.cargo/env 2>/dev/null; command -v zig >/dev/null || PATH=`$HOME/.local/bin:`$PATH; tools/heavy.sh --label 'dev-run.ps1 build' -- cargo build -q $flag -p haetty-gui --target x86_64-pc-windows-gnu"
     if ($LASTEXITCODE -ne 0) { Write-Host "dev-run: build failed"; exit 2 }

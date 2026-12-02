@@ -75,7 +75,7 @@ pub fn install_layout(args: &[String]) -> Result<String, String> {
                 return Ok(format!("nothing installed in {}", opt.display()));
             }
             Ok(v.into_iter()
-                .map(|(n, a, at)| format!("{} {n}  installed={at}", if a { '*' } else { ' ' }))
+                .map(|v| format!("{} {}  installed={}", if v.is_active() { '*' } else { ' ' }, v.name(), v.installed()))
                 .collect::<Vec<_>>()
                 .join("\n"))
         }

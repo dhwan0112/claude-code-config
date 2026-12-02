@@ -1,8 +1,53 @@
-# Self-test of tools/heavy.ps1 with WSL's heavy.sh: Windows and WSL jobs share the same two slots. Run from the
-# WSL checkout (\\wsl.localhost\<distro>\…\haetty\tools) with pwsh; slots in a private directory under the WSL
-# /tmp, not the real one. No window is opened.
+# Self-test of tools/heavy.ps1. From the WSL checkout (\\wsl.localhost\<distro>\…\haetty\tools): with WSL's
+# heavy.sh, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL /tmp. From any
+# other checkout: the Windows-only lock-file slots, in a private folder under %PUBLIC%\haetty-test. No window is
+# opened.
 #   pwsh -File tools\test-heavy.ps1
 . (Join-Path $PSScriptRoot "heavy.ps1")
+if (-not (Test-HaettyHeavyWsl)) {
+    $env:HAETTY_HEAVY_WINDIR = Join-Path $env:PUBLIC "haetty-test\heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
+    Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
+    $pass = 0; $fail = 0
+    function Ok([bool]$c, [string]$what) { if ($c) { $script:pass++; "PASS $what" } else { $script:fail++; "FAIL $what" } }
+    $pw = (Get-Process -Id $PID).Path
+    $hp = Join-Path $PSScriptRoot "heavy.ps1"
+    function Busy { & $pw -NoProfile -File $hp -Status | Out-Null; $LASTEXITCODE }
+    function Job([string]$label, [int]$sec) { Start-Process -FilePath $pw -ArgumentList "-NoProfile -File `"$hp`" -Label $label -- powershell -NoProfile -Command Start-Sleep $sec" -WindowStyle Hidden -PassThru }
+    function Waited([string]$label) {
+        $l = Get-Content -LiteralPath (Join-Path $env:HAETTY_HEAVY_WINDIR "heavy.log") | Where-Object { ($_ -split "`t")[1] -eq 'start' -and ($_ -split "`t")[5] -eq $label } | Select-Object -Last 1
+        if ($l -match 'waited (\d+) s') { [int]$Matches[1] } else { -1 }
+    }
+
+    $a = Job "win-one" 12; $b = Job "win-two" 12
+    Start-Sleep 4
+    Ok ((Busy) -eq 2) "two jobs: 2 slots in use"
+    $st = & $pw -NoProfile -File $hp -Status
+    Ok ((@($st) -match 'win-one').Count -eq 1 -and (@($st) -match 'win-two').Count -eq 1) "-Status names both holders"
+    $t0 = Get-Date
+    & $pw -NoProfile -File $hp -Label "win-three" -- cmd /c exit 0 | Out-Null
+    $el = [int]((Get-Date) - $t0).TotalSeconds
+    Ok ($el -ge 5) "a third job started only after one ended ($el s)"
+    Ok ((Waited "win-three") -ge 5) "log: the third job waited $(Waited 'win-three') s"
+    $a.WaitForExit(); $b.WaitForExit()
+
+    $out = & $pw -NoProfile -File $hp -Label "outer" -- $pw -NoProfile -File $hp -Label "nested" -- powershell -NoProfile -Command 'Write-Output "slot=$env:HAETTY_HEAVY_SLOT"'
+    Ok ((@($out) -match '^slot=\d').Count -eq 1 -and (Waited "nested") -eq -1) "a nested heavy.ps1 ran in the outer slot ($out)"
+
+    & $pw -NoProfile -File $hp -Label "rc" -- cmd /c exit 7 | Out-Null
+    Ok ($LASTEXITCODE -eq 7) "the command's exit code is passed on ($LASTEXITCODE)"
+
+    $k = Job "win-killed" 60
+    Start-Sleep 4
+    Ok ((Busy) -eq 1) "one job: 1 slot in use"
+    $kids = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($k.Id)" | Select-Object -ExpandProperty ProcessId
+    Stop-Process -Id $k.Id -Force; Start-Sleep 2
+    Ok ((Busy) -eq 0) "slot free right after its job was killed"
+    foreach ($p in $kids) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue }
+
+    Remove-Item -LiteralPath $env:HAETTY_HEAVY_WINDIR -Recurse -Force
+    "TOTAL heavy.ps1: $pass passed, $fail failed"
+    exit $fail
+}
 $d, $sh = Get-HaettyHeavySh
 $env:HAETTY_HEAVY_DIR = "/tmp/haetty-heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
 Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue

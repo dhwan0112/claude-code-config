@@ -701,7 +701,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: BOOL,
         default: "false",
         default_note: None,
-        doc: "`true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration`; not on Windows yet",
+        doc: "`true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration`",
         line: "Edit and Write proposals also show in haetty's diff overlay (unofficial protocol).",
         group: Group::Claude,
         when: When::NextStart,

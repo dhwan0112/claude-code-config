@@ -298,7 +298,12 @@ impl DiffView {
                 }
                 (_, _, why) => format!("{} · {}", f.path, why.unwrap_or("not read")),
             };
-            let full = c.top.join(&f.path).to_string_lossy().into_owned();
+            let top = c.top.to_string_lossy();
+            let full = if top.contains('\\') {
+                c.top.join(&f.path).to_string_lossy().into_owned()
+            } else {
+                format!("{}/{}", top.trim_end_matches('/'), f.path)
+            };
             files.push(DiffFile { path: full, added: fa, removed: fd });
             if mode == Mode::Tree {
                 let r = Row { kind: Kind::File, old: Some((0, title)), new: None };

@@ -15,12 +15,25 @@ const ZSHENV: &str = include_str!("shell/zshenv.zsh");
 /// The bash hook's name, and the function as bash imports it from the environment.
 pub const BASH_HOOK: &str = "_haetty_path_first";
 const BASH_FUNC: &str = "() {  local s=$?;
+ local d=${HAETTY_PROXY_DIR_POSIX:-${HAETTY_PROXY_DIR-}};
  case \":$PATH\" in
- \":$HAETTY_PROXY_DIR:\"*) ;;
- *) if [ -n \"${HAETTY_PROXY_DIR-}\" ]; then local p=\":$PATH:\"; p=${p//\":$HAETTY_PROXY_DIR:\"/:}; p=${p#:}; p=${p%:}; PATH=$HAETTY_PROXY_DIR${p:+:$p}; fi ;;
+ \":$d:\"*) ;;
+ *) if [ -n \"$d\" ]; then local p=\":$PATH:\"; p=${p//\":$d:\"/:}; p=${p#:}; p=${p%:}; PATH=$d${p:+:$p}; fi ;;
  esac;
  return $s
 }";
+/// Windows: the proxy folder as Git Bash (MSYS) writes it in `PATH` (`/c/…`), for the bash hook.
+pub const POSIX_DIR_ENV: &str = "HAETTY_PROXY_DIR_POSIX";
+
+/// A Windows path in MSYS's form (`C:\a\b` → `/c/a/b`); `None` for a path without a drive letter.
+pub fn msys_path(p: &Path) -> Option<String> {
+    let s = p.to_str()?;
+    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
+    let mut chars = s.chars();
+    let drive = chars.next().filter(char::is_ascii_alphabetic)?;
+    let rest = chars.as_str().strip_prefix(':')?;
+    Some(format!("/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/")))
+}
 
 /// A zsh by its file name (`zsh`, `/usr/bin/zsh`).
 pub fn is_zsh(program: &str) -> bool {
@@ -49,9 +62,9 @@ pub fn zsh_env(dir: &Path, own: Option<OsString>) -> Vec<(String, String)> {
     env
 }
 
-/// A bash by its file name.
+/// A bash by its file name (`bash`, `/bin/bash`, Git Bash's `bash.exe`).
 pub fn is_bash(program: &str) -> bool {
-    Path::new(program).file_name().is_some_and(|n| n == "bash")
+    Path::new(program).file_stem().is_some_and(|n| n == "bash")
 }
 
 /// The variables a bash tab gets: the hook as an exported function, run first in `PROMPT_COMMAND` (before what the
@@ -92,6 +105,11 @@ mod tests {
         assert_eq!(pc(Some("history -a")), format!("{BASH_HOOK}; history -a"));
         assert_eq!(pc(Some("_haetty_path_first; history -a")), "_haetty_path_first; history -a");
         assert!(is_bash("/bin/bash") && !is_bash("rbash") && !is_bash("bash5"));
+        #[cfg(windows)]
+        assert!(is_bash(r"C:\Program Files\Git\bin\bash.exe"));
+        assert_eq!(msys_path(Path::new(r"C:\Users\x\run\bin")).as_deref(), Some("/c/Users/x/run/bin"));
+        assert_eq!(msys_path(Path::new(r"\\?\D:\a b\c")).as_deref(), Some("/d/a b/c"));
+        assert_eq!(msys_path(Path::new("/home/x")), None);
         assert!(bash_env(None)[0].1.starts_with("() {"), "the form bash imports functions in");
     }
 }

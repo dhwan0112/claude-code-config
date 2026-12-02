@@ -272,7 +272,7 @@ impl Updater {
     pub fn rollback_target(&self) -> Option<String> {
         match &self.form {
             Form::Versioned { opt, link, current } => {
-                layout::list(opt, link).into_iter().map(|x| x.0).find(|n| n != current)
+                layout::list(opt, link).into_iter().find(|v| v.name() != current).map(|v| v.name().to_string())
             }
             Form::Single { exe } => {
                 let old = exe.with_file_name(format!("{}.old", exe.file_name()?.to_string_lossy()));
@@ -304,6 +304,7 @@ pub fn start_guard() -> bool {
         state::Start::Normal => {
             if let Form::Single { exe } = &form {
                 layout::clean_old(exe);
+                layout::clean_old(&exe.with_file_name(layout::headless_name()));
             }
             false
         }
@@ -429,7 +430,7 @@ pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u3
 /// asked through the version before's own `status --json` when it is installed beside this one.
 pub fn old_daemon_note(form: &Form) -> Option<String> {
     let Form::Versioned { opt, link, current } = form else { return None };
-    let prev = layout::list(opt, link).into_iter().map(|x| x.0).find(|n| n != current)?;
+    let prev = layout::list(opt, link).into_iter().find(|v| v.name() != current)?.name().to_string();
     let out = std::process::Command::new(opt.join(&prev).join(layout::exe_name()))
         .args(["status", "--json"])
         .output()

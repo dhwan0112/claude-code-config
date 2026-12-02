@@ -130,7 +130,9 @@ the program gets. The behaviour follows Ghostty's.
   gives one line per row; tabs come back as spaces. A selection that reaches into the scrollback is read in the
   background; more than 16 MiB is cut there, and a line says so.
 - `copy-on-select`: `true` (default) puts a finished selection into the primary selection, `clipboard` into the
-  primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection.
+  primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection:
+  there `true` copies nothing (the default does not write every mouse selection over the clipboard), `clipboard`
+  copies to the clipboard, and a middle click pastes nothing.
 - New output does not move a selection off its text. It goes with a click outside it, Esc (which is then not sent to
   the program), typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size
   change, or the rows leaving the scrollback.
@@ -343,7 +345,7 @@ keybind = ctrl+shift+n=new_tab
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |
 | `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
-| `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration`; not on Windows yet | `false` |
+| `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated (DESIGN.md §8.1) | `claude` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
@@ -565,7 +567,12 @@ that waited longest at the top, then the others; Enter goes to that tab. `haetty
 the same table for observable tabs (palette "Observing: allow or stop for this tab").
 
 **`claude` typed in a shell tab.** Every tab haetty opens has a folder of haetty's own first on its `PATH` (`bin` in
-the instance's runtime folder) holding `claude`: on Linux a link to haetty, on Windows `claude.cmd`. When you type
+the instance's runtime folder) holding `claude`: on Linux a link to haetty; on Windows `claude.exe`, a hard link (or,
+where the volume has none, a copy) of `haetty-headless.exe`, which acts by its file name, so `haetty-headless.exe` must
+lie beside `haetty.exe` (a release zip has both; without it there is no proxy and the sidebar of a shell tab says
+"claude: haetty-headless.exe is missing"). The folder also holds `haetty` (Linux: a link; Windows: `haetty.exe`, the
+same console program, which runs the window's `haetty.exe` and passes its output, exit code and Ctrl+C), so `haetty`
+typed in a tab is the build that runs the tab. When you type
 `claude` in a shell tab, haetty takes that folder off `PATH` again, finds your real `claude` and runs it with your
 arguments unchanged plus one `--settings` — the same observing hooks and status line a Claude Code tab gets (merged
 with a `--settings` you gave), nothing else: no permissions, no model, no other setting. The tab then counts as a
@@ -574,7 +581,11 @@ resize. Not injected (your arguments pass as they are): `claude-integration = fa
 `--version`, `--help`, output that is not a terminal (pipes, scripts), a `claude` started inside a `claude`, and
 subcommands that are not a conversation (`claude mcp`, `update`, `doctor`, `install`, `auth`, `plugin`, …).
 
-**Shell integration (`shell-integration = auto`, Linux).** Your `.zshrc` or `.bashrc` may put `~/.local/bin` (where
+**Shell integration (`shell-integration = auto`; on Windows Git Bash only).** On Windows a Git Bash tab gets the bash
+hook below (with the folder in Git Bash's own `/c/…` form, `HAETTY_PROXY_DIR_POSIX`); cmd and PowerShell get none: they
+have no way to run haetty's code after your profile without changing the tab's command line or your profile (cmd's
+AutoRun is a registry setting). There haetty's folder is first on `PATH` when the shell starts, and stays first unless
+your profile puts the folder of the real `claude` before it. Your `.zshrc` or `.bashrc` may put `~/.local/bin` (where
 the real `claude` lives) before haetty's folder. So a zsh or bash tab that haetty starts without arguments gets one
 prompt hook: before each prompt it puts haetty's folder back at the front of `PATH` (once, never twice) if something
 moved it. zsh: haetty points `ZDOTDIR` at a folder in its runtime folder whose `.zshenv` gives `ZDOTDIR` back (your
@@ -629,20 +640,20 @@ that file; a selection over the block copies the side the drag is on, whole line
 whole deleted file stay as they are. `inline-diff = unified` or the palette's "Toggle inline diff layout" turns it
 off. Not on Windows yet (built, not checked).
 
-**haetty as Claude Code's editor (`ide-integration = true`, off by default; Linux).** Claude Code can show its Edit
+**haetty as Claude Code's editor (`ide-integration = true`, off by default; Linux and Windows).** Claude Code can show its Edit
 and Write proposals in an editor (as VS Code's extension does) over a local connection. With this setting haetty is
 that editor for new Claude Code tabs and for `claude` started in a shell tab: when Claude Code asks whether to make an
 edit, the diff overlay opens on the proposal (`proposed edit  src/app.rs  +3 -2`) while Claude Code's own question
 stays in the terminal. `a` accepts, `d` rejects, Esc closes the overlay without an answer, and answering in the
 terminal closes it; whichever answer comes first counts. Only keys pressed in haetty's window answer; `haetty run`,
 scripts and observers cannot. haetty never writes the file: Claude Code does, as without the setting. Each tab gets
-a server on `127.0.0.1` only, with a new random token, and a lock file in `~/.claude/ide/` (or
-`$CLAUDE_CONFIG_DIR/ide/`) that names no folder, so no other `claude` connects to it; both go when the tab closes.
+a server on `127.0.0.1` only, with a new random token, and a lock file in `~/.claude/ide/` (Windows
+`%USERPROFILE%\.claude\ide\`; or `$CLAUDE_CONFIG_DIR/ide/`), readable by you only, that names no folder, so no other `claude` connects to it; both go when the tab closes.
 Files that look like credentials, files over 2 MiB and files that are not UTF-8 are never shown: Claude Code's
 question in the terminal answers those. **The protocol is unofficial** (not documented by Anthropic; checked with
 Claude Code 2.1.329) and may break with any Claude Code release; if the connection fails nothing changes, and the
 hook-based diff works as before. Turning it on changes the editing flow: the overlay opens by itself on every Edit or
-Write proposal. Not on Windows yet.
+Write proposal. On Windows built and its pieces tested, not yet run with a real Claude Code.
 
 <a id="resume"></a>**Resume.** Tab sets store each Claude Code tab's
 session id. A restored Claude Code tab gets `--resume ID` when Claude Code

@@ -5,7 +5,7 @@ Moved verbatim from `CLAUDE.md` in stage G0; `CLAUDE.md` keeps the rules and poi
 ## Environment
 
 The development machine is **kramers** (Linux, from 2026-11-10; record: `docs/history/2026-11-10-kramers-dev-machine.md`).
-The Windows PC only checks (see "Windows-only checks" below). Values that differ between machines are in one place:
+The Windows PC checks (see "Windows-only checks" below); in stage PW it also fixes and merges (the person, 2026-12-02). Values that differ between machines are in one place:
 `tools/machine.sh` (defaults) and `tools/machines/<hostname>.env`; the stage scripts, the gate, check-range, the
 night run and `tools/ghostty-ref/build.sh` source it.
 
@@ -31,7 +31,52 @@ night run and `tools/ghostty-ref/build.sh` source it.
 - On kramers `/tmp` is a tmpfs (RAM, 15 GB): test run directories stay there (short socket paths), the night
   run's checkout and build go to `$HAETTY_NIGHT_DIR` = `~/build/haetty-overnight`.
 
-## Windows-only checks (the Windows PC, check-only)
+## Building on Windows (without WSL)
+
+haetty is built, tested and run on the Windows PC natively since stage PW (2026-12-02): PowerShell, no WSL. What the
+person uses is the Windows `haetty.exe` (a native window, ConPTY, cmd / PowerShell / Git Bash tabs, the Windows
+`claude`); WSL is not needed to use or to build it. Everything is installed under the user's folder; nothing changes
+the system PATH or the registry.
+
+| Tool | Version (PW) | Where | Install |
+|---|---|---|---|
+| rustup | 1.29 | `%USERPROFILE%\.cargo`, `%USERPROFILE%\.rustup` | rustup-init.exe (user install) |
+| Rust, MSVC host, with the target `x86_64-pc-windows-gnu` | 1.99.1 | rustup | `rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal -c clippy -c rustfmt -t x86_64-pc-windows-gnu` |
+| Rust, gnu host (only its self-contained gcc and ld 2.44, the linker) | 1.99.1 | rustup | `rustup toolchain install 1.99.1-x86_64-pc-windows-gnu --profile minimal` |
+| Zig | **0.15.2** | `%USERPROFILE%\haetty-tools\zig-x86_64-windows-0.15.2` | the zip from ziglang.org (sha256 `3a0ed1e8…cc14cb0c`, `index.json`) |
+| MinGW-w64 (WinLibs, MSVCRT, posix-seh) | GCC 16.2.0, binutils 2.47, r2 | `%USERPROFILE%\haetty-tools\mingw64` | the zip from github.com/brechtsanders/winlibs_mingw (sha256 `1b90ec73…3b440f2322`, the release's digest) |
+| Visual Studio Build Tools, C++ (`link.exe`) | 2022 | system | for build scripts and proc macros of the MSVC host; installing it needs an administrator |
+| Git for Windows (Git Bash) | 2.53 | system | for `tools/check-comments.sh` in the gate |
+
+```powershell
+pwsh -NoProfile -File tools\build.ps1 -Profile release,dist   # haetty.exe, haetty-headless.exe: path, size, --version
+pwsh -NoProfile -File tools\gate.ps1                          # the Windows gate: ends with "GATE fail=0"
+pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the two heavy slots
+```
+
+- Why two toolchains: `libghostty-vt-sys` passes `-Dtarget` to Zig only when the build is a cross build (target ≠
+  host). A gnu-hosted rustc building `x86_64-pc-windows-gnu` is a native build, and Ghostty's `build.zig` then picks
+  the MSVC ABI: its C++ objects (simdutf) do not link with MinGW (`__std_terminate`, `type_info`). The MSVC-hosted
+  rustc makes it a cross build (Zig gets `x86_64-windows-gnu`).
+- Why not WinLibs' linker: its binutils 2.47 leaves Zig's weak `___chkstk_ms` (compiler_rt) undefined ("relocation
+  truncated to fit … against undefined symbol `___chkstk_ms'"); the gnu toolchain's own ld 2.44 links it. WinLibs is
+  used only for `dlltool` (windows-sys' raw-dylib import libraries; rust-mingw's dlltool looks for an `as.exe` beside
+  itself and there is none), `strip` and `objdump`.
+- Rust 1.93 (the default stable on the PC before PW) does not compile `haetty-vtdiff` (E0277 in
+  `haetty-core/tests/common/vtgen.rs`); use the version kramers' gate passes with.
+- `tools/windows-env.ps1` sets it up for each script (`HAETTY_TOOLS`, `HAETTY_ZIG_BIN`, `HAETTY_MINGW_BIN`,
+  `HAETTY_RUST_VERSION`, `CARGO_TARGET_DIR`, default `target-win`); its header has the details. Folders holding
+  another `gcc.exe` or `zig.exe` are taken off `PATH` for the build.
+- `tools/heavy.ps1` without WSL: lock files `slot-1.lock`, `slot-2.lock` in `%PUBLIC%\haetty-heavy` (held open by the
+  job's process; freed when it ends or dies), `heavy.log` beside them.
+- The gate's native tests run with `LOCALAPPDATA` and `APPDATA` in the run directory, no `claude` outside it on `PATH`,
+  and `CLAUDECODE` / `CLAUDE_CODE_*` removed (`Enter-HaettyTestEnv`, `scripts/test-guard.ps1`).
+- The Linux half of the gate (Linux build and tests, `tools/check-range.sh`) needs Linux: kramers, or WSL if it is
+  installed again. A compile-only Linux clippy from Windows was tried and dropped: `ring`'s build script needs a C
+  compiler for `x86_64-unknown-linux-gnu`, and cc-rs hands `zig cc` a `--target=x86_64-unknown-linux-gnu` it cannot
+  parse.
+
+## Windows-only checks (the Windows PC)
 
 The Linux machine cross-builds `x86_64-pc-windows-gnu` (the gate does: build, clippy, sizes, DLL list) but cannot
 run the result. Only the Windows PC can do these:
@@ -43,9 +88,10 @@ run the result. Only the Windows PC can do these:
 - the installer and dev-run self-tests (`tools/test-install-stable.ps1`, `tools/test-dev-run.ps1`,
   `tools/test-heavy.ps1`), ConPTY, the IME, DWM and HiDPI checks of HANDOFF §6.1 C.
 
-Flow: code changes are made on kramers and pushed to `main`. The Windows PC only pulls (its WSL checkout builds the
-Windows binary there, as before), runs the checks, and pushes the result as a document on a branch
-`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`; never to `main`, no code). kramers fetches that
+Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
+Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
+`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). In stage PW (the person, 2026-12-02) it also fixes
+and merges; without a Linux machine of its own it pushes `windows/<date>-pw` for kramers' Linux gate and merge. kramers fetches that
 branch, judges it and records the verdict in HANDOFF; since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
 and the Windows result goes into the release's CHANGELOG "Windows:" line (verified / unverified / known problems). (Automating the hand-over from `overnight-soak.ps1` is the next stage's work.)
 
@@ -57,36 +103,29 @@ Items a stage could not check because they need Windows; the PC works through th
 - `70f97a4` (#1): `Focused` and `Occluded(false)` now draw a full frame on every platform. On Windows: restore from
   minimized and switch focus a few times — the window looks as before, idle CPU stays about 0 %.
 - Stage PS (settings button and panel, DESIGN §2.4, §3.16):
-  - the reference frames: `claude-panel` and `workers` gained the ⚙, `settings` and `shell-gear` are new — run the
-    Windows test binary once with `HAETTY_UPDATE_REFERENCE=1` and `HAETTY_REFERENCE_DIR` (then a rerun: every frame
-    identical), and commit `tests/reference/windows/` with the reason;
   - the ⚙ glyph is single-colour (Segoe UI Symbol expected, not the Segoe UI Emoji colour one; the log line
     `settings button: ⚙` at start, `≡` would mean no single-colour face);
   - at 150 % DPI a click on the ⚙ cell (bottom-right) opens the panel, a click next to it does not;
   - a config file with CRLF line ends keeps them after a change in the panel (`config.bak` beside it);
   - `scripts/e2e/windows/orchestrator.ps1` and `windows/soak.ps1` with the seven-question New task wizard (S7).
 - Stage PU (updates, DESIGN §2.4, §3.17):
-  - the build: `haetty.exe` imports only system DLLs (Schannel: `secur32`, `crypt32`), `--version` works;
   - `scripts/e2e/windows/update.ps1` (written, **not run**): an update over HTTPS through Schannel with the test CA,
     and form (b): the running `haetty.exe` renamed to `haetty.exe.old`, the new one in its place, the `.old` gone at
     the next start;
   - form (a) by hand: `install-stable.ps1` a version, then update from the panel: a new version folder (read-only
     files), the junction `current` re-pointed (`haetty install-layout` makes it without a shell), the Start menu
     shortcut and the taskbar pin (through `current\haetty.exe`) start the new version; Roll back re-points it;
-  - the reference frames `claude-gear-update` and `settings-updates` (new) with the Windows test binary and
-    `HAETTY_UPDATE_REFERENCE=1`, together with the PS frames;
   - a system proxy set only in Windows' settings (not `HTTPS_PROXY`) is not used (ureq reads the environment).
 - Stage PH (the claude proxy, the sidebar; DESIGN §13):
-  - `scripts/e2e/windows/proxy.ps1` (written, **not run**): `claude.cmd` in the proxy folder found first by cmd and
-    PowerShell, the real claude (claude.exe of the native installer, or npm's claude.cmd) runs with the same arguments
-    and exit code, `-p` passes, a missing claude gives 127 and one line;
   - by hand in a dev window: `claude` typed in a cmd tab and a PowerShell tab becomes a Claude Code tab (the sidebar's
-    Lead and Agents fill), its end makes it a shell tab again; Ctrl+C inside claude: the batch file's "Terminate batch
-    job (Y/N)?" may follow claude's exit — note what happens; Git Bash finds npm's extensionless `claude` before
-    `claude.cmd` (expected: no integration there, no sidebar line either: the foreground check is Linux only);
-  - the reference frames `claude-sidebar`, `workers`, `settings` with the Windows test binary and
-    `HAETTY_UPDATE_REFERENCE=1` (`claude-panel` and the old `workers` were removed);
+    Lead and Agents fill), its end makes it a shell tab again; the same in a Git Bash tab (the sh form, PW); leaving a
+    real Claude Code there with Ctrl+C twice: does cmd ask "Terminate batch job (Y/N)?" afterwards (PW saw the next
+    typed character swallowed with a fake claude)?
   - the sidebar's agent record reads `%USERPROFILE%\.claude\projects\…\subagents\agent-<id>.jsonl`.
+- Stage PW (2026-12-02; record `docs/history/2026-12-02-pw.md`, "Not done, unverified"): HANDOFF's PW lines from W5
+  on; the GUI scripts through `tools\windows-catchup.ps1` on an idle desktop; the editor server with a real Claude
+  Code (`ide-integration = true`); `haetty send`/`ask` from cmd and PowerShell (through `haetty.cmd`: an `&` without
+  spaces from PowerShell is cut, as for `claude`).
 
 ## Short soak (candidate check, P1c)
 
