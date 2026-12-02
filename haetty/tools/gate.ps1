@@ -79,7 +79,7 @@ try {
         $r = Run "test-build.log" @("cargo", "test", "--target", $T, "--no-run")
         if ($r.Rc -ne 0) { Write-Host (Tail $r.Text 10); Fail "test" }
         else {
-            $saved = @{}; foreach ($k in "PATH", "LOCALAPPDATA", "APPDATA", "HAETTY_RUN") { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+            $saved = @{}; foreach ($k in "PATH", "LOCALAPPDATA", "APPDATA", "HAETTY_RUN", "HAETTY_TEST_TMP") { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
             try {
                 $run = Enter-HaettyTestEnv
                 Write-Host "test run directory: $run"

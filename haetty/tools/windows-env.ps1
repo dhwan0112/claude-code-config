@@ -4,7 +4,8 @@
 #   . tools\windows-env.ps1
 #   Set-HaettyBuildEnv           # PATH, toolchain and caches for cargo; throws with the install command when a tool is missing
 #   Get-HaettyMingwTool strip    # the full path of a MinGW-w64 tool (strip, objdump), or $null
-#   Enter-HaettyTestEnv          # isolation for native tests: run directory, profile folders, PATH without claude
+#   Enter-HaettyTestEnv          # isolation for native tests: a run directory that becomes HAETTY_TEST_TMP (the
+#                                tests' own folders go inside it), profile folders in it, PATH without claude
 #
 # Tools, all under the user's folder (nothing in the system PATH or the registry):
 #   HAETTY_TOOLS            default %USERPROFILE%\haetty-tools
@@ -113,6 +114,7 @@ function Enter-HaettyTestEnv {
     Assert-HaettyPath $local; Assert-HaettyPath $roaming
     New-Item -ItemType Directory -Force $local, $roaming | Out-Null
     $env:LOCALAPPDATA = $local; $env:APPDATA = $roaming
+    $env:HAETTY_TEST_TMP = $run
     Set-HaettyClaudeGuard
     $run
 }
