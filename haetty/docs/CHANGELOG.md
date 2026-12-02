@@ -1,9 +1,26 @@
 # Changelog
 
-## Unreleased: Windows (stage PW, 2026-12-02, branch `windows/2026-12-02-pw`)
+## 0.4.5 (2026-12-02, candidate)
 
-Stage PW's Windows work, checked on Windows 11 (build 26300) with haetty built natively there
-(`docs/history/2026-12-02-pw.md`). No version number: the next candidate takes it.
+Stage PW's Windows work (the Windows PC, branch `windows/2026-12-02-pw`, merged into `main` by kramers) and the Linux
+fixes after the merge (since 0.4.4); the candidate is checked on Linux under the P1c rule
+(`docs/history/2026-12-02-pw-merge.md`; the Windows work: `docs/history/2026-12-02-pw.md`).
+
+**Fixes:** a tab's name in the tab sets (last, previous, closed, saved sets) is the person's name, Claude Code's
+session name, `repo:branch` or the program's name, never the title the program sets: a shell that shows the running
+command in its title (cmd, a zsh `preexec`, a bash DEBUG trap or PS0) wrote that command line, keys and prompts
+included, to disk. What the window shows is unchanged; a line an older version saved leaves `last` at the next save
+and the other sets as they are rewritten (`closed` keeps an old entry until it is reopened or pushed out). `haetty
+lesson encoded --rule N` changes nothing when the RULES.md row cannot be found (it marked the lessons encoded first).
+
+**Development tools:** each test run starts by removing old leftovers in `HAETTY_TEST_TMP` (kept failed runs after
+24 hours once their owner ended; a test process's `haetty-test-<pid>-*` folder an hour after it ended) and refuses to
+start when the folder holds more than `HAETTY_TEST_TMP_MAX_MB` (4096); the gate does the same first; no script waits
+for a process without a limit (`haetty_reap`; the gate's `tools/check-waits.sh`). `scripts/e2e/real-claude.sh` answers
+Claude Code's folder-trust question and starts a versioned claude through a link named `claude` for real runs,
+checked by `real-claude-check.sh` without a real claude; `title-save.sh` checks the tab names above.
+
+Windows, as the Windows PC checked it on Windows 11 (build 26300) with haetty built natively there:
 
 **Windows, verified** (native build, this PC): the build without WSL (`tools/build.ps1`, `tools/gate.ps1`; system
 DLLs only; the gate's native tests all pass, now with `permission`, `daemon`, `update`, `ide` and `messages` on
@@ -12,7 +29,7 @@ build (`claude.exe` in the tab's proxy folder, a link or copy of `haetty-headles
 values with `%`, `&` and `"` whole, Git Bash's shell integration against a `.bashrc` that puts the real claude
 first); `haetty` in a tab is the running build with its output, exit code and Ctrl+C (`haetty.exe` of the proxy
 folder); the restored `claude … --resume` line is quoted for cmd, PowerShell 5.1 and pwsh; a cmd tab's saved name
-no longer keeps the command line cmd puts into its title; the update layout lists version folders only (the
+no longer keeps the command line cmd puts into its title (its first fix; the general rule above is unverified there); the update layout lists version folders only (the
 junction `current` and a staging folder are never pruned or rolled back to) and the panel's install retries the
 rename while a reader holds the folder; a single-file update also replaces `haetty-headless.exe` (unit test); the
 embedded ConPTY of a dev or test instance goes into its own folder; the editor server starts on Windows (OS random,
@@ -32,7 +49,8 @@ proxied tab), test builds trusting the test CA through Schannel (checked on 2026
 **Windows, known problems:** no shell integration in cmd and PowerShell (README); `copy-on-select = true` copies
 nothing on Windows; a restored line in cmd or PowerShell 5.1 carries no saved arguments when one of them holds `%`
 (cmd) or `"`; `Client::disconnect()` alone does not end a connection on Windows (dropping the client does; haetty
-drops it).
+drops it); `test-guard.ps1` has neither the sweep nor the size limit, and the `.ps1` scripts no `haetty_reap`
+(the PW list).
 
 ## 0.4.4 (2026-12-01, candidate)
 
