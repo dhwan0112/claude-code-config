@@ -1,13 +1,14 @@
 <#
   The claude proxy of a shell tab on Windows (stage PH; console fix PW, W4), end to end without a window: a dev
-  daemon of the given build writes its proxy folder (claude.cmd and the sh form for Git Bash, haetty.cmd); each
+  daemon of the given build writes its proxy folder (claude.exe and haetty.exe: links or copies of haetty-headless.exe;
+  haetty.path); each
   shell (cmd, Windows PowerShell 5.1, pwsh 7, Git Bash) runs in a ConPTY under haetty-headless with that folder
   first on PATH and types `claude …`; a fake real claude (a console program in the run directory) records what it
   got. Checked per shell: injection of --settings, the arguments (a quoted one and a Hangul one), the exit code,
   that the real claude has the tab's console, -p, claude-integration off, no recursion, the npm form
-  (claude.cmd), no claude on PATH (127 and one line), `haetty --version` through haetty.cmd; Ctrl+C while the
-  real claude waits is recorded. Also: a build without haetty-headless.exe beside haetty.exe makes no proxy
-  folder.
+  (claude.cmd), no claude on PATH (127 and one line), `haetty --version` and haetty's output, error line and exit
+  code through the console haetty.exe, values with %, " and & whole, nothing typed lost after Ctrl+C while the real
+  claude waits. Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder.
 
     $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
     pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
@@ -55,13 +56,13 @@ function Start-TestDaemon([string]$exe, [string]$tag) {
 
 Copy-Item -LiteralPath $Exe "$w\lonely\haetty.exe"
 $lonelyBin = Start-TestDaemon "$w\lonely\haetty.exe" "lonely"
-Ok (-not (Test-Path "$lonelyBin\claude.cmd") -and -not (Test-Path "$lonelyBin\claude")) "without haetty-headless.exe beside haetty.exe: no claude proxy is made"
+Ok (-not (Test-Path "$lonelyBin\claude.exe") -and -not (Test-Path "$lonelyBin\haetty.exe")) "without haetty-headless.exe beside haetty.exe: no claude proxy is made"
 $bin = Start-TestDaemon $Exe "main"
-$cmdText = if (Test-Path "$bin\claude.cmd") { (Get-Content -Raw "$bin\claude.cmd").Trim() } else { "" }
-Ok ($cmdText -eq "@`"$headless`" claude-proxy %*") "claude.cmd runs haetty-headless claude-proxy ($cmdText)"
-Ok ((Test-Path "$bin\haetty.cmd") -and (Get-Content -Raw "$bin\haetty.cmd").Trim() -eq "@`"$Exe`" %*") "haetty.cmd runs this haetty.exe"
-Ok ((Test-Path "$bin\claude") -and (Get-Content -Raw "$bin\claude") -match '^#!/bin/sh') "the sh form of claude for Git Bash"
-if (-not (Test-Path "$bin\claude.cmd")) { Write-Host "proxy-tab.ps1: the daemon made no proxy folder"; exit ($script:fail + 1) }
+$same = { param($f) (Test-Path $f) -and ([IO.File]::ReadAllBytes($f).Length -eq [IO.File]::ReadAllBytes($headless).Length) }
+Ok ((& $same "$bin\claude.exe") -and (& $same "$bin\haetty.exe")) "claude.exe and haetty.exe are haetty-headless.exe"
+Ok ((Test-Path "$bin\haetty.path") -and (Get-Content -Raw "$bin\haetty.path").Trim() -eq $Exe) "haetty.path names this haetty.exe"
+Ok (-not (Get-ChildItem $bin -Filter *.cmd)) "no .cmd in the proxy folder"
+if (-not (Test-Path "$bin\claude.exe")) { Write-Host "proxy-tab.ps1: the daemon made no proxy folder"; exit ($script:fail + 1) }
 
 [IO.File]::WriteAllText("$w\settings-s1.json", '{"hooks":{},"statusLine":{"type":"command","command":"x"}}')
 $src = @'
@@ -106,7 +107,7 @@ $shellDefs = @{
     pwsh       = @{ prog = @("pwsh.exe", "-NoLogo", "-NoProfile"); code = 'Write-Host "EXITCODE=$LASTEXITCODE"' }
     gitbash    = @{ prog = @("$git\bin\bash.exe", "--norc", "--noprofile", "-i"); code = 'echo EXITCODE=$?' }
 }
-function Invoke-Tab([string]$shell, [string]$line, [string]$realDir, [bool]$settings, [string[]]$extra = @()) {
+function Invoke-Tab([string]$shell, [string]$line, [string]$realDir, [bool]$settings, [string[]]$extra = @(), [string[]]$more = @(), [string[]]$prog = @()) {
     $out = "$w\out-$shell-$([IO.Path]::GetRandomFileName().Replace('.', '')).txt"
     $d = $shellDefs[$shell]
     $path = (@($bin, $realDir) + $sys) -join ';'
@@ -115,8 +116,9 @@ function Invoke-Tab([string]$shell, [string]$line, [string]$realDir, [bool]$sett
         "--env", "LOCALAPPDATA=$w\home\local", "--env", "APPDATA=$w\home\roaming",
         "--env", "HAETTY_SOCKET=\\.\pipe\haetty-test-proxytab-none-$PID", "--env", "HAETTY_STATE_DIR=$w\state-none")
     if ($settings) { $a += @("--env", "HAETTY_CLAUDE_SETTINGS=$w\settings-s1.json") }
+    $a += $more
     $a += @("-e", "wait-idle 1500 25000", "-e", "type $line\n") + $extra + @("-e", "wait-idle 1500 12000", "-e", "type $($d.code)\n",
-        "-e", "wait-text EXITCODE= 8000", "-e", "wait-idle 800 4000", "-e", "print", "-e", "type exit\n", "-e", "wait-exit 8000", "--dump", "none", "--") + $d.prog
+        "-e", "wait-text EXITCODE= 8000", "-e", "wait-idle 800 4000", "-e", "print", "-e", "type exit\n", "-e", "wait-exit 8000", "--dump", "none", "--") + $(if ($prog) { $prog } else { $d.prog })
     $screen = (& $headless @a 2>&1 | Out-String)
     $rec = if (Test-Path $out) { [IO.File]::ReadAllText($out, [Text.Encoding]::UTF8) } else { "" }
     [pscustomobject]@{ Screen = $screen; Rec = $rec; Code = $(if ($screen -match 'EXITCODE=(-?\d+)') { [int]$Matches[1] } else { $null }) }
@@ -148,15 +150,33 @@ foreach ($shell in ($Shells -split ',')) {
     $r = Invoke-Tab $shell "haetty status --json | $pipe" "$w\real" $true
     Ok ($r.Screen -match '"daemon_pid":null') "$shell 10: haetty's output through a pipe in the tab (status --json)"
     $r = Invoke-Tab $shell 'haetty wait pid 4 --timeout 1' "$w\real" $true
-    if ($shell -eq 'gitbash') {
-        Ok ($r.Code -eq 124) "$shell 11: haetty's exit code in the tab (wait: 124, got $($r.Code))"
-        Write-Host "INFO $shell 11: haetty's error line on the screen: $($r.Screen -match 'timed out after 1 s') (known: a GUI-subsystem haetty.exe gets bash's console handles without a console)"
-    } else {
-        Ok ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
-    }
+    Ok ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
+    $vals = @{
+        cmd = 'claude --p "100%" --v "a&b" --y "a\"b"'; powershell = "claude --p '100%' --v 'a&b'"
+        pwsh = "claude --p '100%' --v 'a&b' --y 'a`"b'"; gitbash = "claude --p '100%' --v 'a&b' --y 'a`"b'"
+    }[$shell]
+    $r = Invoke-Tab $shell $vals "$w\real" $true
+    $want = @('arg=100%', 'arg=a&b') + $(if ($shell -ne 'powershell') { @('arg=a"b') } else { @() })
+    Ok (-not ($want | Where-Object { $r.Rec -notmatch "(?m)^$([regex]::Escape($_))\r?$" })) "$shell 12: values with %, & and quotes arrive whole ($($want -join ' '))" $r.Rec
     $r = Invoke-Tab $shell 'claude --wait' "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
     $seen = ($r.Screen -split "`r?`n" | Where-Object { $_ -match 'FAKE-CLAUDE|EXITCODE=|Terminate|\^C' } | ForEach-Object { $_.Trim() } | Select-Object -Unique) -join ' ; '
-    Write-Host "INFO $shell 9: Ctrl+C while the real claude waits for a key: $seen"
+    $fake = "$w\real\claude.exe"
+    $direct = @{ cmd = "`"$fake`" --wait"; powershell = "& '$fake' --wait"; pwsh = "& '$fake' --wait"; gitbash = "'$($fake -replace '\\', '/')' --wait" }[$shell] -replace '\\', '\\'
+    $b = Invoke-Tab $shell $direct "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
+    Ok (($null -eq $r.Code) -eq ($null -eq $b.Code) -and $r.Screen -notmatch 'Terminate batch') "$shell 9: after Ctrl+C in the real claude the next line typed fares as without the proxy (proxied: $($null -ne $r.Code), direct: $($null -ne $b.Code); $seen)"
+}
+if (($Shells -split ',') -contains 'gitbash') {
+    $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\..\crates\haetty-cc\src\shell.rs"))
+    $func = [regex]::Match($src, '(?s)const BASH_FUNC: &str = "(.*?)";\r?\n').Groups[1].Value -replace '\\"', '"'
+    $posix = { param($p) '/' + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
+    [IO.File]::WriteAllText("$w\home\.bashrc", "export PATH=`"$(& $posix "$w\real"):`$PATH`"`n")
+    $hook = @("--env", "BASH_FUNC__haetty_path_first%%=$func", "--env", "PROMPT_COMMAND=_haetty_path_first", "--env", "HAETTY_PROXY_DIR_POSIX=$(& $posix $bin)")
+    $login = @("$git\bin\bash.exe", "-i")
+    $r = Invoke-Tab gitbash 'claude --model haiku x' "$w\real" $true @() @() $login
+    Ok ($r.Rec -match 'arg=haiku' -and $r.Rec -notmatch 'arg=--settings') "gitbash 13: without haetty's hook a .bashrc that puts the real claude first wins" $r.Rec
+    $r = Invoke-Tab gitbash 'claude --model haiku x' "$w\real" $true @() $hook $login
+    Ok ($r.Rec -match 'arg=--settings') "gitbash 13: with haetty's hook the proxy is first again after .bashrc" $r.Rec
+    Remove-Item "$w\home\.bashrc"
 }
 $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($w, [StringComparison]::OrdinalIgnoreCase) })
 Ok ($left.Count -eq 0) "no process of this run is left" (($left | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')
