@@ -10,4 +10,4 @@ timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 1
 echo "idle:     $(lat)"
 sleep 3
 echo "firehose: $(lat)"
-kill $GP; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"
+kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"

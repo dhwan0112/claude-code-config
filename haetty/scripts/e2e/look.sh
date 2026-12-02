@@ -38,5 +38,5 @@ if [ "$MODE" = x11 ]; then
   [ -n "$before" ] && [ "$before" = "$after" ] && [ "$r0" = "$r1" ] && echo "PASS tab switches resized nothing" || echo "FAIL tab switches resized"
 fi
 grep -m1 "scale" $W/gui.log | sed 's/^/  log: /'
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"

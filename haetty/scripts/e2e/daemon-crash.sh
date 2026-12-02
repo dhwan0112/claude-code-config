@@ -62,7 +62,7 @@ sys.exit(0 if a == b and len(set(a[i:i + 3] for i in range(0, len(a), 3))) > 1 e
 EOP
 key alt+2; sleep 0.5
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/s4-daemon-gone-later.png"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 cmp -s $W/last-before.tsv $W/state/tabs/last.tsv && ok "closing the window keeps last" || bad "last after close" "$(cat $W/state/tabs/last.tsv)"
 # A fresh start: a new daemon, last → previous, both tabs back, the conversation resumed.
 setsid $BIN --cols 90 --rows 20 $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
@@ -70,6 +70,6 @@ timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2.5
 n=$(J | python3 -Ic 'import json,sys; print(sum(1 for s in json.load(sys.stdin)["sessions"] if s["state"]=="running"))')
 [ "$n" = 3 ] && ok "restart: the requested tab and both restored ($n sessions)" || bad "restore" "$n"
 grep -q -- "--resume $SID" $W/claude-starts.log && ok "the conversation resumed (--resume $SID)" || bad "resume" "$(cat $W/claude-starts.log)"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL crashrun: $P passed, $F failed"

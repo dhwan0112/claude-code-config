@@ -9,6 +9,6 @@ HAETTY_LOG=info HAETTY_LOG_FILE=$OUT.log HAETTY_DUMP_FRAME=$HAETTY_RUN/dump-$$.p
 P=$!
 for i in $(seq 1 30); do [ -s $HAETTY_RUN/dump-$$.ppm ] && break; sleep 0.2; done; sleep 1.5
 cp $HAETTY_RUN/dump-$$.ppm "$OUT.ppm"; pnmtopng "$OUT.ppm" > "$OUT.png"; pnmscale 3 "$OUT.ppm" | pnmtopng > "$OUT-x3.png"; rm -f "$OUT.ppm"
-kill $P 2>/dev/null; wait $P 2>/dev/null
+kill $P 2>/dev/null; haetty_reap 20 $P
 grep -h "font: primary" "$OUT.log" | sed 's/^/  /'
 echo "  -> $OUT.png"

@@ -79,7 +79,7 @@ HAETTY_COORDINATOR=$C as $S ask --timeout 20 "Which branch is the base?" > $W/as
 sleep 1.2
 inof $C | grep -q "^\[haetty: question [0-9]* from t1, waiting for your answer; answer with: haetty send $S" && ok "ask: the question reaches the coordinator's tab, from t1" || bad "question" "$(inof $C | head -5)"
 as $C send t1 "main" | grep -q "answered the question of $S" && ok "send to an asking worker answers it" || bad "answer" "?"
-wait $AP; rc=$?
+haetty_reap 40 $AP; rc=$?
 [ $rc = 0 ] && [ "$(cat $W/ask1.out)" = main ] && ok "haetty ask printed the answer, exit 0" || bad "ask result" "$rc $(cat $W/ask1.out)"
 inof $S | grep -qx main && bad "answer pasted" "the answer reached the worker's input" || ok "the answer is not pasted into the worker"
 # 5. ask answered by the person in the sidebar (Workers: "? t1 … · asks", Enter writes the answer).
@@ -90,7 +90,7 @@ inof $C | grep -q "Run the slow tests" && bad "busy" "the question reached a bus
 key ctrl+shift+e; xdotool key Down; sleep 0.1; key Down; key Return
 shot pt-2-answer-palette
 xdotool type --delay 30 "yes, all of them"; key Return
-wait $AP; rc=$?
+haetty_reap 40 $AP; rc=$?
 [ $rc = 0 ] && [ "$(cat $W/ask2.out)" = "yes, all of them" ] && ok "the person answered in the sidebar's asks line" || bad "person answer" "$rc $(cat $W/ask2.out)"
 as $C send --list | grep -q "slow tests" && bad "answered" "the question still waits for the coordinator" || ok "an answered question no longer waits for the coordinator"
 key Escape
@@ -122,7 +122,7 @@ grep -q "^haetty handoff t2: you continue the work of session $C" $A2 && grep -q
 HAETTY_LOG=warn $BIN workers | grep -qE "^t2 +no_report +$S2 " && ok "workers: t2" || bad "workers t2" "$(HAETTY_LOG=warn $BIN workers)"
 HAETTY_LOG=warn $BIN wait --timeout 20 worker t2 --until needs_review > $W/w.out & WP=$!
 sleep 1.5; hk $S2 SessionStart "{\"session_id\":\"c-$S2\"}"; sub $S2; stop $S2 'STATUS: needs_review\nEVIDENCE: cargo test'
-wait $WP; rc=$?; [ $rc = 0 ] && grep -q "^t2 is needs_review" $W/w.out && ok "the original receives the new session's report: wait worker t2" || bad "wait t2" "$rc $(cat $W/w.out)"
+haetty_reap 40 $WP; rc=$?; [ $rc = 0 ] && grep -q "^t2 is needs_review" $W/w.out && ok "the original receives the new session's report: wait worker t2" || bad "wait t2" "$rc $(cat $W/w.out)"
 sleep 3.5; shot pt-5-sidebar-handoff
 # 8. Move tab to new window: t1 opened here (Attach detached sessions), then moved; a second window shows it.
 pal "attach detached"; sleep 1
@@ -136,6 +136,6 @@ shot pt-6-after-move
 for t in "parser tests" "Which branch" "slow tests" "all of them" "halfway" "Done: lexer"; do grep -rq "$t" $W/gui.log $W/state/*.log $W/state/events* 2>/dev/null && bad "log" "message text in a log: $t"; done
 grep -rq "message_delivered" $W/state 2>/dev/null && ok "event log: message lines" || bad "events" "$(ls $W/state)"
 [ -n "$W2" ] && kill $W2 2>/dev/null
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL msgrun: $P passed, $F failed"

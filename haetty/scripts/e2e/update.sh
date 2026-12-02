@@ -126,7 +126,7 @@ updates_row 3; key Return
 waitlog "update install: single installed" 150 && ok "(b) the single executable replaced" || bad "(b) install" "$(grep 'update install' $W/gui.log | tail -1)"
 case "$($W/single/haetty --version)" in *bbbbbbbbbbbb*) ok "(b) the file is 0.90.1, the old one beside it" ;; *) bad "(b) version" "$($W/single/haetty --version)" ;; esac
 [ -f $W/single/haetty.old ] || bad "(b) old" "no haetty.old"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$W/single/haetty"
+kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$W/single/haetty"
 kill $SP 2>/dev/null
 # Nothing real touched.
 [ "$(real_state)" = "$REAL0" ] && ok "the real ~/.local/opt/haetty, ~/.local/bin/haetty and stable processes are as before" || bad "real" "changed"

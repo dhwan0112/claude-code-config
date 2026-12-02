@@ -63,7 +63,7 @@ s=$(sizes); [ "$s" = "sh=60x10 sh=60x10" ] && ok "second tab: same 60x10, no res
 xdotool mousemove --window $GW $(btn 2) $ty click 1
 for i in $(seq 1 20); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 kill -0 $GP 2>/dev/null && bad "close button" "window still there" || ok "close button: the window closed ($(logged 'title bar: close') close)"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL titlerun: $P passed, $F failed"
 # Buttons on the left (GNOME "close,minimize,maximize:"): a frame dump.
@@ -71,4 +71,4 @@ HAETTY_TITLE_BUTTONS="close,minimize,maximize:" setsid $BIN --cols 60 --rows 6 -
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2
 grep "title buttons from" $W/gui.log | tail -1 | sed 's/^/  /'
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-buttons-left.png"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"
+kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"

@@ -14,6 +14,7 @@ set -o pipefail
 fail=0
 mkdir -p "$HAETTY_TEST_TMP"
 step() { echo "== $*"; }
+step "the test folder"; . scripts/test-guard.sh; haetty_sweep "$HAETTY_TEST_TMP" || { echo "GATE STEP FAILED: test folder"; echo "GATE fail=1"; exit 1; }
 step "fmt check"; cargo fmt --all -- --check > "$HAETTY_TEST_TMP/gate-fmt.log" 2>&1 || { echo "FMT DIFF"; head -40 "$HAETTY_TEST_TMP/gate-fmt.log"; fail=1; echo "GATE STEP FAILED: fmt"; }
 step "build linux release"; cargo build --release 2>&1 | tail -3 || { fail=1; echo "GATE STEP FAILED: build linux"; }
 step "build windows release"; cargo build --release --target x86_64-pc-windows-gnu 2>&1 | tail -3 || { fail=1; echo "GATE STEP FAILED: build windows"; }
@@ -33,6 +34,8 @@ step "clippy windows"; cout=$(cargo clippy --all-targets --target x86_64-pc-wind
 # here-string, not a pipe: under pipefail an early match ends the pipe's echo with SIGPIPE and turns the result.)
 step "test"; tout=$(cargo test 2>&1); echo "$tout" | grep -E "^test result|FAILED|panicked|^error"; if grep -qE 'FAILED|panicked|^error(\[|:)' <<< "$tout" || ! grep -q "^test result" <<< "$tout"; then fail=1; echo "GATE STEP FAILED: test"; fi
 step "the scripts the person runs are executable"; bash tools/check-exec.sh || { fail=1; echo "GATE STEP FAILED: exec bits"; }
+step "no unbounded wait in scripts"; bash tools/check-waits.sh || { fail=1; echo "GATE STEP FAILED: waits"; }
+step "the test guard: old folders, size limit, bounded waits"; bash scripts/test-guard-selftest.sh > "$HAETTY_TEST_TMP/gate-guard.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-guard.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-guard.log"; echo "GATE STEP FAILED: test guard"; }
 step "comments on added lines (a warning until 2026-12-19)"; bash tools/check-comments.sh || { fail=1; echo "GATE STEP FAILED: comments"; }
 step "sizes (stripped copies)"
 S="$HAETTY_TEST_TMP/gate-sizes"; mkdir -p "$S" "$HAETTY_TEST_TMP"

@@ -69,6 +69,6 @@ S1=$(sizes); L1=$(grep -c "resize\|relayout" $OUT/gui.log)
 echo "  session grids before/after events: [$S0] [$S1]; resize log lines $L0 -> $L1"
 [ "$S0" = "$S1" ] && [ "$L0" = "$L1" ] && ok "events changed no layout" || bad "layout" "[$S0] [$S1] $L0 $L1"
 echo "$R" | grep -qv "nongrey=0 " && ok "the question mark is coloured (check sees colour)" || bad "check sensitivity" "$R"
-kill $P; wait $P 2>/dev/null; sleep 0.3
+kill $P; haetty_reap 20 $P; sleep 0.3
 haetty_stop_daemon "$BIN"
 echo "TOTAL p5: $pass passed, $fail failed"

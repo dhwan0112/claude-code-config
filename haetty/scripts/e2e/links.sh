@@ -64,5 +64,5 @@ xdotool keydown ctrl click 1 keyup ctrl; sleep 0.8
 n=$(grep -c "link: opened" $W/gui.log); leak=$(grep -c "example.invalid\|notes.txt\|host/x" $W/gui.log)
 [ "$n" = 2 ] && ok "log: two links opened" || bad "log opened" "$n"
 [ "$leak" = 0 ] && ok "log: no target" || bad "log leak" "$leak line(s)"
-kill $GP; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"
+kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "TOTAL links.sh: $P passed, $F failed"

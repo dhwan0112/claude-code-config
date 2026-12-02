@@ -65,14 +65,14 @@ HAETTY_LOG=warn $BIN workers --json | python3 -Ic "import json,sys; w=json.load(
 # 3. wait worker: any change, then a named state.
 HAETTY_LOG=warn $BIN wait --timeout 20 worker t1 > $W/w1.out & WP=$!
 sleep 1.5; hk $S SessionStart '{"session_id":"cc-1"}'; hk $S UserPromptSubmit '{"session_id":"cc-1"}'
-wait $WP; rc=$?
+haetty_reap 40 $WP; rc=$?
 [ $rc = 0 ] && grep -qE "^t1: no_report -> running after [0-9.]+ s$" $W/w1.out && ok "wait worker t1: no_report -> running" || bad "wait change" "$rc $(cat $W/w1.out)"
 HAETTY_LOG=warn $BIN wait --timeout 20 worker any --until needs_review,verified > $W/w2.out & WP=$!
 sleep 1.5; hk $S Stop '{"session_id":"cc-1","last_assistant_message":"Gate runs.","background_tasks":[{"id":"b1","type":"shell","status":"running","description":"gate"}]}'
 sleep 1.5; wk t1 | grep -qE "^t1 +background " && ok "turn ended with a background shell: background" || bad "background" "$(wk t1)"
 kill -0 $WP 2>/dev/null && ok "wait --until is not over at a state it does not name" || bad "until early" "$(cat $W/w2.out)"
 hk $S UserPromptSubmit '{"session_id":"cc-1"}'; hk $S Stop '{"session_id":"cc-1","last_assistant_message":"STATUS: needs_review\nEVIDENCE: cargo test"}'
-wait $WP; rc=$?
+haetty_reap 40 $WP; rc=$?
 [ $rc = 0 ] && grep -qE "^t1 is needs_review after" $W/w2.out && ok "wait worker any --until: t1 is needs_review" || bad "wait until" "$rc $(cat $W/w2.out)"
 HAETTY_LOG=warn $BIN wait --timeout 2 worker t1 > $W/w3.out 2>&1; rc=$?
 [ $rc = 124 ] && grep -q "timed out after 2 s: worker t1 changes state" $W/w3.out && ok "no change: exit 124" || bad "timeout" "$rc $(cat $W/w3.out)"
@@ -95,6 +95,6 @@ out=$(HAETTY_LOG=warn $BIN task new --title "Second" --base main --json 2>&1)
 echo "$out" | python3 -Ic "import json,sys; j=json.load(sys.stdin); assert j['id']=='t2' and j['observable'] is True" && ok "observe-workers: the worker starts observable" || bad "observable" "$out"
 S2=$(echo "$out" | python3 -Ic "import json,sys; print(json.load(sys.stdin)['session'])")
 HAETTY_LOG=warn $BIN screen $S2 > /dev/null && ok "haetty screen reads the worker" || bad "screen" "$S2"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL coordrun: $P passed, $F failed"

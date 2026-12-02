@@ -88,8 +88,10 @@ haetty_guard_init() {
     export HAETTY_RUN; return 0
   fi
   mkdir -p "$base" || _haetty_refuse "cannot create $base"
+  haetty_sweep "$base" || exit 3
   HAETTY_RUN=$(mktemp -d "$base/haetty-run.XXXXXX") || _haetty_refuse "mktemp in $base failed"
   [ -n "$HAETTY_RUN" ] && [ -d "$HAETTY_RUN" ] || _haetty_refuse "no run directory"
+  echo $$ > "$HAETTY_RUN/.owner"
   export HAETTY_RUN
   trap _haetty_cleanup EXIT
 }
@@ -104,6 +106,48 @@ _haetty_cleanup() {
   elif [ -n "${HAETTY_RUN:-}" ] && [ -d "$HAETTY_RUN" ]; then
     echo "test-guard: kept $HAETTY_RUN (exit $rc)" >&2
   fi
+  return $rc
+}
+
+_haetty_alive() {
+  [ -n "$1" ] && [ -d /proc/1 ] && [ -d "/proc/$1" ]
+}
+
+haetty_sweep() {
+  local base=$1 hours=${HAETTY_KEEP_HOURS:-24} max=${HAETTY_TEST_TMP_MAX_MB:-4096} d pid mb gone=0
+  [ -d "$base" ] || return 0
+  while IFS= read -r d; do
+    pid=$(cat "$d/.owner" 2>/dev/null)
+    _haetty_alive "$pid" && continue
+    chmod -R u+w "$d" 2>/dev/null
+    rm -rf "$d" && gone=$((gone + 1))
+  done < <(find "$base" -mindepth 1 -maxdepth 1 -type d -name 'haetty-run.*' -mmin +$((hours * 60)) 2>/dev/null)
+  while IFS= read -r d; do
+    pid=${d##*/haetty-test-}; pid=${pid%%-*}
+    if [ "$(uname -s)" = Linux ]; then _haetty_alive "$pid" && continue; else find "$d" -maxdepth 0 -mmin +$((hours * 60)) | grep -q . || continue; fi
+    chmod -R u+w "$d" 2>/dev/null
+    rm -rf "$d" && gone=$((gone + 1))
+  done < <(find "$base" -mindepth 1 -maxdepth 1 -type d -name 'haetty-test-*-*' -mmin +60 2>/dev/null)
+  [ $gone = 0 ] || echo "test-guard: removed $gone old test folder(s) in $base" >&2
+  mb=$(du -sm "$base" 2>/dev/null | cut -f1)
+  if [ "${mb:-0}" -ge "$max" ]; then
+    echo "test-guard: refusing: $base holds $mb MB (limit $max MB, HAETTY_TEST_TMP_MAX_MB); remove kept haetty-run.* folders" >&2
+    return 1
+  fi
+}
+
+haetty_reap() {
+  local secs=$1 p i rc=0
+  shift
+  for p in "$@"; do
+    for ((i = 0; i < secs * 5; i++)); do kill -0 "$p" 2>/dev/null || break; sleep 0.2; done
+    if kill -0 "$p" 2>/dev/null; then
+      echo "test-guard: $p still running after $secs s: killed" >&2
+      kill -KILL "$p" 2>/dev/null
+    fi
+    wait "$p" 2>/dev/null
+    rc=$?
+  done
   return $rc
 }
 

@@ -20,7 +20,7 @@ if command -v Xvfb > /dev/null && [ -w /tmp/.X11-unix ]; then
   unset WAYLAND_DISPLAY; export DISPLAY=:$n WINIT_X11_SCALE_FACTOR=1
   for i in $(seq 1 20); do xdotool getdisplaygeometry > /dev/null 2>&1 && break; sleep 0.25; done
   "$@"; rc=$?
-  kill $XP 2>/dev/null; wait $XP 2>/dev/null; exit $rc
+  kill $XP 2>/dev/null; haetty_reap 20 $XP; exit $rc
 fi
 X=${HAETTY_XROOT:-}
 [ -n "$X" ] && [ -x "$X/usr/bin/Xvfb" ] || { echo "xvfb.sh: no usable Xvfb (install xvfb, or set HAETTY_XROOT)" >&2; exit 77; }

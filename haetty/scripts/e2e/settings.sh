@@ -78,7 +78,7 @@ start() {
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 }
-stop() { kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.4; }
+stop() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.4; }
 
 # --- A shell tab ------------------------------------------------------------------------------------------------
 start python3 -I $W/rec.py $W/shell-in.log $W/mouse-on

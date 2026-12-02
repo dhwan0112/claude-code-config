@@ -69,7 +69,7 @@ gui_case() {
     g0=$(ticks $P); d0=$(ticks $D); sleep 30; g1=$(ticks $P); d1=$(ticks $D)
     n=$(HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(len(json.load(sys.stdin)["sessions"]))')
     echo "  sessions $n; GUI $((g1 - g0)) ticks, RssAnon $(anon $P) kB; daemon $((d1 - d0)) ticks, RssAnon $(anon $D) kB, $(ls /proc/$D/task | wc -l) threads"
-    kill $P; wait $P 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.5
+    kill $P; haetty_reap 20 $P; haetty_stop_daemon "$BIN"; sleep 0.5
   )
 }
 gui_case claude 1
@@ -86,4 +86,4 @@ import re, sys
 v = sorted(int(m.group(1)) for m in re.finditer(r"frame drawn in (\d+) us \(full false\)", open(sys.argv[1]).read()))
 if v: print(f"  n={len(v)} median {v[len(v)//2]/1000:.2f} ms p95 {v[len(v)*95//100]/1000:.2f} ms max {v[-1]/1000:.2f} ms")
 PY
-kill $P 2>/dev/null; wait $P 2>/dev/null; haetty_stop_daemon "$BIN"
+kill $P 2>/dev/null; haetty_reap 20 $P; haetty_stop_daemon "$BIN"

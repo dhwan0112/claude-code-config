@@ -17,7 +17,7 @@ start() {
   read -r WW WH <<< "$(xdotool getwindowgeometry --shell $GW | awk -F= '/WIDTH|HEIGHT/{print $2}' | paste -sd' ')"
   xdotool mousemove --window $GW $((WW / 2)) $((WH / 3)); sleep 0.3
 }
-stop() { kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.4; }
+stop() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.4; }
 status() {
   local cid; cid=$(HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print([s["id"] for s in json.load(sys.stdin)["sessions"] if s["program"].endswith("claude")][0])')
   echo '{"session_id":"s1","context_window":{"used_percentage":12,"context_window_size":200000},"rate_limits":{"five_hour":{"used_percentage":20}},"cost":{"total_cost_usd":0.42}}' \

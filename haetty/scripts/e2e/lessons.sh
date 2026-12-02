@@ -141,6 +141,6 @@ out=$(as $C send $S "now" --wait --timeout 10 2>&1); rc=$?
 # 10. No note, prompt or command text in a log.
 for t in "instead of renaming" "without reading" "stable daemon" "make lint" "Named the helper"; do grep -rq "$t" $W/gui.log $W/state/events.log 2>/dev/null && bad "log" "text in a log: $t"; done
 ok "no note or command text in the logs"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL lessonrun: $P passed, $F failed"

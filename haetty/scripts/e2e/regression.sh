@@ -21,7 +21,7 @@ gui() { local r=(--restore-tabs false); [ "$RESTORE" = 1 ] && r=(); HAETTY_LOG_F
 focus() { for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $1 2>/dev/null; [ "$(xdotool getwindowfocus 2>/dev/null)" = "$1" ] && return 0; sleep 0.3; done; echo "WARN focus did not take for $1"; return 1; }
 # Ends the window AND the daemon: a killed window leaves its sessions in the daemon, and the next window would
 # reattach them (wanted in use, not between independent sections).
-stop() { kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.4; }
+stop() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.4; }
 # The sessions' program PIDs (to end them by PID when the daemon is killed).
 session_pids() { HAETTY_LOG=warn $BIN status --json 2>/dev/null | python3 -Ic 'import json,sys; print(" ".join(str(s["pid"]) for s in json.load(sys.stdin)["sessions"] if s.get("pid")))'; }
 
@@ -64,7 +64,7 @@ stop
     for i in $(seq 1 150); do case "$(xdotool getwindowname $WW 2>/dev/null)" in *"Claude Code"*) break;; esac; sleep 0.1; done
     sleep 6; xdotool windowfocus --sync $WW; sleep 0.3; xdotool key ctrl+c; sleep 0.3; xdotool key ctrl+c
     for i in $(seq 1 40); do kill -0 $P 2>/dev/null || break; sleep 0.1; done
-    if kill -0 $P 2>/dev/null; then kill $P; else n=$((n+1)); fi; wait $P 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.3
+    if kill -0 $P 2>/dev/null; then kill $P; else n=$((n+1)); fi; haetty_reap 20 $P; haetty_stop_daemon "$BIN"; sleep 0.3
   done
   echo "$n" > $W/ctrlc.n )
 case "$(cat $W/ctrlc.n)" in 3) ok "ctrl+c twice exits claude (3/3)";; SKIP) echo "SKIP ctrl+c (no claude on PATH)";; *) bad "ctrl+c" "$(cat $W/ctrlc.n)/3";; esac
@@ -86,7 +86,7 @@ if wait_screen READY; then
   sc=$(screen)
   [ "$pre" -gt 0 ] && [ "$com" -gt 0 ] && echo "$sc" | grep -qF '\xed\x95\x9c' && ok "ime preedit $pre, commit $com, 한 sent" || bad "ime" "preedit=$pre commit=$com screen=$(echo "$sc" | tail -2)"
 else bad "ime" "probe not READY"; fi
-stop; kill $IBP 2>/dev/null; wait $IBP 2>/dev/null; kill $DBUS_SESSION_BUS_PID 2>/dev/null; unset XMODIFIERS GTK_IM_MODULE
+stop; kill $IBP 2>/dev/null; haetty_reap 20 $IBP; kill $DBUS_SESSION_BUS_PID 2>/dev/null; unset XMODIFIERS GTK_IM_MODULE
 
 # 7. Tabs: new tab gets the input, Alt+1 switches back, close needs two presses, palette runs actions,
 #    config-file keybind works; tab bar frame dump.
@@ -176,27 +176,27 @@ echo '{"session_id":"bbbb-2222"}' | HAETTY_SESSION_ID=${ids[1]} $BIN statusline
 sleep 1
 grep -q "aaaa-1111" $HAETTY_STATE_DIR/tabs/last.tsv && grep -q "bbbb-2222" $HAETTY_STATE_DIR/tabs/last.tsv && ok "tab set has both conversation ids" || bad "last.tsv" "$(cat $HAETTY_STATE_DIR/tabs/last.tsv)"
 echo "  before the crash: sessions/attached/ids = $(info); claude starts $(starts)"
-kill -9 $GP; wait $GP 2>/dev/null; sleep 0.5
+kill -9 $GP; haetty_reap 20 $GP; sleep 0.5
 echo "  GUI killed: $(info)"
 # Restart without a program: reattach both, open nothing new.
 RESTORE=1 gui r2 ; sleep 2
 I=$(info); echo "  restart (no program): $I; claude starts $(starts); resumes: [$(resumes)]"
 [ "$I" = "2 2 aaaa-1111 bbbb-2222" ] && [ "$(starts)" = 2 ] && [ -z "$(resumes)" ] && ok "reattached 2 tabs, no Claude started, no --resume" || bad "reattach" "$I starts=$(starts) [$(resumes)]"
 grep -q "reattaching session" $OUT/r2.log && ok "GUI log: reattaching" || bad "reattach log" "-"
-kill -9 $GP; wait $GP 2>/dev/null; sleep 0.5
+kill -9 $GP; haetty_reap 20 $GP; sleep 0.5
 # Restart with an explicit program: reattach both + one new tab.
 RESTORE=1 gui r3 $FC/claude; sleep 2
 I=$(info); echo "  restart (explicit program): $I; claude starts $(starts); resumes: [$(resumes)]"
 [ "${I%% *}" = 3 ] && [ "$(echo $I | cut -d' ' -f2)" = 3 ] && [ "$(starts)" = 3 ] && [ -z "$(resumes)" ] && ok "explicit program: 2 reattached + 1 new, no --resume" || bad "explicit" "$I starts=$(starts)"
 # The daemon dies too: restore from the tab set, each conversation resumed once.
-kill -9 $GP; wait $GP 2>/dev/null; kids=$(session_pids); haetty_stop_daemon "$BIN" KILL; for p in $kids; do kill $p 2>/dev/null; done; sleep 0.5
+kill -9 $GP; haetty_reap 20 $GP; kids=$(session_pids); haetty_stop_daemon "$BIN" KILL; for p in $kids; do kill $p 2>/dev/null; done; sleep 0.5
 : > $W/claude-starts.log
 RESTORE=1 gui r4 ; sleep 3
 I=$(info); R=$(resumes); echo "  daemon gone, restart: $I; claude starts $(starts); resumes: [$R]"
 [ "$R" = "1xaaaa-1111 1xbbbb-2222 " ] && [ "${I%% *}" = 3 ] && ok "restored 3 tabs, each conversation resumed exactly once" || bad "restore" "$I [$R]"
 # Palette: attach a session whose window was killed.
 W4=$GW; G4=$GP
-gui r5 sh -c 'exec sleep 601'; sleep 1; kill -9 $GP; wait $GP 2>/dev/null; sleep 0.5
+gui r5 sh -c 'exec sleep 601'; sleep 1; kill -9 $GP; haetty_reap 20 $GP; sleep 0.5
 GP=$G4; GW=$W4; focus $GW; xdotool key ctrl+shift+p; sleep 0.3; xdotool type --delay 30 'attach det'; xdotool key Return; sleep 1.5
 I=$(info); echo "  palette attach: $I"
 [ "${I%% *}" = 4 ] && [ "$(echo $I | cut -d' ' -f2)" = 4 ] && ok "palette 'Attach detached sessions' took the orphan" || bad "palette attach" "$I"

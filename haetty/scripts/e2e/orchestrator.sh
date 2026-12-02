@@ -87,6 +87,6 @@ echo dirty > $WT/new.txt; pal "remove a task"; key Return; sleep 0.8
 [ -d $WT ] && [ -f $W/state/tasks/t1.task ] && ok "untracked file in the worktree: refused (no --force)" || bad "dirty remove" "gone"
 rm $WT/new.txt; pal "remove a task"; key Return; sleep 0.8
 [ ! -d $WT ] && [ ! -f $W/state/tasks/t1.task ] && git -C $R rev-parse -q --verify refs/heads/task/t1-fix-the-parser > /dev/null && ok "removed on command; branch kept" || bad "remove" "$(ls $W/proj-tasks)"
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL orchrun: $P passed, $F failed"

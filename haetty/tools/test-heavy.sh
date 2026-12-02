@@ -27,7 +27,7 @@ ok "$(t "${w:-0}" -ge 8)" "log: third job waited ${w:-?} s"
 c=$(grep -c 'all 2 slots in use' "$HAETTY_RUN/three.err")
 ok "$(t "$c" = 1)" "third job said it was waiting: $(head -1 "$HAETTY_RUN/three.err" | cut -c1-90)"
 ok "$(t "$(waited one)" -le 1 -a "$(waited two)" -le 1)" "first two jobs did not wait"
-wait $A $B
+haetty_reap 60 $A $B
 
 # 2. Nested: a job inside a slot calls heavy.sh again — runs at once, no new slot.
 n0=$(grep -c $'\tstart\t' "$HAETTY_HEAVY_DIR/heavy.log")

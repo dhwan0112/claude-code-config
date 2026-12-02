@@ -88,6 +88,6 @@ pal "detach"; sleep 0.5
 pal "attach detached"; sleep 1.5
 [ "$(nlast)" = 2 ] && [ "$(ids | tr ' ' '\n' | grep -c ':0$')" = 0 ] && ok "Attach detached sessions brings it back" || bad "attach" "$(ids)"
 echo "  tabs after attach: $(last)"; shot s2-5-attached
-kill $GP 2>/dev/null; wait $GP 2>/dev/null
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL tabsrun: $P passed, $F failed"

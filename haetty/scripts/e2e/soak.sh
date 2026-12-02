@@ -100,6 +100,6 @@ while [ $(( $(date +%s) - t0 )) -lt $DUR ]; do
 done
 sleep 3; sample $(( $(date +%s) - t0 ))
 alive=$(kill -0 $GP 2>/dev/null && kill -0 $DP 2>/dev/null && echo yes || echo no)
-kill $GP 2>/dev/null; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"
+kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "operations: tabs $tabs/200, detach $dets/50, tasks $tasks/20, themes $themes/10; task failures (not created or not cleaned up) $fails; alive at the end: $alive"
 python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive"

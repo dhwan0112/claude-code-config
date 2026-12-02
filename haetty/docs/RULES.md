@@ -201,8 +201,15 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 | 136 | Tests leave the stable instance's processes as they were. | run-all's last step compares the stable processes' PIDs and start times since boot before and after (`scripts/e2e/leftovers.sh`) | CLAUDE.md Working rules; PQ common rules |
 | 137 | The scripts the person runs by path are executable. | the gate: `tools/check-exec.sh` (every `tools/*.sh` README.md and SELF-HOSTING.md name, mode 100755 in git) | STAGES PK |
 
+## Added on 2026-12-02 (the PW merge)
+
+| # | Rule | Enforcement | Where |
+|---|---|---|---|
+| 138 | The test folder (`HAETTY_TEST_TMP`) does not fill up with old runs: a kept run folder goes after 24 hours once its owner has ended, a test process's `haetty-test-<pid>-*` folder an hour after the process ended, and nothing starts while the folder holds more than `HAETTY_TEST_TMP_MAX_MB` (4096). | test-guard (Linux, Git Bash): `haetty_sweep` at every run's start and as the gate's first step, which stops the gate when over the limit; `scripts/test-guard-selftest.sh` in the gate. `test-guard.ps1`: not yet (HANDOFF's PW list). | `scripts/test-guard.sh`, `scripts/gate.sh`; docs/history/2026-12-02-pw-merge.md |
+| 139 | A script never waits for a process without a time limit. | the gate: `tools/check-waits.sh` (a bare `wait` in a tracked `*.sh` fails, except `scripts/mem-peak.sh` and `tools/overnight-soak-linux.sh`, which wait for a process their loop already saw end or whose input they closed); scripts use `haetty_reap SECONDS PID…` | `scripts/test-guard.sh`, `tools/check-waits.sh`; docs/history/2026-12-02-pw-merge.md |
+
 ## Rules without an enforcement
 
-Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 85 of 137.
+Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 85 of 139.
 
 #4, #5, #6, #7, #8, #10, #12, #18, #21, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #46, #47, #48, #49, #50, #51, #52, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #105, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135

@@ -31,7 +31,7 @@ run() { # SLUG LABEL CONFIG-LINE
     sleep 1
     for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
     [ $n = 1 ] && xdotool type --delay 20 "the quick brown fox jumps over the lazy dog 0123456789 again and again"
-    sleep 1; kill $GP; wait $GP 2>/dev/null; haetty_stop_daemon "$BIN"; sleep 0.5
+    sleep 1; kill $GP; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; sleep 0.5
   done
   local draws; draws=$(grep -oE 'frame drawn in [0-9]+ us' $W/$1-1.log | grep -oE '[0-9]+' | sort -n)
   local nd; nd=$(echo "$draws" | grep -c .)

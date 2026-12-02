@@ -37,7 +37,7 @@ OW=$(timeout 10 xdotool search --sync --onlyvisible --pid $OP | head -1); xdotoo
 check "focus reload -> CGA Black (tab 1)" 000000 c40000
 xdotool key alt+2; check "focus reload -> CGA Black (tab 2)" 000000 c40000
 # 3. The window dies; the config changes; a new window reattaches both sessions.
-kill -9 $GP; wait $GP 2>/dev/null; sleep 0.5
+kill -9 $GP; haetty_reap 20 $GP; sleep 0.5
 conf "haetty classic" 15
 HAETTY_LOG_FILE=$W/gui2.log start_gui
 grep -c "reattaching session" $W/gui2.log | sed 's/^/  reattached sessions: /'
@@ -45,6 +45,6 @@ check "reattached, haetty classic (active tab)" 1e1e1e cc6666
 xdotool key alt+1; check "reattached, haetty classic (tab 1)" 1e1e1e cc6666
 xdotool key alt+2; check "reattached, haetty classic (tab 2)" 1e1e1e cc6666
 grep -h "theme:" $W/gui1.log $W/gui2.log | sed 's/^/  log: /'
-kill $GP $OP 2>/dev/null; wait $GP $OP 2>/dev/null
+kill $GP $OP 2>/dev/null; haetty_reap 20 $GP $OP
 haetty_stop_daemon "$BIN"; HAETTY_SOCKET=$W/rt2/d.sock haetty_stop_daemon "$BIN"
 echo "TOTAL themerun: $P passed, $F failed"
