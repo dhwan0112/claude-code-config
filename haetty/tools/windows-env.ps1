@@ -6,6 +6,15 @@
 #   Get-HaettyMingwTool strip    # the full path of a MinGW-w64 tool (strip, objdump), or $null
 #   Enter-HaettyTestEnv          # isolation for native tests: a run directory that becomes HAETTY_TEST_TMP (the
 #                                tests' own folders go inside it), profile folders in it, PATH without claude
+#   $s = Enter-HaettyLinuxCheckEnv; … ; Exit-HaettyLinuxCheckEnv $s
+#                                # for `cargo check|clippy --target x86_64-unknown-linux-gnu --no-default-features
+#                                # -p <Get-HaettyLinuxCheckPackages>`: Linux code is type-checked on Windows (nothing
+#                                # is linked or run). Its own target folder (CARGO_TARGET_DIR + "-linux"); C sources
+#                                # of a build script (ring) go through `zig cc -target x86_64-linux-gnu`, with
+#                                # CRATE_CC_NO_DEFAULTS so that cc passes no --target of its own, which zig refuses.
+#                                # Not covered: the Ghostty engine (default features; its Zig build for Linux unpacks
+#                                # symbolic links, which a Windows account without that right cannot), haetty-vtdiff.
+#                                # Needs the rustup target x86_64-unknown-linux-gnu.
 #
 # Tools, all under the user's folder (nothing in the system PATH or the registry):
 #   HAETTY_TOOLS            default %USERPROFILE%\haetty-tools
@@ -101,6 +110,37 @@ function Set-HaettyBuildEnv {
     if (-not $env:ZIG_GLOBAL_CACHE_DIR) { $env:ZIG_GLOBAL_CACHE_DIR = Join-Path $env:LOCALAPPDATA "zig" }
     if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $script:HaettyRoot "target-win" }
     [pscustomobject]@{ Toolchain = "$tc, linker from $linkTc"; Zig = $zig; Rustc = (& rustc --version); TargetDir = $env:CARGO_TARGET_DIR; Dropped = $dropped }
+}
+
+function Get-HaettyLinuxCheckPackages {
+    "haetty-cc", "haetty-proto", "haetty-pty", "haetty-testkit", "haetty-update", "haetty-vt", "haetty-core", "haetty-daemon",
+    "haetty-headless", "haetty-gui"
+}
+
+function Enter-HaettyLinuxCheckEnv {
+    $triple = "x86_64-unknown-linux-gnu"
+    $tc = $env:RUSTUP_TOOLCHAIN
+    if (-not (@(& rustup target list --installed --toolchain $tc 2>$null) -contains $triple)) {
+        throw "windows-env: $tc lacks the target ${triple}: rustup target add $triple --toolchain $tc"
+    }
+    $saved = @{}
+    foreach ($k in "CARGO_TARGET_DIR", "CC_x86_64_unknown_linux_gnu", "AR_x86_64_unknown_linux_gnu", "CRATE_CC_NO_DEFAULTS") {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k)
+    }
+    $env:CARGO_TARGET_DIR = "$($env:CARGO_TARGET_DIR)-linux"
+    $dir = Join-Path $env:CARGO_TARGET_DIR "zig-cc"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $zig = Join-Path $env:HAETTY_ZIG_BIN "zig.exe"
+    Set-Content -LiteralPath (Join-Path $dir "cc.cmd") -Value "@echo off", "`"$zig`" cc -target x86_64-linux-gnu %*"
+    Set-Content -LiteralPath (Join-Path $dir "ar.cmd") -Value "@echo off", "`"$zig`" ar %*"
+    $env:CC_x86_64_unknown_linux_gnu = Join-Path $dir "cc.cmd"
+    $env:AR_x86_64_unknown_linux_gnu = Join-Path $dir "ar.cmd"
+    $env:CRATE_CC_NO_DEFAULTS = "1"
+    $saved
+}
+
+function Exit-HaettyLinuxCheckEnv([hashtable]$Saved) {
+    foreach ($k in $Saved.Keys) { [Environment]::SetEnvironmentVariable($k, $Saved[$k]) }
 }
 
 function Get-HaettyNativeOnlyPath {
