@@ -10,12 +10,12 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.4.5: **`haetty-v0.4.5` = `4c8ef5d`** (the PW merge; tagged, signed and published by the person
-  2026-12-02, Latest; manifest read 2026-12-02: 0.4.5, `4c8ef5d30866`, protocol 23; the PW record). Since then on
-  `main`: P4, **0.5.0 candidate `2d52b71`** (Linux candidate check passed 2026-12-02, untagged; the P4 record). 0.4.4:
-  `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there too.
+- **Version** 0.5.0: **`haetty-v0.5.0` = `2d52b71`** (P4; tagged, signed and published by the person 2026-12-02,
+  Latest; manifest read 2026-12-03: 0.5.0, `2d52b719f3d9`, protocol 23). 0.4.5 = `4c8ef5d` (the PW merge), published
+  2026-12-02 too. Since then on `main`: the PW2 merge (`windows/2026-12-03-pw2`, no version change; its record).
+  0.4.4: `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
 - **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
-  2026-12-02, 0.4.3 and 0.4.4 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
+  2026-12-03, 0.4.3 to 0.5.0 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
   the settings panel's Updates; older versions stay for rollback. This line changes only
   when the user installs another.
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
@@ -46,6 +46,7 @@ Stages:
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
   HANDOFF". **PW merge** (kramers, 2026-12-02): `windows/2026-12-02-pw` in `main`, the Linux fixes after it, 0.4.5
   candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md). **P4**: [history/2026-12-02-p4.md](history/2026-12-02-p4.md).
+  **PW2 merge** (kramers, 2026-12-03): [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
@@ -59,24 +60,25 @@ Stages:
      with 1-4.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` is merged (`6b1ded8`); **`windows/2026-12-03-pw2`** (on `e261325`, record
-  [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md), its "For kramers") waits for the Linux gate and the merge.
+  `windows/2026-12-02-pw` and `windows/2026-12-03-pw2` are merged (`6b1ded8`, `8460446`); the next branch is
+  **`windows/2026-12-04-pw3`** on the new `main` (its brief: "For the Windows PC" in
+  [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md)).
   - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window, about an
     hour; nothing below ran in a window yet): `sidebar` (the saved name `cmd`), the new `title-save`, `real-claude`,
     `lessons`, `update` (the panel's Download and install, Restart now, Roll back, the single file; the release
     server now runs on Windows), `orchestrator`, `settings`, `focus-probe`, the soaks; a display scale other than
-    100 % and a non-elevated window.
-  - Test files: all moved. Unix only on purpose: the zsh half of `shell.rs`, the two tests of `session.rs` with the
-    python3 probe (a termios program), `daemon.rs`' socket-path test and its in-process test of the proxy's saved
-    arguments (checked on Windows in `tests/proxy.rs`), `/dev/full` in `update.rs`.
+    100 % and a non-elevated window. The hour soak `3cf5291` (the ConPTY install lock, PTY layer) asks for.
+  - Test files: all moved; Unix only on purpose: the list in [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md).
   - Left from earlier stages: `handoff --to new-window` (PT); a real Claude Code with the editor server and with
     Ctrl+C in a proxied tab; the night-run items from P9 (`NOT-RUN (foreground)`, the hand-over).
-  - Open defect: a daemon that is killed or crashes can leave a session's programs and their console host running
-    (seen after tests, 2026-12-02: a Git Bash tab's `bash.exe`; a PowerShell script a fake claude had started;
-    closing a tab the normal way leaves nothing; `daemon-crash.ps1` checks one PowerShell tab only).
-  - The Windows gate's Linux type check leaves out the Ghostty engine and haetty-vtdiff; no Linux test runs there.
-  - Proposal (protected area, not done): the merged settings file the claude proxy writes on Windows takes its
-    folder's access list; the daemon's own files are the user's alone (`owner_only`).
+  - Open defect (Windows only): a daemon that is killed or crashes can leave a session's programs and their console
+    host running (seen after tests, 2026-12-02: a Git Bash tab's `bash.exe`; a PowerShell script a fake claude had
+    started; closing a tab the normal way leaves nothing; `daemon-crash.ps1` checks one PowerShell tab only). Linux
+    leaves nothing (`scripts/e2e/daemon-kill-shells.sh`, in run-all, 2026-12-03): the fix is the Windows backend's,
+    with a Windows counterpart of that script.
+  - Proposals (not done, the person decides): the merged settings file the claude proxy writes on Windows takes its
+    folder's access list, the daemon's own files are the user's alone (`owner_only`; protected area); a visible sign
+    when a tab runs in Windows' own console host because the embedded ConPTY could not be used.
   - P4 (2026-12-02): the Windows reference frame `sessions-overlay` (new); the session browser with transcripts under
     `%USERPROFILE%\.claude`.
 

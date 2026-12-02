@@ -3,8 +3,8 @@
 ## Unreleased: Windows work after 0.4.5 (branch `windows/2026-12-03-pw2`)
 
 The Windows PC's session after the PW merge (`docs/history/2026-12-02-pw2.md`); no change of what haetty does for
-its user. Checked on Windows 11 (build 26300) with haetty built natively there; on Linux nothing of it ran (its code
-was type-checked from Windows only).
+its user. Checked on Windows 11 (build 26300) with haetty built natively there. Merged into `main` by kramers on
+2026-12-03 (`docs/history/2026-12-03-pw2-merge.md`): the Linux gate, check-range and run-all on the merge.
 
 **Fixes (Windows):** sessions that start at the same moment in one process no longer overwrite each other's copy
 of the embedded ConPTY files (a half-written `OpenConsole.exe` or `conpty.dll`: "CreatePseudoConsole failed …
@@ -29,7 +29,8 @@ the panel's update with Restart now and Roll back (`update.ps1`, now without WSL
 `focus-probe`, the soaks (one run of `tools/windows-catchup.ps1` covers them).
 
 **Windows, known problems:** a daemon that is killed or crashes can leave a session's programs and their console
-host running (seen with a Git Bash tab's `bash.exe`; closing the tab the normal way leaves nothing). Windows
+host running (seen with a Git Bash tab's `bash.exe`; closing the tab the normal way leaves nothing; Linux leaves
+nothing, `scripts/e2e/daemon-kill-shells.sh`). Windows
 PowerShell 5.1 splits an argument that holds a double quote before any program sees it (`haetty send 'say "hi"'`):
 use pwsh 7 or cmd for such a message.
 
@@ -40,6 +41,11 @@ without a time limit; the Windows GUI scripts remove their run folder at their e
 `tools/gate.ps1` type-checks the Linux code (clippy for `x86_64-unknown-linux-gnu`: tests and examples, then the
 shipped graph; without the Ghostty engine); `tools/build.ps1 -UpdateTest`; the update tests' server also listens on
 ::1 (the five tests: 60 s before, 6 s now).
+
+**Development tools (Linux, the merge):** the gate's step `tools/check-test-portability.py` fails on the two ways a
+test written on Linux broke the Windows gate (a path put into JSON unescaped; Claude Code's integration on a plain
+shell session in a daemon without `haetty-headless` beside it); `scripts/e2e/daemon-kill-shells.sh` in run-all (a
+SIGKILL to the daemon leaves no process of a zsh or bash tab, nor of a `claude` started there through the proxy).
 
 ## 0.5.0 (2026-12-02, candidate)
 
