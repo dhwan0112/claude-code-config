@@ -50,7 +50,20 @@ fn random(b: &mut [u8]) -> io::Result<()> {
     std::fs::File::open("/dev/urandom")?.read_exact(b)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn random(b: &mut [u8]) -> io::Result<()> {
+    use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    let len = u32::try_from(b.len()).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: the buffer is valid for `len` bytes; a null algorithm handle with this flag is the system RNG.
+    let status = unsafe { BCryptGenRandom(std::ptr::null_mut(), b.as_mut_ptr(), len, BCRYPT_USE_SYSTEM_PREFERRED_RNG) };
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::other(format!("BCryptGenRandom: NTSTATUS {status:#x}")))
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn random(_: &mut [u8]) -> io::Result<()> {
     Err(io::Error::new(io::ErrorKind::Unsupported, "no editor server on this system yet"))
 }
@@ -60,7 +73,24 @@ fn alive(pid: u32) -> bool {
     Path::new("/proc").join(pid.to_string()).exists()
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn alive(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    // SAFETY: plain Win32 calls; the handle is closed before returning.
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return false;
+        }
+        let mut code = 0u32;
+        let running = GetExitCodeProcess(h, &mut code) != 0 && code == STILL_ACTIVE as u32;
+        CloseHandle(h);
+        running
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn alive(_: u32) -> bool {
     true
 }
@@ -277,4 +307,34 @@ fn serve(s: TcpStream, conn: u64, token: &str, sid: &SessionId, tx: &Sender<Ev>,
     conns.lock().unwrap_or_else(|p| p.into_inner()).remove(&conn);
     log::info!("session {sid}: editor connection {conn} closed");
     let _ = tx.send(Ev::Ide(sid.clone(), IdeEv::Gone { conn }));
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    fn the_os_random_source_and_the_process_check() {
+        let (mut a, mut b) = ([0u8; 16], [0u8; 16]);
+        random(&mut a).unwrap();
+        random(&mut b).unwrap();
+        assert_ne!(a, b);
+        assert!(alive(std::process::id()));
+        let mut c = std::process::Command::new("cmd").args(["/c", "exit 0"]).spawn().unwrap();
+        let pid = c.id();
+        c.wait().unwrap();
+        assert!(!alive(pid), "an ended process");
+    }
+
+    #[test]
+    fn the_lock_file_is_the_users_alone() {
+        let dir = haetty_testkit::run_dir("ide-lock");
+        let p = write_lock(&dir.join("ide"), 12345, "{}").unwrap();
+        let out = std::process::Command::new("icacls").arg(&p).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let aces: Vec<&str> = text.lines().filter(|l| l.contains(":(")).collect();
+        assert_eq!(aces.len(), 1, "one entry, the user's: {text}");
+        assert!(aces[0].ends_with(":(F)") && !aces[0].contains("(I)"), "{text}");
+        haetty_testkit::remove_dir_all(&dir);
+    }
 }

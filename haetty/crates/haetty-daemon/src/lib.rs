@@ -1331,7 +1331,7 @@ impl Daemon {
                 .map(|(_, v)| std::ffi::OsString::from(v))
                 .or_else(|| std::env::var_os(k))
         };
-        let home = own("HOME").map(PathBuf::from);
+        let home = own(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
         let dir = haetty_cc::ide::lock_dir(own("CLAUDE_CONFIG_DIR").as_deref(), home.as_deref())?;
         match ide::Server::start(&id.to_string(), &dir, self.tx.clone()) {
             Ok(s) => {
@@ -1617,5 +1617,42 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(path)?.write_all(bytes)
+    o.open(path)?.write_all(bytes)?;
+    #[cfg(windows)]
+    owner_only(path)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+fn owner_only(path: &std::path::Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    };
+    use windows_sys::Win32::Security::{SetFileSecurityW, DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR};
+    let sid = haetty_proto::transport::current_user_sid()?;
+    let sddl: Vec<u16> = format!("D:P(A;;FA;;;{sid})").encode_utf16().chain(Some(0)).collect();
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
+    // SAFETY: NUL-terminated buffers that outlive the calls; the descriptor Windows allocates is freed below.
+    unsafe {
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            std::ptr::null_mut(),
+        ) == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let ok = SetFileSecurityW(wide.as_ptr(), DACL_SECURITY_INFORMATION, sd) != 0;
+        let err = io::Error::last_os_error();
+        LocalFree(sd);
+        if ok {
+            Ok(())
+        } else {
+            Err(err)
+        }
+    }
 }
