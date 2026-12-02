@@ -1773,7 +1773,7 @@ impl Win {
                 } else {
                     // Narrow (or `sidebar = hide`): over the terminal, which keeps its size.
                     self.sidebar_overlay = !self.sidebar_overlay;
-                    self.sidebar_sel = self.sidebar_overlay.then_some(0);
+                    self.sidebar_sel = None;
                     self.full = true;
                     self.recompose();
                 }

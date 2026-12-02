@@ -40,10 +40,10 @@ impl Win {
     pub(super) fn focus_sidebar(&mut self) {
         if self.panel_cols() > 0 {
             self.sidebar_focus = !self.sidebar_focus;
-            self.sidebar_sel = Some(self.sidebar_sel.unwrap_or(0).min(self.sidebar_hits.len().saturating_sub(1)));
+            self.sidebar_sel = self.sidebar_sel.map(|s| s.min(self.sidebar_hits.len().saturating_sub(1)));
         } else {
             self.sidebar_overlay = !self.sidebar_overlay;
-            self.sidebar_sel = self.sidebar_overlay.then_some(0);
+            self.sidebar_sel = None;
         }
         self.full = true;
         self.recompose();
@@ -104,6 +104,7 @@ impl Win {
             mark: self.open_candidate().is_some(),
             now_ms: now_ms(),
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
+            keys: self.sidebar_keys(),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
         if let Some(shown) = self.diff_shown() {
@@ -296,7 +297,7 @@ impl Win {
             return false;
         }
         let n = self.sidebar_hits.len();
-        let sel = self.sidebar_sel.unwrap_or(0).min(n.saturating_sub(1));
+        let sel = self.sidebar_sel.unwrap_or_else(|| sidebar::start(&self.sidebar_hits)).min(n.saturating_sub(1));
         let plain = !(chord.ctrl || chord.alt || chord.sup);
         match chord.key.as_str() {
             _ if !plain => {}

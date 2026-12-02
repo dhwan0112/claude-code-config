@@ -440,6 +440,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             mark: false,
             now_ms: NOW_MS,
             selected,
+            keys: false,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
     };
@@ -467,7 +468,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
     // Stage PI (DESIGN.md §2.1): the docked sidebar has the keyboard (Ctrl+Shift+E), its second agent selected.
-    let panel = side(Some(&info), &[], area, Some(2));
+    let panel = side(Some(&info), &[], area, Some(3));
     out.push((
         "sidebar-focus",
         Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
@@ -566,6 +567,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         mark: true,
         now_ms: NOW_MS,
         selected: None,
+        keys: false,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
     let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
@@ -1431,6 +1433,7 @@ fn update_lessons_dumps() {
                 mark: true,
                 now_ms: NOW_MS,
                 selected: None,
+                keys: false,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
             let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));

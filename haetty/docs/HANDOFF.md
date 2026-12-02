@@ -79,8 +79,8 @@ Stages:
     items from P9 (`NOT-RUN (foreground)`, the hand-over).
   - The PW merge (2026-12-02): `test-guard.ps1` and the `.ps1` scripts get `test-guard.sh`'s sweep and bounded waits
     (RULES #138, #139); Windows versions of `title-save.sh` and `real-claude-check.sh`.
-  - P4 (2026-12-02): Windows reference frames `sessions-overlay` (new) and `sidebar-focus` (the sidebar's top line is
-    a keyboard row now); the session browser with transcripts under `%USERPROFILE%\.claude`.
+  - P4 (2026-12-02): the Windows reference frame `sessions-overlay` (new); the session browser with transcripts under
+    `%USERPROFILE%\.claude`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

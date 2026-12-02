@@ -128,6 +128,7 @@ pub struct Model<'a> {
     /// The keyboard selection while the sidebar has the keyboard (over a narrow window, or docked after Ctrl+Shift+E):
     /// an index into the returned hits, drawn as a `›` before the row and the row in the normal grey.
     pub selected: Option<usize>,
+    pub keys: bool,
 }
 
 /// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
@@ -207,6 +208,10 @@ impl Out {
 }
 
 /// The sidebar's rows (`w` columns, the first is the line; `h` rows) and what each clickable row does.
+pub fn start(hits: &[(usize, Hit)]) -> usize {
+    usize::from(hits.len() > 1 && matches!(hits.first(), Some((_, Hit::Sessions))))
+}
+
 pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(usize, Hit)>) {
     let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
     for r in rows.iter_mut() {
@@ -301,7 +306,8 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             }
         }
     }
-    if let Some((y, _)) = m.selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
+    let selected = m.selected.or(m.keys.then(|| start(&o.hits)));
+    if let Some((y, _)) = selected.and_then(|i| o.hits.get(i.min(o.hits.len().saturating_sub(1)))) {
         let row = &mut o.rows[*y];
         for c in row.iter_mut().skip(2) {
             if !c.text.is_empty() && c.text != " " {
@@ -631,6 +637,7 @@ mod tests {
             mark: false,
             now_ms: now,
             selected: None,
+            keys: false,
         }
     }
 
@@ -691,6 +698,21 @@ mod tests {
         }
         let (rows, _) = draw(&Model { selected: Some(999), ..model(Some(&i), 62_000) }, 42, 30, g);
         assert_eq!(rows[hits.last().unwrap().0][1].text, "›", "a selection past the end marks the last row");
+    }
+
+    #[test]
+    fn the_keyboard_starts_below_the_sessions_line() {
+        let i = info();
+        let g = greys();
+        let (_, hits) = draw(&model(Some(&i), 62_000), 42, 30, g);
+        assert!(matches!(hits[0].1, Hit::Sessions));
+        assert_eq!(start(&hits), 1);
+        let (rows, _) = draw(&Model { keys: true, ..model(Some(&i), 62_000) }, 42, 30, g);
+        assert_eq!(rows[hits[1].0][1].text, "›");
+        assert_ne!(rows[hits[0].0][1].text, "›");
+        assert_eq!(start(&hits[..1]), 0, "the top line alone is selected");
+        let (rows, _) = draw(&Model { mark: true, keys: true, ..model(Some(&i), 62_000) }, 42, 30, g);
+        assert_eq!(rows[0][1].text, "›", "the correction mark's line is selected first, as before");
     }
 
     #[test]
