@@ -1,14 +1,13 @@
 //! haetty as Claude Code's editor (DESIGN.md §13.9, stage P3c): a real `haetty daemon`, a fake `claude` that records
 //! its `CLAUDE_CODE_SSE_PORT`, and this test as Claude Code on the WebSocket, as Claude Code 2.1.329 speaks it. Proposals
 //! reach a Control client and are answered only by a person's input; the lock file lives as long as the session.
-//! Unix only.
-#![cfg(unix)]
+//! The fake claude: a sh script on Unix, `haetty_testkit::fake::named` on Windows, where the daemon runs from
+//! `common::proxy_layout` so shell tabs get the proxy folder.
 
 mod common;
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -35,7 +34,12 @@ impl Drop for Daemon {
 fn start(name: &str) -> Daemon {
     let dir = haetty_testkit::run_dir(name);
     let ep: Endpoint = common::endpoint(&dir, name);
+    #[cfg(unix)]
     let mut c = Command::new(common::bin());
+    #[cfg(windows)]
+    let mut c = Command::new(common::proxy_layout(&dir));
+    #[cfg(windows)]
+    c.env("USERPROFILE", &dir);
     c.arg("daemon")
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)
@@ -55,33 +59,77 @@ fn start(name: &str) -> Daemon {
     Daemon { dir, ep, child, client }
 }
 
+#[cfg(unix)]
 fn exe(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+#[cfg(unix)]
 const FAKE_CLAUDE: &str =
     "#!/bin/sh\nprintf '%s\\n' \"${CLAUDE_CODE_SSE_PORT-unset}\" > \"$HOME/port.new\" && mv \"$HOME/port.new\" \"$HOME/port\"\nexec sleep 600\n";
 
+#[cfg(windows)]
+const FAKE_CLAUDE: &str = "$p = $env:CLAUDE_CODE_SSE_PORT; if ($null -eq $p) { $p = 'unset' }\n\
+     [IO.File]::WriteAllText(\"$env:HOME\\port.new\", \"$p`n\")\n\
+     Move-Item -Force -LiteralPath \"$env:HOME\\port.new\" -Destination \"$env:HOME\\port\"\n\
+     Start-Sleep 600\n";
+
+/// The fake claude of a case's home `h`.
+fn claude(h: &Path) -> PathBuf {
+    h.join("bin").join(if cfg!(windows) { "claude.exe" } else { "claude" })
+}
+
 fn home(d: &Daemon, case: &str) -> PathBuf {
     let h = d.dir.join(case);
-    exe(&h.join("bin/claude"), FAKE_CLAUDE);
+    #[cfg(unix)]
+    exe(&claude(&h), FAKE_CLAUDE);
+    #[cfg(windows)]
+    haetty_testkit::fake::named(&claude(&h), FAKE_CLAUDE);
     std::fs::create_dir_all(h.join("w")).unwrap();
     h
 }
 
+/// The lock file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
+fn assert_private(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    #[cfg(windows)]
+    {
+        let out = Command::new("icacls").arg(path).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let aces: Vec<&str> = text.lines().filter(|l| l.contains(":(")).collect();
+        assert_eq!(aces.len(), 1, "one entry, the user's: {text}");
+        assert!(aces[0].ends_with(":(F)") && !aces[0].contains("(I)"), "{text}");
+    }
+}
+
 fn create(d: &Daemon, h: &Path, program: &str, args: &[&str], ide: bool) -> String {
+    let path = if cfg!(windows) {
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        format!(r"{};{root}\System32;{root}", h.join("bin").display())
+    } else {
+        format!("{}:/usr/bin:/bin", h.join("bin").display())
+    };
+    let mut env = vec![
+        ("HOME".into(), h.to_string_lossy().into_owned()),
+        ("CLAUDE_CONFIG_DIR".into(), h.join("cfg").to_string_lossy().into_owned()),
+        ("PATH".into(), path),
+    ];
+    if cfg!(windows) {
+        env.push(("USERPROFILE".into(), h.to_string_lossy().into_owned()));
+    }
     d.client
         .create(CreateSpec {
             program: program.into(),
             args: args.iter().map(|a| a.to_string()).collect(),
             cwd: Some(h.join("w").to_string_lossy().into_owned()),
-            env: vec![
-                ("HOME".into(), h.to_string_lossy().into_owned()),
-                ("CLAUDE_CONFIG_DIR".into(), h.join("cfg").to_string_lossy().into_owned()),
-                ("PATH".into(), format!("{}:/usr/bin:/bin", h.join("bin").display())),
-            ],
+            env,
             size: Grid { cols: 120, rows: 20, cell_width: 9, cell_height: 18 },
             scrollback_limit: 1000,
             default_fg: [200, 200, 200],
@@ -217,14 +265,14 @@ fn a_claude_code_tab_gets_an_editor_that_only_the_person_answers() {
     std::fs::write(ide.join("11111.lock"), r#"{"pid":999999999,"ideName":"haetty","transport":"ws","authToken":"x"}"#)
         .unwrap();
     std::fs::write(ide.join("22222.lock"), r#"{"pid":999999999,"ideName":"Neovim","transport":"ws"}"#).unwrap();
-    let id = create(&d, &h, &h.join("bin/claude").to_string_lossy(), &[], true);
+    let id = create(&d, &h, &claude(&h).to_string_lossy(), &[], true);
     let port = port_of(&h);
     assert!(port.parse::<u16>().is_ok_and(|p| p >= 10000), "CLAUDE_CODE_SSE_PORT = {port}");
     let lock = ide.join(format!("{port}.lock"));
     let mut want = vec![ide.join("22222.lock"), lock.clone()];
     want.sort();
     assert_eq!(locks(&h), want, "the stale haetty lock went, Neovim's stayed");
-    assert_eq!(std::fs::metadata(&lock).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_private(&lock);
     let l = Json::parse(&std::fs::read_to_string(&lock).unwrap()).unwrap();
     assert_eq!(l.get("ideName").and_then(Json::str), Some("haetty"));
     assert_eq!(l.get("transport").and_then(Json::str), Some("ws"));
@@ -310,7 +358,10 @@ fn a_shell_tabs_proxy_hands_the_port_to_the_real_claude_and_off_means_nothing() 
     let d = start("ide-proxy");
     for (case, on) in [("on", true), ("off", false)] {
         let h = home(&d, case);
+        #[cfg(unix)]
         let id = create(&d, &h, "/bin/sh", &["-c", "claude; exec sleep 600"], on);
+        #[cfg(windows)]
+        let id = create(&d, &h, "cmd.exe", &["/c", "claude & ping -n 600 127.0.0.1 > nul"], on);
         let port = port_of(&h);
         if on {
             assert!(h.join(format!("cfg/ide/{port}.lock")).exists(), "{case}: the lock of port {port}");
@@ -321,7 +372,7 @@ fn a_shell_tabs_proxy_hands_the_port_to_the_real_claude_and_off_means_nothing() 
         d.client.close(&id).unwrap();
     }
     let h = home(&d, "no-integration");
-    let spec = CreateSpec { claude_integration: false, ..common::spec(&h.join("bin/claude").to_string_lossy(), &[]) };
+    let spec = CreateSpec { claude_integration: false, ..common::spec(&claude(&h).to_string_lossy(), &[]) };
     let id = d.client.create(CreateSpec { ide_integration: true, ..spec }).unwrap();
     assert!(d.client.sync(Duration::from_secs(5)));
     assert!(locks(&h).is_empty() && !h.join("cfg").exists(), "no editor without claude-integration");
@@ -367,7 +418,7 @@ fn program_write_taken(c: &Client, id: &str) -> bool {
 fn an_answer_in_the_overlay_is_the_persons_input_and_keeps_the_hold() {
     let d = start("ide-k1");
     let h = home(&d, "k1");
-    let id = create(&d, &h, &h.join("bin/claude").to_string_lossy(), &[], true);
+    let id = create(&d, &h, &claude(&h).to_string_lossy(), &[], true);
     let port = port_of(&h);
     let l = Json::parse(&std::fs::read_to_string(h.join(format!("cfg/ide/{port}.lock"))).unwrap()).unwrap();
     let (mut ws, _) = upgrade(&port, l.get("authToken").and_then(Json::str));

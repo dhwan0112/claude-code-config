@@ -19,6 +19,24 @@ pub fn bin() -> PathBuf {
     std::env::var_os("HAETTY_TEST_BIN").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_haetty")), PathBuf::from)
 }
 
+/// Windows: a folder `dir\exe` holding the test's `haetty.exe` and, beside it, `haetty-headless.exe`, so a daemon
+/// started from it makes the claude proxy folder of shell tabs (it does only with `haetty-headless.exe` beside its
+/// executable). A test build has no `haetty-headless.exe` there: both are hard links (or copies) of the debug
+/// `haetty.exe`, a console program that runs the same `haetty_cc::proxy::main` when started as `claude`. Returns the
+/// `haetty.exe` to start.
+#[cfg(windows)]
+pub fn proxy_layout(dir: &Path) -> PathBuf {
+    let exe_dir = dir.join("exe");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    for name in ["haetty.exe", "haetty-headless.exe"] {
+        let to = exe_dir.join(name);
+        if std::fs::hard_link(bin(), &to).is_err() {
+            std::fs::copy(bin(), &to).unwrap();
+        }
+    }
+    exe_dir.join("haetty.exe")
+}
+
 /// A private endpoint: a socket in `dir/rt` (0700) on Unix, a named pipe on
 /// Windows.
 pub fn endpoint(dir: &Path, name: &str) -> Endpoint {
