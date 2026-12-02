@@ -12,6 +12,7 @@ foreach ($h in (Join-Path $PSScriptRoot "..\tools\heavy.ps1"), (Join-Path $PSScr
 if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "windows-smoke.ps1: tools\heavy.ps1 not found"; exit 2 }
 Enter-HaettyHeavy "windows-smoke.ps1 $args"   # at most two heavy jobs, Linux and Windows together (tools/heavy.ps1)
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+Set-HaettyClaudeGuard
 Write-Host "run directory: $run"
 $exe = Join-Path $PSScriptRoot "haetty-headless.exe"
 if (-not (Test-Path $exe)) { $exe = "haetty-headless.exe" }

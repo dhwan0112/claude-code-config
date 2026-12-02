@@ -104,6 +104,15 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail "comments" }
     } else { Write-Host "no bash (Git Bash): comment check not run" }
 
+    Step "PowerShell test scripts guard against the installed claude"
+    $exempt = "scripts\test-guard.ps1", "scripts\test-guard-selftest.ps1", "tools\install-stable.ps1"
+    $unguarded = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |
+        Where-Object { $exempt -notcontains $_.FullName.Substring($script:HaettyRoot.Length + 1) } |
+        Where-Object { (Select-String -LiteralPath $_.FullName -SimpleMatch "Initialize-HaettyGuard -Name" -Quiet) -and
+            -not (Select-String -LiteralPath $_.FullName -SimpleMatch "Set-HaettyClaudeGuard" -Quiet) })
+    foreach ($u in $unguarded) { Write-Host "  $($u.FullName.Substring($script:HaettyRoot.Length + 1)): Initialize-HaettyGuard without Set-HaettyClaudeGuard" }
+    if ($unguarded.Count) { Fail "claude guard" }
+
     Step "sizes (stripped copies)"
     $strip = Get-HaettyMingwTool strip
     $objdump = Get-HaettyMingwTool objdump

@@ -46,6 +46,7 @@ function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500
 function New-HaettyRun([string]$Name) {
     Require-Idle
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+    Set-HaettyClaudeGuard
     $w = Join-Path $run $Name; Assert-HaettyPath $w
     foreach ($d in "$w", "$w\state\tabs", "$w\cfg", "$w\bin", "$w\home", "$w\claude") { New-Item -ItemType Directory -Force $d | Out-Null }
     Get-ChildItem env: | Where-Object { $_.Name -match '^CLAUDE_CODE_|^CLAUDECODE$|^CLAUDE_.*SESSION' } | ForEach-Object { Remove-Item "env:$($_.Name)" }

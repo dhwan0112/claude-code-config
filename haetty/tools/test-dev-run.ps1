@@ -5,6 +5,7 @@
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+Set-HaettyClaudeGuard
 $F = Join-Path $run "dev-run"; Assert-HaettyPath $F
 $env:LOCALAPPDATA = "$F\local"; $env:APPDATA = "$F\roaming"
 Get-ChildItem env: | Where-Object { $_.Name -match '^(HAETTY_|CCTERM_)' } | ForEach-Object { Remove-Item "env:$($_.Name)" }

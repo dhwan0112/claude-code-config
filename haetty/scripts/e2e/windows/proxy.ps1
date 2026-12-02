@@ -8,6 +8,7 @@ param([string]$Exe)
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+Set-HaettyClaudeGuard
 $w = Join-Path $run "proxy"; Assert-HaettyPath $w
 foreach ($d in "$w", "$w\bin", "$w\real") { New-Item -ItemType Directory -Force $d | Out-Null }
 [IO.File]::WriteAllText("$w\bin\claude.cmd", "@`"$Exe`" claude-proxy %*`r`n")

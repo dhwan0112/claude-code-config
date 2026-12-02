@@ -7,6 +7,7 @@ foreach ($h in (Join-Path $PSScriptRoot "..\..\..\tools\heavy.ps1"), (Join-Path 
 if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "daemon-crash.ps1: tools\heavy.ps1 not found"; exit 2 }
 Enter-HaettyHeavy "daemon-crash.ps1 $args"   # at most two heavy jobs, Linux and Windows together (tools/heavy.ps1)
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+Set-HaettyClaudeGuard
 $w = Join-Path $run "crash"; Assert-HaettyPath $w
 foreach ($d in "$w", "$w\state\tabs", "$w\cfg") { New-Item -ItemType Directory -Force $d | Out-Null }
 $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-crash-$PID"
