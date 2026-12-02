@@ -1,7 +1,8 @@
 //! TEST ONLY (feature `test-support`): a small HTTPS release server on 127.0.0.1 with the TEST-ONLY certificate
 //! (`tests/TEST-ONLY-server.pem`, signed by `tests/TEST-ONLY-ca.pem`), for the update tests and the end-to-end
 //! scripts (`examples/fake_release_server.rs`). It serves files by path, honours `Range`, and can redirect, answer
-//! late, or break a download off once.
+//! late, or break a download off once. It listens on 127.0.0.1 and, where it can, on ::1 with the same port: a
+//! Windows client resolves `localhost` to ::1 first and waits two seconds on a closed port before it tries 127.0.0.1.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -50,25 +51,28 @@ impl Server {
         let cfg = Arc::new(
             rustls::ServerConfig::builder().with_no_client_auth().with_single_cert(certs, key).expect("server config"),
         );
-        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-        let port = listener.local_addr().unwrap().port();
+        let v4 = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = v4.local_addr().unwrap().port();
         let knobs = Arc::new(Mutex::new(Knobs::default()));
-        let k = knobs.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let cfg = cfg.clone();
-                let k = k.clone();
-                std::thread::spawn(move || {
-                    let Ok(conn) = rustls::ServerConnection::new(cfg) else { return };
-                    let mut tls = rustls::StreamOwned::new(conn, stream);
-                    // A clean end only after a whole answer: a cut download must look broken.
-                    if serve(&mut tls, &k).is_ok() {
-                        tls.conn.send_close_notify();
-                        let _ = tls.flush();
-                    }
-                });
-            }
-        });
+        for listener in [Some(v4), TcpListener::bind(("::1", port)).ok()].into_iter().flatten() {
+            let cfg = cfg.clone();
+            let k = knobs.clone();
+            std::thread::spawn(move || {
+                for stream in listener.incoming().flatten() {
+                    let cfg = cfg.clone();
+                    let k = k.clone();
+                    std::thread::spawn(move || {
+                        let Ok(conn) = rustls::ServerConnection::new(cfg) else { return };
+                        let mut tls = rustls::StreamOwned::new(conn, stream);
+                        let whole_answer_sent = serve(&mut tls, &k).is_ok();
+                        if whole_answer_sent {
+                            tls.conn.send_close_notify();
+                            let _ = tls.flush();
+                        }
+                    });
+                }
+            });
+        }
         Server { port, knobs }
     }
 

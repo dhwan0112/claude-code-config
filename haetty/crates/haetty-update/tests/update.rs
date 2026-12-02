@@ -2,8 +2,8 @@
 //! and that the installed layout (the version folders and the link) did not change unless the case installs.
 //! Needs the `test-support` feature (the test key, the test CA): `cargo test -p haetty-update --features test-support`.
 //! The release is this platform's: a `.tar.gz` holding `haetty` (a sh script) on Unix, a `.zip` holding `haetty.exe`
-//! (`haetty_testkit::fake::printing_exe`) on Windows. Windows has no HTTPS test server (module `mem`): the cases of
-//! the server itself (a redirect, a slow answer) are Unix only.
+//! (`haetty_testkit::fake::printing_exe`) on Windows. The client is each platform's own (rustls; Schannel on
+//! Windows) and trusts the test CA.
 #![cfg(feature = "test-support")]
 
 use std::path::{Path, PathBuf};
@@ -14,99 +14,12 @@ use haetty_update::flow::{self, Found, Origin};
 use haetty_update::layout::{self, Form, Installed};
 use haetty_update::manifest::{Asset, Manifest};
 use haetty_update::net::Https;
-#[cfg(unix)]
 use haetty_update::testserver::{Route, Server, CA_PATH};
 use haetty_update::version::Version;
 use haetty_update::{hash, testkey};
-#[cfg(windows)]
-use mem::{Route, Server};
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
-/// Windows: the release server in memory, behind `flow::Fetch` (the HTTPS test server is rustls, which the Windows
-/// build does not have). The flow, the checks and the install are the same; the HTTPS client itself is not used.
-#[cfg(windows)]
-mod mem {
-    use std::collections::HashMap;
-    use std::io::Write;
-    use std::sync::{Arc, Mutex};
-
-    #[derive(Clone, Debug)]
-    pub enum Route {
-        Bytes(Vec<u8>),
-        Status(u16),
-    }
-
-    #[derive(Default)]
-    pub struct Knobs {
-        pub routes: HashMap<String, Route>,
-        pub cut_once: Option<usize>,
-        pub seen: Vec<(String, Option<String>)>,
-    }
-
-    pub struct Server {
-        pub knobs: Arc<Mutex<Knobs>>,
-    }
-
-    impl Server {
-        pub fn start() -> Server {
-            Server { knobs: Arc::default() }
-        }
-
-        pub fn url(&self, path: &str) -> String {
-            format!("https://localhost:1{path}")
-        }
-
-        pub fn set(&self, path: &str, r: Route) {
-            self.knobs.lock().unwrap().routes.insert(path.to_string(), r);
-        }
-    }
-
-    pub struct Fetcher(pub Arc<Mutex<Knobs>>);
-
-    impl Fetcher {
-        fn body(&self, url: &str, range: Option<String>) -> Result<Vec<u8>, String> {
-            let path = url.strip_prefix("https://localhost:1").ok_or(format!("not a release host: {url}"))?;
-            let mut k = self.0.lock().unwrap();
-            k.seen.push((path.to_string(), range));
-            match k.routes.get(path) {
-                Some(Route::Bytes(b)) => Ok(b.clone()),
-                Some(Route::Status(s)) => Err(format!("{url}: HTTP {s}")),
-                None => Err(format!("{url}: HTTP 404")),
-            }
-        }
-    }
-
-    impl haetty_update::flow::Fetch for Fetcher {
-        fn get(&self, url: &str, max: usize) -> Result<Vec<u8>, String> {
-            let b = self.body(url, None)?;
-            if b.len() > max {
-                return Err(format!("{url}: larger than {max} bytes"));
-            }
-            Ok(b)
-        }
-
-        fn get_to(
-            &self,
-            url: &str,
-            from: u64,
-            out: &mut std::fs::File,
-            progress: &mut dyn FnMut(u64, u64),
-        ) -> Result<(), String> {
-            let b = self.body(url, (from > 0).then(|| format!("bytes={from}-")))?;
-            let rest = b.get(from as usize..).ok_or("range past the end")?;
-            if let Some(n) = self.0.lock().unwrap().cut_once.take() {
-                out.write_all(&rest[..n.min(rest.len())]).map_err(|e| e.to_string())?;
-                return Err(format!("download broke off at {} bytes", from as usize + n));
-            }
-            out.write_all(rest).map_err(|e| e.to_string())?;
-            progress(b.len() as u64, b.len() as u64);
-            Ok(())
-        }
-    }
-}
-
-#[cfg(unix)]
 fn init() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY of the env change: set once, before any client is made; only this test binary reads it.
@@ -208,15 +121,9 @@ fn snapshot(e: &Env) -> (Vec<String>, Option<String>) {
     (v, layout::active(&e.link))
 }
 
-#[cfg(unix)]
 fn https(srv: &Server, timeout: Duration) -> Https {
     init();
     Https::new(Origin::of(&srv.url("/r")).hosts(), timeout)
-}
-
-#[cfg(windows)]
-fn https(srv: &Server, _: Duration) -> mem::Fetcher {
-    mem::Fetcher(srv.knobs.clone())
 }
 
 fn current() -> Version {
@@ -343,11 +250,7 @@ fn every_bad_release_leaves_the_layout_unchanged() {
                 serve(s, &manifest("0.4.0", "0.0.0", &evil, None, None), &evil)
             }),
         ),
-    ];
-    #[cfg(unix)]
-    let cases = {
-        let mut cases = cases;
-        cases.push((
+        (
             "a redirect to another host",
             Box::new(|s: &Server, m: &Manifest, a: &[u8]| {
                 serve(s, m, a);
@@ -357,9 +260,8 @@ fn every_bad_release_leaves_the_layout_unchanged() {
                     Route::Redirect(format!("https://other.localhost:{port}/x")),
                 );
             }),
-        ));
-        cases
-    };
+        ),
+    ];
     for (i, (name, setup)) in cases.iter().enumerate() {
         srv.knobs.lock().unwrap().routes.clear();
         let e = env(&format!("upd-bad-{i}"));
@@ -421,7 +323,6 @@ fn a_broken_download_resumes_and_slow_or_absent_servers_fail_in_time() {
     let ranges: Vec<Option<String>> = srv.knobs.lock().unwrap().seen.iter().map(|s| s.1.clone()).collect();
     assert!(ranges.contains(&Some(format!("bytes={kept}-"))), "{ranges:?}");
     // Slow: the server waits 3 s, the client gives up after 1 s.
-    #[cfg(unix)]
     {
         srv.knobs.lock().unwrap().delay = Duration::from_secs(3);
         let t = std::time::Instant::now();

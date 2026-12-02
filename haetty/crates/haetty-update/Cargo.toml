@@ -10,7 +10,8 @@ description = "haetty's updates: release manifests, signatures, downloads, the i
 [features]
 # Tests only (never in a shipped build): archive writers, the test signing key and its trust, the test CA
 # (`HAETTY_UPDATE_TEST_ROOT`), the fake release server. `tests/update.rs` checks that a dist binary holds none of it.
-test-support = ["dep:ed25519-dalek", "dep:blake2", "dep:base64"]
+# The server is rustls on both platforms; on Windows rustls (with ring) is in the graph only through this feature.
+test-support = ["dep:ed25519-dalek", "dep:blake2", "dep:base64", "dep:rustls"]
 
 [dependencies]
 haetty-cc.workspace = true
@@ -31,6 +32,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 
 [target.'cfg(windows)'.dependencies]
 ureq = { version = "3", default-features = false, features = ["native-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
