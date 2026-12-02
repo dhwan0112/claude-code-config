@@ -58,7 +58,8 @@ public static class OvernightPower {
   [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p);
 }
 "@
-function Idle { $l = New-Object OvernightPower+LII; $l.cbSize = 8; [void][OvernightPower]::GetLastInputInfo([ref]$l); [int](([Environment]::TickCount - $l.dwTime) / 1000) }
+. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\idle.ps1")
+function Idle { Get-HaettyIdleSeconds }
 function Locked { [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue) }
 # Waits up to -IdleWaitMinutes for 120 s without input and an unlocked screen; $null when it came, else why not.
 function Wait-Desktop {

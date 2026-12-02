@@ -87,7 +87,8 @@ function Total($name) { Write-Host "TOTAL ${name}: $script:P passed, $script:F f
 # So they run only on a desktop nobody is using: no input for $MinIdle seconds (else SKIP, exit 77), and they stop
 # for good — window and daemon closed, exit 2 — the moment the haetty window is not in the foreground.
 $script:MinIdle = 120
-function Idle-Seconds { $l = New-Object HW+LII; $l.cbSize = 8; [void][HW]::GetLastInputInfo([ref]$l); [int](([Environment]::TickCount - $l.dwTime) / 1000) }
+. (Join-Path $PSScriptRoot "idle.ps1")
+function Idle-Seconds { Get-HaettyIdleSeconds }
 function Last-Input { $l = New-Object HW+LII; $l.cbSize = 8; [void][HW]::GetLastInputInfo([ref]$l); $l.dwTime }
 
 # Focus diagnostics (stage W1; the night runs of 2026-11-10 and 11-11 stopped at their first focus check and left

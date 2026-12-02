@@ -123,7 +123,8 @@ public static class CatchupPower {
   [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p);
 }
 "@
-function Idle { $l = New-Object CatchupPower+LII; $l.cbSize = 8; [void][CatchupPower]::GetLastInputInfo([ref]$l); [int](([Environment]::TickCount - $l.dwTime) / 1000) }
+. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\idle.ps1")
+function Idle { Get-HaettyIdleSeconds }
 function Locked { [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue) }
 function Wait-Desktop {
     $until = (Get-Date).AddMinutes($IdleWaitMinutes)

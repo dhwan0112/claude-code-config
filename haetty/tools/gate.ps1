@@ -111,6 +111,12 @@ try {
     foreach ($u in $unguarded) { Write-Host "  $($u.FullName.Substring($script:HaettyRoot.Length + 1)): Initialize-HaettyGuard without Set-HaettyClaudeGuard" }
     if ($unguarded.Count) { Fail "claude guard" }
 
+    Step "PowerShell scripts measure idle time against GetTickCount"
+    $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |
+        Select-String -Pattern '\[Environment\]::TickCount\b' | Where-Object { $_.Path -ne $PSCommandPath -and $_.Line.TrimStart() -notmatch '^#' })
+    foreach ($m in $tick) { Write-Host "  $($m.Path.Substring($script:HaettyRoot.Length + 1)):$($m.LineNumber): [Environment]::TickCount (no sleep time: use scripts\e2e\windows\idle.ps1)" }
+    if ($tick.Count) { Fail "idle time" }
+
     Step "sizes (stripped copies)"
     $strip = Get-HaettyMingwTool strip
     $objdump = Get-HaettyMingwTool objdump
