@@ -2,15 +2,17 @@
 //! broken postcard, unknown messages, wrong magic or version, truncated and
 //! mutated frames. The daemon must survive and drop only that connection: a
 //! session keeps producing output to an attached client, and new clients
-//! connect and list sessions. Deterministic (fixed seed). Unix only.
-#![cfg(unix)]
+//! connect and list sessions. Deterministic (fixed seed). The session's
+//! program takes typed control characters as plain input and never reads it
+//! (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`); the
+//! raw connections are the Unix socket's, on Windows the named pipe's.
 
 use std::io::{Read, Write};
-use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
 use haetty_daemon::Config;
 use haetty_proto::paths::Endpoint;
+use haetty_proto::transport::{dial, Dial};
 use haetty_proto::wire::{read_msg, write_msg, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, MAGIC, VERSION};
 use haetty_proto::{Client, Role};
 
@@ -40,8 +42,9 @@ fn hello(role: Role, version: u32, magic: [u8; 4]) -> Vec<u8> {
 
 /// Sends `bytes` on a fresh connection, reads whatever comes back for a
 /// moment, closes. Never panics on the daemon's behaviour.
+#[cfg(unix)]
 fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
-    let Ok(mut s) = UnixStream::connect(&ep.0) else { return vec![] };
+    let Ok(mut s) = std::os::unix::net::UnixStream::connect(&ep.0) else { return vec![] };
     let _ = s.set_read_timeout(Some(Duration::from_millis(30)));
     let _ = s.write_all(bytes);
     let mut out = vec![];
@@ -55,11 +58,42 @@ fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Windows: the same on the named pipe. A pipe read has no timeout, so a second thread reads, and the pipe's
+/// shutdown ends its read; the connection closes when both ends of it here are dropped.
+#[cfg(windows)]
+fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
+    let Dial::Connected(mut s) = dial(ep, Duration::from_secs(5)) else { return vec![] };
+    let _ = s.write_all(bytes);
+    let Ok(mut r) = s.try_clone() else { return vec![] };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = r.read(&mut buf) {
+            if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut out = vec![];
+    while let Ok(chunk) = rx.recv_timeout(Duration::from_millis(30)) {
+        out.extend_from_slice(&chunk);
+        if out.len() > 1 << 20 {
+            break;
+        }
+    }
+    s.shutdown();
+    let _ = reader.join();
+    out
+}
+
 fn spec() -> CreateSpec {
+    let (program, args) = haetty_testkit::platform::shell(haetty_testkit::platform::os(
+        "stty -isig raw; i=0; while :; do echo n$i; i=$((i+1)); sleep 0.05; done",
+        "[Console]::TreatControlCAsInput = $true; for ($i = 0; ; $i++) { \"n$i\"; Start-Sleep -Milliseconds 50 }",
+    ));
     CreateSpec {
-        program: "sh".into(),
-        // Ignores signals from typed control characters; never reads input.
-        args: vec!["-c".into(), "stty -isig raw; i=0; while :; do echo n$i; i=$((i+1)); sleep 0.05; done".into()],
+        program,
+        args,
         cwd: None,
         env: vec![],
         size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
@@ -96,7 +130,7 @@ fn alive(ep: &Endpoint, s: &haetty_proto::RemoteSession, what: &str) {
 #[test]
 fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     let dir = haetty_testkit::run_dir("ipcfuzz");
-    let ep = Endpoint(dir.join("rt").join("daemon.sock"));
+    let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
     let cfg = Config {
         endpoint: ep.clone(),
         state_dir: dir.join("state"),
@@ -195,7 +229,7 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     alive(&ep, &s, "extreme sizes");
     eprintln!("ipcfuzz: {} connections in {:?}", 4 + 1 + 4 + 300 + 6 + 600, t0.elapsed());
     // A valid client still works end to end.
-    let mut ok = UnixStream::connect(&ep.0).unwrap();
+    let Dial::Connected(mut ok) = dial(&ep, Duration::from_secs(5)) else { panic!("no connection to the daemon") };
     ok.write_all(&hello(Role::Observe, VERSION, MAGIC)).unwrap();
     let w: DaemonMsg = read_msg(&mut ok).unwrap();
     assert!(matches!(w, DaemonMsg::Welcome { .. }), "{w:?}");
