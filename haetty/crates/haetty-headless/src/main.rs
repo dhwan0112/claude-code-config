@@ -36,6 +36,12 @@
 //!   save FILE                 write the screen text to FILE
 //! ```
 //! Exit status: 0 when every step passed, 1 when a step failed, 2 on usage errors.
+//!
+//! ```text
+//! haetty-headless --version
+//! haetty-headless claude-proxy ARGS...   the claude proxy of a shell tab on Windows (`claude.cmd` in the proxy
+//!                                        folder): a console program, so the real claude gets the tab's console
+//! ```
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -442,6 +448,14 @@ fn grid_dump(s: &Snapshot) -> String {
 }
 
 fn main() {
+    match std::env::args().nth(1).as_deref() {
+        Some(haetty_cc::proxy::SUBCOMMAND) => haetty_cc::proxy::main(std::env::args().skip(2).collect()),
+        Some("--version") => {
+            println!("haetty-headless {}", env!("CARGO_PKG_VERSION"));
+            return;
+        }
+        _ => {}
+    }
     let args = parse_args();
     let size = GridSize::new(args.cols, args.rows);
     let mut spec = CommandSpec::new(&args.program[0]).args(&args.program[1..]);

@@ -12,7 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 haetty-core.workspace = true
+haetty-cc.workspace = true
 
 [features]
 default = ["ghostty"]
-ghostty = ["haetty-core/ghostty"]
+ghostty = ["haetty-core/ghostty", "haetty-cc/ghostty"]

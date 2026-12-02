@@ -1,8 +1,9 @@
 //! The `claude` proxy (stage PH, H1; DESIGN.md §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
 //!
 //! The daemon puts its instance folder `<run dir>/bin` first on a shell tab's `PATH`, holding `claude` (Linux: a link
-//! to haetty's executable; Windows: `claude.cmd` calling `haetty claude-proxy`). Started that way, haetty removes the
-//! folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a Claude Code
+//! to haetty's executable; Windows: `claude.cmd` calling `haetty-headless claude-proxy`). Started that way, haetty
+//! removes the folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a
+//! Claude Code
 //! tab gets (hooks and the status line: observing only), merged with a `--settings` the user gave. Nothing else of
 //! Claude Code's arguments or behaviour changes, except that with `ide-integration` on the real claude also gets the
 //! tab's editor port (`CLAUDE_CODE_SSE_PORT`, DESIGN.md §13.9). Without injection (integration off, `-p`, not a terminal, a
@@ -20,8 +21,12 @@ pub const DIR_ENV: &str = "HAETTY_PROXY_DIR";
 pub const SETTINGS_ENV: &str = "HAETTY_CLAUDE_SETTINGS";
 /// Set for the real claude: a `claude` started inside it passes unchanged (recursion).
 pub const PROXIED_ENV: &str = "HAETTY_PROXIED";
-/// The Windows shim's subcommand (`claude.cmd` → `haetty claude-proxy ARGS`).
+/// The Windows shim's subcommand (`claude.cmd` → `haetty-headless claude-proxy ARGS`).
 pub const SUBCOMMAND: &str = "claude-proxy";
+/// The console-subsystem program beside `haetty.exe` that `claude.cmd` runs: `haetty.exe` itself is a GUI-subsystem
+/// program in release builds, started without the tab's console, so the proxy would see no terminal and the real
+/// claude would get a console of its own (stage PW, W4).
+pub const WINDOWS_CONSOLE_EXE: &str = "haetty-headless.exe";
 
 /// Claude Code's subcommands that are not a conversation (`claude --help`, 2.1.326).
 pub const NOT_CONVERSATION: &[&str] = &[
