@@ -85,8 +85,8 @@ try {
                 Write-Host "test run directory: $run"
                 $r = Run "test.log" @("cargo", "test", "--target", $T, "--no-fail-fast")
                 $lines = $r.Text -split "`r?`n"
-                $lines | Where-Object { $_ -match '^test result|FAILED|panicked|^error' }
-                $bad = ($r.Text -match 'FAILED|panicked|(?m)^error(\[|:)') -or -not ($r.Text -match '(?m)^test result')
+                $lines | Where-Object { $_ -cmatch '^test result|FAILED|panicked|^error' }
+                $bad = ($r.Text -cmatch 'FAILED|panicked|(?m)^error(\[|:)') -or -not ($r.Text -cmatch '(?m)^test result')
                 if ($bad -or $r.Rc -ne 0) { Fail "test" }
                 Complete-HaettyRun ([int]$bad)
             } finally {
