@@ -31,6 +31,50 @@ night run and `tools/ghostty-ref/build.sh` source it.
 - On kramers `/tmp` is a tmpfs (RAM, 15 GB): test run directories stay there (short socket paths), the night
   run's checkout and build go to `$HAETTY_NIGHT_DIR` = `~/build/haetty-overnight`.
 
+## Building on Windows (without WSL)
+
+haetty is built, tested and run on the Windows PC natively since stage PW (2026-12-02): PowerShell, no WSL. What the
+person uses is the Windows `haetty.exe` (a native window, ConPTY, cmd / PowerShell / Git Bash tabs, the Windows
+`claude`); WSL is not needed to use or to build it. Everything is installed under the user's folder; nothing changes
+the system PATH or the registry.
+
+| Tool | Version (PW) | Where | Install |
+|---|---|---|---|
+| rustup | 1.29 | `%USERPROFILE%\.cargo`, `%USERPROFILE%\.rustup` | rustup-init.exe (user install) |
+| Rust, MSVC host, with the target `x86_64-pc-windows-gnu` | 1.99.1 | rustup | `rustup toolchain install 1.99.1-x86_64-pc-windows-msvc --profile minimal -c clippy -c rustfmt -t x86_64-pc-windows-gnu` |
+| Rust, gnu host (only its self-contained gcc and ld 2.44, the linker) | 1.99.1 | rustup | `rustup toolchain install 1.99.1-x86_64-pc-windows-gnu --profile minimal` |
+| Zig | **0.15.2** | `%USERPROFILE%\haetty-tools\zig-x86_64-windows-0.15.2` | the zip from ziglang.org (sha256 `3a0ed1e8…cc14cb0c`, `index.json`) |
+| MinGW-w64 (WinLibs, MSVCRT, posix-seh) | GCC 16.2.0, binutils 2.47, r2 | `%USERPROFILE%\haetty-tools\mingw64` | the zip from github.com/brechtsanders/winlibs_mingw (sha256 `1b90ec73…3b440f2322`, the release's digest) |
+| Visual Studio Build Tools, C++ (`link.exe`) | 2022 | system | for build scripts and proc macros of the MSVC host; installing it needs an administrator |
+| Git for Windows (Git Bash) | 2.53 | system | for `tools/check-comments.sh` in the gate |
+
+```powershell
+pwsh -NoProfile -File tools\build.ps1 -Profile release,dist   # haetty.exe, haetty-headless.exe: path, size, --version
+pwsh -NoProfile -File tools\gate.ps1                          # the Windows gate: ends with "GATE fail=0"
+pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the two heavy slots
+```
+
+- Why two toolchains: `libghostty-vt-sys` passes `-Dtarget` to Zig only when the build is a cross build (target ≠
+  host). A gnu-hosted rustc building `x86_64-pc-windows-gnu` is a native build, and Ghostty's `build.zig` then picks
+  the MSVC ABI: its C++ objects (simdutf) do not link with MinGW (`__std_terminate`, `type_info`). The MSVC-hosted
+  rustc makes it a cross build (Zig gets `x86_64-windows-gnu`).
+- Why not WinLibs' linker: its binutils 2.47 leaves Zig's weak `___chkstk_ms` (compiler_rt) undefined ("relocation
+  truncated to fit … against undefined symbol `___chkstk_ms'"); the gnu toolchain's own ld 2.44 links it. WinLibs is
+  used only for `dlltool` (windows-sys' raw-dylib import libraries; rust-mingw's dlltool looks for an `as.exe` beside
+  itself and there is none), `strip` and `objdump`.
+- Rust 1.93 (the default stable on the PC before PW) does not compile `haetty-vtdiff` (E0277 in
+  `haetty-core/tests/common/vtgen.rs`); use the version kramers' gate passes with.
+- `tools/windows-env.ps1` sets it up for each script (`HAETTY_TOOLS`, `HAETTY_ZIG_BIN`, `HAETTY_MINGW_BIN`,
+  `HAETTY_RUST_VERSION`, `CARGO_TARGET_DIR`, default `target-win`); its header has the details. Folders holding
+  another `gcc.exe` or `zig.exe` are taken off `PATH` for the build.
+- `tools/heavy.ps1` without WSL: lock files `slot-1.lock`, `slot-2.lock` in `%PUBLIC%\haetty-heavy` (held open by the
+  job's process; freed when it ends or dies), `heavy.log` beside them.
+- The gate's native tests run with `LOCALAPPDATA` and `APPDATA` in the run directory, no `claude` outside it on `PATH`,
+  and `CLAUDECODE` / `CLAUDE_CODE_*` removed (`Enter-HaettyTestEnv`, `scripts/test-guard.ps1`).
+- The Linux half of the gate (Linux build and tests, `tools/check-range.sh`) needs Linux: kramers, or WSL if it is
+  installed again. `tools/gate.ps1 -LinuxCheck` adds clippy for `x86_64-unknown-linux-gnu` (it compiles, links
+  nothing, runs no test).
+
 ## Windows-only checks (the Windows PC, check-only)
 
 The Linux machine cross-builds `x86_64-pc-windows-gnu` (the gate does: build, clippy, sizes, DLL list) but cannot

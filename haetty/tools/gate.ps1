@@ -1,0 +1,135 @@
+<#
+  The Windows side of the gate, run natively on Windows without WSL: the same checks as the Windows parts of
+  scripts/gate.sh, plus the native tests only Windows can run. Takes one heavy slot (tools\heavy.ps1); the tools:
+  tools\windows-env.ps1.
+
+    pwsh -NoProfile -File tools\gate.ps1                 # everything
+    pwsh -NoProfile -File tools\gate.ps1 -NoTest         # without the native tests
+    pwsh -NoProfile -File tools\gate.ps1 -LinuxCheck     # also clippy for x86_64-unknown-linux-gnu (compiles, links nothing)
+
+  Steps: fmt; the release build; the native-only build without Zig on PATH; clippy for x86_64-pc-windows-gnu (all
+  targets, 0 warnings); the native tests in an isolated environment (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test;
+  LOCALAPPDATA and APPDATA in the run directory; no claude outside it on PATH); the comment check on added lines;
+  stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
+  Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
+  number of failed steps. The full output of each step: $HAETTY_TEST_TMP\gate-win\<step>.log.
+#>
+param([switch]$NoTest, [switch]$LinuxCheck)
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "windows-env.ps1")
+. (Join-Path $PSScriptRoot "heavy.ps1")
+if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
+$logs = Join-Path $env:HAETTY_TEST_TMP "gate-win"
+New-Item -ItemType Directory -Force $logs | Out-Null
+$failed = [System.Collections.Generic.List[string]]::new()
+
+function Step([string]$Name) { Write-Host "== $Name" }
+function Fail([string]$Name) { $script:failed.Add($Name); Write-Host "GATE STEP FAILED: $Name" }
+function Run([string]$Log, [string[]]$Cmd) {
+    $f = Join-Path $logs $Log
+    & $Cmd[0] @($Cmd | Select-Object -Skip 1) *> $f
+    $rc = $LASTEXITCODE
+    [pscustomobject]@{ Rc = $rc; Text = (Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue) + ""; File = $f }
+}
+function Tail([string]$Text, [int]$N = 3) { ($Text -split "`r?`n" | Where-Object { $_ } | Select-Object -Last $N) -join "`n" }
+
+Enter-HaettyHeavy "gate.ps1"
+try {
+    $e = Set-HaettyBuildEnv
+    Write-Host "gate: $($e.Rustc), toolchain $($e.Toolchain), target dir $($e.TargetDir), commit $(git -C $script:HaettyRoot rev-parse --short=12 HEAD)"
+    Set-Location $script:HaettyRoot
+    $T = $script:HaettyTarget
+
+    Step "fmt check"
+    $r = Run "fmt.log" @("cargo", "fmt", "--all", "--", "--check")
+    if ($r.Rc -ne 0) { Write-Host "FMT DIFF"; Write-Host (($r.Text -split "`r?`n" | Select-Object -First 40) -join "`n"); Fail "fmt" }
+
+    Step "build windows release"
+    $r = Run "build.log" @("cargo", "build", "--release", "--target", $T)
+    Write-Host (Tail $r.Text)
+    if ($r.Rc -ne 0) { Fail "build windows" }
+
+    Step "build native-only (no zig)"
+    $tree = & cargo tree -q -p haetty-gui -p haetty-headless --no-default-features -e normal --target $T 2>$null
+    $saved = $env:PATH; $env:PATH = Get-HaettyNativeOnlyPath
+    try {
+        if (Get-Command zig -ErrorAction SilentlyContinue) { Write-Host "zig still on the filtered PATH"; Fail "native-only" }
+        elseif ($tree -match 'ghostty') { Write-Host "libghostty in the native-only graph"; Fail "native-only" }
+        else {
+            $saveTd = $env:CARGO_TARGET_DIR; $env:CARGO_TARGET_DIR = "$saveTd-native"
+            try { $r = Run "native-only.log" @("cargo", "build", "--release", "--target", $T, "-p", "haetty-gui", "-p", "haetty-headless", "--no-default-features") }
+            finally { $env:CARGO_TARGET_DIR = $saveTd }
+            Write-Host (Tail $r.Text)
+            if ($r.Rc -ne 0) { Fail "native-only" }
+        }
+    } finally { $env:PATH = $saved }
+
+    $now = Get-Date
+    Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "crates") -Recurse -Filter *.rs | ForEach-Object { $_.LastWriteTime = $now }
+    $targets = @(@{ Name = "windows"; Triple = $T })
+    if ($LinuxCheck) { $targets += @{ Name = "linux"; Triple = "x86_64-unknown-linux-gnu" } }
+    foreach ($tg in $targets) {
+        Step "clippy $($tg.Name)"
+        $r = Run "clippy-$($tg.Name).log" @("cargo", "clippy", "--all-targets", "--target", $tg.Triple)
+        $w = @($r.Text -split "`r?`n" | Where-Object { $_ -match '^(warning|error)' })
+        $w | Group-Object | ForEach-Object { "{0,7} {1}" -f $_.Count, $_.Name }
+        if ($w.Count -gt 0 -or $r.Rc -ne 0) { Fail "clippy $($tg.Name)" }
+    }
+
+    if (-not $NoTest) {
+        Step "test (native)"
+        $r = Run "test-build.log" @("cargo", "test", "--target", $T, "--no-run")
+        if ($r.Rc -ne 0) { Write-Host (Tail $r.Text 10); Fail "test" }
+        else {
+            $saved = @{}; foreach ($k in "PATH", "LOCALAPPDATA", "APPDATA", "HAETTY_RUN") { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+            try {
+                $run = Enter-HaettyTestEnv
+                Write-Host "test run directory: $run"
+                $r = Run "test.log" @("cargo", "test", "--target", $T, "--no-fail-fast")
+                $lines = $r.Text -split "`r?`n"
+                $lines | Where-Object { $_ -match '^test result|FAILED|panicked|^error' }
+                $bad = ($r.Text -match 'FAILED|panicked|(?m)^error(\[|:)') -or -not ($r.Text -match '(?m)^test result')
+                if ($bad -or $r.Rc -ne 0) { Fail "test" }
+                Complete-HaettyRun ([int]$bad)
+            } finally {
+                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+            }
+        }
+    }
+
+    Step "comments on added lines (a warning until 2026-12-19)"
+    $bash = @("C:\Program Files\Git\bin\bash.exe", (Get-Command bash -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+    if ($bash) {
+        & $bash tools/check-comments.sh
+        if ($LASTEXITCODE -ne 0) { Fail "comments" }
+    } else { Write-Host "no bash (Git Bash): comment check not run" }
+
+    Step "sizes (stripped copies)"
+    $strip = Get-HaettyMingwTool strip
+    $objdump = Get-HaettyMingwTool objdump
+    $sizes = Join-Path $logs "sizes"; New-Item -ItemType Directory -Force $sizes | Out-Null
+    $exes = foreach ($n in "haetty-headless.exe", "haetty.exe") { Join-Path $env:CARGO_TARGET_DIR "$T\release\$n" }
+    foreach ($b in $exes) {
+        if (-not (Test-Path -LiteralPath $b)) { continue }
+        if ($strip) {
+            $out = Join-Path $sizes (Split-Path $b -Leaf)
+            & $strip -o $out $b
+            "{0,-70} {1,10} bytes  ({2:N1} MiB)" -f $b, (Get-Item $out).Length, ((Get-Item $out).Length / 1MB)
+        } else { "{0,-70} {1,10} bytes  (not stripped: no MinGW-w64 strip)" -f $b, (Get-Item $b).Length }
+    }
+    Write-Host "GATE fail=$($failed.Count)"
+
+    Write-Host "== linkage"
+    if (-not $objdump) { Write-Host "no MinGW-w64 objdump: DLL list not checked"; Fail "linkage" }
+    else {
+        foreach ($b in $exes) {
+            if (-not (Test-Path -LiteralPath $b)) { continue }
+            $dlls = @(& $objdump -p $b | Where-Object { $_ -match 'DLL Name: (.+)$' } | ForEach-Object { $Matches[1].Trim() } | Sort-Object -Unique)
+            $foreign = @($dlls | Where-Object { -not (Test-Path -LiteralPath (Join-Path $env:SystemRoot "System32\$_")) -and $_ -notlike 'api-ms-win-*' })
+            Write-Host "$(Split-Path $b -Leaf) DLLs: $($dlls -join ' ')"
+            if ($foreign.Count) { Write-Host "  not system DLLs: $($foreign -join ' ')"; Fail "linkage" }
+        }
+    }
+    if ($failed.Count) { Write-Host "GATE fail=$($failed.Count) ($($failed -join ', '))" }
+} finally { Exit-HaettyHeavy }
+exit $failed.Count
