@@ -9,8 +9,10 @@
   Steps: the test folder's sweep (scripts\test-guard.ps1: old runs go, a folder over HAETTY_TEST_TMP_MAX_MB stops the
   gate); fmt; the release build; the native-only build without Zig on PATH; clippy for x86_64-pc-windows-gnu (all
   targets, 0 warnings); clippy for x86_64-unknown-linux-gnu as a type check of the Linux code (tests and examples of
-  every crate but haetty-vtdiff, without the Ghostty engine; tools\windows-env.ps1, Enter-HaettyLinuxCheckEnv); the
-  native tests in an isolated environment (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test; LOCALAPPDATA and APPDATA in the run directory; no claude outside it on PATH); the comment check on added lines;
+  every crate but haetty-vtdiff, then haetty and haetty-headless as shipped, without test-support; both without the
+  Ghostty engine; tools\windows-env.ps1, Enter-HaettyLinuxCheckEnv); the native tests in an isolated environment
+  (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test; LOCALAPPDATA and APPDATA in the run directory; no claude outside
+  it on PATH); the comment check on added lines;
   tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); the test guard's self-test;
   stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
   Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
@@ -92,10 +94,11 @@ try {
             $cmd = @("cargo", "clippy", "--tests", "--examples", "--no-default-features", "--target", "x86_64-unknown-linux-gnu")
             foreach ($p in Get-HaettyLinuxCheckPackages) { $cmd += @("-p", $p) }
             $r = Run "clippy-linux.log" $cmd
+            $shipped = Run "clippy-linux-shipped.log" @("cargo", "clippy", "--no-default-features", "--target", "x86_64-unknown-linux-gnu", "-p", "haetty-gui", "-p", "haetty-headless")
         } finally { Exit-HaettyLinuxCheckEnv $lx }
-        $w = @($r.Text -split "`r?`n" | Where-Object { $_ -match '^(warning|error)' })
+        $w = @(($r.Text + "`n" + $shipped.Text) -split "`r?`n" | Where-Object { $_ -match '^(warning|error)' })
         $w | Group-Object | ForEach-Object { "{0,7} {1}" -f $_.Count, $_.Name }
-        if ($w.Count -gt 0 -or $r.Rc -ne 0) { Fail "clippy linux" }
+        if ($w.Count -gt 0 -or $r.Rc -ne 0 -or $shipped.Rc -ne 0) { Fail "clippy linux" }
     } catch { Write-Host "$_"; Fail "clippy linux" }
 
     if (-not $NoTest) {

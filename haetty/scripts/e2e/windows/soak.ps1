@@ -96,4 +96,6 @@ $series = Read-SoakSeries $Out
 $v = Get-SoakVerdict $series $Dur $(if ($alive) { "yes" } else { "no" })
 $v.Lines | ForEach-Object { Write-Host $_ }
 if ($script:fails -gt 0) { Write-Host "FAIL task_cleanup: $($script:fails) task(s) left a worktree" }
-Write-Host "VERDICT $(if ($v.Ok -and $alive -and $script:fails -eq 0) { 'PASS' } else { 'FAIL' })"
+$passed = $v.Ok -and $alive -and $script:fails -eq 0
+Write-Host "VERDICT $(if ($passed) { 'PASS' } else { 'FAIL' })"
+Complete-HaettyRun ([int](-not $passed))
