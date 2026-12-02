@@ -10,15 +10,13 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.4.4 candidate **`9e1405c`** (stage PL, checked on Linux 2026-12-02, untagged; record
-  [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3: **`haetty-v0.4.3` = `9cded3e`** (stage PT; `873e501` failed its check; record
-  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); tagged and published by the person 2026-11-30, Latest; the
-  published manifest read 2026-12-01: 0.4.3, `9cded3ee4b97`, protocol 22). 0.4.2: **`haetty-v0.4.2` = `6005817`** (PD;
-  published by the person 2026-11-30; the published manifest read 2026-11-30: 0.4.2, `6005817`, protocol 20). 0.4.1
-  (`ec3e923`), 0.4.0 (`b1fd31b`): [history/2026-12-01-pl.md](history/2026-12-01-pl.md); 0.1.0–0.3.3:
-  [history/2026-11-30-pt.md](history/2026-11-30-pt.md); both "Moved from HANDOFF".
+- **Version** 0.4.5 candidate **`C045`** (the PW merge, checked on Linux 2026-12-02, untagged; record
+  [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). 0.4.4: **`haetty-v0.4.4` = `9e1405c`** (stage PL;
+  tagged, signed and published by the person 2026-12-02, Latest; the published manifest read 2026-12-02: 0.4.4,
+  `9e1405c48534`, protocol 23; record [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3 (`9cded3e`), 0.4.2
+  (`6005817`): [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md), "Moved from HANDOFF"; older ones there too.
 - **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
-  2026-12-01, 0.4.3 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
+  2026-12-02, 0.4.3 and 0.4.4 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
   the settings panel's Updates; older versions stay for rollback. This line changes only
   when the user installs another.
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
@@ -30,23 +28,25 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 **Direction (2026-11-12): [NORTH-STAR.md](NORTH-STAR.md)** — the four points (OpenCode-like UI; SSH and Tailscale;
 Claude Code with many jobs; other tools such as Rakazo), the conditions, and where each point stands. Every stage
 report names the point(s) it moves. The person's full stage text: **[STAGES.md](STAGES.md)** (read the part of the
-stage at hand). Roles: kramers (Linux) develops; the Windows PC checks and, in PW, fixes, and pushes only to `windows/*` (and
-`checks/windows-*`) branches: it has no WSL (removed 2026-11-27), so the Linux gate, check-range and every merge into
-`main` are kramers' (the person, 2026-12-02; `docs/dev-commands.md`, `docs/OPERATING.md`). One stage per session (`docs/OPERATING.md`); after `/clear` the person says "next stage".
+stage at hand). Roles: kramers (Linux) develops and is the only one that merges into `main`. The Windows PC develops
+and checks too, on `windows/<date>-<stage>` (and `checks/windows-<date>`) branches it pushes; it has no WSL (removed
+2026-11-27), so kramers runs the Linux gate, `tools/check-range.sh` and `run-all` on such a branch and merges it,
+never rewriting its history (the person, 2026-12-02; `docs/dev-commands.md`, `docs/OPERATING.md`). One stage per
+session (`docs/OPERATING.md`); after `/clear` the person says "next stage".
 The text this list replaced: [history/2026-11-12-p0-north-star.md](history/2026-11-12-p0-north-star.md).
 
-**Windows (the person, 2026-11-19):** Windows checks and fixes happen once, after all other stages, in **PW**. Until
-then no stage waits for a Windows result or does Windows-only work: the gate's `x86_64-pc-windows-gnu` build and
-clippy stay (fix what fails); no merging of `windows/*`, no handling of `checks/windows-*`, no `#[cfg(windows)]` defect
-fixes, no `.ps1` work, no Windows reference frames, no test ports to Windows. A new feature that needs Windows gets
-the least that builds (a fallback or one line "not supported on Windows yet") and one line in PW's list.
+**Windows (the person, 2026-11-19; changed 2026-12-02):** the rule of 2026-11-19 (all Windows work waits for a last
+stage PW) ended when the person moved PW to now. Windows work goes on beside the Linux stages, on the Windows PC's own
+`windows/*` branches, merged by kramers as above. A Linux stage keeps the gate's `x86_64-pc-windows-gnu` build and
+clippy green, does no Windows-only work itself, and adds one line to PW's list below for what only Windows can show.
 
 Stages:
 - **Done:** P0, P1a–P1c, PS, PU, P3 research, v0.3.3, PH, PM (P2 in real use, P3b), P2b — their lines, as they stood,
   are in [history/2026-11-20-p3c.md](history/2026-11-20-p3c.md), "Moved from HANDOFF", each with its record.
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
-  HANDOFF".
+  HANDOFF". **PW merge** (kramers, 2026-12-02): `windows/2026-12-02-pw` in `main`, the Linux fixes after it, 0.4.5
+  candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
@@ -58,34 +58,29 @@ Stages:
   5. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  6. **PW** below: moved to now by the person (2026-12-02), done on the Windows PC; kramers goes on with 1-5.
+  6. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
+     with 1-5.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
-- **PW: Windows catch-up, in progress on the Windows PC (2026-12-02)**: branch `windows/2026-12-02-pw`; its 71 commits
-  (to `58d3e18`) merged into `main` by kramers on 2026-12-02 after the Linux gate and check-range (the merge commit's
-  message). Record [history/2026-12-02-pw.md](history/2026-12-02-pw.md). Done: W0-W8 but W7's full run; W9 in part
-  (record, "Session 2"). **"PW 이어서": the catch-up run, W9's panel update (a Windows release server)**, the last
-  W6 files. Lines added:
+- **PW: what is left on Windows** (the Windows PC, branch `windows/2026-12-03-pw2` on the new `main`; its brief:
+  "For the Windows PC" in [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). `windows/2026-12-02-pw`
+  (71 commits to `58d3e18`, record [history/2026-12-02-pw.md](history/2026-12-02-pw.md)) is merged (`1624450`).
+  - W9, the panel's update (`update.ps1`: Restart now, Roll back) needs a release server on Windows, and
+    `fake_release_server` links rustls, which the Windows build does not. Proposal (kramers, 2026-12-02): on Windows
+    the test server takes `native_tls::TlsAcceptor` with `Identity::from_pkcs8` of the TEST-ONLY certificate and key
+    (native-tls 0.2.18 is in the Windows build already, through ureq; the key file is PKCS#8): no rustls or ring there.
+  - The whole catch-up run (`tools/windows-catchup.ps1`): `orchestrator`, `settings`, `update`, the soaks; a display
+    scale other than 100 % and a non-elevated window.
+  - `sidebar.ps1` again (18/20 before its script fix; the saved tab name changed again on kramers, `b2e6017`: a cmd
+    tab is saved as `cmd`).
+  - Test files not moved: `shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`,
+    `proxy.rs`; in `daemon.rs` the proxy's saved arguments and the socket-path test; in `update.rs` another host's
+    redirect, the slow server and `/dev/full`.
   - PL (2026-12-01): Windows reference frames `lessons-*`, a Windows `lessons.sh`, the lessons lock on NTFS.
-  - PT (2026-11-30): `tests/messages.rs` and `messages.sh` Unix only; "Move tab to new window" (`HAETTY_ATTACH`, a
-    second GUI process) and `handoff --to new-window` unverified; `haetty ask`/`send` quoting from cmd/PowerShell.
-  - PK (2026-11-27): `test-guard.ps1` has no run-folder cleanup and no claude guard; the restored `claude ARGS
-    --resume ID` line is quoted for POSIX shells (cmd and PowerShell need their own quoting).
-  - PD (2026-11-22): the inline diff unverified on Windows (built, clippy clean); no Windows reference frames
-    `inline-diff*`, no Windows version of `inline-diff.sh`.
-  - PX (2026-11-21): selection and copy unverified on Windows (built, clippy clean); no primary selection there
-    (`copy-on-select = true` copies nothing, a middle click pastes nothing); `select.sh` Linux only; no Windows
-    reference frames `selection`, `selection-rect`, `selection-diff`.
-  - P3c (2026-11-20): no editor server on Windows (`ide-integration` does nothing there; the token's random source is
-    `/dev/urandom`); `tests/ide.rs` and `ide.sh` Unix only; no Windows reference frame `ide-proposal`.
-  - PI (2026-11-20): no shell integration on Windows (the daemon makes no `zsh` folder there; zsh/bash under
-    MSYS or Git Bash untested; `tests/shell.rs` Unix only); the sidebar's keyboard (Ctrl+Shift+E) and its `›` mark
-    unverified, no Windows reference frame `sidebar-focus`; the full-path match not run on Windows paths.
-  - P2b (2026-11-19): `haetty` in the proxy folder is Unix only (Windows: a `haetty.cmd` beside `claude.cmd`);
-    `task new`, `workers`, `wait worker` and the detached-worker click unverified on Windows (`coordinator.sh` is
-    Linux only); P13's `(deleted)` path is Linux behaviour (Windows locks a running executable).
-  - PM (2026-11-19): the diff overlay (P3b) unverified on Windows — `diff.sh` is Linux only, the three `diff-*`
-    scenes have no Windows reference frames; the Windows items of §6.0 and the Windows pitfalls of §4 moved to
-    [history/2026-11-19-pm.md](history/2026-11-19-pm.md), "Moved from HANDOFF".
+  - Left from earlier stages: "Move tab to new window" and `handoff --to new-window`, `haetty ask`/`send` quoting from
+    cmd and PowerShell (PT); a real Claude Code with the editor server and with Ctrl+C in a proxied tab; the night-run
+    items from P9 (`NOT-RUN (foreground)`, the hand-over).
+  - The PW merge (2026-12-02): `test-guard.ps1` and the `.ps1` scripts get `test-guard.sh`'s sweep and bounded waits
+    (RULES #138, #139); Windows versions of `title-save.sh` and `real-claude-check.sh`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
@@ -173,9 +168,14 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - `script -c CMD` runs `$SHELL -c CMD`: dash drops `BASH_FUNC_…%%` variables (haetty's bash hook) and a zsh `$SHELL` reads haetty's `.zshenv` first in a non-interactive shell; test shells as the tab's own program (PI).
 - `haetty …` with a non-zero exit prints its line on stderr: an e2e check of that line captures `2>&1` (P2b).
 - An e2e run from a Claude Code session inside haetty inherits `HAETTY_PROXIED=1` and the tab's other markers: `scripts/e2e/lib.sh` clears them since PX (P3c, PX: sidebar.sh and coordinator.sh failed); a script that does not source lib.sh must clear them itself.
-- Claude Code 2.1.329's folder-trust question selects "No, exit" first: a script answers Down, Enter on the tab that
-  shows it, made observable first (P3c; hit again in PL: two real runs lost). A `worker-command` naming the versioned
-  binary (`…/claude/versions/X`) gets no integration: name the `claude` link (PL).
+- Claude Code's folder-trust question selects "No, exit" first, and a `worker-command` naming the versioned binary
+  (`…/claude/versions/X`) gets no integration (P3c; hit again in PL): a real-run script sources
+  `scripts/e2e/real-claude.sh` (`real_claude_trust`, `real_claude_path`), checked by `real-claude-check.sh` (PW merge).
+- A failed run's folder and every Rust test binary's `haetty-test-<pid>-*` folder stay in `HAETTY_TEST_TMP`; a full
+  `/tmp` stalled a candidate check for 34 h (PL). `haetty_sweep` clears them at each start and refuses a full folder;
+  a bare `wait` fails the gate: use `haetty_reap SECONDS PID` (PW merge, RULES #138, #139).
+- `haetty lesson encoded --rule N` reads the nearest `docs/RULES.md` from the current folder: run it in `haetty/`,
+  not at the repository's top (PW merge).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
 
 ## 6. Next tasks

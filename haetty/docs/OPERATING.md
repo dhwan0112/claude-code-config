@@ -18,8 +18,10 @@ All in `tools/stage/` (they were in the session folders until H3, so a new sessi
 
 Paths and tools that differ between machines come from `tools/machine.sh` (and `tools/machines/<hostname>.env`);
 the table of tools is in `docs/dev-commands.md`, "Environment". The development machine is kramers (Linux); the
-Windows PC checks and sends results on `checks/windows-<date>` branches, and in stage PW it fixes and merges too (the
-person, 2026-12-02; `docs/dev-commands.md`).
+Windows PC checks and sends results on `checks/windows-<date>` branches, and in stage PW it fixes on `windows/<date>-pw`
+branches. It has no WSL (removed 2026-11-27), so it never pushes to `main`: kramers runs the Linux gate and
+`tools/check-range.sh` on such a branch and merges it (the person, 2026-12-02; `docs/dev-commands.md`, "Windows-only
+checks").
 
 Heavy commands (the gate, builds, long test runs) go through `tools/heavy.sh --label NAME -- COMMAND`; at most two run at
 a time. A commit message file lives outside the repository (the session folder or `/tmp`).
@@ -58,14 +60,17 @@ A GitHub issue is handled as one stage of its own (`stage.sh start issue-N …`)
 5. What only Windows can show is marked "Windows unverified" and added to the Windows check list in
    `docs/dev-commands.md`; it does not hold the stage.
 
-## Windows: one catch-up stage at the end (the person, 2026-11-19)
+## Windows: its own branches, merged by kramers (the person, 2026-12-02)
 
-Windows checks and fixes are done once, in stage PW after all other stages. Until then no stage waits for a Windows
-result or does Windows-only work. Kept: the gate's `x86_64-pc-windows-gnu` build and clippy (a failure there is fixed
-like any other). Not done: merging `windows/*` branches, handling `checks/windows-*`, `#[cfg(windows)]` defect fixes,
-writing or changing `.ps1` scripts, Windows reference frames, porting tests to Windows. A new feature that needs Windows
-gets the least that builds (a fallback, or one line "not supported on Windows yet") and one line in PW's list in
-HANDOFF "Next session".
+Until 2026-12-02 Windows checks and fixes waited for one last stage, PW (the person, 2026-11-19). The person moved PW
+to now: the Windows PC fixes and checks on `windows/<date>-<stage>` branches and pushes them; it never pushes to
+`main` (no WSL there, so no Linux gate). kramers merges such a branch into `main` (a merge, not a rebase: the branch's
+history stays as it is): the Linux gate on the merge, `tools/check-range.sh origin/main..<merge>`, `scripts/e2e/run-all.sh`
+and both engines' short soaks; a commit of the branch that fails on Linux is reported, not listed in
+`tools/known-gate-failures`, and fixed by a commit after the merge. Protected-area commits on the branch need the
+person's approval like any other. A Linux stage keeps the gate's `x86_64-pc-windows-gnu` build and clippy green, does
+no Windows-only work itself (no `.ps1` changes, no Windows reference frames, no `#[cfg(windows)]` defect fixes), and
+gives what only Windows can show one line in PW's list in HANDOFF "Next session".
 
 ## Limits
 

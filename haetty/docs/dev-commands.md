@@ -5,7 +5,9 @@ Moved verbatim from `CLAUDE.md` in stage G0; `CLAUDE.md` keeps the rules and poi
 ## Environment
 
 The development machine is **kramers** (Linux, from 2026-11-10; record: `docs/history/2026-11-10-kramers-dev-machine.md`).
-The Windows PC checks (see "Windows-only checks" below); in stage PW it also fixes and merges (the person, 2026-12-02). Values that differ between machines are in one place:
+The Windows PC checks (see "Windows-only checks" below) and, in stage PW, fixes; it has no WSL (removed 2026-11-27)
+and pushes only to `windows/*` and `checks/windows-*` branches. The Linux gate, `tools/check-range.sh` on such a branch
+and its merge into `main` are kramers' (the person, 2026-12-02). Values that differ between machines are in one place:
 `tools/machine.sh` (defaults) and `tools/machines/<hostname>.env`; the stage scripts, the gate, check-range, the
 night run and `tools/ghostty-ref/build.sh` source it.
 
@@ -90,8 +92,12 @@ run the result. Only the Windows PC can do these:
 
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
 Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
-`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). In stage PW (the person, 2026-12-02) it also fixes
-and merges; without a Linux machine of its own it pushes `windows/<date>-pw` for kramers' Linux gate and merge. kramers fetches that
+`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). Code it changes (stage PW, the person,
+2026-12-02) goes on a branch `windows/<date>-<stage>`, never to `main`: without WSL it has no Linux gate. kramers
+fetches such a branch into its own worktree, runs the Linux gate at its tip, `tools/check-range.sh
+origin/main..origin/windows/<branch>` and `scripts/e2e/run-all.sh`, puts a fixing commit after any failing one (the
+branch's history is not rewritten), and merges it into `main`; protected-area commits need the person's approval as
+always. kramers fetches a `checks/windows-*`
 branch, judges it and records the verdict in HANDOFF; since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
 and the Windows result goes into the release's CHANGELOG "Windows:" line (verified / unverified / known problems). (Automating the hand-over from `overnight-soak.ps1` is the next stage's work.)
 
