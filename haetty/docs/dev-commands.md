@@ -72,8 +72,9 @@ pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the tw
 - The gate's native tests run with `LOCALAPPDATA` and `APPDATA` in the run directory, no `claude` outside it on `PATH`,
   and `CLAUDECODE` / `CLAUDE_CODE_*` removed (`Enter-HaettyTestEnv`, `scripts/test-guard.ps1`).
 - The Linux half of the gate (Linux build and tests, `tools/check-range.sh`) needs Linux: kramers, or WSL if it is
-  installed again. `tools/gate.ps1 -LinuxCheck` adds clippy for `x86_64-unknown-linux-gnu` (it compiles, links
-  nothing, runs no test).
+  installed again. A compile-only Linux clippy from Windows was tried and dropped: `ring`'s build script needs a C
+  compiler for `x86_64-unknown-linux-gnu`, and cc-rs hands `zig cc` a `--target=x86_64-unknown-linux-gnu` it cannot
+  parse.
 
 ## Windows-only checks (the Windows PC, check-only)
 

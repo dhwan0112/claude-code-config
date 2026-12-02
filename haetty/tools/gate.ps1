@@ -5,7 +5,6 @@
 
     pwsh -NoProfile -File tools\gate.ps1                 # everything
     pwsh -NoProfile -File tools\gate.ps1 -NoTest         # without the native tests
-    pwsh -NoProfile -File tools\gate.ps1 -LinuxCheck     # also clippy for x86_64-unknown-linux-gnu (compiles, links nothing)
 
   Steps: fmt; the release build; the native-only build without Zig on PATH; clippy for x86_64-pc-windows-gnu (all
   targets, 0 warnings); the native tests in an isolated environment (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test;
@@ -14,7 +13,7 @@
   Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
   number of failed steps. The full output of each step: $HAETTY_TEST_TMP\gate-win\<step>.log.
 #>
-param([switch]$NoTest, [switch]$LinuxCheck)
+param([switch]$NoTest)
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "windows-env.ps1")
 . (Join-Path $PSScriptRoot "heavy.ps1")
@@ -67,7 +66,6 @@ try {
     $now = Get-Date
     Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "crates") -Recurse -Filter *.rs | ForEach-Object { $_.LastWriteTime = $now }
     $targets = @(@{ Name = "windows"; Triple = $T })
-    if ($LinuxCheck) { $targets += @{ Name = "linux"; Triple = "x86_64-unknown-linux-gnu" } }
     foreach ($tg in $targets) {
         Step "clippy $($tg.Name)"
         $r = Run "clippy-$($tg.Name).log" @("cargo", "clippy", "--all-targets", "--target", $tg.Triple)
