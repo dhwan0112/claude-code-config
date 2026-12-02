@@ -86,7 +86,7 @@ waitlog "update install: 0.90.1-bbbbbbbbbbbb installed" 150 && ok "downloaded, v
 [ "$(stat -c %a $OPT/0.90.1-bbbbbbbbbbbb)" = 555 ] && ok "the new folder is read-only" || bad "read-only" "$(stat -c %a $OPT/0.90.1-bbbbbbbbbbbb)"
 kill -0 $GP && ok "installing changed nothing running (0.90.0's window still up)" || bad "running" "window gone"
 key Escape; updates_row 3; key Return; key Return   # Restart now, twice
-wait $GP 2>/dev/null
+for i in $(seq 100); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 waitlog "restart: .* started" 150 && ok "Restart now: the window closed, the daemon ended, the new version started" || bad "restart" "$(grep restart: $W/gui.log | tail -2)"
 NP=$(gui_pid); sleep 3
 V=$($LINK --version); case "$V" in *"0.90.1 (commit bbbbbbbbbbbb"*) ok "0.90.1 runs: $V" ;; *) bad "version" "$V" ;; esac
