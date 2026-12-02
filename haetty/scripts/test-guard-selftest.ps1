@@ -1,7 +1,10 @@
 # Self-test of test-guard.ps1 under both Windows PowerShell 5.1 (powershell.exe, what windows-smoke.ps1 is run
 # with) and PowerShell 7 (pwsh): each base below must be refused or accepted as stated. Run:
 #   powershell -ExecutionPolicy Bypass -File scripts\test-guard-selftest.ps1
-# It writes only in $env:PUBLIC\haetty-test\guard-selftest (an accepted base) and removes it.
+# It writes only in $env:PUBLIC\haetty-test\guard-selftest (an accepted base) and removes it. The sweep cases: a kept
+# run with an ended owner (a read-only file inside), one whose owner's PID now belongs to a younger process, and an
+# ended test process's folder go; a live owner's and fresh ones stay; a base over HAETTY_TEST_TMP_MAX_MB refuses;
+# Wait-HaettyProcess returns an ended process's exit code and kills one past its limit (137).
 $ErrorActionPreference = "Stop"
 $guard = Join-Path $PSScriptRoot "test-guard.ps1"
 $ok = Join-Path $env:PUBLIC "haetty-test\guard-selftest"
@@ -30,6 +33,7 @@ $env:HAETTY_TEST_TMP = $env:GUARD_SELFTEST_BASE; Remove-Item env:HAETTY_RUN -Err
 $outside = Join-Path $env:GUARD_SELFTEST_BASE 'outside-bin'
 New-Item -ItemType Directory -Force $outside | Out-Null; Set-Content (Join-Path $outside 'claude.cmd') '@exit 9'
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+"OWNER-WRITTEN $((Get-Content (Join-Path $run '.owner') -TotalCount 1) -eq "$PID")"
 $inside = Join-Path $run 'bin'; New-Item -ItemType Directory $inside | Out-Null; Set-Content (Join-Path $inside 'claude.cmd') '@exit 0'
 $env:PATH = "$outside;$inside;$env:PATH"; $env:CLAUDECODE = '1'; $env:CLAUDE_CODE_ENTRYPOINT = 'x'; $env:CLAUDE_X_SESSION_ID = 'y'
 Set-HaettyClaudeGuard
@@ -45,13 +49,45 @@ Complete-HaettyRun 1
 "KEPT-ON-FAIL $(Test-Path $run)"
 Complete-HaettyRun 0
 "REMOVED-ON-SUCCESS $(-not (Test-Path $run))"
+$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$b = Join-Path $env:GUARD_SELFTEST_BASE 'sweep'; [void](Remove-HaettyTree $b); New-Item -ItemType Directory -Force $b | Out-Null
+$ended = Start-Process $ps -ArgumentList '-NoProfile', '-Command', 'exit 5' -WindowStyle Hidden -PassThru
+$code = Wait-HaettyProcess -Seconds 30 $ended
+"WAIT-EXIT-CODE $code"
+$live = Start-Process $ps -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' -WindowStyle Hidden -PassThru
+Start-Sleep -Milliseconds 2500
+$dead = $ended.Id; $lp = $live.Id
+$names = 'haetty-run.old', 'haetty-run.fresh', 'haetty-run.busy', 'haetty-run.reused', "haetty-test-$dead-1", "haetty-test-$lp-1", "haetty-test-$dead-2"
+foreach ($n in $names) { New-Item -ItemType Directory (Join-Path $b $n) | Out-Null }
+Set-Content (Join-Path $b 'haetty-run.old\.owner') $dead; Set-Content (Join-Path $b 'haetty-run.busy\.owner') $lp; Set-Content (Join-Path $b 'haetty-run.reused\.owner') $lp
+New-Item -ItemType Directory (Join-Path $b 'haetty-run.old\sub') | Out-Null
+$ro = Join-Path $b 'haetty-run.old\sub\ro.txt'; Set-Content $ro 'x'; (Get-Item $ro).IsReadOnly = $true
+(Get-Item (Join-Path $b 'haetty-run.reused')).CreationTime = (Get-Date).AddDays(-2)
+foreach ($n in 'haetty-run.old', 'haetty-run.busy', 'haetty-run.reused') { (Get-Item (Join-Path $b $n)).LastWriteTime = (Get-Date).AddHours(-30) }
+foreach ($n in "haetty-test-$dead-1", "haetty-test-$lp-1") { (Get-Item (Join-Path $b $n)).LastWriteTime = (Get-Date).AddHours(-2) }
+$said = ''
+$old = [Console]::Error; $sw = New-Object System.IO.StringWriter; [Console]::SetError($sw)
+try { Invoke-HaettySweep $b } finally { [Console]::SetError($old); $said = $sw.ToString() }
+$left = (Get-ChildItem $b -Directory -Force | ForEach-Object { $_.Name.Replace("-$dead-", '-DEAD-').Replace("-$lp-", '-LIVE-') } | Sort-Object) -join ' '
+"SWEEP-LEFT $left"
+"SWEEP-SAID $($said.Trim() -match 'removed 3 old test folder')"
+[IO.File]::WriteAllBytes((Join-Path $b 'haetty-run.fresh\big'), (New-Object byte[] 2000000))
+$env:HAETTY_TEST_TMP_MAX_MB = '1'
+try { Invoke-HaettySweep $b; 'SWEEP-LIMIT not refused' } catch { "SWEEP-LIMIT $("$_" -match 'limit 1 MB')" }
+Remove-Item env:HAETTY_TEST_TMP_MAX_MB
+$t0 = Get-Date
+$old = [Console]::Error; [Console]::SetError((New-Object System.IO.StringWriter))
+try { $code = Wait-HaettyProcess -Seconds 1 $lp } finally { [Console]::SetError($old) }
+"WAIT-LIMIT $code $(((Get-Date) - $t0).TotalSeconds -le 8) $($null -eq (Get-Process -Id $lp -ErrorAction SilentlyContinue))"
 '@
 $env:GUARD_SELFTEST_GUARD = $guard
 foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { continue }
     $env:GUARD_SELFTEST_BASE = $ok
     $out = & $shell -NoProfile -ExecutionPolicy Bypass -Command $probe 2>&1 | Out-String
-    $want = @('OUTSIDE-DROPPED True', 'INSIDE-KEPT True', 'MARKERS-GONE True', 'SECOND-GUARD ok', 'KEPT-ON-FAIL True', 'REMOVED-ON-SUCCESS True')
+    $want = @('OUTSIDE-DROPPED True', 'INSIDE-KEPT True', 'MARKERS-GONE True', 'SECOND-GUARD ok', 'KEPT-ON-FAIL True', 'REMOVED-ON-SUCCESS True',
+        'OWNER-WRITTEN True', 'WAIT-EXIT-CODE 5', 'SWEEP-LEFT haetty-run.busy haetty-run.fresh haetty-test-DEAD-2 haetty-test-LIVE-1',
+        'SWEEP-SAID True', 'SWEEP-LIMIT True', 'WAIT-LIMIT 137 True True')
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }

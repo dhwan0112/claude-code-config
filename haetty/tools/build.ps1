@@ -39,7 +39,10 @@ try {
             $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
             $psi.Environment["HAETTY_INSTANCE"] = "dev"
             $pr = [System.Diagnostics.Process]::Start($psi)
-            $v = $pr.StandardOutput.ReadToEnd().Trim(); $er = $pr.StandardError.ReadToEnd().Trim(); $pr.WaitForExit()
+            $so = $pr.StandardOutput.ReadToEndAsync(); $se = $pr.StandardError.ReadToEndAsync()
+            if (-not $pr.WaitForExit(30000)) { $pr.Kill(); [void]$pr.WaitForExit(5000) }
+            [void][System.Threading.Tasks.Task]::WaitAll(@($so, $se), 5000)
+            $v = if ($so.IsCompleted) { $so.Result.Trim() } else { "" }; $er = if ($se.IsCompleted) { $se.Result.Trim() } else { "" }
             if (-not $v) { $v = "(no --version output, exit $($pr.ExitCode): $er)" }
             Write-Host ("{0}  {1,10} bytes  {2}" -f $f, (Get-Item -LiteralPath $f).Length, $v)
         }

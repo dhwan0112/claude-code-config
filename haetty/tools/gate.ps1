@@ -6,9 +6,11 @@
     pwsh -NoProfile -File tools\gate.ps1                 # everything
     pwsh -NoProfile -File tools\gate.ps1 -NoTest         # without the native tests
 
-  Steps: fmt; the release build; the native-only build without Zig on PATH; clippy for x86_64-pc-windows-gnu (all
+  Steps: the test folder's sweep (scripts\test-guard.ps1: old runs go, a folder over HAETTY_TEST_TMP_MAX_MB stops the
+  gate); fmt; the release build; the native-only build without Zig on PATH; clippy for x86_64-pc-windows-gnu (all
   targets, 0 warnings); the native tests in an isolated environment (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test;
   LOCALAPPDATA and APPDATA in the run directory; no claude outside it on PATH); the comment check on added lines;
+  tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); the test guard's self-test;
   stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
   Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
   number of failed steps. The full output of each step: $HAETTY_TEST_TMP\gate-win\<step>.log.
@@ -31,6 +33,14 @@ function Run([string]$Log, [string[]]$Cmd) {
     [pscustomobject]@{ Rc = $rc; Text = (Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue) + ""; File = $f }
 }
 function Tail([string]$Text, [int]$N = 3) { ($Text -split "`r?`n" | Where-Object { $_ } | Select-Object -Last $N) -join "`n" }
+
+Step "test folder (old runs swept; a full folder stops the gate)"
+try { Invoke-HaettySweep $env:HAETTY_TEST_TMP } catch {
+    Write-Host "$_"
+    Write-Host "GATE STEP FAILED: test folder"
+    Write-Host "GATE fail=1 (test folder)"
+    exit 1
+}
 
 Enter-HaettyHeavy "gate.ps1"
 try {
@@ -101,6 +111,17 @@ try {
         & $bash tools/check-comments.sh
         if ($LASTEXITCODE -ne 0) { Fail "comments" }
     } else { Write-Host "no bash (Git Bash): comment check not run" }
+
+    Step "waits have a time limit (.sh and .ps1)"
+    if ($bash) {
+        & $bash tools/check-waits.sh
+        if ($LASTEXITCODE -ne 0) { Fail "waits" }
+    } else { Write-Host "no bash (Git Bash): the wait check cannot run"; Fail "waits" }
+
+    Step "test-guard self-test (Windows PowerShell 5.1 and PowerShell 7)"
+    $r = Run "guard-selftest.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "scripts\test-guard-selftest.ps1"))
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' }; Fail "guard self-test" }
 
     Step "PowerShell test scripts guard against the installed claude"
     $exempt = "scripts\test-guard.ps1", "scripts\test-guard-selftest.ps1", "tools\install-stable.ps1"

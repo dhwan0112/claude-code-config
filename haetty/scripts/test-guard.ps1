@@ -4,6 +4,14 @@
 #   Assert-HaettyPath $path                        # before writing or removing $path
 #   Set-HaettyClaudeGuard                          # no claude outside the run directory on PATH; markers removed
 #   Complete-HaettyRun $rc                         # at the end: the run directory goes when $rc is 0
+#   Wait-HaettyProcess -Seconds 20 $proc           # the only wait for a process: its exit code, or 137 after a kill
+#
+# Initialize-HaettyGuard first sweeps the base (Invoke-HaettySweep): a kept run folder (haetty-run.*) older than
+# HAETTY_KEEP_HOURS (24) goes once its owner ended (the PID in its .owner file; a process that started after the
+# folder was made is another one with a reused PID), a test process's haetty-test-<pid>-* folder an hour after that
+# process ended; then it throws while the base holds HAETTY_TEST_TMP_MAX_MB (4096) or more. Wait-HaettyProcess waits
+# at most -Seconds for each process (a Process object or a PID), kills the ones still running and says so. Same
+# rules: scripts/test-guard.sh (haetty_sweep, haetty_reap; RULES #138, #139).
 #
 # Complete-HaettyRun removes the run directory (read-only files included) when the script ends well and is the one
 # that made it; a failed run keeps it and says where; HAETTY_KEEP_RUN=1 keeps every run. Set-HaettyClaudeGuard
@@ -62,11 +70,88 @@ function Initialize-HaettyGuard([string]$Name) {
     if ($env:HAETTY_RUN -and (Test-Path $env:HAETTY_RUN) -and (Test-HaettyInside $env:HAETTY_RUN $base) -and
         ((Get-HaettyNormPath $env:HAETTY_RUN) -ne (Get-HaettyNormPath $base))) { return $env:HAETTY_RUN }
     New-Item -ItemType Directory -Force $base | Out-Null
+    Invoke-HaettySweep $base
     $run = Join-Path $base ("haetty-run." + [IO.Path]::GetRandomFileName().Replace('.', ''))
     New-Item -ItemType Directory $run | Out-Null
+    Set-Content -LiteralPath (Join-Path $run ".owner") -Value $PID
     $env:HAETTY_RUN = $run
     $script:HaettyRunOwner = $run
     $run
+}
+
+function Remove-HaettyTree([string]$Dir) {
+    $di = New-Object System.IO.DirectoryInfo $Dir
+    if (-not $di.Exists) { return $true }
+    try {
+        if (-not ($di.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+            foreach ($f in $di.GetFiles()) { try { $f.Attributes = [System.IO.FileAttributes]::Normal; $f.Delete() } catch {} }
+            foreach ($d in $di.GetDirectories()) { [void](Remove-HaettyTree $d.FullName) }
+        }
+        $di.Delete()
+    } catch {}
+    -not (Test-Path -LiteralPath $Dir)
+}
+
+function Get-HaettyTreeBytes([string]$Dir) {
+    $di = New-Object System.IO.DirectoryInfo $Dir
+    [long]$n = 0
+    try {
+        foreach ($f in $di.GetFiles()) { $n += $f.Length }
+        foreach ($d in $di.GetDirectories()) {
+            if (-not ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $n += Get-HaettyTreeBytes $d.FullName }
+        }
+    } catch {}
+    $n
+}
+
+function Test-HaettyOwnerAlive([string]$OwnerPid, [datetime]$MadeAt) {
+    if ($OwnerPid -notmatch '^\d+$') { return $false }
+    $p = Get-Process -Id ([int]$OwnerPid) -ErrorAction SilentlyContinue
+    if (-not $p) { return $false }
+    try { $p.StartTime -le $MadeAt.AddSeconds(2) } catch { $true }
+}
+
+function Invoke-HaettySweep([string]$Base) {
+    if (-not (Test-Path -LiteralPath $Base -PathType Container)) { return }
+    $hours = if ($env:HAETTY_KEEP_HOURS -match '^\d+$') { [int]$env:HAETTY_KEEP_HOURS } else { 24 }
+    $max = if ($env:HAETTY_TEST_TMP_MAX_MB -match '^\d+$') { [int]$env:HAETTY_TEST_TMP_MAX_MB } else { 4096 }
+    $now = Get-Date
+    $gone = 0
+    foreach ($d in @(Get-ChildItem -LiteralPath $Base -Directory -Force -Filter "haetty-run.*" -ErrorAction SilentlyContinue)) {
+        if ($d.LastWriteTime -gt $now.AddHours(-$hours)) { continue }
+        $owner = Get-Content -LiteralPath (Join-Path $d.FullName ".owner") -TotalCount 1 -ErrorAction SilentlyContinue
+        if (Test-HaettyOwnerAlive ("$owner".Trim()) $d.CreationTime) { continue }
+        if (Remove-HaettyTree $d.FullName) { $gone++ }
+    }
+    foreach ($d in @(Get-ChildItem -LiteralPath $Base -Directory -Force -Filter "haetty-test-*-*" -ErrorAction SilentlyContinue)) {
+        if ($d.LastWriteTime -gt $now.AddMinutes(-60) -or $d.Name -notmatch '^haetty-test-(\d+)-') { continue }
+        if (Test-HaettyOwnerAlive $Matches[1] $d.CreationTime) { continue }
+        if (Remove-HaettyTree $d.FullName) { $gone++ }
+    }
+    if ($gone) { [Console]::Error.WriteLine("test-guard: removed $gone old test folder(s) in $Base") }
+    $mb = [long][Math]::Floor((Get-HaettyTreeBytes $Base) / 1MB)
+    if ($mb -ge $max) {
+        throw "test-guard: refusing: $Base holds $mb MB (limit $max MB, HAETTY_TEST_TMP_MAX_MB); remove kept haetty-run.* folders"
+    }
+}
+
+function Wait-HaettyProcess([int]$Seconds, [object[]]$Process) {
+    $rc = 0
+    foreach ($one in $Process) {
+        $p = $one
+        if ($p -isnot [System.Diagnostics.Process]) {
+            try { $p = [System.Diagnostics.Process]::GetProcessById([int]$one) } catch { continue }
+        }
+        if ($p.WaitForExit($Seconds * 1000)) {
+            try { $rc = $p.ExitCode } catch { $rc = 0 }
+        } else {
+            [Console]::Error.WriteLine("test-guard: $($p.Id) still running after $Seconds s: killed")
+            try { $p.Kill() } catch {}
+            [void]$p.WaitForExit(5000)
+            $rc = 137
+        }
+    }
+    $rc
 }
 
 function Complete-HaettyRun([int]$Rc) {
@@ -74,10 +159,7 @@ function Complete-HaettyRun([int]$Rc) {
     if (-not $run -or -not (Test-Path -LiteralPath $run) -or $script:HaettyRunOwner -ne $run) { return }
     if ($Rc -eq 0 -and -not $env:HAETTY_KEEP_RUN) {
         Assert-HaettyPath $run
-        Get-ChildItem -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue |
-            Where-Object { -not $_.PSIsContainer -and $_.IsReadOnly } | ForEach-Object { $_.IsReadOnly = $false }
-        Remove-Item -LiteralPath $run -Recurse -Force -ErrorAction SilentlyContinue
-        if (Test-Path -LiteralPath $run) { [Console]::Error.WriteLine("test-guard: could not remove $run") }
+        if (-not (Remove-HaettyTree $run)) { [Console]::Error.WriteLine("test-guard: could not remove $run") }
     } else {
         [Console]::Error.WriteLine("test-guard: kept $run (exit $Rc)")
     }

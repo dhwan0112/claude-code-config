@@ -31,8 +31,9 @@ function Get-StableVersion([string]$Exe) {
     foreach ($n in "HAETTY_INSTANCE", "CCTERM_INSTANCE") { [void]$psi.Environment.Remove($n) }
     $proc = [System.Diagnostics.Process]::Start($psi)
     $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
-    $proc.WaitForExit()
-    ($o.Result + $e.Result).Trim()
+    if (-not $proc.WaitForExit(30000)) { $proc.Kill(); [void]$proc.WaitForExit(5000) }
+    [void][System.Threading.Tasks.Task]::WaitAll(@($o, $e), 5000)
+    ($(if ($o.IsCompleted) { $o.Result } else { "" }) + $(if ($e.IsCompleted) { $e.Result } else { "" })).Trim()
 }
 function Get-CrateVersion([string]$Repo, [string]$c) {
     $in = $false

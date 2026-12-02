@@ -69,8 +69,10 @@ function Invoke-Haetty([string]$Exe, [string[]]$Arguments) {
     foreach ($n in "HAETTY_INSTANCE", "CCTERM_INSTANCE") { [void]$psi.Environment.Remove($n) }
     $p = [System.Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    $p.WaitForExit()
-    [pscustomobject]@{ Code = $p.ExitCode; Out = ($o.Result + $e.Result).Trim() }
+    if (-not $p.WaitForExit(120000)) { $p.Kill(); [void]$p.WaitForExit(5000) }
+    [void][System.Threading.Tasks.Task]::WaitAll(@($o, $e), 5000)
+    $text = $(if ($o.IsCompleted) { $o.Result } else { "" }) + $(if ($e.IsCompleted) { $e.Result } else { "" })
+    [pscustomobject]@{ Code = $p.ExitCode; Out = $text.Trim() }
 }
 
 function Test-Layout([string]$Exe) {

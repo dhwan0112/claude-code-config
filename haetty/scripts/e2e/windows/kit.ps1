@@ -173,8 +173,10 @@ function Start-Cli([string[]]$Arguments, [hashtable]$Env = @{}, [string]$Cwd = "
 }
 function Finish-Cli($P, [int]$TimeoutMs = 60000) {
     if (-not $P.WaitForExit($TimeoutMs)) { Stop-Process -Id $P.Id -Force -ErrorAction SilentlyContinue; [void]$P.WaitForExit(5000) }
-    $P.WaitForExit()
-    [pscustomobject]@{ rc = $P.ExitCode; out = $P.OutTask.Result.TrimEnd(); err = $P.ErrTask.Result.TrimEnd(); all = ($P.OutTask.Result + $P.ErrTask.Result).TrimEnd() }
+    [void][System.Threading.Tasks.Task]::WaitAll(@($P.OutTask, $P.ErrTask), 10000)
+    $o = if ($P.OutTask.IsCompleted) { $P.OutTask.Result } else { "" }
+    $e = if ($P.ErrTask.IsCompleted) { $P.ErrTask.Result } else { "" }
+    [pscustomobject]@{ rc = $P.ExitCode; out = $o.TrimEnd(); err = $e.TrimEnd(); all = ($o + $e).TrimEnd() }
 }
 function Run-Cli([string[]]$Arguments, [hashtable]$Env = @{}, [string]$Cwd = "", [int]$TimeoutMs = 60000) {
     Finish-Cli (Start-Cli $Arguments $Env $Cwd) $TimeoutMs

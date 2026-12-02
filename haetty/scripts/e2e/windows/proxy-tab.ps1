@@ -84,7 +84,7 @@ public static class FakeClaude {
     Console.WriteLine("FAKE-CLAUDE-RAN args=" + a.Length);
     if (Array.IndexOf(a, "--inner") >= 0) {
       ProcessStartInfo i = new ProcessStartInfo("cmd.exe", "/c claude --from-inner"); i.UseShellExecute = false;
-      Process p = Process.Start(i); p.WaitForExit(); Console.WriteLine("INNER-EXIT=" + p.ExitCode);
+      Process p = Process.Start(i); if (!p.WaitForExit(60000)) { p.Kill(); p.WaitForExit(5000); } Console.WriteLine("INNER-EXIT=" + p.ExitCode);
     }
     if (Array.IndexOf(a, "--wait") >= 0) { Console.WriteLine("FAKE-CLAUDE-WAITING"); try { Console.ReadKey(true); } catch (Exception) { } Console.WriteLine("FAKE-CLAUDE-GOT-KEY"); }
     return 7;
