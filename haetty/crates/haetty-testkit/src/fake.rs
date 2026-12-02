@@ -1,0 +1,158 @@
+//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Two kinds, both small C#
+//! console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C#
+//! compiler; both are part of every Windows 10 and 11), inside this run's directory only:
+//!
+//! - [`named`]: a program that must carry a given name (haetty treats a program by its file name, e.g. `claude.exe`)
+//!   and runs a PowerShell script; started by that name with any arguments, as the real program would be.
+//! - [`printing_exe`]: the bytes of a console program that prints a given text, whatever its file is called (an
+//!   update's new `haetty.exe`, whose `--version` must name a commit).
+//!
+//! Where the name does not matter, a test runs `powershell.exe` (see [`powershell`]) or `cmd.exe` directly.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+
+/// Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`.
+pub fn powershell() -> PathBuf {
+    let root =
+        std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map_or_else(|| r"C:\Windows".into(), PathBuf::from);
+    root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
+}
+
+/// Writes `text` as a PowerShell script (UTF-8 with a byte order mark: PowerShell 5.1 reads a file without one as
+/// ANSI).
+pub fn write_script(path: &Path, text: &str) {
+    let mut bytes = b"\xEF\xBB\xBF".to_vec();
+    bytes.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
+    std::fs::write(crate::check(path), bytes).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+}
+
+const NAMED_CS: &str = r#"using System;
+using System.Diagnostics;
+using System.IO;
+public static class FakeNamed {
+    public static int Main(string[] a) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        string line = Environment.CommandLine;
+        int i = 0;
+        if (line.StartsWith("\"")) {
+            i = line.IndexOf('"', 1);
+            i = i < 0 ? line.Length : i + 1;
+        } else {
+            while (i < line.Length && line[i] != ' ' && line[i] != '\t') i++;
+        }
+        string rest = line.Substring(i).TrimStart(' ', '\t');
+        string ps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), @"WindowsPowerShell\v1.0\powershell.exe");
+        ProcessStartInfo p = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + self + ".fake.ps1\" " + rest);
+        p.UseShellExecute = false;
+        Process c = Process.Start(p);
+        c.WaitForExit();
+        return c.ExitCode;
+    }
+}
+"#;
+
+const MARK: &str = "\n--haetty-fake-text--\n";
+
+const PRINT_CS: &str = r#"using System;
+using System.IO;
+public static class FakePrint {
+    public static int Main(string[] a) {
+        byte[] b = File.ReadAllBytes(System.Reflection.Assembly.GetEntryAssembly().Location);
+        byte[] m = System.Text.Encoding.ASCII.GetBytes("\n--haetty-fake-text--\n");
+        for (int i = b.Length - m.Length; i >= 0; i--) {
+            bool hit = true;
+            for (int j = 0; j < m.Length && hit; j++) hit = b[i + j] == m[j];
+            if (hit) {
+                Stream o = Console.OpenStandardOutput();
+                o.Write(b, i + m.Length, b.Length - i - m.Length);
+                o.Flush();
+                return 0;
+            }
+        }
+        return 3;
+    }
+}
+"#;
+
+/// The C# console program `source`, compiled once per test run into `<run dir>\fake-<name>\<name>.exe`.
+fn compiled(name: &str, source: &str) -> Vec<u8> {
+    static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
+    let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(b) = built.get_or_insert_with(HashMap::new).get(name) {
+        return b.clone();
+    }
+    let dir = crate::root().join(format!("fake-{name}"));
+    std::fs::create_dir_all(crate::check(&dir)).unwrap();
+    let (cs, exe) = (dir.join(format!("{name}.cs")), dir.join(format!("{name}.exe")));
+    std::fs::write(crate::check(&cs), source).unwrap();
+    let q = |p: &Path| p.display().to_string().replace('\'', "''");
+    let out = Command::new(powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "Add-Type -TypeDefinition ([IO.File]::ReadAllText('{}')) -OutputAssembly '{}' -OutputType ConsoleApplication",
+            q(&cs),
+            q(crate::check(&exe))
+        ))
+        .stdin(Stdio::null())
+        .output()
+        .expect("powershell.exe");
+    let bytes = std::fs::read(&exe).unwrap_or_else(|e| {
+        panic!(
+            "the fake program {name} was not built ({e}): {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        )
+    });
+    built.get_or_insert_with(HashMap::new).insert(name.to_string(), bytes.clone());
+    bytes
+}
+
+/// Makes `exe` (a path in the run directory, e.g. `…\bin\claude.exe`) a console program that runs the PowerShell
+/// script `script`, written beside it as `<exe>.fake.ps1`: `exe` starts `powershell.exe -File` on it with its own
+/// command line's arguments as they were written (so the script's `$args` are the arguments `exe` got), in the same
+/// console, and exits with the script's exit code.
+pub fn named(exe: &Path, script: &str) {
+    let dir = exe.parent().expect("a fake program's folder");
+    std::fs::create_dir_all(crate::check(dir)).unwrap();
+    std::fs::write(crate::check(exe), compiled("named", NAMED_CS)).unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
+    write_script(&PathBuf::from(format!("{}.fake.ps1", exe.display())), script);
+}
+
+/// The bytes of a console program that prints `text` (to stdout, nothing else) and exits 0, under any file name: the
+/// text is appended after the program's end and found there at run time (Windows loads a program that has data
+/// appended).
+pub fn printing_exe(text: &str) -> Vec<u8> {
+    let mut v = compiled("print", PRINT_CS);
+    v.extend_from_slice(MARK.as_bytes());
+    v.extend_from_slice(text.as_bytes());
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_named_program_runs_its_script_and_a_printing_program_prints_its_text() {
+        let d = crate::run_dir("fake-self-test");
+        let exe = d.join(r"bin\claude.exe");
+        let out = d.join("args.txt");
+        named(&exe, &format!("$args | Set-Content -LiteralPath '{}' -Encoding UTF8\nexit 7\n", out.display()));
+        let args = ["--settings", r"C:\a b\x.json", "-p", "--", "한글", "a\"b"];
+        let st = Command::new(&exe).args(args).status().unwrap();
+        assert_eq!(st.code(), Some(7));
+        let got = std::fs::read_to_string(&out).unwrap();
+        assert_eq!(got.trim_start_matches('\u{feff}').lines().collect::<Vec<_>>(), args);
+        for (name, text) in [("haetty.exe", "haetty 0.4.0 (commit 0123456789ab)\n"), (".haetty.exe.check", "other")] {
+            let p = d.join(name);
+            std::fs::write(&p, printing_exe(text)).unwrap();
+            let o = Command::new(&p).arg("--version").output().unwrap();
+            assert!(o.status.success(), "{name}: {o:?}");
+            assert_eq!(String::from_utf8_lossy(&o.stdout), text, "{name}");
+        }
+        crate::remove_dir_all(&d);
+    }
+}
