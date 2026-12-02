@@ -192,6 +192,7 @@ settings); plain Ctrl+letter keys go to the program.
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
+| Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -565,6 +566,19 @@ the state directory (the old status panel's keys there are no longer read).
 **All agents (Ctrl+Shift+A).** Every tab's agents in one list in the palette: the tabs waiting for you first, the one
 that waited longest at the top, then the others; Enter goes to that tab. `haetty agents [--json] [SESSION]` prints
 the same table for observable tabs (palette "Observing: allow or stop for this tab").
+
+**Sessions (Ctrl+Shift+O).** Every Claude Code conversation, read from Claude Code's transcripts
+(`~/.claude/projects`, or `CLAUDE_CONFIG_DIR`), over the terminal: grouped by the folder it started in, newest first,
+with its name, branch, last activity, state (`open`, `detached`, `closed`, `integration off`), model, tokens and
+subagents. Also from the palette ("Sessions") and a click on the sidebar's top line. Enter goes to its tab, or
+continues it in a new tab with `claude --resume ID` (the closed tab's claude and arguments when haetty kept them, else
+`worker-command`); a conversation is never continued in two tabs. `f` forks it (`--resume ID --fork-session`: a new
+conversation with the same history), `d` shows its last file change in the diff overlay, `r` names it, `p` pins it,
+`h` hides it (`.` shows hidden ones), → shows its subagents, `/` filters. Names, pins and hidden ones are kept in
+haetty's state folder (`conversation-marks.tsv`), never in Claude Code's files; the transcripts are only read, and an
+index of them (`conversations.idx`) lets the list open at once. No message is shown: a conversation without a title
+is named by the start of its first prompt. `haetty sessions [--json]` prints the same list; a conversation open in a
+tab that does not allow observing shows only its id and state.
 
 **`claude` typed in a shell tab.** Every tab haetty opens has a folder of haetty's own first on its `PATH` (`bin` in
 the instance's runtime folder) holding `claude`: on Linux a link to haetty; on Windows `claude.exe`, a hard link (or,

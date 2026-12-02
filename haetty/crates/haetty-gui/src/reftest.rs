@@ -600,7 +600,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
-    // Stage P4: the session browser over the terminal, a worker folded under its coordinator, one pinned.
     let view = sessions_sample();
     out.push((
         "sessions-overlay",

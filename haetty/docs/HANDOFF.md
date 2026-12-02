@@ -8,14 +8,12 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage p4 (branch `haetty/p4`, worktree `~/projects/claude-code-config-wt/p4`). Remaining: P4 session browser: is_claude versions/X.Y.Z (protected, approved) first, then research, index, haetty sessions, overlay, e2e, 0.5.0 candidate
-
 ## 1. Current state
 
-- **Version** 0.4.5 candidate **`4c8ef5d`** (the PW merge, checked on Linux 2026-12-02, untagged; record
-  [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). 0.4.4: **`haetty-v0.4.4` = `9e1405c`** (stage PL;
-  tagged, signed and published by the person 2026-12-02, Latest; the published manifest read 2026-12-02: 0.4.4,
-  `9e1405c48534`, protocol 23; record [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3 (`9cded3e`), 0.4.2
+- **Version** 0.4.5: **`haetty-v0.4.5` = `4c8ef5d`** (the PW merge; tagged, signed and published by the person
+  2026-12-02, Latest; the published manifest read 2026-12-02: 0.4.5, `4c8ef5d30866`, protocol 23; record
+  [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). Since then on `main`: P4 and its 0.5.0 release commit (candidate check: the P4 record).
+  0.4.4: `9e1405c` (stage PL, [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3 (`9cded3e`), 0.4.2
   (`6005817`): [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md), "Moved from HANDOFF"; older ones there too.
 - **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
   2026-12-02, 0.4.3 and 0.4.4 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
@@ -48,20 +46,18 @@ Stages:
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
   HANDOFF". **PW merge** (kramers, 2026-12-02): `windows/2026-12-02-pw` in `main`, the Linux fixes after it, 0.4.5
-  candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md).
+  candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md). **P4**: [history/2026-12-02-p4.md](history/2026-12-02-p4.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
-  1. **P4** session browser (point 1), `haetty sessions --json`, a `claude` started outside the proxy found; its resume
-     gives a claude its saved start arguments (`haetty_cc::launch::resume_line`, PK). Candidate.
-  2. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
-  3. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
-  4. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides).
-  5. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  1. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
+  2. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
+  3. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides).
+  4. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  6. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
-     with 1-5.
+  5. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
+     with 1-4.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC, branch `windows/2026-12-03-pw2` on the new `main`; its brief:
   "For the Windows PC" in [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). `windows/2026-12-02-pw`
@@ -83,6 +79,8 @@ Stages:
     items from P9 (`NOT-RUN (foreground)`, the hand-over).
   - The PW merge (2026-12-02): `test-guard.ps1` and the `.ps1` scripts get `test-guard.sh`'s sweep and bounded waits
     (RULES #138, #139); Windows versions of `title-save.sh` and `real-claude-check.sh`.
+  - P4 (2026-12-02): Windows reference frames `sessions-overlay` (new) and `sidebar-focus` (the sidebar's top line is
+    a keyboard row now); the session browser with transcripts under `%USERPROFILE%\.claude`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
