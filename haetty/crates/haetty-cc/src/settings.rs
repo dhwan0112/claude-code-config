@@ -42,10 +42,22 @@ pub const EVENTS: &[(&str, Option<&str>, bool, &str)] = &[
 /// Hook timeout for Claude Code (seconds); `haetty hook` ends far sooner.
 const TIMEOUT: f64 = 5.0;
 
-/// Whether `program` is Claude Code (`claude`, `claude.exe`, `claude.cmd`).
+/// Whether `program` is Claude Code: `claude`, `claude.exe`, `claude.cmd`, or the native installer's versioned
+/// executable `…/claude/versions/X.Y.Z` that the `claude` link points at.
 pub fn is_claude(program: &str) -> bool {
-    let base = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
-    matches!(base.as_str(), "claude" | "claude.exe" | "claude.cmd" | "claude.bat")
+    let mut parts = program.rsplit(['/', '\\']);
+    let base = parts.next().unwrap_or(program).to_ascii_lowercase();
+    if matches!(base.as_str(), "claude" | "claude.exe" | "claude.cmd" | "claude.bat") {
+        return true;
+    }
+    is_version(&base)
+        && parts.next().is_some_and(|d| d.eq_ignore_ascii_case("versions"))
+        && parts.next().is_some_and(|d| d.eq_ignore_ascii_case("claude"))
+}
+
+fn is_version(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The executable path as Claude Code should see it: forward slashes
@@ -332,6 +344,19 @@ mod tests {
         assert!(load_user(" {\"a\":1}", None).is_ok());
         assert!(load_user("/nonexistent/x.json", None).is_err());
         assert!(is_claude("/usr/local/bin/claude") && is_claude(r"C:\x\Claude.EXE") && !is_claude("claude-dev"));
+    }
+
+    #[test]
+    fn versioned_claude_executable() {
+        assert!(is_claude("/home/u/.local/share/claude/versions/2.1.334"));
+        assert!(is_claude(r"C:\Users\u\.local\share\Claude\versions\2.1.334"));
+        assert!(!is_claude("/home/u/.local/share/claude/versions/2.1"));
+        assert!(!is_claude("/home/u/.local/share/claude/versions/2.1.334-beta"));
+        assert!(!is_claude("/home/u/.local/share/claude/versions/2..334"));
+        assert!(!is_claude("/home/u/.local/share/other/versions/2.1.334"));
+        assert!(!is_claude("/home/u/claude/old/2.1.334"));
+        assert!(!is_claude("versions/2.1.334"));
+        assert!(!is_claude("2.1.334"));
     }
 
     /// Windows: a path with spaces gets a plain 8.3 short path; without one

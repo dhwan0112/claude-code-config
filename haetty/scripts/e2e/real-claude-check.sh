@@ -30,5 +30,11 @@ HAETTY_LOG=warn $BIN screen $B | grep -q '❯ No, exit' && ok "the question sele
 key Return; sleep 1
 grep -qx exit $W/claude.log && [ "$(state $B)" != running ] && ok "Enter alone answers No: claude ends (the pitfall the helper avoids)" || bad "enter alone" "$(state $B) $(tail -1 $W/claude.log)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
+V2=$W/share/claude/versions/9.9.8
+printf '#!/bin/sh\nexec python3 -I %s %s "$@"\n' "$E2E/trust-fake.py" "$W/claude-raw.log" > $V2; chmod +x $V2
+setsid $BIN --cols 100 --rows 30 --restore-tabs false $V2 > /dev/null 2>&1 < /dev/null & GP=$!
+for _ in $(seq 40); do [ -s $W/claude-raw.log ] && break; sleep 0.25; done
+grep -q -- '--settings' $W/claude-raw.log && ok "the raw versions/X.Y.Z path, without a link, gets haetty's integration (--settings)" || bad "raw path" "$(head -1 $W/claude-raw.log)"
+kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL realcheck: $P passed, $F failed"
