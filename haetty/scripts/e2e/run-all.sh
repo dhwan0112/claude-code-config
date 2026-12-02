@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Every end-to-end check of a release build, Linux (Xvfb): the regression run, DESIGN §2.3 (system and integrated
-# decorations), theme change, the integrated title row, the repaint after an unmap and map, underlines and hyperlinks, tab features, the orchestrator, the GUI after a daemon crash,
+# decorations), theme change, the integrated title row, the repaint after an unmap and map, underlines and hyperlinks, tab features, the orchestrator, the GUI after a daemon crash, the shell tabs' processes after a SIGKILL to the daemon,
 # the first window at 100–200 % scale, the settings button and panel, the in-app update (two test builds, a local release server),
 # the sidebar, the diff overlay, haetty as Claude Code's editor, text selection, the coordinator commands, the messages between sessions
 # the lessons (corrections to checks) and the session browser.
@@ -49,6 +49,7 @@ run bash "$here/title-save.sh"
 run bash "$here/real-claude-check.sh"
 run bash "$here/orchestrator.sh"
 run bash "$here/daemon-crash.sh"
+run bash "$here/daemon-kill-shells.sh"
 run bash "$here/scale.sh"
 run bash "$here/settings.sh"
 run bash "$here/update.sh"
