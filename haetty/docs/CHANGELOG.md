@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased: Windows (stage PW, 2026-12-02, branch `windows/2026-12-02-pw`)
+
+Stage PW's Windows work, checked on Windows 11 (build 26300) with haetty built natively there
+(`docs/history/2026-12-02-pw.md`). No version number: the next candidate takes it.
+
+**Windows, verified** (native build, this PC): the build without WSL (`tools/build.ps1`, `tools/gate.ps1`; system
+DLLs only; the gate's native tests all pass); `claude` typed in a cmd, PowerShell 5.1, pwsh 7 or Git Bash tab gets
+haetty's integration with a release build (`claude.cmd` / an sh script → `haetty-headless.exe claude-proxy`;
+`proxy-tab.ps1`, 54 checks); `haetty` in a tab is the running build (`haetty.cmd`); the restored `claude … --resume`
+line is quoted for cmd and PowerShell; the update layout lists version folders only (the junction `current` and a
+staging folder are never pruned or rolled back to) and the panel's install retries the rename while a reader holds
+the folder; test builds trust the test CA through Schannel; the embedded ConPTY of a dev or test instance goes into
+its own folder; the editor server (`ide-integration`) starts on Windows (OS random, a lock file only the user can
+read, `%USERPROFILE%\.claude\ide`); full paths match with Windows spelling (`C:\…` and `c:/…`); every reference
+frame has a Windows version (identical to the earlier Windows frames where they existed); `install-stable.ps1`
+builds natively and installs `haetty.exe` and `haetty-headless.exe` with `haetty install-layout`; the published
+0.4.3 Windows zip: its sha256 matches the manifest, the manifest's signature verifies with `haetty.pub`, and its
+executables equal a native build of the same commit in DLLs and `--version` (sizes within 1.5 KB); a single-file
+update also replaces `haetty-headless.exe` beside `haetty.exe` (unit test; the whole panel flow is unverified).
+
+**Windows, unverified:** anything that needs the desktop (GUI end-to-end scripts, the panel's update with Restart
+now and Roll back, the soaks), the editor server with a real Claude Code, selection and copy in a window, `haetty
+send`/`ask`/`handoff` and "Move tab to new window", the diff overlay and the side-by-side diff in a window; the Unix-only
+integration tests not yet ported (`tests/messages.rs`, `ide.rs`, `permission.rs`, `daemon.rs`, `update.rs`,
+`shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`, `proxy.rs`).
+
+**Windows, known problems:** after Ctrl+C while the proxied claude reads keys, cmd's batch handling of `claude.cmd`
+may swallow the next typed character (as npm's own `claude.cmd`); a value with `%` or `"` cannot pass through
+`claude.cmd` whole, so a restored line then carries no saved arguments, and from PowerShell an argument such as
+`a&b` without spaces reaches cmd unquoted (`claude 'a&b'` is cut at the `&`); no shell integration on Windows (README);
+`copy-on-select = true` copies nothing on Windows.
+
 ## 0.4.3 (2026-11-30, candidate)
 
 Stage PT's messages and hand-over between sessions (since 0.4.2); the candidate is checked on Linux under the P1c
