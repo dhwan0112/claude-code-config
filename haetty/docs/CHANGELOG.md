@@ -6,32 +6,33 @@ Stage PW's Windows work, checked on Windows 11 (build 26300) with haetty built n
 (`docs/history/2026-12-02-pw.md`). No version number: the next candidate takes it.
 
 **Windows, verified** (native build, this PC): the build without WSL (`tools/build.ps1`, `tools/gate.ps1`; system
-DLLs only; the gate's native tests all pass); `claude` typed in a cmd, PowerShell 5.1, pwsh 7 or Git Bash tab gets
-haetty's integration with a release build (`claude.cmd` / an sh script → `haetty-headless.exe claude-proxy`;
-`proxy-tab.ps1`, 54 checks); `haetty` in a tab is the running build (`haetty.cmd`); the restored `claude … --resume`
-line is quoted for cmd and PowerShell; the update layout lists version folders only (the junction `current` and a
-staging folder are never pruned or rolled back to) and the panel's install retries the rename while a reader holds
-the folder; the embedded ConPTY of a dev or test instance goes into its own folder; the editor server's
-Windows pieces (OS random, the process check, a lock file only the user can read, `%USERPROFILE%\.claude\ide`; a
-server started with a real Claude Code is unverified); full paths match with Windows spelling (`C:\…` and `c:/…`); every reference
-frame has a Windows version (identical to the earlier Windows frames where they existed); `install-stable.ps1`
-builds natively and installs `haetty.exe` and `haetty-headless.exe` with `haetty install-layout`; the published
-0.4.3 Windows zip: its sha256 matches the manifest, the manifest's signature verifies with `haetty.pub`, and its
-executables equal a native build of the same commit in DLLs and `--version` (sizes within 1.5 KB); a single-file
-update also replaces `haetty-headless.exe` beside `haetty.exe` (unit test; the whole panel flow is unverified).
+DLLs only; the gate's native tests all pass, now with `permission`, `daemon`, `update`, `ide` and `messages` on
+Windows too); `claude` typed in a cmd, PowerShell 5.1, pwsh 7 or Git Bash tab gets haetty's integration with a release
+build (`claude.exe` in the tab's proxy folder, a link or copy of `haetty-headless.exe`; `proxy-tab.ps1`, 67 checks:
+values with `%`, `&` and `"` whole, Git Bash's shell integration against a `.bashrc` that puts the real claude
+first); `haetty` in a tab is the running build with its output, exit code and Ctrl+C (`haetty.exe` of the proxy
+folder); the restored `claude … --resume` line is quoted for cmd, PowerShell 5.1 and pwsh; a cmd tab's saved name
+no longer keeps the command line cmd puts into its title; the update layout lists version folders only (the
+junction `current` and a staging folder are never pruned or rolled back to) and the panel's install retries the
+rename while a reader holds the folder; a single-file update also replaces `haetty-headless.exe` (unit test); the
+embedded ConPTY of a dev or test instance goes into its own folder; the editor server starts on Windows (OS random,
+the process check, a lock file only the user can read, also as a non-administrator; `tests/ide.rs` end to end with a
+fake claude); full paths match with Windows spelling; every reference frame has a Windows version; `install-stable.ps1`
+builds natively and installs both executables with `haetty install-layout`; the published 0.4.3 Windows zip (sha256,
+signature, `--version`, DLLs); GUI scripts run one by one on an idle desktop: `tabs`, `diff`, `coordinator`,
+`select`, `inline-diff` (Claude Code's edit blocks through ConPTY matched as on Linux), `messages`; the Windows GUI
+scripts' idle check (it was wrong after any sleep).
 
-**Windows, unverified:** test builds trusting the test CA through Schannel (checked on 2026-11-17 with that
-commit; here built and linted only); anything that needs the desktop (GUI end-to-end scripts, the panel's update with Restart
-now and Roll back, the soaks), the editor server with a real Claude Code, selection and copy in a window, `haetty
-send`/`ask`/`handoff` and "Move tab to new window", the diff overlay and the side-by-side diff in a window; the Unix-only
-integration tests not yet ported (`tests/messages.rs`, `ide.rs`, `permission.rs`, `daemon.rs`, `update.rs`,
-`shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`, `proxy.rs`).
+**Windows, unverified:** the panel's update with Restart now and Roll back (`update.ps1` needs a Windows release
+server), `orchestrator`, `settings`, `sidebar` (after its fixes) and the soaks in one catch-up run, anything at a
+display scale other than 100 % or from a non-elevated window, a real Claude Code (the editor server, Ctrl+C twice in a
+proxied tab), test builds trusting the test CA through Schannel (checked on 2026-11-17), the Unix-only tests not ported
+(`shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`, `proxy.rs`).
 
-**Windows, known problems:** after Ctrl+C while the proxied claude reads keys, cmd's batch handling of `claude.cmd`
-may swallow the next typed character (as npm's own `claude.cmd`); a value with `%` or `"` cannot pass through
-`claude.cmd` whole, so a restored line then carries no saved arguments, and from PowerShell an argument such as
-`a&b` without spaces reaches cmd unquoted (`claude 'a&b'` is cut at the `&`); no shell integration on Windows (README);
-`copy-on-select = true` copies nothing on Windows.
+**Windows, known problems:** no shell integration in cmd and PowerShell (README); `copy-on-select = true` copies
+nothing on Windows; a restored line in cmd or PowerShell 5.1 carries no saved arguments when one of them holds `%`
+(cmd) or `"`; `Client::disconnect()` alone does not end a connection on Windows (dropping the client does; haetty
+drops it).
 
 ## 0.4.3 (2026-11-30, candidate)
 
