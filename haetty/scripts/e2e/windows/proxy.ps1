@@ -38,4 +38,5 @@ $out = cmd /c "claude 2>&1"; $code = $LASTEXITCODE
 Check "no real claude: exit 127" ($code -eq 127) "exit $code"
 Check "no real claude: one line" ("$out" -match "haetty: claude: command not found") "$out"
 Write-Host "TOTAL proxy.ps1: $p passed, $f failed"
+Complete-HaettyRun $f
 if ($f -gt 0) { exit 1 }

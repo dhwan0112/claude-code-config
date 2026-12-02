@@ -8,7 +8,9 @@
   that the real claude has the tab's console, -p, claude-integration off, no recursion, the npm form
   (claude.cmd), no claude on PATH (127 and one line), `haetty --version` and haetty's output, error line and exit
   code through the console haetty.exe, values with %, " and & whole, nothing typed lost after Ctrl+C while the real
-  claude waits. Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder.
+  claude waits, and the arguments of `haetty send` (%, &, a quote, Hangul, an empty one) through the console
+  haetty.exe compared with a program started directly (a copy of the console haetty.exe whose haetty.path names the
+  recording fake). Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder.
 
     $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
     pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
@@ -84,7 +86,7 @@ public static class FakeClaude {
     Console.WriteLine("FAKE-CLAUDE-RAN args=" + a.Length);
     if (Array.IndexOf(a, "--inner") >= 0) {
       ProcessStartInfo i = new ProcessStartInfo("cmd.exe", "/c claude --from-inner"); i.UseShellExecute = false;
-      Process p = Process.Start(i); p.WaitForExit(); Console.WriteLine("INNER-EXIT=" + p.ExitCode);
+      Process p = Process.Start(i); if (!p.WaitForExit(60000)) { p.Kill(); p.WaitForExit(5000); } Console.WriteLine("INNER-EXIT=" + p.ExitCode);
     }
     if (Array.IndexOf(a, "--wait") >= 0) { Console.WriteLine("FAKE-CLAUDE-WAITING"); try { Console.ReadKey(true); } catch (Exception) { } Console.WriteLine("FAKE-CLAUDE-GOT-KEY"); }
     return 7;
@@ -124,6 +126,9 @@ function Invoke-Tab([string]$shell, [string]$line, [string]$realDir, [bool]$sett
     [pscustomobject]@{ Screen = $screen; Rec = $rec; Code = $(if ($screen -match 'EXITCODE=(-?\d+)') { [int]$Matches[1] } else { $null }) }
 }
 $shellName = @{ cmd = "cmd"; powershell = "powershell"; pwsh = "pwsh"; gitbash = "bash" }
+$shimOnly = "$w\shim-only"; New-Item -ItemType Directory -Force $shimOnly | Out-Null
+Copy-Item -LiteralPath "$bin\haetty.exe" "$shimOnly\haetty.exe"
+[IO.File]::WriteAllText("$shimOnly\haetty.path", "$w\real\claude.exe")
 foreach ($shell in ($Shells -split ',')) {
     Write-Host "=== $shell"
     $r = Invoke-Tab $shell 'claude --model haiku "two words"' "$w\real" $true
@@ -164,6 +169,14 @@ foreach ($shell in ($Shells -split ',')) {
     $direct = @{ cmd = "`"$fake`" --wait"; powershell = "& '$fake' --wait"; pwsh = "& '$fake' --wait"; gitbash = "'$($fake -replace '\\', '/')' --wait" }[$shell] -replace '\\', '\\'
     $b = Invoke-Tab $shell $direct "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
     Ok (($null -eq $r.Code) -eq ($null -eq $b.Code) -and $r.Screen -notmatch 'Terminate batch') "$shell 9: after Ctrl+C in the real claude the next line typed fares as without the proxy (proxied: $($null -ne $r.Code), direct: $($null -ne $b.Code); $seen)"
+    $msg = if ($shell -eq 'cmd') { 'send t1 "100%" "a&b" "a\"b" "한글 두 단어" ""' } else { "send t1 '100%' 'a&b' 'a`"b' '한글 두 단어' ''" }
+    $typed = { param($program) @{ cmd = "`"$program`" $msg"; powershell = "& '$program' $msg"; pwsh = "& '$program' $msg"; gitbash = "'$($program -replace '\\', '/')' $msg" }[$shell] -replace '\\', '\\' }
+    $got = foreach ($program in "$shimOnly\haetty.exe", "$w\real\claude.exe") {
+        $r = Invoke-Tab $shell (& $typed $program) "$w\real" $true
+        (($r.Rec -split "`r?`n") | Where-Object { $_ -like 'arg=*' }) -join ' | '
+    }
+    Ok ($got[0] -match '^arg=send \| arg=t1 \| ' -and $got[0] -ceq $got[1]) "$shell 14: haetty send typed in the tab: the console haetty.exe hands every argument on as a program started directly gets it" "through haetty.exe: [$($got[0])] directly: [$($got[1])]"
+    if ($got[0] -ceq $got[1]) { Write-Host "INFO $shell 14: $($got[0])" }
 }
 if (($Shells -split ',') -contains 'gitbash') {
     $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\..\crates\haetty-cc\src\shell.rs"))

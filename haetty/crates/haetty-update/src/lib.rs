@@ -12,7 +12,7 @@ pub mod sign;
 pub mod state;
 #[cfg(feature = "test-support")]
 pub mod testkey;
-#[cfg(all(feature = "test-support", not(windows)))]
+#[cfg(feature = "test-support")]
 pub mod testserver;
 
 /// Milliseconds since the epoch.

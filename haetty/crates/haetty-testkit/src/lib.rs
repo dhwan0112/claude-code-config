@@ -22,6 +22,7 @@ use std::sync::OnceLock;
 
 #[cfg(windows)]
 pub mod fake;
+pub mod platform;
 
 struct Guard {
     root: PathBuf,

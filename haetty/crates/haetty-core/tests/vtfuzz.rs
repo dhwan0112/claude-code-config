@@ -5,23 +5,29 @@
 //! a Claude-Code-like stream, and recorded Claude Code output when
 //! `HAETTY_VT_CORPUS` names a folder of `*.raw` files (kept outside the
 //! repository; `recclaude.sh` in the session notes records them with an
-//! isolated home and a fake key). Unix only (sh, cat).
-#![cfg(unix)]
+//! isolated home and a fake key). On Unix sh and cat write the stream. On
+//! Windows a Windows PowerShell script writes the bytes to the console of a
+//! ConPTY, whose own parser reads them first and passes them on (the
+//! embedded ConPTY 1.25: the query flood reaches the engine whole); nothing
+//! reads the console's input there, with a reader or without.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use haetty_core::*;
+use haetty_testkit::platform::{os, shell};
 
 #[path = "common/vtgen.rs"]
 mod vtgen;
 use vtgen::{claude_like, grammar, mutate, Rng};
 
-fn spawn(script: &str, cols: u16, rows: u16) -> Session {
-    let spec = CommandSpec::new("sh").args(["-c", script]);
+fn spawn(unix: &str, windows: &str, cols: u16, rows: u16) -> Session {
+    let (program, args) = shell(os(unix, windows));
+    let spec = CommandSpec::new(program).args(args);
     let mut cfg = SessionConfig::new(spec);
     cfg.size = GridSize::new(cols, rows);
     cfg.scrollback_limit = 2_000_000;
+    cfg.pty.conpty_dir = cfg!(windows).then(|| haetty_testkit::root().join("conpty"));
     Session::spawn(cfg).expect("spawn")
 }
 
@@ -48,7 +54,14 @@ fn feed(dir: &Path, name: &str, data: &[u8], no_reader: bool) {
         "stty raw -echo; {drain}cat '{}'; printf '\\030\\033\\\\\\033c__END_{name}__'; exec sleep 30",
         f.display()
     );
-    let s = spawn(&script, 80, 24);
+    let windows = format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $o = [Console]::OpenStandardOutput(); \
+         $b = [IO.File]::ReadAllBytes('{}'); $o.Write($b, 0, $b.Length); \
+         $m = [Text.Encoding]::ASCII.GetBytes(\"$([char]24)$([char]27)$([char]92)$([char]27)c__END_{name}__\"); \
+         $o.Write($m, 0, $m.Length); $o.Flush(); Start-Sleep 30",
+        f.display()
+    );
+    let s = spawn(&script, &windows, 80, 24);
     wait_text(&s, &format!("__END_{name}__"), Duration::from_secs(90), name);
     s.handle.resize(GridSize::new(100, 30));
     let end = Instant::now() + Duration::from_secs(5);

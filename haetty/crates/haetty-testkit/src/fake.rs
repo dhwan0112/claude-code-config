@@ -21,6 +21,15 @@ pub fn powershell() -> PathBuf {
     root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
 }
 
+/// Git for Windows' bash, `%ProgramFiles%\Git\bin\bash.exe` (what a Git Bash tab runs); `None` when it is not there.
+pub fn git_bash() -> Option<PathBuf> {
+    let base = std::env::var_os("ProgramFiles")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| r"C:\Program Files".into(), PathBuf::from);
+    let bash = base.join(r"Git\bin\bash.exe");
+    bash.is_file().then_some(bash)
+}
+
 /// Writes `text` as a PowerShell script (UTF-8 with a byte order mark: PowerShell 5.1 reads a file without one as
 /// ANSI).
 pub fn write_script(path: &Path, text: &str) {

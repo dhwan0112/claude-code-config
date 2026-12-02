@@ -1,16 +1,42 @@
 //! End-to-end tests: a real child in a real PTY, the real libghostty-vt
-//! engine. Unix only for now (they use python3 and sh as test programs).
-#![cfg(unix)]
+//! engine. The test programs are python3 and sh; on Windows the sh scripts
+//! have Windows PowerShell counterparts that run in a ConPTY, and the two
+//! tests with the python3 probe stay Unix only.
 
 use std::time::{Duration, Instant};
 
 use haetty_core::*;
+use haetty_testkit::platform::{os, shell};
 
+#[cfg(unix)]
 const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/helpers/probe.py");
 
-fn spawn(args: &[&str], cols: u16, rows: u16) -> Session {
-    let spec = CommandSpec::new(args[0]).args(&args[1..]);
-    let mut cfg = SessionConfig::new(spec);
+/// Windows: what every PowerShell script here starts with. `w` writes its text to the console as it is (escape
+/// sequences too), `val` gives a variable's value or `unset`; `$e`, `$a` and `$st` are ESC, BEL and ST.
+const PS: &str = "$e = [char]27; $a = [char]7; $st = \"$e\" + [char]92; \
+     [Console]::OutputEncoding = [Text.Encoding]::UTF8; function w($t) { [Console]::Write($t) }; \
+     function val($n) { $x = [Environment]::GetEnvironmentVariable($n); if ($null -eq $x) { 'unset' } else { $x } }; ";
+
+/// The command line of the script `unix` under `sh -c`; on Windows of `windows` under Windows PowerShell, after
+/// [`PS`].
+fn sh(unix: &str, windows: &str) -> Vec<String> {
+    let (program, mut args) = shell(os(unix, &format!("{PS}{windows}")));
+    args.insert(0, program);
+    args
+}
+
+fn command<S: AsRef<str>>(args: &[S]) -> CommandSpec {
+    CommandSpec::new(args[0].as_ref()).args(args[1..].iter().map(|a| a.as_ref()))
+}
+
+/// A session's configuration whose ConPTY files (Windows) go to the test run's directory, not `%LOCALAPPDATA%`.
+fn config(command: CommandSpec) -> SessionConfig {
+    let conpty_dir = cfg!(windows).then(|| haetty_testkit::root().join("conpty"));
+    SessionConfig { pty: PtyOptions { conpty_dir, ..Default::default() }, ..SessionConfig::new(command) }
+}
+
+fn spawn<S: AsRef<str>>(args: &[S], cols: u16, rows: u16) -> Session {
+    let mut cfg = config(command(args));
     cfg.size = GridSize::new(cols, rows);
     Session::spawn(cfg).expect("spawn")
 }
@@ -35,11 +61,13 @@ fn wait_text(s: &Session, text: &str, timeout: Duration) -> Vec<SessionEvent> {
     }
 }
 
+#[cfg(unix)]
 fn screen_lines(s: &Session) -> Vec<String> {
     let snap = s.handle.snapshot().unwrap();
     (0..snap.rows).map(|y| snap.row_text(y)).collect()
 }
 
+#[cfg(unix)]
 fn line_with(s: &Session, prefix: &str) -> String {
     screen_lines(s)
         .into_iter()
@@ -47,6 +75,8 @@ fn line_with(s: &Session, prefix: &str) -> String {
         .unwrap_or_else(|| panic!("no line starting with {prefix:?}"))
 }
 
+/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
+#[cfg(unix)]
 #[test]
 fn answers_startup_queries() {
     let s = spawn(&["python3", PROBE, "queries"], 100, 30);
@@ -63,6 +93,8 @@ fn answers_startup_queries() {
     assert!(line_with(&s, "DA1=").starts_with("DA1=\\e[?62;"));
 }
 
+/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
+#[cfg(unix)]
 #[test]
 fn encodes_keys_mouse_paste_focus() {
     let s = spawn(&["python3", PROBE, "echo-input", "1006", "1003", "2004", "1004", "kitty=1"], 80, 30);
@@ -96,7 +128,9 @@ fn encodes_keys_mouse_paste_focus() {
 #[test]
 fn osc_events_title_notification_progress_bell() {
     let script = r#"printf '\033]0;my title\007'; printf '\033]9;needs input\007'; printf '\033]777;notify;T;B\033\\'; printf '\033]9;4;1;40\007'; printf '\007'; echo end"#;
-    let s = spawn(&["sh", "-c", script], 40, 5);
+    let windows =
+        r#"w "${e}]0;my title${a}${e}]9;needs input${a}${e}]777;notify;T;B${st}${e}]9;4;1;40${a}${a}"; 'end'"#;
+    let s = spawn(&sh(script, windows), 40, 5);
     let evs = wait_text(&s, "end", Duration::from_secs(5));
     // Give queued events a moment.
     let mut evs = evs;
@@ -118,14 +152,16 @@ fn osc_events_title_notification_progress_bell() {
     assert_eq!(s.handle.snapshot().unwrap().title, "my title");
 }
 
+/// Windows: the watch is longer, as Windows PowerShell starts slower than sh.
 #[test]
 fn synchronized_output_holds_wakeups() {
     // Begin a synchronized update, draw, wait 400 ms, end it.
     let script = r#"sleep 0.3; printf '\033[?2026hhalf'; sleep 0.4; printf ' done\033[?2026l'; sleep 0.5"#;
-    let s = spawn(&["sh", "-c", script], 40, 5);
+    let windows = r#"Start-Sleep -Milliseconds 300; w "${e}[?2026hhalf"; Start-Sleep -Milliseconds 400; w " done${e}[?2026l"; Start-Sleep -Milliseconds 500"#;
+    let s = spawn(&sh(script, windows), 40, 5);
     let t0 = Instant::now();
     let mut wakeups = vec![];
-    while t0.elapsed() < Duration::from_millis(1100) {
+    while t0.elapsed() < Duration::from_millis(if cfg!(windows) { 4000 } else { 1100 }) {
         if let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(20)) {
             wakeups.push(t0.elapsed());
             let snap = s.handle.snapshot().unwrap(); // re-arm
@@ -137,17 +173,20 @@ fn synchronized_output_holds_wakeups() {
     assert!(!wakeups.is_empty());
 }
 
+/// Windows: the watch is longer, as Windows PowerShell starts slower than sh, and the child sleeps past it, so that
+/// a redraw at the child's end cannot count. PowerShell's start alone takes longer than the lower bound, which
+/// therefore says little there.
 #[test]
 fn sync_timeout_forces_redraw() {
     // An application that never ends the update must not freeze the screen.
     let script = r#"printf '\033[?2026hstuck'; sleep 2"#;
-    let mut cfg = SessionConfig::new(CommandSpec::new("sh").args(["-c", script]));
+    let mut cfg = config(command(&sh(script, r#"w "${e}[?2026hstuck"; Start-Sleep 8"#)));
     cfg.size = GridSize::new(40, 5);
     cfg.sync_timeout = Duration::from_millis(200);
     let s = Session::spawn(cfg).unwrap();
     let t0 = Instant::now();
     let mut got = None;
-    while t0.elapsed() < Duration::from_millis(1500) {
+    while t0.elapsed() < Duration::from_millis(if cfg!(windows) { 5000 } else { 1500 }) {
         if let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(20)) {
             if s.handle.snapshot().unwrap().contains("stuck") {
                 got = Some(t0.elapsed());
@@ -161,7 +200,8 @@ fn sync_timeout_forces_redraw() {
 
 #[test]
 fn resize_reaches_child() {
-    let s = spawn(&["sh", "-c", "stty size; read x; stty size; sleep 0.2"], 50, 10);
+    let windows = r#"$size = { "$([Console]::WindowHeight) $([Console]::WindowWidth)" }; & $size; [void][Console]::ReadLine(); & $size; Start-Sleep -Milliseconds 200"#;
+    let s = spawn(&sh("stty size; read x; stty size; sleep 0.2", windows), 50, 10);
     wait_text(&s, "10 50", Duration::from_secs(5));
     s.handle.resize(GridSize::new(70, 20));
     // Let the resize land before the child asks again.
@@ -174,7 +214,8 @@ fn resize_reaches_child() {
 
 #[test]
 fn cell_attributes_and_wide_chars() {
-    let s = spawn(&["sh", "-c", r#"printf '\033[1;38;2;255;0;0mR\033[0m한x\n'; sleep 0.3"#], 20, 3);
+    let script = r#"printf '\033[1;38;2;255;0;0mR\033[0m한x\n'; sleep 0.3"#;
+    let s = spawn(&sh(script, r#"w "${e}[1;38;2;255;0;0mR${e}[0m한x`n"; Start-Sleep -Milliseconds 300"#), 20, 3);
     wait_text(&s, "R한x", Duration::from_secs(5));
     let snap = s.handle.snapshot().unwrap();
     let r = snap.cell(0, 0).unwrap();
@@ -193,7 +234,8 @@ fn cell_attributes_and_wide_chars() {
 fn variation_selectors_stay_in_cell_text() {
     // ⏸ VS16, ⚠ VS15.
     let script = r#"printf 'A\342\217\270\357\270\217B\342\232\240\357\270\216C\n\033[?2027hA\342\217\270\357\270\217B\342\232\240\357\270\216C\nEND\n'; sleep 0.3"#;
-    let s = spawn(&["sh", "-c", script], 20, 4);
+    let windows = r#"$t = "A$([char]0x23F8)$([char]0xFE0F)B$([char]0x26A0)$([char]0xFE0E)C"; w "$t`n${e}[?2027h$t`nEND`n"; Start-Sleep -Milliseconds 300"#;
+    let s = spawn(&sh(script, windows), 20, 4);
     wait_text(&s, "END", Duration::from_secs(5));
     let snap = s.handle.snapshot().unwrap();
     for y in 0..2 {
@@ -210,9 +252,9 @@ fn variation_selectors_stay_in_cell_text() {
 
 #[test]
 fn reports_exit_and_strips_tmux_env() {
-    let spec =
-        CommandSpec::new("sh").args(["-c", "echo TMUX=${TMUX-unset} TERM=$TERM; exit 3"]).env("TMUX", "/tmp/fake,1,0");
-    let mut cfg = SessionConfig::new(spec);
+    let windows = r#""TMUX=$(val TMUX) TERM=$env:TERM"; exit 3"#;
+    let spec = command(&sh("echo TMUX=${TMUX-unset} TERM=$TERM; exit 3", windows)).env("TMUX", "/tmp/fake,1,0");
+    let mut cfg = config(spec);
     // An explicit TMUX from the caller wins over the default removal...
     cfg.size = GridSize::new(60, 4);
     let s = Session::spawn(cfg).unwrap();
@@ -228,7 +270,8 @@ fn reports_exit_and_strips_tmux_env() {
 
     // ...and without it, TMUX is removed.
     std::env::set_var("TMUX", "/tmp/outer,1,0");
-    let s = spawn(&["sh", "-c", "echo TMUX=${TMUX-unset}; sleep 0.2"], 60, 4);
+    let windows = r#""TMUX=$(val TMUX)"; Start-Sleep -Milliseconds 200"#;
+    let s = spawn(&sh("echo TMUX=${TMUX-unset}; sleep 0.2", windows), 60, 4);
     wait_text(&s, "TMUX=unset", Duration::from_secs(5));
 }
 
@@ -237,14 +280,15 @@ fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
     // Inherited from the environment haetty runs in (a Claude Code shell): removed in the child...
     std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
     std::env::set_var("CLAUDE_PID", "1");
-    let s = spawn(&["sh", "-c", "echo M=${CLAUDE_CODE_CHILD_SESSION-unset}/${CLAUDE_PID-unset}; sleep 0.2"], 60, 4);
+    let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)/$(val CLAUDE_PID)"; Start-Sleep -Milliseconds 200"#;
+    let s = spawn(&sh("echo M=${CLAUDE_CODE_CHILD_SESSION-unset}/${CLAUDE_PID-unset}; sleep 0.2", windows), 60, 4);
     wait_text(&s, "M=unset/unset", Duration::from_secs(5));
     std::env::remove_var("CLAUDE_CODE_CHILD_SESSION");
     std::env::remove_var("CLAUDE_PID");
     // ...and a value the caller sets itself wins, as TMUX does.
-    let mut cfg = SessionConfig::new(
-        CommandSpec::new("sh")
-            .args(["-c", "echo M=${CLAUDE_CODE_CHILD_SESSION-unset}; sleep 0.2"])
+    let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)"; Start-Sleep -Milliseconds 200"#;
+    let mut cfg = config(
+        command(&sh("echo M=${CLAUDE_CODE_CHILD_SESSION-unset}; sleep 0.2", windows))
             .env("CLAUDE_CODE_CHILD_SESSION", "explicit"),
     );
     cfg.size = GridSize::new(60, 4);
@@ -252,10 +296,14 @@ fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
     wait_text(&s, "M=explicit", Duration::from_secs(5));
 }
 
+/// Windows: the shell is cmd (it starts fast enough for the three seconds) and the job a `ping` on the same console.
 #[test]
 fn exit_reported_even_if_pty_stays_open() {
     // A background job inherits the PTY and outlives the shell.
+    #[cfg(unix)]
     let s = spawn(&["sh", "-c", "sleep 5 & echo started; exit 7"], 40, 4);
+    #[cfg(windows)]
+    let s = spawn(&["cmd.exe", "/d", "/c", "start /b ping -n 6 127.0.0.1 >nul & echo started & exit 7"], 40, 4);
     let t0 = Instant::now();
     let mut status = None;
     while t0.elapsed() < Duration::from_secs(3) && status.is_none() {
@@ -278,7 +326,12 @@ fn theme_answers_colour_queries_and_colours_cells() {
         r"printf '\033]10;?\033\\\033]11;?\033\\\033]12;?\033\\'; sleep 0.3; ",
         r"printf '\033[31mA\033[91mB\033[38;5;3mC\033[38;5;16mD\033[38;5;196mE\033[38;5;231mF\033[38;5;232mG\033[38;5;255mH\033[0mI|\n'; sleep 1"
     );
-    let mut cfg = SessionConfig::new(CommandSpec::new("sh").args(["-c", script]));
+    let windows = concat!(
+        r#"w "${e}]4;1;?${st}${e}]4;9;?${st}${e}]4;3;?${st}${e}]4;16;?${st}${e}]4;196;?${st}${e}]4;232;?${st}${e}]4;255;?${st}"; "#,
+        r#"w "${e}]10;?${st}${e}]11;?${st}${e}]12;?${st}"; Start-Sleep -Milliseconds 300; "#,
+        r#"w "${e}[31mA${e}[91mB${e}[38;5;3mC${e}[38;5;16mD${e}[38;5;196mE${e}[38;5;231mF${e}[38;5;232mG${e}[38;5;255mH${e}[0mI|`n"; Start-Sleep 1"#
+    );
+    let mut cfg = config(command(&sh(script, windows)));
     cfg.size = GridSize::new(40, 5);
     cfg.apply_theme(&t);
     cfg.trace_replies = true;
@@ -331,7 +384,11 @@ fn theme_change_while_running() {
         r"stty -echo; printf '\033[31mRED\033[0m|\n'; read x; ",
         r"printf '\033]4;1;?\033\\\033]11;?\033\\'; printf 'ASKED\n'; sleep 1"
     );
-    let mut cfg = SessionConfig::new(CommandSpec::new("sh").args(["-c", script]));
+    let windows = concat!(
+        r#"w "${e}[31mRED${e}[0m|`n"; [void][Console]::ReadLine(); "#,
+        r#"w "${e}]4;1;?${st}${e}]11;?${st}"; w "ASKED`n"; Start-Sleep 1"#
+    );
+    let mut cfg = config(command(&sh(script, windows)));
     cfg.size = GridSize::new(30, 4);
     cfg.apply_theme(&classic);
     cfg.trace_replies = true;
@@ -354,7 +411,7 @@ fn theme_change_while_running() {
         assert!(Instant::now() < end, "text on the screen kept its old colour: {:?}", snap.cell(0, 0).unwrap().fg);
         std::thread::sleep(Duration::from_millis(50));
     }
-    s.handle.write(b"\n".to_vec());
+    s.handle.write(os("\n", "\r").as_bytes().to_vec());
     let events = wait_text(&s, "ASKED", Duration::from_secs(10));
     let mut replies = String::new();
     for ev in events.iter().chain(s.events.try_iter().collect::<Vec<_>>().iter()) {

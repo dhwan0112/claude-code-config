@@ -81,7 +81,10 @@ public static class HW {
 $script:P = 0; $script:F = 0
 function Ok($what) { $script:P++; Write-Host "PASS $what" }
 function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
-function Total($name) { Write-Host "TOTAL ${name}: $script:P passed, $script:F failed" }
+function Total($name, [switch]$Stopped) {
+    Write-Host "TOTAL ${name}: $script:P passed, $script:F failed"
+    Complete-HaettyRun $(if ($Stopped) { 2 } else { $script:F })
+}
 
 # These scripts type into a haetty window with SendInput, which goes to whatever window is in the foreground.
 # So they run only on a desktop nobody is using: no input for $MinIdle seconds (else SKIP, exit 77), and they stop
@@ -124,8 +127,8 @@ function Require-Idle {
 # somebody uses the computer — stop before sending anything more.
 function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
 
-function New-HaettyRun([string]$Name) {
-    Require-Idle
+function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
+    if (-not $NoDesktop) { Require-Idle }
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
     Set-HaettyClaudeGuard
     $w = Join-Path $run $Name; Assert-HaettyPath $w
@@ -184,11 +187,11 @@ function Front {
 function Keys([string]$k, [int]$WaitMs = 600) {
     if (Someone-Active) {
         Write-Host "STOP: keyboard or mouse input from somebody else; no more keys are sent"
-        Stop-Gui; Total "aborted"; exit 2
+        Stop-Gui; Total "aborted" -Stopped; exit 2
     }
     if (-not (Front)) {
         Bad "focus" "the haetty window is not in the foreground: stopping without sending more keys ($k)"
-        Stop-Gui; Total "aborted"; exit 2
+        Stop-Gui; Total "aborted" -Stopped; exit 2
     }
     [System.Windows.Forms.SendKeys]::SendWait($k); $script:LastSent = Last-Input; Start-Sleep -Milliseconds $WaitMs
 }
@@ -198,8 +201,8 @@ function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}"
 # nothing unless the haetty window is in front. ($X, $Y) are pixels in the window's client area.
 function Client-Size { $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
 function Move-To([int]$X, [int]$Y, [int]$WaitMs = 400) {
-    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; the pointer is not moved"; Stop-Gui; Total "aborted"; exit 2 }
-    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: the pointer is not moved"; Stop-Gui; Total "aborted"; exit 2 }
+    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; the pointer is not moved"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: the pointer is not moved"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
     [void][HW]::SetCursorPos($p.x, $p.y)
     [HW]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)   # a zero move: the window gets a pointer-moved message

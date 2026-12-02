@@ -72,6 +72,30 @@ pub fn daemon(dir: &Path, ep: &Endpoint) -> Child {
     c.spawn().expect("start daemon")
 }
 
+/// Closes every session of the daemon and waits until it has none and their programs, with everything those
+/// started, have ended. A test that kills its daemon calls this first: on Windows a session's programs and their
+/// console host stay behind when their daemon is killed (a Git Bash tab's bash, a script a fake claude runs), and a
+/// session leaves the daemon's list before its console is closed.
+pub fn close_sessions(client: &Client) {
+    let sessions = client.list_sessions().unwrap_or_default();
+    let mut programs: Vec<u32> = sessions.iter().filter_map(|s| s.pid).collect();
+    let mut seen = 0;
+    while seen < programs.len() {
+        let started = children(programs[seen]);
+        programs.extend(started);
+        seen += 1;
+    }
+    for s in &sessions {
+        let _ = client.close(&s.id);
+    }
+    let end = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < end
+        && (client.list_sessions().is_ok_and(|v| !v.is_empty()) || programs.iter().any(|p| alive(*p)))
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub fn connect(ep: &Endpoint, name: &str) -> Client {
     let end = Instant::now() + Duration::from_secs(10);
     loop {

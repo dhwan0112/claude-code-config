@@ -2,32 +2,43 @@
 # Linux cannot: Schannel with the test CA (HAETTY_UPDATE_TEST_ROOT), the junction `current` (form a), the Start
 # menu shortcut through `current`, and replacing the running haetty.exe (form b).
 #   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-#   pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.exe -Ca C:\...\TEST-ONLY-ca.pem
-#        [-WslServer Ubuntu:/home/<you>/…/haetty/target/debug/examples/fake_release_server] [-Server C:\...\start-server.cmd]
-#        [-SetupOnly]
-# Old and New are `--features update-test` builds with HAETTY_BUILD_VERSION 0.90.0 / 0.90.1 and HAETTY_BUILD_COMMIT
-# aaaaaaaaaaaa0000000000000000000000000000 / bbbbbbbbbbbb0000000000000000000000000000 (the same as update.sh).
-# The release server is Linux-only (rustls is not in the Windows build): `fake_release_server` runs in WSL on this
-# script's folder $W\srv (as /mnt/<drive>/…); WSL 2 forwards localhost, which the TEST-ONLY certificate names.
-# -WslServer names it; without it the path comes from HAETTY_HEAVY_SH (<distro>:<…>/tools/heavy.sh). -Server instead
-# starts a program of yours with the folder as its argument.
+#   pwsh -File update.ps1 -From C:\...\update-test [-SetupOnly]
+#   pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.exe -Server C:\...\fake_release_server.exe
+#        [-Ca C:\...\TEST-ONLY-ca.pem] [-SetupOnly]
+# -From is the folder `tools\build.ps1 -UpdateTest` prints: haetty-0.90.0.exe, haetty-0.90.1.exe (`--features
+# update-test` builds with HAETTY_BUILD_VERSION 0.90.0 / 0.90.1 and HAETTY_BUILD_COMMIT
+# aaaaaaaaaaaa0000000000000000000000000000 / bbbbbbbbbbbb0000000000000000000000000000, the same as update.sh) and
+# fake_release_server.exe, the TEST-ONLY HTTPS release server (crates\haetty-update\examples), which is started with
+# this run's folder $W\srv as its argument and stopped by its PID. -Ca: the test CA the client trusts (default: the
+# checkout's crates\haetty-update\tests\TEST-ONLY-ca.pem).
 # Form (a): 0.90.0 as a version folder and junction -> the panel's Download and install -> Restart now -> 0.90.1 runs
 # with the tab back -> Roll back -> 0.90.0 again; a version that ends at once (0.90.2) is rolled back by the restart's
 # watch. Form (b): a single haetty.exe replaced while it runs, haetty.exe.old gone at the next start. The windows run
 # without HAETTY_INSTANCE (the update needs the stable instance's rules) with every folder inside the run directory:
 # own pipe, state, config, LOCALAPPDATA and APPDATA. The real install folder and Start menu are compared before
-# and after. -SetupOnly: everything up to the first window (no key is sent), to check the plumbing.
+# and after. -SetupOnly: everything up to the first window (no key is sent, so it runs while the desktop is in use),
+# to check the plumbing.
 # The haetty window must stay in the foreground while it runs.
 param(
-    [Parameter(Mandatory = $true)][string]$Old,
-    [Parameter(Mandatory = $true)][string]$New,
-    [Parameter(Mandatory = $true)][string]$Ca,
-    [string]$WslServer,
+    [string]$From,
+    [string]$Old,
+    [string]$New,
     [string]$Server,
+    [string]$Ca,
     [switch]$SetupOnly
 )
+if ($From) {
+    if (-not $Old) { $Old = Join-Path $From "haetty-0.90.0.exe" }
+    if (-not $New) { $New = Join-Path $From "haetty-0.90.1.exe" }
+    if (-not $Server) { $Server = Join-Path $From "fake_release_server.exe" }
+}
+if (-not $Ca) { $Ca = Join-Path $PSScriptRoot "..\..\..\crates\haetty-update\tests\TEST-ONLY-ca.pem" }
+foreach ($f in $Old, $New, $Server, $Ca) {
+    if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "update.ps1: missing '$f' (-From <the folder tools\build.ps1 -UpdateTest prints>, or -Old, -New and -Server)" }
+}
+$Old, $New, $Server, $Ca = $Old, $New, $Server, $Ca | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath }
 . (Join-Path $PSScriptRoot "lib.ps1")
-$W = New-HaettyRun "update"
+$W = New-HaettyRun "update" -NoDesktop:$SetupOnly
 if (-not $W) { throw "update.ps1: no run folder (lib.ps1 failed)" }
 $A = "aaaaaaaaaaaa0000000000000000000000000000"; $B = "bbbbbbbbbbbb0000000000000000000000000000"; $C = "cccccccccccc0000000000000000000000000000"
 # The real install and Start menu, before (the real profile was kept by test-guard.ps1 before anything was redirected).
@@ -57,7 +68,6 @@ function Run-Exe([string]$File, [string[]]$Arguments) {
     @{ rc = $p.ExitCode; out = $o; err = $e }
 }
 function Version-Of([string]$File) { ((Run-Exe $File @("--version")).out).Trim() }
-function To-Wsl([string]$p) { "/mnt/" + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
 
 # 0.90.2: a program that answers --version correctly and ends at once otherwise (the install's own check passes;
 # the restart's watch must notice). Compiled here with Windows PowerShell 5.1 (it can write an .exe).
@@ -82,27 +92,13 @@ function Release([string]$Ver, [string]$Commit, [string]$Binary) {
 Release "0.90.1" $B $New
 
 # The release server.
-$srvProc = $null; $wslDistro = $null
-if ($Server) { $srvProc = Start-Process $Server -ArgumentList "$W\srv" -PassThru -WindowStyle Hidden }
-else {
-    if (-not $WslServer -and $env:HAETTY_HEAVY_SH -match '^([^:]+):(/.+)/tools/heavy\.sh$') { $WslServer = "$($Matches[1]):$($Matches[2])/target/debug/examples/fake_release_server" }
-    if ($WslServer -notmatch '^([^:]+):(/.+)$') { throw "update.ps1: give -WslServer <distro>:<path of fake_release_server> (or -Server)" }
-    $wslDistro = $Matches[1]; $bin = $Matches[2]
-    # Its Linux PID goes to srv/pid, so the end can stop exactly that process.
-    # (An argument list of its own: Start-Process would split the bash command at its spaces.)
-    $lx = To-Wsl "$W\srv"
-    $psi = New-Object System.Diagnostics.ProcessStartInfo "wsl.exe"
-    foreach ($a in @("-d", $wslDistro, "--exec", "bash", "-c", "echo `$`$ > '$lx/pid'; exec '$bin' '$lx'")) { [void]$psi.ArgumentList.Add($a) }
-    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
-    $srvProc = [System.Diagnostics.Process]::Start($psi)
-}
+$srvProc = Start-Process $Server -ArgumentList "`"$W\srv`"" -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 100 -and -not (Test-Path "$W\srv\port"); $i++) { Start-Sleep -Milliseconds 100 }
 if (-not (Test-Path "$W\srv\port")) { Bad "release server" "no port file in $W\srv"; Total "update.ps1"; exit 1 }
 $port = (Get-Content "$W\srv\port").Trim()
 [IO.File]::WriteAllText("$W\cfg\config", "update-url = https://localhost:$port/r`n")
 function Stop-Server {
-    if ($wslDistro -and (Test-Path "$W\srv\pid")) { & wsl.exe -d $wslDistro --exec kill (Get-Content "$W\srv\pid").Trim() 2>$null }
-    if ($srvProc -and -not $srvProc.HasExited) { Stop-Process -Id $srvProc.Id -ErrorAction SilentlyContinue }
+    if ($srvProc -and -not $srvProc.HasExited) { Stop-Process -Id $srvProc.Id -Force -ErrorAction SilentlyContinue }
 }
 
 # 0.90.0 installed as a version folder and the junction, through the layout code itself.

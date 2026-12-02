@@ -28,7 +28,7 @@ if (-not (Test-HaettyHeavyWsl)) {
     $el = [int]((Get-Date) - $t0).TotalSeconds
     Ok ($el -ge 5) "a third job started only after one ended ($el s)"
     Ok ((Waited "win-three") -ge 5) "log: the third job waited $(Waited 'win-three') s"
-    $a.WaitForExit(); $b.WaitForExit()
+    foreach ($j in $a, $b) { if (-not $j.WaitForExit(120000)) { $j.Kill() } }
 
     $out = & $pw -NoProfile -File $hp -Label "outer" -- $pw -NoProfile -File $hp -Label "nested" -- powershell -NoProfile -Command 'Write-Output "slot=$env:HAETTY_HEAVY_SLOT"'
     Ok ((@($out) -match '^slot=\d').Count -eq 1 -and (Waited "nested") -eq -1) "a nested heavy.ps1 ran in the outer slot ($out)"
@@ -74,7 +74,7 @@ $t0 = Get-Date
 $el = [int]((Get-Date) - $t0).TotalSeconds
 Ok ($el -ge 6) "Windows job started only after a WSL job ended ($el s)"
 Ok ((Waited "windows: win-three") -ge 6) "log: Windows job waited $(Waited 'windows: win-three') s"
-$a.WaitForExit(); $b.WaitForExit()
+foreach ($j in $a, $b) { if (-not $j.WaitForExit(120000)) { $j.Kill() } }
 
 # 2. Two Windows jobs hold both slots; a WSL job waits.
 $c = Hidden $pw "-NoProfile -File `"$hp`" -Label win-one -- powershell -NoProfile -Command Start-Sleep 12"
@@ -86,7 +86,7 @@ $t0 = Get-Date
 $el = [int]((Get-Date) - $t0).TotalSeconds
 Ok ($el -ge 5) "WSL job started only after a Windows job ended ($el s)"
 Ok ((Waited "wsl-three") -ge 5) "log: WSL job waited $(Waited 'wsl-three') s"
-$c.WaitForExit(); $e.WaitForExit()
+foreach ($j in $c, $e) { if (-not $j.WaitForExit(120000)) { $j.Kill() } }
 
 # 3. Nested: a WSL heavy.sh inside a Windows slot takes no second slot (HAETTY_HEAVY_SLOT through WSLENV).
 $out = & $pw -NoProfile -File $hp -Label "win-outer" -- wsl.exe -d $d --exec bash $sh --label nested -- bash -c 'echo slot=$HAETTY_HEAVY_SLOT'

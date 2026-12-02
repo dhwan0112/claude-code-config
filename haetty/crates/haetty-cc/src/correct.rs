@@ -487,7 +487,7 @@ mod tests {
         let ps = path.to_str().unwrap().to_string();
         std::fs::write(&path, "one\ntwo\nthree\nfour\n").unwrap();
         let mut s = Signals::default();
-        let w = format!(r#"{{"file_path":"{ps}","content":"x"}}"#);
+        let w = format!(r#"{{"file_path":{ps:?},"content":"x"}}"#);
         assert!(feed_with(&mut s, &[up(), tool("PostToolUse", "Write", "w1", &w), stop()], &reader).is_empty());
         std::fs::write(&path, "one\nTWO\nTHREE\nfour\n").unwrap();
         let c = feed_with(&mut s, &[up()], &reader);
@@ -513,7 +513,7 @@ mod tests {
         let ps = path.to_str().unwrap().to_string();
         std::fs::write(&path, "one\n").unwrap();
         let mut s = Signals::default();
-        let w = format!(r#"{{"file_path":"{ps}","content":"x"}}"#);
+        let w = format!(r#"{{"file_path":{ps:?},"content":"x"}}"#);
         let b = r#"{"command":"fmt"}"#;
         feed_with(
             &mut s,

@@ -58,26 +58,25 @@ Stages:
   5. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
      with 1-4.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
-- **PW: what is left on Windows** (the Windows PC, branch `windows/2026-12-03-pw2` on the new `main`; its brief:
-  "For the Windows PC" in [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). `windows/2026-12-02-pw`
-  (71 commits to `58d3e18`, record [history/2026-12-02-pw.md](history/2026-12-02-pw.md)) is merged (`6b1ded8`).
-  - W9, the panel's update (`update.ps1`: Restart now, Roll back) needs a release server on Windows, and
-    `fake_release_server` links rustls, which the Windows build does not. Proposal (kramers, 2026-12-02): on Windows
-    the test server takes `native_tls::TlsAcceptor` with `Identity::from_pkcs8` of the TEST-ONLY certificate and key
-    (native-tls 0.2.18 is in the Windows build already, through ureq; the key file is PKCS#8): no rustls or ring there.
-  - The whole catch-up run (`tools/windows-catchup.ps1`): `orchestrator`, `settings`, `update`, the soaks; a display
-    scale other than 100 % and a non-elevated window.
-  - `sidebar.ps1` again (18/20 before its script fix; the saved tab name changed again on kramers, `3a34d1f`: a cmd
-    tab is saved as `cmd`).
-  - Test files not moved: `shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`,
-    `proxy.rs`; in `daemon.rs` the proxy's saved arguments and the socket-path test; in `update.rs` another host's
-    redirect, the slow server and `/dev/full`.
-  - PL (2026-12-01): Windows reference frames `lessons-*`, a Windows `lessons.sh`, the lessons lock on NTFS.
-  - Left from earlier stages: "Move tab to new window" and `handoff --to new-window`, `haetty ask`/`send` quoting from
-    cmd and PowerShell (PT); a real Claude Code with the editor server and with Ctrl+C in a proxied tab; the night-run
-    items from P9 (`NOT-RUN (foreground)`, the hand-over).
-  - The PW merge (2026-12-02): `test-guard.ps1` and the `.ps1` scripts get `test-guard.sh`'s sweep and bounded waits
-    (RULES #138, #139); Windows versions of `title-save.sh` and `real-claude-check.sh`.
+- **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
+  `windows/2026-12-02-pw` is merged (`6b1ded8`); **`windows/2026-12-03-pw2`** (on `e261325`, record
+  [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md), its "For kramers") waits for the Linux gate and the merge.
+  - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window, about an
+    hour; nothing below ran in a window yet): `sidebar` (the saved name `cmd`), the new `title-save`, `real-claude`,
+    `lessons`, `update` (the panel's Download and install, Restart now, Roll back, the single file; the release
+    server now runs on Windows), `orchestrator`, `settings`, `focus-probe`, the soaks; a display scale other than
+    100 % and a non-elevated window.
+  - Test files: all moved. Unix only on purpose: the zsh half of `shell.rs`, the two tests of `session.rs` with the
+    python3 probe (a termios program), `daemon.rs`' socket-path test and its in-process test of the proxy's saved
+    arguments (checked on Windows in `tests/proxy.rs`), `/dev/full` in `update.rs`.
+  - Left from earlier stages: `handoff --to new-window` (PT); a real Claude Code with the editor server and with
+    Ctrl+C in a proxied tab; the night-run items from P9 (`NOT-RUN (foreground)`, the hand-over).
+  - Open defect: a daemon that is killed or crashes can leave a session's programs and their console host running
+    (seen after tests, 2026-12-02: a Git Bash tab's `bash.exe`; a PowerShell script a fake claude had started;
+    closing a tab the normal way leaves nothing; `daemon-crash.ps1` checks one PowerShell tab only).
+  - The Windows gate's Linux type check leaves out the Ghostty engine and haetty-vtdiff; no Linux test runs there.
+  - Proposal (protected area, not done): the merged settings file the claude proxy writes on Windows takes its
+    folder's access list; the daemon's own files are the user's alone (`owner_only`).
   - P4 (2026-12-02): the Windows reference frame `sessions-overlay` (new); the session browser with transcripts under
     `%USERPROFILE%\.claude`.
 

@@ -109,8 +109,8 @@ function Cell-X([int]$Col) { $script:OX + $Col * $script:CW + [int]($script:CW /
 function Cell-Y([int]$Row) { $script:OY + $Row * $script:CH + [int]($script:CH / 2) }
 
 function Guard-Pointer([string]$What) {
-    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; $What not done"; Stop-Gui; Total "aborted"; exit 2 }
-    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted"; exit 2 }
+    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
 }
 function Pointer-To([int]$X, [int]$Y) {
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
@@ -173,8 +173,10 @@ function Start-Cli([string[]]$Arguments, [hashtable]$Env = @{}, [string]$Cwd = "
 }
 function Finish-Cli($P, [int]$TimeoutMs = 60000) {
     if (-not $P.WaitForExit($TimeoutMs)) { Stop-Process -Id $P.Id -Force -ErrorAction SilentlyContinue; [void]$P.WaitForExit(5000) }
-    $P.WaitForExit()
-    [pscustomobject]@{ rc = $P.ExitCode; out = $P.OutTask.Result.TrimEnd(); err = $P.ErrTask.Result.TrimEnd(); all = ($P.OutTask.Result + $P.ErrTask.Result).TrimEnd() }
+    [void][System.Threading.Tasks.Task]::WaitAll(@($P.OutTask, $P.ErrTask), 10000)
+    $o = if ($P.OutTask.IsCompleted) { $P.OutTask.Result } else { "" }
+    $e = if ($P.ErrTask.IsCompleted) { $P.ErrTask.Result } else { "" }
+    [pscustomobject]@{ rc = $P.ExitCode; out = $o.TrimEnd(); err = $e.TrimEnd(); all = ($o + $e).TrimEnd() }
 }
 function Run-Cli([string[]]$Arguments, [hashtable]$Env = @{}, [string]$Cwd = "", [int]$TimeoutMs = 60000) {
     Finish-Cli (Start-Cli $Arguments $Env $Cwd) $TimeoutMs
