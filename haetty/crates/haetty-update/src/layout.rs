@@ -276,24 +276,50 @@ pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, S
     Ok(prev.filter(|p| p != name))
 }
 
+/// An installed version: a real folder of the versions folder holding `INSTALLED`. Never the link (on Windows the
+/// junction `current` lies in the versions folder), another link, or a staging folder (`.<name>.partial`); only
+/// [`list`] makes one, so [`prune`] and a rollback target name versions only.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Version {
+    name: String,
+    active: bool,
+    installed: String,
+}
+
+impl Version {
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the link points at it.
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    /// The `installed=` time of its `INSTALLED` file.
+    pub fn installed(&self) -> &str {
+        &self.installed
+    }
+
+    fn of(e: &std::fs::DirEntry, active: Option<&str>) -> Option<Version> {
+        let name = e.file_name().into_string().ok().filter(|n| !n.starts_with('.'))?;
+        let kind = e.file_type().ok()?;
+        if !kind.is_dir() || kind.is_symlink() || junction::is_junction(&e.path()) {
+            return None;
+        }
+        let info = std::fs::read_to_string(e.path().join("INSTALLED")).ok()?;
+        let installed = info.lines().find_map(|l| l.strip_prefix("installed=")).unwrap_or("").to_string();
+        Some(Version { active: active == Some(name.as_str()), name, installed })
+    }
+}
+
 /// The installed versions, newest first (by their `installed=` line), with the active one marked.
-pub fn list(opt: &Path, link: &Path) -> Vec<(String, bool, String)> {
+pub fn list(opt: &Path, link: &Path) -> Vec<Version> {
     let cur = active(link);
-    let mut v: Vec<(String, bool, String)> = std::fs::read_dir(opt)
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| !(cfg!(windows) && junction::is_junction(&e.path())))
-                .filter(|e| e.path().join("INSTALLED").is_file())
-                .map(|e| {
-                    let n = e.file_name().to_string_lossy().into_owned();
-                    let info = std::fs::read_to_string(e.path().join("INSTALLED")).unwrap_or_default();
-                    let at = info.lines().find_map(|l| l.strip_prefix("installed=")).unwrap_or("").to_string();
-                    (n.clone(), cur.as_deref() == Some(n.as_str()), at)
-                })
-                .collect()
-        })
+    let mut v: Vec<Version> = std::fs::read_dir(opt)
+        .map(|rd| rd.filter_map(|e| e.ok()).filter_map(|e| Version::of(&e, cur.as_deref())).collect())
         .unwrap_or_default();
-    v.sort_by(|a, b| b.2.cmp(&a.2).then(b.0.cmp(&a.0)));
+    v.sort_by(|a, b| b.installed.cmp(&a.installed).then(b.name.cmp(&a.name)));
     v
 }
 
@@ -301,16 +327,16 @@ pub fn list(opt: &Path, link: &Path) -> Vec<(String, bool, String)> {
 pub fn prune(opt: &Path, link: &Path, keep: usize, also: Option<&str>) -> Vec<String> {
     let mut removed = vec![];
     let mut kept = 0;
-    for (name, is_active, _) in list(opt, link) {
-        if is_active || Some(name.as_str()) == also {
+    for v in list(opt, link) {
+        if v.active || Some(v.name.as_str()) == also {
             continue;
         }
         if kept < keep {
             kept += 1;
             continue;
         }
-        if remove_version(opt, &name).is_ok() {
-            removed.push(name);
+        if remove_version(opt, &v.name).is_ok() {
+            removed.push(v.name);
         }
     }
     removed
@@ -514,7 +540,7 @@ mod tests {
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
         // Prune: the active one, the rollback target and one more stay.
         let removed = prune(&opt, &link, 1, Some("0.3.2-aaaaaaaaaaaa"));
-        let left: Vec<String> = list(&opt, &link).into_iter().map(|x| x.0).collect();
+        let left: Vec<String> = list(&opt, &link).into_iter().map(|v| v.name).collect();
         assert!(left.contains(&"0.3.5-dddddddddddd".to_string()) && left.contains(&"0.3.2-aaaaaaaaaaaa".to_string()));
         assert_eq!(left.len(), 3, "{left:?} (removed {removed:?})");
         // A real file at the link's place is not replaced.
@@ -522,8 +548,8 @@ mod tests {
         std::fs::write(&link, b"mine").unwrap();
         assert!(activate(&opt, &link, "0.3.5-dddddddddddd").is_err());
         assert_eq!(std::fs::read(&link).unwrap(), b"mine");
-        for (n, _, _) in list(&opt, &link) {
-            remove_version(&opt, &n).unwrap();
+        for v in list(&opt, &link) {
+            remove_version(&opt, &v.name).unwrap();
         }
         haetty_testkit::remove_dir_all(&base);
     }
@@ -569,7 +595,7 @@ mod windows_tests {
             std::thread::sleep(std::time::Duration::from_millis(1100));
         }
         activate(&opt, &link, "0.3.0-cccccccccccc").unwrap();
-        let names = |o: &Path, l: &Path| list(o, l).into_iter().map(|x| x.0).collect::<Vec<_>>();
+        let names = |o: &Path, l: &Path| list(o, l).into_iter().map(|v| v.name).collect::<Vec<_>>();
         assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
         activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
         assert_eq!(names(&opt, &link), ["0.3.0-cccccccccccc", "0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
@@ -614,8 +640,53 @@ mod windows_tests {
             r.join().unwrap();
         }
         assert!(failed.is_empty(), "{} of 150 failed: {:?}", failed.len(), failed.first());
-        for (v, _, _) in list(&opt, &link) {
-            remove_version(&opt, &v).unwrap();
+        for v in list(&opt, &link) {
+            remove_version(&opt, &v.name).unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::*;
+
+    fn put(opt: &Path, v: &str) {
+        let files = vec![(exe_name().to_string(), format!("not a program: {v}").into_bytes())];
+        let info = Installed { version: v, reference: "test", commit: "0123456789ab", source: "test" };
+        put_version(opt, v, &files, &info).unwrap();
+    }
+
+    fn link_inside(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        junction::create(target, link).unwrap();
+    }
+
+    #[test]
+    fn only_version_folders_are_listed_pruned_or_rolled_back_to() {
+        let dir = haetty_testkit::run_dir("layout-versions");
+        let opt = dir.join("opt").join("haetty");
+        let link = opt.parent().unwrap().parent().unwrap().join("bin").join("haetty");
+        let link = if cfg!(windows) { opt.join("current") } else { link };
+        for v in ["0.1.0-aaaaaaaaaaaa", "0.2.0-bbbbbbbbbbbb"] {
+            put(&opt, v);
+            std::thread::sleep(std::time::Duration::from_millis(1100));
+        }
+        activate(&opt, &link, "0.1.0-aaaaaaaaaaaa").unwrap();
+        let staging = opt.join(".0.3.0-cccccccccccc.partial");
+        std::fs::create_dir_all(&staging).unwrap();
+        std::fs::write(staging.join("INSTALLED"), "version=0.3.0-cccccccccccc\ninstalled=2999-01-01T00:00:00Z\n")
+            .unwrap();
+        link_inside(&opt.join("0.2.0-bbbbbbbbbbbb"), &opt.join("zz-link"));
+        let names: Vec<String> = list(&opt, &link).iter().map(|v| v.name().to_string()).collect();
+        assert_eq!(names, ["0.2.0-bbbbbbbbbbbb", "0.1.0-aaaaaaaaaaaa"]);
+        assert!(list(&opt, &link).iter().any(|v| v.is_active() && v.name() == "0.1.0-aaaaaaaaaaaa"));
+        assert_eq!(prune(&opt, &link, 0, None), ["0.2.0-bbbbbbbbbbbb"]);
+        assert!(staging.is_dir(), "a staging folder is not a version to prune");
+        assert_eq!(active(&link).as_deref(), Some("0.1.0-aaaaaaaaaaaa"));
+        assert_eq!(list(&opt, &link).len(), 1);
+        remove_version(&opt, "0.1.0-aaaaaaaaaaaa").unwrap();
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
