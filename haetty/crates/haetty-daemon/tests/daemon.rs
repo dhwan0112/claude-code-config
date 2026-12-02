@@ -489,6 +489,7 @@ fn set_theme_recolours_running_sessions_control_only() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// Unix only: the run directory follows the folder of a socket; a Windows pipe has no folder (the next test).
 #[cfg(unix)]
 #[test]
 fn a_socket_of_its_own_gives_its_own_run_dir() {
@@ -564,7 +565,8 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
 }
 
 /// Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only
-/// with `haetty-headless.exe` beside its executable (here the test executable).
+/// with `haetty-headless.exe` beside its executable (here the test executable). Windows runs the same test against
+/// a real `haetty daemon` with that file beside it: `tests/proxy.rs` of haetty-gui.
 #[cfg(unix)]
 #[test]
 fn the_proxys_claude_arguments_come_from_report_only_and_reach_the_claude_state() {
