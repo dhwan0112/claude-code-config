@@ -193,10 +193,13 @@ pub fn resume_line(args: &[String], id: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineShell {
     Posix,
-    /// `cmd.exe`: `claude` there is `claude.cmd`.
+    /// `cmd.exe`, which expands `%NAME%` in the line it reads, even inside quotes.
     Cmd,
-    /// Windows PowerShell and pwsh, which run `claude.cmd` through `cmd /c`.
+    /// Windows PowerShell 5.1, whose way of passing arguments to a program loses a `"` inside one and a `\` at the
+    /// end of one that has spaces.
     PowerShell,
+    /// PowerShell 7 (`pwsh`).
+    Pwsh,
 }
 
 impl LineShell {
@@ -204,20 +207,21 @@ impl LineShell {
         let name = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
         match name.strip_suffix(".exe").unwrap_or(&name) {
             "cmd" => LineShell::Cmd,
-            "powershell" | "pwsh" => LineShell::PowerShell,
+            "powershell" => LineShell::PowerShell,
+            "pwsh" => LineShell::Pwsh,
             _ => LineShell::Posix,
         }
     }
 }
 
-/// [`resume_line`] for `shell`. On Windows the arguments reach claude through `claude.cmd`, where cmd expands
-/// `%NAME%` even inside quotes and a `"` inside a value cannot be passed whole from PowerShell: when a saved
-/// argument holds `"`, `%` or a control character, the line carries none of them (the conversation still resumes).
+/// [`resume_line`] for `shell`. When a saved argument cannot be typed into that shell whole (see [`LineShell`]; a
+/// control character anywhere), the line carries none of them: the conversation still resumes.
 pub fn resume_line_for(shell: LineShell, args: &[String], id: &str) -> String {
     let q = |s: &str| match shell {
         LineShell::Posix => Some(quote(s)),
         LineShell::Cmd => quote_cmd(s),
-        LineShell::PowerShell => quote_powershell(s),
+        LineShell::PowerShell => quote_powershell(s, false),
+        LineShell::Pwsh => quote_powershell(s, true),
     };
     let mut line = String::from("claude");
     for a in args.iter().map(|a| q(a)).collect::<Option<Vec<_>>>().unwrap_or_default() {
@@ -240,12 +244,15 @@ fn quote_cmd(s: &str) -> Option<String> {
     Some(format!("\"{s}{}\"", "\\".repeat(tail)))
 }
 
-fn quote_powershell(s: &str) -> Option<String> {
-    let cmd = quote_cmd(s)?;
-    if cmd.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:\\+".contains(c)) {
-        return Some(cmd);
+fn quote_powershell(s: &str, pwsh: bool) -> Option<String> {
+    let lossy = s.contains('"') || s.contains(char::is_whitespace) && s.ends_with('\\');
+    if s.chars().any(char::is_control) || !pwsh && lossy {
+        return None;
     }
-    Some(format!("'{}'", cmd.replace('\'', "''")))
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:\\+".contains(c)) {
+        return Some(s.to_string());
+    }
+    Some(format!("'{}'", s.replace('\'', "''")))
 }
 
 #[cfg(test)]
@@ -334,18 +341,30 @@ mod tests {
             resume_line_for(LineShell::Cmd, &w, "0f0f-1"),
             r#"claude --name "my dir 한글" --x "it's" --v "a&b" --t c:\dir\ --q "c:\my dir\\" --resume 0f0f-1"#
         );
+        let ps = v(&["--name", "my dir 한글", "--x", "it's", "--v", "a&b", "--t", "c:\\dir\\", "--p", "100%"]);
         assert_eq!(
-            resume_line_for(LineShell::PowerShell, &w, "0f0f-1"),
-            r#"claude --name '"my dir 한글"' --x '"it''s"' --v '"a&b"' --t c:\dir\ --q '"c:\my dir\\"' --resume 0f0f-1"#
+            resume_line_for(LineShell::PowerShell, &ps, "0f0f-1"),
+            r"claude --name 'my dir 한글' --x 'it''s' --v 'a&b' --t c:\dir\ --p '100%' --resume 0f0f-1"
         );
-        for bad in ["%PATH%", "a\"b", "two\nlines"] {
+        let pw = v(&["--name", "my dir 한글", "--v", "a&b", "--q", "c:\\my dir\\", "--y", "a\"b"]);
+        assert_eq!(
+            resume_line_for(LineShell::Pwsh, &pw, "0f0f-1"),
+            r#"claude --name 'my dir 한글' --v 'a&b' --q 'c:\my dir\' --y 'a"b' --resume 0f0f-1"#
+        );
+        let none = "claude --resume 0f0f-1";
+        for (shell, bad) in [
+            (LineShell::Cmd, "%PATH%"),
+            (LineShell::Cmd, "a\"b"),
+            (LineShell::PowerShell, "a\"b"),
+            (LineShell::PowerShell, "c:\\my dir\\"),
+            (LineShell::Pwsh, "two\nlines"),
+        ] {
             let a = v(&["--model", "opus", "--name", bad]);
-            assert_eq!(resume_line_for(LineShell::Cmd, &a, "0f0f-1"), "claude --resume 0f0f-1", "{bad}");
-            assert_eq!(resume_line_for(LineShell::PowerShell, &a, "0f0f-1"), "claude --resume 0f0f-1", "{bad}");
+            assert_eq!(resume_line_for(shell, &a, "0f0f-1"), none, "{shell:?} {bad}");
         }
         assert_eq!(resume_line_for(LineShell::Posix, &a, "0f0f-1"), resume_line(&a, "0f0f-1"));
         assert_eq!(LineShell::of(r"C:\Windows\System32\cmd.exe"), LineShell::Cmd);
-        assert_eq!(LineShell::of("pwsh.exe"), LineShell::PowerShell);
+        assert_eq!(LineShell::of("pwsh.exe"), LineShell::Pwsh);
         assert_eq!(LineShell::of("powershell"), LineShell::PowerShell);
         assert_eq!(LineShell::of(r"C:\Program Files\Git\bin\bash.exe"), LineShell::Posix);
         assert_eq!(LineShell::of("/usr/bin/zsh"), LineShell::Posix);
