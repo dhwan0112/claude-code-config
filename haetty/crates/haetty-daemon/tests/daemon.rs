@@ -11,6 +11,7 @@ use haetty_daemon::Config;
 use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{Attention, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, WireColors, WireKey};
 use haetty_proto::{Client, RemoteSession, Role};
+use haetty_testkit::platform::{os, shell};
 
 fn tmp(name: &str) -> PathBuf {
     haetty_testkit::run_dir(&format!("daemon-{name}"))
@@ -25,12 +26,7 @@ fn start_with(
     idle: Duration,
     health_every: Duration,
 ) -> (Endpoint, std::thread::JoinHandle<std::io::Result<()>>) {
-    let ep = if cfg!(windows) {
-        let name = dir.file_name().unwrap_or_default().to_string_lossy();
-        Endpoint(format!(r"\\.\pipe\haetty-test-{name}-{}", std::process::id()).into())
-    } else {
-        Endpoint(dir.join("rt").join("daemon.sock"))
-    };
+    let ep = Endpoint(haetty_testkit::platform::endpoint_path(dir));
     let cfg = Config {
         endpoint: ep.clone(),
         state_dir: dir.join("state"),
@@ -45,15 +41,6 @@ fn start_with(
         std::thread::sleep(Duration::from_millis(20));
     }
     (ep, h)
-}
-
-/// The script for this platform: a sh script, or a Windows PowerShell one.
-fn os<'a>(unix: &'a str, windows: &'a str) -> &'a str {
-    if cfg!(windows) {
-        windows
-    } else {
-        unix
-    }
 }
 
 fn sleeping() -> CreateSpec {
@@ -80,17 +67,6 @@ fn integrated(dir: &std::path::Path) -> CreateSpec {
     };
     sp.claude_integration = true;
     sp
-}
-
-#[cfg(unix)]
-fn shell(script: &str) -> (String, Vec<String>) {
-    ("sh".into(), vec!["-c".into(), script.into()])
-}
-
-#[cfg(windows)]
-fn shell(script: &str) -> (String, Vec<String>) {
-    let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
-    (ps, vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script.into()])
 }
 
 /// The file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
