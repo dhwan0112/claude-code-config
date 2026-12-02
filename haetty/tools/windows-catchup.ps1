@@ -17,7 +17,10 @@
 #        select        selection by mouse (byte counts from the log: the real clipboard is never used)
 #        inline-diff   Claude Code's edit blocks redrawn side by side through ConPTY
 #        messages      send, ask, Stop messages, handoff, Move tab to new window
-#        update        NOT-RUN: update.ps1 needs a release server, which runs only on Linux (W9)
+#        title-save    a cmd and a PowerShell title showing the running command: never in the tab sets or the log
+#        real-claude   real-claude-check.ps1: the folder-trust question (Down, then Enter on Yes), a versions\X.Y.Z claude
+#        lessons       the lessons file's lock on NTFS, the mark, the note line, the Lessons overlay, encode, --rule
+#        update       NOT-RUN: update.ps1 needs a release server, which runs only on Linux (W9)
 #        soak-ghostty  soak.ps1 for -SoakMinutes (default 10) on libghostty
 #        soak-native   the same on the native engine
 #      and, with -TaskFocusProbe, focus-probe.ps1 once more from a scheduled task of its own (run level Limited, as
@@ -63,6 +66,9 @@ $items = @(
     @{ name = "select"; script = "select.ps1"; args = @("-Exe", $exe) },
     @{ name = "inline-diff"; script = "inline-diff.ps1"; args = @("-Exe", $exe) },
     @{ name = "messages"; script = "messages.ps1"; args = @("-Exe", $exe) },
+    @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
+    @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
+    @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; notrun = $updateNotRun },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
@@ -98,7 +104,7 @@ function Version-Of([string]$File) {
     $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.StandardError.ReadToEnd(); [void]$p.WaitForExit(10000)
     $o
 }
-$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "soak-verdict.ps1"),
+$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
 if ($DryRun) {
