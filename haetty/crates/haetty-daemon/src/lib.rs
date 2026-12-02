@@ -1573,20 +1573,20 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         }
         #[cfg(windows)]
         {
+            for stale in ["claude.cmd", "haetty.cmd", "claude", product::EXE] {
+                let _ = std::fs::remove_file(dir.join(stale));
+            }
             let console = exe.with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE);
             if !console.is_file() {
-                for stale in ["claude.cmd", "haetty.cmd", "claude", product::EXE] {
+                for stale in ["claude.exe", "haetty.exe", haetty_cc::proxy::WINDOWS_TARGET_FILE] {
                     let _ = std::fs::remove_file(dir.join(stale));
                 }
                 return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is missing", console.display())));
             }
-            let claude = format!("@\"{}\" {} %*\r\n", console.display(), haetty_cc::proxy::SUBCOMMAND);
-            std::fs::write(dir.join("claude.cmd"), claude)?;
-            std::fs::write(dir.join("haetty.cmd"), format!("@\"{}\" %*\r\n", exe.display()))?;
-            let sh = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
-            let claude = format!("#!/bin/sh\nexec \"{}\" {} \"$@\"\n", sh(&console), haetty_cc::proxy::SUBCOMMAND);
-            std::fs::write(dir.join("claude"), claude)?;
-            std::fs::write(dir.join(product::EXE), format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", sh(&exe)))?;
+            std::fs::write(dir.join(haetty_cc::proxy::WINDOWS_TARGET_FILE), exe.display().to_string())?;
+            for name in ["claude.exe", "haetty.exe"] {
+                place_console(&console, &dir.join(name), |a, b| std::fs::hard_link(a, b))?;
+            }
         }
         Ok(())
     })();
@@ -1597,6 +1597,31 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// Windows: `dst` becomes the console program `src`, a hard link where the volume allows one, else a copy. A `dst`
+/// with the same bytes stays (a proxied claude of an earlier daemon may be running it, and a running file cannot be
+/// removed); a different one in use stays too, with a warning.
+#[cfg(any(windows, test))]
+fn place_console(
+    src: &std::path::Path,
+    dst: &std::path::Path,
+    link: impl Fn(&std::path::Path, &std::path::Path) -> io::Result<()>,
+) -> io::Result<()> {
+    if dst.is_file() {
+        if std::fs::read(dst).ok() == std::fs::read(src).ok() {
+            return Ok(());
+        }
+        if let Err(e) = std::fs::remove_file(dst) {
+            log::warn!("{}: kept, cannot be replaced: {e}", dst.display());
+            return Ok(());
+        }
+    }
+    if let Err(e) = link(src, dst) {
+        log::info!("{}: no hard link ({e}): a copy", dst.display());
+        std::fs::copy(src, dst)?;
+    }
+    Ok(())
 }
 
 fn zsh_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
@@ -1656,5 +1681,24 @@ fn owner_only(path: &std::path::Path) -> io::Result<()> {
         } else {
             Err(err)
         }
+    }
+}
+
+#[cfg(test)]
+mod proxy_folder_tests {
+    use super::*;
+
+    #[test]
+    fn the_console_program_is_linked_or_copied_and_a_same_one_stays() {
+        let dir = haetty_testkit::run_dir("proxy-console");
+        let (src, dst) = (dir.join("haetty-headless.exe"), dir.join("claude.exe"));
+        std::fs::write(&src, b"console program v2").unwrap();
+        place_console(&src, &dst, |_, _| Err(io::Error::other("no hard links on this volume"))).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "a copy when no link can be made");
+        std::fs::write(&dst, b"console program v1").unwrap();
+        place_console(&src, &dst, |a, b| std::fs::hard_link(a, b)).unwrap();
+        assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "an older one is replaced");
+        place_console(&src, &dst, |_, _| panic!("a file with the same bytes is not made again")).unwrap();
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
