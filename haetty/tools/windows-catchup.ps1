@@ -20,7 +20,9 @@
 #        title-save    a cmd and a PowerShell title showing the running command: never in the tab sets or the log
 #        real-claude   real-claude-check.ps1: the folder-trust question (Down, then Enter on Yes), a versions\X.Y.Z claude
 #        lessons       the lessons file's lock on NTFS, the mark, the note line, the Lessons overlay, encode, --rule
-#        update       NOT-RUN: update.ps1 needs a release server, which runs only on Linux (W9)
+#        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
+#                      the two test versions): Download and install, Restart now, Roll back, a version that ends at
+#                      once, the single file replaced
 #        soak-ghostty  soak.ps1 for -SoakMinutes (default 10) on libghostty
 #        soak-native   the same on the native engine
 #      and, with -TaskFocusProbe, focus-probe.ps1 once more from a scheduled task of its own (run level Limited, as
@@ -53,7 +55,8 @@ $bin = Join-Path $OutDir "bin"; $logs = Join-Path $OutDir "logs"
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
 $result = Join-Path $OutDir "result-$stamp.txt"
 $exe = Join-Path $bin "haetty.exe"; $headless = Join-Path $bin "haetty-headless.exe"
-$updateNotRun = "NOT-RUN (W9: update.ps1 needs a Windows release server)"
+$updTest = Join-Path $bin "update-test"
+$updFiles = "haetty-0.90.0.exe", "haetty-0.90.1.exe", "fake_release_server.exe"
 
 $items = @(
     @{ name = "focus-probe"; script = "focus-probe.ps1"; args = @("-Exe", $exe) },
@@ -69,7 +72,7 @@ $items = @(
     @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
-    @{ name = "update"; script = "update.ps1"; notrun = $updateNotRun },
+    @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
 )
@@ -104,7 +107,7 @@ function Version-Of([string]$File) {
     $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.StandardError.ReadToEnd(); [void]$p.WaitForExit(10000)
     $o
 }
-$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"),
+$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
 if ($DryRun) {
@@ -126,6 +129,7 @@ if ($DryRun) {
         "build tools (tools\windows-env.ps1): $chk"
         if ("$chk" -notmatch '^OK ') { $problems += "build tools: $chk" }
         "build: pwsh -NoProfile -File tools\build.ps1 -Profile release   (target dir $targetDir; then haetty.exe and haetty-headless.exe copied to $bin)"
+        if ($items.name -contains "update") { "build: pwsh -NoProfile -File tools\build.ps1 -UpdateTest   (target dir $targetDir-ut; then $($updFiles -join ', ') copied to $updTest)" }
     } else {
         foreach ($f in $exe, $headless) { if (-not (Test-Path $f)) { $problems += "missing binary for -NoBuild: $f" } }
         "binaries for -NoBuild: $(if (Test-Path $exe) { Version-Of $exe } else { 'no haetty.exe' }) | $(if (Test-Path $headless) { Version-Of $headless } else { 'no haetty-headless.exe' })"
@@ -176,7 +180,19 @@ try {
         Get-Content $blog -Tail 3 | ForEach-Object { Say "  $_" }
         if ($brc -ne 0) { Say "the build failed (exit $brc): $blog"; foreach ($k in @($rows.Keys)) { $rows[$k] = "NOT-RUN (build failed: $blog)" }; return }
         foreach ($n in "haetty.exe", "haetty-headless.exe") { Copy-Item -LiteralPath (Join-Path $built $n) (Join-Path $bin $n) -Force }
+        if ($items.name -contains "update") {
+            Say "building for update.ps1: tools\build.ps1 -UpdateTest (target dir $targetDir-ut)"
+            $ulog = Join-Path $logs "build-update-test.log"
+            & pwsh -NoProfile -File (Join-Path $PSScriptRoot "build.ps1") -UpdateTest 2>&1 | ForEach-Object { "$_" } | Set-Content -Path $ulog -Encoding utf8
+            $from = Join-Path "$targetDir-ut" "update-test"
+            if ($LASTEXITCODE -eq 0) {
+                New-Item -ItemType Directory -Force $updTest | Out-Null
+                foreach ($n in $updFiles) { Copy-Item -LiteralPath (Join-Path $from $n) (Join-Path $updTest $n) -Force }
+            } else { Say "the update-test build failed: $ulog" }
+        }
     }
+    $noUpd = @($updFiles | Where-Object { -not (Test-Path (Join-Path $updTest $_)) })
+    if ($noUpd.Count) { foreach ($i in $items) { if ($i.name -eq "update") { $i.notrun = "NOT-RUN (no $($noUpd -join ', ') in ${updTest}: the update-test build failed, or -NoBuild without an earlier run)" } } }
     foreach ($f in $exe, $headless) {
         if (-not (Test-Path $f)) { Say "missing ${f}: the build failed (or -NoBuild without an earlier run)"; foreach ($k in @($rows.Keys)) { $rows[$k] = "NOT-RUN (no $(Split-Path -Leaf $f))" }; return }
     }
