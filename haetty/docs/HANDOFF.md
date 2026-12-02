@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage p4 (branch `haetty/p4`, worktree `~/projects/claude-code-config-wt/p4`). Remaining: P4 session browser: is_claude versions/X.Y.Z (protected, approved) first, then research, index, haetty sessions, overlay, e2e, 0.5.0 candidate
+
 ## 1. Current state
 
 - **Version** 0.4.5 candidate **`4c8ef5d`** (the PW merge, checked on Linux 2026-12-02, untagged; record
