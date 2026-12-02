@@ -1554,7 +1554,8 @@ fn hook_exe(id: &str) -> Option<PathBuf> {
 }
 
 /// `<run dir>/bin` holding `claude`: on Unix a link to this executable, on Windows `claude.cmd` calling
-/// `haetty claude-proxy` (stage PH, H1). Remade at each daemon start (the executable may have moved). On Unix also
+/// `haetty-headless claude-proxy` and `haetty.cmd` calling this executable (stage PH, H1; PW: not made without
+/// `haetty-headless.exe`). Remade at each daemon start (the executable may have moved). On Unix also
 /// `haetty`, a link to this executable, so a tab's `haetty` is the build that runs it (protected area, approved
 /// 2026-11-19: P2).
 fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
@@ -1572,8 +1573,20 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         }
         #[cfg(windows)]
         {
-            let text = format!("@\"{}\" {} %*\r\n", exe.display(), haetty_cc::proxy::SUBCOMMAND);
-            std::fs::write(dir.join("claude.cmd"), text)?;
+            let console = exe.with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE);
+            if !console.is_file() {
+                for stale in ["claude.cmd", "haetty.cmd", "claude", product::EXE] {
+                    let _ = std::fs::remove_file(dir.join(stale));
+                }
+                return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is missing", console.display())));
+            }
+            let claude = format!("@\"{}\" {} %*\r\n", console.display(), haetty_cc::proxy::SUBCOMMAND);
+            std::fs::write(dir.join("claude.cmd"), claude)?;
+            std::fs::write(dir.join("haetty.cmd"), format!("@\"{}\" %*\r\n", exe.display()))?;
+            let sh = |p: &std::path::Path| p.display().to_string().replace('\\', "/");
+            let claude = format!("#!/bin/sh\nexec \"{}\" {} \"$@\"\n", sh(&console), haetty_cc::proxy::SUBCOMMAND);
+            std::fs::write(dir.join("claude"), claude)?;
+            std::fs::write(dir.join(product::EXE), format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", sh(&exe)))?;
         }
         Ok(())
     })();
