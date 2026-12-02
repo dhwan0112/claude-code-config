@@ -18,7 +18,8 @@ All in `tools/stage/` (they were in the session folders until H3, so a new sessi
 
 Paths and tools that differ between machines come from `tools/machine.sh` (and `tools/machines/<hostname>.env`);
 the table of tools is in `docs/dev-commands.md`, "Environment". The development machine is kramers (Linux); the
-Windows PC only checks and sends results on `checks/windows-<date>` branches (`docs/dev-commands.md`).
+Windows PC checks and sends results on `checks/windows-<date>` branches, and in stage PW it fixes and merges too (the
+person, 2026-12-02; `docs/dev-commands.md`).
 
 Heavy commands (the gate, builds, long test runs) go through `tools/heavy.sh --label NAME -- COMMAND`; at most two run at
 a time. A commit message file lives outside the repository (the session folder or `/tmp`).

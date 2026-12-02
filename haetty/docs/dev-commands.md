@@ -5,7 +5,7 @@ Moved verbatim from `CLAUDE.md` in stage G0; `CLAUDE.md` keeps the rules and poi
 ## Environment
 
 The development machine is **kramers** (Linux, from 2026-11-10; record: `docs/history/2026-11-10-kramers-dev-machine.md`).
-The Windows PC only checks (see "Windows-only checks" below). Values that differ between machines are in one place:
+The Windows PC checks (see "Windows-only checks" below); in stage PW it also fixes and merges (the person, 2026-12-02). Values that differ between machines are in one place:
 `tools/machine.sh` (defaults) and `tools/machines/<hostname>.env`; the stage scripts, the gate, check-range, the
 night run and `tools/ghostty-ref/build.sh` source it.
 
@@ -76,7 +76,7 @@ pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the tw
   compiler for `x86_64-unknown-linux-gnu`, and cc-rs hands `zig cc` a `--target=x86_64-unknown-linux-gnu` it cannot
   parse.
 
-## Windows-only checks (the Windows PC, check-only)
+## Windows-only checks (the Windows PC)
 
 The Linux machine cross-builds `x86_64-pc-windows-gnu` (the gate does: build, clippy, sizes, DLL list) but cannot
 run the result. Only the Windows PC can do these:
@@ -88,9 +88,10 @@ run the result. Only the Windows PC can do these:
 - the installer and dev-run self-tests (`tools/test-install-stable.ps1`, `tools/test-dev-run.ps1`,
   `tools/test-heavy.ps1`), ConPTY, the IME, DWM and HiDPI checks of HANDOFF §6.1 C.
 
-Flow: code changes are made on kramers and pushed to `main`. The Windows PC only pulls (its WSL checkout builds the
-Windows binary there, as before), runs the checks, and pushes the result as a document on a branch
-`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`; never to `main`, no code). kramers fetches that
+Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
+Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
+`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). In stage PW (the person, 2026-12-02) it also fixes
+and merges; without a Linux machine of its own it pushes `windows/<date>-pw` for kramers' Linux gate and merge. kramers fetches that
 branch, judges it and records the verdict in HANDOFF; since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
 and the Windows result goes into the release's CHANGELOG "Windows:" line (verified / unverified / known problems). (Automating the hand-over from `overnight-soak.ps1` is the next stage's work.)
 

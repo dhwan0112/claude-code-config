@@ -32,8 +32,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 **Direction (2026-11-12): [NORTH-STAR.md](NORTH-STAR.md)** — the four points (OpenCode-like UI; SSH and Tailscale;
 Claude Code with many jobs; other tools such as Rakazo), the conditions, and where each point stands. Every stage
 report names the point(s) it moves. The person's full stage text: **[STAGES.md](STAGES.md)** (read the part of the
-stage at hand). Roles: kramers (Linux) develops; the Windows PC only checks (`checks/windows-<date>`;
-`docs/dev-commands.md`). One stage per session (`docs/OPERATING.md`); after `/clear` the person says "next stage".
+stage at hand). Roles: kramers (Linux) develops; the Windows PC checks, and in PW also fixes and merges (the person,
+2026-12-02; `docs/dev-commands.md`). One stage per session (`docs/OPERATING.md`); after `/clear` the person says "next stage".
 The text this list replaced: [history/2026-11-12-p0-north-star.md](history/2026-11-12-p0-north-star.md).
 
 **Windows (the person, 2026-11-19):** Windows checks and fixes happen once, after all other stages, in **PW**. Until
@@ -62,13 +62,12 @@ Stages:
   6. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  7. **PW** below (kramers does W-a only, then reports the list for the Windows PC).
+  7. **PW** below: moved to now by the person (2026-12-02), done by the Windows PC itself; kramers goes on with 1-6.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
-- **PW: Windows catch-up (last).** Inputs, untouched until then: the branches `checks/windows-2026-11-17` (record
-  `docs/checks/2026-11-17-windows.md`; its list "Not fixed here" is under "For kramers"), `windows/2026-11-17-fixes`
-  (11 commits on `e8a48be`; three merge conflicts and their resolution in that record's "For kramers" table) and
-  `windows/2026-11-17-ph-fixes` (4 commits on `58386ab`); the Windows check list in `docs/dev-commands.md`; and the
-  lines stages add here:
+- **PW: Windows catch-up, in progress on the Windows PC (2026-12-02)**: branch `windows/2026-12-02-pw`, not in `main`
+  (no WSL there, so no Linux gate: kramers runs the Linux gate and check-range on it, then merges); record
+  [history/2026-12-02-pw.md](history/2026-12-02-pw.md). Done: W0-W4 (W2 took both 2026-11-17 branches but the frames).
+  **"PW 이어서" resumes at W5**, then W3's open small items, W6-W9. The lines stages added (W5):
   - PT (2026-11-30): `tests/messages.rs` and `messages.sh` Unix only; "Move tab to new window" (`HAETTY_ATTACH`, a
     second GUI process) and `handoff --to new-window` unverified; `haetty ask`/`send` quoting from cmd/PowerShell.
   - PK (2026-11-27): `test-guard.ps1` has no run-folder cleanup and no claude guard; the restored `claude ARGS

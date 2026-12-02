@@ -599,7 +599,9 @@ Changes to the order (the person, 2026-11-21, after the text above): "PD, the si
 after PX and before PK; "PT, messages between sessions" goes after PK and before P4; P9's proposal for P19 is replaced
 by PT. The order is now PX → PD → PK → PT → P4 → P5 → P6 → P7·P8 → P9 → PW. PD and PT also end with a release
 candidate (the version is the next number at that time). Changed by the person (2026-11-30): PL goes after PT and before P4
-(section "PL" below PT; its text was not received).
+(section "PL" below PT; its text was not received). Changed by the person (2026-12-02): **PW is done now**, on the
+Windows PC, which merges, fixes and checks itself (no more "kramers does W-a, the Windows PC only checks"); the rest
+(PL, P4, P5, P6, P7·P8, P9) stays with kramers in the same order. The text: "PW", "The person's text of 2026-12-02".
 
 ### Common rules (every stage)
 
@@ -1088,3 +1090,169 @@ W-a (kramers)
   run".
 - At the end, report the list for the Windows PC to check (scripts, order, expected time, what the person looks at by
   hand).
+
+### The person's text of 2026-12-02 (PW on the Windows PC, in one go)
+
+Registered in English by the Windows PC's session, meaning unchanged. Where it differs from "Added in PQ" above, this
+text holds.
+
+Order change: PW is done now. The split "kramers does W-a, the Windows PC only checks" goes: the Windows PC's session
+merges, fixes and checks, and puts the work into `main`. HANDOFF's order and PW line, PQ here and `dev-commands.md`
+("The Windows PC only checks") say so. The rest (PL, P4, P5, P6, P7·P8, P9) is kramers' as before.
+
+The goal: haetty that runs on Windows as it is (`haetty.exe`, a native window, ConPTY, cmd, PowerShell and Git Bash
+tabs, the claude installed on Windows) — not haetty used inside WSL, and no WSL needed to use haetty. On this PC WSL was
+only the build machine; every check of this stage runs a `haetty.exe` started on Windows. WSL is used only for (1) the
+build and (2) the Linux half of the gate before `main`; behaviour in a WSL tab is not checked.
+
+No asking midway. If one session is not enough: W0, then W1 → W9 in order, as far as done into `main`, and HANDOFF's PW
+line says where to go on; the next session starts there on "PW 이어서" ("PW, continue"). PQ's common rules apply,
+except "no Windows-only work before PW".
+
+Read first: `CLAUDE.md`, HANDOFF (the PW lines), RULES, OPERATING, dev-commands ("Windows-only checks", the Windows
+check list), the record of `checks/windows-2026-11-17` ("For kramers", "Not fixed here", D3), the 2026-11-10 handover.
+The record starts with this PC's facts: Windows build, display scale, PowerShell 5 and 7, Git Bash, WSL
+distributions, the installed stable haetty's version (read its `INSTALLED`; do not run it).
+
+Into `main` (allowed to this PC for this stage only): work in a worktree on `haetty/pw` (the checkout where it is);
+before each merge rebase on `origin/main` and pass both the Linux half of the gate (in WSL: Linux build and tests) and
+the Windows half (on this PC: build, clippy, native tests); the Linux half only shows that Linux is not broken.
+`tools/check-range.sh origin/main..HEAD` 0 failing. If the Linux half cannot run in WSL (display, tools), do not merge:
+push `windows/2026-12-02-pw` and report. PL is in progress on kramers (`haetty/pl`, not pushed): do not touch it;
+conflicts are kramers' to rebase. To keep them few, HANDOFF and CHANGELOG get only PW's line and the Windows lines; no
+version bump (kramers makes the next candidate). One fix per commit; the body has the reproduction, the result after,
+"Checked:" (what ran where, Linux and Windows each) and what is unverified; no per-file list.
+
+Approved in advance:
+- Protected area "the proxy path and what haetty injects": the fix that lets the proxy use the tab's console on
+  Windows (W4) and Windows argument quoting. Not changed: the content of the injected observing settings, the hook
+  output rules, the role checks, the permission-prompt path. Separate commits, "protected area, approved".
+- Reference frames: Windows versions of looks kramers already approved. The Linux frames and DESIGN §2 do not change;
+  what looks different only on Windows is recorded with a difference image, not fixed.
+- Common code: the items of W3 and the least needed to fix a Windows defect; such a commit needs the Linux half of the
+  gate.
+- No new dependency; more features of the `windows-sys` already used are fine (size before and after).
+
+W0. Build on Windows without WSL (first): a way to build `haetty.exe` and `haetty-headless.exe` from PowerShell without
+WSL: rustup (`x86_64-pc-windows-gnu`), MinGW-w64 (MSYS2 or WinLibs), Zig 0.15.2. Find the tools, versions, PATH and
+install commands, build once end to end and run the tests with that build. Install under the user's folder only (no
+system PATH or registry change); record what went where; if a tool needs administrator rights, do not install it, write
+the command in the report. `tools\build.ps1` (build) and `tools\gate.ps1` (the Windows gate: build, clippy, native
+tests, sizes, DLL list), the same checks as the Windows part of `scripts/gate.sh`. Compare an exe cross-built in WSL
+with the native one by the tests, sizes and DLL lists; explain differences. `dev-commands.md` gets "Building on Windows
+(without WSL)". If it does not work within 1.5 hours (tools), record the research, build in WSL as before and go on
+with W1; checks run the exe on Windows either way.
+
+W1. Catch up: `git fetch`, the newest `origin/main` (hash in the record). Leftovers (local changes, old night-run
+output, `C:\Users\Public\haetty-*`, old worktrees) are listed, not removed. The Windows build (release and dist): both
+executables' sizes, imported DLLs (system only), `--version`. All native unit and integration tests,
+`windows-smoke.ps1`, `daemon-crash.ps1`, test-guard's self-test, `test-install-stable.ps1`, `test-dev-run.ps1`,
+`test-heavy.ps1`. Each failure reproduced and its cause written (they lead into W2–W5).
+
+W2. Bring in `windows/2026-11-17-fixes` (11 commits) and `windows/2026-11-17-ph-fixes` (4) one commit at a time onto
+today's `main`; since `main` changed a lot, ask for each: still needed? the same problem in another shape? Conflicts as
+the record's "For kramers" table says (`claude-panel.ccrf` and `workers.ccrf`: the deletion; the stale `settings.ccrf`
+removed). A commit not taken gets its reason. Above all: the panel's install failing with "access denied", the prune
+after a rollback removing `current`, test builds not reading the test CA.
+
+W3. That record's "Not fixed here": `layout::list` never returns the staging folder (`.`…) or the link `current` as a
+version; make what `Updater::rollback_target` and `prune` rely on a type (one that holds version folders only); a test
+reproducing the old mistake (`current` removed) fails before and passes after. `minimum_contrast_leaves_haettys_own_
+cells_alone`: assert "the ⚙ cell is greys only" (no font-dependent pixel count). `haetty-pty` writing ConPTY into the
+real `%LOCALAPPDATA%\haetty\conpty` for every instance: dev and test instances use their own folder; the test isolation
+refuses that path too. The `wait` integration test leaving `ping` and `OpenConsole.exe`; `install-stable.ps1` not using
+`haetty install-layout`. Small items (`haetty-headless --version`, the stdout panic in PowerShell, localhost's 2 s)
+only those done within an hour.
+
+W4. The proxy on Windows (protected area, approved). Cause (D3): a release `haetty.exe` is a GUI-subsystem program, so
+the proxy `claude.cmd` calls starts without the tab's console: no settings injected, the real claude in a console
+window of its own. Way: `claude.cmd` calls a console-subsystem executable; first try a `claude-proxy` subcommand of the
+already shipped `haetty-headless.exe`; if size or dependencies forbid it, a small console executable. Not the
+AttachConsole way (standard handles and Ctrl+C uncertain). Both share today's decision code (no copy). Also `haetty.cmd`
+in the proxy folder (P2b: `haetty` in a tab is the running build). Installed as a single executable without
+`haetty-headless.exe` beside it: no proxy folder, one line in the sidebar. The restore line (PK): `claude <saved
+arguments> --resume ID` quoted by cmd's and by PowerShell's rules (spaces, quotes, Hangul, `%` and `^`), chosen by the
+tab's shell. Checks in cmd, PowerShell 5.1, pwsh 7 and Git Bash: injection, arguments and exit code, `-p`, no
+recursion, `claude-integration = false`, Ctrl+C, a Hangul argument — as `scripts/e2e/windows/proxy-tab.ps1`, which
+never starts the installed claude: PATH from the test folders only, and it checks itself that no claude of the
+person's is on PATH, else stops. Checked with a release build (a debug build is a console program and hides it).
+
+W5. PW's list in HANDOFF, line by line: make it work on Windows and check it, or write "not done on Windows" in the
+README with the reason; a result table per line. PM/P3b: the diff overlay, `diff.sh`'s Windows version. P2b: `task
+new`, `workers`, `wait worker`, a click on a detached worker, `coordinator.sh`'s Windows version; decide what the
+`(deleted)` path means where Windows locks a running executable. PI: shell integration; PowerShell only if there is a
+way that leaves the person's profile alone (research `-NoExit -Command` fixing PATH and its side effects; cmd's AutoRun
+is not used); otherwise "not done on Windows" and the sidebar's hint says the right thing on Windows. Check the existing
+integration in Git Bash and MSYS zsh/bash. The sidebar's keyboard (Ctrl+Shift+E) and the `›` mark, the full-path match
+with Windows paths. P3c: the editor server: the token's random source is `/dev/urandom`: use the OS random of
+`windows-sys`; the lock file's place and permissions (Windows' 0600: readable by the user only), 127.0.0.1 only; move
+`tests/ide.rs` to Windows. PX: selection and copy: CLIPBOARD works? what `copy-on-select = true` does on Windows (no
+PRIMARY: like clipboard, or nothing; README); the middle click; `select.sh`'s Windows version. PD: the side-by-side diff
+in the chat: the replay test on Windows; Claude Code's edit blocks through ConPTY the same as on Linux? (if not, the
+match fails: measure with the fake claude); `inline-diff.sh`'s Windows version. PK: `test-guard.ps1`'s run folder
+removal and "no real claude" check (the same meaning as the `.sh`). PT: `haetty send`, `ask`, `handoff`, a tab to a new
+window (`HAETTY_ATTACH`, a second GUI process), `handoff --to new-window`; send/ask quoting in cmd and PowerShell; move
+`tests/messages.rs`. And every remaining line of `dev-commands.md`'s Windows check list (`70f97a4`'s full frame,
+`update.ps1`, `proxy.ps1`, the reference frames, the system proxy of Windows' settings not used, …).
+
+W6. Unix-only tests to Windows, in this order: permission, daemon (with the health line; a test-only interval knob on
+both platforms), update's case table, ide, messages, shell (the parts that apply), rows, orchestrator. What cannot
+move: a table with reasons. Moved tests pass on this PC.
+
+W7. GUI e2e: what needs focus and input (tabs, orchestrator, settings, update, diff, sidebar, coordinator, select,
+inline-diff, messages, ide — the Windows versions) keeps the scripts' guard (120 s without input before, stop on any
+other input). If the person is using the PC, do not wait: NOT-RUN (foreground). `tools\windows-catchup.ps1` runs
+today's scripts in order (a summary table at the end; PASS/FAIL/NOT-RUN per item; the logs of failures; the result in
+`C:\Users\Public\haetty-catchup\latest.txt`); one run from a PowerShell window when the person is away. If the desk is
+empty before the session ends (120 s without input) the session runs it once, else a dry run. The 2026-11-10 night run
+stopping at its first focus check: DIAG lines in `lib.ps1` (the foreground window before, why SetForegroundWindow
+failed, screen lock and display off), reproduced interactively and from Task Scheduler; a script cause is fixed there, a
+cause in `haetty.exe`'s window activation under `#[cfg(windows)]`. A 10-minute soak on both engines (tasks really made
+and removed, task failures 0).
+
+W8. Windows reference frames: a Windows version of every scene of today's Linux frames (`HAETTY_UPDATE_REFERENCE=1`,
+`HAETTY_REFERENCE_DIR`; a rerun all identical). Difference images against the old frames show "no difference beyond the
+approved changes"; an unexplained difference is recorded, not updated. If the new icon is in `main` (PL's icon
+commit): dumps of the exe resource, the window's small and large icons and the taskbar at 16, 24, 32 px; otherwise
+skipped.
+
+W9. Installing and releasing on Windows: in an isolated prefix: two versions with `install-stable.ps1`, the junction
+switch, rollback, the Start menu shortcut (isolated only); the real `%LOCALAPPDATA%\Programs\haetty` and Start menu
+untouched (mtimes before and after). The panel's update: a local fake release server and the test CA: the download
+through Schannel, signature and hash checks, the install (form a: the junction; form b: replacing the running exe and
+removing `haetty.exe.old`), Restart now and the tabs back, Roll back, the automatic recovery from a version that dies
+within 20 s; `update.ps1` to the end. The published release's Windows zip (`releases/latest`): download (read only),
+unpack, run and `--version` in an isolated folder, the signature check; of `gh release` only `view` and `list`.
+CHANGELOG's unreleased section gets the Windows lines item by item: verified / unverified / known problems; the 0.4.x
+sections' "Windows: unverified" stay (facts of their time).
+
+End: `docs/history/2026-12-02-pw.md` (summary table: item / result / one line of evidence; sizes before and after;
+choices and alternatives; unverified); this PC's check record in `docs/checks/`; the confirmed lines leave
+`dev-commands.md`'s Windows check list; HANDOFF's PW line moves to Done, with an empty new list "PW2" for the Windows
+lines later stages add; NORTH-STAR's status line for "Windows and Linux both". The old branches
+`windows/2026-11-17-fixes`, `windows/2026-11-17-ph-fixes`, `checks/windows-*` stay; deleting them is a proposal in
+the report. The report (short): what was done and the evidence, the commits in `main` and not, the per-line table of
+PW's list, what is "not done on Windows" and why, what is unverified, what kramers must know (common code changed, files
+that will conflict in the rebase), what the person does (one command for when they are away, a 10-minute list of
+checks only a person can do, the command that installs the stable version on this PC).
+
+Keep: no command to and no write into this PC's stable haetty, its daemon, its install folder or config (installing,
+replacing, applying updates are the person's); dev and test processes only, by PID or their own pipe (never `taskkill
+/IM haetty.exe` or `Stop-Process -Name haetty`). Tests and scripts never start the installed claude (fake claude and
+isolated HOME only; on 2026-11-17 a test script started the real Claude Code six times). Tests only under
+`HAETTY_TEST_TMP` and isolated profile folders; the real `%APPDATA%`, `%LOCALAPPDATA%`, Start menu, taskbar pins and
+existing scheduled tasks are not changed (a diagnostic task made is removed and recorded); folders a test made are
+removed by it. No keys into the window the person uses; any input detected stops a GUI test at once. Credentials, the
+release signing key and gh auth are neither read nor changed; no GitHub release created, uploaded or deleted; no tag.
+Hooks and the status line observe only; haetty never answers Claude Code's permission questions; no typed text,
+prompts or file contents in logs. No comments in new code (except external-spec behaviour, SAFETY, public items' doc
+comments, script usage headers); a mistake made twice is blocked by a check, but a tool bigger than the work is a
+proposal. At most two heavy jobs at a time, WSL and Windows together (`tools/heavy.ps1`); long runs not in Claude Code's
+background shell but in a window of their own, their result read from a file. PowerShell 5 reads UTF-8 without BOM as
+ANSI: run scripts with pwsh or give them a BOM. Commits with the person's git identity (Kim Donghwan), no AI mark or
+Co-authored-by; past history not rewritten; no line added to known-gate-failures (propose if needed).
+
+Stop when: the Windows build itself fails (record the error and stop); in W4 both console-executable ways are
+impossible in principle; a protected-area or protocol change beyond the scope above is needed (only that item becomes a
+proposal and the rest goes on; more than three such items: stop); merging into `main` meets conflicts with PL's large
+changes that cannot be solved within an hour (push `windows/2026-12-02-pw` and report).
