@@ -11,10 +11,9 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 ## 1. Current state
 
 - **Version** 0.4.5: **`haetty-v0.4.5` = `4c8ef5d`** (the PW merge; tagged, signed and published by the person
-  2026-12-02, Latest; the published manifest read 2026-12-02: 0.4.5, `4c8ef5d30866`, protocol 23; record
-  [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). Since then on `main`: P4 and its 0.5.0 release commit (candidate check: the P4 record).
-  0.4.4: `9e1405c` (stage PL, [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3 (`9cded3e`), 0.4.2
-  (`6005817`): [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md), "Moved from HANDOFF"; older ones there too.
+  2026-12-02, Latest; manifest read 2026-12-02: 0.4.5, `4c8ef5d30866`, protocol 23; the PW record). Since then on
+  `main`: P4, **0.5.0 candidate `2d52b71`** (Linux candidate check passed 2026-12-02, untagged; the P4 record). 0.4.4:
+  `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there too.
 - **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
   2026-12-02, 0.4.3 and 0.4.4 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
   the settings panel's Updates; older versions stay for rollback. This line changes only
