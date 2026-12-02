@@ -3,8 +3,8 @@
 //! Claude Code waits for `haetty hook PermissionRequest` to exit; the hook
 //! exits only after the daemon has handled the report. Here the real binary
 //! runs the hooks in Claude Code's order with fake JSON, and the daemon's
-//! state is read right after each hook process ends. Unix only (sh).
-#![cfg(unix)]
+//! state is read right after each hook process ends. The fake Claude Code: a sh script on Unix, a copy of
+//! powershell.exe named claude.exe on Windows (`haetty_testkit::fake`).
 
 use std::io::Write;
 use std::path::Path;
@@ -37,6 +37,14 @@ fn hook(ep: &Endpoint, session: &str, event: &str, json: &str) -> Duration {
     t.elapsed()
 }
 
+fn endpoint(dir: &Path, name: &str) -> Endpoint {
+    if cfg!(windows) {
+        Endpoint(format!(r"\\.\pipe\haetty-test-{name}-{}", std::process::id()).into())
+    } else {
+        Endpoint(dir.join("rt").join("daemon.sock"))
+    }
+}
+
 fn info(c: &Client, id: &str) -> SessionInfo {
     c.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap()
 }
@@ -46,7 +54,7 @@ fn info(c: &Client, id: &str) -> SessionInfo {
 fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
     let dir = haetty_testkit::run_dir(name);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
-    let ep = Endpoint(dir.join("rt").join("daemon.sock"));
+    let ep = endpoint(&dir, name);
     let cfg = Config {
         endpoint: ep.clone(),
         state_dir: dir.join("state"),
@@ -63,10 +71,20 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
             Err(e) => panic!("daemon: {e}"),
         }
     };
-    let fake = dir.join("bin/claude");
-    std::fs::write(&fake, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    let fake = {
+        let fake = dir.join("bin/claude");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake
+    };
+    #[cfg(windows)]
+    let fake = {
+        let fake = dir.join(r"bin\claude.exe");
+        haetty_testkit::fake::named(&fake, "Start-Sleep 60\n");
+        fake
+    };
     let id = gui
         .create(CreateSpec {
             program: fake.to_string_lossy().into_owned(),
@@ -91,7 +109,7 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
 #[test]
 fn permission_request_is_in_the_daemon_before_the_hook_exits() {
     let (dir, ep, gui, id) = fake_claude("permission");
-    let path = |p: &Path| p.to_string_lossy().into_owned();
+    let path = |p: &Path| p.to_string_lossy().replace('\\', r"\\");
     let mut times = vec![];
     // Claude Code's order for a Bash call that needs permission: PreToolUse
     // (all tools, asynchronous) — PermissionRequest (synchronous) — dialog.
@@ -126,12 +144,14 @@ fn permission_request_is_in_the_daemon_before_the_hook_exits() {
     }
     times.sort();
     eprintln!(
-        "synchronous hook processes (Linux, with a daemon): median {:.1} ms, max {:.1} ms (n={})",
+        "synchronous hook processes ({}, with a daemon): median {:.1} ms, max {:.1} ms (n={})",
+        std::env::consts::OS,
         times[times.len() / 2].as_secs_f64() * 1000.0,
         times[times.len() - 1].as_secs_f64() * 1000.0,
         times.len()
     );
-    assert!(times[times.len() - 1] < Duration::from_millis(250), "{times:?}");
+    let bound = Duration::from_millis(if cfg!(windows) { 1000 } else { 250 });
+    assert!(times[times.len() - 1] < bound, "{times:?}");
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
@@ -213,6 +233,7 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
     // Stage PH, H1: a shell tab with the integration gets the proxy folder first on PATH and the session's settings
@@ -273,37 +294,139 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
     assert!(settings.contains("\"hooks\"") && settings.contains("statusLine"), "the same observing settings");
     assert!(std::fs::symlink_metadata(bin.join("claude")).unwrap().file_type().is_symlink());
     assert_eq!(std::fs::read_link(bin.join("haetty")).unwrap(), std::fs::read_link(bin.join("claude")).unwrap());
-
-    // A shell tab until its Claude Code reports.
-    let orch = Client::connect(&ep, Role::Control, "orchestrator").unwrap();
-    assert_eq!(info(&gui, &id).attention, Attention::None);
-    hook(&ep, &id, "SessionStart", r#"{"session_id":"11111111-2222-3333-4444-555555555555","source":"startup"}"#);
-    hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"11111111-2222-3333-4444-555555555555"}"#);
-    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"11111111-2222-3333-4444-555555555555","tool_name":"Bash"}"#);
-    assert_eq!(info(&gui, &id).attention, Attention::Ask);
-    assert!(!program_write_taken(&orch, &id), "held while the dialog waits, as in a Claude Code tab");
-    let m = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
-    gui.send(&ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&m) }).unwrap();
-    assert!(gui.sync(Duration::from_secs(5)));
-    assert_eq!(info(&gui, &id).attention, Attention::None, "a press answers");
-    hook(&ep, &id, "Stop", r#"{"session_id":"11111111-2222-3333-4444-555555555555"}"#);
-    assert!(program_write_taken(&orch, &id));
-    hook(
-        &ep,
-        &id,
-        "SessionEnd",
-        r#"{"session_id":"11111111-2222-3333-4444-555555555555","reason":"prompt_input_exit"}"#,
-    );
-    let i = info(&gui, &id);
-    assert!(i.claude_session.is_empty() && i.attention == Attention::None, "a shell tab again: {i:?}");
-    // A second claude in the same shell is a Claude Code again.
-    hook(&ep, &id, "SessionStart", r#"{"session_id":"66666666-2222-3333-4444-555555555555","source":"startup"}"#);
-    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"66666666-2222-3333-4444-555555555555","tool_name":"Bash"}"#);
-    assert_eq!(info(&gui, &id).attention, Attention::Ask);
+    a_proxied_claude_reports(&ep, &gui, &id);
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     assert!(!Path::new(lines[2]).exists(), "the settings file goes with the session");
     haetty_testkit::remove_dir_all(&dir);
+}
+
+/// The proxy folder on Windows: `claude.exe` and `haetty.exe` there are `haetty-headless.exe` beside the daemon's
+/// `haetty.exe`, so the daemon runs from a folder of the run directory holding both. A test build has no
+/// `haetty-headless.exe` beside `haetty.exe`; the stand-in is a hard link of the debug `haetty.exe` (a console
+/// program, which runs the same `haetty_cc::proxy::main` when started as `claude`).
+#[cfg(windows)]
+#[test]
+fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
+    let dir = haetty_testkit::run_dir("permission-proxy");
+    let exe_dir = dir.join("exe");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    for name in ["haetty.exe", "haetty-headless.exe"] {
+        let to = exe_dir.join(name);
+        if std::fs::hard_link(BIN, &to).is_err() {
+            std::fs::copy(BIN, &to).unwrap();
+        }
+    }
+    let ep = endpoint(&dir, "permission-proxy");
+    struct Stop(std::process::Child);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let daemon = Command::new(exe_dir.join("haetty.exe"))
+        .arg("daemon")
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_SOCKET", &ep.0)
+        .env("HAETTY_STATE_DIR", dir.join("state"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(Stop)
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(10);
+    let gui = loop {
+        match Client::connect(&ep, Role::Control, "gui") {
+            Ok(c) => break c,
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => panic!("daemon: {e}"),
+        }
+    };
+    let out = dir.join("env.txt");
+    let script = format!(
+        "[IO.File]::WriteAllLines('{}', [string[]]@($env:PATH, $env:HAETTY_PROXY_DIR, $env:HAETTY_CLAUDE_SETTINGS)); \
+         Start-Sleep 60",
+        out.display()
+    );
+    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    let system = format!(r"{root}\System32;{root}");
+    let id = gui
+        .create(CreateSpec {
+            program: haetty_testkit::fake::powershell().to_string_lossy().into_owned(),
+            args: vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script],
+            cwd: None,
+            env: vec![("PATH".into(), system.clone())],
+            size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
+            scrollback_limit: 100_000,
+            default_fg: [200, 200, 200],
+            default_bg: [20, 20, 20],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: true,
+            shell_integration: false,
+            ide_integration: false,
+            engine: String::new(),
+        })
+        .unwrap();
+    let end = Instant::now() + Duration::from_secs(15);
+    while std::fs::read_to_string(&out).map_or(true, |s| s.lines().count() < 3) {
+        assert!(Instant::now() < end, "the shell did not write its environment");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let env = std::fs::read_to_string(&out).unwrap();
+    let lines: Vec<&str> = env.lines().collect();
+    let bin = dir.join(r"state\run\bin");
+    assert_eq!(lines[0], format!("{};{system}", bin.display()), "the proxy folder first on PATH");
+    assert_eq!(lines[1], bin.to_string_lossy());
+    let settings = std::fs::read_to_string(lines[2]).unwrap();
+    assert!(settings.contains("\"hooks\"") && settings.contains("statusLine"), "the same observing settings");
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    let console = len(&exe_dir.join("haetty-headless.exe"));
+    assert!(console.is_some());
+    assert_eq!((len(&bin.join("claude.exe")), len(&bin.join("haetty.exe"))), (console, console));
+    let target = std::fs::read_to_string(bin.join("haetty.path")).unwrap();
+    assert_eq!(target.trim(), exe_dir.join("haetty.exe").to_string_lossy(), "haetty.path names the daemon's exe");
+    a_proxied_claude_reports(&ep, &gui, &id);
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert!(!Path::new(lines[2]).exists(), "the settings file goes with the session");
+    drop(gui);
+    drop(daemon);
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+/// A shell tab's Claude Code started through the proxy (session `id`): its reports give the same mark and hold as a
+/// Claude Code tab's; its SessionEnd makes the tab a shell tab again, and a second claude is a Claude Code again.
+fn a_proxied_claude_reports(ep: &Endpoint, gui: &Client, id: &str) {
+    let id = id.to_string();
+    // A shell tab until its Claude Code reports.
+    let orch = Client::connect(ep, Role::Control, "orchestrator").unwrap();
+    assert_eq!(info(gui, &id).attention, Attention::None);
+    hook(ep, &id, "SessionStart", r#"{"session_id":"11111111-2222-3333-4444-555555555555","source":"startup"}"#);
+    hook(ep, &id, "UserPromptSubmit", r#"{"session_id":"11111111-2222-3333-4444-555555555555"}"#);
+    hook(ep, &id, "PermissionRequest", r#"{"session_id":"11111111-2222-3333-4444-555555555555","tool_name":"Bash"}"#);
+    assert_eq!(info(gui, &id).attention, Attention::Ask);
+    assert!(!program_write_taken(&orch, &id), "held while the dialog waits, as in a Claude Code tab");
+    let m = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    gui.send(&ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&m) }).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(info(gui, &id).attention, Attention::None, "a press answers");
+    hook(ep, &id, "Stop", r#"{"session_id":"11111111-2222-3333-4444-555555555555"}"#);
+    assert!(program_write_taken(&orch, &id));
+    hook(
+        ep,
+        &id,
+        "SessionEnd",
+        r#"{"session_id":"11111111-2222-3333-4444-555555555555","reason":"prompt_input_exit"}"#,
+    );
+    let i = info(gui, &id);
+    assert!(i.claude_session.is_empty() && i.attention == Attention::None, "a shell tab again: {i:?}");
+    // A second claude in the same shell is a Claude Code again.
+    hook(ep, &id, "SessionStart", r#"{"session_id":"66666666-2222-3333-4444-555555555555","source":"startup"}"#);
+    hook(ep, &id, "PermissionRequest", r#"{"session_id":"66666666-2222-3333-4444-555555555555","tool_name":"Bash"}"#);
+    assert_eq!(info(gui, &id).attention, Attention::Ask);
 }
 
 #[test]
