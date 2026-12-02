@@ -567,11 +567,12 @@ that waited longest at the top, then the others; Enter goes to that tab. `haetty
 the same table for observable tabs (palette "Observing: allow or stop for this tab").
 
 **`claude` typed in a shell tab.** Every tab haetty opens has a folder of haetty's own first on its `PATH` (`bin` in
-the instance's runtime folder) holding `claude`: on Linux a link to haetty; on Windows `claude.cmd` (cmd, PowerShell)
-and a `claude` sh script (Git Bash), both running `haetty-headless.exe claude-proxy`, so `haetty-headless.exe` must lie
-beside `haetty.exe` (a release zip has both; without it there is no proxy and the sidebar of a shell tab says
-"claude: haetty-headless.exe is missing"); the folder also holds `haetty` (Linux) or `haetty.cmd`, so `haetty` typed
-in a tab is the build that runs the tab. When you type
+the instance's runtime folder) holding `claude`: on Linux a link to haetty; on Windows `claude.exe`, a hard link (or,
+where the volume has none, a copy) of `haetty-headless.exe`, which acts by its file name, so `haetty-headless.exe` must
+lie beside `haetty.exe` (a release zip has both; without it there is no proxy and the sidebar of a shell tab says
+"claude: haetty-headless.exe is missing"). The folder also holds `haetty` (Linux: a link; Windows: `haetty.exe`, the
+same console program, which runs the window's `haetty.exe` and passes its output, exit code and Ctrl+C), so `haetty`
+typed in a tab is the build that runs the tab. When you type
 `claude` in a shell tab, haetty takes that folder off `PATH` again, finds your real `claude` and runs it with your
 arguments unchanged plus one `--settings` — the same observing hooks and status line a Claude Code tab gets (merged
 with a `--settings` you gave), nothing else: no permissions, no model, no other setting. The tab then counts as a
@@ -580,11 +581,11 @@ resize. Not injected (your arguments pass as they are): `claude-integration = fa
 `--version`, `--help`, output that is not a terminal (pipes, scripts), a `claude` started inside a `claude`, and
 subcommands that are not a conversation (`claude mcp`, `update`, `doctor`, `install`, `auth`, `plugin`, …).
 
-**Shell integration (`shell-integration = auto`, Linux; not on Windows).** On Windows no shell gets a hook: cmd and
-PowerShell have no way to run haetty's code after your profile without changing the tab's command line or your profile
-(cmd's AutoRun is a registry setting), and Git Bash's `PATH` holds the folder in its own `/c/…` form, which the hook
-does not handle yet. There haetty's folder is first on `PATH` when the shell starts, and stays first unless your
-profile or `.bashrc` puts the folder of the real `claude` before it. Your `.zshrc` or `.bashrc` may put `~/.local/bin` (where
+**Shell integration (`shell-integration = auto`; on Windows Git Bash only).** On Windows a Git Bash tab gets the bash
+hook below (with the folder in Git Bash's own `/c/…` form, `HAETTY_PROXY_DIR_POSIX`); cmd and PowerShell get none: they
+have no way to run haetty's code after your profile without changing the tab's command line or your profile (cmd's
+AutoRun is a registry setting). There haetty's folder is first on `PATH` when the shell starts, and stays first unless
+your profile puts the folder of the real `claude` before it. Your `.zshrc` or `.bashrc` may put `~/.local/bin` (where
 the real `claude` lives) before haetty's folder. So a zsh or bash tab that haetty starts without arguments gets one
 prompt hook: before each prompt it puts haetty's folder back at the front of `PATH` (once, never twice) if something
 moved it. zsh: haetty points `ZDOTDIR` at a folder in its runtime folder whose `.zshenv` gives `ZDOTDIR` back (your
