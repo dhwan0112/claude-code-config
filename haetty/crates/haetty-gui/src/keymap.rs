@@ -68,6 +68,8 @@ pub enum Action {
     Updates,
     /// Every tab's agents in one list, the tab that waited longest first; Enter goes to its tab (stage PH, H3).
     AllAgents,
+    /// The session browser (stage P4): Claude Code's conversations from their transcripts.
+    Sessions,
     /// The docked sidebar takes the keyboard (↑/↓, ←/→, Enter, Esc); over a narrow window it opens over the terminal
     /// (stage PI, I2).
     FocusSidebar,
@@ -110,6 +112,7 @@ impl Action {
             Action::Settings => "settings".into(),
             Action::Updates => "updates".into(),
             Action::AllAgents => "all_agents".into(),
+            Action::Sessions => "sessions".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
         }
     }
@@ -150,6 +153,7 @@ impl Action {
             Action::Settings => "Settings".into(),
             Action::Updates => "Updates (haetty's version, a newer one)".into(),
             Action::AllAgents => "All agents (every tab, the longest waiting first)".into(),
+            Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
         }
     }
@@ -188,6 +192,7 @@ impl Action {
             "settings" => Action::Settings,
             "updates" => Action::Updates,
             "all_agents" => Action::AllAgents,
+            "sessions" => Action::Sessions,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
                 let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
@@ -215,6 +220,7 @@ impl Action {
         v.extend((1..=9).map(Action::GotoTab));
         v.extend([
             Action::AllAgents,
+            Action::Sessions,
             Action::DiffView,
             Action::ToggleInlineDiff,
             Action::StatusPanel,
@@ -328,6 +334,8 @@ impl Default for Keymap {
         b("ctrl+shift+s", Action::StatusPanel);
         // Claude Code binds Ctrl+A (line start), not this.
         b("ctrl+shift+a", Action::AllAgents);
+        // Claude Code binds Ctrl+O (transcript view), not this.
+        b("ctrl+shift+o", Action::Sessions);
         // Claude Code binds Ctrl+E (line end), not this.
         b("ctrl+shift+e", Action::FocusSidebar);
         // Claude Code binds Ctrl+R (history search), not this.

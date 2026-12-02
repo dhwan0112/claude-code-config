@@ -253,6 +253,7 @@ impl Win {
                 self.sidebar_focus = false;
                 self.open_agent(&id);
             }
+            Hit::Sessions => self.open_sessions(),
             Hit::Answer(sid) => {
                 if let Some((_, q)) = self.open_asks.get(&sid).cloned() {
                     self.sidebar_overlay = false;

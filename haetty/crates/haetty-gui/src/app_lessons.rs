@@ -45,7 +45,7 @@ fn git_text(root: &Path, spec: &str) -> Option<String> {
 impl Win {
     /// An overlay over the terminal has the keyboard: an agent's record, the Lessons or a summary.
     pub(super) fn over_terminal(&self) -> bool {
-        self.agent_view.is_some() || self.lesson_view.is_some()
+        self.agent_view.is_some() || self.lesson_view.is_some() || self.session_view.is_some()
     }
 
     /// Reads the active tab's lessons again when its folder or a file changed; true when anything shown changed.

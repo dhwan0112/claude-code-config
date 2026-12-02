@@ -202,6 +202,8 @@ Alt+M/P/T/O/Y/B/F/D/V.
 | Reopen a closed tab, detach tab, attach detached sessions | palette only | — (no chord: rarely used; detach is easy to mistake for close) |
 | New task, message the worker, remove a task's worktree (§8) | palette only | — (no chord: each makes or sends something; a chord pressed by mistake must not) |
 | Sidebar keyboard (stage PI) | Ctrl+Shift+E | free (Claude Code: Ctrl+E = end of line) |
+| Sessions, the session browser (stage P4) | Ctrl+Shift+O | free (Claude Code binds Ctrl+O, not this) |
+| In the session browser: select, open, fork, name, pin, hide, hidden, last change, fold, filter | ↑/↓, Enter, f, r, p, h, ., d, →/←, / | the overlay has the keyboard while open; typed text goes to the filter after `/`; nothing reaches the program |
 | In the sidebar with the keyboard: select, fold, act, back | ↑/↓, ←/→, Enter, Esc | the sidebar has the keyboard until Esc, the key again, a click in the terminal or an action that opens something; nothing reaches the program |
 | In the diff overlay: next view, read again, next/previous file, next/previous hunk, layout | m or Tab, r, n/p, ]/[, v | the overlay has the keyboard while open; nothing reaches the program |
 

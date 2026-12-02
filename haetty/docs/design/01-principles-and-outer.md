@@ -93,6 +93,20 @@ away. Functions stay; what changes is when they are visible.
   overlay), `e`, `x`, `m`, `r`, Esc. A hand-over's or an encode's task shows a dim `summary` line in Workers that opens
   its file read-only in the same overlay. Reference frames `lessons-sidebar`, `lessons-note`, `lessons-overlay`; dumps
   `docs/look/pl-*` (wide and narrow, three themes, PT's marks with them).
+- Sessions (stage P4, approved): the session browser lists Claude Code's conversations, read from their transcripts,
+  over the terminal like the Lessons overlay, grey only. Opened by the person: the palette's `Sessions`, Ctrl+Shift+O,
+  or a click (Enter with the keyboard) on the sidebar's top line, which looks as before (no new line, no mark; when the
+  correction mark `✎` shows, that line opens the note line as before). Two head lines (the count, hidden ones, the
+  keys), then groups: `Pinned` first, then one per project (the folder the conversation started in), most recent first
+  inside a group; a worker's conversation folded under its coordinator's (`↳`). One row: the name (haetty's, then
+  Claude Code's `/rename` title, its generated title, the start of the first prompt; `(no name)`), the branch, then
+  fixed columns: last activity, state (`open`, `detached`, `closed`, `integration off`), model, tokens, `▸ N agents`
+  (→ unfolds the subagents, kind and age only). Below 90 columns the branch, the model and the agent count go (a `▸`
+  stays). No message body is shown. Keys: ↑/↓, PageUp/PageDown, Home/End, Enter (its tab, or continued in a new tab),
+  `f` fork, `r` name, `p` pin, `h` hide, `.` show hidden, `d` last change (the diff overlay), →/← fold, `/` filter
+  (typed text goes to the filter until Enter or Esc), Esc (the filter first, then the overlay). Reference frames
+  `sessions-overlay` and `sidebar-focus` (the top line is now one of the rows the sidebar keyboard selects); dumps
+  `docs/look/p4-sessions-*` (wide and narrow, three themes, the filter).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

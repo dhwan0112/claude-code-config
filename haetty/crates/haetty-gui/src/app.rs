@@ -51,6 +51,8 @@ mod app_inline;
 mod app_lessons;
 #[path = "app_select.rs"]
 mod app_select;
+#[path = "app_sessions.rs"]
+mod app_sessions;
 #[path = "app_settings.rs"]
 mod app_settings;
 #[path = "app_sidebar.rs"]
@@ -69,6 +71,8 @@ pub enum UserEvent {
     Update(crate::updater::Event),
     /// The sidebar's background reads (stage PH, H2).
     Sidebar(SidebarEvent),
+    /// The session browser's read of the transcripts (stage P4).
+    Sessions(Box<haetty_cc::convo::Index>, haetty_cc::convo::Refresh, Duration),
     /// A selection's text read from the daemon (stage PX).
     Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
 }
@@ -365,6 +369,10 @@ struct Win {
     agent_view: Option<crate::agentview::AgentView>,
     /// The Lessons overlay, or a summary file read-only (stage PL).
     lesson_view: Option<crate::lessonview::LessonView>,
+    /// The session browser (stage P4) and the index it shows.
+    session_view: Option<crate::sessionview::SessionView>,
+    sessions_index: haetty_cc::convo::Index,
+    sessions_reading: bool,
     /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
@@ -604,6 +612,9 @@ impl App {
             sidebar_press: false,
             agent_view: None,
             lesson_view: None,
+            session_view: None,
+            sessions_index: haetty_cc::convo::Index::default(),
+            sessions_reading: false,
             lessons: Default::default(),
             lessons_at: None,
             sidebar_second: None,
@@ -1783,6 +1794,7 @@ impl Win {
             }
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),
+            Action::Sessions => self.open_sessions(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2114,6 +2126,10 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.session_view.is_some() => self
+                .session_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             (None, Some(v)) => {
                 let w = (self.grid.cols as usize).saturating_sub(docked);
@@ -2304,7 +2320,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.lesson_view.is_some() {
+                let taken = if self.session_view.is_some() {
+                    self.session_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.lesson_view.is_some() {
                     self.lesson_key(&chord)
                 } else if self.agent_view.is_some() {
                     self.agent_key(&chord)
@@ -2448,6 +2466,10 @@ impl Win {
                         // Chosen in haetty's own UI: what it sends is made up by
                         // haetty, not typed into the program (DESIGN.md §3.7).
                         self.run(a, Origin::Program);
+                        return;
+                    }
+                    Some(p @ Pick::NameConversation(..)) => {
+                        app_sessions::pick_name(self, &p);
                         return;
                     }
                     Some(Pick::Rename(name)) => {
@@ -2726,7 +2748,7 @@ fn install_panic_report(r: haetty_proto::Reporter) {
     }));
 }
 
-fn now_ms() -> u64 {
+pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
@@ -2865,6 +2887,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Sidebar(e) => {
                 win.sidebar_event(e);
+                return;
+            }
+            UserEvent::Sessions(idx, st, took) => {
+                win.sessions_read(*idx, st, took);
                 return;
             }
             UserEvent::Copied { to, text, cut } => {

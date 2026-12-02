@@ -4,6 +4,7 @@
 //! No GUI code; used by the daemon and the GUI.
 
 pub mod agents;
+pub mod convo;
 pub mod correct;
 pub mod edit;
 pub mod ide;

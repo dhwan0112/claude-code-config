@@ -86,6 +86,12 @@ pub const SUBS: &[Sub] = &[
         options: &[("--json", "a JSON array")],
     },
     Sub {
+        name: "sessions",
+        usage: "haetty sessions [--json]",
+        about: "Claude Code's conversations from their transcripts, newest first: id, last activity, state (open, detached, closed, integration off), project, name; the transcripts are only read, and a conversation open in a session that does not allow observing shows only its id and state",
+        options: &[("--json", "one JSON object with every conversation, hidden ones included")],
+    },
+    Sub {
         name: "task",
         usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--json]",
         about: "make an orchestrator task and its worker, as the palette's New task does; the worker session stays detached until the person opens it in the window",

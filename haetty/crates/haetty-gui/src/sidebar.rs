@@ -65,6 +65,8 @@ pub enum Hit {
     Lessons,
     /// A task's summary file, shown read-only (its path).
     Summary(String),
+    /// The session browser (stage P4): the top line.
+    Sessions,
 }
 
 /// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
@@ -372,7 +374,7 @@ fn lead(o: &mut Out, c: &ClaudeInfo, m: &Model) {
     let name = if c.name.is_empty() { "Claude Code" } else { &c.name };
     let via = if c.via_proxy { "  shell" } else { "" };
     let mode = if haetty_cc::launch::bypasses(&c.launch_args.0) { "  bypass permissions" } else { "" };
-    let (mark, hit) = if m.mark { (Some(("✎", g.dim)), Some(Hit::Note)) } else { (None, None) };
+    let (mark, hit) = if m.mark { (Some(("✎", g.dim)), Some(Hit::Note)) } else { (None, Some(Hit::Sessions)) };
     o.line(0, &[(name, g.strong, true), (via, g.dim, false), (mode, g.dim, false)], mark, hit);
     let me: Vec<&str> = [c.model.as_str(), c.effort.as_str()].into_iter().filter(|s| !s.is_empty()).collect();
     if !me.is_empty() {
@@ -436,7 +438,7 @@ pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
     let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
-    o.line(0, &[(name, g.strong, true)], None, None);
+    o.line(0, &[(name, g.strong, true)], None, Some(Hit::Sessions));
     if let Some(b) = &m.branch {
         o.line(0, &[(b, g.dim, false)], None, None);
     }

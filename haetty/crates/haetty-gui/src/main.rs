@@ -33,6 +33,7 @@ mod cli;
 mod clipboard;
 mod config;
 mod config_edit;
+mod convos;
 mod coord;
 mod damage;
 mod diffview;
@@ -57,6 +58,7 @@ mod reftest;
 mod render;
 mod run;
 mod selection;
+mod sessionview;
 mod settings;
 mod sidebar;
 mod tabnames;
@@ -131,6 +133,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ask",
     "handoff",
     "lesson",
+    "sessions",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -156,6 +159,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ask",
     "handoff",
     "lesson",
+    "sessions",
 ];
 
 /// What the command line asks for.
@@ -232,6 +236,10 @@ pub enum Command {
     Handoff(msgcli::Handoff),
     /// `lesson` (stage PL, `lessoncli.rs`).
     Lesson(Vec<String>),
+    /// `sessions [--json]` (stage P4, `convos.rs`).
+    Sessions {
+        json: bool,
+    },
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -375,6 +383,11 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [] => Ok(Command::Workers { json: false }),
             [j] if j == "--json" => Ok(Command::Workers { json: true }),
             _ => Err("usage: haetty workers [--json]".into()),
+        },
+        Some("sessions") => match &args[1..] {
+            [] => Ok(Command::Sessions { json: false }),
+            [j] if j == "--json" => Ok(Command::Sessions { json: true }),
+            _ => Err("usage: haetty sessions [--json]".into()),
         },
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
@@ -774,6 +787,11 @@ fn main() {
         Command::Workers { json } => {
             init_log(None);
             let (text, code) = coord::workers(json);
+            exit_with(&text, code)
+        }
+        Command::Sessions { json } => {
+            init_log(None);
+            let (text, code) = convos::cli(json);
             exit_with(&text, code)
         }
         Command::TaskNew(n) => {

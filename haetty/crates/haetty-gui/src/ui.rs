@@ -283,6 +283,8 @@ pub enum PaletteMode {
     Note { step: u8, note: String, about: String, groups: Vec<String>, incident: bool },
     /// Another group for lesson `id` (stage PL).
     Group { id: String, groups: Vec<String> },
+    /// The query is haetty's own name for conversation `id` (stage P4); `now` is the name shown now.
+    NameConversation { id: String, now: String },
 }
 
 /// What Enter picks.
@@ -305,6 +307,8 @@ pub enum Pick {
     Note(String, String, bool),
     /// A lesson and its new group.
     Group(String, String),
+    /// A conversation and haetty's name for it (empty: none).
+    NameConversation(String, String),
 }
 
 /// The answers to the new-task questions, in order (a missing answer is blank).
@@ -438,6 +442,7 @@ impl Palette {
         match &self.mode {
             PaletteMode::Actions => self.matches().get(self.selected).copied().map(Pick::Action),
             PaletteMode::Rename { .. } => Some(Pick::Rename(self.query.clone())),
+            PaletteMode::NameConversation { id, .. } => Some(Pick::NameConversation(id.clone(), self.query.clone())),
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
@@ -459,6 +464,7 @@ impl Palette {
         let n = match self.mode {
             PaletteMode::Actions => self.matches().len(),
             PaletteMode::Rename { .. }
+            | PaletteMode::NameConversation { .. }
             | PaletteMode::NewTask { .. }
             | PaletteMode::Message
             | PaletteMode::Answer { .. } => 0,
@@ -492,6 +498,11 @@ impl Palette {
             PaletteMode::Rename { now } => {
                 vec![(format!("Enter renames · empty: automatic name · now: {now}"), String::new(), false)]
             }
+            PaletteMode::NameConversation { now, .. } => vec![(
+                format!("Enter names it in haetty only · empty: Claude Code's name · now: {now}"),
+                String::new(),
+                false,
+            )],
             PaletteMode::Closed(list) | PaletteMode::Tasks(list) | PaletteMode::Agents(list) => {
                 let m = self.closed_matches();
                 if list.is_empty() {
@@ -544,6 +555,7 @@ impl Palette {
         let prompt = match self.mode {
             PaletteMode::Actions => "> ",
             PaletteMode::Rename { .. } => "Rename tab: ",
+            PaletteMode::NameConversation { .. } => "Name the conversation: ",
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",

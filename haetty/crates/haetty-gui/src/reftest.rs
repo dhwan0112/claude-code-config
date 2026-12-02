@@ -600,6 +600,15 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    // Stage P4: the session browser over the terminal, a worker folded under its coordinator, one pinned.
+    let view = sessions_sample();
+    out.push((
+        "sessions-overlay",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
     // Stage PS (DESIGN.md §2.4): the button over a shell tab's last cell, under the pointer.
     let s = screen(COLS, ROWS, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
     out.push(("shell-gear", Compose { gear: Some(gear(true)), ..compose(&s) }.build(), None, None));
@@ -1251,6 +1260,87 @@ fn update_selection_dumps() {
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..compose(&s, &t.palette) }.build();
     let cv = render(&mut painter, &selected(diff, (point(3, 60), point(5, 80)), false), None, None);
     std::fs::write(dir.join("px-diff.png"), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+}
+
+/// `docs/look/p4-sessions-*.png` (stage P4): the session browser, wide and narrow, in the three built-in themes, and
+/// the filter being typed.
+/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_sessions_dumps -- --ignored`
+#[test]
+#[ignore]
+fn update_sessions_dumps() {
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        for (size, cols) in [("wide", 110u16), ("narrow", 64u16)] {
+            let rows_n = 16u16;
+            let s = screen_in(&t, cols, rows_n, &["> ", ""], Some((2, 0)));
+            let mut view = sessions_sample();
+            let mut shots = vec![(format!("p4-sessions-{size}-{slug}"), view.draw(cols as usize, rows_n as usize, g))];
+            if size == "wide" && slug == "haetty-classic" {
+                view.key("/", false, Some("/"), 10);
+                for ch in ["s", "i", "t", "e"] {
+                    view.key(ch, false, Some(ch), 10);
+                }
+                shots.push(("p4-sessions-filter".into(), view.draw(cols as usize, rows_n as usize, g)));
+            }
+            for (name, rows) in shots {
+                let c = Compose { cols, rows: rows_n, settings: Some((rows, None)), ..compose(&s, &t.palette) };
+                let cv = render(&mut painter, &c.build(), None, None);
+                std::fs::write(dir.join(format!("{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels)))
+                    .unwrap();
+            }
+        }
+    }
+}
+
+/// The session browser's sample (stage P4): two projects, a pinned conversation, a worker under its coordinator, a
+/// claude without the integration, a detached one.
+fn sessions_sample() -> crate::sessionview::SessionView {
+    use crate::sessionview::{Item, Place, SessionView};
+    use haetty_cc::convo::{Conversation, Mark};
+    let c = |id: &str, cwd: &str, branch: &str, title: &str, ago_s: u64, model: &str, tokens: u64, agents: u32| {
+        Conversation {
+            id: id.into(),
+            cwd: cwd.into(),
+            branch: branch.into(),
+            ai_title: title.into(),
+            last_ms: NOW_MS - ago_s * 1000,
+            model: model.into(),
+            tokens,
+            agents,
+            ..Conversation::default()
+        }
+    };
+    let it = |conv: Conversation, place: Place| Item { conv, mark: Mark::default(), place, parent: None };
+    let mut items = vec![
+        it(c("a1", "/w/haetty", "main", "Fix the parser", 40, "claude-opus-5-5", 1_250_000, 2), Place::Open(Some(0))),
+        it(
+            c("a2", "/w/haetty-wt/t4", "task/t4", "t4 lesson: names", 90, "claude-sonnet-5-5", 310_000, 0),
+            Place::Detached("s4".into()),
+        ),
+        it(c("a3", "/w/haetty", "main", "Release notes 0.4.5", 7_200, "claude-opus-5-5", 2_400_000, 0), Place::Closed),
+        it(
+            c("b1", "/w/site", "gh-pages", "Fortran guide checker", 600, "claude-haiku-5-5", 95_000, 0),
+            Place::Unintegrated(Some(1)),
+        ),
+        it(
+            c("b2", "/w/site", "gh-pages", "Portfolio links", 3 * 86_400, "claude-sonnet-5-5", 640_000, 1),
+            Place::Closed,
+        ),
+    ];
+    items[1].parent = Some("a1".into());
+    items[2].mark = Mark { name: "release 0.4.5".into(), pinned: true, hidden: false };
+    let mut v = SessionView::new(items, NOW_MS, "read in 6 ms".into());
+    v.key("down", false, None, 10);
+    v
 }
 
 /// `docs/look/pl-*.png` (stage PL): the correction mark, the Lessons section and a summary line, the note line and the

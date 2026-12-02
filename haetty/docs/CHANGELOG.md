@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (0.5.0 with stage P4)
+
+**Sessions (stage P4):** a session browser over the terminal — the palette's `Sessions`, Ctrl+Shift+O, or a click on
+the sidebar's top line — lists every Claude Code conversation from its transcript, grouped by project, newest first:
+name, branch, last activity, state (open, detached, closed, integration off), model, tokens, subagents. Enter goes to
+the conversation's tab or continues it in a new tab (never in two at once); `f` forks it with Claude Code's
+`--fork-session`; `d` shows its last file change in the diff overlay; `r`, `p`, `h` name, pin and hide it in haetty's
+state folder only; `/` filters. `haetty sessions [--json]` lists the same (observe only). Transcripts are only read,
+by what grew since the last read; no message body is shown or kept (the start of the first prompt names an untitled
+one). A claude started outside the proxy is found by its project and shown as `integration off`.
+
+**Claude Code tabs:** a tab started with the native installer's versioned executable (`…/claude/versions/X.Y.Z`, the
+file the `claude` link points at) gets haetty's integration like `claude` (protected area, approved).
+
+**Windows:** unverified (the session browser builds; transcripts under `%USERPROFILE%\.claude`; `integration off`
+needs `/proc` and is never shown there).
+
 ## 0.4.5 (2026-12-02, candidate)
 
 Stage PW's Windows work (the Windows PC, branch `windows/2026-12-02-pw`, merged into `main` by kramers) and the Linux
