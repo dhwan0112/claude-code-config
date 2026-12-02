@@ -36,7 +36,7 @@ param(
     [int]$SoakMinutes = 10,
     [int]$IdleWaitMinutes = 60,
     [string]$OutDir = (Join-Path $env:PUBLIC "haetty-catchup"),
-    [string]$Only = "",
+    [string[]]$Only = @(),
     [switch]$NoBuild,
     [switch]$TaskFocusProbe,
     [switch]$DryRun
@@ -67,8 +67,8 @@ $items = @(
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
 )
-if ($Only) {
-    $want = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$want = @($Only | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+if ($want.Count) {
     $unknown = @($want | Where-Object { $_ -notin $items.name })
     if ($unknown.Count) { Write-Host "windows-catchup.ps1: unknown item(s) for -Only: $($unknown -join ', ') (known: $($items.name -join ', '))"; exit 1 }
     $items = @($items | Where-Object { $want -contains $_.name })
