@@ -3161,7 +3161,12 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
 
 /// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
 fn same_file(a: &str, b: &str) -> bool {
-    a.replace('\\', "/") == b.replace('\\', "/")
+    let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
+    if cfg!(windows) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
 }
 
 /// The list of files with the shown view's own file in it, and its index: the view's file is put first when the list
@@ -3357,6 +3362,7 @@ mod tests {
         assert_eq!(step_index(0, 0, false), None);
         assert!(same_file("/r/a.rs", "/r/a.rs"));
         assert!(same_file("C:\\r\\a.rs", "C:/r/a.rs"));
+        assert_eq!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), cfg!(windows), "case counts only off Windows");
         assert!(!same_file("/r/src/a.rs", "src/a.rs"), "full paths only");
         assert!(!same_file("/wt1/src/a.rs", "/wt2/src/a.rs"), "the same tail in another worktree is another file");
         assert!(!same_file("/r/xa.rs", "a.rs"));
