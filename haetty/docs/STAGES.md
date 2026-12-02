@@ -1354,3 +1354,16 @@ Stop when: the Windows build itself fails (record the error and stop); in W4 bot
 impossible in principle; a protected-area or protocol change beyond the scope above is needed (only that item becomes a
 proposal and the rest goes on; more than three such items: stop); merging into `main` meets conflicts with PL's large
 changes that cannot be solved within an hour (push `windows/2026-12-02-pw` and report).
+
+### The person's text of 2026-12-02, after the merge ("PW 이어서", the session of `windows/2026-12-03-pw2`)
+
+Registered in English by the Windows PC's session, meaning unchanged.
+
+PW, continue. Take `origin/main` and work on the new branch `windows/2026-12-03-pw2` (nothing is pushed to `main`).
+The work is "For the Windows PC" of `docs/history/2026-12-02-pw-merge.md` and HANDOFF's PW list as they stand, from
+the top. W9's test server by that record's proposal (native-tls). The rules are the same as last time.
+
+Changed in the session, by the person's answer to a question: the test server is rustls on Windows too, in test
+builds only. The proposal did not work as written (the test key is EC, native-tls imports RSA keys only there), and
+a Schannel server keeps its private key in the real profile's key store, which the test rule forbids
+(`docs/history/2026-12-02-pw2.md`, "W9").

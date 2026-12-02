@@ -1,5 +1,46 @@
 # Changelog
 
+## Unreleased: Windows work after 0.4.5 (branch `windows/2026-12-03-pw2`)
+
+The Windows PC's session after the PW merge (`docs/history/2026-12-02-pw2.md`); no change of what haetty does for
+its user. Checked on Windows 11 (build 26300) with haetty built natively there; on Linux nothing of it ran (its code
+was type-checked from Windows only).
+
+**Fixes (Windows):** sessions that start at the same moment in one process no longer overwrite each other's copy
+of the embedded ConPTY files (a half-written `OpenConsole.exe` or `conpty.dll`: "CreatePseudoConsole failed …
+0x80070020", or a session silently running in Windows' own console host); the daemon starts its sessions one after
+the other, so it showed in the engine's tests, 7 of 25 runs.
+
+**Windows, verified:** the gate is green again on the merged `main` (0.4.5 itself fails four of its Windows tests:
+two tests put a Windows path into JSON unescaped, one started a session without Claude Code's state, and stage PL's
+three scenes had no Windows reference frames; nothing in the product); the update tests use the real HTTPS client
+(Schannel with the test CA) against the TEST-ONLY release server, which now runs on Windows (rustls, in test builds
+only: no shipped binary holds it, sizes and DLLs as before); `update.ps1 -SetupOnly` (a version folder and junction,
+`update --check` over HTTPS finds the newer release); `haetty send` typed in a cmd, pwsh 7 or Git Bash tab passes
+`%`, `&`, a quote, Hangul and an empty argument whole (`proxy-tab.ps1`, 71 checks); the lessons file's lock on NTFS
+(48 of 48 notes from 8 writers at once, six rounds); the test files that were Unix only run on Windows now
+(`ipcfuzz`, `instances`, `migrate`, `proxy`, `shell`'s bash half with Git Bash, `session`, `vtfuzz`: the gate's
+native tests went from 392 to 413); the published 0.4.5 zip (sha256, signature, `--version`,
+DLLs) and `proxy-tab.ps1` with its two executables, 71 of 71.
+
+**Windows, unverified:** everything that needs a window, none of it run in this session (the desktop was in use):
+the panel's update with Restart now and Roll back (`update.ps1`, now without WSL), the new `title-save.ps1`,
+`real-claude-check.ps1` and `lessons.ps1`, `sidebar.ps1`'s saved name `cmd`, `orchestrator`, `settings`,
+`focus-probe`, the soaks (one run of `tools/windows-catchup.ps1` covers them).
+
+**Windows, known problems:** a daemon that is killed or crashes can leave a session's programs and their console
+host running (seen with a Git Bash tab's `bash.exe`; closing the tab the normal way leaves nothing). Windows
+PowerShell 5.1 splits an argument that holds a double quote before any program sees it (`haetty send 'say "hi"'`):
+use pwsh 7 or cmd for such a message.
+
+**Development tools (Windows):** `scripts/test-guard.ps1` sweeps old run folders at each start and refuses a full
+test folder, as on Linux (`Invoke-HaettySweep`; an owner counts as alive only when its process started before the
+folder was made); `Wait-HaettyProcess` and `tools/check-waits.sh`, which now reads `*.ps1` too, leave no wait
+without a time limit; the Windows GUI scripts remove their run folder at their end (all but `daemon-crash.ps1`);
+`tools/gate.ps1` type-checks the Linux code (clippy for `x86_64-unknown-linux-gnu`: tests and examples, then the
+shipped graph; without the Ghostty engine); `tools/build.ps1 -UpdateTest`; the update tests' server also listens on
+::1 (the five tests: 60 s before, 6 s now).
+
 ## 0.4.5 (2026-12-02, candidate)
 
 Stage PW's Windows work (the Windows PC, branch `windows/2026-12-02-pw`, merged into `main` by kramers) and the Linux
