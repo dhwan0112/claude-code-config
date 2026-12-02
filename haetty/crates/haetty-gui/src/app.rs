@@ -189,6 +189,14 @@ impl Tab {
     }
 
     fn name(&self) -> String {
+        self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
+    }
+
+    fn saved_name(&self) -> String {
+        self.name_from(None)
+    }
+
+    fn name_from(&self, title: Option<&str>) -> String {
         if let Some((_, title)) = &self.task {
             // The state glyph stays; an own name replaces the task title.
             let name = format!("{} {}", self.worker_state().glyph(), self.custom_name.as_deref().unwrap_or(title));
@@ -197,7 +205,6 @@ impl Tab {
                 None => name,
             };
         }
-        let title = self.snap.as_ref().map_or("", |s| s.title.as_str());
         // Claude Code's session name (`--name`, /rename or its own title) first.
         let session_name: String = self
             .claude
@@ -207,12 +214,12 @@ impl Tab {
         // The person's name; Claude Code's session name; `repo:branch`
         // (Claude Code tabs); a restored name while the program has no title;
         // the title.
-        let name = match (&self.spec.name, title.trim().is_empty()) {
+        let name = match (&self.spec.name, title) {
             _ if self.custom_name.is_some() => self.custom_name.clone().unwrap_or_default(),
             _ if !session_name.is_empty() => session_name,
             _ if self.git_name.is_some() => self.git_name.clone().unwrap_or_default(),
-            (Some(n), true) => n.clone(),
-            _ => ui::tab_name(title, &self.program),
+            (Some(n), Some(t)) if t.trim().is_empty() => n.clone(),
+            (_, t) => ui::tab_name(t.unwrap_or_default(), &self.program),
         };
         match self.exited {
             Some(code) => format!("{name} [exited{}]", code.map(|c| format!(" {c}")).unwrap_or_default()),
@@ -1011,13 +1018,12 @@ impl Win {
         SavedTab {
             // An exited tab's name without " [exited …]".
             name: t.custom_name.clone().unwrap_or_else(|| {
-                let n = t.name();
-                let n = if t.exited.is_some() {
+                let n = t.saved_name();
+                if t.exited.is_some() {
                     n.rsplit_once(" [exited").map_or(n.clone(), |(a, _)| a.to_string())
                 } else {
                     n
-                };
-                saved_name(&t.spec.program, n)
+                }
             }),
             cwd: t.folder().unwrap_or_default(),
             program: t.spec.program.clone(),
@@ -3193,17 +3199,6 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
 }
 
 /// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
-/// The name a tab set keeps for a tab: cmd puts the command line it runs into the console title (`<title> - <command>`),
-/// arguments and prompts included, so only the part before it is kept.
-fn saved_name(program: &str, name: String) -> String {
-    let cmd = haetty_cc::launch::LineShell::of(program) == haetty_cc::launch::LineShell::Cmd
-        || cfg!(windows) && program.is_empty();
-    match name.split_once(" - ") {
-        Some((head, _)) if cmd => head.to_string(),
-        _ => name,
-    }
-}
-
 fn same_file(a: &str, b: &str) -> bool {
     let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
     if cfg!(windows) {
@@ -3318,7 +3313,7 @@ mod tests {
         }
     }
 
-    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, saved_name, step_index};
+    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, step_index};
     use crate::diffview::{DiffFile, DiffLayoutPref, DiffView, Key as DKey, Layout as DLayout};
     use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, Secret, SnapStatus};
 
@@ -3404,14 +3399,6 @@ mod tests {
         assert_eq!(step_index(0, 3, false), Some(2));
         assert_eq!(step_index(0, 1, true), None);
         assert_eq!(step_index(0, 0, false), None);
-        assert_eq!(
-            saved_name(
-                "cmd.exe",
-                r#"Administrator: C:\Windows\system32\cmd.exe - claude --api-key=sk-ant-0 "fix it""#.into()
-            ),
-            r"Administrator: C:\Windows\system32\cmd.exe"
-        );
-        assert_eq!(saved_name("/bin/bash", "vim - notes".into()), "vim - notes");
         assert!(same_file("/r/a.rs", "/r/a.rs"));
         assert!(same_file("C:\\r\\a.rs", "C:/r/a.rs"));
         assert_eq!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), cfg!(windows), "case counts only off Windows");
