@@ -939,7 +939,8 @@ impl Win {
                 })
             {
                 let saved = if self.restore_claude_args { t.claude_args.as_slice() } else { &[] };
-                resume_in_shell = Some(haetty_cc::launch::resume_line(saved, &t.claude_session));
+                let shell = haetty_cc::launch::LineShell::of(&t.program);
+                resume_in_shell = Some(haetty_cc::launch::resume_line_for(shell, saved, &t.claude_session));
             }
             if claude_tab && !t.claude_session.is_empty() {
                 // The conversation is already open: do not open it twice. A

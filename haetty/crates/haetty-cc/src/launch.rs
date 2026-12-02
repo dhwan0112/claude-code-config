@@ -184,16 +184,68 @@ pub fn quote(s: &str) -> String {
     }
 }
 
-/// The line typed into a restored shell tab: `claude ARGS --resume ID`.
+/// The line typed into a restored shell tab: `claude ARGS --resume ID`, quoted for a POSIX shell.
 pub fn resume_line(args: &[String], id: &str) -> String {
+    resume_line_for(LineShell::Posix, args, id)
+}
+
+/// The shell a restored tab's line is typed into, by its program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineShell {
+    Posix,
+    /// `cmd.exe`: `claude` there is `claude.cmd`.
+    Cmd,
+    /// Windows PowerShell and pwsh, which run `claude.cmd` through `cmd /c`.
+    PowerShell,
+}
+
+impl LineShell {
+    pub fn of(program: &str) -> LineShell {
+        let name = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
+        match name.strip_suffix(".exe").unwrap_or(&name) {
+            "cmd" => LineShell::Cmd,
+            "powershell" | "pwsh" => LineShell::PowerShell,
+            _ => LineShell::Posix,
+        }
+    }
+}
+
+/// [`resume_line`] for `shell`. On Windows the arguments reach claude through `claude.cmd`, where cmd expands
+/// `%NAME%` even inside quotes and a `"` inside a value cannot be passed whole from PowerShell: when a saved
+/// argument holds `"`, `%` or a control character, the line carries none of them (the conversation still resumes).
+pub fn resume_line_for(shell: LineShell, args: &[String], id: &str) -> String {
+    let q = |s: &str| match shell {
+        LineShell::Posix => Some(quote(s)),
+        LineShell::Cmd => quote_cmd(s),
+        LineShell::PowerShell => quote_powershell(s),
+    };
     let mut line = String::from("claude");
-    for a in args {
+    for a in args.iter().map(|a| q(a)).collect::<Option<Vec<_>>>().unwrap_or_default() {
         line.push(' ');
-        line.push_str(&quote(a));
+        line.push_str(&a);
     }
     line.push_str(" --resume ");
-    line.push_str(&quote(id));
+    line.push_str(&q(id).unwrap_or_else(|| id.to_string()));
     line
+}
+
+fn quote_cmd(s: &str) -> Option<String> {
+    if s.contains(['"', '%']) || s.chars().any(char::is_control) {
+        return None;
+    }
+    if !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:\\+@".contains(c)) {
+        return Some(s.to_string());
+    }
+    let tail = s.len() - s.trim_end_matches('\\').len();
+    Some(format!("\"{s}{}\"", "\\".repeat(tail)))
+}
+
+fn quote_powershell(s: &str) -> Option<String> {
+    let cmd = quote_cmd(s)?;
+    if cmd.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:\\+".contains(c)) {
+        return Some(cmd);
+    }
+    Some(format!("'{}'", cmd.replace('\'', "''")))
 }
 
 #[cfg(test)]
@@ -277,6 +329,26 @@ mod tests {
             resume_line(&a, "0f0f-1"),
             "claude --add-dir '/w/my dir 한글' --name 'it'\\''s' --model opus --resume 0f0f-1"
         );
+        let w = v(&["--name", "my dir 한글", "--x", "it's", "--v", "a&b", "--t", "c:\\dir\\", "--q", "c:\\my dir\\"]);
+        assert_eq!(
+            resume_line_for(LineShell::Cmd, &w, "0f0f-1"),
+            r#"claude --name "my dir 한글" --x "it's" --v "a&b" --t c:\dir\ --q "c:\my dir\\" --resume 0f0f-1"#
+        );
+        assert_eq!(
+            resume_line_for(LineShell::PowerShell, &w, "0f0f-1"),
+            r#"claude --name '"my dir 한글"' --x '"it''s"' --v '"a&b"' --t c:\dir\ --q '"c:\my dir\\"' --resume 0f0f-1"#
+        );
+        for bad in ["%PATH%", "a\"b", "two\nlines"] {
+            let a = v(&["--model", "opus", "--name", bad]);
+            assert_eq!(resume_line_for(LineShell::Cmd, &a, "0f0f-1"), "claude --resume 0f0f-1", "{bad}");
+            assert_eq!(resume_line_for(LineShell::PowerShell, &a, "0f0f-1"), "claude --resume 0f0f-1", "{bad}");
+        }
+        assert_eq!(resume_line_for(LineShell::Posix, &a, "0f0f-1"), resume_line(&a, "0f0f-1"));
+        assert_eq!(LineShell::of(r"C:\Windows\System32\cmd.exe"), LineShell::Cmd);
+        assert_eq!(LineShell::of("pwsh.exe"), LineShell::PowerShell);
+        assert_eq!(LineShell::of("powershell"), LineShell::PowerShell);
+        assert_eq!(LineShell::of(r"C:\Program Files\Git\bin\bash.exe"), LineShell::Posix);
+        assert_eq!(LineShell::of("/usr/bin/zsh"), LineShell::Posix);
         assert!(bypasses(&v(&["--dangerously-skip-permissions"])));
         assert!(bypasses(&v(&["--permission-mode", "bypassPermissions"])));
         assert!(bypasses(&v(&["--permission-mode=bypassPermissions"])));
