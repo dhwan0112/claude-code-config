@@ -1,12 +1,13 @@
 //! Shell integration (DESIGN.md §13.8, stage PI): a zsh or bash shell tab keeps the `claude` proxy folder first on
 //! `PATH` after the person's own startup files, which zsh and bash still read once each, in their own order. A real
 //! `haetty daemon` runs real shells in isolated homes whose startup files log their names; a fake `claude` and `haetty`
-//! sit in `~/.local/bin`, which the startup files put first. Unix only; a missing zsh or bash fails the test.
-#![cfg(unix)]
+//! sit in `~/.local/bin`, which the startup files put first. A missing zsh or bash fails the test. The zsh test is
+//! Unix only. On Windows the bash test runs Git for Windows' bash in a daemon started from `common::proxy_layout`
+//! (a daemon makes the proxy folder there only with `haetty-headless.exe` beside it), and the fake `claude` is a
+//! `haetty_testkit::fake::named` program.
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -31,7 +32,10 @@ impl Drop for Daemon {
 fn start(name: &str) -> Daemon {
     let dir = haetty_testkit::run_dir(name);
     let ep: Endpoint = common::endpoint(&dir, name);
+    #[cfg(unix)]
     let mut c = Command::new(common::bin());
+    #[cfg(windows)]
+    let mut c = Command::new(common::proxy_layout(&dir));
     c.arg("daemon")
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)
@@ -48,6 +52,18 @@ fn start(name: &str) -> Daemon {
     Daemon { dir, child, client }
 }
 
+impl Daemon {
+    /// The daemon's proxy folder: beside its socket, on Windows in `run` of its state folder (a pipe has no folder).
+    fn proxy(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.dir.join("state").join("run").join("bin")
+        } else {
+            self.dir.join("rt").join("bin")
+        }
+    }
+}
+
+#[cfg(unix)]
 fn which(prog: &str) -> String {
     for d in ["/usr/bin", "/bin", "/usr/local/bin"] {
         let p = Path::new(d).join(prog);
@@ -58,21 +74,69 @@ fn which(prog: &str) -> String {
     panic!("{prog} is needed for this test and was not found in /usr/bin, /bin or /usr/local/bin");
 }
 
+/// The bash of a person's tab: the system's, on Windows Git for Windows'.
+fn bash() -> String {
+    #[cfg(unix)]
+    {
+        which("bash")
+    }
+    #[cfg(windows)]
+    {
+        let found = haetty_testkit::fake::git_bash();
+        let found = found.expect("Git for Windows' bash is needed for this test and was not found in %ProgramFiles%");
+        found.to_string_lossy().into_owned()
+    }
+}
+
+/// `p` as the shell writes it: on Windows in Git Bash's form, `/c/a/b` for `C:\a\b`.
+fn posix(p: &Path) -> String {
+    let s = p.to_string_lossy().into_owned();
+    if cfg!(windows) {
+        let (drive, rest) = s.split_once(':').expect("a path with a drive letter");
+        format!("/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/"))
+    } else {
+        s
+    }
+}
+
+/// The `PATH` a tab of `program` starts with: the system's folders, on Windows with the `usr\bin` of that bash's
+/// Git (`mv`, for the probes).
+fn base_path(program: &str) -> String {
+    if cfg!(windows) {
+        let git = Path::new(program).ancestors().nth(2).expect("bash.exe in Git's bin folder");
+        let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        format!(r"{}\usr\bin;{root}\System32;{root}", git.display())
+    } else {
+        "/usr/bin:/bin".to_string()
+    }
+}
+
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
+#[cfg(unix)]
 fn exe(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
     write(path, text);
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A home with a fake `claude` and `haetty` in `~/.local/bin`.
+/// A home with a fake `claude` and `haetty` in `~/.local/bin` (Windows: `claude.exe` alone; only the zsh test asks
+/// for `haetty`).
 fn home(d: &Daemon, case: &str) -> PathBuf {
     let h = d.dir.join(case);
-    exe(&h.join(".local/bin/claude"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/claude-args\"\n");
-    exe(&h.join(".local/bin/haetty"), "#!/bin/sh\nexit 3\n");
+    #[cfg(unix)]
+    {
+        exe(&h.join(".local/bin/claude"), "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/claude-args\"\n");
+        exe(&h.join(".local/bin/haetty"), "#!/bin/sh\nexit 3\n");
+    }
+    #[cfg(windows)]
+    haetty_testkit::fake::named(
+        &h.join(".local").join("bin").join("claude.exe"),
+        &format!("[IO.File]::WriteAllLines('{}', [string[]]$args)\n", h.join("claude-args").display()),
+    );
     h
 }
 
@@ -82,6 +146,7 @@ fn log_line(name: &str) -> String {
 
 const PREPEND: &str = "PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH\n";
 
+#[cfg(unix)]
 const ZSH_PROBE: &str = "print -rl -- \"first=${PATH%%:*}\" \"count=${#${(@M)path:#$HAETTY_PROXY_DIR}}\" \
      \"claude=$(whence -p claude)\" \"haetty=$(whence -p haetty)\" \"zdotdir=${ZDOTDIR-unset}\" \
      \"saved=${HAETTY_ZSH_ZDOTDIR-unset}\" > $HOME/result.new && mv $HOME/result.new $HOME/result";
@@ -89,6 +154,15 @@ const ZSH_PROBE: &str = "print -rl -- \"first=${PATH%%:*}\" \"count=${#${(@M)pat
 const BASH_PROBE: &str = "false; s=$?; c=0; IFS=:; for p in $PATH; do [ \"$p\" = \"$HAETTY_PROXY_DIR\" ] && c=$((c+1)); done; \
      unset IFS; printf '%s\\n' \"first=${PATH%%:*}\" \"count=$c\" \"claude=$(type -P claude)\" \"status=$s\" > $HOME/result.new \
      && mv $HOME/result.new $HOME/result";
+
+/// [`BASH_PROBE`] counting the proxy folder as the bash of this platform writes it.
+fn bash_probe() -> String {
+    if cfg!(windows) {
+        BASH_PROBE.replace("$HAETTY_PROXY_DIR", "$HAETTY_PROXY_DIR_POSIX")
+    } else {
+        BASH_PROBE.to_string()
+    }
+}
 
 struct Run {
     home: PathBuf,
@@ -98,9 +172,12 @@ struct Run {
 fn shell(d: &Daemon, home: &Path, program: &str, args: &[&str], env: &[(&str, String)], integration: bool) -> Run {
     let mut e = vec![
         ("HOME".to_string(), home.to_string_lossy().into_owned()),
-        ("PATH".to_string(), "/usr/bin:/bin".to_string()),
+        ("PATH".to_string(), base_path(program)),
         ("TERM".to_string(), "xterm-256color".to_string()),
     ];
+    if cfg!(windows) {
+        e.push(("USERPROFILE".to_string(), home.to_string_lossy().into_owned()));
+    }
     e.extend(env.iter().map(|(k, v)| (k.to_string(), v.clone())));
     let id = d
         .client
@@ -164,6 +241,8 @@ fn get<'a>(r: &'a [(String, String)], k: &str) -> &'a str {
     r.iter().find(|(x, _)| x == k).map_or("", |(_, v)| v.as_str())
 }
 
+/// Unix only: there is no zsh tab on Windows (a daemon makes no zsh startup folder there).
+#[cfg(unix)]
 #[test]
 fn zsh_keeps_the_proxy_first_after_the_person_s_startup_files() {
     let zsh = which("zsh");
@@ -284,9 +363,9 @@ fn zsh_keeps_the_proxy_first_after_the_person_s_startup_files() {
 
 #[test]
 fn bash_keeps_the_proxy_first_and_the_exit_status() {
-    let bash = which("bash");
+    let bash = bash();
     let d = start("shell-bash");
-    let proxy = d.dir.join("rt/bin").to_string_lossy().into_owned();
+    let proxy = posix(&d.proxy());
     let h = home(&d, "plain");
     write(
         &h.join(".bashrc"),
@@ -294,7 +373,7 @@ fn bash_keeps_the_proxy_first_and_the_exit_status() {
     );
     write(&h.join(".bash_profile"), &log_line("bash_profile"));
     let r = shell(&d, &h, &bash, &[], &[], true);
-    let p = r.probe(&d, BASH_PROBE, "result");
+    let p = r.probe(&d, &bash_probe(), "result");
     assert_eq!((get(&p, "first"), get(&p, "count")), (proxy.as_str(), "1"));
     assert_eq!(get(&p, "claude"), format!("{proxy}/claude"));
     assert_eq!(get(&p, "status"), "1");
@@ -310,8 +389,8 @@ fn bash_keeps_the_proxy_first_and_the_exit_status() {
     let h = home(&d, "off");
     write(&h.join(".bashrc"), PREPEND);
     let r = shell(&d, &h, &bash, &[], &[], false);
-    let p = r.probe(&d, BASH_PROBE, "result");
-    assert_eq!(get(&p, "first"), h.join(".opencode/bin").to_string_lossy());
+    let p = r.probe(&d, &bash_probe(), "result");
+    assert_eq!(get(&p, "first"), posix(&h.join(".opencode").join("bin")));
     let dir = d.dir.clone();
     drop(d);
     haetty_testkit::remove_dir_all(&dir);
