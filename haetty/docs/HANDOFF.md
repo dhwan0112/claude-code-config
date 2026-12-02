@@ -10,7 +10,7 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.4.5 candidate **`C045`** (the PW merge, checked on Linux 2026-12-02, untagged; record
+- **Version** 0.4.5 candidate **`4c8ef5d`** (the PW merge, checked on Linux 2026-12-02, untagged; record
   [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). 0.4.4: **`haetty-v0.4.4` = `9e1405c`** (stage PL;
   tagged, signed and published by the person 2026-12-02, Latest; the published manifest read 2026-12-02: 0.4.4,
   `9e1405c48534`, protocol 23; record [history/2026-12-01-pl.md](history/2026-12-01-pl.md)). 0.4.3 (`9cded3e`), 0.4.2
@@ -63,14 +63,14 @@ Stages:
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC, branch `windows/2026-12-03-pw2` on the new `main`; its brief:
   "For the Windows PC" in [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md)). `windows/2026-12-02-pw`
-  (71 commits to `58d3e18`, record [history/2026-12-02-pw.md](history/2026-12-02-pw.md)) is merged (`1624450`).
+  (71 commits to `58d3e18`, record [history/2026-12-02-pw.md](history/2026-12-02-pw.md)) is merged (`6b1ded8`).
   - W9, the panel's update (`update.ps1`: Restart now, Roll back) needs a release server on Windows, and
     `fake_release_server` links rustls, which the Windows build does not. Proposal (kramers, 2026-12-02): on Windows
     the test server takes `native_tls::TlsAcceptor` with `Identity::from_pkcs8` of the TEST-ONLY certificate and key
     (native-tls 0.2.18 is in the Windows build already, through ureq; the key file is PKCS#8): no rustls or ring there.
   - The whole catch-up run (`tools/windows-catchup.ps1`): `orchestrator`, `settings`, `update`, the soaks; a display
     scale other than 100 % and a non-elevated window.
-  - `sidebar.ps1` again (18/20 before its script fix; the saved tab name changed again on kramers, `b2e6017`: a cmd
+  - `sidebar.ps1` again (18/20 before its script fix; the saved tab name changed again on kramers, `3a34d1f`: a cmd
     tab is saved as `cmd`).
   - Test files not moved: `shell.rs`, `session.rs`, `vtfuzz.rs`, `ipcfuzz.rs`, `instances.rs`, `migrate.rs`,
     `proxy.rs`; in `daemon.rs` the proxy's saved arguments and the socket-path test; in `update.rs` another host's
