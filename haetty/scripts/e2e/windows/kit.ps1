@@ -66,7 +66,7 @@ function Open-Gui([int]$Cols, [int]$Rows, [string]$Program, [string[]]$Arguments
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2
     Focus-Diag "window up"
-    [void](Front)
+    Guard-Pointer "the window"
     Set-Cells $Cols $Rows
 }
 
