@@ -93,6 +93,8 @@ pub struct Model<'a> {
     pub log: &'a [LogEvent],
     /// `claude` runs in the tab without haetty's integration (stage PH, H1).
     pub unintegrated: bool,
+    /// Windows: `haetty-headless.exe` is not beside `haetty.exe`, so shell tabs have no `claude` proxy (stage PW, W4).
+    pub proxy_missing: bool,
     pub folded: &'a [Section],
     /// Sections the settings turned off.
     pub hidden: &'a [Section],
@@ -414,6 +416,10 @@ fn shell_lead(o: &mut Out, m: &Model) {
         o.line(0, &[("haetty's integration", g.normal, false)], None, None);
         o.line(0, &[("PATH, an absolute path or an alias", g.dim, false)], None, None);
     }
+    if m.proxy_missing {
+        o.gap();
+        o.line(0, &[("claude: haetty-headless.exe is missing", g.dim, false)], None, None);
+    }
 }
 
 /// The Agents section: a header with the counts, running agents (tree order), the newest finished, "+ N earlier".
@@ -571,6 +577,7 @@ mod tests {
             workers: &[],
             log: &[],
             unintegrated: false,
+            proxy_missing: false,
             folded: &[],
             hidden: &[],
             tokens: None,
@@ -732,6 +739,15 @@ mod tests {
         assert!(t.contains("claude is running without") && t.contains("haetty's integration"), "{t}");
         assert!(hits.iter().any(|(_, h)| *h == Hit::File("/r/src/a.rs".into())), "the full path behind the row");
         assert!(t.contains("src/a.rs") && !t.contains("/r/src"), "shown from the repository's folder: {t}");
+    }
+
+    #[test]
+    fn a_shell_tab_without_the_claude_proxy_says_why() {
+        let mut m = model(None, 0);
+        assert!(!text(&draw(&m, 42, 24, greys()).0).contains("haetty-headless.exe"));
+        m.proxy_missing = true;
+        let t = text(&draw(&m, 42, 24, greys()).0);
+        assert!(t.contains("claude: haetty-headless.exe is missing"), "{t}");
     }
 
     #[test]

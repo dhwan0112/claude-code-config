@@ -432,6 +432,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             workers,
             log: &[],
             unintegrated: false,
+            proxy_missing: false,
             folded: &[],
             hidden: &[],
             tokens: None,
