@@ -285,6 +285,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
         tx,
         log,
         events_path: cfg.state_dir.join("events.log"),
+        conpty_dir: cfg.state_dir.join("conpty"),
         observed: HashMap::new(),
         counter: 0,
         proxy_dir: proxy_folder(&cfg.run_dir),
@@ -389,6 +390,7 @@ struct Daemon {
     tx: Sender<Ev>,
     log: EventLog,
     events_path: PathBuf,
+    conpty_dir: PathBuf,
     /// Per session, the event-log ranges (`seq` from, to) during which the
     /// person allowed observing it (DESIGN.md §6.1): observe-only readers see
     /// a session's events only from those times — not what happened before it
@@ -1368,6 +1370,7 @@ impl Daemon {
         cmd = cmd.env(product::INSTANCE_ENV, product::instance());
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
+        cfg.pty.conpty_dir = Some(self.conpty_dir.clone());
         cfg.scrollback_limit = spec.scrollback_limit as usize;
         cfg.default_fg = from_rgb(spec.default_fg);
         cfg.default_bg = from_rgb(spec.default_bg);

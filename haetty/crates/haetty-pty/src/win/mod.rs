@@ -116,7 +116,7 @@ impl ConPtyApi {
         }
         #[cfg(feature = "embedded-conpty")]
         if opts.conpty_embedded {
-            match embedded::install() {
+            match embedded::install(opts.conpty_dir.as_deref()) {
                 Ok(path) => {
                     if let Some(api) = Self::load_dll(&path, format!("embedded {}", conpty_bin_vendored::VERSION)) {
                         return Ok(api);
@@ -150,12 +150,19 @@ mod embedded {
     use std::path::{Path, PathBuf};
 
     /// Write conpty.dll, OpenConsole.exe and Microsoft's licence once per
-    /// version to `%LOCALAPPDATA%\haetty\conpty\<version>` and return the
+    /// version to `<dir>\<version>` (default `%LOCALAPPDATA%\haetty\conpty`) and return the
     /// DLL path. Files already present with the right size are left alone
     /// (another haetty may have them loaded).
-    pub(super) fn install() -> io::Result<PathBuf> {
-        let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("haetty").join("conpty").join(conpty_bin_vendored::VERSION);
+    pub(super) fn install(dir: Option<&Path>) -> io::Result<PathBuf> {
+        let base = match dir {
+            Some(d) => d.to_path_buf(),
+            None => std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("haetty")
+                .join("conpty"),
+        };
+        let dir = base.join(conpty_bin_vendored::VERSION);
         std::fs::create_dir_all(&dir)?;
         put(&dir.join("OpenConsole.exe"), conpty_bin_vendored::OPENCONSOLE_EXE)?;
         put(&dir.join("LICENSE-MICROSOFT.txt"), conpty_bin_vendored::MICROSOFT_LICENSE.as_bytes())?;

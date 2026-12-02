@@ -109,11 +109,20 @@ pub struct PtyOptions {
     /// `embedded-conpty`.
     pub conpty_embedded: bool,
     pub conpty_glyph_width: GlyphWidth,
+    /// Windows: the folder the embedded copy is written to (`<dir>\<version>`) instead of
+    /// `%LOCALAPPDATA%\haetty\conpty`: an instance's own state folder, so dev and test instances leave the stable
+    /// one's alone.
+    pub conpty_dir: Option<PathBuf>,
 }
 
 impl Default for PtyOptions {
     fn default() -> Self {
-        Self { conpty_sideload: true, conpty_embedded: true, conpty_glyph_width: GlyphWidth::Graphemes }
+        Self {
+            conpty_sideload: true,
+            conpty_embedded: true,
+            conpty_glyph_width: GlyphWidth::Graphemes,
+            conpty_dir: None,
+        }
     }
 }
 
