@@ -159,7 +159,9 @@ function Complete-HaettyRun([int]$Rc) {
     if (-not $run -or -not (Test-Path -LiteralPath $run) -or $script:HaettyRunOwner -ne $run) { return }
     if ($Rc -eq 0 -and -not $env:HAETTY_KEEP_RUN) {
         Assert-HaettyPath $run
-        if (-not (Remove-HaettyTree $run)) { [Console]::Error.WriteLine("test-guard: could not remove $run") }
+        $gone = Remove-HaettyTree $run
+        for ($i = 0; $i -lt 20 -and -not $gone; $i++) { Start-Sleep -Milliseconds 500; $gone = Remove-HaettyTree $run }
+        if (-not $gone) { [Console]::Error.WriteLine("test-guard: could not remove $run") }
     } else {
         [Console]::Error.WriteLine("test-guard: kept $run (exit $Rc)")
     }

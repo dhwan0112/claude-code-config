@@ -109,8 +109,8 @@ function Cell-X([int]$Col) { $script:OX + $Col * $script:CW + [int]($script:CW /
 function Cell-Y([int]$Row) { $script:OY + $Row * $script:CH + [int]($script:CH / 2) }
 
 function Guard-Pointer([string]$What) {
-    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; $What not done"; Stop-Gui; Total "aborted"; exit 2 }
-    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted"; exit 2 }
+    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
 }
 function Pointer-To([int]$X, [int]$Y) {
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
