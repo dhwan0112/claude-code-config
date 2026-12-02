@@ -34,6 +34,11 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/tabs.sh /t
 
 ## Windows
 
+Since stage PW (2026-12-02) the Windows PC builds and tests natively: `pwsh -File tools\gate.ps1` runs every test that
+runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on Windows (without WSL)"), and
+`scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe>` checks the claude proxy in four shells. The way below
+(building in WSL, copying the test executables) is the older one.
+
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL
 path):
