@@ -173,13 +173,14 @@ fn synchronized_output_holds_wakeups() {
     assert!(!wakeups.is_empty());
 }
 
-/// Windows: the watch is longer, as Windows PowerShell starts slower than sh; its start alone takes longer than the
-/// lower bound, which therefore says little there.
+/// Windows: the watch is longer, as Windows PowerShell starts slower than sh, and the child sleeps past it, so that
+/// a redraw at the child's end cannot count. PowerShell's start alone takes longer than the lower bound, which
+/// therefore says little there.
 #[test]
 fn sync_timeout_forces_redraw() {
     // An application that never ends the update must not freeze the screen.
     let script = r#"printf '\033[?2026hstuck'; sleep 2"#;
-    let mut cfg = config(command(&sh(script, r#"w "${e}[?2026hstuck"; Start-Sleep 2"#)));
+    let mut cfg = config(command(&sh(script, r#"w "${e}[?2026hstuck"; Start-Sleep 8"#)));
     cfg.size = GridSize::new(40, 5);
     cfg.sync_timeout = Duration::from_millis(200);
     let s = Session::spawn(cfg).unwrap();
