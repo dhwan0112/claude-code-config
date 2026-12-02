@@ -1,7 +1,7 @@
-//! Daemon integration: a real daemon on a temporary socket, real sessions.
-//! Unix only (uses sh); the Windows equivalent is checked by hand with the
-//! GUI (docs/HANDOFF.md).
-#![cfg(unix)]
+//! Daemon integration: a real daemon on a temporary socket (a named pipe on
+//! Windows), real sessions: `sh -c` scripts on Unix, the same as Windows
+//! PowerShell scripts on Windows; the fake `claude` is a sh script or a copy
+//! of powershell.exe named claude.exe (`haetty_testkit::fake`).
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -25,7 +25,12 @@ fn start_with(
     idle: Duration,
     health_every: Duration,
 ) -> (Endpoint, std::thread::JoinHandle<std::io::Result<()>>) {
-    let ep = Endpoint(dir.join("rt").join("daemon.sock"));
+    let ep = if cfg!(windows) {
+        let name = dir.file_name().unwrap_or_default().to_string_lossy();
+        Endpoint(format!(r"\\.\pipe\haetty-test-{name}-{}", std::process::id()).into())
+    } else {
+        Endpoint(dir.join("rt").join("daemon.sock"))
+    };
     let cfg = Config {
         endpoint: ep.clone(),
         state_dir: dir.join("state"),
@@ -42,10 +47,74 @@ fn start_with(
     (ep, h)
 }
 
+/// The script for this platform: a sh script, or a Windows PowerShell one.
+fn os<'a>(unix: &'a str, windows: &'a str) -> &'a str {
+    if cfg!(windows) {
+        windows
+    } else {
+        unix
+    }
+}
+
+fn sleeping() -> CreateSpec {
+    spec(os("sleep 30", "Start-Sleep 30"))
+}
+
+/// A session with Claude Code's integration that sleeps: on Unix a shell tab (the proxy folder makes it one); on
+/// Windows a fake claude.exe, as a daemon there makes no proxy folder without `haetty-headless.exe` beside its
+/// executable (here the test executable).
+fn integrated(dir: &std::path::Path) -> CreateSpec {
+    #[cfg(unix)]
+    let mut sp = {
+        let _ = dir;
+        sleeping()
+    };
+    #[cfg(windows)]
+    let mut sp = {
+        let fake = dir.join(r"bin\claude.exe");
+        haetty_testkit::fake::named(&fake, "Start-Sleep 30\n");
+        let mut sp = spec("");
+        sp.program = fake.to_string_lossy().into_owned();
+        sp.args = vec![];
+        sp
+    };
+    sp.claude_integration = true;
+    sp
+}
+
+#[cfg(unix)]
+fn shell(script: &str) -> (String, Vec<String>) {
+    ("sh".into(), vec!["-c".into(), script.into()])
+}
+
+#[cfg(windows)]
+fn shell(script: &str) -> (String, Vec<String>) {
+    let ps = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+    (ps, vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script.into()])
+}
+
+/// The file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
+fn assert_private(path: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!(std::fs::metadata(path).unwrap().mode() & 0o777, 0o600);
+    }
+    #[cfg(windows)]
+    {
+        let out = std::process::Command::new("icacls").arg(path).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        let aces: Vec<&str> = text.lines().filter(|l| l.contains(":(")).collect();
+        assert_eq!(aces.len(), 1, "one entry, the user's: {text}");
+        assert!(aces[0].ends_with(":(F)") && !aces[0].contains("(I)"), "{text}");
+    }
+}
+
 fn spec(script: &str) -> CreateSpec {
+    let (program, args) = shell(script);
     CreateSpec {
-        program: "sh".into(),
-        args: vec!["-c".into(), script.into()],
+        program,
+        args,
         cwd: None,
         env: vec![],
         size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
@@ -87,8 +156,12 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let dir = tmp("reattach");
     let (ep, daemon) = start(&dir, Duration::from_secs(2));
     let c = Client::connect(&ep, Role::Control, "gui-1").unwrap();
-    let id =
-        c.create(spec("i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); sleep 0.01; done; sleep 30")).unwrap();
+    let id = c
+        .create(spec(os(
+            "i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); sleep 0.01; done; sleep 30",
+            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; Start-Sleep -Milliseconds 10 }; Start-Sleep 30",
+        )))
+        .unwrap();
     let s = c.attach(&id, None).unwrap();
     let first = wait_screen(&s, "line5", |sn| last_counter(sn) >= 5);
     let (seq1, n1) = (first.seq, last_counter(&first));
@@ -131,7 +204,9 @@ fn observe_and_report_clients_cannot_send_input_or_create() {
     let dir = tmp("roles");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let id = ctl.create(spec("read x; echo got:$x; sleep 30")).unwrap();
+    let id = ctl
+        .create(spec(os("read x; echo got:$x; sleep 30", "$x = [Console]::ReadLine(); \"got:$x\"; Start-Sleep 30")))
+        .unwrap();
     let obs = Client::connect(&ep, Role::Observe, "status").unwrap();
     // Observe may list and watch...
     assert_eq!(obs.list_sessions().unwrap().len(), 1);
@@ -149,7 +224,7 @@ fn observe_and_report_clients_cannot_send_input_or_create() {
         }
     }
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
-    rep.send(&ClientMsg::Create { req: 1, spec: spec("true") }).unwrap();
+    rep.send(&ClientMsg::Create { req: 1, spec: spec(os("true", "exit 0")) }).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(3)), Some(DaemonMsg::Denied { .. })));
     // The session got nothing: it still waits for its line; control input works.
     std::thread::sleep(Duration::from_millis(300));
@@ -173,10 +248,22 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     let (ep, _h) = start(&dir, Duration::from_secs(30));
     let bin = dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let fake = bin.join("claude");
-    std::fs::write(&fake, "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    #[cfg(unix)]
+    let fake = {
+        let fake = bin.join("claude");
+        std::fs::write(&fake, "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        fake
+    };
+    #[cfg(windows)]
+    let fake = {
+        let fake = bin.join("claude.exe");
+        let script = "$args | Set-Content -LiteralPath $env:ARGS_FILE\n'READY'\n\
+                      while ($null -ne ($l = [Console]::ReadLine())) { $l }\n";
+        haetty_testkit::fake::named(&fake, script);
+        fake
+    };
     let user = dir.join("user.json");
     std::fs::write(&user, r#"{"model":"x","statusLine":{"type":"command","command":"theirs"}}"#).unwrap();
     let args_file = dir.join("args.txt");
@@ -198,8 +285,7 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     let file = std::fs::read_to_string(&path).unwrap();
     assert!(file.contains(r#""args":["hook","PreToolUse"]"#), "{file}");
     assert!(file.contains(r#""model":"x""#) && !file.contains("theirs"), "merged: {file}");
-    use std::os::unix::fs::MetadataExt;
-    assert_eq!(std::fs::metadata(&path).unwrap().mode() & 0o777, 0o600);
+    assert_private(std::path::Path::new(&path));
 
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let hook = |event: &str, json: &str, ts: u64| {
@@ -302,7 +388,7 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     wait_info("cleared", &|i| i.attention == Attention::None);
 
     // A report for a session without the integration is ignored.
-    let plain = gui.create(spec("sleep 30")).unwrap();
+    let plain = gui.create(sleeping()).unwrap();
     rep.send(&ClientMsg::Hook {
         session: Some(plain.clone()),
         event: "Stop".into(),
@@ -333,10 +419,19 @@ fn friction_reaches_the_event_log() {
     let (ep, _h) = start(&dir, Duration::from_secs(30));
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     // No echo: the first screen change after the key is the late answer.
-    let id = gui.create(spec("stty -echo; echo ready; read x; sleep 0.08; echo answered; sleep 30")).unwrap();
+    let id = gui
+        .create(spec(os(
+            "stty -echo; echo ready; read x; sleep 0.08; echo answered; sleep 30",
+            "'ready'; do { $k = [Console]::ReadKey($true) } until ($k.Key -eq 'Enter' -or $k.KeyChar -eq [char]10); \
+             Start-Sleep -Milliseconds 80; 'answered'; Start-Sleep 30",
+        )))
+        .unwrap();
     let s = gui.attach(&id, None).unwrap();
     let has = |sn: &haetty_core::Snapshot, t: &str| (0..sn.rows).any(|y| sn.row_text(y).contains(t));
     wait_screen(&s, "ready", |sn| has(sn, "ready"));
+    if cfg!(windows) {
+        std::thread::sleep(Duration::from_millis(500));
+    }
     s.handle.paste(Origin::Human, "secret-typed-text\n");
     wait_screen(&s, "answered", |sn| has(sn, "answered"));
     gui.reporter().friction("slow_draw", &[("ms", "21.5".into()), ("full", "true".into())]);
@@ -373,7 +468,10 @@ fn set_theme_recolours_running_sessions_control_only() {
     let cga = Theme::builtin("IBM 5153 CGA").unwrap();
     let black = Theme::builtin("IBM 5153 CGA (Black)").unwrap();
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let mut sp = spec("printf '\\033[31mRED\\033[0m\\n'; sleep 30");
+    let mut sp = spec(os(
+        "printf '\\033[31mRED\\033[0m\\n'; sleep 30",
+        "Write-Host RED -ForegroundColor DarkRed; Start-Sleep 30",
+    ));
     let c0: WireColors = TermColors::of(&classic).into();
     (sp.default_fg, sp.default_bg, sp.palette, sp.cursor_color) =
         (c0.default_fg, c0.default_bg, c0.palette, c0.cursor_color);
@@ -425,6 +523,14 @@ fn a_socket_of_its_own_gives_its_own_run_dir() {
     assert_eq!(haetty_daemon::instance_run_dir(&dev, shared), PathBuf::from("/shared/haetty-dev"));
 }
 
+#[cfg(windows)]
+#[test]
+fn a_pipe_keeps_the_shared_run_dir() {
+    let shared = PathBuf::from(r"C:\state\haetty-dev\run");
+    let dev = Endpoint(PathBuf::from(r"\\.\pipe\haetty-dev-S-1-5-21-1"));
+    assert_eq!(haetty_daemon::instance_run_dir(&dev, shared.clone()), shared);
+}
+
 /// P1c: the daemon's own counts — `GetHealth` for observe and control clients (not report), the `health` line at its
 /// interval (shortened here), and the idle exit without the old polling tick: not before its time after the last
 /// client leaves.
@@ -442,10 +548,10 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
         std::thread::sleep(Duration::from_millis(20));
     };
     assert_eq!((h0.now.sessions, h0.now.clients), (0, 1), "{h0:?}");
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     assert!(h0.now.threads.unwrap() >= 2 && h0.now.fds.unwrap() >= 1 && h0.now.anon_kb.unwrap() > 0, "{h0:?}");
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let id = gui.create(spec("sleep 30")).unwrap();
+    let id = gui.create(sleeping()).unwrap();
     let h1 = gui.health().unwrap();
     assert_eq!((h1.now.sessions, h1.now.clients, h1.max.sessions), (1, 2, 1), "{h1:?}");
     assert_eq!(h1.started_ms, h0.started_ms);
@@ -459,12 +565,8 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     std::thread::sleep(Duration::from_millis(1600));
     let log = std::fs::read_to_string(dir.join("state/events.log")).unwrap();
     let lines: Vec<&str> = log.lines().filter(|l| l.split('\t').nth(2) == Some("health")).collect();
-    assert!(!lines.is_empty(), "{log}");
-    assert!(
-        lines[0].contains("\tsessions=1") && lines[0].contains("\tthreads=") && lines[0].contains("\tanon_kb="),
-        "{}",
-        lines[0]
-    );
+    let line = lines.iter().find(|l| l.contains("\tsessions=1")).unwrap_or_else(|| panic!("{log}"));
+    assert!(line.contains("\tthreads=") && line.contains("\tanon_kb="), "{line}");
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     let h2 = obs.health().unwrap();
@@ -485,12 +587,15 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only
+/// with `haetty-headless.exe` beside its executable (here the test executable).
+#[cfg(unix)]
 #[test]
 fn the_proxys_claude_arguments_come_from_report_only_and_reach_the_claude_state() {
     let dir = tmp("launch-args");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let mut sp = spec("sleep 30");
+    let mut sp = sleeping();
     sp.claude_integration = true;
     let id = ctl.create(sp).unwrap();
     let args = vec!["--model".to_string(), "opus".to_string(), "--add-dir".to_string(), "/w/my dir 한글".to_string()];
@@ -518,9 +623,7 @@ fn patches_of_edits_for_control_and_observe_only_when_observable() {
     let dir = tmp("patches");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let mut sp = spec("sleep 30");
-    sp.claude_integration = true;
-    let id = ctl.create(sp).unwrap();
+    let id = ctl.create(integrated(&dir)).unwrap();
     assert_eq!(ctl.patches(&id).unwrap(), (0, vec![]), "no edit yet");
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     let post = r#"{"tool_name":"Edit","tool_use_id":"t1","tool_input":{"file_path":"/w/a.py","old_string":"b","new_string":"B"},"tool_response":{"structuredPatch":[{"oldStart":1,"oldLines":3,"newStart":1,"newLines":3,"lines":[" a","-b","+B"," c"]}]}}"#;
@@ -555,7 +658,10 @@ fn rows_of_the_scrollback_for_control_and_observe_only_when_observable() {
     let dir = tmp("rows");
     let (ep, _daemon) = start(&dir, Duration::from_secs(60));
     let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
-    let mut sp = spec("i=0; while [ $i -lt 3000 ]; do echo line$i; i=$((i+1)); done; sleep 30");
+    let mut sp = spec(os(
+        "i=0; while [ $i -lt 3000 ]; do echo line$i; i=$((i+1)); done; sleep 30",
+        "for ($i = 0; $i -lt 3000; $i++) { \"line$i\" }; Start-Sleep 30",
+    ));
     sp.scrollback_limit = 64 << 20;
     let id = ctl.create(sp).unwrap();
     let s = ctl.attach(&id, None).unwrap();
