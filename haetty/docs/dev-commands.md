@@ -73,10 +73,19 @@ pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the tw
   job's process; freed when it ends or dies), `heavy.log` beside them.
 - The gate's native tests run with `LOCALAPPDATA` and `APPDATA` in the run directory, no `claude` outside it on `PATH`,
   and `CLAUDECODE` / `CLAUDE_CODE_*` removed (`Enter-HaettyTestEnv`, `scripts/test-guard.ps1`).
-- The Linux half of the gate (Linux build and tests, `tools/check-range.sh`) needs Linux: kramers, or WSL if it is
-  installed again. A compile-only Linux clippy from Windows was tried and dropped: `ring`'s build script needs a C
-  compiler for `x86_64-unknown-linux-gnu`, and cc-rs hands `zig cc` a `--target=x86_64-unknown-linux-gnu` it cannot
-  parse.
+- The Linux half of the gate (Linux build and tests, `tools/check-range.sh`) needs Linux: kramers. What the Windows
+  gate does for Linux since PW2: a **type check**, `cargo clippy --tests --examples --no-default-features --target
+  x86_64-unknown-linux-gnu` for every crate but `haetty-vtdiff` (step "clippy linux"; `Enter-HaettyLinuxCheckEnv` in
+  `tools/windows-env.ps1`). Nothing is linked or run, and the Ghostty engine (default features) is not in it: its Zig
+  build for Linux unpacks symbolic links, which a Windows account without that right cannot. It needs `rustup target
+  add x86_64-unknown-linux-gnu --toolchain <version>-x86_64-pc-windows-msvc`. `ring`'s build script compiles C for
+  Linux through `zig cc -target x86_64-linux-gnu`; cc-rs would hand it a `--target=x86_64-unknown-linux-gnu` it
+  cannot parse, so the step sets `CRATE_CC_NO_DEFAULTS=1` (a check links nothing, so the flags it drops do not
+  matter).
+- The TEST-ONLY HTTPS release server (`haetty-update`'s `test-support`) is rustls with ring on Windows too, so the
+  Windows tests compile ring's C with WinLibs' gcc (on `PATH` already, for `as.exe`). No shipped binary has it: the
+  gate's native-only step and `cargo tree -p haetty-gui -p haetty-headless -e normal` show no rustls and no ring.
+  `tools\build.ps1 -UpdateTest` builds what `scripts\e2e\windows\update.ps1 -From <folder>` needs.
 
 ## Windows-only checks (the Windows PC)
 

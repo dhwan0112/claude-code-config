@@ -124,8 +124,8 @@ function Require-Idle {
 # somebody uses the computer — stop before sending anything more.
 function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
 
-function New-HaettyRun([string]$Name) {
-    Require-Idle
+function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
+    if (-not $NoDesktop) { Require-Idle }
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
     Set-HaettyClaudeGuard
     $w = Join-Path $run $Name; Assert-HaettyPath $w

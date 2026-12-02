@@ -5,12 +5,18 @@
     pwsh -NoProfile -File tools\build.ps1                       # release
     pwsh -NoProfile -File tools\build.ps1 -Profile release,dist # both
     pwsh -NoProfile -File tools\build.ps1 -Profile debug -Tests # the debug build and the test executables
+    pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\e2e\windows\update.ps1 needs
 
   Prints each executable's path, size and --version line. Exit code: cargo's (0 when everything built).
+  -UpdateTest builds, in the target folder's sibling "<target dir>-ut", two `--features update-test` builds of
+  haetty.exe that report 0.90.0 and 0.90.1 (they trust the TEST-ONLY key and CA) and the TEST-ONLY HTTPS release
+  server, and puts haetty-0.90.0.exe, haetty-0.90.1.exe and fake_release_server.exe into its folder update-test,
+  whose path it prints last ("update-test: <folder>").
 #>
 param(
     [string[]]$Profile = @('release'),
-    [switch]$Tests
+    [switch]$Tests,
+    [switch]$UpdateTest
 )
 $ErrorActionPreference = "Stop"
 $Profile = @($Profile | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
@@ -24,6 +30,27 @@ try {
     foreach ($d in $e.Dropped) { Write-Host "build: left off PATH (gcc or zig): $d" }
     Set-Location $script:HaettyRoot
     $rc = 0
+    if ($UpdateTest) {
+        $Profile = @()
+        $td = "$($env:CARGO_TARGET_DIR)-ut"
+        $out = Join-Path $td "update-test"
+        New-Item -ItemType Directory -Force $out | Out-Null
+        $env:CARGO_TARGET_DIR = $td
+        $builds = @(@("0.90.0", "aaaaaaaaaaaa0000000000000000000000000000"), @("0.90.1", "bbbbbbbbbbbb0000000000000000000000000000"))
+        foreach ($b in $builds) {
+            $env:HAETTY_BUILD_VERSION = $b[0]; $env:HAETTY_BUILD_COMMIT = $b[1]
+            & cargo build --release --target $script:HaettyTarget -p haetty-gui --features update-test
+            if ($LASTEXITCODE -ne 0) { $rc = $LASTEXITCODE; break }
+            Copy-Item -LiteralPath (Join-Path $td "$script:HaettyTarget\release\haetty.exe") (Join-Path $out "haetty-$($b[0]).exe") -Force
+        }
+        Remove-Item env:HAETTY_BUILD_VERSION, env:HAETTY_BUILD_COMMIT -ErrorAction SilentlyContinue
+        if ($rc -eq 0) {
+            & cargo build --target $script:HaettyTarget -p haetty-update --example fake_release_server
+            $rc = $LASTEXITCODE
+            if ($rc -eq 0) { Copy-Item -LiteralPath (Join-Path $td "$script:HaettyTarget\debug\examples\fake_release_server.exe") $out -Force }
+        }
+        if ($rc -eq 0) { Write-Host "update-test: $out" }
+    }
     foreach ($p in $Profile) {
         $sel = @(switch ($p) { 'release' { '--release' } 'dist' { '--profile'; 'dist' } default { } })
         & cargo build @sel --target $script:HaettyTarget -p haetty-gui -p haetty-headless
