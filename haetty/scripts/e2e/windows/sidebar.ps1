@@ -5,8 +5,9 @@
 # one nested and one in the background, a question of one agent) make it a Claude Code tab with the sidebar's Agents;
 # `haetty agents` lists them (a Windows path's file name as the target); the grid never changes; idle CPU with five
 # agents running; q and Enter end it and the tab is a cmd tab again; the tab set keeps the conversation (no key-like
-# value, no prompt; readable by no other account) and a restart types `claude <its arguments> --resume ID` into cmd
-# (a Hangul folder with a space), through the proxy again; restore-claude-args = none. A narrow window: the sidebar
+# value, no prompt, the tab named cmd after its program; readable by no other account) and a restart types
+# `claude <its arguments> --resume ID` into cmd (a Hangul folder with a space), through the proxy again;
+# restore-claude-args = none. A narrow window: the sidebar
 # over the terminal (Ctrl+Shift+S), an agent's record (Enter). The docked sidebar from the keyboard (Ctrl+Shift+E):
 # typed text stays out of the program, Esc gives the keyboard back. Not ported: zsh with ~/.local/bin first (the
 # shell integration is not done on Windows: README), the themes' frame dumps. Writes only in its run directory.
@@ -113,6 +114,7 @@ $names = "name", "folder", "program", "args", "session", "active", "custom", "cl
 if ($cols.Count -ge 8 -and $cols[7] -match "my dir 한글") { Ok "the tab set keeps claude's arguments" } else { Bad "tab set" ($text -replace "`t", ' | ') }
 $where = @(for ($i = 0; $i -lt $cols.Count; $i++) { if ($cols[$i] -match "sk-ant|fix the parser") { $names[[Math]::Min($i, 7)] } })
 if ($where.Count) { Bad "kept" "a key or the prompt in the tab set's column(s): $($where -join ', ')" } else { Ok "no key-like value and no prompt in the tab set" }
+if ($cols[0] -ceq "cmd") { Ok "the tab is saved under its program's name (cmd), not under the title cmd sets while claude runs" } else { Bad "saved name" "the name column is '$($cols[0])'; a cmd.exe tab without a name of its own is saved as cmd (no session name, no repo:branch for a shell tab)" }
 $acl = @((Get-Acl -LiteralPath $tsv -ErrorAction SilentlyContinue).Access | ForEach-Object { "$($_.IdentityReference)$(if ($_.IsInherited) { ' (inherited)' })" })
 Write-Host "INFO the tab set's ACL (no 0600 counterpart on Windows: it is the state folder's): $($acl -join ', ')"
 $n0 = (Fake-Starts).Count
