@@ -11,16 +11,17 @@ haetty's integration with a release build (`claude.cmd` / an sh script → `haet
 `proxy-tab.ps1`, 54 checks); `haetty` in a tab is the running build (`haetty.cmd`); the restored `claude … --resume`
 line is quoted for cmd and PowerShell; the update layout lists version folders only (the junction `current` and a
 staging folder are never pruned or rolled back to) and the panel's install retries the rename while a reader holds
-the folder; test builds trust the test CA through Schannel; the embedded ConPTY of a dev or test instance goes into
-its own folder; the editor server (`ide-integration`) starts on Windows (OS random, a lock file only the user can
-read, `%USERPROFILE%\.claude\ide`); full paths match with Windows spelling (`C:\…` and `c:/…`); every reference
+the folder; the embedded ConPTY of a dev or test instance goes into its own folder; the editor server's
+Windows pieces (OS random, the process check, a lock file only the user can read, `%USERPROFILE%\.claude\ide`; a
+server started with a real Claude Code is unverified); full paths match with Windows spelling (`C:\…` and `c:/…`); every reference
 frame has a Windows version (identical to the earlier Windows frames where they existed); `install-stable.ps1`
 builds natively and installs `haetty.exe` and `haetty-headless.exe` with `haetty install-layout`; the published
 0.4.3 Windows zip: its sha256 matches the manifest, the manifest's signature verifies with `haetty.pub`, and its
 executables equal a native build of the same commit in DLLs and `--version` (sizes within 1.5 KB); a single-file
 update also replaces `haetty-headless.exe` beside `haetty.exe` (unit test; the whole panel flow is unverified).
 
-**Windows, unverified:** anything that needs the desktop (GUI end-to-end scripts, the panel's update with Restart
+**Windows, unverified:** test builds trusting the test CA through Schannel (checked on 2026-11-17 with that
+commit; here built and linted only); anything that needs the desktop (GUI end-to-end scripts, the panel's update with Restart
 now and Roll back, the soaks), the editor server with a real Claude Code, selection and copy in a window, `haetty
 send`/`ask`/`handoff` and "Move tab to new window", the diff overlay and the side-by-side diff in a window; the Unix-only
 integration tests not yet ported (`tests/messages.rs`, `ide.rs`, `permission.rs`, `daemon.rs`, `update.rs`,
