@@ -213,8 +213,8 @@ pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &I
     Ok(dest)
 }
 
-// Windows refuses to rename a folder while a file in it is open (access denied or a sharing violation): a virus
-// scanner, the search indexer or a reader of the versions folder; such readers are gone within milliseconds.
+/// Windows refuses to rename a folder while a file in it is open (access denied or a sharing violation): a virus
+/// scanner, the search indexer or a reader of the versions folder; such readers are gone within milliseconds.
 #[cfg(windows)]
 fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
     const ACCESS_DENIED: i32 = 5;
