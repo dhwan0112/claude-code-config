@@ -123,6 +123,8 @@ n=0; until [ "$(col L1 7)" = encoded ] || [ $n -gt 20 ]; do n=$((n+1)); sleep 0.
 # 7. A check made by hand: one RULES.md row and its derived lines change, nothing else.
 as $C lesson add "Named the helper badly" --group glossary > /dev/null
 cp $R/docs/RULES.md $W/rules.before
+out=$(as $C lesson encoded glossary --by tools/check-glossary.sh --rule 999 2>&1)
+echo "$out" | grep -q "no row #999" && grep -P '\tglossary\topen\t' $L | grep -q . && cmp -s $W/rules.before $R/docs/RULES.md && ok "encoded --rule with no such row: refused, the lesson stays open" || bad "rule 999" "$out / $(grep glossary $L)"
 out=$(as $C lesson encoded glossary --by tools/check-glossary.sh --rule 3 2>&1)
 echo "$out" | grep -q "row #3 now names it" && ok "lesson encoded --rule 3" || bad "encoded by hand" "$out"
 d=$(diff $W/rules.before $R/docs/RULES.md | grep '^[<>]' | sed 's/^. //')

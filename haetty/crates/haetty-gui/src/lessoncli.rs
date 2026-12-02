@@ -462,18 +462,24 @@ fn run_inner(args: &[String]) -> Result<String, String> {
                 Some(n) => format!("#{n} {check}"),
                 None => check.clone(),
             };
+            let row = match (rule, root.as_deref()) {
+                (Some(n), Some(root)) => {
+                    let file = rules_file(&cwd, Some(root)).ok_or("no docs/RULES.md in this repository")?;
+                    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+                    let (_, enforcement, _) =
+                        lessons::rule_row(&text, n).ok_or(format!("docs/RULES.md has no row #{n}"))?;
+                    Some((n, file, text, enforcement.starts_with("`none`")))
+                }
+                _ => None,
+            };
             let n =
                 lessons::update(&path, |b| b.set_state(&group, State::Encoded, &link)).map_err(|e| e.to_string())?;
             if n == 0 {
                 return Err(format!("group \"{group}\" has no open lesson"));
             }
             let mut out = format!("{n} lesson(s) of \"{group}\" encoded by {check}");
-            if let (Some(n), Some(root)) = (rule, root.as_deref()) {
-                let file = rules_file(&cwd, Some(root)).ok_or("no docs/RULES.md in this repository")?;
-                let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-                let (_, enforcement, _) =
-                    lessons::rule_row(&text, n).ok_or(format!("docs/RULES.md has no row #{n}"))?;
-                if enforcement.starts_with("`none`") {
+            if let Some((n, file, text, none)) = row {
+                if none {
                     let new = lessons::set_enforcement(&text, n, &format!("Check: `{check}` (lessons, \"{group}\")."))?;
                     std::fs::write(&file, new).map_err(|e| format!("{}: {e}", file.display()))?;
                     out.push_str(&format!("; docs/RULES.md row #{n} now names it"));
