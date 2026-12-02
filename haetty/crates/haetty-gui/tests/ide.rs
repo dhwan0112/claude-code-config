@@ -31,6 +31,14 @@ impl Drop for Daemon {
     }
 }
 
+/// `dir` as a Windows profile folder: with `AppData/Local` in it. A program that asks Windows for its local profile
+/// folder (PowerShell, for its module cache) gets an empty path when `%USERPROFILE%/AppData/Local` does not exist and
+/// then writes relative to its working folder, here the crate's source folder.
+fn profile(dir: &Path) -> &Path {
+    std::fs::create_dir_all(dir.join("AppData").join("Local")).unwrap();
+    dir
+}
+
 fn start(name: &str) -> Daemon {
     let dir = haetty_testkit::run_dir(name);
     let ep: Endpoint = common::endpoint(&dir, name);
@@ -39,7 +47,7 @@ fn start(name: &str) -> Daemon {
     #[cfg(windows)]
     let mut c = Command::new(common::proxy_layout(&dir));
     #[cfg(windows)]
-    c.env("USERPROFILE", &dir);
+    c.env("USERPROFILE", profile(&dir));
     c.arg("daemon")
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)
@@ -122,7 +130,7 @@ fn create(d: &Daemon, h: &Path, program: &str, args: &[&str], ide: bool) -> Stri
         ("PATH".into(), path),
     ];
     if cfg!(windows) {
-        env.push(("USERPROFILE".into(), h.to_string_lossy().into_owned()));
+        env.push(("USERPROFILE".into(), profile(h).to_string_lossy().into_owned()));
     }
     d.client
         .create(CreateSpec {
