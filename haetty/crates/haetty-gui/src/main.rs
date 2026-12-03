@@ -51,6 +51,7 @@ mod keymap;
 mod lessoncli;
 mod lessonview;
 mod links;
+mod mcp;
 mod migrate;
 mod msgcli;
 #[cfg(test)]
@@ -134,6 +135,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "handoff",
     "lesson",
     "sessions",
+    "mcp",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -160,6 +162,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "handoff",
     "lesson",
     "sessions",
+    "mcp",
 ];
 
 /// What the command line asks for.
@@ -240,6 +243,10 @@ pub enum Command {
     Sessions {
         json: bool,
     },
+    /// `mcp` (stage P5, `mcp.rs`): the MCP server on standard input and output.
+    Mcp,
+    /// `mcp install|uninstall …`: Claude Code's own command that registers or removes it.
+    McpAdmin(mcp::Admin),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -389,6 +396,8 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [j] if j == "--json" => Ok(Command::Sessions { json: true }),
             _ => Err("usage: haetty sessions [--json]".into()),
         },
+        Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
+        Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
@@ -793,6 +802,17 @@ fn main() {
             init_log(None);
             let (text, code) = convos::cli(json);
             exit_with(&text, code)
+        }
+        Command::Mcp => {
+            init_log(None);
+            std::process::exit(mcp::main())
+        }
+        Command::McpAdmin(a) => {
+            init_log(None);
+            match mcp::admin(&a) {
+                (text, code) if text.is_empty() => std::process::exit(code),
+                (text, code) => exit_with(&text, code),
+            }
         }
         Command::TaskNew(n) => {
             init_log(None);

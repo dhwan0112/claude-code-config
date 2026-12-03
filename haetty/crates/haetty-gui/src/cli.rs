@@ -182,7 +182,7 @@ fn agent_state(a: &haetty_proto::wire::Worker) -> (&'static str, &'static str) {
     }
 }
 
-fn agents_json(id: &str, i: &haetty_proto::wire::ClaudeInfo) -> String {
+pub(crate) fn agents_json(id: &str, i: &haetty_proto::wire::ClaudeInfo) -> String {
     let agents: Vec<String> = haetty_cc::agents::tree(&i.workers)
         .into_iter()
         .map(|a| {

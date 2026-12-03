@@ -92,6 +92,17 @@ pub const SUBS: &[Sub] = &[
         options: &[("--json", "one JSON object with every conversation, hidden ones included")],
     },
     Sub {
+        name: "mcp",
+        usage: "haetty mcp [install | uninstall] [--scope user|local|project] [--print]",
+        about: "an MCP server on standard input and output for Claude Code and other tools: read-only tools over the tabs that allow observing (sessions, screen, events, wait, workers, agents, run_log); install and uninstall show Claude Code's own registration command and run it after Enter",
+        options: &[
+            ("install", "register haetty in Claude Code (claude mcp add)"),
+            ("uninstall", "remove it (claude mcp remove)"),
+            ("--scope SCOPE", "user (default: every project), local (this folder, private) or project (.mcp.json)"),
+            ("--print", "only show the command"),
+        ],
+    },
+    Sub {
         name: "task",
         usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--json]",
         about: "make an orchestrator task and its worker, as the palette's New task does; the worker session stays detached until the person opens it in the window",

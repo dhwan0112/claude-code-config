@@ -92,7 +92,7 @@ fn text(rows: &[Row]) -> String {
         .join("\n")
 }
 
-fn json(rows: &[Row]) -> String {
+pub(crate) fn json(rows: &[Row]) -> String {
     let items: Vec<String> = rows
         .iter()
         .map(|r| {
