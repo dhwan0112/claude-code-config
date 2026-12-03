@@ -107,6 +107,22 @@ away. Functions stay; what changes is when they are visible.
   (typed text goes to the filter until Enter or Esc), Esc (the filter first, then the overlay). Reference frame
   `sessions-overlay`; the sidebar keyboard starts on the row it started on before, so `sidebar-focus` is unchanged; dumps
   `docs/look/p4-sessions-*` (wide and narrow, three themes, the filter).
+- Connections (stage P5, approved): what Claude Code has connected for the active tab's project, read from its own
+  files and never written (`haetty_cc::toolset`): the MCP servers by scope (local, project, user; name, scope,
+  transport, `state unknown`, since a state is known only by starting the server), the numbers of skills, commands,
+  subagents and enabled plugins, the hook events with their handler counts (names only, no command, URL, header or
+  environment value). Over the terminal like the session browser, grey only. Opened by the palette's `Connections`
+  (no default key: `keybind = …=connections`) or a click on the sidebar's Tools section. Two head lines, the groups
+  `MCP servers`, `Claude Code`, `Commands` (`Check every server's state`, `Add a server…`, `Install haetty's server` or
+  `Remove haetty's server`), and on the last row the command Enter runs: Claude Code's own (`claude mcp get NAME`,
+  `claude mcp list`, `claude mcp add …`, `claude mcp remove NAME --scope S`) in a new tab of the project's folder,
+  without haetty's integration and never saved in a tab set; `Add a server…` opens a shell tab with
+  `claude mcp add --scope local ` typed, not run. `x` on a server arms its removal (the last row then shows the remove
+  command in the strong grey); Enter runs it, any other key disarms. Keys: ↑/↓, Home/End, Enter, `x`, `/` filter, Esc.
+  The sidebar's Tools section (after Lessons, before Log; not shown when nothing is connected) has a title with
+  `N MCP · N skills`, up to four servers with their scope dim on the right, `+ N more`, and `connections`; every
+  line opens the screen. Reference frames `connections-overlay`, `tools-sidebar`; dumps `docs/look/p5-*` (wide and
+  narrow, three themes, a removal armed, the sidebar).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

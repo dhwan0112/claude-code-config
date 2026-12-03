@@ -101,6 +101,7 @@ impl Win {
             hidden: &hidden,
             tokens: tokens.as_deref(),
             lessons: lessons.as_ref(),
+            tools: tab.tools.as_deref(),
             mark: self.open_candidate().is_some(),
             now_ms: now_ms(),
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
@@ -255,6 +256,10 @@ impl Win {
                 self.open_agent(&id);
             }
             Hit::Sessions => self.open_sessions(),
+            Hit::Connections => {
+                self.sidebar_focus = false;
+                self.open_connections();
+            }
             Hit::Answer(sid) => {
                 if let Some((_, q)) = self.open_asks.get(&sid).cloned() {
                     self.sidebar_overlay = false;
@@ -349,6 +354,7 @@ impl Win {
         };
         self.agent_view = Some(AgentView { agent, record: None, note, scroll: 0 });
         self.sidebar_overlay = false;
+        self.conn_view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }
@@ -407,6 +413,7 @@ impl Win {
                     }
                 }
             }
+            SidebarEvent::Tools(sid, dir, t) => self.tools_read(&sid, &dir, *t),
             SidebarEvent::Git(sid, sum, branch) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == sid) {
                     t.git_sum = Some(sum);
@@ -469,6 +476,7 @@ impl Win {
             redraw |= self.lessons_tick();
         }
         next = min(next, self.lessons_at.map(|t| t + LESSONS_EVERY));
+        next = min(next, self.tools_tick(now));
         let i = self.active;
         // Shell tab: git changes (off the UI thread) and whether a claude runs without the integration.
         if self.tabs[i].claude.is_none() && !haetty_cc::settings::is_claude(&self.tabs[i].spec.program) {

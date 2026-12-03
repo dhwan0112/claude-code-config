@@ -437,6 +437,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             hidden: &[],
             tokens: None,
             lessons: None,
+            tools: None,
             mark: false,
             now_ms: NOW_MS,
             selected,
@@ -564,6 +565,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         hidden: &[],
         tokens: None,
         lessons: Some(&lessons),
+        tools: None,
         mark: true,
         now_ms: NOW_MS,
         selected: None,
@@ -606,6 +608,46 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "sessions-overlay",
         Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
+    let view = connections_sample();
+    out.push((
+        "connections-overlay",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+    let tools = tools_sample();
+    let info =
+        ClaudeInfo { turns: 2, name: "Wire the server".into(), updated_ms: NOW_MS - 2_000, ..Default::default() };
+    let m = crate::sidebar::Model {
+        claude: Some(&info),
+        folder: "~/projects/haetty".into(),
+        root: "/home/u/projects/haetty".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: Some(&tools),
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+    };
+    let area = ROWS as usize;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let s2 = screen(COLS - PANEL_COLS as u16, area as u16, &["> ", ""], Some((2, 0)));
+    out.push((
+        "tools-sidebar",
+        Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s2) }.build(),
         None,
         None,
     ));
@@ -1302,6 +1344,107 @@ fn update_sessions_dumps() {
     }
 }
 
+/// `docs/look/p5-connections-*.png` (stage P5): the Connections screen, wide and narrow, in the three built-in
+/// themes, a removal armed, and the sidebar's Tools section.
+/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_connections_dumps -- --ignored`
+#[test]
+#[ignore]
+fn update_connections_dumps() {
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        for (size, cols) in [("wide", 110u16), ("narrow", 64u16)] {
+            let rows_n = 20u16;
+            let s = screen_in(&t, cols, rows_n, &["> ", ""], Some((2, 0)));
+            let mut view = connections_sample();
+            let mut shots =
+                vec![(format!("p5-connections-{size}-{slug}"), view.draw(cols as usize, rows_n as usize, g))];
+            if size == "wide" && slug == "haetty-classic" {
+                view.key("x", Some("x"), 14);
+                shots.push(("p5-connections-remove".into(), view.draw(cols as usize, rows_n as usize, g)));
+            }
+            for (name, rows) in shots {
+                let c = Compose { cols, rows: rows_n, settings: Some((rows, None)), ..compose(&s, &t.palette) };
+                let cv = render(&mut painter, &c.build(), None, None);
+                std::fs::write(dir.join(format!("{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels)))
+                    .unwrap();
+            }
+        }
+        let tools = tools_sample();
+        let info =
+            ClaudeInfo { turns: 2, name: "Wire the server".into(), updated_ms: NOW_MS - 2_000, ..Default::default() };
+        let m = crate::sidebar::Model {
+            claude: Some(&info),
+            folder: "~/projects/haetty".into(),
+            root: "/home/u/projects/haetty".into(),
+            branch: Some("main".into()),
+            git: None,
+            workers: &[],
+            log: &[],
+            unintegrated: false,
+            proxy_missing: false,
+            folded: &[],
+            hidden: &[],
+            tokens: None,
+            lessons: None,
+            tools: Some(&tools),
+            mark: false,
+            now_ms: NOW_MS,
+            selected: None,
+            keys: false,
+        };
+        let (cols, rows_n) = (90u16, 20u16);
+        let panel = crate::sidebar::draw(&m, 32, rows_n as usize, g).0;
+        let s = screen_in(&t, cols - 32, rows_n, &["> ", ""], Some((2, 0)));
+        let c = Compose { cols, rows: rows_n, panel: Some(panel), ..compose(&s, &t.palette) };
+        let cv = render(&mut painter, &c.build(), None, None);
+        std::fs::write(
+            dir.join(format!("p5-tools-sidebar-{slug}.png")),
+            png_wh(cv.width, cv.height, &rgba(&cv.pixels)),
+        )
+        .unwrap();
+    }
+}
+
+/// The Connections screen's sample (stage P5): servers in the three scopes, the counts, two hook events.
+fn connections_sample() -> crate::connview::ConnView {
+    let install = ["mcp", "add", "--scope", "user", "haetty", "--", "/home/u/.local/bin/haetty", "mcp"];
+    let mut v = crate::connview::ConnView::new(
+        "/home/u/projects/haetty".into(),
+        install.map(String::from).to_vec(),
+        "haetty".into(),
+    );
+    v.set_tools(tools_sample());
+    v
+}
+
+fn tools_sample() -> haetty_cc::toolset::Toolset {
+    use haetty_cc::toolset::{Scope, Server, Toolset};
+    let server = |name: &str, scope, transport: &str| Server { name: name.into(), scope, transport: transport.into() };
+    Toolset {
+        servers: vec![
+            server("notes", Scope::Local, "stdio"),
+            server("github", Scope::Project, "http"),
+            server("haetty", Scope::User, "stdio"),
+            server("search", Scope::User, "sse"),
+        ],
+        skills: 7,
+        commands: 2,
+        agents: 3,
+        plugins: 1,
+        hooks: vec![("PreToolUse".into(), 2), ("Stop".into(), 1), ("SessionStart".into(), 1)],
+        ..Toolset::default()
+    }
+}
+
 /// The session browser's sample (stage P4): two projects, a pinned conversation, a worker under its coordinator, a
 /// claude without the integration, a detached one.
 fn sessions_sample() -> crate::sessionview::SessionView {
@@ -1430,6 +1573,7 @@ fn update_lessons_dumps() {
                 hidden: &[],
                 tokens: None,
                 lessons: Some(&lessons),
+                tools: None,
                 mark: true,
                 now_ms: NOW_MS,
                 selected: None,

@@ -604,13 +604,19 @@ fn canon(p: &Path) -> PathBuf {
 
 /// The path to register: the first `haetty` on `PATH` (the proxy folder left out) that is this program, so the
 /// registration follows the installed link across updates; else this program's own path.
-fn server_exe(exe: &Path) -> PathBuf {
+pub fn server_exe(exe: &Path) -> PathBuf {
     let own = canon(exe);
     let name = if cfg!(windows) { "haetty.exe" } else { "haetty" };
     std::env::split_paths(&search_path())
         .map(|d| d.join(name))
         .find(|c| c.is_file() && canon(c) == own)
         .unwrap_or_else(|| exe.to_path_buf())
+}
+
+/// The claude the person installed: the first on `PATH` that is not haetty, the proxy folder left out.
+pub fn real_claude() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    haetty_cc::proxy::find_real(&search_path(), &exe)
 }
 
 /// `haetty mcp install|uninstall`: shows Claude Code's command, runs it after Enter (an empty line), and gives its
@@ -620,7 +626,7 @@ pub fn admin(a: &Admin) -> (String, i32) {
         Ok(e) => e,
         Err(e) => return (format!("haetty mcp: {e}"), 1),
     };
-    let Some(claude) = haetty_cc::proxy::find_real(&search_path(), &exe) else {
+    let Some(claude) = real_claude() else {
         return ("haetty mcp: no claude on PATH (Claude Code's own command does the registration)".into(), 1);
     };
     let args = claude_args(a, &server_exe(&exe));

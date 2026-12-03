@@ -45,6 +45,8 @@ use crate::ui::{self, Compose, Palette, Pick, TabView};
 use crate::Options;
 use haetty_cc::orch::{self, WorkerState};
 
+#[path = "app_conn.rs"]
+mod app_conn;
 #[path = "app_inline.rs"]
 mod app_inline;
 #[path = "app_lessons.rs"]
@@ -83,6 +85,8 @@ pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
     /// A shell tab's git changes and branch (its session id).
     Git(String, crate::sidebar::GitSummary, Option<String>),
+    /// What Claude Code has connected for a folder (session id, folder; stage P5).
+    Tools(String, String, Box<haetty_cc::toolset::Toolset>),
 }
 
 pub struct App {
@@ -108,6 +112,8 @@ struct TabSpec {
     /// Arguments for the first start only, never saved (a worker's task
     /// prompt, DESIGN.md §8.1).
     once: Vec<String>,
+    /// A one-off command (the Connections screen's `claude mcp …`): no Claude Code integration, never saved.
+    plain: bool,
 }
 
 struct Tab {
@@ -138,6 +144,9 @@ struct Tab {
     git_sum: Option<crate::sidebar::GitSummary>,
     git_sum_at: Option<Instant>,
     git_sum_busy: bool,
+    tools: Option<Arc<haetty_cc::toolset::Toolset>>,
+    tools_at: Option<Instant>,
+    tools_busy: bool,
     git_branch: Option<String>,
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
@@ -371,6 +380,8 @@ struct Win {
     lesson_view: Option<crate::lessonview::LessonView>,
     /// The session browser (stage P4) and the index it shows.
     session_view: Option<crate::sessionview::SessionView>,
+    /// The Connections screen (stage P5).
+    conn_view: Option<crate::connview::ConnView>,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
     /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
@@ -613,6 +624,7 @@ impl App {
             agent_view: None,
             lesson_view: None,
             session_view: None,
+            conn_view: None,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
             lessons: Default::default(),
@@ -854,6 +866,7 @@ impl Win {
             name: None,
             custom: false,
             once: vec![],
+            plain: false,
         };
         self.open_spec(spec)
     }
@@ -874,6 +887,7 @@ impl Win {
             custom: own.is_some(),
             name: own,
             once: vec![],
+            plain: false,
         };
         let integrated = self.is_integrated(&s.program);
         let size = self.term_grid_for(integrated, self.tabs.len() + 1);
@@ -1004,6 +1018,7 @@ impl Win {
                 name: (!t.name.is_empty()).then(|| t.name.clone()),
                 custom: t.custom && !t.name.is_empty(),
                 once: vec![],
+                plain: false,
             };
             match self.open_spec(spec) {
                 Ok(()) => {
@@ -1021,7 +1036,10 @@ impl Win {
 
     /// The open tabs as a tab set.
     fn saved_tabs(&self) -> Vec<SavedTab> {
-        (0..self.tabs.len()).filter(|&i| self.tabs[i].exited.is_none()).map(|i| self.saved_tab(i)).collect()
+        (0..self.tabs.len())
+            .filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain)
+            .map(|i| self.saved_tab(i))
+            .collect()
     }
 
     fn saved_tab(&self, i: usize) -> SavedTab {
@@ -1072,7 +1090,7 @@ impl Win {
         let cwd = spec.cwd.clone().or_else(|| self.tabs.get(self.active).and_then(Tab::folder));
         let cwd = cwd.or_else(|| self.start_cwd.clone()).map(|p| osc7_path(&p));
         // Size it for the grid it will have (the tab bar may appear with it).
-        let integrated = self.is_integrated(&spec.program);
+        let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.term_grid_for(integrated, self.tabs.len() + 1);
         let create = CreateSpec {
             program: spec.program.clone(),
@@ -1087,9 +1105,9 @@ impl Win {
             default_bg: rgb(self.theme.background),
             palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
             cursor_color: self.theme.cursor_color.map(rgb),
-            claude_integration: self.claude_integration,
+            claude_integration: self.claude_integration && !spec.plain,
             shell_integration: self.shell_integration,
-            ide_integration: self.ide_integration,
+            ide_integration: self.ide_integration && !spec.plain,
             engine: self.engine.name().into(),
         };
         let id = self.client.create(create).map_err(|e| e.to_string())?;
@@ -1155,6 +1173,9 @@ impl Win {
             git_sum: None,
             git_sum_at: None,
             git_sum_busy: false,
+            tools: None,
+            tools_at: None,
+            tools_busy: false,
             git_branch: None,
             log: vec![],
             log_at: None,
@@ -1375,6 +1396,7 @@ impl Win {
             name: Some(t.title.clone()),
             custom: false,
             once: vec![t.prompt()],
+            plain: false,
         };
         match self.open_spec(spec) {
             Ok(()) => {
@@ -1795,6 +1817,7 @@ impl Win {
             Action::Settings => self.toggle_settings(),
             Action::Updates => self.open_updates(),
             Action::Sessions => self.open_sessions(),
+            Action::Connections => self.open_connections(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2126,6 +2149,10 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.conn_view.is_some() => self
+                .conn_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.session_view.is_some() => self
                 .session_view
                 .as_ref()
@@ -2320,7 +2347,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.session_view.is_some() {
+                let taken = if self.conn_view.is_some() {
+                    self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.session_view.is_some() {
                     self.session_key(&chord, input::palette_text(ev.text.as_deref()))
                 } else if self.lesson_view.is_some() {
                     self.lesson_key(&chord)

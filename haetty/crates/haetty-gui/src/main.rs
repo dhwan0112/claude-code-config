@@ -33,6 +33,7 @@ mod cli;
 mod clipboard;
 mod config;
 mod config_edit;
+mod connview;
 mod convos;
 mod coord;
 mod damage;

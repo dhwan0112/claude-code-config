@@ -16,11 +16,13 @@ pub enum Section {
     Files,
     Workers,
     Lessons,
+    Tools,
     Log,
 }
 
 impl Section {
-    pub const ALL: [Section; 5] = [Section::Agents, Section::Files, Section::Workers, Section::Lessons, Section::Log];
+    pub const ALL: [Section; 6] =
+        [Section::Agents, Section::Files, Section::Workers, Section::Lessons, Section::Tools, Section::Log];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -28,6 +30,7 @@ impl Section {
             Section::Files => "files",
             Section::Workers => "workers",
             Section::Lessons => "lessons",
+            Section::Tools => "tools",
             Section::Log => "log",
         }
     }
@@ -42,6 +45,7 @@ impl Section {
             Section::Files => "Files",
             Section::Workers => "Workers",
             Section::Lessons => "Lessons",
+            Section::Tools => "Tools",
             Section::Log => "Log",
         }
     }
@@ -67,6 +71,8 @@ pub enum Hit {
     Summary(String),
     /// The session browser (stage P4): the top line.
     Sessions,
+    /// The Connections screen (stage P5).
+    Connections,
 }
 
 /// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
@@ -123,6 +129,8 @@ pub struct Model<'a> {
     pub tokens: Option<&'a str>,
     pub now_ms: u64,
     pub lessons: Option<&'a LessonsModel>,
+    /// What Claude Code has connected for the tab's project (stage P5); None until read.
+    pub tools: Option<&'a haetty_cc::toolset::Toolset>,
     /// The tab has a correction candidate no note followed yet: a dim mark on its first line (stage PL).
     pub mark: bool,
     /// The keyboard selection while the sidebar has the keyboard (over a narrow window, or docked after Ctrl+Shift+E):
@@ -295,6 +303,20 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             o.line(0, &[("all lessons", g.dim, false)], None, Some(Hit::Lessons));
         }
     }
+    if let Some(t) = m.tools.filter(|t| on(Section::Tools) && !tools_empty(t)) {
+        o.gap();
+        section_title(&mut o, Section::Tools, &tools_count(t), folded(Section::Tools));
+        if !folded(Section::Tools) {
+            for s in t.servers.iter().take(TOOLS_SHOWN) {
+                o.line(0, &[(&s.name, g.normal, false)], Some((s.scope.name(), g.dim)), Some(Hit::Connections));
+            }
+            if t.servers.len() > TOOLS_SHOWN {
+                let more = format!("+ {} more", t.servers.len() - TOOLS_SHOWN);
+                o.line(0, &[(&more, g.dim, false)], None, Some(Hit::Connections));
+            }
+            o.line(0, &[("connections", g.dim, false)], None, Some(Hit::Connections));
+        }
+    }
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
     if on(Section::Log) && !lines.is_empty() && o.y + 3 < body {
         o.gap();
@@ -349,6 +371,18 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     (rows, hits)
+}
+
+/// The MCP servers listed by name in the Tools section; the rest are counted.
+const TOOLS_SHOWN: usize = 4;
+
+fn tools_empty(t: &haetty_cc::toolset::Toolset) -> bool {
+    t.servers.is_empty() && t.skills + t.commands + t.agents + t.plugins == 0 && t.hooks.is_empty()
+}
+
+/// The Tools section's count: "3 MCP · 12 skills".
+pub fn tools_count(t: &haetty_cc::toolset::Toolset) -> String {
+    format!("{} MCP · {} skills", t.servers.len(), t.skills)
 }
 
 fn section_title(o: &mut Out, s: Section, count: &str, folded: bool) {
@@ -634,6 +668,7 @@ mod tests {
             hidden: &[],
             tokens: None,
             lessons: None,
+            tools: None,
             mark: false,
             now_ms: now,
             selected: None,

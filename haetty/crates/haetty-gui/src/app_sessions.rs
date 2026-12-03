@@ -50,6 +50,7 @@ impl Win {
         self.lesson_view = None;
         self.agent_view = None;
         self.sidebar_overlay = false;
+        self.conn_view = None;
         self.sidebar_focus = false;
         self.read_sessions();
         self.full = true;
@@ -262,6 +263,7 @@ impl Win {
             name: None,
             custom: false,
             once: vec![],
+            plain: false,
         };
         match self.open_spec(spec) {
             Ok(()) => self.session_view = None,

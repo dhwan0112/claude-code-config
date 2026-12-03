@@ -70,6 +70,8 @@ pub enum Action {
     AllAgents,
     /// The session browser (stage P4): Claude Code's conversations from their transcripts.
     Sessions,
+    /// The Connections screen (stage P5): Claude Code's MCP servers, skills, subagents and hooks for the tab's project.
+    Connections,
     /// The docked sidebar takes the keyboard (↑/↓, ←/→, Enter, Esc); over a narrow window it opens over the terminal
     /// (stage PI, I2).
     FocusSidebar,
@@ -113,6 +115,7 @@ impl Action {
             Action::Updates => "updates".into(),
             Action::AllAgents => "all_agents".into(),
             Action::Sessions => "sessions".into(),
+            Action::Connections => "connections".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
         }
     }
@@ -154,6 +157,7 @@ impl Action {
             Action::Updates => "Updates (haetty's version, a newer one)".into(),
             Action::AllAgents => "All agents (every tab, the longest waiting first)".into(),
             Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
+            Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
         }
     }
@@ -193,6 +197,7 @@ impl Action {
             "updates" => Action::Updates,
             "all_agents" => Action::AllAgents,
             "sessions" => Action::Sessions,
+            "connections" => Action::Connections,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
                 let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
@@ -244,6 +249,7 @@ impl Action {
             Action::Copy,
             Action::Paste,
             Action::CommandPalette,
+            Action::Connections,
         ]);
         v
     }
