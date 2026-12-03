@@ -17,3 +17,8 @@ P7's list of decisions.
    - Or the rule stays in the client type, and a remote connection (P7's bridge) gets its own role whose
      `ListSessions` the daemon reduces, leaving the local Observe as it is.
    - Recommendation (PW3 merge): (b) with P7, in whichever form P7's bridge gives a remote client its role.
+   - Found in P6: CONNECT.md lists `haetty status`, `workers`, `agents` and `sessions` among the commands other tools
+     run over SSH; they are the local commands above and show hidden sessions (`status`: folder and title). P6 says so
+     in CONNECT.md and fixes by a test that no path for other tools (`mcp`, `wait`, `events`, `screen`) uses the full
+     client, and that only `cli.rs`, `convos.rs` and `coord.rs` connect as Observe through it (`hosts.rs`,
+     `every_path_out_of_this_machine_reads_the_daemon_through_the_observer`).

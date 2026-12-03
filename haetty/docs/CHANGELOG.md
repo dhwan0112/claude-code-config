@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (P6)
+## 0.7.0 (2026-12-04, candidate)
+
+Stage P6 (`docs/history/2026-12-04-p6.md`); checked on Linux under the P1c rule. **Protocol 24, unchanged**: a 0.6.1
+daemon and 0.7.0 windows and commands work together (a running 0.6.1 daemon may stay; new windows use it).
 
 - SSH and Tailscale (README, "SSH and Tailscale"): the Hosts screen (palette `SSH: connect`) lists the hosts of
   `~/.ssh/config` and the devices of `tailscale status` in one list; Enter connects in a new tab with the system's
@@ -10,7 +13,12 @@
   with "connection lost · Enter to reconnect".
 - Observe-only adapters (`haetty_proto::ObserverClient`, so `haetty mcp`): a session whose observing is off is listed
   as its id alone (`observable: false`, every other field empty); before, the list carried its folder, arguments,
-  title and PTY. haetty's own commands still see every session.
+  title and PTY. haetty's own commands still see every session. `haetty mcp`'s `workers` lists a task only while its
+  worker's session is observable (before, a task whose session had gone was listed as ended).
+- Windows: unverified. It builds and lints; SSH tabs with Windows' `ssh.exe`, the drop code through ConPTY and the
+  Windows reference frames `hosts-overlay`, `ssh-tab-lost` are on the PW list (the Windows gate fails on the two
+  frames until the Windows PC adds them). The daemon's private files now use the shared `owner_only` (same access
+  list as before; to be run there).
 
 ## 0.6.1 (2026-12-03)
 

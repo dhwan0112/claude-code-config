@@ -34,7 +34,10 @@ The instance is chosen by `HAETTY_INSTANCE` (stable when unset); `--help` after 
 | `haetty log [FILE] [--grep T] [--lines A:B] [--tail N]` | the logs `haetty run` saved |
 
 A SESSION is a session id or its start. Over SSH the same commands work on the machine that runs the daemon; the
-remote daemon of P7 is not built yet.
+remote daemon of P7 is not built yet. `screen`, `events`, `wait` and `haetty mcp` read only the tabs that allow
+observing; `status`, `workers`, `agents` and `sessions` are haetty's own local commands and list every session (a
+hidden one's folder and title included in `status`): a tool that should see only what the person allowed uses the
+first four (DESIGN.md §6.1; who applies the rule to the session list is decided with P7).
 
 ## MCP: `haetty mcp`
 
