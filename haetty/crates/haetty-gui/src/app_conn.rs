@@ -60,7 +60,7 @@ impl Win {
 
     pub(super) fn open_connections(&mut self) {
         let Some(dir) = self.tabs.get(self.active).and_then(|t| t.folder()) else { return };
-        let exe = std::env::current_exe().unwrap_or_default();
+        let exe = haetty_proto::product::exe_path();
         let admin = crate::mcp::Admin { install: true, scope: "user".into(), print: true };
         let install = crate::mcp::claude_args(&admin, &crate::mcp::server_exe(&exe));
         let mut v = ConnView::new(dir.clone(), install, crate::mcp::server_name());

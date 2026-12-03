@@ -401,7 +401,7 @@ pub fn spec(
 
 /// A new window of this executable that shows only the session `sid` (it must be detached first).
 pub fn open_window(sid: &str) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = haetty_proto::product::exe_path();
     start_window(window_command(&exe, sid)).map_err(|e| format!("a new window did not start: {e}"))
 }
 

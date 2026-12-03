@@ -615,17 +615,13 @@ pub fn server_exe(exe: &Path) -> PathBuf {
 
 /// The claude the person installed: the first on `PATH` that is not haetty, the proxy folder left out.
 pub fn real_claude() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    haetty_cc::proxy::find_real(&search_path(), &exe)
+    haetty_cc::proxy::find_real(&search_path(), &haetty_proto::product::exe_path())
 }
 
 /// `haetty mcp install|uninstall`: shows Claude Code's command, runs it after Enter (an empty line), and gives its
 /// exit code. `--print` only shows it. haetty never edits Claude Code's configuration files itself.
 pub fn admin(a: &Admin) -> (String, i32) {
-    let exe = match std::env::current_exe() {
-        Ok(e) => e,
-        Err(e) => return (format!("haetty mcp: {e}"), 1),
-    };
+    let exe = haetty_proto::product::exe_path();
     let Some(claude) = real_claude() else {
         return ("haetty mcp: no claude on PATH (Claude Code's own command does the registration)".into(), 1);
     };
