@@ -8,11 +8,10 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage p5 (branch `haetty/p5`, worktree `~/projects/claude-code-config-wt/p5`). Remaining: research (CC MCP scopes, OpenCode, Rakazo); haetty mcp (stdio, Observe); mcp install/uninstall; Connections overlay + sidebar Tools; CONNECT.md; tests (client, fuzz, connections.sh); 2 real haiku runs; 0.6.0 candidate
-
 ## 1. Current state
 
-- **Version** 0.5.0: **`haetty-v0.5.0` = `2d52b71`** (P4; tagged, signed and published by the person 2026-12-02,
+- **Version** 0.6.0 candidate **`f5cb1c3`** (P5, 2026-12-03; not tagged: the person tags, its record has the
+  commands). 0.5.0: **`haetty-v0.5.0` = `2d52b71`** (P4; tagged, signed and published by the person 2026-12-02,
   Latest; manifest read 2026-12-03: 0.5.0, `2d52b719f3d9`, protocol 23). 0.4.5 = `4c8ef5d` (the PW merge), published
   2026-12-02 too. Since then on `main`: the PW2 merge (`windows/2026-12-03-pw2`, no version change; its record).
   0.4.4: `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
@@ -49,17 +48,19 @@ Stages:
   HANDOFF". **PW merge** (kramers, 2026-12-02): `windows/2026-12-02-pw` in `main`, the Linux fixes after it, 0.4.5
   candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md). **P4**: [history/2026-12-02-p4.md](history/2026-12-02-p4.md).
   **PW2 merge** (kramers, 2026-12-03): [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md).
+  **P5** (2026-12-03): `haetty mcp`, the Connections screen, [CONNECT.md](CONNECT.md), the Rakazo route, 0.6.0
+  candidate: [history/2026-12-03-p5.md](history/2026-12-03-p5.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
-  1. **P5** Connections, `haetty mcp` (stdio, Observe) + install, the Rakazo research, `docs/CONNECT.md`. Candidate.
-  2. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
-  3. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides).
-  4. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  1. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
+  2. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides); P8 takes P5's
+     Rakazo research (its record).
+  3. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  5. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
-     with 1-4.
+  4. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
+     with 1-3.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` and `windows/2026-12-03-pw2` are merged (`6b1ded8`, `8460446`); the next branch is
@@ -83,6 +84,8 @@ Stages:
     when a tab runs in Windows' own console host because the embedded ConPTY could not be used.
   - P4 (2026-12-02): the Windows reference frame `sessions-overlay` (new); the session browser with transcripts under
     `%USERPROFILE%\.claude`.
+  - P5 (2026-12-03): reference frames `connections-overlay`, `tools-sidebar` (new); `haetty mcp` started by Claude
+    Code with pipes (the windowed executable's standard handles); `haetty mcp install` finding `claude.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
@@ -184,14 +187,9 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 
 ### 6.0 Open defects and tasks (2026-11-07)
 
-- kramers 2026-11-09 (0.2.0, `63822de`): its paragraph is in [history/2026-11-22-pd.md](history/2026-11-22-pd.md),
-  "Moved from HANDOFF" (items 7, 12, 25 stay in §6.1).
-
 - Engine, F5, Xfce `decorations = auto`, upstream drafts (on hold since PH): moved to [history/2026-11-17-ph-harness.md](history/2026-11-17-ph-harness.md), "Moved from HANDOFF".
 - The open list of 2026-11-07 (E5, 79 vtdiff FAILs, the 2-hour soak, SGR 58 %) is kept in
   `docs/history/2026-11-09-g0-handoff-trim.md`.
-- The S4 soak may have shared an X server with `crashrun.sh` (T4); its
-  figures are kept as recorded.
 - **A7 (kramers 2026-11-06): on Wayland at a fractional scale the first window was about 1/scale of the requested
   grid** (`--cols 80 --rows 24` gave 64x19 at 125 %). Fix in V7 (DESIGN §3.10), passing on X11 (`scale.sh`).
   **Open risk:** the Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; §6.1 item 32).
