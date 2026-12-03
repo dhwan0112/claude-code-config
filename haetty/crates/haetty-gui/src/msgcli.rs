@@ -492,6 +492,30 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_over_to_a_new_window_on_the_command_line() {
+        assert_eq!(
+            parse_handoff(&v(&["--to", "new-window"])),
+            Ok(Handoff { to: Where::NewWindow, model: String::new(), summary: None })
+        );
+        let file = r"C:\Users\someone\새 폴더 a\요약.md";
+        assert_eq!(
+            parse_handoff(&v(&["--summary", file, "--model", "haiku", "--to", "new-window"])),
+            Ok(Handoff { to: Where::NewWindow, model: "haiku".into(), summary: Some(file.into()) })
+        );
+        assert_eq!(where_word(Where::NewWindow), "new-window");
+        for bad in [
+            &["--to"][..],
+            &["--to", "new-window", "--summary"],
+            &["--to", "New-Window"],
+            &["--to", "new-window", "extra"],
+            &["new-window"],
+            &["--to=new-window"],
+        ] {
+            assert_eq!(parse_handoff(&v(bad)), Err(HANDOFF_USAGE.to_string()), "{bad:?}");
+        }
+    }
+
+    #[test]
     fn the_summary_path_survives_the_shell_that_runs_the_request() {
         assert_eq!(
             command_word("/home/a/.local/state/haetty/handoffs/s1-17.md"),

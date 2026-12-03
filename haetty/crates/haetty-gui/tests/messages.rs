@@ -259,3 +259,206 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     }
     haetty_testkit::remove_dir_all(&dir);
 }
+
+fn in_tab(c: &mut Command, ep: &Endpoint, dir: &Path, session: Option<&str>) {
+    c.env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_SOCKET", &ep.0)
+        .env("HAETTY_STATE_DIR", dir.join("st 상태"))
+        .env("HAETTY_CONFIG_DIR", dir.join("cfg"))
+        .env_remove("HAETTY_SESSION_ID")
+        .env_remove("HAETTY_COORDINATOR")
+        .current_dir(dir)
+        .stdin(Stdio::null());
+    if let Some(s) = session {
+        c.env("HAETTY_SESSION_ID", s);
+    }
+}
+
+fn ran(c: &mut Command) -> (Option<i32>, String, String) {
+    let o = c.output().unwrap();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+    (o.status.code(), text(&o.stdout), text(&o.stderr))
+}
+
+fn handoff(ep: &Endpoint, dir: &Path, session: Option<&str>, args: &[&str]) -> (Option<i32>, String, String) {
+    let mut c = Command::new(common::bin());
+    c.arg("handoff").args(args);
+    in_tab(&mut c, ep, dir, session);
+    ran(&mut c)
+}
+
+/// The program `worker-command` names: it writes the coordinating session it was given to `up`, and stays.
+fn worker(dir: &Path, up: &Path) -> PathBuf {
+    let bin = dir.join("w");
+    std::fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = bin.join("claude");
+        let script =
+            format!("#!/bin/sh\nprintf '%s' \"${{HAETTY_COORDINATOR-}}\" > '{}'\nexec sleep 60\n", up.display());
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+    #[cfg(windows)]
+    {
+        let exe = bin.join("claude.exe");
+        haetty_testkit::fake::named(
+            &exe,
+            &format!(
+                "[IO.File]::WriteAllText('{}', $env:HAETTY_COORDINATOR)\n\
+                 while ($true) {{ Start-Sleep 1 }}\n",
+                up.display()
+            ),
+        );
+        exe
+    }
+}
+
+fn record(task: &str, key: &str) -> Option<String> {
+    task.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.replace("\\\\", "\\"))
+}
+
+/// `haetty handoff --to new-window` as far as it goes without a window: its refusals, the request the session gets
+/// (the command line with the summary's path, read back through Git Bash on Windows), and, with `--to new-tab`, what a
+/// hand-over records and starts before the window: the summary's copy, the task (`session`, `parent`), the detached
+/// session a window would show. The state folder's name has a space and Hangul.
+#[test]
+fn a_hand_over_names_its_summary_and_records_the_new_session() {
+    let dir = haetty_testkit::run_dir("handoff");
+    let ep = common::endpoint(&dir, "handoff");
+    let _d = haetty_daemon::spawn(Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: None,
+        health_every: haetty_daemon::HEALTH_EVERY,
+    });
+    let client = common::connect(&ep, "handoff-test");
+    let state = dir.join("st 상태");
+    let up = dir.join("worker.up");
+    let program = worker(&dir, &up);
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
+    std::fs::write(dir.join("cfg").join("config"), format!("worker-command = {}\n", program.display())).unwrap();
+    let a = fake(&client, &dir, "a");
+    let made = || {
+        let tasks = std::fs::read_dir(state.join("tasks")).map_or(0, |d| d.count());
+        (client.list_sessions().unwrap().len(), tasks)
+    };
+
+    let (_, out, err) = handoff(&ep, &dir, Some(&a.id), &["--to", "elsewhere"]);
+    assert!(
+        format!("{out}{err}").starts_with("usage: haetty handoff [--to new-tab|new-window|worktree]"),
+        "{out}{err}"
+    );
+    let (code, _, err) = handoff(&ep, &dir, None, &["--to", "new-window"]);
+    assert_eq!((code, err.as_str()), (Some(1), "haetty handoff: run it in a haetty tab"));
+    let (code, _, err) = handoff(&ep, &dir, Some("s-none"), &["--to", "new-window"]);
+    assert_eq!(
+        (code, err.as_str()),
+        (Some(1), "haetty handoff: run it in a haetty tab"),
+        "a session of another daemon"
+    );
+    let nobody = common::endpoint(&dir.join("nobody"), "handoff-nobody");
+    let (code, _, err) = handoff(&nobody, &dir, Some(&a.id), &["--to", "new-window"]);
+    assert_eq!((code, err.as_str()), (Some(1), "haetty handoff: no haetty daemon runs"));
+
+    let (code, out, err) = handoff(&ep, &dir, Some(&a.id), &["--to", "new-window", "--model", "haiku"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    let shown = out
+        .split_once("this session writes the hand-over summary to ")
+        .and_then(|(_, r)| r.split_once(" when its turn ends, then starts the new session"))
+        .map(|(p, _)| p.to_string())
+        .unwrap_or_else(|| panic!("{out}"));
+    let summary = PathBuf::from(&shown);
+    assert_eq!(summary.parent(), Some(state.join("handoffs").as_path()));
+    let name = summary.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.starts_with(&format!("{}-", a.id)) && name.ends_with(".md"), "{name}");
+    let word = format!("\"{}\"", if cfg!(windows) { shown.replace('\\', "/") } else { shown.clone() });
+    let line = format!("haetty handoff --summary {word} --to new-window --model haiku");
+    let mine = client.messages(Some(&a.id)).unwrap();
+    let request = mine.iter().find(|m| m.text.0.contains("haetty handoff --summary")).expect("the request");
+    assert_eq!((request.from.as_deref(), request.to.as_deref()), (Some(a.id.as_str()), Some(a.id.as_str())));
+    assert_eq!(request.text.0.lines().last(), Some(line.as_str()));
+    assert!(request.text.0.contains(&format!("to the file {word} with four parts")), "{}", request.text.0);
+    assert_eq!(request.state, MessageState::Queued, "no turn has ended yet");
+
+    #[cfg(windows)]
+    match haetty_testkit::fake::git_bash() {
+        Some(bash) => {
+            let exe = common::bin().display().to_string().replace('\\', "/");
+            let script = dir.join("request.sh");
+            std::fs::write(&script, format!("{}\n", line.replacen("haetty", &format!("\"{exe}\""), 1))).unwrap();
+            let mut c = Command::new(bash);
+            c.arg(&script);
+            in_tab(&mut c, &ep, &dir, Some(&a.id));
+            let (code, _, err) = ran(&mut c);
+            let refused = format!("haetty handoff: {}: ", shown.replace('\\', "/"));
+            assert!(
+                code == Some(1) && err.starts_with(&refused),
+                "Git Bash, before the summary is written: {code:?} {err}"
+            );
+        }
+        None => println!("no Git Bash here: the request's command line was not read by a shell"),
+    }
+
+    let missing = summary.to_string_lossy().into_owned();
+    let (code, _, err) = handoff(&ep, &dir, Some(&a.id), &["--summary", &missing, "--to", "new-window"]);
+    assert!(code == Some(1) && err.starts_with(&format!("haetty handoff: {missing}: ")), "{code:?} {err}");
+    std::fs::write(&summary, " \r\n\r\n").unwrap();
+    let (code, _, err) = handoff(&ep, &dir, Some(&a.id), &["--summary", &missing, "--to", "new-window"]);
+    assert_eq!((code, err), (Some(1), format!("haetty handoff: {missing} is empty")));
+    assert_eq!(made(), (1, 0), "a refused hand-over makes no session and no task");
+
+    hook(&ep, &a.id, "SessionStart", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
+    hook(&ep, &a.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}"}}"#, a.id));
+    turn_ends(&ep, &a, 1);
+    until("the request did not reach its own tab", || read(&a.got).contains(" --to new-window --model haiku"));
+
+    let text = "# 파서 옮기기 handover\r\n\r\n한 일: lexer.\r\n남은 일: the CRLF tests.\r\n";
+    std::fs::write(&summary, text).unwrap();
+    let given = word.trim_matches('"');
+    let (code, out, err) =
+        handoff(&ep, &dir, Some(&a.id), &["--summary", given, "--to", "new-tab", "--model", "haiku"]);
+    assert_eq!(code, Some(0), "{out}{err}");
+    let copy = state.join("handoffs").join("t1.md");
+    let list = client.list_sessions().unwrap();
+    let new = list.iter().find(|s| s.id != a.id).expect("the new session");
+    assert_eq!(
+        out,
+        format!(
+            "t1: session {} detached (open it from the sidebar's Workers or \"Attach detached sessions\"); summary {}; \
+             its report: haetty wait worker t1",
+            new.id,
+            copy.display()
+        )
+    );
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), text);
+    let task = std::fs::read_to_string(state.join("tasks").join("t1.task")).unwrap();
+    assert_eq!(record(&task, "session"), Some(new.id.clone()), "{task}");
+    assert_eq!(record(&task, "parent"), Some(a.id.clone()), "{task}");
+    assert_eq!(record(&task, "briefing"), Some(copy.to_string_lossy().into_owned()), "{task}");
+    assert_eq!(record(&task, "title").as_deref(), Some("handoff: 파서 옮기기 handover"), "{task}");
+    assert_eq!(record(&task, "model").as_deref(), Some("haiku"), "{task}");
+    assert_eq!(record(&task, "worktree").as_deref(), Some(""), "{task}");
+    assert_eq!(
+        (new.program.as_str(), new.attached),
+        (program.to_string_lossy().as_ref(), 0),
+        "detached: a window attaches it"
+    );
+    let (flags, prompt) = new.args.split_at(new.args.len() - 1);
+    assert_eq!(flags, ["--model", "haiku"]);
+    let head = format!(
+        "haetty handoff t1: you continue the work of session {}. Its hand-over summary (also in {}):\n\n{}\n\n",
+        a.id,
+        copy.display(),
+        text.trim_end()
+    );
+    assert!(prompt[0].starts_with(&head), "{}", prompt[0]);
+    until("the new session's program did not get its coordinating session", || read(&up) == a.id);
+    assert_eq!(made(), (2, 1));
+
+    common::close_sessions(&client);
+    haetty_testkit::remove_dir_all(&dir);
+}
