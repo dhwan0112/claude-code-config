@@ -14,14 +14,7 @@ command -v zig > /dev/null || PATH=$HOME/.local/bin:$PATH
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-/tmp/haetty-test}
 [ "${1:-}" = --no-build ] || cargo build -q --release -p haetty-gui -p haetty-headless 2>&1 | tail -3
 echo "binary: $(${CARGO_TARGET_DIR:-target}/release/haetty --version)"
-# E2E_ENGINE=native: every session on that engine (the GUI and haetty-headless get `--engine`, through
-# engine-gui.sh / engine-headless.sh as HAETTY_BIN / HAETTY_HEADLESS_BIN).
-if [ -n "${E2E_ENGINE:-}" ]; then
-  export E2E_ENGINE HAETTY_E2E_REAL_BIN=${HAETTY_BIN:-${CARGO_TARGET_DIR:-$PWD/target}/release/haetty}
-  export HAETTY_E2E_REAL_HL=${HAETTY_HEADLESS_BIN:-${CARGO_TARGET_DIR:-$PWD/target}/release/haetty-headless}
-  export HAETTY_BIN=$here/engine-gui.sh HAETTY_HEADLESS_BIN=$here/engine-headless.sh
-  echo "engine: $E2E_ENGINE (every session)"
-fi
+. "$here/engine.sh"
 bad=0
 LEFT=$HAETTY_TEST_TMP/leftovers-$$
 bash "$here/leftovers.sh" before "$LEFT"
