@@ -1,64 +1,90 @@
-# Overnight soak v2 (HANDOFF.md §6.1 item 30): start it once before going to bed, from a PowerShell window — not
-# from Claude Code — with nothing else heavy running:
-#   pwsh -NoProfile -ExecutionPolicy Bypass -File \\wsl.localhost\<distro>\<repo>\haetty\tools\overnight-soak.ps1
-# (-ExecutionPolicy Bypass: the script on \\wsl.localhost is unsigned, and the default RemoteSigned refuses it.)
-# It
-#   1. checks that no other heavy job runs (heavy-job slots, cargo/rustc/zig/Xvfb in WSL) and then holds both
-#      slots for the whole night, so nothing else can start next to it;
-#   2. builds -Commit (default HEAD: the commit main has when the run starts, resolved to its hash in the result
-#      file) in its own checkout, for Linux and Windows; the
-#      test scripts are this checkout's (the current harness, its fixes included), the program is the commit's;
-#   3. runs the Linux soak v2 alone in WSL for -Minutes (default 60);
-#   4. then waits (up to -IdleWaitMinutes, default 240) for a desktop nobody has touched for 120 s and runs the
-#      Windows soak v2 for -Minutes; any keyboard or mouse input from you stops it at once (no more keys are
+# The Windows night run (docs/dev-commands.md, "Windows night run"): start it once before going to bed, from a
+# PowerShell window — not from Claude Code — with nothing else heavy running:
+#   pwsh -NoProfile -ExecutionPolicy Bypass -File <checkout>\haetty\tools\overnight-soak.ps1
+# It needs no WSL: the checkout is a Windows folder and the build is native. The Linux soak is not part of it; the
+# Linux machine runs its own (tools/overnight-soak-linux.sh night). It
+#   1. checks that no other heavy job runs (the heavy-job slots of tools\heavy.ps1, and any cargo, rustc or zig
+#      process) and then holds every slot for the whole night, so nothing else can start next to it;
+#   2. builds -Commit (default HEAD: the commit this checkout has when the run starts, resolved to its hash in the
+#      result file) in a checkout of its own, -OutDir\wt, with that commit's tools\build.ps1 (the tools:
+#      tools\windows-env.ps1; the target folder is CARGO_TARGET_DIR, else -OutDir\target, kept for the next night:
+#      several GB), and copies haetty.exe and haetty-headless.exe to -OutDir\bin; the test scripts are this
+#      checkout's (the current harness, its fixes included), the program is the commit's;
+#   3. waits (up to -IdleWaitMinutes, default 240) for a desktop nobody has touched for 120 s and runs the Windows
+#      soak v2 for -Minutes (default 60); any keyboard or mouse input from you stops it at once (no more keys are
 #      sent) and it counts as not passed;
-#   5. writes both verdicts and both time series into one file: -OutDir\result-<date-time>.txt, also copied to
-#      -OutDir\latest.txt (default C:\Users\Public\haetty-overnight);
-#   6. keeps the computer from sleeping (and the screen from locking, which would stop the Windows part) only
-#      while it runs; normal power settings return when it ends;
-#   7. with -GuiE2E, then the Windows GUI end-to-end runs of that commit (scripts/e2e/windows/tabs.ps1 and
-#      orchestrator.ps1; HANDOFF §6.1 item 29), each again only after 120 s without input (the soak's own keys
-#      count as input) and stopped at once by any input of yours.
-# -Engine native: every session on haetty's own engine, on both platforms (the GUI's `--engine`; Linux through
-# scripts/e2e/engine-gui.sh, Windows through scripts/e2e/windows/lib.ps1). Default ghostty (libghostty-vt).
-# The first lines of the result file are the verdicts: "RESULT LINUX PASS|FAIL|NOT-RUN …", the same for
-# WINDOWS, then GUI-TABS and GUI-ORCHESTRATOR. Progress goes to -OutDir\progress.log.
+#   4. with -GuiE2E, then the Windows GUI end-to-end runs of that commit (scripts/e2e/windows/tabs.ps1 and
+#      orchestrator.ps1), each again only after 120 s without input (the soak's own keys count as input) and
+#      stopped at once by any input of yours;
+#   5. writes the verdicts and the time series into one file: -OutDir\result-<date-time>.txt, also copied to
+#      -OutDir\latest.txt (default %PUBLIC%\haetty-overnight);
+#   6. keeps the computer from sleeping (and the screen from locking, which would stop the run) only while it
+#      runs; normal power settings return when it ends.
+# -Engine native: every session on haetty's own engine (the GUI's `--engine`, through scripts/e2e/windows/lib.ps1).
+# Default ghostty (libghostty-vt).
+# -DryRun: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is
+# opened, no key is sent, and the verdicts are "NOT-RUN (dry run)". It runs anywhere; a real run refuses to start
+# from Claude Code.
+# Every haetty of the run is a dev instance in HAETTY_TEST_TMP (default %PUBLIC%\haetty-test;
+# scripts\test-guard.ps1, scripts\e2e\windows\lib.ps1).
+# The first lines of the result file are the verdicts: "RESULT WINDOWS PASS|FAIL|NOT-RUN …", then GUI-TABS and
+# GUI-ORCHESTRATOR. Progress goes to -OutDir\progress.log, the build's output to -OutDir\build.log.
+# Exit code: 0 when the Windows soak (and, with -GuiE2E, both GUI runs) passed, or a dry run found no problem; 1
+# otherwise; 2 when a real run is started from Claude Code.
 param(
     [string]$Commit = "HEAD",
     [int]$Minutes = 60,
     [int]$IdleWaitMinutes = 240,
     [string]$OutDir = (Join-Path $env:PUBLIC "haetty-overnight"),
-    # Inside WSL, relative to its home (PowerShell would expand a leading ~ itself): an Xvfb without root
-    # (scripts/e2e/README.md); unused where Xvfb is installed.
-    [string]$XRoot = "m2/xroot",
-    # Also the Windows GUI end-to-end runs (tabs.ps1, orchestrator.ps1) after the soaks.
+    # Also the Windows GUI end-to-end runs (tabs.ps1, orchestrator.ps1) after the soak.
     [switch]$GuiE2E,
     # The engine every session runs on.
-    [ValidateSet("ghostty", "native")][string]$Engine = "ghostty"
+    [ValidateSet("ghostty", "native")][string]$Engine = "ghostty",
+    [switch]$DryRun
 )
 $ErrorActionPreference = "Continue"
+if (-not $DryRun -and ($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)) {
+    Write-Host "overnight-soak.ps1: start it from a PowerShell window, not from Claude Code (it sends keys to the desktop and holds the heavy slots for hours). -DryRun works anywhere."
+    exit 2
+}
+$root = Split-Path $PSScriptRoot
+$e2e = Join-Path $root "scripts\e2e\windows"
 . (Join-Path $PSScriptRoot "heavy.ps1")
-$d, $sh = Get-HaettyHeavySh
-$lsh = $sh -replace '/heavy\.sh$', '/overnight-soak-linux.sh'
+. (Join-Path $root "scripts\test-guard.ps1")
+. (Join-Path $e2e "idle.ps1")
 New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path -LiteralPath $OutDir).ProviderPath
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"
-$result = Join-Path $OutDir "result-$stamp.txt"; $plog = Join-Path $OutDir "progress.log"
+$result = Join-Path $OutDir "result-$stamp.txt"; $plog = Join-Path $OutDir "progress.log"; $blog = Join-Path $OutDir "build.log"
+$wt = Join-Path $OutDir "wt"; $bin = Join-Path $OutDir "bin"; $wcsv = Join-Path $OutDir "windows.csv"
+$exe = Join-Path $bin "haetty.exe"; $headless = Join-Path $bin "haetty-headless.exe"
+$targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $OutDir "target" }
+$git = (Get-Command git.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 function Say([string]$m) { $l = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $m"; Write-Host $l; Add-Content $plog $l }
-function L([string[]]$a) { & wsl.exe -d $d --exec bash $lsh @a 2>&1 | ForEach-Object { "$_" } }
-$lin = "NOT-RUN"; $win = "NOT-RUN"; $linOut = @(); $winOut = @(); $ver = @()
+function RootGit { & $git -C $root @args 2>&1 | ForEach-Object { "$_" } }
+function Version-Of([string]$File) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $File, "--version"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.Environment["HAETTY_INSTANCE"] = "dev"
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
+    [void](Wait-HaettyProcess -Seconds 30 $p)
+    [void][System.Threading.Tasks.Task]::WaitAll(@($so, $se), 5000)
+    if ($so.IsCompleted -and $so.Result.Trim()) { $so.Result.Trim() } else { "(no --version output)" }
+}
+$dry = "NOT-RUN (dry run)"
+$win = "NOT-RUN"; $winOut = @(); $ver = @()
 $notAsked = "NOT-RUN (not asked: -GuiE2E)"
 $gui = [ordered]@{ tabs = $notAsked; orchestrator = $notAsked }; $guiOut = @()
 if ($GuiE2E) { $gui.tabs = "NOT-RUN"; $gui.orchestrator = "NOT-RUN" }
+$ran = @("soak.ps1") + $(if ($GuiE2E) { @("tabs.ps1", "orchestrator.ps1") } else { @() })
 
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class OvernightPower {
   [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);
-  [StructLayout(LayoutKind.Sequential)] public struct LII { public uint cbSize; public uint dwTime; }
-  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII p);
 }
 "@
-. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\idle.ps1")
 function Idle { Get-HaettyIdleSeconds }
 function Locked { [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue) }
 # Waits up to -IdleWaitMinutes for 120 s without input and an unlocked screen; $null when it came, else why not.
@@ -68,87 +94,105 @@ function Wait-Desktop {
     if ((Idle) -ge 120 -and -not (Locked)) { return $null }
     "NOT-RUN ($(if (Locked) { 'the screen was locked' } else { 'the desktop was in use' }) for $IdleWaitMinutes min)"
 }
+function Stop-Run([string]$Why, [string[]]$Lines = @()) {
+    $script:win = $Why; $script:winOut = $Lines
+    if ($GuiE2E) { $gui.tabs = $Why; $gui.orchestrator = $Why }
+    Say "Windows: $Why"; $Lines | ForEach-Object { Say "  $_" }
+}
 
-$holds = @()
-try {
-    Say "overnight soak: commit $Commit, engine $Engine, $Minutes min each, results in $result"
-    # 1. Nothing else heavy; then both slots are ours.
+$holds = @(); $checkout = $false; $soaked = $false
+$run = {
+    Say "night run: commit $Commit, engine $Engine, $Minutes min$(if ($DryRun) { ' (dry run)' }), results in $result"
+    # 1. Nothing else heavy; then every slot is ours.
     Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
-    $chk = @(L @("check"))
-    if ($LASTEXITCODE -ne 0) { $lin = "NOT-RUN (other heavy work running)"; $win = $lin; $linOut = $chk; Say ($chk -join "; "); return }
-    $holds += Start-HaettyHeavyHold "overnight soak (1/2)"; $holds += Start-HaettyHeavyHold "overnight soak (2/2)"
+    $busy = @(Get-HaettyHeavyStatus) + @(Get-Process -Name cargo, rustc, zig -ErrorAction SilentlyContinue | ForEach-Object { "pid $($_.Id): $($_.ProcessName)" })
+    if ($busy.Count) { Stop-Run "NOT-RUN (other heavy work running)" $busy; return }
+    for ($i = 1; $i -le (Get-HaettyHeavyCount); $i++) { $script:holds += Start-HaettyHeavyFile "overnight soak ($i/$(Get-HaettyHeavyCount))" }
     $env:HAETTY_HEAVY_SLOT = "overnight"
-    $env:WSLENV = (@(($env:WSLENV -split ':') | Where-Object { $_ -and $_ -ne 'HAETTY_HEAVY_SLOT' }) + "HAETTY_HEAVY_SLOT") -join ':'
     # 0x80000000 continuous | 0x1 system required (no sleep) | 0x2 display required (no screen off or lock)
     $prev = [OvernightPower]::SetThreadExecutionState([uint32]"0x80000003")
     Say "slots held; sleep and screen lock prevented while this runs (SetThreadExecutionState: $(if ($prev -ne 0) { 'accepted' } else { 'FAILED' }))"
 
-    # 2. The build of the commit.
-    Say "building $Commit (Linux and Windows)"
-    $ver = @(L @("build", $Commit, $OutDir))
-    $exe = Join-Path $OutDir "bin\haetty.exe"
-    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { $lin = "NOT-RUN (build failed)"; $win = $lin; $linOut = $ver; Say "build failed"; return }
-    $ver += "windows: $((& $exe --version | Out-String).Trim())"
-    $ver += "harness: $((& wsl.exe -d $d --exec git -C ($sh -replace '/tools/heavy\.sh$', '') log -1 --format='%h %s' | Out-String).Trim())"
+    # 2. The build of the commit, in its own checkout.
+    if (-not $git) { Stop-Run "NOT-RUN (no git.exe on PATH)"; return }
+    [void](RootGit worktree remove --force $wt); [void](RootGit worktree prune)
+    if (Test-Path -LiteralPath $wt) { Stop-Run "NOT-RUN ($wt is there and is not a checkout of an earlier run: remove it)"; return }
+    $script:checkout = $true
+    $add = @(RootGit worktree add --detach $wt $Commit)
+    if ($LASTEXITCODE -ne 0) { Stop-Run "NOT-RUN (no checkout of $Commit)" $add; return }
+    $script:ver += "commit $Commit = $((& $git -C $wt rev-parse --short=12 HEAD) -join '')"
+    $build = Join-Path $wt "haetty\tools\build.ps1"
+    if (-not (Test-Path -LiteralPath $build)) { Stop-Run "NOT-RUN (build failed: $Commit has no haetty\tools\build.ps1, the native build of stage PW)"; return }
+    Say "building $Commit natively: tools\build.ps1 -Profile release (target folder $targetDir; output in $blog)"
+    $env:CARGO_TARGET_DIR = $targetDir
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File $build -Profile release 2>&1 | ForEach-Object { "$_" } | Set-Content -Path $blog -Encoding utf8
+    $brc = $LASTEXITCODE
+    $tail = @(Get-Content $blog -Tail 3)
+    if ($brc -ne 0) { Stop-Run "NOT-RUN (build failed, exit ${brc}: $blog)" $tail; return }
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    Remove-Item -LiteralPath $exe, $headless -ErrorAction SilentlyContinue
+    foreach ($n in "haetty.exe", "haetty-headless.exe") { Copy-Item -LiteralPath (Join-Path $targetDir "x86_64-pc-windows-gnu\release\$n") (Join-Path $bin $n) -Force }
+    if (-not ((Test-Path -LiteralPath $exe) -and (Test-Path -LiteralPath $headless))) { Stop-Run "NOT-RUN (build failed: no haetty.exe or haetty-headless.exe in $bin)" $tail; return }
+    $script:ver += "windows: $(Version-Of $exe)"
+    $script:ver += "headless: $(Version-Of $headless)"
+    $script:ver += "harness: $((RootGit log -1 --format='%h %s') -join ' ')$(if (RootGit status --porcelain) { ' (+ uncommitted changes)' })"
     $ver | ForEach-Object { Say $_ }
+    $bad = @()
+    foreach ($f in @((Join-Path $root "scripts\test-guard.ps1")) + @("lib.ps1", "kit.ps1", "idle.ps1", "soak-verdict.ps1" | ForEach-Object { Join-Path $e2e $_ }) + @($ran | ForEach-Object { Join-Path $e2e $_ })) {
+        $t = $null; $e = $null
+        [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e)
+        if ($e.Count) { $bad += "$(Split-Path -Leaf $f): line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
+    }
+    if ($bad.Count) { Stop-Run "NOT-RUN (a script does not parse)" $bad; return }
 
-    # 3. Linux, alone.
-    Say "Linux soak v2: $Minutes min"
-    Remove-Item (Join-Path $OutDir "linux.csv") -ErrorAction SilentlyContinue
-    $linOut = @(L @("soak", "$Minutes", $XRoot, $OutDir, $Engine))
-    $v = $linOut | Where-Object { $_ -match '^VERDICT ' } | Select-Object -Last 1
-    $lin = if ($v -match 'VERDICT PASS') { "PASS" } elseif ($v) { "FAIL" } else { "FAIL (no verdict: $(($linOut | Select-Object -Last 1)))" }
-    Say "Linux: $lin"
-
-    # 4. Windows, on a desktop nobody uses. The commit's own Windows scripts, staged beside the results.
-    $wsrc = Join-Path (Split-Path $PSScriptRoot) "scripts"   # this checkout's harness
-    $wdst = Join-Path $OutDir "scripts"; Remove-Item -Recurse -Force $wdst -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force "$wdst\e2e\windows" | Out-Null
-    Copy-Item "$wsrc\test-guard.ps1" $wdst; Copy-Item "$wsrc\e2e\windows\*.ps1" "$wdst\e2e\windows"
-    Copy-Item (Join-Path $PSScriptRoot "heavy.ps1") "$wdst\e2e\windows\heavy.ps1"   # lib.ps1 looks beside itself too
-    $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test"
+    # 3. Windows, on a desktop nobody uses.
+    if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     if ($Engine -ne "ghostty") { $env:HAETTY_E2E_ENGINE = $Engine } else { Remove-Item env:HAETTY_E2E_ENGINE -ErrorAction SilentlyContinue }
-    $why = Wait-Desktop
-    if ($why) {
-        $win = $why; Say "Windows: $win"
-        if ($GuiE2E) { $gui.tabs = $why; $gui.orchestrator = $why }
+    if ($DryRun) {
+        $script:win = $dry; if ($GuiE2E) { $gui.tabs = $dry; $gui.orchestrator = $dry }
+        Say "dry run: it would now wait for an idle desktop (idle $(Idle) s, locked $(Locked)) and run $($ran -join ', ') with -Exe $exe"
         return
     }
+    $why = Wait-Desktop
+    if ($why) { Stop-Run $why; return }
     Say "Windows soak v2: $Minutes min (desktop idle $(Idle) s)"
-    $wcsv = Join-Path $OutDir "windows.csv"; Remove-Item $wcsv -ErrorAction SilentlyContinue
-    $winOut = & pwsh -NoProfile -ExecutionPolicy Bypass -File "$wdst\e2e\windows\soak.ps1" -Exe $exe -Out $wcsv -Dur ($Minutes * 60) 2>&1 | ForEach-Object { "$_" }
+    Remove-Item -LiteralPath $wcsv -ErrorAction SilentlyContinue
+    $script:soaked = $true
+    $script:winOut = & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $e2e "soak.ps1") -Exe $exe -Out $wcsv -Dur ($Minutes * 60) 2>&1 | ForEach-Object { "$_" }
     $rc = $LASTEXITCODE
     $v = $winOut | Where-Object { $_ -match '^VERDICT ' } | Select-Object -Last 1
-    $win = if ($v -match 'VERDICT PASS') { "PASS" } elseif ($rc -eq 2) { "FAIL (stopped: input from somebody, or the window lost the foreground)" } elseif ($rc -eq 77) { "NOT-RUN (desktop in use at the start)" } elseif ($v) { "FAIL" } else { "FAIL (no verdict, exit $rc)" }
+    $script:win = if ($v -match 'VERDICT PASS') { "PASS" } elseif ($rc -eq 2) { "FAIL (stopped: input from somebody, or the window lost the foreground)" } elseif ($rc -eq 77) { "NOT-RUN (desktop in use at the start)" } elseif ($v) { "FAIL" } else { "FAIL (no verdict, exit $rc)" }
     Say "Windows: $win"
 
-    # 5. Windows GUI end-to-end runs (§6.1 item 29), the same rules.
+    # 4. Windows GUI end-to-end runs, the same rules.
     if ($GuiE2E) {
         foreach ($name in "tabs", "orchestrator") {
             $why = Wait-Desktop
             if ($why) { $gui[$name] = $why; Say "GUI $name`: $why"; continue }
             Say "GUI e2e $name.ps1 (desktop idle $(Idle) s)"
-            $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File "$wdst\e2e\windows\$name.ps1" -Exe $exe 2>&1 | ForEach-Object { "$_" }
+            $o = & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $e2e "$name.ps1") -Exe $exe 2>&1 | ForEach-Object { "$_" }
             $rc = $LASTEXITCODE
             $total = $o | Where-Object { $_ -match '^TOTAL ' } | Select-Object -Last 1
             $gui[$name] = if ($rc -eq 0 -and $total -match ' 0 failed') { "PASS ($total)" } elseif ($rc -eq 77) { "NOT-RUN (desktop in use at the start)" } elseif ($rc -eq 2) { "FAIL (stopped: input from somebody, or the window lost the foreground)" } else { "FAIL (exit $rc; $total)" }
-            $guiOut += @("", "== $name.ps1 (scripts/e2e/windows)") + $o
+            $script:guiOut += @("", "== $name.ps1 (scripts/e2e/windows)") + $o
             Say "GUI $name`: $($gui[$name])"
         }
     }
 }
+try { . $run }
 finally {
     [void][OvernightPower]::SetThreadExecutionState([uint32]"0x80000000")
-    foreach ($h in $holds) { try { $h.StandardInput.Close(); [void]$h.WaitForExit(15000) } catch {} }
+    foreach ($h in $holds) { try { $h.Stream.Dispose(); Add-HaettyHeavyLog $h.Dir "$((Get-Date).ToString('s'))`tend`tslot $($h.Slot)`tpid $PID`t`t$($h.Text)" } catch {} }
     Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
-    [void](L @("clean"))
-    $csv = { param($f) if (Test-Path $f) { Get-Content $f } else { "(none)" } }
-    $body = @("RESULT LINUX $lin", "RESULT WINDOWS $win", "RESULT GUI-TABS $($gui.tabs)", "RESULT GUI-ORCHESTRATOR $($gui.orchestrator)",
-        "commit: $Commit; engine: $Engine; $Minutes min each; started $stamp, ended $(Get-Date -Format 'yyyyMMdd-HHmm')") + $ver +
-        @("", "== Linux soak v2 (scripts/e2e/soak.sh)") + $linOut + @("-- linux.csv") + (& $csv (Join-Path $OutDir "linux.csv")) +
-        @("", "== Windows soak v2 (scripts/e2e/windows/soak.ps1)") + $winOut + @("-- windows.csv") + (& $csv (Join-Path $OutDir "windows.csv")) +
+    if ($checkout) { [void](RootGit worktree remove --force $wt); [void](RootGit worktree prune) }
+    $series = if ($soaked -and (Test-Path $wcsv)) { @(Get-Content $wcsv) } else { @("(none)") }
+    $body = @("RESULT WINDOWS $win", "RESULT GUI-TABS $($gui.tabs)", "RESULT GUI-ORCHESTRATOR $($gui.orchestrator)",
+        "commit: $Commit; engine: $Engine; $Minutes min; started $stamp, ended $(Get-Date -Format 'yyyyMMdd-HHmm')") + $ver +
+        @("", "== Windows soak v2 (scripts/e2e/windows/soak.ps1)") + $winOut + @("-- windows.csv") + $series +
         $guiOut
     $body | Set-Content $result -Encoding utf8
     Copy-Item $result (Join-Path $OutDir "latest.txt") -Force
-    Say "done: LINUX $lin, WINDOWS $win, GUI-TABS $($gui.tabs), GUI-ORCHESTRATOR $($gui.orchestrator); $result"
+    Say "done: WINDOWS $win, GUI-TABS $($gui.tabs), GUI-ORCHESTRATOR $($gui.orchestrator); $result"
 }
+$passed = if ($DryRun) { $win -eq $dry } else { $win -eq "PASS" -and (-not $GuiE2E -or ($gui.tabs -match '^PASS' -and $gui.orchestrator -match '^PASS')) }
+if ($passed) { exit 0 } else { exit 1 }

@@ -49,7 +49,10 @@ runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on
 `idle.ps1`) run
 one after another, each after 120 s without input, from
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\windows-catchup.ps1` (result: `%PUBLIC%\haetty-catchup\latest.txt`;
-`-DryRun`, `-Only a,b`, `-NoBuild`). The way below (building in WSL, copying the test executables) is the older one.
+`-DryRun`, `-Only a,b`, `-NoBuild`). The night run, the hour of `soak` on a commit it builds itself, is
+`pwsh -NoProfile -ExecutionPolicy Bypass -File tools\overnight-soak.ps1` (no WSL; result:
+`%PUBLIC%\haetty-overnight\latest.txt`; `-DryRun`, `-GuiE2E`, `-Engine native`; `docs/dev-commands.md`, "Windows
+night run"). The way below (building in WSL, copying the test executables) is the older one.
 
 | Windows script | What it checks |
 |---|---|

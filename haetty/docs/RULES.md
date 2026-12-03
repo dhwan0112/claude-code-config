@@ -191,7 +191,7 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 |---|---|---|---|
 | 132 | The Windows PC only pulls, runs checks and pushes the result as a document on `checks/windows-<date>`, never to `main` and never code; code changes are made on kramers. | `none` | dev-commands "Windows-only checks" |
 | 133 | Stable installs are run by the user: `tools/install-stable.sh REF` / `.ps1`, rollback with `--activate`. | Partial: see #17 (read-only install folders). Who runs it: nothing. | dev-commands "Commands"; `tools/install-stable.sh` |
-| 134 | The Windows night run is started from a PowerShell window, not from Claude Code, with nothing else heavy running. | Partial: `tools/overnight-soak.ps1` checks that no other heavy job runs and reports NOT-RUN otherwise. Not from Claude Code: nothing (no session check in the script). | dev-commands "Windows night run"; `tools/overnight-soak.ps1` |
+| 134 | The Windows night run is started from a PowerShell window, not from Claude Code, with nothing else heavy running. | Partial: `tools/overnight-soak.ps1` reports NOT-RUN while a heavy slot is held or a `cargo`, `rustc` or `zig` process runs, and a real run refuses to start (exit 2) when `CLAUDECODE` or `CLAUDE_CODE_ENTRYPOINT` is set (`-DryRun` runs there). Other heavy work outside `heavy.ps1`: nothing. | dev-commands "Windows night run"; `tools/overnight-soak.ps1` |
 | 135 | Keep the charger in during the one-hour soak on battery a closed lid suspends and the verdict is FAIL or missing. | `none` | dev-commands "One-hour soak" |
 
 ## Added by stage PK (2026-11-27)
