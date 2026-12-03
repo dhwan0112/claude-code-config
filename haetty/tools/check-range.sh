@@ -10,6 +10,7 @@
 #   clippy   cargo clippy --all-targets, Linux and x86_64-pc-windows-gnu, with every .rs file touched first so
 #            cached warnings cannot hide (one run per target, judged on its own output)
 #   test     cargo test (FAILED, panicked or a compile error fails it)
+#   portability  tools/check-test-portability.py, the gate's step, in a commit that has it (RULES #143)
 # A commit whose code is the same as the last one checked — it changes only Markdown or other docs under
 # haetty/ — gets that commit's result ("same code as …") instead of a second run.
 # Prints one line per commit — PASS, KNOWN or FAIL — and a summary; exits with the number of FAIL commits (at
@@ -59,9 +60,9 @@ if [ -x /usr/bin/gnucat ] && [ "$(readlink -f "$(command -v cat)")" != /usr/bin/
   echo "note: GNU coreutils first on PATH ($gnubin), session markers removed"
 fi
 known_file=$here/known-gate-failures
-# Every entry: a full hash, then steps from the four names — a malformed line is an error, never ignored.
+# Every entry: a full hash, then steps from the five names — a malformed line is an error, never ignored.
 if [ -f "$known_file" ]; then
-  bad=$(grep -vE '^(#|$)' "$known_file" | awk -F'\t' '$1 !~ /^[0-9a-f]{40}$/ || $2 !~ /^(fmt|clippy-linux|clippy-windows|test)(,(fmt|clippy-linux|clippy-windows|test))*$/ || NF < 5')
+  bad=$(grep -vE '^(#|$)' "$known_file" | awk -F'\t' '$1 !~ /^[0-9a-f]{40}$/ || $2 !~ /^(fmt|clippy-linux|clippy-windows|test|portability)(,(fmt|clippy-linux|clippy-windows|test|portability))*$/ || NF < 5')
   [ -z "$bad" ] || { echo "check-range.sh: malformed line(s) in $known_file:" >&2; echo "$bad" >&2; exit 2; }
 fi
 known_steps() { [ -f "$known_file" ] && awk -F'\t' -v c="$1" '!/^#/ && $1 == c { print $2 }' "$known_file"; }
@@ -90,6 +91,9 @@ for c in $commits; do
     cd "$wt/haetty" || exit 2
     why= steps=
     cargo fmt --all -- --check > "$wt.fmt.log" 2>&1 || { why="fmt: $(grep -m1 '^Diff in' "$wt.fmt.log" | cut -c1-90)"; steps=fmt; }
+    if [ -f tools/check-test-portability.py ] && ! python3 -I tools/check-test-portability.py > "$wt.port.log" 2>&1; then
+      why="${why:+$why; }portability: $(grep -m1 -v '^test portability' "$wt.port.log" | cut -c1-100)"; steps="$steps portability"
+    fi
     find crates -name '*.rs' -exec touch {} +
     out=$(cargo clippy --all-targets 2>&1)
     if echo "$out" | grep -qE '^(warning|error)'; then

@@ -1651,3 +1651,51 @@ fn update_lessons_dumps() {
         }
     }
 }
+
+fn pw_list(handoff: &str) -> String {
+    let mut lines = handoff.lines().skip_while(|l| !l.starts_with("- **PW: what is left on Windows**"));
+    let head = lines.next().unwrap_or_default();
+    let rest = lines.take_while(|l| l.starts_with(' ') || l.is_empty());
+    std::iter::once(head).chain(rest).collect::<Vec<_>>().join("\n")
+}
+
+fn without_windows_frame<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+    has_frame: impl Fn(&str) -> bool,
+    pw: &str,
+) -> Vec<&'a str> {
+    names.into_iter().filter(|n| !has_frame(n) && !pw.contains(&format!("`{n}`"))).collect()
+}
+
+#[cfg(unix)]
+#[test]
+fn every_scene_has_a_windows_frame_or_a_line_in_pw() {
+    let windows = reference_root().join("windows");
+    let handoff = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/HANDOFF.md");
+    let handoff = std::fs::read_to_string(&handoff).unwrap_or_else(|e| panic!("{}: {e}", handoff.display()));
+    let pw = pw_list(&handoff);
+    assert!(pw.contains("windows/"), "HANDOFF has no PW list:\n{pw}");
+    let scenes = scenes();
+    let missing =
+        without_windows_frame(scenes.iter().map(|s| s.0), |n| windows.join(format!("{n}.ccrf")).is_file(), &pw);
+    assert!(
+        missing.is_empty(),
+        "scenes without a Windows reference frame ({}): {missing:?}. A new scene fails the Windows gate until the \
+         Windows PC adds its frame (0.4.5 and 0.5.0 did): name each in HANDOFF's PW list in backticks, e.g. \
+         \"reference frames `{}` (new)\" (RULES #142)",
+        windows.display(),
+        missing.join("`, `")
+    );
+}
+
+#[test]
+fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
+    let handoff = "x\n- **PW: what is left on Windows** (…)\n  - P5: reference frames `connections-overlay` (new)\n\n\
+                   **On hold** `later`\n";
+    let pw = pw_list(handoff);
+    assert!(pw.contains("connections-overlay") && !pw.contains("later"), "{pw}");
+    let framed = |n: &str| n == "tabs";
+    assert_eq!(without_windows_frame(["tabs", "connections-overlay", "new-scene"], framed, &pw), ["new-scene"]);
+    assert_eq!(without_windows_frame(["connections"], framed, &pw), ["connections"], "a whole name only");
+    assert_eq!(pw_list("no list here"), "");
+}
