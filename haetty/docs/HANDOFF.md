@@ -8,15 +8,16 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage p6 (branch `haetty/p6`, worktree `~/projects/claude-code-config-wt/p6`). Remaining: two protected commits (ObserverClient::sessions filter, write_private via owner_only); P6 SSH/Tailscale/Hosts screen; ObserverClient path test; 0.7.0 candidate
+
 ## 1. Current state
 
-- **Version** 0.6.1 candidate **`b8b2d40`** (the PW3 merge, 2026-12-03, protocol 24; not tagged: the person tags,
-  its record has the commands). 0.6.0: **`haetty-v0.6.0` = `f5cb1c3`** (P5; tagged, signed and published by the
-  person 2026-12-03, Latest; manifest read 2026-12-03: 0.6.0, `f5cb1c39499f`, protocol 23). 0.5.0 = `2d52b71` (P4)
-  and 0.4.5 = `4c8ef5d` (the PW merge), published 2026-12-02. 0.4.4: `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2
-  (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
+- **Version** **`haetty-v0.6.1` = `b8b2d40`** (the PW3 merge; tagged, signed and published by the person 2026-12-03,
+  Latest; manifest read 2026-12-03 at P6's start: 0.6.1, `b8b2d40347b3`, protocol 24). 0.6.0 = `f5cb1c3` (P5,
+  protocol 23). 0.5.0 = `2d52b71` (P4) and 0.4.5 = `4c8ef5d` (the PW merge), published 2026-12-02. 0.4.4: `9e1405c`
+  (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
 - **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
-  2026-12-03 20:3x: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
+  2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
   for rollback. This line changes only when the user installs another.
 - **Pushed commits that fail the gate:** P5's `149fe21`..`4ccbd00` (0.6.0 included) fail the gate's step "tests that
   would break on Windows" (`toolset.rs`, a path in JSON; fixed `84572a0`); they went in with `git commit` and
