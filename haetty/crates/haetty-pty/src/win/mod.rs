@@ -23,6 +23,10 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, BOOL, FARPROC, HANDLE, HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Console::COORD;
+use windows_sys::Win32::System::JobObjects::{
+    CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+};
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
@@ -41,6 +45,8 @@ const GLYPH_WIDTH_WCSWIDTH: u32 = 0x10;
 const GLYPH_WIDTH_CONSOLE: u32 = 0x18;
 // ProcThreadAttributeValue(22, FALSE, TRUE, FALSE)
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
+/// `ProcThreadAttributeValue(13, FALSE, TRUE, FALSE)`: the jobs a new process starts in.
+const PROC_THREAD_ATTRIBUTE_JOB_LIST: usize = 0x0002_000D;
 const STILL_ACTIVE: u32 = 259;
 
 type Hpcon = isize;
@@ -245,7 +251,76 @@ fn pipe() -> io::Result<(OwnedH, OwnedH)> {
     Ok((OwnedH(r), OwnedH(w)))
 }
 
+/// The job a session's program starts in, with everything that program starts: Windows ends them all when the
+/// last handle to the job closes, and this process holds the only one. So a session's programs end with a process
+/// that is killed or crashes, also the ones that were starting at that moment, which the closing console misses.
+/// A session that is closed in order gives the job up first (`Drop`), and what outlives its console then lives on
+/// as before. No program may leave the job (no `JOB_OBJECT_LIMIT_BREAKAWAY_OK`): the Cygwin and MSYS runtimes,
+/// Git Bash's among them, start every program outside a job that lets them, and a Git Bash tab's programs would
+/// stay behind as they did. So a daemon of another instance started from a tab is refused the way out and starts
+/// inside the job (`haetty_proto::client::spawn_daemon`'s second try).
+struct Job(HANDLE);
+
+// SAFETY: the job handle is owned by this struct; job functions may be called from any thread.
+unsafe impl Send for Job {}
+
+impl Job {
+    fn new() -> io::Result<Self> {
+        let h = unsafe { CreateJobObjectW(null(), null()) };
+        if h.is_null() {
+            return Err(last_error("CreateJobObjectW"));
+        }
+        let job = Self(h);
+        job.limit(JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)?;
+        Ok(job)
+    }
+
+    fn limit(&self, flags: u32) -> io::Result<()> {
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = flags;
+        let ok = unsafe {
+            SetInformationJobObject(
+                self.0,
+                JobObjectExtendedLimitInformation,
+                &info as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION as *const c_void,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(last_error("SetInformationJobObject"));
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if let Err(e) = self.limit(0) {
+            log::warn!("conpty: a closed session's job keeps its limit: {e}");
+        }
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
 pub(crate) fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io::Result<Spawned> {
+    let s = start(spec, size, opts, Job::new())?;
+    Ok(Spawned {
+        reader: Box::new(s.reader),
+        writer: Box::new(s.writer),
+        control: Box::new(ConPtyControl { pc: Mutex::new(s.pc), describe: s.describe }),
+        child: Box::new(s.child),
+    })
+}
+
+struct Started {
+    pc: PseudoConsole,
+    child: WinChild,
+    reader: File,
+    writer: File,
+    describe: String,
+}
+
+fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<Job>) -> io::Result<Started> {
     let api = ConPtyApi::load(opts)?;
 
     // ConPTY reads our input from `in_r` and writes the child's output to
@@ -259,9 +334,11 @@ pub(crate) fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io:
     if hr < 0 {
         return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
     }
-    let pc = PseudoConsole { hpc, api };
+    let mut pc = PseudoConsole { hpc, api, job: None };
 
-    let child = spawn_child(spec, pc.hpc)?;
+    let job = job.map_err(|e| log::warn!("conpty: no job for this session's programs: {e}")).ok();
+    let (child, job) = spawn_child(spec, pc.hpc, job)?;
+    pc.job = job;
 
     // The pseudoconsole duplicated its ends; close ours so EOF propagates.
     in_r.take_and_close();
@@ -270,12 +347,7 @@ pub(crate) fn spawn(spec: &CommandSpec, size: PtySize, opts: &PtyOptions) -> io:
     let reader = unsafe { File::from_raw_handle(out_r.take() as RawHandle) };
     let writer = unsafe { File::from_raw_handle(in_w.take() as RawHandle) };
     let describe = format!("conpty {} flags={flags:#x}", pc.api.origin);
-    Ok(Spawned {
-        reader: Box::new(reader),
-        writer: Box::new(writer),
-        control: Box::new(ConPtyControl { pc: Mutex::new(pc), describe }),
-        child: Box::new(child),
-    })
+    Ok(Started { pc, child, reader, writer, describe })
 }
 
 impl OwnedH {
@@ -290,6 +362,7 @@ impl OwnedH {
 struct PseudoConsole {
     hpc: Hpcon,
     api: ConPtyApi,
+    job: Option<Job>,
 }
 
 impl Drop for PseudoConsole {
@@ -372,17 +445,21 @@ impl ChildProcess for WinChild {
 
 struct AttrList {
     buf: Vec<u8>,
+    /// The job list attribute's value, read when the process is created.
+    job: Box<HANDLE>,
 }
 
 impl AttrList {
-    fn new(hpc: Hpcon) -> io::Result<Self> {
+    fn new(hpc: Hpcon, job: Option<HANDLE>) -> io::Result<Self> {
+        let count = if job.is_some() { 2 } else { 1 };
         let mut size = 0usize;
-        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
+        unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &mut size) };
         let mut buf = vec![0u8; size];
         let list = buf.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST;
-        if unsafe { InitializeProcThreadAttributeList(list, 1, 0, &mut size) } == 0 {
+        if unsafe { InitializeProcThreadAttributeList(list, count, 0, &mut size) } == 0 {
             return Err(last_error("InitializeProcThreadAttributeList"));
         }
+        let me = Self { buf, job: Box::new(job.unwrap_or(null_mut())) };
         // The attribute value is the HPCON itself (passed by value), as in
         // Microsoft's ConPTY samples.
         let ok: BOOL = unsafe {
@@ -399,7 +476,23 @@ impl AttrList {
         if ok == 0 {
             return Err(last_error("UpdateProcThreadAttribute"));
         }
-        Ok(Self { buf })
+        if job.is_some() {
+            let ok: BOOL = unsafe {
+                UpdateProcThreadAttribute(
+                    list,
+                    0,
+                    PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                    &*me.job as *const HANDLE as *const c_void,
+                    std::mem::size_of::<HANDLE>(),
+                    null_mut(),
+                    null(),
+                )
+            };
+            if ok == 0 {
+                return Err(last_error("UpdateProcThreadAttribute (job)"));
+            }
+        }
+        Ok(me)
     }
     fn as_ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
         self.buf.as_mut_ptr() as LPPROC_THREAD_ATTRIBUTE_LIST
@@ -412,15 +505,37 @@ impl Drop for AttrList {
     }
 }
 
-fn spawn_child(spec: &CommandSpec, hpc: Hpcon) -> io::Result<WinChild> {
+/// Starts the program inside `job`. When that cannot be done it starts without one, as before there were jobs
+/// (it then outlives a killed daemon), and the job is given back to no one.
+fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(WinChild, Option<Job>)> {
     let env = merged_env(&spec.env);
     let program = resolve_program(&spec.program, &env)?;
-    let mut cmdline = build_cmdline(&program, &spec.args);
-    let mut env_block = env_block(&env);
+    if let Some(job) = job {
+        match create_process(spec, &env, &program, hpc, Some(job.0)) {
+            Ok(child) => return Ok((child, Some(job))),
+            Err(e) => {
+                let child = create_process(spec, &env, &program, hpc, None)?;
+                log::warn!("conpty: {} runs outside a job: {e}", program.display());
+                return Ok((child, None));
+            }
+        }
+    }
+    Ok((create_process(spec, &env, &program, hpc, None)?, None))
+}
+
+fn create_process(
+    spec: &CommandSpec,
+    env: &[(OsString, OsString)],
+    program: &Path,
+    hpc: Hpcon,
+    job: Option<HANDLE>,
+) -> io::Result<WinChild> {
+    let mut cmdline = build_cmdline(program, &spec.args);
+    let mut env_block = env_block(env);
     let cwd = spec.cwd.clone().or_else(|| std::env::current_dir().ok());
     let cwd_w = cwd.as_ref().map(|p| wide(p.as_os_str()));
 
-    let mut attrs = AttrList::new(hpc)?;
+    let mut attrs = AttrList::new(hpc, job)?;
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
     // Without explicit (invalid) std handles the child could inherit ours
@@ -577,4 +692,88 @@ fn build_cmdline(program: &Path, args: &[OsString]) -> Vec<u16> {
 #[allow(dead_code)]
 fn lossy(w: &[u16]) -> String {
     OsString::from_wide(w).to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    use windows_sys::Win32::System::Threading::CreateEventW;
+
+    fn in_box() -> PtyOptions {
+        PtyOptions { conpty_sideload: false, conpty_embedded: false, ..PtyOptions::default() }
+    }
+
+    fn cmd(line: &str) -> CommandSpec {
+        CommandSpec::new("cmd.exe").arg("/c").arg(line)
+    }
+
+    fn ends_within(child: &mut WinChild, seconds: u64) -> Option<ExitStatus> {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        loop {
+            if let Some(st) = child.try_wait().unwrap() {
+                return Some(st);
+            }
+            if std::time::Instant::now() >= end {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    fn in_job(child: &WinChild, job: &Job) -> bool {
+        let mut inside: BOOL = 0;
+        assert_ne!(unsafe { IsProcessInJob(child.process, job.0, &mut inside) }, 0, "IsProcessInJob");
+        inside != 0
+    }
+
+    #[test]
+    fn a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it() {
+        let mut s = start(&cmd("ping -n 60 127.0.0.1 > nul"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let job = s.pc.job.as_ref().expect("the session keeps its job");
+        assert!(in_job(&s.child, job), "the program is in the session's job");
+        assert!(s.child.try_wait().unwrap().is_none(), "and runs");
+        drop(s.pc);
+        assert!(ends_within(&mut s.child, 20).is_some(), "the closed console ended the program");
+    }
+
+    #[test]
+    fn without_a_job_the_session_starts_as_it_did() {
+        let no_job = Err(io::Error::other("no job on this system"));
+        let mut s = start(&cmd("exit 3"), PtySize::cells(80, 24), &in_box(), no_job).unwrap();
+        assert!(s.pc.job.is_none());
+        assert_eq!(ends_within(&mut s.child, 20).and_then(|st| st.code), Some(3));
+    }
+
+    #[test]
+    fn a_job_the_program_cannot_join_is_left_out_and_the_session_starts() {
+        let not_a_job = unsafe { CreateEventW(null(), 1, 0, null()) };
+        assert!(!not_a_job.is_null());
+        let mut s = start(&cmd("exit 4"), PtySize::cells(80, 24), &in_box(), Ok(Job(not_a_job))).unwrap();
+        assert!(s.pc.job.is_none(), "the handle that is no job is given up");
+        assert_eq!(ends_within(&mut s.child, 20).and_then(|st| st.code), Some(4));
+    }
+
+    #[test]
+    fn a_job_given_up_in_order_ends_nothing() {
+        let job = Job::new().unwrap();
+        let mut s = start(&cmd("ping -n 60 127.0.0.1 > nul"), PtySize::cells(80, 24), &in_box(), Ok(job)).unwrap();
+        let job = s.pc.job.take().expect("the session keeps its job");
+        assert!(in_job(&s.child, &job));
+        drop(job);
+        assert!(ends_within(&mut s.child, 2).is_none(), "the program runs on after its job was given up");
+        drop(s.pc);
+        assert!(ends_within(&mut s.child, 20).is_some());
+    }
+
+    #[test]
+    fn a_job_closed_with_its_limit_ends_its_programs() {
+        let job = Job::new().unwrap();
+        let mut s = start(&cmd("ping -n 60 127.0.0.1 > nul"), PtySize::cells(80, 24), &in_box(), Ok(job)).unwrap();
+        let job = s.pc.job.take().expect("the session keeps its job");
+        let handle = job.0;
+        std::mem::forget(job);
+        unsafe { CloseHandle(handle) };
+        assert!(ends_within(&mut s.child, 10).is_some(), "what a killed owner's closing handle does");
+    }
 }

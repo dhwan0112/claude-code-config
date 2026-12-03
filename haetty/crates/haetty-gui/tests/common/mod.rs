@@ -205,3 +205,63 @@ pub fn children(pid: u32) -> Vec<u32> {
         .collect()
     }
 }
+
+/// One running process. A PID alone names it only for a moment (Windows gives an ended process's PID to the next
+/// one), so two readings are the same process only with the same start time.
+#[cfg(windows)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proc {
+    pub pid: u32,
+    pub parent: u32,
+    pub started: u64,
+    pub name: String,
+}
+
+#[cfg(windows)]
+fn procs(filter: &str) -> Vec<Proc> {
+    powershell(&format!(
+        "Get-CimInstance Win32_Process {filter} | ForEach-Object {{ \"$($_.ProcessId) $($_.ParentProcessId) \
+         $($_.CreationDate.Ticks) $($_.Name)\" }}"
+    ))
+    .lines()
+    .filter_map(|l| {
+        let mut w = l.trim().splitn(4, ' ');
+        Some(Proc {
+            pid: w.next()?.parse().ok()?,
+            parent: w.next()?.parse().ok()?,
+            started: w.next()?.parse().ok()?,
+            name: w.next()?.to_string(),
+        })
+    })
+    .collect()
+}
+
+/// Every running process, read once.
+#[cfg(windows)]
+pub fn processes() -> Vec<Proc> {
+    procs("")
+}
+
+/// The processes of `table` below `pid` (children, their children and so on), without `pid` itself. A child started
+/// after its parent: a process that names an older, ended process of the same PID as its parent is no child.
+#[cfg(windows)]
+pub fn below(pid: u32, table: &[Proc]) -> Vec<Proc> {
+    let mut out: Vec<Proc> = vec![];
+    let Some(root) = table.iter().find(|p| p.pid == pid) else { return out };
+    let mut todo = vec![root.clone()];
+    while let Some(p) = todo.pop() {
+        for c in table {
+            if c.parent == p.pid && c.started >= p.started && c.pid != pid && !out.iter().any(|o| o.pid == c.pid) {
+                out.push(c.clone());
+                todo.push(c.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The running processes whose command line matches the regular expression `pattern`.
+#[cfg(windows)]
+pub fn processes_matching(pattern: &str) -> Vec<Proc> {
+    procs(&format!("| Where-Object {{ $_.CommandLine -match '{pattern}' -and $_.ProcessId -ne $PID }}"))
+}
