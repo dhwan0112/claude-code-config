@@ -62,6 +62,7 @@ run bash "$here/coordinator.sh"
 run bash "$here/messages.sh"
 run bash "$here/lessons.sh"
 run bash "$here/sessions.sh"
+run bash "$here/connections.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"
 echo "E2E scripts with a failure: $bad"

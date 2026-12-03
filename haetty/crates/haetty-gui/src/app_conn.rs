@@ -39,6 +39,16 @@ impl Win {
     }
 
     pub(super) fn tools_read(&mut self, sid: &str, dir: &str, t: haetty_cc::toolset::Toolset) {
+        log::info!(
+            "tools: {} MCP servers, {} skills, {} commands, {} subagents, {} plugins, {} hook events, {} unreadable",
+            t.servers.len(),
+            t.skills,
+            t.commands,
+            t.agents,
+            t.plugins,
+            t.hooks.len(),
+            t.unreadable.len()
+        );
         if let Some(v) = self.conn_view.as_mut().filter(|v| v.folder == dir) {
             v.set_tools(t.clone());
         }
@@ -58,6 +68,7 @@ impl Win {
             v.set_tools(t.clone());
         }
         self.conn_view = Some(v);
+        log::info!("connections: opened");
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;
@@ -124,7 +135,10 @@ impl Win {
             }
         };
         match result {
-            Ok(()) => self.conn_view = None,
+            Ok(()) => {
+                log::info!("connections: ran a command in a new tab");
+                self.conn_view = None;
+            }
             Err(e) => {
                 if let Some(v) = self.conn_view.as_mut() {
                     v.note = Some(format!("not run: {e}"));
