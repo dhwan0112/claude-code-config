@@ -33,7 +33,7 @@ impl std::fmt::Display for ConnectError {
             ConnectError::NotRunning => f.write_str("no daemon is running"),
             ConnectError::Refused(r) if r.starts_with("protocol version") => write!(
                 f,
-                "a haetty daemon of another version is running ({r}). It exits by itself 10 s after its                  last window closes; or end the `haetty daemon` process (its sessions end with it)"
+                "a haetty daemon of another version is running ({r}). It exits by itself 10 s after its last window closes; or end the `haetty daemon` process (its sessions end with it)"
             ),
             ConnectError::Refused(r) => write!(f, "daemon refused the connection: {r}"),
             ConnectError::Io(e) => write!(f, "daemon connection: {e}"),
@@ -615,5 +615,17 @@ pub fn spawn_daemon() -> io::Result<()> {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod refusal_text {
+    use super::ConnectError;
+
+    #[test]
+    fn another_versions_daemon_is_named_in_plain_words() {
+        let t = ConnectError::Refused("protocol version 24, daemon speaks 23".into()).to_string();
+        assert!(t.starts_with("a haetty daemon of another version is running (protocol version 24, daemon speaks 23)."));
+        assert!(!t.contains("  "), "{t}");
     }
 }
