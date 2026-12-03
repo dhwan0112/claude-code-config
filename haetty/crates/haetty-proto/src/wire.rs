@@ -17,7 +17,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 23;
+pub const VERSION: u32 = 24;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -195,6 +195,17 @@ pub struct SessionInfo {
     pub scrollback: u64,
     /// The session's messages (stage PT; version 22).
     pub messages: MessageMarks,
+    /// The PTY backend the session runs on, as the PTY layer describes it: `unix-pty`, `conpty embedded 1.25… flags=0x8`,
+    /// `conpty in-box conhost flags=0x0` (version 24).
+    pub pty: String,
+}
+
+impl SessionInfo {
+    /// Windows: the session runs in Windows' own console host, because the ConPTY haetty ships could not be written
+    /// or loaded (DESIGN.md §2.1: the tab's dim `†`).
+    pub fn system_console_host(&self) -> bool {
+        haetty_core::is_system_console_host(&self.pty)
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

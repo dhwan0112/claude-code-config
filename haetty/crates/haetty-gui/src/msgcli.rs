@@ -560,6 +560,7 @@ mod tests {
             observable: false,
             scrollback: 0,
             messages: Default::default(),
+            pty: String::new(),
         };
         let list = vec![s("a", "/r/t1", true), s("b", "/x", true), s("c", "/r/t2", false)];
         let tasks = vec![

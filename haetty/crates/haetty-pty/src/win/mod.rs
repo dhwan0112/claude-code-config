@@ -742,6 +742,9 @@ mod tests {
         let no_job = Err(io::Error::other("no job on this system"));
         let mut s = start(&cmd("exit 3"), PtySize::cells(80, 24), &in_box(), no_job).unwrap();
         assert!(s.pc.job.is_none());
+        assert!(crate::is_system_console_host(&s.describe), "Windows' own console host is named so: {}", s.describe);
+        assert!(!crate::is_system_console_host("conpty embedded 1.25.260930003 flags=0x8"));
+        assert!(!crate::is_system_console_host("unix-pty"));
         assert_eq!(ends_within(&mut s.child, 20).and_then(|st| st.code), Some(3));
     }
 

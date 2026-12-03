@@ -247,6 +247,7 @@ mod tests {
             observable: true,
             scrollback: 0,
             messages: Default::default(),
+            pty: String::new(),
         }
     }
 

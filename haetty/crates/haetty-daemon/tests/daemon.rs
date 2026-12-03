@@ -508,6 +508,51 @@ fn a_pipe_keeps_the_shared_run_dir() {
     assert_eq!(haetty_daemon::instance_run_dir(&dev, shared.clone()), shared);
 }
 
+/// Stage PW: a session names the PTY backend it runs on (protocol 24).
+#[test]
+fn a_session_names_its_pty_backend() {
+    let dir = tmp("pty-backend");
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let c = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = c.create(sleeping()).unwrap();
+    let s = c.list_sessions().unwrap().remove(0);
+    #[cfg(unix)]
+    assert_eq!(s.pty, "unix-pty");
+    #[cfg(windows)]
+    assert!(s.pty.starts_with("conpty embedded "), "the ConPTY haetty ships: {}", s.pty);
+    assert!(!s.system_console_host(), "{}", s.pty);
+    c.close(&id).unwrap();
+    assert!(c.sync(Duration::from_secs(5)));
+    drop(c);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+/// Windows: a daemon that cannot write the ConPTY it ships (a file is where its folder would be) runs its sessions
+/// in Windows' own console host; the session says so (the tab's dim mark, `haetty status`) and its program runs.
+#[cfg(windows)]
+#[test]
+fn a_session_in_windows_own_console_host_says_so_and_runs() {
+    let dir = tmp("pty-fallback");
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    std::fs::write(dir.join("state").join("conpty"), b"a file where the folder would be").unwrap();
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let c = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = c.create(spec("Write-Host ('in-the-' + 'fallback'); Start-Sleep 30")).unwrap();
+    let s = c.list_sessions().unwrap().remove(0);
+    assert!(s.system_console_host() && s.pty.starts_with("conpty in-box conhost"), "{}", s.pty);
+    let r = c.attach(&id, None).unwrap();
+    wait_screen(&r, "the program's output in the fallback host", |snap| {
+        (0..snap.rows).any(|y| snap.row_text(y).contains("in-the-fallback"))
+    });
+    c.close(&id).unwrap();
+    assert!(c.sync(Duration::from_secs(5)));
+    drop(r);
+    drop(c);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 /// P1c: the daemon's own counts — `GetHealth` for observe and control clients (not report), the `health` line at its
 /// interval (shortened here), and the idle exit without the old polling tick: not before its time after the last
 /// client leaves.

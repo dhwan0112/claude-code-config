@@ -1415,6 +1415,7 @@ impl Daemon {
                     observable: false,
                     scrollback: 0,
                     messages: MessageMarks::default(),
+                    pty: session.handle.backend().to_string(),
                 };
                 let events = session.events.clone();
                 let tx = self.tx.clone();

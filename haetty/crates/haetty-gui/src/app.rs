@@ -133,6 +133,8 @@ struct Tab {
     /// Observe-only readers may see it (DESIGN.md §6.1); the daemon keeps the
     /// flag, this is the window's copy for the tab bar.
     observable: bool,
+    /// Windows: the session runs in Windows' own console host (`SessionInfo::system_console_host`), for the tab bar.
+    console_host: bool,
     /// The sidebar (stage PH, H2): a shell tab's git changes, when read and whether a read runs; the tab's latest
     /// event-log lines and when asked; whether `claude` runs in it without the integration, and when checked.
     git_sum: Option<crate::sidebar::GitSummary>,
@@ -881,6 +883,7 @@ impl Win {
         self.add_tab(s.id.clone(), spec, size, integrated)?;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == s.id) {
             t.observable = s.observable;
+            t.console_host = s.system_console_host();
         }
         // It may have been started with other colours (a theme changed while
         // no window showed it): give it the current ones.
@@ -1095,6 +1098,12 @@ impl Win {
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
         self.add_tab(id.clone(), spec, size, integrated)?;
+        if cfg!(windows) {
+            let created = self.client.list_sessions().ok().and_then(|l| l.into_iter().find(|s| s.id == id));
+            if let (Some(s), Some(t)) = (created, self.tabs.last_mut()) {
+                t.console_host = s.system_console_host();
+            }
+        }
         if self.observe_new_tabs {
             self.set_observable(self.tabs.len() - 1, true);
         }
@@ -1152,6 +1161,7 @@ impl Win {
             git_read: None,
             task: None,
             observable: false,
+            console_host: false,
             git_sum: None,
             git_sum_at: None,
             git_sum_busy: false,
@@ -2097,6 +2107,7 @@ impl Win {
                     observed: t.observable,
                     clear: self.clear_mark(t),
                     mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
+                    console_host: t.console_host,
                 })
                 .collect();
             if self.integrated {

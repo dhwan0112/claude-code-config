@@ -107,6 +107,14 @@ away. Functions stay; what changes is when they are visible.
   (typed text goes to the filter until Enter or Esc), Esc (the filter first, then the overlay). Reference frame
   `sessions-overlay`; the sidebar keyboard starts on the row it started on before, so `sidebar-focus` is unchanged; dumps
   `docs/look/p4-sessions-*` (wide and narrow, three themes, the filter).
+- Console host (stage PW, approved 2026-12-03; Windows only): a tab whose session runs in Windows' own console host,
+  because the ConPTY haetty ships could not be written or loaded, gets one dim `†` after its number in the tab bar,
+  beside the observable `◦` and the messages' `✉` (no accent). The host never changes while a session lives, so the
+  mark is there from the tab's first frame to its last and nothing moves with it. With one tab there is no tab bar
+  and so no mark; `haetty status` names the host under such a session (one line), and `status --json` gives every
+  session's `pty`. A line in the status row was not taken: a shell tab has no status row and none may be reserved
+  for it (above), and a row that appeared for this would be a layout change. Reference frame `tabs-console-host`
+  (Windows); no Linux session has the fact, so no Linux frame changes.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default
