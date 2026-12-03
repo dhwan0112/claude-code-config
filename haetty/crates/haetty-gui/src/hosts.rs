@@ -1,0 +1,631 @@
+//! Hosts for SSH tabs (stage P6, DESIGN.md §2.1): the hosts named in the person's `~/.ssh/config` (its `Include`s
+//! followed, wildcard and negated patterns left out, each one's values from `ssh -G`) and the devices of
+//! `tailscale status --json` (only when `tailscale` is installed), merged into one list. haetty has no SSH of its own:
+//! a connection is the system's `ssh` in a tab. Nothing here writes a file, handles a key or a password, turns on
+//! agent forwarding or forwards a port; `tailscale` is only asked for its status.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use haetty_cc::json::Json;
+
+/// The exit code `ssh` ends with when the connection failed or dropped (its own errors; ssh(1), "EXIT STATUS").
+pub const LOST: u32 = 255;
+
+/// The dim hint over the bottom row while the active tab's connection is lost (DESIGN.md §2.1).
+pub const LOST_LINE: &str = "connection lost · Enter to reconnect";
+
+const ASK_FOR: Duration = Duration::from_secs(5);
+
+/// The `-F FILE` that every `ssh` haetty starts gets when `HAETTY_SSH_CONFIG` names one (tests: the person's own
+/// `~/.ssh` is never read); empty otherwise, so `ssh` reads its usual files.
+pub fn config_args() -> Vec<String> {
+    haetty_proto::product::env_os("SSH_CONFIG")
+        .map(|p| vec!["-F".into(), p.to_string_lossy().into_owned()])
+        .unwrap_or_default()
+}
+
+/// `name` (or `name.exe`) is in a folder of `PATH`.
+pub fn on_path(name: &str) -> bool {
+    let Some(path) = std::env::var_os("PATH") else { return false };
+    std::env::split_paths(&path).any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
+}
+
+/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`.
+pub fn config_path() -> Option<PathBuf> {
+    if let Some(p) = haetty_proto::product::env_os("SSH_CONFIG") {
+        return Some(p.into());
+    }
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
+    Some(Path::new(&home).join(".ssh").join("config"))
+}
+
+fn is_pattern(name: &str) -> bool {
+    name.is_empty() || name.contains(['*', '?', '!', '%'])
+}
+
+fn words(line: &str) -> (String, Vec<String>) {
+    let line = line.trim();
+    let (key, rest) = match line.find(|c: char| c.is_whitespace() || c == '=') {
+        Some(i) => (&line[..i], line[i..].trim_start_matches(|c: char| c.is_whitespace() || c == '=')),
+        None => (line, ""),
+    };
+    let mut out = vec![];
+    let mut cur = String::new();
+    let mut quoted = false;
+    for c in rest.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            c if c.is_whitespace() && !quoted => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    (key.to_ascii_lowercase(), out)
+}
+
+fn glob_match(pat: &str, name: &str) -> bool {
+    fn go(p: &[char], n: &[char]) -> bool {
+        match p.split_first() {
+            None => n.is_empty(),
+            Some(('*', rest)) => (0..=n.len()).any(|i| go(rest, &n[i..])),
+            Some(('?', rest)) => !n.is_empty() && go(rest, &n[1..]),
+            Some((c, rest)) => n.first() == Some(c) && go(rest, &n[1..]),
+        }
+    }
+    go(&pat.chars().collect::<Vec<_>>(), &name.chars().collect::<Vec<_>>())
+}
+
+fn include_files(word: &str, base: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let p = match (word.strip_prefix("~/"), home) {
+        (Some(rest), Some(h)) => h.join(rest),
+        _ => base.join(word),
+    };
+    let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if !name.contains(['*', '?']) {
+        return vec![p];
+    }
+    let Some(dir) = p.parent() else { return vec![] };
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|it| {
+            it.flatten().filter(|e| glob_match(&name, &e.file_name().to_string_lossy())).map(|e| e.path()).collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found
+}
+
+/// The host names a config file and its `Include`s name in `Host` lines, in order, each once; patterns (`*`, `?`,
+/// `!name`) and `Match` blocks name no host.
+pub fn config_hosts(path: &Path) -> Vec<String> {
+    let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let mut out = vec![];
+    read_hosts(path, &base, home.as_deref(), 0, &mut out);
+    out
+}
+
+fn read_hosts(path: &Path, base: &Path, home: Option<&Path>, depth: usize, out: &mut Vec<String>) {
+    if depth > 16 {
+        return;
+    }
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let (key, args) = words(t);
+        match key.as_str() {
+            "host" => {
+                for a in args {
+                    if !is_pattern(&a) && !out.contains(&a) {
+                        out.push(a);
+                    }
+                }
+            }
+            "include" => {
+                for a in args {
+                    for f in include_files(&a, base, home) {
+                        read_hosts(&f, base, home, depth + 1, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What `ssh -G HOST` resolved.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Resolved {
+    pub hostname: String,
+    pub user: String,
+    pub port: u16,
+    /// The config sets a `RemoteCommand`: haetty then adds no command of its own (ssh refuses both).
+    pub remote_command: bool,
+}
+
+/// `ssh -G`'s output (one `keyword value` per line, keywords in lower case).
+pub fn parse_g(text: &str) -> Resolved {
+    let mut r = Resolved { port: 22, ..Resolved::default() };
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once(' ') else { continue };
+        match k {
+            "hostname" => r.hostname = v.trim().to_string(),
+            "user" => r.user = v.trim().to_string(),
+            "port" => r.port = v.trim().parse().unwrap_or(22),
+            "remotecommand" => r.remote_command = !v.trim().is_empty() && v.trim() != "none",
+            _ => {}
+        }
+    }
+    r
+}
+
+fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        s
+    });
+    let t0 = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                let text = reader.join().ok()?;
+                return st.success().then_some(text);
+            }
+            Ok(None) if t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+/// `ssh -G HOST` with haetty's config arguments.
+pub fn resolve(host: &str) -> Option<Resolved> {
+    let mut c = Command::new("ssh");
+    c.args(config_args()).args(["-G", "--", host]);
+    output_within(c, ASK_FOR).map(|t| parse_g(&t))
+}
+
+/// One device of `tailscale status --json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Device {
+    /// The machine's own name (`HostName`).
+    pub name: String,
+    /// The MagicDNS name without the final dot (`DNSName`), empty without MagicDNS.
+    pub dns: String,
+    pub ips: Vec<String>,
+    pub online: bool,
+    /// The device runs Tailscale SSH (it published SSH host keys, `sshHostKeys`).
+    pub ssh: bool,
+}
+
+impl Device {
+    /// What `ssh` is given to reach it: the MagicDNS name, else its first address.
+    pub fn target(&self) -> String {
+        if self.dns.is_empty() {
+            self.ips.first().cloned().unwrap_or_else(|| self.name.clone())
+        } else {
+            self.dns.clone()
+        }
+    }
+
+    fn names(&self) -> Vec<String> {
+        let mut n = vec![self.name.to_lowercase(), self.dns.to_lowercase()];
+        n.push(self.dns.split('.').next().unwrap_or_default().to_lowercase());
+        n.extend(self.ips.iter().cloned());
+        n.retain(|s| !s.is_empty());
+        n
+    }
+}
+
+fn device(j: &Json) -> Option<Device> {
+    let s = |k: &str| j.get(k).and_then(Json::str).unwrap_or_default().to_string();
+    let d = Device {
+        name: s("HostName"),
+        dns: s("DNSName").trim_end_matches('.').to_string(),
+        ips: j
+            .get("TailscaleIPs")
+            .and_then(Json::arr)
+            .map(|a| a.iter().filter_map(|x| x.str().map(str::to_string)).collect())
+            .unwrap_or_default(),
+        online: j.get("Online").and_then(Json::bool).unwrap_or(false),
+        ssh: j.get("sshHostKeys").and_then(Json::arr).is_some_and(|a| !a.is_empty()),
+    };
+    (!d.name.is_empty() || !d.dns.is_empty()).then_some(d)
+}
+
+/// The other devices of `tailscale status --json` (`Peer`; this machine, `Self`, is left out), by name.
+pub fn parse_tailscale(text: &str) -> Vec<Device> {
+    let Ok(j) = Json::parse(text) else { return vec![] };
+    let mut out: Vec<Device> = match j.get("Peer") {
+        Some(Json::Obj(peers)) => peers.iter().filter_map(|(_, p)| device(p)).collect(),
+        _ => vec![],
+    };
+    out.sort_by_key(|d| d.name.to_lowercase());
+    out
+}
+
+/// The devices of the tailnet; empty when `tailscale` is not installed, not running or not logged in.
+pub fn tailscale_devices() -> Vec<Device> {
+    let mut c = Command::new("tailscale");
+    c.args(["status", "--json"]);
+    output_within(c, ASK_FOR).map(|t| parse_tailscale(&t)).unwrap_or_default()
+}
+
+/// Where a row came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Ssh,
+    Tailscale,
+    Both,
+}
+
+impl Source {
+    pub fn name(self) -> &'static str {
+        match self {
+            Source::Ssh => "ssh config",
+            Source::Tailscale => "tailscale",
+            Source::Both => "ssh config, tailscale",
+        }
+    }
+}
+
+/// One machine of the Hosts screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Host {
+    /// What `ssh` is given: the config's name, else the device's MagicDNS name or address.
+    pub name: String,
+    pub source: Source,
+    /// `user@hostname:port` as `ssh -G` resolved it (empty for a device the config does not name).
+    pub address: String,
+    pub remote_command: bool,
+    /// From Tailscale: online or not; `None` when Tailscale does not know the machine.
+    pub online: Option<bool>,
+    /// From Tailscale: it runs Tailscale SSH.
+    pub tailscale_ssh: Option<bool>,
+}
+
+fn address(r: &Resolved) -> String {
+    let user = if r.user.is_empty() { String::new() } else { format!("{}@", r.user) };
+    let port = if r.port == 22 { String::new() } else { format!(":{}", r.port) };
+    format!("{user}{}{port}", r.hostname)
+}
+
+/// The config's hosts and the tailnet's devices as one list: a config host whose resolved host name (or name) is a
+/// device's name, MagicDNS name, its first label or one of its addresses is that device's row.
+pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
+    let mut used = vec![false; devices.len()];
+    let mut out = vec![];
+    for (name, r) in config {
+        let keys = [r.hostname.to_lowercase(), name.to_lowercase()];
+        let d = devices.iter().position(|d| d.names().iter().any(|n| keys.contains(n)));
+        if let Some(i) = d {
+            used[i] = true;
+        }
+        out.push(Host {
+            name: name.clone(),
+            source: if d.is_some() { Source::Both } else { Source::Ssh },
+            address: address(r),
+            remote_command: r.remote_command,
+            online: d.map(|i| devices[i].online),
+            tailscale_ssh: d.map(|i| devices[i].ssh),
+        });
+    }
+    for d in devices.iter().zip(&used).filter(|(_, u)| !**u).map(|(d, _)| d) {
+        out.push(Host {
+            name: d.target(),
+            source: Source::Tailscale,
+            address: String::new(),
+            remote_command: false,
+            online: Some(d.online),
+            tailscale_ssh: Some(d.ssh),
+        });
+    }
+    out
+}
+
+/// Both sources read and merged (blocking: `ssh -G` once per config host, `tailscale status` once).
+pub fn read_all() -> Vec<Host> {
+    let names = config_path().map(|p| config_hosts(&p)).unwrap_or_default();
+    let config: Vec<(String, Resolved)> =
+        names.into_iter().map(|n| (n.clone(), resolve(&n).unwrap_or_default())).collect();
+    merge(&config, &tailscale_devices())
+}
+
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+/// The remote command that gives the remote shell `COLORTERM` and `TERM_PROGRAM` without any server setting
+/// (`SendEnv` needs the server's `AcceptEnv`): the login shell started again through `env`, in `dir` when given,
+/// running `command` when given.
+pub fn remote_command(dir: Option<&str>, command: Option<&str>) -> String {
+    let cd = dir.map(|d| format!("cd {} && ", quote(d))).unwrap_or_default();
+    let run = command.map(|c| format!(" -c {}", quote(c))).unwrap_or_default();
+    format!("{cd}exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"$SHELL\" -l{run}")
+}
+
+/// A connection's `ssh` arguments with the host's settings: in `dir` when set; with `claude`, running `command` (or
+/// `claude`) there.
+pub fn connect_args(
+    host: &str,
+    set: &crate::config::SshHost,
+    claude: bool,
+    config_remote_command: bool,
+) -> Vec<String> {
+    let dir = Some(set.dir.as_str()).filter(|d| !d.is_empty());
+    let command = claude.then_some(if set.command.is_empty() { "claude" } else { set.command.as_str() });
+    ssh_args(host, dir, command, config_remote_command)
+}
+
+/// `haetty ssh --list [--json]`: the Hosts screen's rows as text or JSON.
+pub fn list_text(hosts: &[Host], json: bool) -> String {
+    if json {
+        let b = |o: Option<bool>| o.map_or(Json::Null, Json::Bool);
+        let items = hosts
+            .iter()
+            .map(|h| {
+                haetty_cc::json::obj([
+                    ("name", Json::Str(h.name.clone())),
+                    ("address", Json::Str(h.address.clone())),
+                    ("source", Json::Str(h.source.name().into())),
+                    ("online", b(h.online)),
+                    ("tailscale_ssh", b(h.tailscale_ssh)),
+                    ("remote_command", Json::Bool(h.remote_command)),
+                ])
+            })
+            .collect();
+        return Json::Arr(items).to_string();
+    }
+    if hosts.is_empty() {
+        return "no hosts".into();
+    }
+    let w = hosts.iter().map(|h| h.name.len()).max().unwrap_or(4);
+    hosts
+        .iter()
+        .map(|h| {
+            let online = match h.online {
+                Some(true) => "online",
+                Some(false) => "offline",
+                None => "-",
+            };
+            format!("{:<w$}  {:<7}  {}  {}", h.name, online, h.source.name(), h.address).trim_end().to_string()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The arguments of `ssh` for a connection to `host`: haetty's config arguments, `-t` and the remote command of
+/// [`remote_command`] unless the person's config sets a `RemoteCommand` (ssh refuses both; the shell then gets only
+/// what ssh passes itself). Never `-A`, `-L`, `-R`, `-D` or an `-o` of haetty's own.
+pub fn ssh_args(host: &str, dir: Option<&str>, command: Option<&str>, config_remote_command: bool) -> Vec<String> {
+    let mut a = config_args();
+    if config_remote_command {
+        a.extend(["--".into(), host.to_string()]);
+    } else {
+        a.extend(["-t".into(), "--".into(), host.to_string(), remote_command(dir, command)]);
+    }
+    a
+}
+
+const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+
+/// The host of a tab whose program is `ssh`: its first word that is not an option or an option's value.
+pub fn host_of(program: &str, args: &[String]) -> Option<String> {
+    let name = program.rsplit(['/', '\\']).next()?.to_lowercase();
+    if name != "ssh" && name != "ssh.exe" {
+        return None;
+    }
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--" {
+            return it.next().cloned();
+        }
+        let Some(opts) = a.strip_prefix('-').filter(|o| !o.is_empty()) else { return Some(a.clone()) };
+        for (i, c) in opts.char_indices() {
+            if WITH_VALUE.contains(c) {
+                if i + c.len_utf8() == opts.len() {
+                    it.next();
+                }
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// The user part of a host for display: `user@host` → `host`.
+pub fn short(host: &str) -> &str {
+    host.rsplit_once('@').map_or(host, |(_, h)| h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(s: &[&str]) -> Vec<String> {
+        s.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn config_hosts_follow_includes_and_skip_patterns() {
+        let dir = haetty_testkit::run_dir("hosts-config");
+        std::fs::create_dir_all(dir.join("conf.d")).unwrap();
+        std::fs::write(
+            dir.join("config"),
+            "# comment\nHost alpha\n  HostName alpha.example\nInclude conf.d/*.conf\nHost=*.wild beta \"gamma\"\n\
+             Match host beta\n  Port 2202\nHost !delta delta2 alpha\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("conf.d/a.conf"), "Host inc1 inc?\nInclude b.conf\n").unwrap();
+        std::fs::write(dir.join("conf.d/z.conf"), "HOST inc2\n").unwrap();
+        std::fs::write(dir.join("b.conf"), "Host nested\nInclude config\n").unwrap();
+        std::fs::write(dir.join("conf.d/skip.txt"), "Host never\n").unwrap();
+        let hosts = config_hosts(&dir.join("config"));
+        assert_eq!(hosts, v(&["alpha", "inc1", "nested", "inc2", "beta", "gamma", "delta2"]));
+        assert!(config_hosts(&dir.join("missing")).is_empty());
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ssh_g_output() {
+        let r = parse_g("user ann\nhostname alpha.example\nport 2202\nforwardagent no\nremotecommand tmux a\n");
+        assert_eq!(
+            r,
+            Resolved { hostname: "alpha.example".into(), user: "ann".into(), port: 2202, remote_command: true }
+        );
+        assert!(!parse_g("hostname x\nport 22\n").remote_command);
+        assert_eq!(address(&r), "ann@alpha.example:2202");
+        assert_eq!(address(&parse_g("hostname h\nport 22\n")), "h");
+    }
+
+    const STATUS: &str = r#"{"Version":"1.104.5","BackendState":"Running",
+      "Self":{"HostName":"here","DNSName":"here.tail1.ts.net.","TailscaleIPs":["100.64.0.1"],"Online":true},
+      "Peer":{
+        "nodekey:b":{"HostName":"pauli","DNSName":"pauli.tail1.ts.net.","TailscaleIPs":["100.64.0.2","fd7a::2"],
+                     "Online":true,"sshHostKeys":["ssh-ed25519 AAAA"]},
+        "nodekey:a":{"HostName":"Phone","DNSName":"","TailscaleIPs":["100.64.0.3"],"Online":false},
+        "nodekey:c":{"HostName":"","DNSName":"","TailscaleIPs":[]}
+      }}"#;
+
+    #[test]
+    fn tailscale_status() {
+        let d = parse_tailscale(STATUS);
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert_eq!(
+            (d[0].name.as_str(), d[0].target(), d[0].online, d[0].ssh),
+            ("pauli", "pauli.tail1.ts.net".into(), true, true)
+        );
+        assert_eq!(
+            (d[1].name.as_str(), d[1].target(), d[1].online, d[1].ssh),
+            ("Phone", "100.64.0.3".into(), false, false)
+        );
+        assert!(parse_tailscale("not json").is_empty());
+        assert!(parse_tailscale(r#"{"BackendState":"NeedsLogin","Peer":null}"#).is_empty());
+    }
+
+    #[test]
+    fn one_row_per_machine() {
+        let devices = parse_tailscale(STATUS);
+        let r = |h: &str, u: &str| Resolved { hostname: h.into(), user: u.into(), port: 22, remote_command: false };
+        let config = vec![
+            ("p".to_string(), r("pauli.tail1.ts.net", "kim")),
+            ("work".to_string(), r("10.0.0.5", "")),
+            ("phone".to_string(), r("phone", "")),
+        ];
+        let hosts = merge(&config, &devices);
+        let rows: Vec<(&str, Source, Option<bool>, Option<bool>)> =
+            hosts.iter().map(|h| (h.name.as_str(), h.source, h.online, h.tailscale_ssh)).collect();
+        assert_eq!(
+            rows,
+            [
+                ("p", Source::Both, Some(true), Some(true)),
+                ("work", Source::Ssh, None, None),
+                ("phone", Source::Both, Some(false), Some(false)),
+            ]
+        );
+        assert_eq!(hosts[0].address, "kim@pauli.tail1.ts.net");
+        let only_ts = merge(&[], &devices);
+        assert_eq!(only_ts.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["pauli.tail1.ts.net", "100.64.0.3"]);
+        assert!(only_ts.iter().all(|h| h.source == Source::Tailscale && h.address.is_empty()));
+    }
+
+    #[test]
+    fn the_remote_command_and_ssh_arguments() {
+        assert_eq!(remote_command(None, None), "exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"$SHELL\" -l");
+        assert_eq!(
+            remote_command(Some("~/it's here"), Some("claude --model x")),
+            "cd '~/it'\\''s here' && exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"$SHELL\" -l -c 'claude --model x'"
+        );
+        let a = ssh_args("box", None, None, false);
+        assert_eq!(&a[a.len() - 4..a.len() - 1], v(&["-t", "--", "box"]).as_slice());
+        assert_eq!(ssh_args("box", Some("/x"), None, true).last().map(String::as_str), Some("box"));
+        for a in [ssh_args("h", Some("d"), Some("c"), false), ssh_args("h", None, None, true)] {
+            let opts: Vec<&String> = a.iter().take_while(|w| *w != "--").collect();
+            assert!(
+                opts.iter().all(|w| ["-t", "-F"].contains(&w.as_str()) || !w.starts_with('-')),
+                "no forwarding and no option of haetty's own: {a:?}"
+            );
+        }
+    }
+
+    fn code(src: &str) -> &str {
+        &src[..src.find("#[cfg(test)]").unwrap_or(src.len())]
+    }
+
+    fn body<'a>(src: &'a str, start: &str) -> &'a str {
+        let i = src.find(start).unwrap_or_else(|| panic!("no {start}"));
+        let end = src[i..].find("\n}\n").map_or(src.len(), |j| i + j);
+        &src[i..end]
+    }
+
+    #[test]
+    fn every_path_out_of_this_machine_reads_the_daemon_through_the_observer() {
+        let paths = [
+            ("mcp.rs", code(include_str!("mcp.rs"))),
+            ("wait.rs", code(include_str!("wait.rs"))),
+            ("hosts.rs", code(include_str!("hosts.rs"))),
+            ("hostview.rs", code(include_str!("hostview.rs"))),
+            ("cli.rs events", body(include_str!("cli.rs"), "pub fn events(")),
+            ("cli.rs observe_screen", body(include_str!("cli.rs"), "pub fn observe_screen(")),
+        ];
+        for (name, c) in paths {
+            for word in ["Client::", "Role::", "ClientMsg", "list_sessions", "connect_or_spawn", "RemoteHandle"] {
+                assert!(
+                    !c.contains(word),
+                    "{name} names {word}: a path other tools reach over SSH must use ObserverClient"
+                );
+            }
+        }
+        assert!(code(include_str!("cli.rs")).contains("ObserverClient::connect(&ep, cmd)"));
+
+        let local = ["cli.rs", "convos.rs", "coord.rs"];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = vec![];
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if !name.ends_with(".rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(e.path()).unwrap();
+            if code(&src).contains("Role::Observe") {
+                found.push(name);
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found, local,
+            "the full client as Observe (every session, every field) is for haetty's local commands only; a new \
+             reader for other tools uses ObserverClient"
+        );
+    }
+
+    #[test]
+    fn the_host_of_an_ssh_tab() {
+        assert_eq!(host_of("ssh", &v(&["-t", "--", "box", "cmd"])), Some("box".into()));
+        assert_eq!(host_of("/usr/bin/ssh", &v(&["-p", "2202", "-lkim", "box"])), Some("box".into()));
+        assert_eq!(host_of("ssh", &v(&["-F", "/c", "-tt", "kim@box", "ls"])), Some("kim@box".into()));
+        assert_eq!(host_of("ssh", &v(&["-oBatchMode=yes", "-i", "k", "box"])), Some("box".into()));
+        assert_eq!(host_of("C:\\Windows\\System32\\OpenSSH\\ssh.exe", &v(&["box"])), Some("box".into()));
+        assert_eq!(host_of("ssh", &v(&["-v"])), None);
+        assert_eq!(host_of("sshd", &v(&["box"])), None);
+        assert_eq!(host_of("zsh", &v(&["box"])), None);
+        assert_eq!(short("kim@box"), "box");
+    }
+}

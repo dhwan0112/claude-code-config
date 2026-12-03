@@ -68,6 +68,7 @@ impl Win {
             v.set_tools(t.clone());
         }
         self.conn_view = Some(v);
+        self.host_view = None;
         log::info!("connections: opened");
         self.session_view = None;
         self.lesson_view = None;

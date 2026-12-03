@@ -49,6 +49,7 @@ impl Win {
             || self.lesson_view.is_some()
             || self.session_view.is_some()
             || self.conn_view.is_some()
+            || self.host_view.is_some()
     }
 
     /// Reads the active tab's lessons again when its folder or a file changed; true when anything shown changed.
@@ -143,6 +144,7 @@ impl Win {
         };
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.host_view = None;
         self.sidebar_focus = false;
         self.palette = Some(Palette::note(desc, lessoncli::group_names(&self.lessons.book)));
         self.full = true;
@@ -181,6 +183,7 @@ impl Win {
         self.lesson_view = Some(LessonView::list(&l.book, l.rules.as_ref(), &l.reasons));
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.host_view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();
@@ -196,6 +199,7 @@ impl Win {
         self.lesson_view = Some(LessonView::text(path.to_string(), &text));
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.host_view = None;
         self.sidebar_focus = false;
         self.full = true;
         self.recompose();

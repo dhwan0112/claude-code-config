@@ -51,6 +51,7 @@ impl Win {
         self.agent_view = None;
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.host_view = None;
         self.sidebar_focus = false;
         self.read_sessions();
         self.full = true;

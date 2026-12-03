@@ -90,6 +90,10 @@ Stages:
     path, a transcript without `cwd`, `exe_path` for a new window); `spawn_daemon`'s inheritable standard handles;
     which `.claude` Claude Code uses when `HOME` and `USERPROFILE` differ; UNC paths; `Task::is_folder` and
     `diffview::shown` compare exact spellings (the PW3 record's "For kramers" 7, 8).
+  - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
+    (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart; the daemon's
+    `write_private` through the shared `owner_only` (`cca3288`: the injected settings file and the IDE lock file keep
+    one access entry, the user's).
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

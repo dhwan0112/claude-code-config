@@ -889,6 +889,7 @@ mod tests {
                 clear: false,
                 mail: false,
                 console_host: false,
+                host: None,
             },
             TabView {
                 name: "b",
@@ -898,6 +899,7 @@ mod tests {
                 clear: false,
                 mail: false,
                 console_host: false,
+                host: None,
             },
         ];
         let info = ClaudeInfo { context_pct: Some(42.0), ..Default::default() };

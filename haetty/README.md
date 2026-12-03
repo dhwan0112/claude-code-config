@@ -348,6 +348,8 @@ keybind = ctrl+shift+n=new_tab
 | `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1) | `claude` |
+| `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
+| `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
@@ -946,6 +948,32 @@ watch a tab without being able to type into it, and only a tab you allowed.
 - Both connect as an observer: they cannot send keys, paste, resize, close
   a tab or allow observing. That is checked by the daemon and by the client
   type they are built on. There is no network listener.
+
+### SSH and Tailscale
+
+haetty has no SSH of its own: a connection is the system's OpenSSH `ssh` in a tab. It reads `~/.ssh/config` and
+never writes it, never handles a key, password or passphrase, never turns on agent or port forwarding, and asks
+`tailscale` only for its status.
+
+- **Hosts** (palette `SSH: connect`): the hosts of `~/.ssh/config` (its `Include`s followed, wildcard hosts left out,
+  each host's values from `ssh -G`) and, when `tailscale` is installed, the devices of `tailscale status`, one row per
+  machine (online or not, Tailscale SSH or not). Enter connects in a new tab; `c` connects and runs Claude Code there
+  (`ssh-host.NAME.command`); `/` filters.
+- **`haetty ssh [--claude] HOST`**: a window whose tab is that connection; `haetty ssh --list [--json]` prints the
+  Hosts screen's rows.
+- **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
+  `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
+- **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
+  remote command starts the login shell again through `env` (`exec env COLORTERM=… TERM_PROGRAM=haetty "$SHELL" -l`;
+  a POSIX shell or fish on the remote). `TERM` stays `xterm-256color`, which every remote with ncurses knows. When
+  your config sets a `RemoteCommand` for the host, haetty adds no command (ssh refuses both) and the two variables
+  arrive only if your config's `SendEnv` and the server's `AcceptEnv` pass them. ServerAlive and the other values
+  are your config's; haetty sets none.
+- **A dropped connection** (ssh's exit code 255) keeps its tab, also as the window's only tab: the bottom row shows
+  `connection lost · Enter to reconnect`. A tab set with connections reconnects each one once when it is opened.
+- **In a remote tab** the terminal works as anywhere (text selection, OSC 52 copying, colours, wide characters);
+  a remote Claude Code has no haetty integration (no hooks, no sidebar): the sidebar says `remote: no integration
+  (P7)`. haetty on the remote machine is not used.
 
 ### Desktop integration
 

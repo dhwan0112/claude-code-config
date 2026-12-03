@@ -91,6 +91,13 @@ pub enum DiffViewSetting {
     Stacked,
 }
 
+/// One SSH host's settings (stage P6); empty: not set.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SshHost {
+    pub dir: String,
+    pub command: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     /// Minimum padding left/right and top/bottom, logical pixels.
@@ -140,6 +147,8 @@ pub struct Config {
     pub selection_word_chars: String,
     /// The orchestrator's worker command (DESIGN.md §8.1).
     pub worker_command: String,
+    /// Per SSH host (stage P6): `ssh-host.NAME.dir` and `ssh-host.NAME.command`, by host name.
+    pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub notifications: bool,
     /// `theme =`: a name or a path ([`theme::find`]).
     pub theme: String,
@@ -206,6 +215,7 @@ impl Default for Config {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
+            ssh_hosts: Default::default(),
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -721,6 +731,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: true,
     },
     Setting {
+        key: "ssh-host.NAME.dir",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("the remote login folder"),
+        doc: "the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host)",
+        line: "The remote folder of an SSH host.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.command",
+        kind: Kind::Text { empty_ok: true },
+        default: "claude",
+        default_note: None,
+        doc: "what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host)",
+        line: "The remote command of an SSH host's Claude Code connection.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1165,6 +1199,9 @@ impl Config {
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
+        if let Some(rest) = key.strip_prefix("ssh-host.") {
+            return self.set_ssh_host(rest, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1392,6 +1429,24 @@ impl Config {
             }
         }
         (t, msgs)
+    }
+
+    fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
+        let bad = || format!("unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir or ssh-host.NAME.command)");
+        let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
+        let v = value.trim().to_string();
+        let h = self.ssh_hosts.entry(name.to_string()).or_default();
+        match field {
+            "dir" => h.dir = v,
+            "command" => h.command = v,
+            _ => return Err(bad()),
+        }
+        Ok(())
+    }
+
+    /// The settings of SSH host `name` (empty when none).
+    pub fn ssh_host(&self, name: &str) -> SshHost {
+        self.ssh_hosts.get(name).cloned().unwrap_or_default()
     }
 
     /// Applies a config file's text; returns one message per skipped line.
@@ -1639,6 +1694,7 @@ mod tests {
             selection_clear_on_typing: true,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
+            ssh_hosts: Default::default(),
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -1826,9 +1882,25 @@ mod tests {
         }
         for k in super::keys()
             .filter(|k| !matches!(*k, "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars"))
+            .filter(|k| !k.starts_with("ssh-host."))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
+    }
+
+    #[test]
+    fn ssh_host_settings_by_name() {
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "ssh-host.pauli.dir = ~/work\nssh-host.pauli.command = \"claude --model haiku\"\nssh-host.a.b.dir = /x\n\
+             ssh-host.pauli.port = 2\nssh-host..dir = y\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert_eq!(c.ssh_host("pauli"), SshHost { dir: "~/work".into(), command: "claude --model haiku".into() });
+        assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new() });
+        assert_eq!(c.ssh_host("other"), SshHost::default());
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(bad[0].starts_with("line 4: unknown setting") && bad[1].starts_with("line 5:"), "{bad:?}");
     }
 
     fn rgb(v: u32) -> haetty_core::Rgb {

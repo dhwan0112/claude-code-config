@@ -92,6 +92,16 @@ pub const SUBS: &[Sub] = &[
         options: &[("--json", "one JSON object with every conversation, hidden ones included")],
     },
     Sub {
+        name: "ssh",
+        usage: "haetty ssh [--claude] HOST | haetty ssh --list [--json]",
+        about: "a window whose tab is the system's ssh to HOST (a name of ~/.ssh/config or a Tailscale device), with COLORTERM and TERM_PROGRAM passed through the remote command; --claude runs ssh-host.HOST.command (default claude) there; --list prints the Hosts screen's rows",
+        options: &[
+            ("--claude", "run Claude Code (or ssh-host.HOST.command) on the host"),
+            ("--list", "the hosts of ~/.ssh/config and tailscale status, one per line"),
+            ("--json", "with --list: one JSON array"),
+        ],
+    },
+    Sub {
         name: "mcp",
         usage: "haetty mcp [install | uninstall] [--scope user|local|project] [--print]",
         about: "an MCP server on standard input and output for Claude Code and other tools: read-only tools over the tabs that allow observing (sessions, screen, events, wait, workers, agents, run_log); install and uninstall show Claude Code's own registration command and run it after Enter",

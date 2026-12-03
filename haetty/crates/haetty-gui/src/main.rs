@@ -44,6 +44,8 @@ mod font;
 mod geom;
 mod gitview;
 mod help;
+mod hosts;
+mod hostview;
 mod icon;
 mod inline_diff;
 mod input;
@@ -96,6 +98,8 @@ pub struct Options {
     pub keymap: keymap::Keymap,
     /// This start is a freshly updated version's first: confirm it after 20 s (stage PU).
     pub watch_start: bool,
+    /// `haetty ssh [--claude] HOST`: the first tab is that connection (stage P6).
+    pub ssh: Option<(String, bool)>,
 }
 
 fn default_shell() -> CommandSpec {
@@ -137,6 +141,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "lesson",
     "sessions",
     "mcp",
+    "ssh",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -164,12 +169,16 @@ pub const IMPLEMENTED: &[&str] = &[
     "lesson",
     "sessions",
     "mcp",
+    "ssh",
 ];
 
 /// What the command line asks for.
 #[derive(Debug)]
 pub enum Command {
     Gui(Box<Options>),
+    SshList {
+        json: bool,
+    },
     Daemon,
     Status {
         json: bool,
@@ -397,6 +406,13 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [j] if j == "--json" => Ok(Command::Sessions { json: true }),
             _ => Err("usage: haetty sessions [--json]".into()),
         },
+        Some("ssh") => match &args[1..] {
+            [l] if l == "--list" => Ok(Command::SshList { json: false }),
+            [l, j] if l == "--list" && j == "--json" => Ok(Command::SshList { json: true }),
+            [h] if !h.starts_with('-') => ssh_window(h, false),
+            [c, h] if c == "--claude" && !h.starts_with('-') => ssh_window(h, true),
+            _ => Err("usage: haetty ssh [--claude] HOST | haetty ssh --list [--json]".into()),
+        },
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
@@ -416,6 +432,13 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
     }
 }
 
+fn ssh_window(host: &str, claude: bool) -> Result<Command, String> {
+    let mut o = parse_args(Vec::<String>::new())?;
+    o.ssh = Some((host.to_string(), claude));
+    o.explicit_program = true;
+    Ok(Command::Gui(Box::new(o)))
+}
+
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
     let mut o = Options {
         cols: 120,
@@ -428,6 +451,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
         settings: vec![],
         keymap: keymap::Keymap::default(),
         watch_start: false,
+        ssh: None,
     };
     let mut it = args.into_iter();
     let mut program: Vec<String> = vec![];
@@ -810,6 +834,10 @@ fn main() {
             let (text, code) = coord::workers(json);
             exit_with(&text, code)
         }
+        Command::SshList { json } => {
+            init_log(None);
+            exit_with(&hosts::list_text(&hosts::read_all(), json), 0)
+        }
         Command::Sessions { json } => {
             init_log(None);
             let (text, code) = convos::cli(json);
@@ -905,6 +933,11 @@ fn main() {
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);
+            if let Some((host, claude)) = o.ssh.take() {
+                let remote = hosts::resolve(&host).is_some_and(|r| r.remote_command);
+                let args = hosts::connect_args(&host, &o.config.ssh_host(&host), claude, remote);
+                o.command = CommandSpec::new("ssh").args(args);
+            }
             let (theme, msgs) = o.config.resolve_theme(&haetty_proto::paths::config_dir());
             for m in msgs {
                 log::warn!("{m} (ignored)");

@@ -137,6 +137,8 @@ pub struct Model<'a> {
     /// an index into the returned hits, drawn as a `›` before the row and the row in the normal grey.
     pub selected: Option<usize>,
     pub keys: bool,
+    /// An SSH tab's host (stage P6): the lead names it, and that the remote program has no integration.
+    pub host: Option<&'a str>,
 }
 
 /// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
@@ -477,6 +479,13 @@ pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
 
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
+    if let Some(h) = m.host {
+        o.line(0, &[(h, g.strong, true)], None, Some(Hit::Sessions));
+        o.line(0, &[("ssh", g.dim, false)], None, None);
+        o.gap();
+        o.line(0, &[("remote: no integration (P7)", g.dim, false)], None, None);
+        return;
+    }
     let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
     o.line(0, &[(name, g.strong, true)], None, Some(Hit::Sessions));
     if let Some(b) = &m.branch {
@@ -673,6 +682,7 @@ mod tests {
             now_ms: now,
             selected: None,
             keys: false,
+            host: None,
         }
     }
 

@@ -47,6 +47,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_hosts.rs"]
+mod app_hosts;
 #[path = "app_inline.rs"]
 mod app_inline;
 #[path = "app_lessons.rs"]
@@ -87,6 +89,8 @@ pub enum SidebarEvent {
     Git(String, crate::sidebar::GitSummary, Option<String>),
     /// What Claude Code has connected for a folder (session id, folder; stage P5).
     Tools(String, String, Box<haetty_cc::toolset::Toolset>),
+    /// The Hosts screen's list and whether `tailscale` is installed (stage P6).
+    Hosts(Vec<crate::hosts::Host>, bool),
 }
 
 pub struct App {
@@ -205,6 +209,16 @@ impl Tab {
 
     fn name(&self) -> String {
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
+    }
+
+    /// An SSH tab's host as the tab bar and the sidebar show it (stage P6).
+    fn host_label(&self) -> Option<String> {
+        crate::hosts::host_of(&self.spec.program, &self.spec.args).map(|h| crate::hosts::short(&h).to_string())
+    }
+
+    /// An SSH tab whose `ssh` ended with its connection error.
+    fn dropped(&self) -> bool {
+        self.exited == Some(Some(crate::hosts::LOST)) && self.host_label().is_some()
     }
 
     fn saved_name(&self) -> String {
@@ -384,6 +398,8 @@ struct Win {
     session_view: Option<crate::sessionview::SessionView>,
     /// The Connections screen (stage P5).
     conn_view: Option<crate::connview::ConnView>,
+    /// The Hosts screen (stage P6).
+    host_view: Option<crate::hostview::HostView>,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
     /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
@@ -627,6 +643,7 @@ impl App {
             lesson_view: None,
             session_view: None,
             conn_view: None,
+            host_view: None,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
             lessons: Default::default(),
@@ -1828,6 +1845,7 @@ impl Win {
             Action::Updates => self.open_updates(),
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
+            Action::Hosts => self.open_hosts(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2131,6 +2149,7 @@ impl Win {
                     clear: self.clear_mark(t),
                     mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
                     console_host: t.console_host,
+                    host: t.host_label(),
                 })
                 .collect();
             if self.integrated {
@@ -2164,6 +2183,10 @@ impl Win {
                 .conn_view
                 .as_ref()
                 .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+            _ if self.host_view.is_some() => self
+                .host_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.session_view.is_some() => self
                 .session_view
                 .as_ref()
@@ -2186,7 +2209,11 @@ impl Win {
             panel,
             diff: self.diff.as_ref(),
             palette: self.palette.as_ref().map(|p| (p, &self.keys)),
-            hint: self.hint.as_ref().map(|(h, _)| h.as_str()),
+            hint: self
+                .hint
+                .as_ref()
+                .map(|(h, _)| h.as_str())
+                .or(self.tab().dropped().then_some(crate::hosts::LOST_LINE)),
             link: self.link_hover.as_deref().map(|l| (l, self.link_row(), self.link_note.as_deref())),
             settings,
             // A newer version is out: the button in the text colour instead of dim (DESIGN.md §2.4; no accent).
@@ -2360,6 +2387,8 @@ impl Win {
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
                 let taken = if self.conn_view.is_some() {
                     self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.host_view.is_some() {
+                    self.host_key(&chord, input::palette_text(ev.text.as_deref()))
                 } else if self.session_view.is_some() {
                     self.session_key(&chord, input::palette_text(ev.text.as_deref()))
                 } else if self.lesson_view.is_some() {
@@ -2381,6 +2410,14 @@ impl Win {
                     self.swallowed.insert(c);
                 }
                 self.run(a, Origin::Human);
+                return;
+            }
+            let plain = !(chord.ctrl || chord.alt || chord.shift || chord.sup);
+            if plain && chord.key == "enter" && self.tab().dropped() && !self.over_terminal() && !self.sidebar_keys() {
+                if let Some(c) = code {
+                    self.swallowed.insert(c);
+                }
+                self.reconnect();
                 return;
             }
         } else if self.settings_panel.is_some() {
@@ -2964,7 +3001,11 @@ impl ApplicationHandler<UserEvent> for App {
                     win.recompose();
                     return;
                 }
-                if win.tabs.len() == 1 {
+                win.tabs[i].exited = Some(status.code);
+                if win.tabs[i].dropped() {
+                    log::info!("tab {} ({sid}): the connection dropped", i + 1);
+                    win.recompose();
+                } else if win.tabs.len() == 1 {
                     // One tab: the window ends with its program, as before tabs.
                     win.log_memory();
                     win.tabs[i].exited = Some(status.code);

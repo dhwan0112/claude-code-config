@@ -123,6 +123,24 @@ away. Functions stay; what changes is when they are visible.
   `N MCP · N skills`, up to four servers with their scope dim on the right, `+ N more`, and `connections`; every
   line opens the screen. Reference frames `connections-overlay`, `tools-sidebar`; dumps `docs/look/p5-*` (wide and
   narrow, three themes, a removal armed, the sidebar).
+- Hosts and SSH tabs (stage P6, approved in PQ): the Hosts screen lists the hosts of the person's `~/.ssh/config`
+  (its `Include`s followed; wildcard and negated patterns and `Match` blocks name no host; each host's values from
+  `ssh -G`) and the devices of `tailscale status --json` (only when `tailscale` is installed; this machine left out),
+  one row per machine: a config host whose resolved name or address is a device's is that device's row. Over the
+  terminal like the Connections screen, grey only; an offline machine's row is dim. Opened by the palette's
+  `SSH: connect` (no default key: `keybind = …=hosts`). Two head lines (`Hosts · N hosts · <config> and tailscale`,
+  the keys), the rows (name, `user@host:port` as `ssh -G` resolved it, `online`/`offline`, `tailscale ssh`, the
+  source), and on the last row `Enter runs: ssh NAME`. Enter connects in a new tab, `c` connects and runs the host's
+  `ssh-host.NAME.command` (default `claude`), `/` filters, Esc closes. A connection is the system's `ssh` in a tab
+  (`-t`, `--`, the host, and a remote command that starts the login shell again with `COLORTERM=truecolor` and
+  `TERM_PROGRAM=haetty`, in `ssh-host.NAME.dir` when set; none when the config sets a `RemoteCommand`); haetty adds no
+  option of its own, no forwarding of any kind. An SSH tab (any tab whose program is `ssh`) shows its host dim after
+  the name in the tab bar (the name gives way first), and its sidebar lead is the host, `ssh` dim and `remote: no
+  integration (P7)` dim instead of the folder and git lines. When `ssh` ends with its connection error (255), the tab
+  stays — also as a window's only tab — and while it is active the bottom row's hint place shows `connection lost ·
+  Enter to reconnect` (dim, right-aligned, where any hint shows; no row is added); Enter starts the same connection in
+  the same place. Reference frames `hosts-overlay`, `ssh-tab-lost`; dumps `docs/look/p6-*` (wide and narrow, three
+  themes, a dropped tab with the sidebar).
 - Console host (stage PW, approved 2026-12-03; Windows only): a tab whose session runs in Windows' own console host,
   because the ConPTY haetty ships could not be written or loaded, gets one dim `†` after its number in the tab bar,
   beside the observable `◦` and the messages' `✉` (no accent). The host never changes while a session lives, so the

@@ -2,6 +2,12 @@
 
 ## Unreleased (P6)
 
+- SSH and Tailscale (README, "SSH and Tailscale"): the Hosts screen (palette `SSH: connect`) lists the hosts of
+  `~/.ssh/config` and the devices of `tailscale status` in one list; Enter connects in a new tab with the system's
+  `ssh`, `c` runs Claude Code there; `haetty ssh [--claude] HOST`, `haetty ssh --list [--json]`; settings
+  `ssh-host.NAME.dir` and `ssh-host.NAME.command`. The remote shell gets `COLORTERM` and `TERM_PROGRAM` without a
+  server setting. An SSH tab shows its host dim in the tab bar and the sidebar; a dropped connection keeps its tab
+  with "connection lost · Enter to reconnect".
 - Observe-only adapters (`haetty_proto::ObserverClient`, so `haetty mcp`): a session whose observing is off is listed
   as its id alone (`observable: false`, every other field empty); before, the list carried its folder, arguments,
   title and PTY. haetty's own commands still see every session.

@@ -369,6 +369,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: "Claude Code",
@@ -378,6 +379,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: "vim main.rs",
@@ -387,6 +389,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: "cargo test",
@@ -396,6 +399,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
     ];
     let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
@@ -421,6 +425,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         clear: false,
         mail: false,
         console_host: false,
+        host: None,
     }];
     let row = titlebar::row(&one, 0, COLS as usize, g, "~/projects/haetty", &b, None, false);
     out.push(("integrated-title", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
@@ -434,6 +439,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
     ];
     let row = titlebar::row(&two, 0, COLS as usize, g, "", &b, Some(Button::Close), false);
@@ -462,6 +468,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             now_ms: NOW_MS,
             selected,
             keys: false,
+            host: None,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
     };
@@ -509,6 +516,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: &format!("{} Port the tests", W::Running.glyph()),
@@ -518,6 +526,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: &format!("{} Update docs", W::Blocked.glyph()),
@@ -527,6 +536,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
     ];
     let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
@@ -593,6 +603,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         now_ms: NOW_MS,
         selected: None,
         keys: false,
+        host: None,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
     let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
@@ -664,6 +675,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         now_ms: NOW_MS,
         selected: None,
         keys: false,
+        host: None,
     };
     let area = ROWS as usize;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -671,6 +683,21 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "tools-sidebar",
         Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s2) }.build(),
+        None,
+        None,
+    ));
+
+    let view = hosts_sample();
+    out.push((
+        "hosts-overlay",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+    let (bar, panel, s3) = ssh_tab_parts(&theme(), g, COLS, ROWS);
+    out.push((
+        "ssh-tab-lost",
+        Compose { tab_bar: Some(bar), panel: Some(panel), hint: Some(crate::hosts::LOST_LINE), ..compose(&s3) }.build(),
         None,
         None,
     ));
@@ -1219,6 +1246,7 @@ fn update_mark_dumps() {
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
         TabView {
             name: "logs",
@@ -1228,6 +1256,7 @@ fn update_mark_dumps() {
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         },
     ];
     // (a) The palette, "upd" typed: the Updates entry.
@@ -1432,6 +1461,7 @@ fn update_connections_dumps() {
             now_ms: NOW_MS,
             selected: None,
             keys: false,
+            host: None,
         };
         let (cols, rows_n) = (90u16, 20u16);
         let panel = crate::sidebar::draw(&m, 32, rows_n as usize, g).0;
@@ -1444,6 +1474,122 @@ fn update_connections_dumps() {
         )
         .unwrap();
     }
+}
+
+/// `docs/look/p6-*.png` (stage P6): the Hosts screen, wide and narrow, and an SSH tab whose connection dropped, in
+/// the three built-in themes.
+/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_hosts_dumps -- --ignored`
+#[test]
+#[ignore]
+fn update_hosts_dumps() {
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let rows_n = 16u16;
+        for (size, cols) in [("wide", 110u16), ("narrow", 64u16)] {
+            let s = screen_in(&t, cols, rows_n, &["$ ", ""], Some((2, 0)));
+            let view = hosts_sample();
+            let c = Compose {
+                cols,
+                rows: rows_n,
+                settings: Some((view.draw(cols as usize, rows_n as usize, g), None)),
+                ..compose(&s, &t.palette)
+            };
+            let cv = render(&mut painter, &c.build(), None, None);
+            std::fs::write(
+                dir.join(format!("p6-hosts-{size}-{slug}.png")),
+                png_wh(cv.width, cv.height, &rgba(&cv.pixels)),
+            )
+            .unwrap();
+        }
+        let cols = 90u16;
+        let (bar, panel, s) = ssh_tab_parts(&t, g, cols, rows_n);
+        let c = Compose {
+            cols,
+            rows: rows_n,
+            tab_bar: Some(bar),
+            panel: Some(panel),
+            hint: Some(crate::hosts::LOST_LINE),
+            ..compose(&s, &t.palette)
+        };
+        let cv = render(&mut painter, &c.build(), None, None);
+        std::fs::write(dir.join(format!("p6-ssh-tab-lost-{slug}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels)))
+            .unwrap();
+    }
+}
+
+/// The Hosts screen's sample (stage P6): a machine in both sources, one from the config, one offline device.
+fn hosts_sample() -> crate::hostview::HostView {
+    use crate::hosts::{Host, Source};
+    let h = |name: &str, address: &str, source, online, ts| Host {
+        name: name.into(),
+        source,
+        address: address.into(),
+        remote_command: false,
+        online,
+        tailscale_ssh: ts,
+    };
+    let mut v = crate::hostview::HostView::new("~/.ssh/config".into(), true);
+    v.set_hosts(
+        vec![
+            h("pauli", "kim@pauli.tail1.ts.net", Source::Both, Some(true), Some(true)),
+            h("build", "ci@10.0.0.5:2202", Source::Ssh, None, None),
+            h("phone.tail1.ts.net", "", Source::Tailscale, Some(false), Some(false)),
+        ],
+        true,
+    );
+    v
+}
+
+/// An SSH tab whose connection dropped (stage P6): the tab bar with the host dim after the name, the sidebar's lead,
+/// the screen the remote shell left.
+fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let tab = |name, exited, host: Option<&str>| TabView {
+        name,
+        exited,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: host.map(String::from),
+    };
+    let tabs = [tab("bash", false, None), tab("kim@pauli: ~ [exited 255]", true, Some("pauli"))];
+    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~".into(),
+        root: "/home/u".into(),
+        branch: None,
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: Some("pauli"),
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let lines = ["kim@pauli:~$ ls", "notes  src", "kim@pauli:~$ ", "Connection to pauli closed by remote host."];
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, None);
+    (bar, panel, s)
 }
 
 /// The Connections screen's sample (stage P5): servers in the three scopes, the counts, two hook events.
@@ -1579,6 +1725,7 @@ fn update_lessons_dumps() {
                 clear: false,
                 mail: true,
                 console_host: false,
+                host: None,
             },
             TabView {
                 name: "logs",
@@ -1588,6 +1735,7 @@ fn update_lessons_dumps() {
                 clear: false,
                 mail: false,
                 console_host: false,
+                host: None,
             },
         ];
         for (size, cols, panel_cols) in [("wide", 110u16, 36usize), ("narrow", 64u16, PANEL_COLS)] {
@@ -1612,6 +1760,7 @@ fn update_lessons_dumps() {
                 now_ms: NOW_MS,
                 selected: None,
                 keys: false,
+                host: None,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
             let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));

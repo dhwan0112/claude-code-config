@@ -86,6 +86,7 @@ impl Win {
         .map(|(s, _)| s)
         .collect();
         let tokens = self.token_line_of(tab);
+        let host = tab.host_label();
         let lessons = self.lessons_model();
         let m = sidebar::Model {
             claude: tab.claude.as_deref(),
@@ -106,6 +107,7 @@ impl Win {
             now_ms: now_ms(),
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
             keys: self.sidebar_keys(),
+            host: host.as_deref(),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
         if let Some(shown) = self.diff_shown() {
@@ -355,6 +357,7 @@ impl Win {
         self.agent_view = Some(AgentView { agent, record: None, note, scroll: 0 });
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.host_view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }
@@ -414,6 +417,7 @@ impl Win {
                 }
             }
             SidebarEvent::Tools(sid, dir, t) => self.tools_read(&sid, &dir, *t),
+            SidebarEvent::Hosts(list, tailscale) => self.hosts_read(list, tailscale),
             SidebarEvent::Git(sid, sum, branch) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == sid) {
                     t.git_sum = Some(sum);

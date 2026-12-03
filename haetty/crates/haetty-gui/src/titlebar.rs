@@ -353,6 +353,7 @@ mod tests {
             clear: false,
             mail: false,
             console_host: false,
+            host: None,
         }];
         let b = ButtonLayout::default();
         let r = row(&one, 0, 40, g, "haetty", &b, Some(Button::Close), false);
@@ -375,6 +376,7 @@ mod tests {
                 clear: false,
                 mail: false,
                 console_host: false,
+                host: None,
             },
         ];
         let r = row(&two, 1, 40, g, "x", &b, None, true);

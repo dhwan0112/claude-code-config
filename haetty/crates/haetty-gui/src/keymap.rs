@@ -72,6 +72,8 @@ pub enum Action {
     Sessions,
     /// The Connections screen (stage P5): Claude Code's MCP servers, skills, subagents and hooks for the tab's project.
     Connections,
+    /// The Hosts screen (stage P6): the hosts of `~/.ssh/config` and the Tailscale devices; Enter connects in a new tab.
+    Hosts,
     /// The docked sidebar takes the keyboard (↑/↓, ←/→, Enter, Esc); over a narrow window it opens over the terminal
     /// (stage PI, I2).
     FocusSidebar,
@@ -116,6 +118,7 @@ impl Action {
             Action::AllAgents => "all_agents".into(),
             Action::Sessions => "sessions".into(),
             Action::Connections => "connections".into(),
+            Action::Hosts => "hosts".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
         }
     }
@@ -158,6 +161,7 @@ impl Action {
             Action::AllAgents => "All agents (every tab, the longest waiting first)".into(),
             Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
             Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
+            Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
         }
     }
@@ -198,6 +202,7 @@ impl Action {
             "all_agents" => Action::AllAgents,
             "sessions" => Action::Sessions,
             "connections" => Action::Connections,
+            "hosts" => Action::Hosts,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
                 let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
@@ -250,6 +255,7 @@ impl Action {
             Action::Paste,
             Action::CommandPalette,
             Action::Connections,
+            Action::Hosts,
         ]);
         v
     }
