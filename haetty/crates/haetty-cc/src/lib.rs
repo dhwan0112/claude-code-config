@@ -20,6 +20,7 @@ pub mod resume;
 pub mod settings;
 pub mod shell;
 pub mod state;
+pub mod toolset;
 pub mod transcript;
 
 pub use json::Json;
