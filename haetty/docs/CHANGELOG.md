@@ -1,8 +1,35 @@
 # Changelog
 
-## Unreleased: Windows work after 0.5.0 (branch `windows/2026-12-04-pw3`)
+## 0.6.1 (2026-12-03, candidate)
 
-The Windows PC's third session (`docs/history/2026-12-04-pw3.md`), on `main` after the PW2 merge; not merged yet.
+The Windows work of `windows/2026-12-04-pw3` merged after 0.6.0 (the next section), and the Linux fixes of its merge
+(`docs/history/2026-12-03-pw3-merge.md`); checked on Linux under the P1c rule.
+
+**Protocol 24** (0.6.0 speaks 23): every session names its PTY backend (`SessionInfo.pty`; `haetty status --json`
+gives `"pty"` for each session, `"unix-pty"` on Linux). A 0.6.0 window or command and a 0.6.1 daemon refuse each
+other with "a haetty daemon of another version is running (protocol version 24, daemon speaks 23)" (checked both
+ways with the published 0.6.0); after updating, close haetty's windows so the old daemon exits (10 s), or end it.
+
+**Fixes (Linux and Windows):** a command line that cannot be used (`haetty handoff --to elsewhere`, a missing value,
+`haetty task` alone) exits 2 instead of 0; the usage text is the same, and `--help` still exits 0.
+`worker-command` keeps a word in double or single quotes whole, so a worker program in a folder with a space can be
+named (`"/opt/my tools/claude" --model opus`). The session browser puts a conversation whose transcript names no
+folder into the project of the other conversations of its transcript folder, not into a group of its own. A window
+opened by `haetty handoff --to new-window`, and `haetty mcp install`'s registration, name the executable's path also
+after it was replaced in place (no `… (deleted)`). The "daemon of another version" message lost a run of spaces.
+On Linux the session browser shortens folders under `HOME` only (the branch had it try `USERPROFILE` too).
+
+**Development:** the Linux gate fails when a reference scene has no Windows frame and HANDOFF's PW list does not
+name it (RULES #142; 0.4.5 and 0.5.0 failed the Windows gate for that); `tools/check-range.sh` runs the gate's test
+portability step for each new commit (RULES #143), after P5's toolset test failed that step on `main` (fixed).
+
+**Windows:** what the next section says (verified, unverified, known problems); the Linux fixes above are unverified
+on Windows.
+
+## In 0.6.1: Windows work after 0.5.0 (branch `windows/2026-12-04-pw3`)
+
+The Windows PC's third session (`docs/history/2026-12-04-pw3.md`), on `main` after the PW2 merge; merged by kramers
+after 0.6.0 (`6105d60`).
 Checked on Windows 11 (build 26300) with haetty built natively there. **Protocol 24** (a session names its PTY
 backend).
 
