@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The Linux half of the night run. On the Windows check machine tools/overnight-soak.ps1 runs it in WSL
-# (HAETTY_HEAVY_SLOT is set, the slots are held there); on a Linux machine `night` runs the Linux part alone.
+# The Linux night run: `night` runs it; check, build, soak and clean are its steps. (Until 2026-12-03 the Windows
+# PC's tools/overnight-soak.ps1 also called the steps in WSL; it runs natively without this script now.)
 #   overnight-soak-linux.sh check                        other heavy work running? (prints it; exit 1 if so)
 #   overnight-soak-linux.sh build COMMIT WINOUT          a checkout of COMMIT, its release build for Linux and
 #                                                        Windows; haetty.exe copied to WINOUT\bin (a Windows path)
@@ -21,7 +21,7 @@
 #                                                        systemd-inhibit --what=sleep:idle (docs/dev-commands.md)
 # The checkout (wt) and the build (target, kept for the next night) live in $HAETTY_NIGHT_DIR (tools/machine.sh,
 # default /tmp/haetty-overnight); the test runs in /tmp/haetty-overnight/test (a short path: Unix sockets).
-# WINOUT is a Windows path (converted with wslpath) or a Linux one (used as it is).
+# WINOUT: a Linux folder (a Windows path is still converted with wslpath, from the WSL days).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel) || exit 2

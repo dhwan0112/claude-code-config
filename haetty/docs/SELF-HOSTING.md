@@ -35,6 +35,8 @@ path.
    - Windows: `pwsh -ExecutionPolicy Bypass -File
      \\wsl.localhost\<distro>\…\haetty\tools\dev-run.ps1` (`-Debug`,
      `-NoBuild`; Bypass because scripts on `\\wsl.localhost` are unsigned).
+     The dev daemon it starts is in that stable tab's job: it ends if the
+     stable daemon is killed or crashes (not when the tab is closed).
 
    It builds the tree in a heavy-job slot and prints the dev and stable
    endpoint, state, config, app id and title side by side. It starts a

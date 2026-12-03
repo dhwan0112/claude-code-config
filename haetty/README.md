@@ -1279,6 +1279,13 @@ npm's `claude.cmd` is started through `cmd.exe /d /s /c`.
 The daemon is started without a console and outside the window's job
 object where the job allows it; otherwise it ends with that job (logged).
 
+Each tab's programs run in a job object of their own, which ends them if the
+daemon is killed or crashes; a closed tab and a daemon that exits by itself
+end no more than before. So a program with a window or console of its own
+started from an open tab (an editor, `start …`) ends with a killed daemon
+too, and so does a daemon of another instance started from a tab
+(`tools\dev-run.ps1` in a stable tab): it cannot leave the job.
+
 ## Third-party components
 
 All of them, with the licence texts that are not in the code's own
