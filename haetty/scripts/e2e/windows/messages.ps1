@@ -103,7 +103,7 @@ $hdir = "$W\state\handoffs\"
 $res = As $CS @("handoff", "--model", "haiku")
 if ($res.all -match "this session writes the hand-over summary to $([regex]::Escape($hdir))") { Ok "handoff: asked this session for the summary" } else { Bad "handoff ask" $res.all }
 Start-Sleep 1
-if ((Lines-Of (In-Of $CS)) | Where-Object { $_ -match "^haetty handoff --summary $([regex]::Escape($hdir)).* --to new-tab --model haiku" }) { Ok "the request reached the idle tab (a message to itself)" } else { Bad "handoff request" ((Lines-Of (In-Of $CS)) | Select-Object -Last 3) }
+if ((Lines-Of (In-Of $CS)) | Where-Object { $_ -match "^haetty handoff --summary `"?$([regex]::Escape(($hdir -replace '\\', '/'))).* --to new-tab --model haiku" }) { Ok "the request reached the idle tab (a message to itself)" } else { Bad "handoff request" ((Lines-Of (In-Of $CS)) | Select-Object -Last 3) }
 [IO.File]::WriteAllText("$W\sum.md", "# Parser port`n`nDone: lexer. Left: the CRLF tests.`nFiles: src/parser.rs`nEnd: cargo test passes.`n")
 $res = As $CS @("handoff", "--summary", "$W\sum.md", "--model", "haiku")
 if ($res.out -match "^t2: session .* detached .*; summary $([regex]::Escape("$($hdir)t2.md")); its report: haetty wait worker t2") { Ok "handoff --summary: t2, a detached session" } else { Bad "handoff" $res.all }
