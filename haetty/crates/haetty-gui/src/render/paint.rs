@@ -888,8 +888,17 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
-            TabView { name: "b", exited: false, attention: Attention::Ask, observed: false, clear: false, mail: false },
+            TabView {
+                name: "b",
+                exited: false,
+                attention: Attention::Ask,
+                observed: false,
+                clear: false,
+                mail: false,
+                console_host: false,
+            },
         ];
         let info = ClaudeInfo { context_pct: Some(42.0), ..Default::default() };
         let composed = Compose {

@@ -191,6 +191,24 @@ pub fn with_settings(args: &[String], base: &Path, cwd: Option<&Path>, pid: u32)
 }
 
 fn write_private(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let own = haetty_proto::transport::owner_only;
+    #[cfg(not(windows))]
+    let own = |_: &Path| Ok(());
+    if let Some(warning) = write_owned(p, bytes, own)? {
+        eprintln!("haetty: {warning}");
+    }
+    Ok(())
+}
+
+/// Writes the file (Unix: mode 0600), then `own` makes it the user's alone (Windows: the access list the daemon
+/// gives its own files). When `own` fails (a volume that keeps no access lists) the file stays as written, with its
+/// folder's access, and the reason comes back as a warning.
+fn write_owned(
+    p: &Path,
+    bytes: &[u8],
+    own: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<Option<String>> {
     use std::io::Write as _;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create(true).truncate(true);
@@ -199,7 +217,8 @@ fn write_private(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
         use std::os::unix::fs::OpenOptionsExt;
         o.mode(0o600);
     }
-    o.open(p)?.write_all(bytes)
+    o.open(p)?.write_all(bytes)?;
+    Ok(own(p).err().map(|e| format!("{}: not made private to this user: {e}", p.display())))
 }
 
 /// Runs as `claude` (or `haetty claude-proxy`): never returns.
@@ -318,6 +337,60 @@ mod tests {
         assert_eq!(decide(&v(&["--model", "x", "update the docs"]), true, false, true), Ok(()));
         // After `--` everything is the prompt.
         assert_eq!(decide(&v(&["--", "-p"]), true, false, true), Ok(()));
+    }
+
+    #[test]
+    fn the_merged_settings_file_is_written_whole_also_where_it_cannot_be_made_private() {
+        let dir = haetty_testkit::run_dir("proxy-private-refused");
+        let p = dir.join("settings-s1-p7.json");
+        let text = br#"{"hooks":{},"statusLine":{"type":"command","command":"x"}}"#;
+        let refused = |_: &Path| Err(std::io::Error::other("this volume keeps no access lists"));
+        let warning = write_owned(&p, text, refused).unwrap().expect("a warning");
+        assert!(
+            warning.contains("not made private to this user") && warning.contains("keeps no access lists"),
+            "{warning}"
+        );
+        assert!(warning.contains(&p.display().to_string()), "the warning names the file: {warning}");
+        assert_eq!(std::fs::read(&p).unwrap(), text, "the file is there, whole");
+        assert_eq!(write_owned(&p, b"{}", |_| Ok(())).unwrap(), None, "no warning when it worked");
+        assert_eq!(std::fs::read(&p).unwrap(), b"{}", "a second run writes it again");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    fn access_entries(p: &Path) -> Vec<String> {
+        let out = std::process::Command::new("icacls").arg(p).output().unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        text.lines().filter(|l| l.contains(":(")).map(|l| l.trim().to_string()).collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_merged_settings_file_is_the_users_alone_and_keeps_its_text_and_place() {
+        let dir = haetty_testkit::run_dir("proxy-private");
+        let base = dir.join("settings-s1.json");
+        std::fs::write(&base, r#"{"hooks":{},"statusLine":{"type":"command","command":"ours"}}"#).unwrap();
+        let user = dir.join("user.json");
+        std::fs::write(&user, r#"{"model":"haiku"}"#).unwrap();
+        let from_the_folder = access_entries(&base);
+        let args = v(&["--settings", &user.to_string_lossy(), "hello"]);
+        let out = with_settings(&args, &base, Some(&dir), 7).unwrap();
+        let merged = dir.join("settings-s1-p7.json");
+        assert_eq!(out, v(&["hello", "--settings", &merged.to_string_lossy()]), "the same file beside the session's");
+        let text = std::fs::read_to_string(&merged).unwrap();
+        assert!(text.contains(r#""model":"haiku""#) && text.contains("ours"), "the merged text: {text}");
+        let entries = access_entries(&merged);
+        assert_eq!(entries.len(), 1, "one entry, the user's (a plain file there has {from_the_folder:?}): {entries:?}");
+        assert!(
+            entries[0].ends_with(":(F)") && !entries[0].contains("(I)"),
+            "full access, nothing inherited: {entries:?}"
+        );
+        println!(
+            "a plain file in {}: {} entries; the merged settings file: {entries:?}",
+            dir.display(),
+            from_the_folder.len()
+        );
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     #[test]

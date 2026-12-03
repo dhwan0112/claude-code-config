@@ -361,7 +361,15 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         Some((2, 3)),
     );
     let tabs = [
-        TabView { name: "bash", exited: false, attention: Attention::None, observed: false, clear: false, mail: false },
+        TabView {
+            name: "bash",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+        },
         TabView {
             name: "Claude Code",
             exited: false,
@@ -369,6 +377,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
         TabView {
             name: "vim main.rs",
@@ -377,6 +386,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
         TabView {
             name: "cargo test",
@@ -385,10 +395,18 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
     ];
     let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
     out.push(("tabs", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
+    #[cfg(windows)]
+    {
+        let mut hosted = tabs.clone();
+        hosted[2].console_host = true;
+        let bar = ui::tab_bar(&hosted, 0, COLS as usize, g);
+        out.push(("tabs-console-host", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
+    }
 
     // decorations = integrated: the title row with one tab (the window title,
     // dim) and with two tabs, the pointer over the close button.
@@ -402,6 +420,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         observed: false,
         clear: false,
         mail: false,
+        console_host: false,
     }];
     let row = titlebar::row(&one, 0, COLS as usize, g, "~/projects/haetty", &b, None, false);
     out.push(("integrated-title", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
@@ -414,6 +433,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
     ];
     let row = titlebar::row(&two, 0, COLS as usize, g, "", &b, Some(Button::Close), false);
@@ -488,6 +508,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
         TabView {
             name: &format!("{} Port the tests", W::Running.glyph()),
@@ -496,6 +517,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
         TabView {
             name: &format!("{} Update docs", W::Blocked.glyph()),
@@ -504,6 +526,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
     ];
     let bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
@@ -1195,8 +1218,17 @@ fn update_mark_dumps() {
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         },
-        TabView { name: "logs", exited: false, attention: Attention::None, observed: false, clear: false, mail: false },
+        TabView {
+            name: "logs",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+        },
     ];
     // (a) The palette, "upd" typed: the Updates entry.
     let keys = crate::keymap::Keymap::default();
@@ -1546,6 +1578,7 @@ fn update_lessons_dumps() {
                 observed: false,
                 clear: false,
                 mail: true,
+                console_host: false,
             },
             TabView {
                 name: "logs",
@@ -1554,6 +1587,7 @@ fn update_lessons_dumps() {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
         ];
         for (size, cols, panel_cols) in [("wide", 110u16, 36usize), ("narrow", 64u16, PANEL_COLS)] {

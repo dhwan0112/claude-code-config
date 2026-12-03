@@ -63,27 +63,23 @@ Stages:
      with 1-3.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` and `windows/2026-12-03-pw2` are merged (`6b1ded8`, `8460446`); the next branch is
-  **`windows/2026-12-04-pw3`** on the new `main` (its brief: "For the Windows PC" in
-  [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md)).
-  - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window, about an
-    hour; nothing below ran in a window yet): `sidebar` (the saved name `cmd`), the new `title-save`, `real-claude`,
-    `lessons`, `update` (the panel's Download and install, Restart now, Roll back, the single file; the release
-    server now runs on Windows), `orchestrator`, `settings`, `focus-probe`, the soaks; a display scale other than
-    100 % and a non-elevated window. The hour soak `3cf5291` (the ConPTY install lock, PTY layer) asks for.
+  `windows/2026-12-02-pw` and `windows/2026-12-03-pw2` are merged (`6b1ded8`, `8460446`);
+  **`windows/2026-12-04-pw3`** (on `8ba1dcc`, record [history/2026-12-04-pw3.md](history/2026-12-04-pw3.md); its "For
+  kramers": protocol 24, three protected-area commits) waits for the Linux gate and the merge.
+  - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window; nothing
+    below ran in a window yet): `sidebar`, `title-save`, `real-claude`, `lessons`, `sessions` (its window half),
+    `kill-shells`, `update` (the panel's forms), `orchestrator`, `settings`, `focus-probe`, the soaks; a display
+    scale other than 100 % and a non-elevated window.
+  - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
+    object (`28f3108`, PTY layer) and for `3cf5291`.
+  - The person decides (the record's "For the person"): with the session job, a daemon of another instance started
+    from a tab ends with that tab's daemon when it is killed, and so does a program with a window of its own started
+    from an open tab; `integration off` on Windows (a proposal; the README says it does not show there).
+  - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT; the rest is
+    tested without a window); a real Claude Code with the editor server and with Ctrl+C in a proxied tab; the
+    night-run items from P9 (`NOT-RUN (foreground)`, the hand-over). The night run needs no WSL any more
+    (`tools/overnight-soak.ps1`: its dry run passed, a real night was not run).
   - Test files: all moved; Unix only on purpose: the list in [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md).
-  - Left from earlier stages: `handoff --to new-window` (PT); a real Claude Code with the editor server and with
-    Ctrl+C in a proxied tab; the night-run items from P9 (`NOT-RUN (foreground)`, the hand-over).
-  - Open defect (Windows only): a daemon that is killed or crashes can leave a session's programs and their console
-    host running (seen after tests, 2026-12-02: a Git Bash tab's `bash.exe`; a PowerShell script a fake claude had
-    started; closing a tab the normal way leaves nothing; `daemon-crash.ps1` checks one PowerShell tab only). Linux
-    leaves nothing (`scripts/e2e/daemon-kill-shells.sh`, in run-all, 2026-12-03): the fix is the Windows backend's,
-    with a Windows counterpart of that script.
-  - Proposals (not done, the person decides): the merged settings file the claude proxy writes on Windows takes its
-    folder's access list, the daemon's own files are the user's alone (`owner_only`; protected area); a visible sign
-    when a tab runs in Windows' own console host because the embedded ConPTY could not be used.
-  - P4 (2026-12-02): the Windows reference frame `sessions-overlay` (new); the session browser with transcripts under
-    `%USERPROFILE%\.claude`.
   - P5 (2026-12-03): reference frames `connections-overlay`, `tools-sidebar` (new); `haetty mcp` started by Claude
     Code with pipes (the windowed executable's standard handles); `haetty mcp install` finding `claude.exe`.
 
@@ -181,6 +177,10 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   a bare `wait` fails the gate: use `haetty_reap SECONDS PID` (PW merge, RULES #138, #139).
 - `haetty lesson encoded --rule N` reads the nearest `docs/RULES.md` from the current folder: run it in `haetty/`,
   not at the repository's top (PW merge).
+- Windows: a job object that lets programs leave (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`) does not hold a Git Bash tab's
+  programs: the MSYS runtime starts every program outside such a job (PW3).
+- Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
+  a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
 
 ## 6. Next tasks

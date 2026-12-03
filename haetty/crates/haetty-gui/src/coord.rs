@@ -402,16 +402,48 @@ pub fn spec(
 /// A new window of this executable that shows only the session `sid` (it must be detached first).
 pub fn open_window(sid: &str) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    std::process::Command::new(exe)
-        .arg("gui")
+    start_window(window_command(&exe, sid)).map_err(|e| format!("a new window did not start: {e}"))
+}
+
+/// How `exe` is started as a window of the one session `sid`.
+fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
+    let mut c = std::process::Command::new(exe);
+    c.arg("gui")
         .env(crate::msgcli::ATTACH_ENV, sid)
         .env_remove(haetty_proto::product::SESSION_ENV)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("a new window did not start: {e}"))
+        .stderr(std::process::Stdio::null());
+    c
+}
+
+/// Starts a window's process, which outlives this one. Windows hands a new process every inheritable handle of
+/// its parent, and the standard streams this process was started with are inheritable: left so, the window would
+/// hold the pipe a caller reads this command's output from (`$(haetty handoff --to new-window …)`), and the caller
+/// would wait until the window closes.
+fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
+    #[cfg(windows)]
+    keep_standard_handles();
+    c.spawn().map(|_| ())
+}
+
+#[cfg(windows)]
+fn keep_standard_handles() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
+        // SAFETY: plain Win32 calls on this process's own standard handles; one that is missing or closed is refused.
+        unsafe {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() && handle as isize != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -441,6 +473,7 @@ mod tests {
             observable: false,
             scrollback: 0,
             messages: Default::default(),
+            pty: String::new(),
         }
     }
 
@@ -521,5 +554,99 @@ mod tests {
         ];
         let out = worker_env(env, false);
         assert_eq!(out, vec![("PATH".to_string(), p(&["/usr/bin"])), ("LANG".to_string(), "C".to_string())]);
+    }
+
+    #[test]
+    fn a_new_window_is_this_program_started_for_one_session() {
+        use std::ffi::OsStr;
+        let exe = std::path::Path::new(if cfg!(windows) {
+            r"C:\새 폴더 a\haetty.exe"
+        } else {
+            "/opt/새 폴더 a/haetty"
+        });
+        let c = window_command(exe, "s-7");
+        assert_eq!(c.get_program(), exe.as_os_str());
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["gui"]);
+        let mut env: Vec<_> = c.get_envs().collect();
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                (OsStr::new(crate::msgcli::ATTACH_ENV), Some(OsStr::new("s-7"))),
+                (OsStr::new(haetty_proto::product::SESSION_ENV), None)
+            ]
+        );
+    }
+
+    const STAND_IN: &str = "HAETTY_TEST_WINDOW_STAND_IN";
+
+    #[cfg(unix)]
+    fn stand_in(folder: &std::path::Path, started: &std::path::Path, ended: &std::path::Path) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = folder.join("haetty");
+        let script = format!(
+            "#!/bin/sh\nprintf '%s|%s|%s' \"$*\" \"$HAETTY_ATTACH\" \"${{HAETTY_SESSION_ID-}}\" > '{}'\nsleep 4\n: > '{}'\n",
+            started.display(),
+            ended.display()
+        );
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(windows)]
+    fn stand_in(folder: &std::path::Path, started: &std::path::Path, ended: &std::path::Path) -> std::path::PathBuf {
+        let exe = folder.join("haetty.exe");
+        haetty_testkit::fake::named(
+            &exe,
+            &format!(
+                "[IO.File]::WriteAllText('{}', ($args -join ' ') + '|' + $env:HAETTY_ATTACH + '|' + $env:HAETTY_SESSION_ID)\n\
+                 Start-Sleep 4\n\
+                 [IO.File]::WriteAllText('{}', 'x')\n",
+                started.display(),
+                ended.display()
+            ),
+        );
+        exe
+    }
+
+    /// Run alone by `the_reader_of_the_command_that_opens_a_window_does_not_wait_for_the_window`, in a process whose
+    /// output that test reads: it starts the stand-in the way `open_window` starts a window.
+    #[test]
+    fn starts_the_stand_in_for_a_window() {
+        let Some(exe) = std::env::var_os(STAND_IN) else { return };
+        start_window(window_command(std::path::Path::new(&exe), "s-7")).unwrap();
+    }
+
+    #[test]
+    fn the_reader_of_the_command_that_opens_a_window_does_not_wait_for_the_window() {
+        use std::io::Read as _;
+        use std::process::Stdio;
+        let dir = haetty_testkit::run_dir("new-window");
+        let folder = dir.join("새 창 a");
+        std::fs::create_dir_all(&folder).unwrap();
+        let (started, ended) = (dir.join("started.txt"), dir.join("ended.txt"));
+        let exe = stand_in(&folder, &started, &ended);
+        let mut starter = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "coord::tests::starts_the_stand_in_for_a_window", "--nocapture"])
+            .env(STAND_IN, &exe)
+            .env(haetty_proto::product::SESSION_ENV, "s-1")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut out = String::new();
+        starter.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        let window_still_open = !ended.exists();
+        assert!(starter.wait().unwrap().success(), "{out}");
+        let end = Instant::now() + Duration::from_secs(30);
+        while !ended.exists() {
+            assert!(Instant::now() < end, "the stand-in did not run: {out}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(window_still_open, "the command's output ended only when the window did");
+        assert_eq!(std::fs::read_to_string(&started).unwrap(), "gui|s-7|", "its arguments, its session, not ours");
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

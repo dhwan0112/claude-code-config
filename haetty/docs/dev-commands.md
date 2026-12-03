@@ -184,27 +184,35 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
 
 ## Windows night run (moved from HANDOFF §6.1 item 30, 2026-11-10)
 
-30. **Overnight soak v2, native engine (F0; the night run of 2026-11-09 passed, §10.11).** On the Windows PC
-    (the Linux one-hour run on kramers: "One-hour soak" above). The command, run
-    **from a PowerShell window — not from Claude Code**, with the main checkout at the commit to test (`HEAD`, the
-    default; the result header prints its hash):
+30. **Overnight soak v2, native engine (F0; the night run of 2026-11-09 passed, §10.11).** On the Windows PC,
+    without WSL since PW3 (2026-12-03): the checkout is a Windows folder, the build is native ("Building on Windows
+    (without WSL)" above), and the Linux soak is no longer part of it (the Linux one-hour run on kramers: "One-hour
+    soak" above). The command, run **from a PowerShell window — not from Claude Code** (a real run started there
+    refuses with exit code 2), with the checkout at the commit to test (`HEAD`, the default; the result header prints
+    its hash):
     ```powershell
-    pwsh -NoProfile -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\claude-code-config\haetty\tools\overnight-soak.ps1 -Engine native -GuiE2E
+    pwsh -NoProfile -ExecutionPolicy Bypass -File <checkout>\haetty\tools\overnight-soak.ps1 -Engine native -GuiE2E
     ```
-    `-Engine native` passes `--engine native` to every GUI (Linux through `scripts/e2e/engine-gui.sh`, Windows
-    through `scripts/e2e/windows/lib.ps1`); `-Engine ghostty` (default) is the libghostty run. `-ExecutionPolicy
-    Bypass` is needed: the script on `\\wsl.localhost` is unsigned, and this machine's policy (RemoteSigned,
-    LocalMachine) refuses it in a new window (checked 2026-11-07).
-    - Before bed, close what you do not need: nothing else heavy may run. Any input of yours stops a Windows part
-      (counted as not passed); the screen stays on. About **2 h 10 min** (Linux soak 60 min, Windows soak 60 min,
-      GUI e2e).
-    - The soaks judge daemon memory with the rule of DESIGN.md section 10.11 (per session: full when its rows stop
-      growing; then at least 30 min, and +4 MB at most). They run with the test-only scrollback limit of 800 kB, so
-      both engines fill within the first 15 min. The Windows soak and `windows/soak-verdict.ps1` have their first
-      real run in this night run.
-    - Result: `C:\Users\Public\haetty-overnight\latest.txt`, first lines `RESULT LINUX|WINDOWS|GUI-TABS|
-      GUI-ORCHESTRATOR …`, then `engine: native`; `progress.log` beside it.
-    - Options: `-Minutes` (default 60), `-IdleWaitMinutes`, `-Commit` (default HEAD), `-Engine`, `-OutDir`, `-GuiE2E`.
+    `-Engine native` passes `--engine native` to every GUI (through `scripts/e2e/windows/lib.ps1`); `-Engine
+    ghostty` (default) is the libghostty run.
+    - Before bed, close what you do not need: nothing else heavy may run (while a heavy slot is held or a `cargo`,
+      `rustc` or `zig` process runs it reports NOT-RUN: start it again). Any input of yours stops a part (counted
+      as not passed); the screen stays on. It takes the build, the soak's 60 min and the GUI e2e.
+    - The build: `-Commit` is checked out to `-OutDir\wt` (a git worktree, removed at the end) and built with that
+      commit's `tools\build.ps1`; `haetty.exe` and `haetty-headless.exe` go to `-OutDir\bin`. The target folder is
+      `-OutDir\target` (several GB, kept for the next night; `CARGO_TARGET_DIR` names another one), so the first
+      night builds everything. The test scripts are the checkout's own.
+    - The soak judges daemon memory with the rule of DESIGN.md section 10.11 (per session: full when its rows stop
+      growing; then at least 30 min, and +4 MB at most). It runs with the test-only scrollback limit of 800 kB, so
+      both engines fill within the first 15 min.
+    - Result: `%PUBLIC%\haetty-overnight\latest.txt`, first lines `RESULT WINDOWS|GUI-TABS|GUI-ORCHESTRATOR …`
+      (a result written before PW3 starts with a `RESULT LINUX` line), then the commit and `engine: native`;
+      `progress.log` and `build.log` beside it. Exit code 0 when everything asked for passed.
+    - `-DryRun` does everything up to the wait for the desktop — the slots, the build, the version lines, a parse of
+      the scripts it would run — and stops: no window, no keys, `RESULT WINDOWS NOT-RUN (dry run)`. It runs
+      anywhere, also from Claude Code.
+    - Options: `-Minutes` (default 60), `-IdleWaitMinutes`, `-Commit` (default HEAD), `-Engine`, `-OutDir`, `-GuiE2E`,
+      `-DryRun`.
 
 ## Commands
 

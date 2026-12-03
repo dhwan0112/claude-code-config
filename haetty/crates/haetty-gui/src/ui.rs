@@ -182,6 +182,9 @@ pub struct TabView<'a> {
     pub clear: bool,
     /// Messages wait for this tab's turn to end (stage PT): a dim `✉`.
     pub mail: bool,
+    /// Windows: the tab runs in Windows' own console host, the ConPTY haetty ships could not be used (stage PW): a
+    /// dim `†`, from the tab's first frame to its last.
+    pub console_host: bool,
 }
 
 /// Cells per tab in a tab bar `cols` wide with `n` tabs (equal shares, 6–32).
@@ -228,6 +231,9 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         }
         if t.mail {
             cx = put(&mut row[..end], cx, "✉ ", g.dim, bg, false);
+        }
+        if t.console_host {
+            cx = put(&mut row[..end], cx, "† ", g.dim, bg, false);
         }
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
@@ -1027,6 +1033,7 @@ mod tests {
                 observed: true,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
             TabView {
                 name: "two",
@@ -1035,6 +1042,7 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1043,6 +1051,32 @@ mod tests {
         assert_eq!(text.matches('◦').count(), 1, "only the observable tab: {text:?}");
         let mark = row.iter().find(|c| c.text == "◦").unwrap();
         assert_eq!(mark.fg, Some(g.dim), "dim, not an accent colour, even on the active tab");
+    }
+
+    #[test]
+    fn a_tab_in_windows_own_console_host_has_one_dim_mark_and_other_tabs_none() {
+        let g = Greys::from(FG, BG);
+        let tab = |name, console_host| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host,
+        };
+        let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
+        let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        assert!(!text(&plain).contains('†'), "no mark without the fact: {:?}", text(&plain));
+        assert_eq!(text(&marked).matches('†').count(), 1, "{:?}", text(&marked));
+        assert!(text(&marked).contains(" 2 † two"), "after the tab's number: {:?}", text(&marked));
+        let mark = marked.iter().find(|c| c.text == "†").unwrap();
+        assert_eq!(mark.fg, Some(g.dim), "dim, not an accent colour");
+        assert_eq!(plain[..20], marked[..20], "the other tab's share is the same cells");
+        assert_eq!(plain.len(), marked.len());
     }
 
     #[test]
@@ -1056,6 +1090,7 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
             TabView {
                 name: "two",
@@ -1064,6 +1099,7 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1201,6 +1237,7 @@ mod tests {
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         };
         let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
         let out = Compose {
@@ -1280,6 +1317,7 @@ mod tests {
             observed: false,
             clear: true,
             mail: false,
+            console_host: false,
         };
         let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
         assert!(marked.contains("/clear"), "{marked}");
@@ -1297,6 +1335,7 @@ mod tests {
             observed: false,
             clear: false,
             mail: false,
+            console_host: false,
         };
         let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
@@ -1319,6 +1358,7 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
             TabView {
                 name: "b",
@@ -1327,8 +1367,17 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
-            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false, mail: false },
+            TabView {
+                name: "c",
+                exited: false,
+                attention: Attention::Ask,
+                observed: false,
+                clear: false,
+                mail: false,
+                console_host: false,
+            },
         ];
         let row = tab_bar(&tabs, 0, 60, g);
         let t = text(&row);
@@ -1351,6 +1400,7 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
             TabView {
                 name: "b",
@@ -1359,8 +1409,17 @@ mod tests {
                 observed: false,
                 clear: false,
                 mail: false,
+                console_host: false,
             },
-            TabView { name: "c", exited: false, attention: Attention::Ask, observed: false, clear: false, mail: false },
+            TabView {
+                name: "c",
+                exited: false,
+                attention: Attention::Ask,
+                observed: false,
+                clear: false,
+                mail: false,
+                console_host: false,
+            },
         ];
         let mut seen = vec![];
         for name in ["IBM 5153 CGA", "IBM 5153 CGA (Black)", "haetty classic"] {

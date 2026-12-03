@@ -140,6 +140,15 @@ impl ExitStatus {
     }
 }
 
+/// How a backend description ([`PtyControl::describe`]) starts when the session runs in Windows' own console host
+/// (`conhost.exe`), not in the ConPTY haetty ships: the shipped copy could not be written or loaded.
+pub const SYSTEM_CONSOLE_HOST: &str = "conpty in-box conhost";
+
+/// Whether a backend description names Windows' own console host.
+pub fn is_system_console_host(describe: &str) -> bool {
+    describe.starts_with(SYSTEM_CONSOLE_HOST)
+}
+
 /// Resizing and backend information, kept apart from the byte streams so it
 /// can live on another thread.
 pub trait PtyControl: Send {

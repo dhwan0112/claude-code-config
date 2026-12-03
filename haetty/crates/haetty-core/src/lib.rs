@@ -32,7 +32,7 @@ use std::time::Duration;
 
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 
-pub use haetty_pty::{CommandSpec, ExitStatus, PtyOptions, PtySize};
+pub use haetty_pty::{is_system_console_host, CommandSpec, ExitStatus, PtyOptions, PtySize};
 pub use osc::Progress;
 pub use types::*;
 

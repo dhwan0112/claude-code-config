@@ -577,6 +577,7 @@ mod tests {
             observable: false,
             scrollback: 0,
             messages: Default::default(),
+            pty: String::new(),
         };
         assert_eq!(
             sync(&path, std::slice::from_ref(&t), std::slice::from_ref(&s)),

@@ -350,6 +350,18 @@ fn where_word(w: Where) -> &'static str {
     }
 }
 
+/// A file's path as one word of a command line a session is asked to run. Claude Code's shell on Windows is Git
+/// Bash, which drops the backslashes of an unquoted word, so the path is written with `/` there; in double quotes
+/// when it holds anything a shell could split or expand.
+fn command_word(path: &str) -> String {
+    let p = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
+    if !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || "/:._-+".contains(c)) {
+        p
+    } else {
+        format!("\"{p}\"")
+    }
+}
+
 fn handoff_inner(h: &Handoff) -> Result<String, String> {
     let c = connect("handoff")?;
     let list = c.list_sessions().map_err(|e| e.to_string())?;
@@ -359,7 +371,7 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{me}-{}.md", now_ms()));
         let model = if h.model.is_empty() { String::new() } else { format!(" --model {}", h.model) };
-        let text = msg::handoff_request(&path.to_string_lossy(), where_word(h.to), &model);
+        let text = msg::handoff_request(&command_word(&path.to_string_lossy()), where_word(h.to), &model);
         let id = c.send_message(Some(&me), "", Some(&me), false, &text).map_err(|e| e.to_string())??;
         return Ok(format!(
             "message {id}: this session writes the hand-over summary to {} when its turn ends, then starts the new session",
@@ -480,6 +492,52 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_over_to_a_new_window_on_the_command_line() {
+        assert_eq!(
+            parse_handoff(&v(&["--to", "new-window"])),
+            Ok(Handoff { to: Where::NewWindow, model: String::new(), summary: None })
+        );
+        let file = r"C:\Users\someone\새 폴더 a\요약.md";
+        assert_eq!(
+            parse_handoff(&v(&["--summary", file, "--model", "haiku", "--to", "new-window"])),
+            Ok(Handoff { to: Where::NewWindow, model: "haiku".into(), summary: Some(file.into()) })
+        );
+        assert_eq!(where_word(Where::NewWindow), "new-window");
+        for bad in [
+            &["--to"][..],
+            &["--to", "new-window", "--summary"],
+            &["--to", "New-Window"],
+            &["--to", "new-window", "extra"],
+            &["new-window"],
+            &["--to=new-window"],
+        ] {
+            assert_eq!(parse_handoff(&v(bad)), Err(HANDOFF_USAGE.to_string()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn the_summary_path_survives_the_shell_that_runs_the_request() {
+        assert_eq!(
+            command_word("/home/a/.local/state/haetty/handoffs/s1-17.md"),
+            "/home/a/.local/state/haetty/handoffs/s1-17.md"
+        );
+        assert_eq!(command_word("/home/a b/handoffs/s1-17.md"), "\"/home/a b/handoffs/s1-17.md\"");
+        let windows = command_word(r"C:\Users\a\AppData\Local\haetty\handoffs\s1-17.md");
+        let spaced = command_word(r"C:\Users\새 이름\AppData\Local\haetty\handoffs\s1-17.md");
+        if cfg!(windows) {
+            assert_eq!(windows, "C:/Users/a/AppData/Local/haetty/handoffs/s1-17.md");
+            assert_eq!(spaced, "\"C:/Users/새 이름/AppData/Local/haetty/handoffs/s1-17.md\"");
+        } else {
+            assert_eq!(windows, r#""C:\Users\a\AppData\Local\haetty\handoffs\s1-17.md""#);
+        }
+        let request = msg::handoff_request(&spaced, where_word(Where::NewWindow), " --model haiku");
+        assert!(
+            request.ends_with(&format!("\nhaetty handoff --summary {spaced} --to new-window --model haiku")),
+            "{request}"
+        );
+    }
+
+    #[test]
     fn a_task_id_names_its_running_worker() {
         let s = |id: &str, cwd: &str, running: bool| SessionInfo {
             id: id.into(),
@@ -502,6 +560,7 @@ mod tests {
             observable: false,
             scrollback: 0,
             messages: Default::default(),
+            pty: String::new(),
         };
         let list = vec![s("a", "/r/t1", true), s("b", "/x", true), s("c", "/r/t2", false)];
         let tasks = vec![

@@ -45,16 +45,26 @@ Since stage PW (2026-12-02) the Windows PC builds and tests natively: `pwsh -Fil
 runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on Windows (without WSL)"), and
 `scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe>` checks the claude proxy in four shells. The GUI scripts
 (`tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `coordinator`, `select`, `inline-diff`, `messages`,
-`title-save`, `real-claude-check`, `lessons`, `update`, `soak`; shared helpers in `lib.ps1`, `kit.ps1`, `idle.ps1`) run
+`title-save`, `real-claude-check`, `lessons`, `sessions`, `update`, `soak`; shared helpers in `lib.ps1`, `kit.ps1`,
+`idle.ps1`) run
 one after another, each after 120 s without input, from
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\windows-catchup.ps1` (result: `%PUBLIC%\haetty-catchup\latest.txt`;
-`-DryRun`, `-Only a,b`, `-NoBuild`). The way below (building in WSL, copying the test executables) is the older one.
+`-DryRun`, `-Only a,b`, `-NoBuild`). The night run, the hour of `soak` on a commit it builds itself, is
+`pwsh -NoProfile -ExecutionPolicy Bypass -File tools\overnight-soak.ps1` (no WSL; result:
+`%PUBLIC%\haetty-overnight\latest.txt`; `-DryRun`, `-GuiE2E`, `-Engine native`; `docs/dev-commands.md`, "Windows
+night run"). The way below (building in WSL, copying the test executables) is the older one.
 
 | Windows script | What it checks |
 |---|---|
 | `windows/title-save.ps1` | `title-save.sh` on Windows: cmd's own title (`<title> - <command line>`) and a PowerShell title set from the typed line stay on the window and never reach `tabs\last.tsv`, `closed.tsv`, `previous.tsv`, the state folder or the GUI log; a line an older version saved goes at the next save |
 | `windows/real-claude-check.ps1` | `real-claude.ps1`, the helper a real Claude Code run dot-sources (`Get-RealClaudePath`, `Confirm-RealClaudeTrust`): a `versions\X.Y.Z` claude (no `.exe`, as the native install names it) started through a link named `claude.exe`, the folder-trust question answered Down then Enter on Yes (a compiled fake with 2.1.334's question; no Python) |
 | `windows/lessons.ps1` | `lessons.sh` on Windows, and first the lessons file's lock on NTFS (48 `haetty lesson add` calls, 8 at once); `-LockOnly` runs that part alone, without a window or an idle desktop |
+| `windows/sessions.ps1` | `sessions.sh` on Windows. First without a window (`-NoWindow` runs that part alone, without an idle desktop): fake transcripts written by the script itself (no Python; `-Count 500`, `-BigMB 20`) into a folder shaped like `%USERPROFILE%\.claude` in the run directory, `haetty sessions --json` cold and from the saved index read by a strict JSON parser, every `project` and `transcript` compared with the Windows path as written (one folder spelled four ways, parts that start like JSON escapes, a Hangul folder), names, tokens, subagents, marks, the text list with `~`, nothing written under the Claude folder; the Linux budgets (200 ms, +10 MB) are reported, not failed. Then the overlay in a window: Ctrl+Shift+O and the palette, Enter, `f`, `d`, `r`/`p`/`h` |
+| `windows/daemon-kill-shells.ps1` | `daemon-kill-shells.sh` on Windows: a cmd, a Windows PowerShell and a Git Bash tab opened from a saved tab set (a window, but no key and no pointer input: it needs no focus), each with a background program and a `claude` that goes through the proxy to a fake real claude with a child; the daemon is ended by its PID and nothing below it, console hosts included, may run 10 s later. A second round ends the daemon while every tab starts 300 programs one after the other: none may run 8 s later (this is the round a build without the session job of `haetty-pty`'s Windows backend fails). The same without a window, in the gate: `crates/haetty-gui/tests/daemonkill.rs` |
+
+`integration off` (a `claude` running in a shell tab without haetty's integration: the sidebar's line, the browser's
+state) does not show on Windows: `fgproc.rs` finds it through `/proc` (the shell's terminal foreground process group
+and that process's command line), and Windows has neither; `sessions.ps1` skips those two checks of `sessions.sh`.
 
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL

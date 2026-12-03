@@ -356,9 +356,16 @@ fn status_text(pid: u32, list: &[SessionInfo]) -> String {
             SessionState::Exited { code } => format!("exited {}", code.map_or("?".into(), |c| c.to_string())),
         };
         out.push_str(&format!("\n{}  {}  {}  {}  {}", s.id, rfc3339(s.created_ms), state, s.cwd, s.title));
+        if s.system_console_host() {
+            out.push_str(SYSTEM_CONSOLE_HOST_LINE);
+        }
     }
     out
 }
+
+/// Under a session of `haetty status` that runs in Windows' own console host.
+const SYSTEM_CONSOLE_HOST_LINE: &str =
+    "\n    console host: Windows' own (conhost.exe); the ConPTY haetty ships could not be written or loaded";
 
 /// `status --json` "health" (P1c): the daemon's own counts now and the largest since its start; `null` for a count
 /// the system did not give.
@@ -392,7 +399,7 @@ pub fn status_json(pid: u32, list: &[SessionInfo]) -> String {
                 SessionState::Exited { code } => ("exited", code.map_or("null".into(), |c| c.to_string())),
             };
             format!(
-                r#"{{"id":{},"title":{},"cwd":{},"state":"{state}","exit_code":{code},"created_ms":{},"created":{},"program":{},"pid":{},"cols":{},"rows":{},"attached":{},"claude_session":{},"attention":"{:?}","observable":{},"scrollback":{}}}"#,
+                r#"{{"id":{},"title":{},"cwd":{},"state":"{state}","exit_code":{code},"created_ms":{},"created":{},"program":{},"pid":{},"cols":{},"rows":{},"attached":{},"claude_session":{},"attention":"{:?}","observable":{},"scrollback":{},"pty":{}}}"#,
                 json_str(&s.id),
                 json_str(&s.title),
                 json_str(&s.cwd),
@@ -406,7 +413,8 @@ pub fn status_json(pid: u32, list: &[SessionInfo]) -> String {
                 json_str(&s.claude_session),
                 s.attention,
                 s.observable,
-                s.scrollback
+                s.scrollback,
+                json_str(&s.pty)
             )
         })
         .collect();
@@ -513,10 +521,18 @@ mod tests {
             observable: false,
             scrollback: 0,
             messages: Default::default(),
+            pty: "unix-pty".into(),
         };
-        let j = status_json(7, &[s]);
+        let j = status_json(7, std::slice::from_ref(&s));
         assert!(j.starts_with(r#"{"daemon_pid":7,"sessions":[{"id":"x-1","title":"✳ Claude Code","cwd":"/tmp/p","state":"exited","exit_code":3,"#), "{j}");
-        assert!(j.ends_with(r#""program":"claude","pid":42,"cols":120,"rows":36,"attached":0,"claude_session":"","attention":"None","observable":false,"scrollback":0}]}"#), "{j}");
+        assert!(j.ends_with(r#""program":"claude","pid":42,"cols":120,"rows":36,"attached":0,"claude_session":"","attention":"None","observable":false,"scrollback":0,"pty":"unix-pty"}]}"#), "{j}");
+        let mut host = s.clone();
+        let lines = |s: &SessionInfo| status_text(7, std::slice::from_ref(s)).lines().count();
+        assert_eq!(lines(&host), 2, "one line for a session, as before");
+        host.pty = "conpty in-box conhost flags=0x0".into();
+        assert_eq!(lines(&host), 3);
+        assert!(status_text(7, &[host.clone()]).ends_with(SYSTEM_CONSOLE_HOST_LINE));
+        assert!(status_json(7, &[host]).contains(r#""pty":"conpty in-box conhost flags=0x0""#));
         let now = HealthSample { threads: Some(9), fds: Some(14), anon_kb: None, sessions: 1, clients: 2 };
         let max = HealthSample { threads: Some(31), fds: Some(40), anon_kb: Some(5120), sessions: 4, clients: 3 };
         assert_eq!(
@@ -567,6 +583,7 @@ mod tests {
             scrollback: 0,
 
             messages: Default::default(),
+            pty: String::new(),
         };
         let j = workers_json(&[t], &[s]);
         assert!(j.starts_with(r#"[{"id":"t1","title":"Fix \"it\"","repository":"/r""#), "{j}");
