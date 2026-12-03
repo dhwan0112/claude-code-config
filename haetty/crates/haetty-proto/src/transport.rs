@@ -231,6 +231,31 @@ mod win {
         }
     }
 
+    /// Gives the file at `path` an access list of one entry, full access for the current user, and nothing from
+    /// its folder (`D:P(A;;FA;;;<sid>)`). Fails on a volume that keeps no access lists.
+    pub fn owner_only(path: &std::path::Path) -> io::Result<()> {
+        let sid = current_user_sid()?;
+        let sddl = wide(std::ffi::OsStr::new(&format!("D:P(A;;FA;;;{sid})")));
+        let name = wide(path.as_os_str());
+        let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+        // SAFETY: NUL-terminated buffers that outlive the calls; the descriptor Windows allocates is freed below.
+        unsafe {
+            if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), SDDL_REVISION_1, &mut sd, null_mut())
+                == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            let ok = SetFileSecurityW(name.as_ptr(), DACL_SECURITY_INFORMATION, sd) != 0;
+            let err = io::Error::last_os_error();
+            LocalFree(sd);
+            if ok {
+                Ok(())
+            } else {
+                Err(err)
+            }
+        }
+    }
+
     /// The current user's SID as a string (`S-1-5-21-…`).
     pub fn current_user_sid() -> io::Result<String> {
         // SAFETY: standard token query; buffers sized by the first call.
