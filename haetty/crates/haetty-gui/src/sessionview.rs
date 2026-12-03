@@ -125,8 +125,15 @@ fn short_model(m: &str) -> &str {
 
 /// A folder with the home folder as `~`.
 pub fn home_short(p: &str) -> String {
-    let homes: Vec<String> = ["HOME", "USERPROFILE"].iter().filter_map(|k| std::env::var(k).ok()).collect();
-    short_in(p, &homes)
+    short_in(p, &homes(std::env::var("HOME").ok(), std::env::var("USERPROFILE").ok(), cfg!(windows)))
+}
+
+fn homes(home: Option<String>, profile: Option<String>, windows: bool) -> Vec<String> {
+    match (home, profile) {
+        (Some(h), Some(p)) if windows => vec![h, p],
+        (Some(h), _) => vec![h],
+        (None, p) => p.into_iter().collect(),
+    }
 }
 
 fn short_in(p: &str, homes: &[String]) -> String {
@@ -609,6 +616,17 @@ mod tests {
         let at = |s: &str| t.iter().position(|l| l.contains(s)).unwrap_or_else(|| panic!("{s} in {t:?}"));
         assert!((0..5).all(|i| at(&format!("conversation {i}")) < at(r"C:\w\q")), "{t:?}");
         assert!(at(r"C:\w\q") < at("conversation 5") && at("conversation 5") < at("/w/p"));
+    }
+
+    #[test]
+    fn linux_takes_userprofile_only_without_home() {
+        let s = |v: &str| Some(v.to_string());
+        assert_eq!(homes(s("/home/u"), s("/mnt/c/Users/u"), false), ["/home/u"]);
+        assert_eq!(homes(None, s("/mnt/c/Users/u"), false), ["/mnt/c/Users/u"]);
+        assert_eq!(homes(s("/c/Users/u"), s(r"C:\Users\u"), true), ["/c/Users/u", r"C:\Users\u"]);
+        assert_eq!(homes(None, None, true), Vec::<String>::new());
+        let p = "/mnt/c/Users/u/p";
+        assert_eq!(short_in(p, &homes(s("/home/u"), s("/mnt/c/Users/u"), false)), p, "not the Linux home");
     }
 
     #[test]

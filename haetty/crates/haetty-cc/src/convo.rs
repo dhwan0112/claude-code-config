@@ -33,6 +33,9 @@ pub struct Conversation {
     pub last_message: String,
     pub bad_lines: u32,
     pub agents: u32,
+    /// For a transcript that names no working directory: the one of the newest conversation in its folder that does
+    /// (filled by the index, never saved).
+    pub folder_project: String,
 }
 
 impl Conversation {
@@ -42,10 +45,14 @@ impl Conversation {
         [&self.custom_title, &self.ai_title, &self.prompt].into_iter().find(|s| !s.is_empty()).map_or("", |s| s)
     }
 
-    /// The project folder: the working directory the conversation started in, else its transcript's folder key.
+    /// The project folder: the working directory the conversation started in, else that of its transcript folder's
+    /// other conversations, else the folder's key.
     pub fn project(&self) -> String {
         if !self.cwd.is_empty() {
             return self.cwd.clone();
+        }
+        if !self.folder_project.is_empty() {
+            return self.folder_project.clone();
         }
         self.path.parent().and_then(|p| p.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
     }
@@ -367,7 +374,25 @@ impl Index {
             }
         }
         self.items.sort_by(|a, b| b.last_ms.cmp(&a.last_ms).then_with(|| a.id.cmp(&b.id)));
+        self.fill_folder_projects();
         st
+    }
+
+    fn fill_folder_projects(&mut self) {
+        let mut newest: HashMap<PathBuf, (u64, String)> = HashMap::new();
+        for c in self.items.iter().filter(|c| !c.cwd.is_empty()) {
+            let Some(folder) = c.path.parent() else { continue };
+            let e = newest.entry(folder.to_path_buf()).or_insert((c.last_ms, c.cwd.clone()));
+            if c.last_ms > e.0 {
+                *e = (c.last_ms, c.cwd.clone());
+            }
+        }
+        for c in &mut self.items {
+            c.folder_project = match c.path.parent().and_then(|f| newest.get(f)) {
+                Some((_, cwd)) if c.cwd.is_empty() => cwd.clone(),
+                _ => String::new(),
+            };
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<&Conversation> {
@@ -422,10 +447,13 @@ impl Index {
                     ai_title: f[14].clone(),
                     prompt: f[15].clone(),
                     last_message: f[16].clone(),
+                    folder_project: String::new(),
                 })
             })
             .collect();
-        Index { items }
+        let mut idx = Index { items };
+        idx.fill_folder_projects();
+        idx
     }
 
     pub fn load(file: &Path) -> Index {
@@ -577,6 +605,7 @@ mod tests {
 
     const A: &str = "0b8e7a52-1111-4222-8333-444455556666";
     const B: &str = "1c9f8b63-1111-4222-8333-444455556666";
+    const C: &str = "2daf9c74-1111-4222-8333-444455556666";
 
     fn user(ts: &str, text: &str) -> String {
         format!(
@@ -717,6 +746,33 @@ mod tests {
         assert_eq!(last_change(&p).unwrap().after, "x c c");
         let p = write(&t.0, "c0000000-0000-0000-0000-000000000000", &[user("2026-12-01T10:00:00Z", "no edits")]);
         assert_eq!(last_change(&p), None);
+    }
+
+    #[test]
+    fn a_transcript_without_a_folder_is_in_the_project_of_its_neighbours() {
+        let t = Tmp::new();
+        let projects = t.0.join("projects");
+        let proj = projects.join("-w-proj");
+        let lone = projects.join("-w-lone");
+        fs::create_dir_all(&proj).unwrap();
+        fs::create_dir_all(&lone).unwrap();
+        let with = |cwd: &str, ts: &str| {
+            format!(r#"{{"type":"user","timestamp":"{ts}","cwd":"{cwd}","message":{{"content":"hi"}}}}"#)
+        };
+        let without = r#"{"type":"summary","summary":"cut short","leafUuid":"x"}"#.to_string();
+        write(&proj, A, &[with("/w/proj", "2026-12-01T10:00:00Z")]);
+        write(&proj, B, std::slice::from_ref(&without));
+        write(&lone, C, &[without]);
+        let mut idx = Index::default();
+        idx.refresh(&projects);
+        let project = |idx: &Index, id: &str| idx.get(id).unwrap().project();
+        assert_eq!(project(&idx, A), "/w/proj");
+        assert_eq!(project(&idx, B), "/w/proj", "the folder's other conversation names its project");
+        assert_eq!(idx.get(B).unwrap().cwd, "", "the transcript's own fields stay as written");
+        assert_eq!(project(&idx, C), "-w-lone", "alone in its folder: the folder's name, as before");
+        let back = Index::from_text(&idx.to_text());
+        assert_eq!(project(&back, B), "/w/proj", "also from the saved index");
+        assert_eq!(back.items, idx.items);
     }
 
     #[test]
