@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage p5 (branch `haetty/p5`, worktree `~/projects/claude-code-config-wt/p5`). Remaining: research (CC MCP scopes, OpenCode, Rakazo); haetty mcp (stdio, Observe); mcp install/uninstall; Connections overlay + sidebar Tools; CONNECT.md; tests (client, fuzz, connections.sh); 2 real haiku runs; 0.6.0 candidate
+
 ## 1. Current state
 
 - **Version** 0.5.0: **`haetty-v0.5.0` = `2d52b71`** (P4; tagged, signed and published by the person 2026-12-02,
