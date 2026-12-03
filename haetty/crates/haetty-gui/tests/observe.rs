@@ -209,3 +209,37 @@ fn observe_only_interface() {
     d2.wait().unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_observer_lists_every_session_with_its_fields_today() {
+    let dir = haetty_testkit::run_dir("observe-list");
+    let ep = endpoint(&dir, "observe-list");
+    let mut d = daemon(&dir, &ep);
+    let c = connect(&ep, "test-control");
+    let folder = dir.join("hidden folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut s = marked("hidden-arguments", &dir.join("a-input.txt"));
+    s.cwd = Some(folder.to_string_lossy().into_owned());
+    let hidden = c.create(s).unwrap();
+    let shown = c.create(marked("shown", &dir.join("b-input.txt"))).unwrap();
+    c.set_observable(&shown, true).unwrap();
+    assert!(c.sync(Duration::from_secs(5)));
+
+    let mut o = ObserverClient::connect(&ep, "test-observer").unwrap();
+    assert_eq!(o.screen(&hidden).unwrap_err().kind(), ErrorKind::PermissionDenied);
+    let list = o.sessions().unwrap();
+    let ids: Vec<&str> = list.iter().map(|s| s.id.as_str()).collect();
+    assert!(ids.contains(&hidden.as_str()) && ids.contains(&shown.as_str()), "{ids:?}");
+    let h = list.iter().find(|s| s.id == hidden).unwrap();
+    assert!(!h.observable);
+    assert!(!h.program.is_empty());
+    assert!(h.args.iter().any(|a| a.contains("hidden-arguments")), "{:?}", h.args);
+    assert!(h.cwd.contains("hidden folder"), "{}", h.cwd);
+    assert!(if cfg!(windows) { !h.pty.is_empty() } else { h.pty == "unix-pty" }, "{}", h.pty);
+
+    drop(o);
+    common::close_sessions(&c);
+    d.kill().unwrap();
+    d.wait().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
