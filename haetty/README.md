@@ -580,6 +580,19 @@ index of them (`conversations.idx`) lets the list open at once. No message is sh
 is named by the start of its first prompt. `haetty sessions [--json]` prints the same list; a conversation open in a
 tab that does not allow observing shows only its id and state.
 
+**Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
+own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of
+skills, commands, subagents and plugins, and the hook events by name. A server's state is "unknown" until checked.
+Every row shows Claude Code's own command on the last line and Enter runs it in a new tab of the project's folder:
+`claude mcp get NAME`, `claude mcp list` ("Check every server's state"), `claude mcp remove NAME --scope S` (`x` on a
+server first), haetty's own registration; "Add a server…" types `claude mcp add --scope local ` in a new shell tab
+for you to finish. The sidebar's Tools section shows the servers and opens the screen.
+
+**haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,
+events, wait, workers, agents, run_log), over the tabs that allow observing only. `haetty mcp install` shows and runs
+`claude mcp add --scope user haetty -- <haetty> mcp` after Enter (`uninstall` removes it). Details, the event log's
+format and what an HTTPS-only tool would need: [docs/CONNECT.md](docs/CONNECT.md).
+
 **`claude` typed in a shell tab.** Every tab haetty opens has a folder of haetty's own first on its `PATH` (`bin` in
 the instance's runtime folder) holding `claude`: on Linux a link to haetty; on Windows `claude.exe`, a hard link (or,
 where the volume has none, a copy) of `haetty-headless.exe`, which acts by its file name, so `haetty-headless.exe` must

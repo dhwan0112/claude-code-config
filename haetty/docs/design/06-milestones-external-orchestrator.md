@@ -68,7 +68,8 @@ approved for this scope.
   rule for Program input is untouched.
 - **Client type.** `haetty_proto::ObserverClient` is the observe-only
   client of §3.7's rule for remote adapters: it says `Hello` as Observe and
-  can only build `ReadEvents`, `GetScreen` and `ListSessions`. It has no
+  can only build `ReadEvents`, `GetScreen`, `ListSessions` and (stage P5,
+  protected area, approved) `GetClaude`. It has no
   method taking a `ClientMsg`, no session handle and no input. A unit test
   checks its source for exactly those message names.
   `haetty events` / `haetty screen` use it. The older `haetty status
@@ -76,6 +77,12 @@ approved for this scope.
   full client's Observe `Attach`; adapters must not use it.
 - Protocol version 8. Tests: `crates/haetty-gui/tests/observe.rs` (real
   daemon and CLI).
+- **`haetty mcp` (stage P5).** The first adapter: an MCP server on standard
+  input and output, read-only tools over `ObserverClient` alone (a unit test
+  checks its source names no other client, role or message). A session that
+  is not observable is in no answer and its id is answered like an unknown
+  one. Tests: `crates/haetty-gui/tests/mcp.rs`. How tools attach:
+  [CONNECT.md](../CONNECT.md).
 
 ## 8. Orchestrator (milestone 4, first step)
 

@@ -1,0 +1,124 @@
+# How other tools attach to haetty
+
+haetty gives other programs a read-only view of its tabs: a command line, an MCP server and an event log. All three
+go through the same rule (DESIGN §6.1): **a tab is visible only after the person allowed observing it**, and nothing
+from outside can type into a tab, make a task or answer one of Claude Code's permission questions. Stage P5,
+2026-12-03.
+
+## Consent and roles
+
+- **Observing is per tab and off by default.** The person turns it on with the palette's "Observing: allow or stop for
+  this tab", or for every new tab with `observe-new-tabs = true`. An observable tab has a dim `◦` after its number.
+  The flag lives in the daemon (it survives detach and reattach; a restored tab asks again).
+- **Roles** (DESIGN §3.7). Every connection says who it is: `Control` (the window), `Report` (Claude Code's hooks and
+  status line), `Observe` (everything on this page). Observe can list sessions, read an observable tab's screen,
+  Claude Code state and the event log; every input, create, close or settings message from it is denied by the
+  daemon. The command line below and `haetty mcp` use `ObserverClient`, a client type that cannot build any other
+  message (a unit test checks its source).
+- **What is never there:** typed text, prompts, tool input, file contents and selected text are not in the event
+  log; a tab's screen text is given only while it is observable; no credentials are read or passed on.
+
+## The command line
+
+The instance is chosen by `HAETTY_INSTANCE` (stable when unset); `--help` after any subcommand prints its options.
+
+| command | what it gives |
+|---|---|
+| `haetty status [--json]` | the daemon and its sessions (id, folder, title, state; `--json` adds the observable flag) |
+| `haetty screen [--json] SESSION` | an observable tab's screen text and state (exit 3 when it is not observable) |
+| `haetty events [--follow] [--json] [--since CURSOR]` | the event log after a cursor, observable tabs only; `--follow` keeps printing |
+| `haetty wait …` | one line when a condition holds: `screen SESSION --contains TEXT`, `event SESSION --stop \| --permission`, `worker ID\|any [--until STATES]`, `pid`, `file`; exit 124 on timeout, 3 when not observable |
+| `haetty workers [--json]` | the orchestrator's tasks and their workers' states |
+| `haetty agents [--json] [SESSION]` | the subagents of observable Claude Code tabs |
+| `haetty sessions [--json]` | Claude Code's conversations from their transcripts (open, detached, closed) |
+| `haetty log [FILE] [--grep T] [--lines A:B] [--tail N]` | the logs `haetty run` saved |
+
+A SESSION is a session id or its start. Over SSH the same commands work on the machine that runs the daemon; the
+remote daemon of P7 is not built yet.
+
+## MCP: `haetty mcp`
+
+A Model Context Protocol server on standard input and output (JSON-RPC 2.0, one message per line, protocol versions
+2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05; no network, no new dependency). It connects to the daemon as an
+observer only and never starts one. A tab whose observing is off is in no answer, and its id gets the same answer as
+an unknown id (`no observable session ID`).
+
+| tool | arguments | gives |
+|---|---|---|
+| `sessions` | — | the observable tabs: id, title, folder, program name, state, window or not, Claude Code's attention, busy, turns, report status |
+| `screen` | `session` | the tab's screen text and state (as `haetty screen --json`) |
+| `events` | `since`, `wait` (0–600 s), `limit` (1–500, 100) | `{"events":[…],"cursor":N,"more":bool}`; with `wait` it waits for a first new event |
+| `wait` | `for` (`screen`, `turn_end`, `permission`, `worker`), `session`, `text`, `worker`, `until`, `timeout` (≤ 600, 60) | `{"met":true\|false,"line":…}` |
+| `workers` | — | the worker table (a task whose session is not observable is left out) |
+| `agents` | `session` | the subagent tables of observable Claude Code tabs |
+| `run_log` | `name`, `grep`, `lines` (`A:B`), `tail` | without `name` the saved runs; with it the selected lines (a file name from the list, never a path) |
+
+Every tool is marked `readOnlyHint`. Calls run in parallel (at most 16; a ping is answered during a wait), a cancelled
+call's answer is dropped, an answer over 48,000 bytes is cut (Claude Code keeps results over 50,000 characters in a
+file instead), and a line over 1 MiB is refused. Errors: `-32700` (not JSON), `-32600` (not a request), `-32601`
+(unknown method, also Claude Code's first `server/discover` probe), `-32602` (unknown tool, bad arguments); a tool
+that fails answers with `isError: true` and one line of text.
+
+**In Claude Code.** `haetty mcp install [--scope user|local|project]` shows Claude Code's own command and runs it
+after Enter; `uninstall` removes it; `--print` only shows it. The default scope is `user` (every project). The
+registered program is the `haetty` on `PATH` that is this program, so the installed link keeps working after an
+update; another instance registers as `haetty-NAME` with `-e HAETTY_INSTANCE=NAME`. The same commands are on the
+Connections screen (palette "Connections"). By hand:
+
+```sh
+claude mcp add --scope user haetty -- ~/.local/bin/haetty mcp
+claude mcp remove haetty --scope user
+```
+
+Claude Code 2.1.334 defers MCP tools by default (tool search): only the server's name and its one-line instructions
+are in the context until the model looks a tool up. With `ENABLE_TOOL_SEARCH=false` the seven tool definitions are
+loaded at once: their `tools/list` answer is 2,531 bytes; the measured context size is in
+[history/2026-12-03-p5.md](history/2026-12-03-p5.md).
+
+**In other MCP clients** that start a command over stdio (OpenCode, editors): the command is `haetty` with the
+argument `mcp`. OpenCode, after its current (V2) documentation, not tried here (`opencode.json`):
+
+```json
+{ "mcp": { "servers": { "haetty": { "type": "local", "command": ["haetty", "mcp"] } } } }
+```
+
+## The event log
+
+`events.log` in the instance's state folder, one JSON object per line; `haetty events --json` and the MCP `events`
+tool give the same objects:
+
+```json
+{"seq":42,"ms":1764730000000,"time":"2026-12-03T02:46:40Z","kind":"attention","session":"s3","fields":{"attention":"Ask","event":"PermissionRequest"}}
+```
+
+`seq` grows by one per line and continues across daemon restarts; the cursor of `--since` and of the MCP tool is a
+`seq`. `fields` are strings. Kinds of a tab's lines include `observe` (`on` 1 or 0), `session_created`, `session_exited`,
+`session_closed`, `claude_started`, `claude_ended`, `attention` (the mark and the hook event that set it),
+`correction`, `lesson_caught`, `ide_proposal`, `ide_answer`, `message_sent`, `message_queued`, `message_delivered`,
+`message_answered`, `message_cancelled`, `messages_receive`, `slow_input`, `latency`, `error`. Daemon-wide lines
+(start, stop, health) are not shown to observers, and nothing from before a tab's consent or after it was withdrawn.
+
+## Tools that only take HTTPS: what a bridge needs
+
+Some clients start no local command and take only an HTTPS (Streamable HTTP or SSE) URL. Rakazo is the first one
+the person uses (its server runs on another machine, pauli). Rakazo's own documentation offers a way without a bridge:
+its server may start a stdio server through `ssh` when the deployment allows it (`MCP_STDIO_ENABLED=true`,
+`MCP_STDIO_ALLOWED_COMMANDS=ssh`; only its admins add such a server). The command is then
+`ssh … kim@<this machine's tailnet name> ~/.local/bin/haetty mcp`, ideally with a key restricted in
+`authorized_keys` to exactly that command (`command="…/haetty mcp",restrict`). The research and the steps:
+[history/2026-12-03-p5.md](history/2026-12-03-p5.md), "Rakazo".
+
+If HTTPS is required instead, a bridge is not built yet; it would need:
+
+- **One endpoint**, `POST /mcp` (Streamable HTTP: one JSON-RPC message in, its answer out; a session id is not
+  needed), passing each message to a `haetty mcp` it runs and the answer back. Nothing else is served.
+- **A local-only listening address** (`127.0.0.1`), never `0.0.0.0`.
+- **A token:** every request carries `Authorization: Bearer <token>`; the token is random, made by the person, kept
+  in a file only they can read, and never logged; a request without it gets 401 and reaches nothing.
+- **Reachable only inside the tailnet:** `tailscale serve` in front of the local port gives an HTTPS name with a valid
+  certificate (`https://<machine>.<tailnet>.ts.net/mcp`); never `tailscale funnel` (that is the open internet).
+- **The same read-only server:** the bridge adds no tool; the observe consent and the role checks stay in the daemon.
+- In Rakazo: Integrations → + → MCP server → HTTP, the URL, "Bearer token". Rakazo accepts private addresses only with
+  `MCP_ALLOW_PRIVATE_ENDPOINT=true`; a tailnet HTTPS name with a public certificate may not need it (unverified).
+
+Input from another tool (a "delegate" role) is P8's design question, not part of this page.
