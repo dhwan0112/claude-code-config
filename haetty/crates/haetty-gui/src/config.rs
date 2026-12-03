@@ -713,7 +713,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text { empty_ok: false },
         default: "claude",
         default_note: None,
-        doc: "the orchestrator's worker: a program and its arguments, space-separated (DESIGN.md §8.1)",
+        doc: "the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1)",
         line: "The orchestrator's worker program and arguments.",
         group: Group::Claude,
         when: When::NextStart,
@@ -1136,6 +1136,34 @@ pub fn help_lines() -> String {
 }
 
 impl Config {
+    /// `worker-command` as a program and its arguments: words split at spaces and tabs, where a part in double or
+    /// single quotes keeps its spaces (the quotes go; a backslash is a plain character, as in a Windows path).
+    pub fn worker_words(&self) -> Vec<String> {
+        let mut words = vec![];
+        let (mut word, mut quote, mut started) = (String::new(), None, false);
+        for ch in self.worker_command.chars() {
+            match (quote, ch) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), c) => word.push(c),
+                (None, '"' | '\'') => (quote, started) = (Some(ch), true),
+                (None, ' ' | '\t') => {
+                    if started {
+                        words.push(std::mem::take(&mut word));
+                        started = false;
+                    }
+                }
+                (None, c) => {
+                    word.push(c);
+                    started = true;
+                }
+            }
+        }
+        if started {
+            words.push(word);
+        }
+        words
+    }
+
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
@@ -1781,6 +1809,21 @@ mod tests {
         assert!(c.set("worker-command", " ").is_err());
         c.set("worker-command", "/opt/claude --model x").unwrap();
         assert_eq!(c.worker_command, "/opt/claude --model x");
+        assert_eq!(c.worker_words(), ["/opt/claude", "--model", "x"]);
+        for (value, words) in [
+            (r#""/opt/새 폴더 a/claude" --model x"#, &["/opt/새 폴더 a/claude", "--model", "x"][..]),
+            (
+                r#"'/opt/a b/claude'  --append-system-prompt "be brief""#,
+                &["/opt/a b/claude", "--append-system-prompt", "be brief"],
+            ),
+            (r#""C:\Program Files\nodejs\claude.cmd" -c"#, &[r"C:\Program Files\nodejs\claude.cmd", "-c"]),
+            (r#"claude --x="a b"c"#, &["claude", "--x=a bc"]),
+            (r#"claude """#, &["claude", ""]),
+            ("  claude\t--model\topus ", &["claude", "--model", "opus"]),
+        ] {
+            c.set("worker-command", value).unwrap();
+            assert_eq!(c.worker_words(), words, "{value}");
+        }
         for k in super::keys()
             .filter(|k| !matches!(*k, "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars"))
         {

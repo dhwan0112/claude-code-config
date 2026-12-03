@@ -289,7 +289,7 @@ fn handoff(ep: &Endpoint, dir: &Path, session: Option<&str>, args: &[&str]) -> (
 
 /// The program `worker-command` names: it writes the coordinating session it was given to `up`, and stays.
 fn worker(dir: &Path, up: &Path) -> PathBuf {
-    let bin = dir.join("w");
+    let bin = dir.join("w 폴더");
     std::fs::create_dir_all(&bin).unwrap();
     #[cfg(unix)]
     {
@@ -340,17 +340,19 @@ fn a_hand_over_names_its_summary_and_records_the_new_session() {
     let up = dir.join("worker.up");
     let program = worker(&dir, &up);
     std::fs::create_dir_all(dir.join("cfg")).unwrap();
-    std::fs::write(dir.join("cfg").join("config"), format!("worker-command = {}\n", program.display())).unwrap();
+    std::fs::write(dir.join("cfg").join("config"), format!("worker-command = \"{}\" --verbose\n", program.display()))
+        .unwrap();
     let a = fake(&client, &dir, "a");
     let made = || {
         let tasks = std::fs::read_dir(state.join("tasks")).map_or(0, |d| d.count());
         (client.list_sessions().unwrap().len(), tasks)
     };
 
-    let (_, out, err) = handoff(&ep, &dir, Some(&a.id), &["--to", "elsewhere"]);
+    let (code, out, err) = handoff(&ep, &dir, Some(&a.id), &["--to", "elsewhere"]);
     assert!(
-        format!("{out}{err}").starts_with("usage: haetty handoff [--to new-tab|new-window|worktree]"),
-        "{out}{err}"
+        code == Some(2)
+            && format!("{out}{err}").starts_with("usage: haetty handoff [--to new-tab|new-window|worktree]"),
+        "{code:?} {out}{err}"
     );
     let (code, _, err) = handoff(&ep, &dir, None, &["--to", "new-window"]);
     assert_eq!((code, err.as_str()), (Some(1), "haetty handoff: run it in a haetty tab"));
@@ -448,7 +450,7 @@ fn a_hand_over_names_its_summary_and_records_the_new_session() {
         "detached: a window attaches it"
     );
     let (flags, prompt) = new.args.split_at(new.args.len() - 1);
-    assert_eq!(flags, ["--model", "haiku"]);
+    assert_eq!(flags, ["--verbose", "--model", "haiku"]);
     let head = format!(
         "haetty handoff t1: you continue the work of session {}. Its hand-over summary (also in {}):\n\n{}\n\n",
         a.id,

@@ -586,7 +586,7 @@ impl App {
             open_asks: Default::default(),
             secondary: false,
             workers_at: None,
-            worker_command: self.opts.config.worker_command.split_whitespace().map(str::to_string).collect(),
+            worker_command: self.opts.config.worker_words(),
             hint: None,
             link_hover: None,
             link_press: false,

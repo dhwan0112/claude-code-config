@@ -423,7 +423,7 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
         ..Default::default()
     };
     let (cfg, _) = crate::config::reread(&[]);
-    let words: Vec<String> = cfg.worker_command.split_whitespace().map(str::to_string).collect();
+    let words: Vec<String> = cfg.worker_words();
     let (program, base_args) = words.split_first().ok_or("worker-command is empty")?;
     let mut args = tasks::worker_args(base_args, &t);
     args.push(msg::handoff_prompt(&id, &me, &file.to_string_lossy(), &text));

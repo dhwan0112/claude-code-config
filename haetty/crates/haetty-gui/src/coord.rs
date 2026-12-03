@@ -336,7 +336,7 @@ pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
             .ok_or_else(|| format!("{repo}: no current branch; give --base"))?,
     };
     let (cfg, _) = crate::config::reread(&[]);
-    let words: Vec<String> = cfg.worker_command.split_whitespace().map(str::to_string).collect();
+    let words: Vec<String> = cfg.worker_words();
     let (program, base_args) = words.split_first().ok_or("worker-command is empty")?;
     let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;
     let client = match Client::connect(&ep, Role::Control, "task") {

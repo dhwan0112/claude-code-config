@@ -720,6 +720,16 @@ fn message_box(msg: &str) {
     }
 }
 
+fn parse_exit_code(args: &[String], msg: &str) -> i32 {
+    let asked = args.iter().take_while(|a| *a != "--").any(|a| a == "--help" || a == "-h");
+    let help = msg == help::main_help() || args.first().and_then(|s| help::sub_help(s)).as_deref() == Some(msg);
+    if (asked && help) || msg == version_line() {
+        0
+    } else {
+        2
+    }
+}
+
 fn main() {
     // Claude Code's hooks and status line: first, before any setup (they
     // must end within milliseconds and never print; DESIGN.md §3.13).
@@ -743,11 +753,12 @@ fn main() {
         Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
         _ => {}
     }
-    let cmd = match parse_command(std::env::args().skip(1).collect()) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cmd = match parse_command(args.clone()) {
         Ok(c) => c,
         Err(msg) => {
             init_log(None);
-            exit_with(&msg, if msg.starts_with("usage") || msg.starts_with("haetty ") { 0 } else { 2 })
+            exit_with(&msg, parse_exit_code(&args, &msg))
         }
     };
     let opts = match cmd {
@@ -1016,6 +1027,42 @@ mod tests {
             );
             assert_eq!(args(&["--", name]).unwrap().command.program, *name);
         }
+    }
+
+    #[test]
+    fn a_command_line_that_cannot_be_used_exits_2_and_asked_help_0() {
+        let code = |a: &[&str]| {
+            let args: Vec<String> = a.iter().map(|s| s.to_string()).collect();
+            let msg = parse_command(args.clone()).map(|_| String::new()).unwrap_or_else(|e| e);
+            assert!(!msg.is_empty(), "{a:?} must not parse");
+            parse_exit_code(&args, &msg)
+        };
+        for bad in [
+            &["handoff", "--to", "elsewhere"][..],
+            &["handoff", "--model"],
+            &["send"],
+            &["ask"],
+            &["task"],
+            &["task", "new"],
+            &["status", "--bogus"],
+            &["sessions", "x"],
+            &["lesson"],
+            &["daemon", "x"],
+            &["--cols", "x"],
+        ] {
+            assert_eq!(code(bad), 2, "{bad:?}");
+        }
+        for asked in [
+            &["--help"][..],
+            &["-h"],
+            &["handoff", "--help"],
+            &["status", "-h"],
+            &["workers", "--help", "x"],
+            &["--cols", "80", "--help"],
+        ] {
+            assert_eq!(code(asked), 0, "{asked:?}");
+        }
+        assert_eq!(code(&["--version"]), 0);
     }
 
     #[test]
