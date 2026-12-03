@@ -10,7 +10,8 @@
 #   clippy   cargo clippy --all-targets, Linux and x86_64-pc-windows-gnu, with every .rs file touched first so
 #            cached warnings cannot hide (one run per target, judged on its own output)
 #   test     cargo test (FAILED, panicked or a compile error fails it)
-#   portability  tools/check-test-portability.py, the gate's step, in a commit that has it (RULES #143)
+#   portability  tools/check-test-portability.py, the gate's step, in a commit whose own check-range.sh runs it
+#            (RULES #143; older commits are judged by the steps they had)
 # A commit whose code is the same as the last one checked — it changes only Markdown or other docs under
 # haetty/ — gets that commit's result ("same code as …") instead of a second run.
 # Prints one line per commit — PASS, KNOWN or FAIL — and a summary; exits with the number of FAIL commits (at
@@ -91,7 +92,7 @@ for c in $commits; do
     cd "$wt/haetty" || exit 2
     why= steps=
     cargo fmt --all -- --check > "$wt.fmt.log" 2>&1 || { why="fmt: $(grep -m1 '^Diff in' "$wt.fmt.log" | cut -c1-90)"; steps=fmt; }
-    if [ -f tools/check-test-portability.py ] && ! python3 -I tools/check-test-portability.py > "$wt.port.log" 2>&1; then
+    if grep -q 'check-test-portability' tools/check-range.sh && ! python3 -I tools/check-test-portability.py > "$wt.port.log" 2>&1; then
       why="${why:+$why; }portability: $(grep -m1 -v '^test portability' "$wt.port.log" | cut -c1-100)"; steps="$steps portability"
     fi
     find crates -name '*.rs' -exec touch {} +
