@@ -133,6 +133,8 @@ PY
 xdotool type --delay 20 "printf 'ab\\355\\225\\234\\352\\270\\200cd\\r\\033[6C|\\n'"; key Return
 waitscr "ab한글|d" && ok "Hangul is two cells wide over ssh (ab한글|d)" || bad "hangul" "$(scr | tail -3)"
 shot p6-e2e-2-connected
+xdotool type --delay 20 "printf '\\033]52;c;%s\\a' \$(printf osc52-over-ssh | base64)"; key Return; sleep 0.5
+[ "$(timeout 3 xclip -o -selection clipboard 2>/dev/null)" = osc52-over-ssh ] && ok "OSC 52 from the remote shell reaches the (Xvfb) clipboard" || bad "osc52" "$(timeout 3 xclip -o -selection clipboard 2>&1)"
 
 # 3. The drop: the connection's own sshd process killed by its PID; the tab stays; Enter reconnects.
 SID=$(newest)
