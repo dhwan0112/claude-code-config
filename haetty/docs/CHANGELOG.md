@@ -1,6 +1,29 @@
 # Changelog
 
-## Unreleased: Windows work after 0.4.5 (branch `windows/2026-12-03-pw2`)
+## 0.6.0 (2026-12-03, candidate)
+
+Stage P5 (since 0.5.0), with the Windows work of `windows/2026-12-03-pw2` merged after 0.5.0 (the next section); the
+candidate is checked on Linux under the P1c rule (`docs/history/2026-12-03-p5.md`).
+
+**haetty as an MCP server (stage P5):** `haetty mcp` is a Model Context Protocol server on standard input and output
+for Claude Code and other tools, read-only: `sessions`, `screen`, `events`, `wait`, `workers`, `agents`, `run_log`.
+It sees only the tabs that allow observing (a hidden tab's id is answered like an unknown one), connects to the daemon
+as an observer and never starts one; nothing it does types into a tab, makes a task or answers a permission question.
+`haetty mcp install [--scope user|local|project]` shows Claude Code's own `claude mcp add` and runs it after Enter;
+`uninstall` removes it. How other tools attach, the event log's format and what an HTTPS-only tool would need:
+`docs/CONNECT.md`.
+
+**Connections (stage P5):** the palette's `Connections` shows what Claude Code has connected for the tab's project —
+MCP servers by scope (state "unknown" until checked), skills, commands, subagents, plugins, hook events by name —
+read from Claude Code's files, never written. Each row's Enter runs Claude Code's own command in a new tab (`claude mcp
+get`, `list`, `remove … --scope` after `x`, haetty's own registration); "Add a server…" types `claude mcp add` in a
+shell tab for you to finish. The sidebar's Tools section lists the servers when something is connected.
+
+**Windows:** unverified (`haetty mcp` with piped standard input and output from the windowed executable, `mcp install`
+finding `claude.exe`, the Connections screen; no Windows reference frames for `connections-overlay` and
+`tools-sidebar` yet). Known problems: those of the next section.
+
+## In 0.6.0: Windows work after 0.4.5 (branch `windows/2026-12-03-pw2`)
 
 The Windows PC's session after the PW merge (`docs/history/2026-12-02-pw2.md`); no change of what haetty does for
 its user. Checked on Windows 11 (build 26300) with haetty built natively there. Merged into `main` by kramers on
