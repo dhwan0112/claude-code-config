@@ -58,6 +58,10 @@ one after another, each after 120 s without input, from
 | `windows/lessons.ps1` | `lessons.sh` on Windows, and first the lessons file's lock on NTFS (48 `haetty lesson add` calls, 8 at once); `-LockOnly` runs that part alone, without a window or an idle desktop |
 | `windows/sessions.ps1` | `sessions.sh` on Windows. First without a window (`-NoWindow` runs that part alone, without an idle desktop): fake transcripts written by the script itself (no Python; `-Count 500`, `-BigMB 20`) into a folder shaped like `%USERPROFILE%\.claude` in the run directory, `haetty sessions --json` cold and from the saved index read by a strict JSON parser, every `project` and `transcript` compared with the Windows path as written (one folder spelled four ways, parts that start like JSON escapes, a Hangul folder), names, tokens, subagents, marks, the text list with `~`, nothing written under the Claude folder; the Linux budgets (200 ms, +10 MB) are reported, not failed. Then the overlay in a window: Ctrl+Shift+O and the palette, Enter, `f`, `d`, `r`/`p`/`h` |
 
+`integration off` (a `claude` running in a shell tab without haetty's integration: the sidebar's line, the browser's
+state) does not show on Windows: `fgproc.rs` finds it through `/proc` (the shell's terminal foreground process group
+and that process's command line), and Windows has neither; `sessions.ps1` skips those two checks of `sessions.sh`.
+
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL
 path):
