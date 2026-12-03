@@ -13,7 +13,9 @@
   Ghostty engine; tools\windows-env.ps1, Enter-HaettyLinuxCheckEnv); the native tests in an isolated environment
   (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test; LOCALAPPDATA and APPDATA in the run directory; no claude outside
   it on PATH); the comment check on added lines;
-  tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); the test guard's self-test;
+  tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); tools/check-test-portability.py
+  (the two ways a Linux test breaks on Windows) with the first of `python`, `python3`, `py -3` that runs and says
+  "Python 3" (a Store stub does not; without one the step prints that it is skipped); the test guard's self-test;
   stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
   Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
   number of failed steps. The full output of each step: $HAETTY_TEST_TMP\gate-win\<step>.log.
@@ -34,6 +36,14 @@ function Run([string]$Log, [string[]]$Cmd) {
     & $Cmd[0] @($Cmd | Select-Object -Skip 1) *> $f
     $rc = $LASTEXITCODE
     [pscustomobject]@{ Rc = $rc; Text = (Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue) + ""; File = $f }
+}
+function Get-GatePython {
+    foreach ($c in @(@("python"), @("python3"), @("py", "-3"))) {
+        if (-not (Get-Command $c[0] -ErrorAction SilentlyContinue)) { continue }
+        try { $v = (& $c[0] @($c | Select-Object -Skip 1) --version 2>&1 | Out-String) } catch { continue }
+        if ($LASTEXITCODE -eq 0 -and $v -match '^Python 3\.') { return , $c }
+    }
+    $null
 }
 function Tail([string]$Text, [int]$N = 3) { ($Text -split "`r?`n" | Where-Object { $_ } | Select-Object -Last $N) -join "`n" }
 
@@ -134,6 +144,13 @@ try {
         & $bash tools/check-waits.sh
         if ($LASTEXITCODE -ne 0) { Fail "waits" }
     } else { Write-Host "no bash (Git Bash): the wait check cannot run"; Fail "waits" }
+
+    Step "tests that would break on Windows (tools/check-test-portability.py, RULES #140, #141)"
+    $py = Get-GatePython
+    if ($py) {
+        & $py[0] @($py | Select-Object -Skip 1) -I tools/check-test-portability.py
+        if ($LASTEXITCODE -ne 0) { Fail "test portability" }
+    } else { Write-Host "no Python 3 that runs (python, python3, py -3): the test portability check is skipped (kramers' gate runs it)" }
 
     Step "test-guard self-test (Windows PowerShell 5.1 and PowerShell 7)"
     $r = Run "guard-selftest.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "scripts\test-guard-selftest.ps1"))
