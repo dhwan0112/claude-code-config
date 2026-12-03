@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased: Windows work after 0.5.0 (branch `windows/2026-12-04-pw3`)
+
+The Windows PC's third session (`docs/history/2026-12-04-pw3.md`), on `main` after the PW2 merge; not merged yet.
+Checked on Windows 11 (build 26300) with haetty built natively there. **Protocol 24** (a session names its PTY
+backend).
+
+**Fixes (Windows):** a daemon that is killed or crashes no longer leaves programs of its tabs running: every
+session's programs are in a job object that ends with the daemon (before, a program that was just starting when the
+daemon died stayed behind with its console host; seen with Git Bash, cmd and PowerShell tabs). A tab that is closed
+and a daemon that exits by itself end what they ended before. `haetty handoff --to new-window` no longer keeps the
+command that called it waiting until the new window closes, and its request names the summary file so that Git Bash
+reads the same file. The session browser shows one project for a Windows folder in any spelling (drive-letter case,
+`\` or `/`, a separator at the end) and shortens the home folder in each of them.
+
+**Changes (Windows):** a tab whose session runs in Windows' own console host, because the ConPTY haetty ships could
+not be written or loaded, has a dim `†` after its number in the tab bar, and `haetty status` names the host under
+such a session (`status --json`: `pty` for every session, on Linux too). The settings file the claude proxy writes
+when `claude --settings X` is typed in a shell tab is the user's alone, like the daemon's own files.
+
+**Windows, verified:** the gate (GATE fail=0, 450 native tests, as an administrator and not; the published 0.5.0
+fails one Windows test, the missing reference frame `sessions-overlay`, added here); a real daemon with cmd, Windows
+PowerShell and Git Bash tabs ended by its PID, also while the tabs start programs: nothing left
+(`tests/daemonkill.rs`, `daemon-kill-shells.ps1` 12 of 12; the unfixed build fails both); the session browser's
+`haetty sessions --json` over 508 fake transcripts with Windows paths (`sessions.ps1 -NoWindow`, 31 of 31: 16–18 ms
+from the saved index); `proxy-tab.ps1` 71 of 71; the dim mark seen once in a window.
+
+**Windows, unverified:** the one-hour soak the job object asks for (a PTY-layer change); everything that sends keys
+to a window (`tools/windows-catchup.ps1`: the session browser's overlay, the panel's update, `orchestrator`,
+`settings`, `sidebar`, the soaks); a second window from `handoff --to new-window`.
+
+**Windows, known problems:** with the job, a daemon of another instance started from a tab (`tools\dev-run.ps1` in
+a stable tab) ends when that tab's daemon is killed, and so does a program with a window of its own started from an
+open tab (the person's decision, the record's "For the person"). `integration off` does not show in the session
+browser on Windows.
+
+**Development tools (Windows):** `tools\gate.ps1` runs `tools/check-test-portability.py` where a Python runs;
+`tools\overnight-soak.ps1` runs without WSL (the Windows soak only, `-DryRun`); `scripts/e2e/windows/sessions.ps1`
+and `daemon-kill-shells.ps1`, both in `tools\windows-catchup.ps1`.
+
 ## Unreleased: Windows work after 0.4.5 (branch `windows/2026-12-03-pw2`)
 
 The Windows PC's session after the PW merge (`docs/history/2026-12-02-pw2.md`); no change of what haetty does for
