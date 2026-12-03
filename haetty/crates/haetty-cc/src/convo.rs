@@ -50,6 +50,11 @@ impl Conversation {
         self.path.parent().and_then(|p| p.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
     }
 
+    /// The project as two conversations' projects are compared (`folder_key`).
+    pub fn group_key(&self) -> String {
+        folder_key(&self.project())
+    }
+
     fn read_line(&mut self, line: &str) {
         if line.trim().is_empty() {
             return;
@@ -135,6 +140,17 @@ impl Conversation {
             self.read_line(&String::from_utf8_lossy(&buf));
         }
     }
+}
+
+/// A folder path as two spellings of one folder are compared. A Windows drive path (`X:` then `\` or `/`): ASCII
+/// lower case, `\` for every `/`, no separator at its end, so every byte keeps its place in `path`. Any other path: as
+/// it is.
+pub fn folder_key(path: &str) -> String {
+    let b = path.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
+        return path.to_string();
+    }
+    path.trim_end_matches(['/', '\\']).replace('/', "\\").to_ascii_lowercase()
 }
 
 /// The first thing the person typed: a `user` record of the main conversation that is not a tool result, not meta,
@@ -701,6 +717,49 @@ mod tests {
         assert_eq!(last_change(&p).unwrap().after, "x c c");
         let p = write(&t.0, "c0000000-0000-0000-0000-000000000000", &[user("2026-12-01T10:00:00Z", "no edits")]);
         assert_eq!(last_change(&p), None);
+    }
+
+    #[test]
+    fn windows_paths_are_kept_whole_and_compared_as_one_folder() {
+        let c = Conversation {
+            id: A.into(),
+            path: PathBuf::from(format!(r"C:\Users\me\.claude\projects\C--temp-new-run\{A}.jsonl")),
+            cwd: r"C:\temp\new\run".into(),
+            ai_title: r"paths: C:\temp, \\server\share and a\tb".into(),
+            ..Conversation::default()
+        };
+        assert_eq!(c.project(), r"C:\temp\new\run");
+        let idx = Index { items: vec![c] };
+        assert_eq!(Index::from_text(&idx.to_text()).items, idx.items);
+        assert_eq!(idx.to_text().lines().count(), 2);
+
+        let t = Tmp::new();
+        let proj = t.0.join("projects").join(crate::resume::project_key(r"C:\w\proj"));
+        fs::create_dir_all(&proj).unwrap();
+        let line =
+            r#"{"type":"user","timestamp":"2026-12-01T10:00:00Z","cwd":"c:/w/proj/","message":{"content":"hi"}}"#;
+        write(&proj, B, &[line.into()]);
+        let mut idx = Index::default();
+        idx.refresh(&t.0.join("projects"));
+        let b = idx.get(B).unwrap();
+        assert_eq!(
+            (b.cwd.as_str(), b.project().as_str()),
+            ("c:/w/proj/", "c:/w/proj/"),
+            "the path as Claude Code wrote it"
+        );
+        assert_eq!(b.group_key(), r"c:\w\proj");
+
+        for same in [r"C:\w\proj", r"c:\w\proj", "C:/w/proj", r"C:\w\proj\", "c:/W/Proj/", r"C:\w/proj"] {
+            assert_eq!(folder_key(same), r"c:\w\proj", "{same}");
+        }
+        assert_eq!(folder_key(r"C:\"), "c:");
+        assert_ne!(folder_key(r"C:\w\proj2"), folder_key(r"C:\w\proj"));
+        assert_ne!(folder_key(r"D:\w\proj"), folder_key(r"C:\w\proj"));
+        for as_it_is in
+            ["/w/Proj/", "/w/proj", "", "C:", "C:proj", "c", r"\\server\share\p", "//server/share/p", "-w-proj"]
+        {
+            assert_eq!(folder_key(as_it_is), as_it_is);
+        }
     }
 
     #[test]

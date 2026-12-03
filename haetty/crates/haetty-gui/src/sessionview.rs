@@ -2,7 +2,7 @@
 //! project, most recent first. Grey only; nothing in it reaches the program. Bodies are never shown: the name (haetty's,
 //! Claude Code's, its generated title or the start of the first prompt) and numbers.
 
-use haetty_cc::convo::{Conversation, Mark};
+use haetty_cc::convo::{folder_key, Conversation, Mark};
 use haetty_core::Cell;
 
 use crate::ui::{blank, fit, put, Greys};
@@ -125,11 +125,18 @@ fn short_model(m: &str) -> &str {
 
 /// A folder with the home folder as `~`.
 pub fn home_short(p: &str) -> String {
-    let home = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE")).unwrap_or_default();
-    match p.strip_prefix(home.as_str()) {
-        Some(rest) if !home.is_empty() && (rest.is_empty() || rest.starts_with(['/', '\\'])) => format!("~{rest}"),
-        _ => p.to_string(),
-    }
+    let homes: Vec<String> = ["HOME", "USERPROFILE"].iter().filter_map(|k| std::env::var(k).ok()).collect();
+    short_in(p, &homes)
+}
+
+fn short_in(p: &str, homes: &[String]) -> String {
+    let key = folder_key(p);
+    homes
+        .iter()
+        .map(|h| folder_key(h))
+        .filter(|h| !h.is_empty() && key.starts_with(h.as_str()))
+        .find_map(|h| p.get(h.len()..).filter(|rest| rest.is_empty() || rest.starts_with(['/', '\\'])))
+        .map_or_else(|| p.to_string(), |rest| format!("~{rest}"))
 }
 
 fn words_match(q: &str, text: &str) -> bool {
@@ -231,15 +238,15 @@ impl SessionView {
                 }
             }
         }
-        let mut groups: Vec<(String, Vec<usize>)> = vec![];
+        let mut groups: Vec<(String, String, Vec<usize>)> = vec![];
         for &i in shown.iter().filter(|&&i| !pinned.contains(&i) && !is_child(i)) {
-            let p = self.items[i].conv.project();
-            match groups.iter_mut().find(|(g, _)| *g == p) {
-                Some((_, v)) => v.push(i),
-                None => groups.push((p, vec![i])),
+            let key = self.items[i].conv.group_key();
+            match groups.iter_mut().find(|(k, _, _)| *k == key) {
+                Some((_, _, v)) => v.push(i),
+                None => groups.push((key, self.items[i].conv.project(), vec![i])),
             }
         }
-        for (g, members) in groups {
+        for (_, g, members) in groups {
             rows.push(Row::Gap);
             rows.push(Row::Group(home_short(&g)));
             for i in members {
@@ -570,6 +577,56 @@ mod tests {
         assert!(row.contains("  1m  open") && row.contains("opus-5-5") && row.contains("12k tok"), "{row}");
         assert!(t[pos("worker job")].contains("detached"));
         assert_eq!(v.current_id().as_deref(), Some("c2"));
+    }
+
+    fn groups(v: &SessionView) -> Vec<&str> {
+        v.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Group(g) => Some(g.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_group_for_a_windows_folder_in_any_spelling() {
+        let spellings = [r"C:\w\p", r"c:\w\p", "C:/w/p", r"C:\w\p\", r"C:\W\P", r"C:\w\q", "/w/p", "/W/p", "/w/p/"];
+        let items: Vec<Item> = spellings
+            .iter()
+            .enumerate()
+            .map(|(i, cwd)| {
+                item(&format!("c{i}"), cwd, &format!("conversation {i}"), 60_000 * (i as u64 + 1), Place::Closed)
+            })
+            .collect();
+        let v = SessionView::new(items, NOW, String::new());
+        assert_eq!(
+            groups(&v),
+            [r"C:\w\p", r"C:\w\q", "/w/p", "/W/p", "/w/p/"],
+            "a drive path in one group; others as they are"
+        );
+        let t = texts(&v);
+        let at = |s: &str| t.iter().position(|l| l.contains(s)).unwrap_or_else(|| panic!("{s} in {t:?}"));
+        assert!((0..5).all(|i| at(&format!("conversation {i}")) < at(r"C:\w\q")), "{t:?}");
+        assert!(at(r"C:\w\q") < at("conversation 5") && at("conversation 5") < at("/w/p"));
+    }
+
+    #[test]
+    fn the_home_folder_is_short_in_any_windows_spelling() {
+        let short = |p: &str, homes: &[&str]| short_in(p, &homes.iter().map(|h| h.to_string()).collect::<Vec<_>>());
+        assert_eq!(short("/home/u/p", &["/home/u"]), "~/p");
+        assert_eq!(short("/home/u", &["/home/u"]), "~");
+        assert_eq!(short("/home/u2/p", &["/home/u"]), "/home/u2/p");
+        assert_eq!(short("/home/U/p", &["/home/u"]), "/home/U/p");
+        assert_eq!(short("/w/p", &[]), "/w/p");
+        assert_eq!(short("/w/p", &[""]), "/w/p");
+        assert_eq!(short(r"C:\Users\me\p", &[r"C:\Users\me"]), r"~\p");
+        assert_eq!(short(r"C:\Users\meow\p", &[r"C:\Users\me"]), r"C:\Users\meow\p");
+        assert_eq!(short(r"c:\users\me\p", &[r"C:\Users\me"]), r"~\p");
+        assert_eq!(short("C:/Users/me/p", &[r"C:\Users\me"]), "~/p");
+        assert_eq!(short(r"C:\Users\me\p", &[r"C:\Users\me\"]), r"~\p");
+        assert_eq!(short(r"C:\Users\me", &["C:/Users/me/"]), "~");
+        assert_eq!(short(r"C:\Users\me\p", &["/c/Users/me", r"C:\Users\me"]), r"~\p", "HOME in another form");
     }
 
     #[test]
