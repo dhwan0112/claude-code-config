@@ -4,7 +4,7 @@
 //! The boundary is in the type, not only in the role: [`ObserverClient`] says
 //! `Hello` with [`Role::Observe`] and can then send only the requests of
 //! [`Request`] — the event log, one observable session's screen, the session
-//! list. It has no method that takes a [`ClientMsg`], no session handle and
+//! list, one observable session's Claude Code state (stage P5, for `haetty mcp`). It has no method that takes a [`ClientMsg`], no session handle and
 //! no input, create, close or settings path; nothing a caller passes can
 //! become another message. (The daemon checks the role as well, so even a
 //! hand-made Observe connection cannot type: §3.7.)
@@ -15,13 +15,16 @@ use std::time::Duration;
 use crate::client::ConnectError;
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
-use crate::wire::{read_msg, write_msg, ClientMsg, DaemonMsg, LogEvent, Role, ScreenView, SessionInfo, MAGIC, VERSION};
+use crate::wire::{
+    read_msg, write_msg, ClaudeInfo, ClientMsg, DaemonMsg, LogEvent, Role, ScreenView, SessionInfo, MAGIC, VERSION,
+};
 
 /// The only messages an observer can send.
 enum Request {
     ReadEvents { cursor: u64, follow: bool },
     GetScreen { session: String },
     ListSessions,
+    GetClaude { session: String },
 }
 
 impl From<Request> for ClientMsg {
@@ -30,6 +33,7 @@ impl From<Request> for ClientMsg {
             Request::ReadEvents { cursor, follow } => ClientMsg::ReadEvents { cursor, follow },
             Request::GetScreen { session } => ClientMsg::GetScreen { session },
             Request::ListSessions => ClientMsg::ListSessions,
+            Request::GetClaude { session } => ClientMsg::GetClaude { session },
         }
     }
 }
@@ -132,11 +136,21 @@ impl ObserverClient {
             _ => None,
         })
     }
+
+    /// An observable session's Claude Code state with its agent table; `PermissionDenied` when observing it is off.
+    pub fn claude(&mut self, session: &str) -> io::Result<ClaudeInfo> {
+        self.send(Request::GetClaude { session: session.to_owned() })?;
+        let want = session.to_owned();
+        self.answer(|m| match m {
+            DaemonMsg::ClaudeState { session, info } if session == want => Some(*info),
+            _ => None,
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    /// The observer's source names no message beyond its three requests and
+    /// The observer's source names no message beyond its four requests and
     /// `Hello`: no input, create, close or settings message can be built here.
     #[test]
     fn observer_cannot_build_other_messages() {
@@ -150,7 +164,7 @@ mod tests {
             })
             .collect();
         let allowed: std::collections::BTreeSet<&str> =
-            ["Hello", "ReadEvents", "GetScreen", "ListSessions"].into_iter().collect();
+            ["Hello", "ReadEvents", "GetScreen", "ListSessions", "GetClaude"].into_iter().collect();
         assert_eq!(used, allowed);
         assert!(!code.contains("RemoteHandle") && !code.contains("Origin"), "no input types");
     }
