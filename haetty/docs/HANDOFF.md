@@ -10,15 +10,17 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 ## 1. Current state
 
-- **Version** 0.6.0 candidate **`f5cb1c3`** (P5, 2026-12-03; not tagged: the person tags, its record has the
-  commands). 0.5.0: **`haetty-v0.5.0` = `2d52b71`** (P4; tagged, signed and published by the person 2026-12-02,
-  Latest; manifest read 2026-12-03: 0.5.0, `2d52b719f3d9`, protocol 23). 0.4.5 = `4c8ef5d` (the PW merge), published
-  2026-12-02 too. Since then on `main`: the PW2 merge (`windows/2026-12-03-pw2`, no version change; its record).
-  0.4.4: `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
-- **Stable (installed by the user):** kramers has **v0.4.2 (`6005817`)**, installed and running (seen read-only
-  2026-12-03, 0.4.3 to 0.5.0 published but not installed; `~/.local/bin/haetty` and the running processes are `0.4.2-6005817915d0`). 0.4.1 came 2026-11-22 from
-  the settings panel's Updates; older versions stay for rollback. This line changes only
-  when the user installs another.
+- **Version** 0.6.1 candidate **`b8b2d40`** (the PW3 merge, 2026-12-03, protocol 24; not tagged: the person tags,
+  its record has the commands). 0.6.0: **`haetty-v0.6.0` = `f5cb1c3`** (P5; tagged, signed and published by the
+  person 2026-12-03, Latest; manifest read 2026-12-03: 0.6.0, `f5cb1c39499f`, protocol 23). 0.5.0 = `2d52b71` (P4)
+  and 0.4.5 = `4c8ef5d` (the PW merge), published 2026-12-02. 0.4.4: `9e1405c` (PL); 0.4.3 (`9cded3e`), 0.4.2
+  (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
+- **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
+  2026-12-03 20:3x: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
+  for rollback. This line changes only when the user installs another.
+- **Pushed commits that fail the gate:** P5's `149fe21`..`4ccbd00` (0.6.0 included) fail the gate's step "tests that
+  would break on Windows" (`toolset.rs`, a path in JSON; fixed `84572a0`); they went in with `git commit` and
+  check-range did not run that step then (RULES #143 since `3d03df0`; check-range judges them as before).
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
   values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
@@ -49,7 +51,8 @@ Stages:
   candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md). **P4**: [history/2026-12-02-p4.md](history/2026-12-02-p4.md).
   **PW2 merge** (kramers, 2026-12-03): [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md).
   **P5** (2026-12-03): `haetty mcp`, the Connections screen, [CONNECT.md](CONNECT.md), the Rakazo route, 0.6.0
-  candidate: [history/2026-12-03-p5.md](history/2026-12-03-p5.md).
+  candidate: [history/2026-12-03-p5.md](history/2026-12-03-p5.md). **PW3 merge** (kramers, 2026-12-03), the Linux
+  fixes after it, 0.6.1 candidate: [history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
   to "Done" (`docs/OPERATING.md`).
@@ -63,25 +66,29 @@ Stages:
      with 1-3.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` and `windows/2026-12-03-pw2` are merged (`6b1ded8`, `8460446`);
-  **`windows/2026-12-04-pw3`** (on `8ba1dcc`, record [history/2026-12-04-pw3.md](history/2026-12-04-pw3.md); its "For
-  kramers": protocol 24, three protected-area commits) waits for the Linux gate and the merge.
+  `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`); the next branch is
+  **`windows/2026-12-05-pw4`** on the new `main` (its brief: "For the Windows PC" in
+  [history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md)).
   - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window; nothing
     below ran in a window yet): `sidebar`, `title-save`, `real-claude`, `lessons`, `sessions` (its window half),
     `kill-shells`, `update` (the panel's forms), `orchestrator`, `settings`, `focus-probe`, the soaks; a display
     scale other than 100 % and a non-elevated window.
   - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
     object (`28f3108`, PTY layer) and for `3cf5291`.
-  - The person decides (the record's "For the person"): with the session job, a daemon of another instance started
-    from a tab ends with that tab's daemon when it is killed, and so does a program with a window of its own started
-    from an open tab; `integration off` on Windows (a proposal; the README says it does not show there).
+  - Decided by the person (2026-12-03): the session job's rows 9 and 10 stay (README, SELF-HOSTING); the console
+    host shows as the tab's `†` and in `haetty status` only. Open: `integration off` on Windows (a proposal).
   - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT; the rest is
     tested without a window); a real Claude Code with the editor server and with Ctrl+C in a proxied tab; the
     night-run items from P9 (`NOT-RUN (foreground)`, the hand-over). The night run needs no WSL any more
     (`tools/overnight-soak.ps1`: its dry run passed, a real night was not run).
   - Test files: all moved; Unix only on purpose: the list in [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md).
   - P5 (2026-12-03): reference frames `connections-overlay`, `tools-sidebar` (new); `haetty mcp` started by Claude
-    Code with pipes (the windowed executable's standard handles); `haetty mcp install` finding `claude.exe`.
+    Code with pipes (the windowed executable's standard handles); `haetty mcp install` finding `claude.exe`; the
+    Connections screen's project lookup in `.claude.json` (`toolset.rs` compares the folder as spelled).
+  - PW3 merge (2026-12-03): the Linux fixes on Windows (exit 2, `worker-command` quotes with a `C:\Program Files`
+    path, a transcript without `cwd`, `exe_path` for a new window); `spawn_daemon`'s inheritable standard handles;
+    which `.claude` Claude Code uses when `HOME` and `USERPROFILE` differ; UNC paths; `Task::is_folder` and
+    `diffview::shown` compare exact spellings (the PW3 record's "For kramers" 7, 8).
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
@@ -150,7 +157,7 @@ Testing and Claude Code:
 - Fullscreen Claude Code: Ctrl+C with a selection copies; a test that drags must not expect Ctrl+C twice to exit.
 - Claude Code's double Ctrl+C window is 700–1500 ms; right after start a second press may be missed: wait a few seconds.
 - Two private Xvfb on the same display number share the abstract X socket across `unshare -rm` (T4): `xvfb.sh` picks a free one.
-- check-range of commits before `0a23bf0` / K2 on kramers needs GNU `cat` and no session markers: `check-range.sh` sets both (P1c). Commits `8dd43d1`–`f17926a` (P3c to PX's start) fail `tests/ide.rs` one run in sixteen (its wrong token could be the right one; fixed `1a74f43`, PX): rerun such a FAIL.
+- check-range of commits before `0a23bf0` / K2 on kramers needs GNU `cat` and no session markers: `check-range.sh` sets both (P1c). Commits `8dd43d1`–`f17926a` (P3c to PX's start) fail `tests/ide.rs` one run in sixteen (its wrong token could be the right one; fixed `1a74f43`, PX): rerun such a FAIL. `haetty-daemon`'s `friction_reaches_the_event_log` failed twice under load (P5's finish, the PW3 candidate's check-range beside run-all) and passes alone (40 of 40 under CPU load): rerun; check-range keeps a failing test's output since PW3 (`check-<hash>.test.log` in the kept run folder).
 - Unix socket paths are limited to 108 bytes: keep `HAETTY_TEST_TMP` short (the gate refuses > 32 characters).
 - Never probe an older haetty with a new subcommand: it opens a window and reaches the running daemon; grep `--help` (PU).
 - Asking a daemon whether it still runs by connecting keeps it busy (no idle exit): watch its PID instead (PU).
@@ -200,15 +207,8 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 
 ### 6.1 Manual checks (by a person; regrouped 2026-11-05 after the rename)
 
-Re-check on 0.3.1 (kramers 2026-11-09): 7, 12 and 25 (X11, 200 %); K2 (a dev GUI tab started from Claude Code, with
-the inherited markers); the K3 items (tab names, the zombie, the settings directory, a resumed report, the `CCTERM_*` names).
-
-**Results so far** (newest first; files in [`docs/checks/`](checks/)):
-
-| Date, machine, build | Pass | Fail | Pending | File |
-|---|---|---|---|---|
-| 2026-11-06 kramers (ThinkPad T480, Ubuntu 26.04 GNOME Wayland, lid closed, one monitor at 125 %), 0.1.1 | 3, 9, 10 | **7** (window size at a fractional scale: §6.0) | 1 (automatic part passes), 2 (n/a: no ccterm), 4–6, 8 (copying works), 11–17 | [2026-11-06-kramers.md](checks/2026-11-06-kramers.md) |
-| 2026-11-09 kramers (ThinkPad T480, Ubuntu 26.04 GNOME Wayland, lid closed, one monitor at 125 %), 0.2.0 (`63822de`) | 1, 3–6, 8–11, 13–17 (17 except the reboot), 25 (Wayland), 26–28 | **7**, **12** | 2 (not applicable), 17 (reboot), 25 (X11, 200 %); not run: 18–24, 29, 31 | [checks/2026-11-09-kramers.md](checks/2026-11-09-kramers.md) |
+The re-check list of 0.3.1 and the results table (kramers 2026-11-06 and 2026-11-09, files in [`docs/checks/`](checks/)):
+[history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md), "Moved from HANDOFF".
 
 What automation could not show: real keyboards, IMEs, displays, desktops,
 and a logged-in Claude Code (the tests use a fake key, so Claude Code never
