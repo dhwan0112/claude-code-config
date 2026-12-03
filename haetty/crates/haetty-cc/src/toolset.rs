@@ -238,13 +238,13 @@ mod tests {
         std::fs::create_dir_all(proj.join(".git")).unwrap();
         std::fs::create_dir_all(&sub).unwrap();
         let places = Places { config_dir: home.join(".claude"), claude_json: home.join(".claude.json") };
+        let proj_key = proj.display().to_string();
         write(
             &places.claude_json,
             &format!(
                 r#"{{"oauthAccount":{{"emailAddress":"x"}},"mcpServers":{{"u1":{{"type":"stdio","command":"/bin/u1","env":{{"KEY":"secret-u"}}}},"both":{{"command":"b"}}}},
-                "projects":{{"{}":{{"mcpServers":{{"l1":{{"type":"http","url":"https://h/?token=secret-l","headers":{{"Authorization":"secret-h"}}}},"both":{{"command":"b"}}}}}},
+                "projects":{{{proj_key:?}:{{"mcpServers":{{"l1":{{"type":"http","url":"https://h/?token=secret-l","headers":{{"Authorization":"secret-h"}}}},"both":{{"command":"b"}}}}}},
                 "/elsewhere":{{"mcpServers":{{"other":{{"command":"o"}}}}}}}}}}"#,
-                proj.display()
             ),
         );
         write(&proj.join(".mcp.json"), r#"{"mcpServers":{"p1":{"url":"https://p"},"p2":{"type":"sse","url":"u"}}}"#);
