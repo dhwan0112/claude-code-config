@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.6.1 (2026-12-03, candidate)
+## Unreleased (P6)
+
+- Observe-only adapters (`haetty_proto::ObserverClient`, so `haetty mcp`): a session whose observing is off is listed
+  as its id alone (`observable: false`, every other field empty); before, the list carried its folder, arguments,
+  title and PTY. haetty's own commands still see every session.
+
+## 0.6.1 (2026-12-03)
 
 The Windows work of `windows/2026-12-04-pw3` merged after 0.6.0 (the next section), and the Linux fixes of its merge
 (`docs/history/2026-12-03-pw3-merge.md`); checked on Linux under the P1c rule.

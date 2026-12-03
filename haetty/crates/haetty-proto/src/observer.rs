@@ -4,7 +4,8 @@
 //! The boundary is in the type, not only in the role: [`ObserverClient`] says
 //! `Hello` with [`Role::Observe`] and can then send only the requests of
 //! [`Request`] — the event log, one observable session's screen, the session
-//! list, one observable session's Claude Code state (stage P5, for `haetty mcp`). It has no method that takes a [`ClientMsg`], no session handle and
+//! list (a session whose observing is off reduced to its id), one observable session's Claude Code state (stage P5, for
+//! `haetty mcp`). It has no method that takes a [`ClientMsg`], no session handle and
 //! no input, create, close or settings path; nothing a caller passes can
 //! become another message. (The daemon checks the role as well, so even a
 //! hand-made Observe connection cannot type: §3.7.)
@@ -16,7 +17,8 @@ use crate::client::ConnectError;
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
 use crate::wire::{
-    read_msg, write_msg, ClaudeInfo, ClientMsg, DaemonMsg, LogEvent, Role, ScreenView, SessionInfo, MAGIC, VERSION,
+    read_msg, write_msg, Attention, ClaudeInfo, ClientMsg, DaemonMsg, LogEvent, MessageMarks, Role, ScreenView,
+    SessionInfo, SessionState, MAGIC, VERSION,
 };
 
 /// The only messages an observer can send.
@@ -128,13 +130,21 @@ impl ObserverClient {
         })
     }
 
-    /// The daemon's sessions (with their `observable` flag).
+    /// The daemon's sessions. One whose observing is off keeps only its `id` and `observable: false`; its other
+    /// fields are empty or zero and say nothing (DESIGN.md §6.1; the local commands read the whole list through
+    /// [`Client`](crate::Client)).
     pub fn sessions(&mut self) -> io::Result<Vec<SessionInfo>> {
         self.send(Request::ListSessions)?;
-        self.answer(|m| match m {
+        let all = self.answer(|m| match m {
             DaemonMsg::Sessions(v) => Some(v),
             _ => None,
-        })
+        })?;
+        Ok(all.into_iter().map(|s| if s.observable { s } else { reduced(s.id) }).collect())
+    }
+
+    /// The sessions that allow observing, whole; the others are not named.
+    pub fn observable_sessions(&mut self) -> io::Result<Vec<SessionInfo>> {
+        Ok(self.sessions()?.into_iter().filter(|s| s.observable).collect())
     }
 
     /// An observable session's Claude Code state with its agent table; `PermissionDenied` when observing it is off.
@@ -145,6 +155,32 @@ impl ObserverClient {
             DaemonMsg::ClaudeState { session, info } if session == want => Some(*info),
             _ => None,
         })
+    }
+}
+
+fn reduced(id: String) -> SessionInfo {
+    SessionInfo {
+        id,
+        program: String::new(),
+        title: String::new(),
+        cwd: String::new(),
+        state: SessionState::Running,
+        created_ms: 0,
+        pid: None,
+        cols: 0,
+        rows: 0,
+        args: vec![],
+        attached: 0,
+        claude_session: String::new(),
+        attention: Attention::None,
+        busy: false,
+        turns: 0,
+        background: 0,
+        report: None,
+        observable: false,
+        scrollback: 0,
+        messages: MessageMarks::default(),
+        pty: String::new(),
     }
 }
 

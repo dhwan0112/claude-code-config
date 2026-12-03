@@ -71,7 +71,15 @@ approved for this scope.
   can only build `ReadEvents`, `GetScreen`, `ListSessions` and (stage P5,
   protected area, approved) `GetClaude`. It has no
   method taking a `ClientMsg`, no session handle and no input. A unit test
-  checks its source for exactly those message names.
+  checks its source for exactly those message names. Its session list
+  (protected area, approved 2026-12-03 before P6) reduces a session whose
+  observing is off to its `id` and `observable: false`, the other fields
+  empty; `observable_sessions` leaves such sessions out. The daemon itself
+  still answers `ListSessions` with every session to every role: haetty's
+  local commands (`status`, `workers`, `wait worker`, `agents`, `sessions`)
+  read the whole list through the full client as Observe. Whether the
+  daemon should apply the rule (with P7, where a remote client's role is the
+  boundary) is the person's decision in P7's design.
   `haetty events` / `haetty screen` use it. The older `haetty status
   --screen` (local scripts and tests) still reads any session through the
   full client's Observe `Attach`; adapters must not use it.
@@ -81,7 +89,7 @@ approved for this scope.
   input and output, read-only tools over `ObserverClient` alone (a unit test
   checks its source names no other client, role or message). A session that
   is not observable is in no answer and its id is answered like an unknown
-  one. Tests: `crates/haetty-gui/tests/mcp.rs`. How tools attach:
+  one (from `observable_sessions`; mcp has no filter of its own). Tests: `crates/haetty-gui/tests/mcp.rs`. How tools attach:
   [CONNECT.md](../CONNECT.md).
 
 ## 8. Orchestrator (milestone 4, first step)

@@ -2,7 +2,7 @@
 //! written by hand, one message per line. Every tool only reads: the tabs that allow observing, a tab's screen, the
 //! event log, a wait for one condition, the worker and agent tables, the saved run logs. It talks to the daemon only
 //! through [`ObserverClient`] (role Observe), never starts a daemon, and a tab whose observing is off does not exist
-//! for it: it is in no list and its id is answered like an unknown one. No tool types into a tab, makes a task or
+//! for it (the type's `observable_sessions`): it is in no list and its id is answered like an unknown one. No tool types into a tab, makes a task or
 //! answers a permission question.
 //!
 //! `haetty mcp install` / `uninstall` show Claude Code's own command that registers or removes this server, and run it
@@ -346,9 +346,8 @@ fn observer() -> Result<ObserverClient, String> {
     crate::cli::observer("mcp")
 }
 
-/// The daemon's sessions that allow observing; the others are left out here and nowhere named.
 fn visible(o: &mut ObserverClient) -> Result<Vec<SessionInfo>, String> {
-    Ok(o.sessions().map_err(|e| format!("haetty mcp: {e}"))?.into_iter().filter(|s| s.observable).collect())
+    o.observable_sessions().map_err(|e| format!("haetty mcp: {e}"))
 }
 
 /// The one observable session whose id starts with `want`.
@@ -454,12 +453,11 @@ fn wait(a: &Json) -> Result<String, String> {
     line(crate::wait::wait(&cond, timeout))
 }
 
-/// The worker rows an observer may see: a task whose session does not allow observing is left out.
+/// The worker rows an observer may see: a task with an observable session. A task whose session cannot be seen —
+/// observing off, or the session gone — is left out: the reduced list cannot tell the two apart.
 fn worker_rows(o: &mut ObserverClient) -> Result<Vec<crate::coord::Row>, String> {
-    let all = o.sessions().map_err(|e| format!("haetty mcp: {e}"))?;
-    let rows = crate::coord::rows(&crate::tasks::load_all(&crate::tasks::dir()), &all);
-    let seen: HashSet<&str> = all.iter().filter(|s| s.observable).map(|s| s.id.as_str()).collect();
-    Ok(rows.into_iter().filter(|r| r.session.as_deref().is_none_or(|s| seen.contains(s))).collect())
+    let rows = crate::coord::rows(&crate::tasks::load_all(&crate::tasks::dir()), &visible(o)?);
+    Ok(rows.into_iter().filter(|r| r.session.is_some()).collect())
 }
 
 fn workers() -> Result<String, String> {
@@ -660,6 +658,8 @@ mod tests {
             assert!(!code.contains(word), "mcp.rs names {word}");
         }
         assert!(code.contains("crate::cli::observer(\"mcp\")"));
+        let flag = code.match_indices(".observable").any(|(i, w)| !code[i + w.len()..].starts_with('_'));
+        assert!(!code.contains(".sessions()") && !flag, "the list comes filtered from the type");
     }
 
     #[test]

@@ -211,7 +211,7 @@ fn observe_only_interface() {
 }
 
 #[test]
-fn an_observer_lists_every_session_with_its_fields_today() {
+fn an_observer_sees_a_hidden_session_only_as_its_id() {
     let dir = haetty_testkit::run_dir("observe-list");
     let ep = endpoint(&dir, "observe-list");
     let mut d = daemon(&dir, &ep);
@@ -232,11 +232,22 @@ fn an_observer_lists_every_session_with_its_fields_today() {
     assert!(ids.contains(&hidden.as_str()) && ids.contains(&shown.as_str()), "{ids:?}");
     let h = list.iter().find(|s| s.id == hidden).unwrap();
     assert!(!h.observable);
-    assert!(!h.program.is_empty());
-    assert!(h.args.iter().any(|a| a.contains("hidden-arguments")), "{:?}", h.args);
-    assert!(h.cwd.contains("hidden folder"), "{}", h.cwd);
-    assert!(if cfg!(windows) { !h.pty.is_empty() } else { h.pty == "unix-pty" }, "{}", h.pty);
+    assert!(h.program.is_empty() && h.args.is_empty() && h.cwd.is_empty() && h.title.is_empty(), "{h:?}");
+    assert!(h.pty.is_empty() && h.pid.is_none() && h.claude_session.is_empty() && h.report.is_none(), "{h:?}");
+    assert!(!format!("{list:?}").contains("hidden"), "nothing of the hidden session but its id: {list:?}");
+    let v = list.iter().find(|s| s.id == shown).unwrap();
+    assert!(v.observable && !v.program.is_empty() && v.args.iter().any(|a| a.contains("shown")), "{v:?}");
+    let seen: Vec<String> = o.observable_sessions().unwrap().into_iter().map(|s| s.id).collect();
+    assert_eq!(seen, std::slice::from_ref(&shown));
 
+    let full = c.list_sessions().unwrap();
+    let h = full.iter().find(|s| s.id == hidden).unwrap();
+    assert!(h.args.iter().any(|a| a.contains("hidden-arguments")) && h.cwd.contains("hidden folder"), "{h:?}");
+    let local = Client::connect(&ep, Role::Observe, "status").unwrap();
+    let h2 = local.list_sessions().unwrap().into_iter().find(|s| s.id == hidden).unwrap();
+    assert!(h2.cwd.contains("hidden folder"), "the local commands keep the whole list: {h2:?}");
+
+    drop(local);
     drop(o);
     common::close_sessions(&c);
     d.kill().unwrap();
