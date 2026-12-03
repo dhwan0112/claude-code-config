@@ -45,7 +45,8 @@ Since stage PW (2026-12-02) the Windows PC builds and tests natively: `pwsh -Fil
 runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on Windows (without WSL)"), and
 `scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe>` checks the claude proxy in four shells. The GUI scripts
 (`tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `coordinator`, `select`, `inline-diff`, `messages`,
-`title-save`, `real-claude-check`, `lessons`, `update`, `soak`; shared helpers in `lib.ps1`, `kit.ps1`, `idle.ps1`) run
+`title-save`, `real-claude-check`, `lessons`, `sessions`, `update`, `soak`; shared helpers in `lib.ps1`, `kit.ps1`,
+`idle.ps1`) run
 one after another, each after 120 s without input, from
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\windows-catchup.ps1` (result: `%PUBLIC%\haetty-catchup\latest.txt`;
 `-DryRun`, `-Only a,b`, `-NoBuild`). The way below (building in WSL, copying the test executables) is the older one.
@@ -55,6 +56,7 @@ one after another, each after 120 s without input, from
 | `windows/title-save.ps1` | `title-save.sh` on Windows: cmd's own title (`<title> - <command line>`) and a PowerShell title set from the typed line stay on the window and never reach `tabs\last.tsv`, `closed.tsv`, `previous.tsv`, the state folder or the GUI log; a line an older version saved goes at the next save |
 | `windows/real-claude-check.ps1` | `real-claude.ps1`, the helper a real Claude Code run dot-sources (`Get-RealClaudePath`, `Confirm-RealClaudeTrust`): a `versions\X.Y.Z` claude (no `.exe`, as the native install names it) started through a link named `claude.exe`, the folder-trust question answered Down then Enter on Yes (a compiled fake with 2.1.334's question; no Python) |
 | `windows/lessons.ps1` | `lessons.sh` on Windows, and first the lessons file's lock on NTFS (48 `haetty lesson add` calls, 8 at once); `-LockOnly` runs that part alone, without a window or an idle desktop |
+| `windows/sessions.ps1` | `sessions.sh` on Windows. First without a window (`-NoWindow` runs that part alone, without an idle desktop): fake transcripts written by the script itself (no Python; `-Count 500`, `-BigMB 20`) into a folder shaped like `%USERPROFILE%\.claude` in the run directory, `haetty sessions --json` cold and from the saved index read by a strict JSON parser, every `project` and `transcript` compared with the Windows path as written (one folder spelled four ways, parts that start like JSON escapes, a Hangul folder), names, tokens, subagents, marks, the text list with `~`, nothing written under the Claude folder; the Linux budgets (200 ms, +10 MB) are reported, not failed. Then the overlay in a window: Ctrl+Shift+O and the palette, Enter, `f`, `d`, `r`/`p`/`h` |
 
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL

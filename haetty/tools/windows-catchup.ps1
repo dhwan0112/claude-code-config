@@ -20,6 +20,8 @@
 #        title-save    a cmd and a PowerShell title showing the running command: never in the tab sets or the log
 #        real-claude   real-claude-check.ps1: the folder-trust question (Down, then Enter on Yes), a versions\X.Y.Z claude
 #        lessons       the lessons file's lock on NTFS, the mark, the note line, the Lessons overlay, encode, --rule
+#        sessions      the session browser: `haetty sessions --json` over fake transcripts in a test %USERPROFILE%\.claude
+#                      (Windows paths), then the overlay: Ctrl+Shift+O, the palette, Enter, f, d, r, p, h
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
 #                      the two test versions): Download and install, Restart now, Roll back, a version that ends at
 #                      once, the single file replaced
@@ -72,6 +74,7 @@ $items = @(
     @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
+    @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
     @{ name = "soak-native"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-native.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "native" }
