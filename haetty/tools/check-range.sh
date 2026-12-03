@@ -109,7 +109,8 @@ for c in $commits; do
     if [ $test = 1 ]; then
       out=$(cargo test 2>&1)
       if echo "$out" | grep -qE 'FAILED|panicked|^error(\[|:)' || ! echo "$out" | grep -q '^test result'; then
-        why="${why:+$why; }test: $(echo "$out" | grep -E '^test .* FAILED|^error' | head -3 | paste -sd' ' | cut -c1-160)"
+        echo "$out" > "$wt.test.log"
+        why="${why:+$why; }test: $(echo "$out" | grep -E '^test .* FAILED|^error' | head -3 | paste -sd' ' | cut -c1-160) (output: $wt.test.log)"
         steps="$steps test"
       fi
     fi
