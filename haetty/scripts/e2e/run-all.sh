@@ -2,7 +2,7 @@
 # Every end-to-end check of a release build, Linux (Xvfb): the regression run, DESIGN §2.3 (system and integrated
 # decorations), theme change, the integrated title row, the repaint after an unmap and map, underlines and hyperlinks, tab features, the orchestrator, the GUI after a daemon crash, the shell tabs' processes after a SIGKILL to the daemon,
 # the first window at 100–200 % scale, the settings button and panel, the in-app update (two test builds, a local release server),
-# the sidebar, the diff overlay, haetty as Claude Code's editor, text selection, the coordinator commands, the messages between sessions
+# the sidebar, the diff overlay, haetty as Claude Code's editor, text selection, the keypad's bytes with Num Lock off and on, the coordinator commands, the messages between sessions
 # the lessons (corrections to checks) and the session browser.
 #   HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=native] scripts/e2e/run-all.sh [--no-build]
 # Prints each check's FAIL lines and TOTAL; exits with the number of scripts that had a failure (77: no Xvfb).
@@ -50,6 +50,7 @@ run bash "$here/sidebar.sh"
 run bash "$here/diff.sh"
 run bash "$here/ide.sh"
 run bash "$here/select.sh"
+run bash "$here/keypad.sh"
 run bash "$here/inline-diff.sh"
 run bash "$here/coordinator.sh"
 run bash "$here/messages.sh"

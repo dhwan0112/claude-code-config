@@ -24,6 +24,7 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/tabs.sh /t
 | `sessions.sh` | the session browser: 500 fake transcripts and a big one (`fake-transcripts.py`, `SESS_BIG_MB`), `haetty sessions --json` cold and from the saved index (200 ms, +10 MB), Ctrl+Shift+O and the palette, Enter continues once then goes to the tab, `f` forks, `r`/`p`/`h` in haetty's state folder only, a claude without the integration found by its project |
 | `ide.sh` | `ide-integration`: a fake Claude Code's Edit proposals open the diff overlay; `a`, `d`, Esc; the lock file |
 | `select.sh` | text selection: drag, double and triple click, Shift+click, Alt+drag, Ctrl+Shift+C, the primary selection and middle click, the scrollback, Shift with mouse reporting, the alternate screen, the diff overlay (Xvfb's clipboard only) |
+| `keypad.sh` | the keypad's bytes in a tab through the X server's Num Lock (xdotool): with Num Lock off the navigation keys (02649c6; nothing before it), with it on the digits, in the normal and the application keypad mode (DECKPAM) |
 | `inline-diff.sh` | Claude Code's edit blocks redrawn side by side (a fake claude with blocks of Claude Code 2.1.330's shape and its hooks): docked sidebar, `haetty screen` unchanged, a late hook, the mark, a copy of one side, unified, narrow windows, 0 input bytes, 0 resizes |
 | `orchestrator.sh` | tasks, worker tabs in worktrees, reports and states, message gating, worktree removal |
 | `daemon-crash.sh` | the GUI when its daemon is killed: window, hint, tab sets kept, no orphans, restore |
