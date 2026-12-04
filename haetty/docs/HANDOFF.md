@@ -70,7 +70,7 @@ Stages:
   `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`);
   **`windows/2026-12-05-pw4`** is pushed and waits for its merge: [history/2026-12-05-pw4.md](history/2026-12-05-pw4.md)
   ("For kramers": Linux behaviour that changes, a PTY-layer change; the list this one replaced). **Open first:** a
-  haetty-pty test that fails on this PC when started from a new console window (the gate: 0, then 1; its record).
+  haetty-pty test fails on this PC from a new console window, `main`'s code too (the gate: 0, then 1; its record).
   - **The catch-up ran once on an idle desk** (2026-12-04, pw3's `9f3be53`, elevated): 13 items passed, 5 failed,
     none through the job object. PW4 fixed two product faults (a keypad key with Num Lock off typed nothing in a tab;
     a worker kept the coordinator tab's proxy on `Path`) and the scripts. **Owed, each on an empty desk** (the
