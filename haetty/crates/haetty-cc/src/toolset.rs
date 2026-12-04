@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
+use crate::winpath::same_folder_with_or_without_prefix;
 
 /// Where Claude Code keeps a server (`claude mcp add --scope`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -68,6 +69,11 @@ impl Places {
         let home = PathBuf::from(home);
         Some(Places { config_dir: home.join(".claude"), claude_json: home.join(".claude.json") })
     }
+}
+
+/// Whether two paths name one folder or file: equal as paths, or on Windows as spelled, with or without `\?`.
+fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || same_folder_with_or_without_prefix(a, &b.to_string_lossy())
 }
 
 /// The git top folder of `dir` (a `.git` folder or file), else `dir`.
@@ -158,9 +164,9 @@ pub fn scan(places: &Places, dir: &Path) -> Toolset {
     let mut t = Toolset { root: root.clone(), ..Toolset::default() };
     let mut unreadable = vec![];
     let state = read_json(&places.claude_json, &mut unreadable);
-    if let Some(projects) = state.as_ref().and_then(|s| s.get("projects")) {
+    if let Some(Json::Obj(projects)) = state.as_ref().and_then(|s| s.get("projects")) {
         for d in [dir, root.as_path()] {
-            if let Some(p) = projects.get(&d.to_string_lossy()) {
+            for (_, p) in projects.iter().filter(|(key, _)| same_folder_with_or_without_prefix(d, key)) {
                 servers_of(p.get("mcpServers"), Scope::Local, &mut t.servers);
             }
         }
@@ -177,7 +183,7 @@ pub fn scan(places: &Places, dir: &Path) -> Toolset {
     t.agents = markdown_in(&user.join("agents"), 4, true);
     for d in up_to(dir, &root) {
         let c = d.join(".claude");
-        if c == *user {
+        if same_place(&c, user) {
             continue;
         }
         t.skills += skills_in(&c.join("skills"));
@@ -188,7 +194,10 @@ pub fn scan(places: &Places, dir: &Path) -> Toolset {
     let mut plugins: Vec<(String, bool)> = vec![];
     let settings =
         [user.join("settings.json"), root.join(".claude/settings.json"), root.join(".claude/settings.local.json")];
-    for path in settings.iter().filter(|p| root.join(".claude") != *user || p.starts_with(user)) {
+    for (n, path) in settings.iter().enumerate() {
+        if settings[..n].iter().any(|read| same_place(read, path)) {
+            continue;
+        }
         let Some(s) = read_json(path, &mut unreadable) else { continue };
         if let Some(Json::Obj(m)) = s.get("enabledPlugins") {
             for (k, v) in m {
@@ -291,6 +300,77 @@ mod tests {
 
         let empty = scan(&Places { config_dir: d.join("none/.claude"), claude_json: d.join("none/.claude.json") }, &d);
         assert_eq!(empty, Toolset { root: d.clone(), ..Toolset::default() });
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(windows)]
+    fn local_names(t: &Toolset) -> Vec<&str> {
+        t.servers.iter().filter(|s| s.scope == Scope::Local).map(|s| s.name.as_str()).collect()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_project_is_found_however_windows_spells_its_folder() {
+        let d = haetty_testkit::run_dir("toolset-spelling");
+        let home = d.join("home");
+        let places = Places { config_dir: home.join(".claude"), claude_json: home.join(".claude.json") };
+        fn lower_drive(p: &str) -> String {
+            format!("{}{}", p[..1].to_ascii_lowercase(), &p[1..])
+        }
+        fn upper_drive(p: &str) -> String {
+            format!("{}{}", p[..1].to_ascii_uppercase(), &p[1..])
+        }
+        type Spell = Box<dyn Fn(&str) -> String>;
+        let cases: Vec<(&str, &str, Spell)> = vec![
+            ("as it is", "plain", Box::new(|p| p.to_string())),
+            ("/ for \\ and a lower-case drive letter", "slashes", Box::new(|p| lower_drive(&p.replace('\\', "/")))),
+            ("a separator at the end", "trailing", Box::new(|p| format!("{p}\\"))),
+            ("the \\\\?\\ prefix", "verbatim", Box::new(|p| format!(r"\\?\{p}"))),
+            ("another case", "Case Of Letters", Box::new(|p| upper_drive(&p.to_ascii_lowercase()))),
+            ("Hangul and a space, / for \\", "새 폴더", Box::new(|p| p.replace('\\', "/"))),
+        ];
+        let mut projects = vec![];
+        for (n, (_, name, spell)) in cases.iter().enumerate() {
+            let proj = d.join(name).join("proj");
+            std::fs::create_dir_all(proj.join(".git")).unwrap();
+            let key = spell(&proj.display().to_string());
+            projects.push(format!(r#"{key:?}:{{"mcpServers":{{"local-{n}":{{"command":"c"}}}}}}"#));
+        }
+        write(&places.claude_json, &format!(r#"{{"projects":{{{}}}}}"#, projects.join(",")));
+        for (n, (how, name, _)) in cases.iter().enumerate() {
+            let proj = d.join(name).join("proj");
+            let want = format!("local-{n}");
+            assert_eq!(local_names(&scan(&places, &proj)), [want.as_str()], "the key spelled with {how}");
+            let tab = proj.display().to_string();
+            for (tab_how, folder) in [
+                ("/ for \\", tab.replace('\\', "/")),
+                ("a separator at the end", format!("{tab}\\")),
+                ("a lower-case drive letter", lower_drive(&tab)),
+                ("the \\\\?\\ prefix", format!(r"\\?\{tab}")),
+            ] {
+                let t = scan(&places, Path::new(&folder));
+                assert_eq!(local_names(&t), [want.as_str()], "the key with {how}, the tab's folder with {tab_how}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn the_home_folder_as_the_project_is_counted_once() {
+        let d = haetty_testkit::run_dir("toolset-home");
+        let home = d.join("home");
+        std::fs::create_dir_all(home.join(".git")).unwrap();
+        let places = Places { config_dir: home.join(".claude"), claude_json: home.join(".claude.json") };
+        write(&home.join(".claude/skills/s1/SKILL.md"), "x");
+        write(&home.join(".claude/settings.json"), r#"{"hooks":{"Stop":[{"hooks":[{"type":"command"}]}]}}"#);
+        let t = scan(&places, &home);
+        assert_eq!((t.skills, &t.hooks), (1, &vec![("Stop".to_string(), 1)]), "{t:?}");
+        #[cfg(windows)]
+        {
+            let spelled = home.display().to_string().to_ascii_lowercase().replace('\\', "/");
+            let t = scan(&places, Path::new(&spelled));
+            assert_eq!((t.skills, &t.hooks), (1, &vec![("Stop".to_string(), 1)]), "the folder spelled {spelled}");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
