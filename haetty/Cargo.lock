@@ -792,6 +792,7 @@ version = "0.6.1"
 dependencies = [
  "haetty-cc",
  "haetty-core",
+ "haetty-testkit",
  "windows-sys 0.59.0",
 ]
 
