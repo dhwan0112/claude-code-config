@@ -1,6 +1,28 @@
 # Changelog
 
-## After 0.6.1: Windows work (branch `windows/2026-12-05-pw4`, not merged yet)
+## 0.7.1 (2026-12-04, candidate)
+
+The Windows work of `windows/2026-12-05-pw4` merged after 0.7.0 (the next section) and the Linux work of its merge
+(`docs/history/2026-12-04-pw4-merge.md`); checked on Linux under the P1c rule. **Protocol 24, unchanged**: a 0.7.0
+daemon and 0.7.1 windows and commands work together.
+
+**Checked on Linux now** (the branch only type-checked it there): the keypad with Num Lock off sends the navigation
+keys in a tab on X11 (`scripts/e2e/keypad.sh`, both engines; 0.7.0 sent nothing for them), Num Lock on sends the
+digits in the normal and the application keypad mode as before; the keypad's 5 with Num Lock off still sends
+nothing on Linux (winit gives that key no name).
+
+**Fixes (Linux and Windows):** a tab's folder reported by OSC 7 has its `%XX` escapes decoded (a folder with a space
+or Hangul, as Ubuntu's shell startup reports it, was used escaped); on Windows `file://host/C:/x` is `C:/x` (was
+`/C:/x`). `worker-command` quoted as a whole (`"claude --model opus"`) still names one program, and starting a worker
+(`haetty task new`, `haetty handoff`, the palette's "New task") now says so in one line with the way to write it.
+The integration tests end their daemon and its sessions when a test fails (one was left running).
+
+**Fixes (Windows):** a worker whose program is not Claude Code, started from cmd or PowerShell (which hand it
+`Path`), keeps its own `Path` behind the proxy folder (the daemon looked for `PATH` only; protected area, approved).
+
+**Windows, unverified:** everything of this section (the Windows PC's list: the record's "For the Windows PC").
+
+## In 0.7.1: Windows work after 0.6.1 (branch `windows/2026-12-05-pw4`)
 
 The Windows PC's fourth session (`docs/history/2026-12-05-pw4.md`), on `main` at `1774cb3`; kramers merges it and
 gives it a version. Checked on Windows 11 (build 26300) with haetty built natively there. Protocol 24, unchanged.
@@ -50,7 +72,7 @@ haetty names the junction path for itself, so after an install without a restart
 commands are the new version against the old daemon. PowerShell's own pipeline into the windowed `haetty.exe`
 (`… | haetty mcp`) gets no line back; inside a haetty tab, or with redirected files, it works.
 
-## 0.7.0 (2026-12-04, candidate)
+## 0.7.0 (2026-12-04)
 
 Stage P6 (`docs/history/2026-12-04-p6.md`); checked on Linux under the P1c rule. **Protocol 24, unchanged**: a 0.6.1
 daemon and 0.7.0 windows and commands work together (a running 0.6.1 daemon may stay; new windows use it).
