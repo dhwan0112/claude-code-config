@@ -329,7 +329,7 @@ does not find out by trying a change; decision 14 picks the way.
 
 ## 14.12 What the person decides (P7)
 
-Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P7's are 1–6 and 11–14, P8's 7–10.
+Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P7's are 1–6 and 11–16, P8's 7–10.
 
 1. **Who applies the observe rule to `ListSessions`** (from the PW3 merge, 2026-12-03). Today the daemon answers
    every role with every session; `ObserverClient` reduces hidden sessions. Options: (a) as now; (b) the daemon
@@ -378,5 +378,155 @@ Added with the person's second text (2026-12-05; §14.10, §14.11):
     **Recommendation: (a)** — the same pattern as `haetty mcp install`, haetty never answers a password prompt, and it
     works whether or not the person set `--operator`. Stage T1 (independent of R0–R8; it can come first).
 
-After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6 → R7 (→ R8); T1 at any point; in
-HANDOFF's order where the person puts them.
+Added with the person's third text (2026-12-05; §14.13):
+
+15. **Compute jobs on other machines**: (a) seeing only (J1, J2); (b) starting jobs as well (J1–J4); (c) the remote
+    daemon owns them (J5 after R0–R2); or **not done** (haetty stays a terminal; the person keeps using `ssh`,
+    `squeue` and `tmux` in a tab). **Recommendation: (a), Slurm and `plain` only (J1)**, and only if the person wants
+    it in haetty at all: it covers the use — Claude Code starts the job with its own Bash tool (`ssh hpc1 sbatch …`,
+    its own permission question), then `haetty job wait` and `job log` — while haetty starts and cancels nothing,
+    keeps no job records, and stays closest to "a light terminal for Claude Code". (b) adds records and a submit
+    surface that duplicates `ssh HOST sbatch`; (c) needs haetty running on cluster login nodes. "Not done" is a fair
+    choice: none of the four points asks for it. Files: no transfer in any option (the `rsync` command shown).
+16. **Reusing the SSH connection for reads** (a, b): (i) only the person's own `ControlMaster`, else one login per read
+    every 60 s while a window shows the jobs; (ii) haetty's own master per host on its read commands (`-o
+    ControlMaster=auto -o ControlPath=<run dir>/ssh-%C -o ControlPersist=120`; an exception to P6's rule of no `-o` the
+    person did not set); (iii) only through the bridge (c). **Recommendation: (i)** — one login a minute per host is
+    small, and P6's rule stays whole. Stage J1.
+
+After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6 → R7 (→ R8); T1 at any point; J-stages
+as decision 15 says; in HANDOFF's order where the person puts them.
+
+## 14.13 Compute jobs on other machines (added 2026-12-05, the person's third text)
+
+Separate from §14.10 (Claude Code workers). The use: long computations (DFT, MD, training) on research workstations
+and servers, left running across drops, their state and logs seen in haetty; also a Claude Code session that starts a
+job, waits for its end and reads the result.
+
+**Where it stands against the north star, plainly.** None of NORTH-STAR's four points names compute jobs. It touches
+point 2 (machines reached over SSH) and point 3 only where a Claude Code session starts and waits for a job. haetty is
+a light terminal made for Claude Code; a job manager (scheduler formats, job records, polling, file transfer) is a
+different product, and every step from (a) to (c) below pulls haetty further towards it: more code to keep (three
+scheduler formats that change between versions), background work while the person is not looking, and a second
+command surface beside `ssh`. The person decides whether it belongs here at all (decision 15 has "not done").
+
+### Research (sources; nothing was connected to; the person's machines were not looked at)
+
+| Topic | Fact | Source |
+|---|---|---|
+| Slurm submit | `sbatch --parsable`: only the job id, and the cluster name if present, separated by `;`; sbatch returns once the controller gave an id (the job may still be pending) | slurm.schedmd.com/sbatch.html (26.11) |
+| Slurm JSON | `sacct`, `squeue`, `sinfo` "Add --json and --yaml arguments" in **21.08** (21.08.0rc2); 23.02: "New data_parser interface with v0.0.39 plugin", `--json` through `openapi/v0.0.39`; today `--json[=data_parser]` on squeue, sacct, scontrol ("not available for every command") | SchedMD/slurm NEWS and RELEASE_NOTES at tags `slurm-21-08-1-1`, `slurm-23-02-0-1` (via jsDelivr); squeue.html, sacct.html, scontrol.html |
+| Slurm text | `squeue -o` with `%i` id, `%T` state, `%r` reason; `sacct --parsable2` "'\|' delimited without a '\|' at the end", fields by `--format` | squeue.html, sacct.html |
+| Slurm exit code | sacct `ExitCode` = code, then after the colon the signal that ended it | sacct.html |
+| Slurm after the end | squeue shows pending, running, completing by default; a finished job's record leaves slurmctld after `MinJobAge` (default 300 s); `sacct` needs accounting, and `AccountingStorageType` is unset by default (no records) | squeue.html, slurm.conf.html, sacct.html |
+| Slurm cancel | `scancel`: SIGCONT, SIGTERM, after `KillWait` SIGKILL | scancel.html |
+| Slurm and logout | a batch job surviving the submitting SSH session: not stated on these pages (it runs under slurmd, not the login) | — |
+| PBS (OpenPBS) | `qstat -f -F json` ("Prints output in JSON format", preceded by timestamp, version, server); `-x` shows finished and moved jobs too; `qsub` prints `<sequence number>.<server name>`; job attribute `Exit_status` ("Set to zero for successful execution"); server `job_history_enable` default **False**, `job_history_duration` default two weeks | openpbs/openpbs `doc/man1/qstat.1B`, `qsub.1B`, `qdel.1B`, `pbs_job_attributes.7B`, `pbs_server_attributes.7B` (master, via jsDelivr); openpbs.org failed (TLS certificate) |
+| Torque | `qstat` has no JSON; 6.1.2 has `--xml` ("Same as -a, but the output has an XML-like format"), 6.1.1 not; `-c` hides completed jobs; `keep_completed` not read | docs.adaptivecomputing.com torque 6-1-2 and 6-1-1 `qstat.htm` |
+| No scheduler: systemd | `systemd-run --user --unit=NAME -p …`: "a clean and detached execution environment"; successful units are unloaded at once unless `-r`/`--remain-after-exit`; `ExecMainStatus`, `Result`, `ActiveState` are unit properties (`systemctl --user show -p …`); logs `journalctl --user-unit=NAME` | freedesktop.org systemd-run.html, systemctl.html; `org.freedesktop.systemd1(5)` (systemd 259 here) |
+| Lingering | `loginctl enable-linger`: "a user manager is spawned for the user at boot and kept around after logouts"; without it the user manager and its units end after the last session | freedesktop.org loginctl.html |
+| Logout and plain processes | logind `KillUserProcesses=`: when true, the session scope and everything in it is killed at logout, which "will break tools like screen(1) and tmux(1), unless they are moved out of the session scope"; the default is a build choice: Ubuntu 26.04's systemd 259 page and `/etc/systemd/logind.conf` say "no", the upstream page read by the fetch agent said yes | `man logind.conf` (systemd 259); freedesktop.org logind.conf.html |
+| setsid, nohup | `setsid` runs a program in a new session (`-w` returns its status); `nohup` ignores hangup; neither records the exit status anywhere | man7.org setsid.1, nohup.1 |
+| tmux | sessions survive disconnection and detach; the server ends when all sessions are killed | tmux.1 |
+| SSH reuse | `ControlMaster` (default no; `auto`), `ControlPath`, `ControlPersist` (default no); command-line `-o` takes precedence over config files; `ssh -O check` checks that the master runs, `-O exit` ends it | man.openbsd.org/ssh_config; `man ssh` (OpenSSH 10.2 here) |
+
+### Rules for every option
+
+- **Per host, by setting**: `job-host.NAME.scheduler = slurm | pbs | torque | plain | none` (default `none`: nothing is
+  read). Finding out what a host has is only done when the person asks: `haetty job detect HOST` runs one `ssh HOST
+  'command -v sbatch squeue sacct qsub qstat systemd-run tmux'` and prints the line to put in the config; it writes
+  nothing.
+- **Credentials**: SSH authentication is ssh's and the agent's. haetty reads or stores no password, key, or scheduler
+  account data.
+- **No command line or script in any log**: the event log and haetty's logs get host, job id, scheduler, state, exit
+  code and times only — the same kind of defect as `3a34d1f` (a tab name taken from a program's title: a command line
+  can hold a secret). A job is shown by the name the person gave (`--name`) or the scheduler's job name, never by its
+  command.
+- **Who may start a job**: only the person in a window, and a program running haetty's CLI — which includes Claude
+  Code's own Bash tool, whose permission question is Claude Code's and which haetty never answers. Not `haetty mcp`,
+  not an Observe connection, not a message or a delegate (P8): those never start or cancel jobs.
+- **Files**: no transfer. haetty shows the `rsync -a SRC HOST:DIR` (or `scp`) command, Enter runs it in a new tab;
+  another way (a `--sync DIR` that runs rsync itself) is possible but not proposed (large data, partial copies, and one
+  more thing haetty would own).
+- **Windows**: a Windows haetty uses `ssh.exe` exactly like `ssh` (P6); the jobs are on the Linux side. A Windows
+  remote without a scheduler is not covered (no `systemd-run`; its counterparts — Task Scheduler, `Start-Process` — are
+  out of scope).
+
+### (a) Seeing only
+
+Jobs started by the person in a remote tab, or by Claude Code with its Bash tool (`ssh hpc1 sbatch run.sh`), are read
+with the scheduler's status commands and shown: a **Jobs** section in the sidebar (DESIGN §2 change) and a running-job
+count on the Hosts screen's row; a finished job gets its end mark. No submitting, no cancelling.
+- Which jobs: Slurm/PBS/Torque — the person's own jobs on that host (`squeue -u $USER --json`, `squeue -h -o` before
+  21.08; `qstat -f -F json` / `-x` with history; Torque `qstat -f`). `plain` — the person's `systemd-run --user` units
+  whose name matches `job-host.NAME.units` (systemd-run's own names are `run-u<N>.service`).
+- Read commands for a Claude Code session (reading is within (a)): `haetty jobs [--host H] [--json]`, `haetty job
+  wait ID --host H [--until STATES] [--timeout T]` (exit 0, 124, 1 as `wait worker`), `haetty job log ID --host H
+  [--tail N]` (the scheduler's `StdOut` path, read with `ssh HOST tail -n N PATH`; for `plain`, `journalctl
+  --user-unit`). A Claude Code Bash call is limited in time (its timeout's maximum is 600 000 ms, 10 minutes, per the Bash tool's
+  description in Claude Code here; background commands are not limited), so a long wait runs as a background command.
+- The end and its exit code: Slurm `ExitCode` while slurmctld still has the job (`MinJobAge`, 300 s by default) or from
+  `sacct` with accounting; PBS `Exit_status` with `job_history_enable`; otherwise haetty says `ended · exit unknown`
+  (it never guesses). `plain` keeps the status only with `RemainAfterExit` or a failed unit; a unit the person started
+  without it is `ended · exit unknown` too.
+- MCP: `jobs` and `job_log` as read-only tools **from what haetty last read** (no new ssh on a remote party's request:
+  otherwise `haetty mcp` would make haetty log in to machines for Rakazo).
+- Protected areas: none of the list (no input, no role, no hold); DESIGN §2 for the section. Size about 900 lines
+  (Slurm and `plain`), PBS/Torque about 300 more.
+
+### (b) Starting jobs as well
+
+`haetty job submit --host HOST [--scheduler slurm|pbs|plain] [--name N] [--dir D] -- COMMAND…`, `haetty job list`,
+`job log`, `job wait`, `job cancel ID`. The record (host, folder, job id, scheduler, name, start, end, exit code) is
+local (`<state>/jobs/`); the remote has only what the scheduler or systemd keeps. No haetty on the remote (ssh only).
+- Slurm: `ssh HOST 'cd D && sbatch --parsable [-J N] SCRIPT'` (COMMAND is the person's script and arguments; haetty
+  does not edit it). PBS: `qsub`. `plain`: `systemd-run --user --unit=haetty-job-ID -p RemainAfterExit=yes
+  --working-directory=D -p StandardOutput=append:D/haetty-job-ID.log -p StandardError=append:… -- COMMAND`; if
+  lingering is off (`loginctl show-user $USER -p Linger`), the submit says the unit ends at the last logout and shows
+  `loginctl enable-linger` for the person to run. Without a user manager: `setsid nohup sh -c 'COMMAND; echo $? >
+  D/.haetty-job-ID.exit'` (the only way the exit status is kept), with the logout rule above stated in the line.
+- Claude Code: the session runs `haetty job submit …` with its Bash tool (Claude Code asks the person, as for any
+  command), then `haetty job wait`; or `job submit --notify` makes haetty send the submitting session one message when
+  the job ends (`[haetty: message N from job hpc1/12345]` with state and exit code), through PT's queue and its rules
+  (delivered only when the session is ready; never during a question) — a new kind of sender in a protected area,
+  so its own approval.
+- Size about 1 600 lines with (a)'s readers; protected: only `--notify`.
+
+### (c) The remote daemon owns the job
+
+P7's remote daemon (R0–R2, and `haetty remote install`) keeps a job like a session: a `plain` job can *be* a session
+(its output kept in the daemon, reattach from any window, the end noticed at once, an attention mark), and for
+Slurm/PBS the remote daemon polls the scheduler locally and tails the output file, so no SSH round per poll. Needs
+haetty installed and a daemon running on that machine — on a cluster that means a long-lived process on a login
+node, which sites' policies may limit (not researched; to be checked per site by the person). Touches the daemon's
+session lifetime (one-hour soak), the protocol (job objects, a role rule for Observe), and §14.5's bridge. Size about
+1 500 lines after R2.
+
+### How often, and the connection
+
+- (a) and (b): a host is read only while a window shows its Jobs (or the Hosts screen) or a `job wait` runs; never with
+  every window closed. Every 60 s, and at once on the person's `r`. Each read is one `ssh HOST …` with all the needed
+  commands in one call.
+- A new login per read costs a TCP and SSH handshake and an authentication each minute per host. Reuse without editing
+  the person's config: (i) none — rely on the person's own `ControlMaster` if their config has one; (ii) haetty's own
+  master per host with `-o ControlMaster=auto -o ControlPath=<run dir>/ssh-%C -o ControlPersist=120` on its read
+  commands only (a private 0700 folder; `ssh -O exit` at the end) — an exception to P6's "no `-o` the person did not
+  set"; (iii) the bridge of (c). Decision 16.
+- (c): through the bridge; the remote daemon reads its scheduler on its own machine.
+
+### Stages and tests
+
+No real cluster: P6's isolated sshd, fake `sbatch`/`squeue`/`sacct`/`scontrol`/`qsub`/`qstat` scripts that answer
+recorded JSON and text for each state (Slurm 21.08-style text and 23.02+ JSON; PBS with and without history), and for
+`plain` the real `systemd-run --user` of the test's user manager with unique unit names (`haetty-test-<pid>-N`), stopped
+and reset by those names at the end.
+
+| Stage | Option | Content | Tests | Size |
+|---|---|---|---|---|
+| J1 | (a) | settings, `job detect`, Slurm and `plain` readers, `jobs`, `job wait`, `job log`, Jobs section, Hosts count, mcp `jobs`/`job_log` from the last read | every state from the fakes; `exit unknown` after `MinJobAge` without sacct; a command line with a fake secret never in `events.log` or any log; no read with all windows closed; mcp makes no ssh; the real `systemd-run --user` unit seen, its `ExecMainStatus` read | ~900 |
+| J2 | (a) | PBS and Torque readers | fakes with `-F json`, `-x`, Torque text | ~300 |
+| J3 | (b) | `job submit`, `list`, `cancel`, local records, `plain` with and without lingering, the `setsid` exit file | submit through the isolated sshd: the record, the id from `--parsable`; cancel; a `plain` job survives the ssh connection ended by its PID; the exit file read | ~700 |
+| J4 | (b) | `--notify` (protected, own approval) | `tests/messages.rs` style: one paste after the end, none during a question | ~150 |
+| J5 | (c) | jobs in the remote daemon (after R2) | two instances; a `plain` job as a session survives a drop and reattaches; the one-hour soak | ~1 500 |
+
+Windows: J1–J3 with `ssh.exe` to the Linux sshd of the PW machine — PW list.
