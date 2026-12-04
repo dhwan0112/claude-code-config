@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage pw4-into-main (branch `haetty/pw4-into-main`, worktree `~/projects/claude-code-config-wt/pw4-into-main`). Remaining: merge origin/windows/2026-12-05-pw4 (7c18550); For kramers 1-12; keypad e2e; worker-command note; osc7/mcp.rs fixes; proxy_env (protected, approved); 0.7.1 candidate
+
 ## 1. Current state
 
 - **Version** 0.7.0 candidate **`58298cf`** (P6, 2026-12-04, protocol 24 as 0.6.1; not tagged: the person tags, its
