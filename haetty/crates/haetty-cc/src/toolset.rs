@@ -71,7 +71,7 @@ impl Places {
     }
 }
 
-/// Whether two paths name one folder or file: equal as paths, or on Windows as spelled, with or without `\?`.
+/// Whether two paths name one folder or file: equal as paths, or on Windows in another spelling (`crate::winpath`).
 fn same_place(a: &Path, b: &Path) -> bool {
     a == b || same_folder_with_or_without_prefix(a, &b.to_string_lossy())
 }
