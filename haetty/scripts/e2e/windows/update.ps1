@@ -13,7 +13,8 @@
 # checkout's crates\haetty-update\tests\TEST-ONLY-ca.pem).
 # Form (a): 0.90.0 as a version folder and junction -> the panel's Download and install -> Restart now -> 0.90.1 runs
 # with the tab back -> Roll back -> 0.90.0 again; a version that ends at once (0.90.2) is rolled back by the restart's
-# watch. Form (b): a single haetty.exe replaced while it runs, haetty.exe.old gone at the next start. The windows run
+# watch. Form (b): a single haetty.exe replaced while it runs; haetty.exe.old stays through the next start (the
+# watched one: it is what Roll back and the start guard go back to) and is gone at the start after it. The windows run
 # without HAETTY_INSTANCE (the update needs the stable instance's rules) with every folder inside the run directory:
 # own pipe, state, config, LOCALAPPDATA and APPDATA. The real install folder and Start menu are compared before
 # and after. -SetupOnly: everything up to the first window (no key is sent, so it runs while the desktop is in use),
@@ -242,10 +243,14 @@ function Form-B {
     if (Test-Path "$W\single\haetty.exe.old") { Ok "(b) the running file was renamed to haetty.exe.old" } else { Bad "(b) old" "missing" }
     if (-not $win.HasExited) { Ok "(b) the window of the old file keeps running" } else { Bad "(b) running" "window gone" }
     Stop-Everything
-    # The next start removes haetty.exe.old.
+    Start-Window $script:Exe @("cmd.exe", "/k")
+    for ($i = 0; $i -lt 150 -and (Test-Path "$W\state\update\pending"); $i++) { Start-Sleep -Milliseconds 200 }
+    $watched = -not (Test-Path "$W\state\update\pending")
+    if ($watched -and (Test-Path "$W\single\haetty.exe.old")) { Ok "(b) the next start is the watched one: confirmed after 20 s, haetty.exe.old kept for a rollback until then" } else { Bad "(b) watched start" "confirmed: $watched; haetty.exe.old there: $(Test-Path "$W\single\haetty.exe.old")" }
+    Stop-Everything
     Start-Window $script:Exe @("cmd.exe", "/k")
     Start-Sleep 2
-    if (-not (Test-Path "$W\single\haetty.exe.old")) { Ok "(b) haetty.exe.old is gone after the next start" } else { Bad "(b) old kept" "still there" }
+    if (-not (Test-Path "$W\single\haetty.exe.old")) { Ok "(b) haetty.exe.old is gone at the start after the confirmed one" } else { Bad "(b) old kept" "still there" }
 }
 try {
     $script:Exe = $LINK

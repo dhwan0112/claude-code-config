@@ -1,5 +1,55 @@
 # Changelog
 
+## After 0.6.1: Windows work (branch `windows/2026-12-05-pw4`, not merged yet)
+
+The Windows PC's fourth session (`docs/history/2026-12-05-pw4.md`), on `main` at `1774cb3`; kramers merges it and
+gives it a version. Checked on Windows 11 (build 26300) with haetty built natively there. Protocol 24, unchanged.
+
+**Fixes (Linux and Windows; found on Windows, not run on Linux):** the keypad's arrows, Home, End, Page Up, Page
+Down, Insert and Delete work in a tab with Num Lock off (they typed nothing; the overlays were not affected).
+`worker-command` in the config file is read as written, so `worker-command = "C:\Program Files\nodejs\claude.cmd"`
+alone, or a line whose last word is quoted too, names that program (the line syntax took the first and the last
+quote off and the path was split at its space); **a value quoted as a whole (`worker-command = "claude --model
+opus"`) is one word now and does not start.** `haetty mcp` no longer exits at the end of its input before a
+running call's answer is written. The Connections screen counts the user's hooks once when the project is the
+home folder.
+
+**Fixes (Windows):** a worker of `haetty task new` started from cmd or PowerShell no longer keeps the coordinator
+tab's `claude` proxy first on its `Path`. A batch file as a tab's or a worker's program (npm's `claude.cmd`) gets
+every argument whole: `&`, `|`, `<`, `>`, `%` and quotes no longer break its line, and the prompt of `task new`
+and `handoff` is no longer cut at its first line break (its line breaks arrive as spaces: a batch file's line
+cannot hold one). A command that starts the daemon no longer leaves the reader of its output waiting until the
+daemon ends. A task is found by its worktree, the diff view shortens a file's path, and the Connections screen
+finds a project's local servers in `.claude.json`, however the folder is spelled (drive-letter case, `\` or `/`, a
+separator at the end; for `.claude.json` also a `\\?\` prefix); a network folder in several spellings is one
+project in the session browser. `haetty mcp install` prints a line cmd, PowerShell and Git Bash all run (the path
+in double quotes, no `\\?\`), and its question can be answered in a tab. `haetty mcp` passes over a byte order mark
+before the first request (PowerShell sends one).
+
+**Windows, verified:** the gate (GATE fail=0, 507 native tests, as an administrator and not, at the last code
+commit; a later run failed one PTY test of the last stage that depends on how it is started: the record); last night's catch-up in a window, elevated, on the branch before
+this one: `focus-probe`, `tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `select`, `inline-diff`,
+`messages`, `title-save`, `lessons`, `sessions`, `kill-shells` passed, and of the panel's update every line of the
+versioned install (check over HTTPS, download, install, Restart now, the tab back, confirmation, Roll back, a
+version that ends at once rolled back by itself); without a window: 3000 sessions opened and closed leave the
+daemon's handles (167 → 171) and job objects (0 → 0) where they were; `haetty mcp` gives the same bytes through
+pipes, cmd, both PowerShells and Git Bash under code pages 949 and 65001 (UTF-8, one `\n` a line, a Hangul folder
+intact); `haetty handoff --to x` and eleven other refused command lines exit 2 through `haetty.exe` and the proxy
+folder's console `haetty.exe` (`proxy-tab.ps1` 83 of 83); a Claude Code named by its `…\claude\versions\X.Y.Z`
+path starts and gets its settings; the reference frames `connections-overlay` and `tools-sidebar`.
+
+**Windows, unverified:** the one-hour soak (the session job object, the ConPTY install lock, the batch-file
+command line); in a window: `coordinator`, `real-claude` and the single-file update after their fixes, the
+ten-minute soaks with the short soak's numbers, `connections.ps1` (new), a real keyboard's keypad; a run that is
+not elevated; a real Claude Code (starting `haetty mcp`, an npm `claude.cmd` as a worker, the folder it reads its
+configuration from when `HOME` and `USERPROFILE` differ).
+
+**Windows, known problems:** a batch-file program whose folder is a network path starts in `C:\Windows`
+(`cmd.exe` refuses such a folder as its own and says so in the tab). Behind the install's junction a running
+haetty names the junction path for itself, so after an install without a restart a new window and the hook
+commands are the new version against the old daemon. PowerShell's own pipeline into the windowed `haetty.exe`
+(`… | haetty mcp`) gets no line back; inside a haetty tab, or with redirected files, it works.
+
 ## 0.7.0 (2026-12-04, candidate)
 
 Stage P6 (`docs/history/2026-12-04-p6.md`); checked on Linux under the P1c rule. **Protocol 24, unchanged**: a 0.6.1

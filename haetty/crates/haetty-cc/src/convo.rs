@@ -149,15 +149,16 @@ impl Conversation {
     }
 }
 
-/// A folder path as two spellings of one folder are compared. A Windows drive path (`X:` then `\` or `/`): ASCII
-/// lower case, `\` for every `/`, no separator at its end, so every byte keeps its place in `path`. Any other path: as
-/// it is.
+/// A folder path as two spellings of one folder are compared. A path that is a Windows path by its text, a drive
+/// path (`X:` then `\` or `/`) or a network path (`\\` first): ASCII lower case, `\` for every `/`, no separator at its
+/// end, so every byte keeps its place in `path` (`haetty_proto::paths::windows_folder_key`). Any other path: as it is.
 pub fn folder_key(path: &str) -> String {
     let b = path.as_bytes();
-    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !matches!(b[2], b'\\' | b'/') {
-        return path.to_string();
+    let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
+    if drive || path.starts_with(r"\\") {
+        return haetty_proto::paths::windows_folder_key(path);
     }
-    path.trim_end_matches(['/', '\\']).replace('/', "\\").to_ascii_lowercase()
+    path.to_string()
 }
 
 /// The first thing the person typed: a `user` record of the main conversation that is not a tool result, not meta,
@@ -811,9 +812,12 @@ mod tests {
         assert_eq!(folder_key(r"C:\"), "c:");
         assert_ne!(folder_key(r"C:\w\proj2"), folder_key(r"C:\w\proj"));
         assert_ne!(folder_key(r"D:\w\proj"), folder_key(r"C:\w\proj"));
-        for as_it_is in
-            ["/w/Proj/", "/w/proj", "", "C:", "C:proj", "c", r"\\server\share\p", "//server/share/p", "-w-proj"]
-        {
+        for same in [r"\\server\share\p", r"\\SERVER\Share\p\", r"\\server\share/p", r"\\server/share/p//"] {
+            assert_eq!(folder_key(same), r"\\server\share\p", "{same}");
+        }
+        assert_eq!(folder_key(r"\\?\C:\w\Proj\"), r"\\?\c:\w\proj", "a long-path prefix stays: another spelling");
+        assert_ne!(folder_key(r"\\server\share\p"), folder_key(r"\\server\share2\p"));
+        for as_it_is in ["/w/Proj/", "/w/proj", "", "C:", "C:proj", "c", "//server/share/P/", "-w-proj", r"\w\Proj\"] {
             assert_eq!(folder_key(as_it_is), as_it_is);
         }
     }

@@ -79,7 +79,7 @@ function Session-Of([string]$Name) { @((Status).sessions | Where-Object { $_.pro
 function Wheel([int]$Notches) {
     if (Someone-Active -or -not (Front)) { Write-Host "STOP: input from somebody else or the window is not in front; the wheel is not turned"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
     $d = if ($Notches -ge 0) { [uint32](120 * $Notches) } else { [uint32](4294967296 + 120 * $Notches) }
-    [HW]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero); $script:LastSent = Last-Input; Start-Sleep -Milliseconds 200
+    [HW]::mouse_event(0x0800, 0, 0, $d, [UIntPtr]::Zero); Mark-Sent; Start-Sleep -Milliseconds 200
 }
 
 # --- A shell tab ---------------------------------------------------------------------------------------------

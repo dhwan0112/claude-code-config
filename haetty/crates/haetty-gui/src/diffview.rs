@@ -677,10 +677,7 @@ fn side(cells: &mut [Cell], line: Option<&(usize, String)>, nw: usize, bg: Rgb, 
 }
 
 fn shown<'a>(path: &'a str, root: &str) -> &'a str {
-    match path.strip_prefix(root) {
-        Some(rest) if !root.is_empty() && rest.starts_with(['/', '\\']) => &rest[1..],
-        _ => path,
-    }
+    haetty_proto::paths::below_folder(path, root).unwrap_or(path)
 }
 
 fn mix(a: Rgb, b: Rgb, t: u8) -> Rgb {
@@ -699,6 +696,19 @@ mod tests {
         assert_eq!(shown("/w/project/src/app.rs", "/w/proj"), "/w/project/src/app.rs");
         assert_eq!(shown("/other/x.rs", "/w/proj"), "/other/x.rs");
         assert_eq!(shown("src/x.rs", ""), "src/x.rs");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_header_names_files_from_the_tabs_folder_in_any_windows_spelling() {
+        let root = r"C:\w\proj 폴더";
+        assert_eq!(shown(r"C:\w\proj 폴더\src\app.rs", root), r"src\app.rs");
+        assert_eq!(shown(r"c:\W\Proj 폴더\src\app.rs", root), r"src\app.rs", "another case");
+        assert_eq!(shown("C:/w/proj 폴더/src/app.rs", root), "src/app.rs", "Claude Code's forward slashes");
+        assert_eq!(shown(r"C:\w\proj 폴더\src\app.rs", "c:/w/proj 폴더/"), r"src\app.rs", "a separator at the end");
+        assert_eq!(shown(r"\\server\share\p\a.rs", r"\\SERVER\share\p"), "a.rs");
+        assert_eq!(shown(r"C:\w\proj 폴더2\src\app.rs", root), r"C:\w\proj 폴더2\src\app.rs");
+        assert_eq!(shown(r"D:\w\proj 폴더\src\app.rs", root), r"D:\w\proj 폴더\src\app.rs");
     }
 
     #[test]

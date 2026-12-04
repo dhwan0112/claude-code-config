@@ -305,7 +305,8 @@ haetty looks for a newer release by itself and installs one when you say so (DES
 One `key = value` per line, as in Ghostty. Lines starting with `#` are
 comments, values may be in double quotes, booleans are `true` / `yes` / `1`
 or `false` / `no` / `0`. Bad lines are skipped and logged with their line
-number. The same keys work on the command line as `--KEY VALUE` or
+number. `worker-command` is the one value taken as written: its quotes belong
+to its words. The same keys work on the command line as `--KEY VALUE` or
 `--KEY=VALUE`, and the command line wins over the file.
 
 ```text
@@ -709,7 +710,13 @@ results or answer questions for you (DESIGN.md §8).
 want to work on, on the branch the work should start from. The worker runs
 `worker-command` from the config file (default `claude`, i.e. the Claude
 Code on your `PATH`); add arguments there if you always want them, e.g.
-`worker-command = claude --model opus`. haetty adds no permission flags:
+`worker-command = claude --model opus`. A program path with a space goes in
+quotes, alone or with arguments:
+`worker-command = "C:\Program Files\nodejs\claude.cmd" --model opus`. On
+Windows a batch file (`claude.cmd`, what npm installs) gets the task's prompt
+with a space for each line break, and starts in Windows' own folder when the
+task's folder is a network path (`\\server\share\…`): `cmd.exe` takes none.
+haetty adds no permission flags:
 what the worker may do without asking is what your own Claude Code
 settings say (`~/.claude/settings.json`, including bypass mode or not).
 

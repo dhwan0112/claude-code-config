@@ -389,6 +389,42 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
 /// 16 ms budget gives `slow_input`; closing a session writes its latency
 /// summary; a GUI friction report becomes a `gui_*` line; a Report client
 /// cannot send one. No typed text in the log.
+/// The native installer keeps Claude Code as `…/claude/versions/X.Y.Z` (on Windows too: a program whose name has no
+/// `.exe`). A tab started with that path is a Claude Code tab: the program starts and gets haetty's `--settings`.
+#[test]
+fn a_claude_started_by_its_versions_path_starts_and_gets_the_settings() {
+    let dir = tmp("claude-versions");
+    let (ep, _h) = start(&dir, Duration::from_secs(30));
+    let fake = dir.join("share").join("claude").join("versions").join("9.9.8");
+    #[cfg(unix)]
+    {
+        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+        std::fs::write(&fake, "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    haetty_testkit::fake::named(
+        &fake,
+        "$args | Set-Content -LiteralPath $env:ARGS_FILE\n'READY'\nwhile ($null -ne ($l = [Console]::ReadLine())) { $l }\n",
+    );
+    let args_file = dir.join("args.txt");
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let mut sp = spec("");
+    sp.program = fake.to_string_lossy().into_owned();
+    sp.args = vec!["--verbose".into()];
+    sp.env = vec![("ARGS_FILE".into(), args_file.to_string_lossy().into_owned())];
+    sp.claude_integration = true;
+    let id = gui.create(sp).unwrap();
+    let s = gui.attach(&id, None).unwrap();
+    wait_screen(&s, "READY", |sn| (0..sn.rows).any(|y| sn.row_text(y).contains("READY")));
+    let args: Vec<String> = std::fs::read_to_string(&args_file).unwrap().lines().map(str::to_string).collect();
+    assert_eq!(args.len(), 3, "{args:?}");
+    assert_eq!(args[..2], ["--verbose".to_string(), "--settings".to_string()]);
+    assert!(std::path::Path::new(&args[2]).is_file(), "{args:?}");
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[test]
 fn friction_reaches_the_event_log() {
     let dir = tmp("friction");

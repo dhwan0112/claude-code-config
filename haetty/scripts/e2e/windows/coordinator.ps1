@@ -1,6 +1,6 @@
 # Windows: the coordinator's commands end to end (the Linux coordinator.sh; stage P2b). Without a daemon `haetty task
-# new` refuses before anything is made. A GUI with one cmd tab: its proxy folder holds claude.cmd and haetty.cmd (this
-# haetty.exe); `haetty task new` run as from a Claude Code tab (CLAUDECODE, the proxy folder first on PATH) makes the
+# new` refuses before anything is made. A GUI with one cmd tab: its proxy folder holds claude.exe and haetty.exe (the
+# console program haetty-headless.exe) and haetty.path naming this haetty.exe; `haetty task new` run as from a Claude Code tab (CLAUDECODE, the proxy folder first on PATH) makes the
 # task, its worktree and a detached worker (the fake claude of kit.ps1: folder, arguments, environment) without a
 # window change; the worker's environment has no CLAUDECODE and no proxy of the coordinator's tab; `haetty workers`
 # (text, --json) and `haetty wait worker` (a change, --until, exit 124, an unknown task) follow the hooks a worker
@@ -32,9 +32,9 @@ $res = Run-Cli @("task", "new", "--title", "Fix the parser") -Cwd $R
 if ($res.rc -eq 1 -and $res.all -match "no haetty daemon runs" -and -not (Test-Path "$W\proj-tasks")) { Ok "no daemon: refused before anything is made" } else { Bad "no daemon" "$($res.rc) $($res.all)" }
 Open-Gui 150 30 "cmd.exe" @("/k") $R
 $PD = "$W\state\run\bin"
-$hc = if (Test-Path "$PD\haetty.cmd") { (Get-Content -Raw "$PD\haetty.cmd").Trim() } else { "" }
+$hp = if (Test-Path "$PD\haetty.path") { (Get-Content -Raw "$PD\haetty.path").Trim() } else { "" }
 $exeFull = (Resolve-Path -LiteralPath $Exe).ProviderPath
-if ((Test-Path "$PD\claude.cmd") -and $hc -ieq "@`"$exeFull`" %*") { Ok "proxy folder: haetty.cmd beside claude.cmd runs this haetty.exe" } else { Bad "proxy haetty" "${PD}: $hc" }
+if ((Test-Path "$PD\claude.exe") -and (Test-Path "$PD\haetty.exe") -and ($hp -replace '^\\\\\?\\', '') -ieq $exeFull) { Ok "proxy folder: haetty.exe beside claude.exe, haetty.path names this haetty.exe" } else { Bad "proxy haetty" "${PD}: $((Get-ChildItem $PD -ErrorAction SilentlyContinue).Name -join ' '); haetty.path: $hp" }
 $res = Run-Cli @("task", "new", "--title", "Fix the parser", "--brief", "$W\brief.md", "--model", "haiku") -Cwd $R -Env @{ CLAUDECODE = "1"; HAETTY_PROXY_DIR = $PD; PATH = "$PD;$env:PATH" }
 if ($res.out -match "^t1 on task/t1-fix-the-parser in $([regex]::Escape($WT)): session .*, detached") { Ok "task new: one line (id, branch, worktree, session, detached)" } else { Bad "task new" "$($res.rc) $($res.all)" }
 if ((Test-Path $WT) -and ((RepoGit $WT branch --show-current) -eq "task/t1-fix-the-parser") -and (Test-Path "$W\state\tasks\t1.task")) { Ok "worktree beside the repository, task record" } else { Bad "worktree" ((Get-ChildItem "$W\proj-tasks" -ErrorAction SilentlyContinue).Name -join ' ') }

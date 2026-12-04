@@ -1,4 +1,4 @@
-//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Two kinds, both small C#
+//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Three kinds, all small C#
 //! console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C#
 //! compiler; both are part of every Windows 10 and 11), inside this run's directory only:
 //!
@@ -6,6 +6,8 @@
 //!   and runs a PowerShell script; started by that name with any arguments, as the real program would be.
 //! - [`printing_exe`]: the bytes of a console program that prints a given text, whatever its file is called (an
 //!   update's new `haetty.exe`, whose `--version` must name a commit).
+//! - [`recording`]: a program under a given name that writes the arguments it was started with to a file and ends
+//!   (what `haetty mcp install` hands to `claude`, word for word).
 //!
 //! Where the name does not matter, a test runs `powershell.exe` (see [`powershell`]) or `cmd.exe` directly.
 
@@ -86,6 +88,38 @@ public static class FakePrint {
 }
 "#;
 
+const RECORDING_CS: &str = r#"using System;
+using System.IO;
+using System.Text;
+public static class FakeRecording {
+    public static int Main(string[] a) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        StringBuilder b = new StringBuilder(Environment.CurrentDirectory);
+        foreach (string x in a) b.Append('\0').Append(x);
+        File.WriteAllText(self + ".tmp", b.ToString(), new UTF8Encoding(false));
+        File.Move(self + ".tmp", self + ".started");
+        string stay = Environment.GetEnvironmentVariable("HAETTY_FAKE_STAY_MS");
+        if (!String.IsNullOrEmpty(stay)) {
+            System.Threading.Thread.Sleep(Int32.Parse(stay));
+            File.WriteAllText(self + ".ended", "x");
+        }
+        return 0;
+    }
+}
+"#;
+
+const ARGS_CS: &str = r#"using System;
+using System.IO;
+using System.Text;
+public static class FakeArgs {
+    public static int Main(string[] a) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        File.WriteAllText(self + ".args", string.Join("\n", a) + "\n", new UTF8Encoding(false));
+        return 0;
+    }
+}
+"#;
+
 /// The C# console program `source`, compiled once per test run into `<run dir>\fake-<name>\<name>.exe`.
 fn compiled(name: &str, source: &str) -> Vec<u8> {
     static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
@@ -128,6 +162,39 @@ pub fn named(exe: &Path, script: &str) {
     std::fs::create_dir_all(crate::check(dir)).unwrap();
     std::fs::write(crate::check(exe), compiled("named", NAMED_CS)).unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
     write_script(&PathBuf::from(format!("{}.fake.ps1", exe.display())), script);
+}
+
+/// Makes `exe` a console program that records how it was started and exits 0: its working folder and each argument
+/// as a program reads them from its command line (the C runtime's rules, what `node` or a native `claude` gets), in
+/// `<exe>.started`. Read it with [`started`]. One start per file: a second start does not replace the record. With
+/// [`STAY_MS`] in its environment it then stays that many milliseconds and writes `<exe>.ended`. It starts no other
+/// program, so started without a console it shows no window.
+pub fn recording(exe: &Path) {
+    let dir = exe.parent().expect("a fake program's folder");
+    std::fs::create_dir_all(crate::check(dir)).unwrap();
+    std::fs::write(crate::check(exe), compiled("recording", RECORDING_CS))
+        .unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
+}
+
+/// The environment variable that makes a [`recording`] program stay: milliseconds.
+pub const STAY_MS: &str = "HAETTY_FAKE_STAY_MS";
+
+/// What a [`recording`] program wrote: its working folder and its arguments; `None` until it has run to its end.
+pub fn started(exe: &Path) -> Option<(String, Vec<String>)> {
+    let text = std::fs::read_to_string(format!("{}.started", exe.display())).ok()?;
+    let mut parts = text.split('\0').map(str::to_string);
+    let cwd = parts.next()?;
+    Some((cwd, parts.collect()))
+}
+
+/// Makes `exe` (a path in the run directory, e.g. `…\bin\claude.exe`) a console program that writes the arguments it
+/// was started with, one per line in UTF-8, to `<exe>.args` (returned) and exits 0. The arguments are split by the
+/// .NET Framework, as the Microsoft C runtime splits a command line.
+pub fn args_recording(exe: &Path) -> PathBuf {
+    let dir = exe.parent().expect("a fake program's folder");
+    std::fs::create_dir_all(crate::check(dir)).unwrap();
+    std::fs::write(crate::check(exe), compiled("args", ARGS_CS)).unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
+    PathBuf::from(format!("{}.args", exe.display()))
 }
 
 /// The bytes of a console program that prints `text` (to stdout, nothing else) and exits 0, under any file name: the

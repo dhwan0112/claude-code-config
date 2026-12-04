@@ -125,6 +125,42 @@ fn encodes_keys_mouse_paste_focus() {
     wait_text(&s, "DONE", Duration::from_secs(5));
 }
 
+/// Windows: a console program that reads keys (`Console.ReadKey`, as Claude Code's folder-trust question is answered)
+/// gets the keypad's navigation keys as the navigation keys, on both engines; a keypad digit that types nothing
+/// (Num Lock off, the physical key alone) reaches it as no key at all.
+#[cfg(windows)]
+#[test]
+fn keypad_navigation_keys_reach_a_console_program_as_navigation_keys() {
+    let script = r#"'READY'; while ($true) { $k = [Console]::ReadKey($true); "GOT <$($k.Key)>" }"#;
+    for engine in [vt::EngineKind::default_kind(), vt::EngineKind::Native] {
+        let mut cfg = config(command(&sh("", script)));
+        cfg.size = GridSize::new(60, 30);
+        cfg.engine = engine;
+        let s = Session::spawn(cfg).expect("spawn");
+        wait_text(&s, "READY", Duration::from_secs(20));
+        for (key, name) in [
+            (Key::NumpadDown, "DownArrow"),
+            (Key::NumpadUp, "UpArrow"),
+            (Key::NumpadLeft, "LeftArrow"),
+            (Key::NumpadRight, "RightArrow"),
+            (Key::NumpadHome, "Home"),
+            (Key::NumpadEnd, "End"),
+            (Key::NumpadPageUp, "PageUp"),
+            (Key::NumpadPageDown, "PageDown"),
+            (Key::NumpadInsert, "Insert"),
+            (Key::NumpadDelete, "Delete"),
+        ] {
+            s.handle.key(KeyInput::press(key));
+            wait_text(&s, &format!("GOT <{name}>"), Duration::from_secs(5));
+        }
+        s.handle.key(KeyInput::press(Key::Numpad2));
+        s.handle.key(KeyInput::press(Key::Enter).with_text("\r"));
+        wait_text(&s, "GOT <Enter>", Duration::from_secs(5));
+        let got = s.handle.snapshot().unwrap().text().matches("GOT <").count();
+        assert_eq!(got, 11, "{engine:?}: ten navigation keys and Enter, nothing for the bare keypad digit");
+    }
+}
+
 #[test]
 fn osc_events_title_notification_progress_bell() {
     let script = r#"printf '\033]0;my title\007'; printf '\033]9;needs input\007'; printf '\033]777;notify;T;B\033\\'; printf '\033]9;4;1;40\007'; printf '\007'; echo end"#;

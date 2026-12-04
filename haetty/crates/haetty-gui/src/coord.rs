@@ -275,13 +275,15 @@ fn read_brief(path: &str) -> Result<String, String> {
 pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
     use haetty_cc::proxy;
     let dir = inherited.iter().find(|(k, _)| k == proxy::DIR_ENV).map(|(_, v)| v.clone());
+    let is_path = |name: &str| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name == "PATH" };
     let drop = [proxy::DIR_ENV, proxy::SETTINGS_ENV, proxy::PROXIED_ENV, haetty_proto::product::SESSION_ENV];
     let env = inherited
         .into_iter()
         .filter(|(k, _)| !drop.contains(&k.as_str()))
-        .map(|(k, v)| match (&dir, k.as_str()) {
-            (Some(d), "PATH") => {
-                let kept: Vec<_> = std::env::split_paths(&v).filter(|p| p.as_os_str() != d.as_str()).collect();
+        .map(|(k, v)| match &dir {
+            Some(d) if is_path(&k) => {
+                let kept: Vec<_> =
+                    std::env::split_paths(&v).filter(|p| !haetty_proto::paths::same_folder_spelling(p, d)).collect();
                 let joined = std::env::join_paths(kept).map_or(v, |j| j.to_string_lossy().into_owned());
                 (k, joined)
             }
@@ -423,27 +425,8 @@ fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
 /// would wait until the window closes.
 fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
     #[cfg(windows)]
-    keep_standard_handles();
+    haetty_proto::client::keep_standard_handles();
     c.spawn().map(|_| ())
-}
-
-#[cfg(windows)]
-fn keep_standard_handles() {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
-        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
-    }
-    const HANDLE_FLAG_INHERIT: u32 = 1;
-    for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
-        // SAFETY: plain Win32 calls on this process's own standard handles; one that is missing or closed is refused.
-        unsafe {
-            let handle = GetStdHandle(which);
-            if !handle.is_null() && handle as isize != -1 {
-                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -556,6 +539,26 @@ mod tests {
         assert_eq!(out, vec![("PATH".to_string(), p(&["/usr/bin"])), ("LANG".to_string(), "C".to_string())]);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn the_worker_loses_the_coordinators_claude_as_windows_spells_the_variable_and_the_folder() {
+        let proxy = r"C:\Users\u\AppData\Local\haetty\run\bin";
+        for (name, entry) in [
+            ("Path", proxy.to_string()),
+            ("PATH", proxy.to_ascii_uppercase()),
+            ("path", format!(r"{proxy}\")),
+            ("Path", proxy.replace('\\', "/")),
+        ] {
+            let env = vec![
+                (name.to_string(), format!(r"{entry};C:\Windows\System32;C:\Tools")),
+                (haetty_cc::proxy::DIR_ENV.to_string(), proxy.to_string()),
+                ("CLAUDECODE".to_string(), "1".to_string()),
+            ];
+            let out = worker_env(env, false);
+            assert_eq!(out, vec![(name.to_string(), r"C:\Windows\System32;C:\Tools".to_string())], "{name}={entry}");
+        }
+    }
+
     #[test]
     fn a_new_window_is_this_program_started_for_one_session() {
         use std::ffi::OsStr;
@@ -576,6 +579,133 @@ mod tests {
                 (OsStr::new(haetty_proto::product::SESSION_ENV), None)
             ]
         );
+    }
+
+    #[cfg(windows)]
+    const REPORT: &str = "HAETTY_TEST_EXE_REPORT";
+
+    /// The path Windows keeps for this process's image file, as the file was found when the process started.
+    #[cfg(windows)]
+    fn image_file() -> String {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetCurrentProcess() -> *mut core::ffi::c_void;
+            fn QueryFullProcessImageNameW(
+                process: *mut core::ffi::c_void,
+                flags: u32,
+                name: *mut u16,
+                size: *mut u32,
+            ) -> i32;
+        }
+        let mut name = vec![0u16; 4096];
+        let mut size = name.len() as u32;
+        // SAFETY: a plain Win32 call on this process; `size` is the buffer's length in characters.
+        let ok = unsafe { QueryFullProcessImageNameW(GetCurrentProcess(), 0, name.as_mut_ptr(), &mut size) };
+        if ok == 0 {
+            return String::new();
+        }
+        String::from_utf16_lossy(&name[..size as usize])
+    }
+
+    /// Run alone by `a_haetty_started_through_the_install_s_junction_names_the_junction`, as a copy of this test
+    /// program in a made-up install: it writes what it takes for its own executable, waits until the test has
+    /// pointed the junction at another version, and writes it again.
+    #[cfg(windows)]
+    #[test]
+    fn reports_its_own_executable() {
+        let Some(report) = std::env::var_os(REPORT) else { return };
+        let report = std::path::PathBuf::from(report);
+        let facts = || {
+            let own = std::env::current_exe().unwrap();
+            let exe = haetty_proto::product::exe_path();
+            [
+                own.display().to_string(),
+                exe.display().to_string(),
+                window_command(&exe, "s-7").get_program().to_string_lossy().into_owned(),
+                crate::mcp::server_exe(&exe).display().to_string(),
+                image_file(),
+                std::fs::canonicalize(&own).map(|p| p.display().to_string()).unwrap_or_default(),
+            ]
+            .join("\n")
+        };
+        std::fs::write(report.with_extension("1"), facts()).unwrap();
+        let end = Instant::now() + Duration::from_secs(30);
+        while !report.with_extension("go").exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::write(report.with_extension("2"), facts()).unwrap();
+    }
+
+    /// The stable install on Windows runs `…\Programs\haetty\current\haetty.exe`, where `current` is a junction to
+    /// the version's folder that an update points at the next version while the old one still runs.
+    #[cfg(windows)]
+    #[test]
+    fn a_haetty_started_through_the_install_s_junction_names_the_junction() {
+        let dir = haetty_testkit::run_dir("exe-junction");
+        let opt = dir.join("Programs 폴더").join("haetty");
+        let (v1, v2, link) = (opt.join("0.0.1-aaaa"), opt.join("0.0.2-bbbb"), opt.join("current"));
+        let own = std::env::current_exe().unwrap();
+        for v in [&v1, &v2] {
+            std::fs::create_dir_all(v).unwrap();
+            if std::fs::hard_link(&own, v.join("haetty.exe")).is_err() {
+                std::fs::copy(&own, v.join("haetty.exe")).unwrap();
+            }
+        }
+        haetty_update::layout::junction::create(&v1, &link).unwrap();
+        let run = |program: std::path::PathBuf, report: &std::path::Path| {
+            std::process::Command::new(program)
+                .args(["--exact", "coord::tests::reports_its_own_executable", "--nocapture"])
+                .env(REPORT, report)
+                .env("PATH", &link)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let read = |file: std::path::PathBuf| {
+            let end = Instant::now() + Duration::from_secs(30);
+            loop {
+                match std::fs::read_to_string(&file) {
+                    Ok(t) if t.lines().count() == 6 => return t.lines().map(str::to_string).collect::<Vec<_>>(),
+                    _ => assert!(Instant::now() < end, "{} was not written", file.display()),
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        let through = link.join("haetty.exe").display().to_string();
+        let file = |v: &std::path::Path| v.join("haetty.exe").display().to_string();
+
+        let report = dir.join("through-the-junction");
+        let mut child = run(link.join("haetty.exe"), &report);
+        let before = read(report.with_extension("1"));
+        std::fs::remove_dir(&link).unwrap();
+        haetty_update::layout::junction::create(&v2, &link).unwrap();
+        std::fs::write(report.with_extension("go"), "x").unwrap();
+        let after = read(report.with_extension("2"));
+        assert!(child.wait().unwrap().success());
+        for (when, facts) in [("started", &before), ("after the update moved the junction", &after)] {
+            assert_eq!(facts[0], through, "{when}: current_exe() is the path it was started by: {facts:?}");
+            assert_eq!(facts[1], through, "{when}: exe_path(): {facts:?}");
+            assert_eq!(facts[2], through, "{when}: the program of a new window: {facts:?}");
+            assert_eq!(facts[3], through, "{when}: the program `mcp install` registers, found on PATH: {facts:?}");
+            assert_eq!(facts[4], file(&v1), "{when}: Windows knows the version's file it runs: {facts:?}");
+        }
+        assert_eq!(before[5], format!(r"\\?\{}", file(&v1)), "the junction led to the first version: {before:?}");
+        assert_eq!(after[5], format!(r"\\?\{}", file(&v2)), "and leads to the next one now: {after:?}");
+
+        let report = dir.join("by-a-verbatim-path");
+        std::fs::write(report.with_extension("go"), "x").unwrap();
+        let verbatim = format!(r"\\?\{}", file(&v1));
+        assert!(run(std::path::PathBuf::from(&verbatim), &report).wait().unwrap().success());
+        let facts = read(report.with_extension("2"));
+        assert_eq!(
+            facts[0],
+            file(&v1),
+            "started by a path with the long-path prefix, it has the path without: {facts:?}"
+        );
+        assert_eq!(facts[2], file(&v1), "{facts:?}");
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     const STAND_IN: &str = "HAETTY_TEST_WINDOW_STAND_IN";

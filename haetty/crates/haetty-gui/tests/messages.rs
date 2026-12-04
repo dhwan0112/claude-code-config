@@ -233,8 +233,8 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     claude_until(&a.s, |i| i.busy);
     let asker = Client::connect(&ep, Role::Control, "asker").unwrap();
     let q = asker.send_message(Some(&a.id), "t1", Some(&b.id), true, "Which branch?").unwrap().unwrap();
-    until("the question did not reach b", || read(&b.got).contains("question"));
-    assert!(read(&b.got).contains(&format!("[haetty: question {q} from t1, waiting for your answer")));
+    let asked = format!("[haetty: question {q} from t1, waiting for your answer");
+    until("the question did not reach b whole", || read(&b.got).contains(&asked));
     let ans = client.send_message(Some(&b.id), "", Some(&a.id), false, "main").unwrap().unwrap();
     let m = client.messages(Some(&a.id)).unwrap();
     let qm = m.iter().find(|m| m.id == q).unwrap();

@@ -44,10 +44,13 @@ impl Task {
         orch::prompt(&self.id, &self.title, &briefing_text(self), &self.branch, &self.base)
     }
 
-    /// Whether `folder` is this task's worktree.
+    /// Whether `folder` is this task's worktree: with or without a separator at its end, and on Windows in any
+    /// spelling `haetty_proto::paths::same_folder_spelling` takes for one folder.
     pub fn is_folder(&self, folder: &str) -> bool {
-        let t = |s: &str| s.trim_end_matches(['/', '\\']).to_string();
-        !self.worktree.is_empty() && t(folder) == t(&self.worktree)
+        fn t(s: &str) -> &str {
+            s.trim_end_matches(['/', '\\'])
+        }
+        !self.worktree.is_empty() && haetty_proto::paths::same_folder_spelling(t(folder), t(&self.worktree))
     }
 
     /// Whether a session in `folder` with the id `session` is this task's worker.
@@ -367,6 +370,25 @@ mod tests {
         assert_eq!((old.scope.as_str(), old.model.as_str(), old.briefing.as_str()), ("", "", ""));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_worktree_is_the_same_folder_in_any_windows_spelling() {
+        let t = Task { id: "t1".into(), worktree: r"C:\w\repo 저장소-tasks\t1-fix".into(), ..Default::default() };
+        for same in [
+            r"C:\w\repo 저장소-tasks\t1-fix",
+            r"c:\W\Repo 저장소-tasks\T1-fix",
+            "C:/w/repo 저장소-tasks/t1-fix",
+            r"C:\w\repo 저장소-tasks\t1-fix\",
+            "c:/w/repo 저장소-tasks/t1-fix/",
+        ] {
+            assert!(t.is_folder(same) && t.owns(same, "any"), "{same}");
+        }
+        assert!(!t.is_folder(r"C:\w\repo 저장소-tasks\t1-fix2") && !t.is_folder(r"D:\w\repo 저장소-tasks\t1-fix"));
+        let unc = Task { id: "t2".into(), worktree: r"\\server\share\repo-tasks\t2".into(), ..Default::default() };
+        assert!(unc.is_folder("//SERVER/share/repo-tasks/t2/") && !unc.is_folder(r"\\server\share\repo-tasks\t20"));
+        assert!(!Task::default().is_folder(""), "a hand-over has no worktree");
+    }
+
     #[test]
     fn optional_answers_are_checked_and_passed_as_arguments() {
         assert_eq!(flag_value("  claude-opus-5-5 ").unwrap(), "claude-opus-5-5");
@@ -400,6 +422,26 @@ mod tests {
         t.description = "cargo test passes".into();
         let text = briefing_text(&t);
         assert!(text.contains("## Scope\n\nparser.rs only\n") && text.contains("## Done when\n\ncargo test passes\n"));
+    }
+
+    /// The palette's "New task" builds its worker tab from the same two steps (`app.rs`, `new_task`): the words of
+    /// `worker-command`, then `worker_args`; the prompt is typed into the tab once, not given as an argument.
+    #[test]
+    fn a_quoted_windows_program_of_worker_command_is_the_tab_s_program() {
+        let mut c = crate::config::Config::default();
+        c.set(
+            "worker-command",
+            r#""C:\Program Files\nodejs\claude.cmd" --model opus --append-system-prompt "be brief""#,
+        )
+        .unwrap();
+        let words = c.worker_words();
+        let (program, args) = words.split_first().unwrap();
+        assert_eq!(program, r"C:\Program Files\nodejs\claude.cmd");
+        let mut t = Task::default();
+        assert_eq!(worker_args(args, &t), ["--model", "opus", "--append-system-prompt", "be brief"]);
+        t.model = "haiku".into();
+        assert_eq!(worker_args(args, &t), ["--append-system-prompt", "be brief", "--model", "haiku"]);
+        assert!(haetty_cc::settings::is_claude(program), "the integration applies to it");
     }
 
     #[test]

@@ -647,6 +647,49 @@ fn windows_console(stderr: bool) -> bool {
     attached
 }
 
+/// Windows: the proxy folder's console `haetty.exe` started this program from a tab's terminal
+/// (`haetty_cc::proxy::CONSOLE_INPUT_ENV`). The variable is taken out of the environment once it is read: a daemon,
+/// a tab or a program started from here must not inherit it.
+#[cfg(windows)]
+pub(crate) static FROM_TAB_TERMINAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// One line the person types in the console of the program that started this one (the proxy folder's console
+/// `haetty.exe` in a tab), echoed and ended by Enter; `None` when there is no such console or it is at its end.
+#[cfg(windows)]
+pub(crate) fn parent_console_line() -> Option<String> {
+    use std::io::Read as _;
+    use std::os::windows::io::AsRawHandle as _;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(pid: u32) -> i32;
+        fn GetConsoleMode(h: *mut core::ffi::c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(h: *mut core::ffi::c_void, mode: u32) -> i32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    const PROCESSED_LINE_ECHO: u32 = 0x0007;
+    // SAFETY: plain Win32 call without pointer arguments; it fails, harmlessly, when this process has a console.
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    let mut input = std::fs::OpenOptions::new().read(true).write(true).open("CONIN$").ok()?;
+    let handle = input.as_raw_handle().cast();
+    let mut mode = 0u32;
+    // SAFETY: `handle` is the console input handle opened above and `mode` outlives the call.
+    let known = unsafe { GetConsoleMode(handle, &mut mode) } != 0;
+    if known {
+        // SAFETY: the same handle; the mode is put back below.
+        unsafe { SetConsoleMode(handle, PROCESSED_LINE_ECHO) };
+    }
+    let mut line = [0u8; 512];
+    let read = input.read(&mut line);
+    if known {
+        // SAFETY: the same handle, the mode it had.
+        unsafe { SetConsoleMode(handle, mode) };
+    }
+    match read {
+        Ok(n) if n > 0 => Some(String::from_utf8_lossy(&line[..n]).into_owned()),
+        _ => None,
+    }
+}
+
 /// Whether the inherited stdout (or stderr) is a console handle while this GUI-subsystem process has no console:
 /// Git Bash hands its console handles to every child, and writes to them go nowhere until the process attaches.
 #[cfg(windows)]
@@ -776,6 +819,11 @@ fn main() {
         Some("hook") => haetty_cc::report::main(haetty_cc::report::Kind::Hook(argv.next().unwrap_or_default())),
         Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
         _ => {}
+    }
+    #[cfg(windows)]
+    if std::env::var_os(haetty_cc::proxy::CONSOLE_INPUT_ENV).is_some() {
+        FROM_TAB_TERMINAL.store(true, std::sync::atomic::Ordering::Relaxed);
+        std::env::remove_var(haetty_cc::proxy::CONSOLE_INPUT_ENV);
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let cmd = match parse_command(args.clone()) {

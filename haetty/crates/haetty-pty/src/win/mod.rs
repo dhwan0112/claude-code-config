@@ -663,28 +663,82 @@ fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
     out.push(b'"' as u16);
 }
 
-/// Command line for CreateProcessW. Batch files (npm installs `claude.cmd`)
-/// cannot be started directly; they go through `cmd.exe /d /s /c "..."`.
-fn build_cmdline(program: &Path, args: &[OsString]) -> Vec<u16> {
-    let mut inner = Vec::new();
-    quote_arg(program.as_os_str(), &mut inner);
-    for a in args {
-        inner.push(b' ' as u16);
-        quote_arg(a, &mut inner);
+/// One word of a batch file's command line. It is read twice: by `cmd.exe`, then by the program the batch file hands
+/// it to (`%*`). A word with anything but letters, digits and `#$*+-./:?@\_` goes in quotes, where `cmd.exe` takes
+/// `& | < > ^ ( )` as text; a quote in it is doubled, so `cmd.exe` stays inside the quotes and the program reads one
+/// quote; a `%` is written as `%%cd:~,%` (an empty piece of a variable that always exists, then the sign), so no
+/// variable's value takes its place. A line break ends `cmd.exe`'s command and cannot be written in a batch file's
+/// line at all: a run of them is given as one space.
+fn quote_batch_arg(arg: &OsStr, force: bool, out: &mut Vec<u16>) {
+    const PLAIN: &[u8] = br"#$*+-./:?@\_";
+    let is = |c: u16, b: u8| c == b as u16;
+    let mut s: Vec<u16> = Vec::new();
+    for c in arg.encode_wide() {
+        match (is(c, b'\r') || is(c, b'\n'), s.last()) {
+            (true, Some(&last)) if is(last, b' ') => {}
+            (true, _) => s.push(b' ' as u16),
+            (false, _) => s.push(c),
+        }
     }
+    let needs = |c: &u16| match u8::try_from(*c) {
+        Ok(b) if b.is_ascii() => !(b.is_ascii_alphanumeric() || PLAIN.contains(&b)),
+        Ok(_) => *c < 0xa0,
+        Err(_) => false,
+    };
+    let quote = force || s.is_empty() || s.last().is_some_and(|c| is(*c, b'\\')) || s.iter().any(needs);
+    if quote {
+        out.push(b'"' as u16);
+    }
+    let mut backslashes = 0usize;
+    for c in s {
+        if is(c, b'\\') {
+            backslashes += 1;
+        } else {
+            if is(c, b'"') {
+                out.extend(std::iter::repeat_n(b'\\' as u16, backslashes));
+                out.push(b'"' as u16);
+            } else if is(c, b'%') {
+                out.extend(OsStr::new("%%cd:~,").encode_wide());
+            }
+            backslashes = 0;
+        }
+        out.push(c);
+    }
+    if quote {
+        out.extend(std::iter::repeat_n(b'\\' as u16, backslashes));
+        out.push(b'"' as u16);
+    }
+}
+
+/// Command line for CreateProcessW. Batch files (npm installs `claude.cmd`) cannot be started directly; they go
+/// through `cmd.exe /e:ON /v:OFF /d /s /c "..."`, each word written for `cmd.exe` ([`quote_batch_arg`]).
+fn build_cmdline(program: &Path, args: &[OsString]) -> Vec<u16> {
     let is_batch =
         program.extension().map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")).unwrap_or(false);
-    let mut line = if is_batch {
+    let mut line = Vec::new();
+    if is_batch {
+        if args.iter().any(|a| a.encode_wide().any(|c| c == b'\r' as u16 || c == b'\n' as u16)) {
+            log::warn!(
+                "conpty: {} is a batch file: the line breaks in its arguments are given as spaces",
+                program.display()
+            );
+        }
         let comspec = std::env::var_os("ComSpec").unwrap_or_else(|| OsString::from("cmd.exe"));
-        let mut l = Vec::new();
-        quote_arg(&comspec, &mut l);
-        l.extend(OsStr::new(" /d /s /c \"").encode_wide());
-        l.extend(inner);
-        l.push(b'"' as u16);
-        l
+        quote_arg(&comspec, &mut line);
+        line.extend(OsStr::new(" /e:ON /v:OFF /d /s /c \"").encode_wide());
+        quote_batch_arg(program.as_os_str(), true, &mut line);
+        for a in args {
+            line.push(b' ' as u16);
+            quote_batch_arg(a, false, &mut line);
+        }
+        line.push(b'"' as u16);
     } else {
-        inner
-    };
+        quote_arg(program.as_os_str(), &mut line);
+        for a in args {
+            line.push(b' ' as u16);
+            quote_arg(a, &mut line);
+        }
+    }
     line.push(0);
     line
 }
@@ -725,6 +779,76 @@ mod tests {
         let mut inside: BOOL = 0;
         assert_ne!(unsafe { IsProcessInJob(child.process, job.0, &mut inside) }, 0, "IsProcessInJob");
         inside != 0
+    }
+
+    /// `<folder>\claude.cmd` as npm writes a program's start file: it hands its arguments on (`%*`) to the program
+    /// beside it, here one that records what it got. Returns the batch file and that program.
+    fn batch_file(folder: &Path) -> (PathBuf, PathBuf) {
+        let node = folder.join("node.exe");
+        haetty_testkit::fake::recording(&node);
+        let batch = folder.join("claude.cmd");
+        std::fs::write(&batch, "@\"%~dp0node.exe\" %*\r\n").unwrap();
+        (batch, node)
+    }
+
+    /// The arguments the program behind a batch file in `folder` got when the session's program is that batch file.
+    fn through_a_batch_file(folder: &Path, args: &[&str]) -> io::Result<Vec<String>> {
+        let (batch, node) = batch_file(folder);
+        let spec = CommandSpec::new(&batch).args(args.iter().copied());
+        let mut s = start(&spec, PtySize::cells(80, 24), &in_box(), Job::new())?;
+        assert!(ends_within(&mut s.child, 30).is_some(), "the batch file ended");
+        Ok(haetty_testkit::fake::started(&node).map(|(_, args)| args).unwrap_or_else(|| vec!["<not started>".into()]))
+    }
+
+    #[test]
+    fn a_batch_file_in_a_folder_with_spaces_hands_on_every_argument_whole() {
+        let dir = haetty_testkit::run_dir("pty-batch");
+        let cases: &[&[&str]] = &[
+            &["--model", "opus"],
+            &["--append-system-prompt", "be brief", "한글 두 단어"],
+            &["a&b", "x|y", "<in>", ">out", "^caret", "(p)", "a,b;c=d"],
+            &["100%", "%PATH%", "%ComSpec%", "!x!", "%"],
+            &["a\"b", "say \"hi & bye\" ok", "\"quoted\"", r#"C:\a b\"x"#],
+            &[r"C:\dir with space\", r"C:\plain\", "", "last"],
+        ];
+        for (n, args) in cases.iter().enumerate() {
+            let folder = dir.join(format!("Program Files 폴더 {n}")).join("nodejs");
+            assert_eq!(through_a_batch_file(&folder, args).unwrap(), *args, "case {n}");
+        }
+        let prompt = "haetty task t1: 파서\r\n\r\nSTATUS: verified | blocked & more\n\"x\" 100%\n";
+        let got = through_a_batch_file(&dir.join("a b").join("nodejs"), &["--model", "opus", prompt, "after"]).unwrap();
+        assert_eq!(
+            got,
+            ["--model", "opus", "haetty task t1: 파서 STATUS: verified | blocked & more \"x\" 100% ", "after"],
+            "a batch file's line cannot hold a line break: each run of them arrives as one space, nothing is cut"
+        );
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_command_line_of_a_batch_file_is_written_for_cmd() {
+        let os = |a: &[&str]| a.iter().map(OsString::from).collect::<Vec<_>>();
+        let line = |program: &str, args: &[&str]| {
+            let l = build_cmdline(Path::new(program), &os(args));
+            assert_eq!(l.last(), Some(&0));
+            lossy(&l[..l.len() - 1])
+        };
+        let comspec = std::env::var("ComSpec").unwrap_or_else(|_| "cmd.exe".into());
+        let batch = |rest: &str| format!("{comspec} /e:ON /v:OFF /d /s /c \"{rest}\"");
+        assert_eq!(
+            line(r"C:\Program Files\nodejs\claude.cmd", &["--model", "opus", "two words"]),
+            batch(r#""C:\Program Files\nodejs\claude.cmd" --model opus "two words""#)
+        );
+        assert_eq!(
+            line(r"C:\x\claude.CMD", &["a&b", "100%", r#"say "hi""#, r"C:\d\", "", "one\r\n\ntwo"]),
+            batch(r#""C:\x\claude.CMD" "a&b" "100%%cd:~,%" "say ""hi""" "C:\d\\" "" "one two""#)
+        );
+        assert_eq!(line(r"C:\x\run.bat", &[]), batch(r#""C:\x\run.bat""#));
+        assert_eq!(
+            line(r"C:\Program Files\x\claude.exe", &["a&b", "two words", r#"say "hi""#, "one\ntwo", r"C:\d d\"]),
+            "\"C:\\Program Files\\x\\claude.exe\" a&b \"two words\" \"say \\\"hi\\\"\" \"one\ntwo\" \"C:\\d d\\\\\"",
+            "a program started directly gets its words by the C runtime's rules, line breaks included"
+        );
     }
 
     #[test]

@@ -566,16 +566,48 @@ impl RemoteHandle {
     }
 }
 
+/// Windows hands a new process every inheritable handle of its parent, whatever standard streams it is given, and
+/// the standard streams this process was started with are inheritable: a process started to outlive this one (the
+/// daemon, a new window) would hold the pipe a caller reads this process's output from, and the caller would wait
+/// for it to end. This takes the inherit flag off this process's own three standard handles; a child given
+/// `Stdio::inherit()` still gets them (the standard library hands on a copy).
+#[cfg(windows)]
+pub fn keep_standard_handles() {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
+        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
+        // SAFETY: plain Win32 calls on this process's own standard handles; one that is missing or closed is refused.
+        unsafe {
+            let handle = GetStdHandle(which);
+            if !handle.is_null() && handle as isize != -1 {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
 /// Starts `<this exe> daemon` detached: Linux in a new session with stdio on
-/// /dev/null; Windows without a console and out of the caller's job object
-/// when the job allows it (DESIGN.md §3.1).
+/// /dev/null; Windows without a console, out of the caller's job object
+/// when the job allows it, and without the caller's own standard handles (DESIGN.md §3.1).
 pub fn spawn_daemon() -> io::Result<()> {
-    let exe = crate::product::exe_path();
-    let mut cmd = std::process::Command::new(&exe);
+    start_daemon(daemon_command(&crate::product::exe_path()))
+}
+
+/// How `exe` is started as the daemon.
+fn daemon_command(exe: &std::path::Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
     cmd.arg("daemon")
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    cmd
+}
+
+fn start_daemon(mut cmd: std::process::Command) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -604,6 +636,7 @@ pub fn spawn_daemon() -> io::Result<()> {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
         cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB);
+        keep_standard_handles();
         match cmd.spawn() {
             Ok(_) => Ok(()),
             Err(e) if e.raw_os_error() == Some(5) => {
@@ -615,6 +648,82 @@ pub fn spawn_daemon() -> io::Result<()> {
             }
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(test)]
+mod daemon_start {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    const STAND_IN: &str = "HAETTY_TEST_DAEMON_STAND_IN";
+
+    #[cfg(unix)]
+    fn stand_in(folder: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = folder.join("haetty");
+        let script =
+            format!("#!/bin/sh\nprintf '%s' \"$*\" > '{0}.started'\nsleep 4\n: > '{0}.ended'\n", exe.display());
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(windows)]
+    fn stand_in(folder: &Path) -> PathBuf {
+        let exe = folder.join("haetty.exe");
+        haetty_testkit::fake::recording(&exe);
+        exe
+    }
+
+    #[cfg(unix)]
+    fn arguments(exe: &Path) -> Vec<String> {
+        vec![std::fs::read_to_string(format!("{}.started", exe.display())).unwrap()]
+    }
+
+    #[cfg(windows)]
+    fn arguments(exe: &Path) -> Vec<String> {
+        haetty_testkit::fake::started(exe).unwrap().1
+    }
+
+    /// Run alone by `the_reader_of_the_command_that_starts_the_daemon_does_not_wait_for_the_daemon`, in a process
+    /// whose output that test reads: it starts the stand-in the way `spawn_daemon` starts the daemon.
+    #[test]
+    fn starts_the_stand_in_for_a_daemon() {
+        let Some(exe) = std::env::var_os(STAND_IN) else { return };
+        super::start_daemon(super::daemon_command(Path::new(&exe))).unwrap();
+    }
+
+    #[test]
+    fn the_reader_of_the_command_that_starts_the_daemon_does_not_wait_for_the_daemon() {
+        use std::io::Read as _;
+        use std::process::Stdio;
+        let dir = haetty_testkit::run_dir("daemon-start");
+        let folder = dir.join("새 폴더 a");
+        std::fs::create_dir_all(&folder).unwrap();
+        let exe = stand_in(&folder);
+        let ended = PathBuf::from(format!("{}.ended", exe.display()));
+        let mut starter = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "client::daemon_start::starts_the_stand_in_for_a_daemon", "--nocapture"])
+            .env(STAND_IN, &exe)
+            .env("HAETTY_FAKE_STAY_MS", "4000")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut out = String::new();
+        starter.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+        let daemon_still_runs = !ended.exists();
+        assert!(starter.wait().unwrap().success(), "{out}");
+        let end = Instant::now() + Duration::from_secs(30);
+        while !ended.exists() {
+            assert!(Instant::now() < end, "the stand-in did not run: {out}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(daemon_still_runs, "the command's output ended only when the daemon did");
+        assert_eq!(arguments(&exe), ["daemon"]);
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
 

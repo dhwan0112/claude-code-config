@@ -792,6 +792,7 @@ version = "0.7.0"
 dependencies = [
  "haetty-cc",
  "haetty-core",
+ "haetty-testkit",
  "windows-sys 0.59.0",
 ]
 
@@ -814,6 +815,7 @@ name = "haetty-pty"
 version = "0.7.0"
 dependencies = [
  "conpty-bin-vendored",
+ "haetty-testkit",
  "libc",
  "log",
  "portable-pty",

@@ -172,6 +172,108 @@ pub fn config_dir() -> PathBuf {
     config_base().join(product::dir())
 }
 
+/// A Windows folder path as two spellings of one folder are compared: ASCII lower case, `\` for every `/`, no
+/// separator at its end. Every byte keeps its place, so a position in the key is the same position in `path`.
+pub fn windows_folder_key(path: &str) -> String {
+    path.trim_end_matches(['/', '\\']).replace('/', "\\").to_ascii_lowercase()
+}
+
+/// Whether `a` and `b` spell the same folder on this platform: the same text; on Windows also in another case, with
+/// `/` for `\` or with a separator at its end. Nothing is asked of the file system (a short 8.3 name, a link and a
+/// `\\?\` prefix are other spellings).
+pub fn same_folder_spelling(a: impl AsRef<std::ffi::OsStr>, b: impl AsRef<std::ffi::OsStr>) -> bool {
+    same_spelling(a.as_ref(), b.as_ref(), cfg!(windows))
+}
+
+fn same_spelling(a: &std::ffi::OsStr, b: &std::ffi::OsStr, windows: bool) -> bool {
+    if !windows {
+        return a == b;
+    }
+    windows_folder_key(&a.to_string_lossy()) == windows_folder_key(&b.to_string_lossy())
+}
+
+/// The part of `path` below the folder `root`, without the separator between them; `None` when `path` is not below
+/// `root`, which is matched as [`same_folder_spelling`] matches on this platform.
+pub fn below_folder<'a>(path: &'a str, root: &str) -> Option<&'a str> {
+    below(path, root, cfg!(windows))
+}
+
+fn below<'a>(path: &'a str, root: &str, windows: bool) -> Option<&'a str> {
+    if root.is_empty() {
+        return None;
+    }
+    let rest = if windows {
+        let key = windows_folder_key(root);
+        let whole = path.replace('/', "\\").to_ascii_lowercase();
+        (!key.is_empty() && whole.starts_with(&key)).then(|| &path[key.len()..])?
+    } else {
+        path.strip_prefix(root)?
+    };
+    rest.starts_with(['/', '\\']).then(|| &rest[1..])
+}
+
+#[cfg(test)]
+mod folder_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn two_spellings_of_a_folder_are_one_on_windows_and_two_elsewhere() {
+        let same = |a: &str, b: &str, windows: bool| same_spelling(OsStr::new(a), OsStr::new(b), windows);
+        for (a, b) in [
+            (r"C:\w\proj", r"c:\W\Proj"),
+            (r"C:\w\proj", "C:/w/proj"),
+            (r"C:\w\proj", r"C:\w\proj\"),
+            (r"C:\w\새 폴더", "c:/w/새 폴더/"),
+            (r"\\Server\Share\p", "//server/share/p/"),
+            (r"\\?\C:\w\proj", r"\\?\c:\w\proj\"),
+            ("rel/dir", r"REL\dir"),
+        ] {
+            assert!(same(a, b, true), "{a} {b}");
+            assert!(!same(a, b, false), "{a} {b}: elsewhere only the same text is the same folder");
+            assert!(same(a, a, true) && same(a, a, false));
+        }
+        for (a, b) in [(r"C:\w\proj", r"C:\w\proj2"), (r"C:\w\proj", r"D:\w\proj"), (r"C:\w\proj", r"\\?\C:\w\proj")] {
+            assert!(!same(a, b, true) && !same(a, b, false), "{a} {b}");
+        }
+        assert!(!same("/w/proj", "/w/proj/", false) && !same("/w/proj", "/w/Proj", false));
+        assert_eq!(same_folder_spelling("/w/Proj/", "/w/proj"), cfg!(windows));
+    }
+
+    #[test]
+    fn the_part_below_a_folder_in_any_windows_spelling() {
+        for (path, root, rest) in [
+            (r"C:\w\proj\src\app.rs", r"C:\w\proj", Some(r"src\app.rs")),
+            (r"c:\W\Proj\src\app.rs", r"C:\w\proj", Some(r"src\app.rs")),
+            ("C:/w/proj/src/app.rs", r"C:\w\proj", Some("src/app.rs")),
+            (r"C:\w\proj\src\app.rs", "c:/w/proj/", Some(r"src\app.rs")),
+            (r"C:\w\새 폴더\src\앱.rs", "c:/w/새 폴더", Some(r"src\앱.rs")),
+            (r"\\server\share\p\a.rs", r"\\SERVER\share\p\", Some("a.rs")),
+            (r"C:\w\project\src\app.rs", r"C:\w\proj", None),
+            (r"C:\w\proj", r"C:\w\proj", None),
+            (r"D:\w\proj\a.rs", r"C:\w\proj", None),
+            (r"src\x.rs", "", None),
+            (r"C:\a.rs", r"C:\", Some("a.rs")),
+            ("/w/proj/a.rs", "/", None),
+        ] {
+            assert_eq!(below(path, root, true), rest, "{path} below {root}");
+        }
+        for (path, root, rest) in [
+            ("/w/proj/src/app.rs", "/w/proj", Some("src/app.rs")),
+            ("/w/Proj/src/app.rs", "/w/proj", None),
+            ("/w/proj/src/app.rs", "/w/proj/", None),
+            ("/w/project/src/app.rs", "/w/proj", None),
+            ("/other/x.rs", "/w/proj", None),
+            ("src/x.rs", "", None),
+            (r"C:\w\proj\a.rs", r"C:\w\proj", Some("a.rs")),
+            (r"c:\w\proj\a.rs", r"C:\w\proj", None),
+        ] {
+            assert_eq!(below(path, root, false), rest, "{path} below {root}");
+        }
+        assert_eq!(below_folder("/w/proj/a.rs", "/w/proj"), Some("a.rs"));
+    }
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

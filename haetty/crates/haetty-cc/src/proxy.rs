@@ -31,6 +31,12 @@ pub const WINDOWS_CONSOLE_EXE: &str = "haetty-headless.exe";
 /// copy of [`WINDOWS_CONSOLE_EXE`]) runs.
 pub const WINDOWS_TARGET_FILE: &str = "haetty.path";
 
+/// Windows: set by the proxy folder's console `haetty.exe` for the windowed `haetty.exe` it starts while its own input
+/// is the tab's terminal. A windowed program cannot be handed a terminal as its input (it gets none); one that asks
+/// the person a question reads the answer from the console of the program that started it. The windowed program
+/// takes the variable out of its environment at once, so nothing it starts inherits it.
+pub const CONSOLE_INPUT_ENV: &str = "HAETTY_CONSOLE_INPUT";
+
 /// What a console program started under the name `name` (its file stem) is in the proxy folder: the claude proxy,
 /// or `haetty` standing in for the GUI executable; `None` for any other name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

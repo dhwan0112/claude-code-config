@@ -22,6 +22,9 @@
 #        lessons       the lessons file's lock on NTFS, the mark, the note line, the Lessons overlay, encode, --rule
 #        sessions      the session browser: `haetty sessions --json` over fake transcripts in a test %USERPROFILE%\.claude
 #                      (Windows paths), then the overlay: Ctrl+Shift+O, the palette, Enter, f, d, r, p, h
+#        connections   the Connections screen over a made-up Claude Code configuration (the project's key in .claude.json
+#                      spelled with / and a lower-case drive letter): the sidebar's tool counts, Enter, x, the filter,
+#                      "Add a server" typed and not run, `haetty mcp install --print`
 #        kill-shells   daemon-kill-shells.ps1: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a
 #                      Git Bash tab, also while they start programs (a window, no key sent)
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
@@ -31,8 +34,10 @@
 #        soak-native   the same on the native engine
 #      and, with -TaskFocusProbe, focus-probe.ps1 once more from a scheduled task of its own (run level Limited, as
 #      the night runs; the task is removed again) to compare the two DIAG lines;
-#   3. stops a script at once when you touch the keyboard or the mouse (no more keys are sent; that item is FAIL
-#      (stopped), the next one waits for an idle desktop again);
+#   3. stops a script at once when you touch the keyboard or the mouse, or when another window takes the foreground
+#      (no more keys are sent). The stopped item starts once more (-Restarts, default 1) after the desktop has been
+#      idle again; stopped again it is FAIL (stopped ...). The row and the log say what stopped it: input (whether
+#      the pointer moved) or the foreground, and the program whose window was in front (never a window title);
 #   4. writes -OutDir\result-<date-time>.txt (copied to latest.txt): a table with PASS / FAIL / NOT-RUN per item and
 #      the log path of each failed item, every DIAG line, then each failed item's log; the full logs are in
 #      -OutDir\logs.
@@ -46,6 +51,7 @@ param(
     [int]$IdleWaitMinutes = 60,
     [string]$OutDir = (Join-Path $env:PUBLIC "haetty-catchup"),
     [string[]]$Only = @(),
+    [int]$Restarts = 1,
     [switch]$NoBuild,
     [switch]$TaskFocusProbe,
     [switch]$DryRun
@@ -77,6 +83,7 @@ $items = @(
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
+    @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
@@ -104,6 +111,17 @@ function Harness-Line {
     $h = (& $git -C $root log -1 --format="%h %s" 2>$null) -join ' '
     $dirty = (& $git -C $root status --porcelain 2>$null) -join ''
     "harness: $h$(if ($dirty) { ' (+ uncommitted changes)' })"
+}
+function Stop-Reason([string[]]$Lines) {
+    $front = { param($l) if ($l -match 'foreground hwnd \d+ = (\S+) \(pid') { $Matches[1] } else { 'unknown' } }
+    $typed = $Lines | Where-Object { $_ -match '^DIAG input: ' } | Select-Object -Last 1
+    if ($Lines -match '^STOP') {
+        $kind = if ("$typed" -match 'the pointer moved') { 'the pointer moved' } elseif ("$typed" -match 'the pointer did not move') { 'a key, a button or the wheel' } else { 'kind not recorded' }
+        $diag = $Lines | Where-Object { $_ -match '^DIAG stopped by input: ' } | Select-Object -Last 1
+        return "by input: $kind; in front: $(& $front "$diag")"
+    }
+    $diag = $Lines | Where-Object { $_ -match '^DIAG focus lost: ' } | Select-Object -Last 1
+    "the window lost the foreground to $(& $front "$diag")"
 }
 function Version-Of([string]$File) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $File, "--version"
@@ -220,18 +238,29 @@ try {
         if ($why) { $rows[$i.name] = $why; Say "$($i.name): $why"; continue }
         if ($i.engine) { $env:HAETTY_E2E_ENGINE = $i.engine } else { Remove-Item env:HAETTY_E2E_ENGINE -ErrorAction SilentlyContinue }
         $log = Join-Path $logs "$($i.name).log"
-        Say "$($i.name): started (desktop idle $(Idle) s)"
         $al = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $e2e $i.script)) + $i.args
-        & pwsh @al 2>&1 | ForEach-Object { "$_" } | Set-Content -Path $log -Encoding utf8
-        $rc = $LASTEXITCODE
-        $out = @(Get-Content $log)
+        $stops = @(); $again = $null
+        for ($try = 0; ; $try++) {
+            Say "$($i.name): started (desktop idle $(Idle) s)"
+            & pwsh @al 2>&1 | ForEach-Object { "$_" } | Set-Content -Path $log -Encoding utf8
+            $rc = $LASTEXITCODE
+            $out = @(Get-Content $log)
+            $stopped = $rc -eq 2 -and [bool]($out -match '^(STOP|FAIL focus)')
+            if ($stopped) { $stops += Stop-Reason $out }
+            if (-not $stopped -or $try -ge $Restarts) { break }
+            Copy-Item -LiteralPath $log -Destination (Join-Path $logs "$($i.name).stopped-$($try + 1).log") -Force
+            Say "$($i.name): stopped $($stops[-1]); it starts once more when the desktop has been idle again"
+            $again = Wait-Desktop
+            if ($again) { break }
+        }
+        $before = if ($stops.Count -and -not $stopped) { "; started $($try + 1) times, stopped before $($stops[0])" } else { "" }
         $total = $out | Where-Object { $_ -match '^TOTAL ' } | Select-Object -Last 1
         $verdict = $out | Where-Object { $_ -match '^VERDICT ' } | Select-Object -Last 1
         $rows[$i.name] = if ($rc -eq 77) { "NOT-RUN (foreground: the desktop was in use at its start)" }
-            elseif ($rc -eq 2 -and ($out -match '^(STOP|FAIL focus)')) { "FAIL (stopped: input from somebody, or the window lost the foreground) - $log" }
-            elseif ($i.script -eq "soak.ps1") { if ($verdict -match 'VERDICT PASS') { "PASS ($SoakMinutes min, $($out | Where-Object { $_ -match '^operations:' } | Select-Object -Last 1))" } else { "FAIL ($verdict; exit $rc) - $log" } }
-            elseif ($rc -eq 0 -and $total -match ' 0 failed') { "PASS ($total)" }
-            else { "FAIL (exit $rc; $total) - $log" }
+            elseif ($stopped) { "FAIL (stopped $($stops[-1])$(if ($again) { '; not started again: ' + $again })$(if ($stops.Count -gt 1) { '; the run before it: ' + $stops[0] })) - $log" }
+            elseif ($i.script -eq "soak.ps1") { if ($verdict -match 'VERDICT PASS') { "PASS ($SoakMinutes min, $($out | Where-Object { $_ -match '^operations:' } | Select-Object -Last 1)$before)" } else { "FAIL ($verdict; exit $rc$before) - $log" } }
+            elseif ($rc -eq 0 -and $total -match ' 0 failed') { "PASS ($total$before)" }
+            else { "FAIL (exit $rc; $total$before) - $log" }
         Say "$($i.name): $($rows[$i.name])"
     }
     if ($TaskFocusProbe) {

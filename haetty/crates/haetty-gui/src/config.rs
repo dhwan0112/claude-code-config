@@ -1454,13 +1454,27 @@ impl Config {
         let mut bad = vec![];
         // The same line syntax as theme files (haetty_core::theme::lines).
         for (n, kv) in theme::lines(text) {
-            let r = kv.and_then(|(k, v)| if k == "keybind" { keys.apply(v) } else { self.set(k, v) });
+            let r = kv.and_then(|(k, v)| match k {
+                "keybind" => keys.apply(v),
+                "worker-command" => self.set(k, words_as_written(text, n).unwrap_or(v)),
+                _ => self.set(k, v),
+            });
             if let Err(e) = r {
                 bad.push(format!("line {n}: {e}"));
             }
         }
         bad
     }
+}
+
+/// The value of line `line` (from 1) of a config file for a setting whose quotes belong to its words
+/// (`worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word, not a quoted value): as written, where
+/// the line syntax would take a pair of double quotes off its ends. A value in two pairs, as the settings writer
+/// writes one that starts and ends with a quote, loses the outer pair.
+fn words_as_written(text: &str, line: usize) -> Option<&str> {
+    let v = text.lines().nth(line.checked_sub(1)?)?.split_once('=')?.1.trim();
+    let doubled = v.len() >= 4 && v.starts_with("\"\"") && v.ends_with("\"\"");
+    Some(if doubled { &v[1..v.len() - 1] } else { v })
 }
 
 /// The config file's path (`config_dir()/config`).
@@ -1879,6 +1893,32 @@ mod tests {
         ] {
             c.set("worker-command", value).unwrap();
             assert_eq!(c.worker_words(), words, "{value}");
+        }
+        let program = r"C:\Program Files\nodejs\claude.cmd";
+        for (file_line, words) in [
+            (format!("worker-command = \"{program}\""), vec![program]),
+            (format!("worker-command = \"{program}\" --model opus"), vec![program, "--model", "opus"]),
+            (
+                format!("worker-command=\"{program}\" --append-system-prompt \"be brief\"  "),
+                vec![program, "--append-system-prompt", "be brief"],
+            ),
+            ("worker-command = \"/opt/새 폴더/claude\"".to_string(), vec!["/opt/새 폴더/claude"]),
+            ("worker-command = claude --model opus".to_string(), vec!["claude", "--model", "opus"]),
+            ("worker-command = 'C:\\a b\\claude.exe' -c".to_string(), vec![r"C:\a b\claude.exe", "-c"]),
+        ] {
+            let mut c = Config::default();
+            let text = format!("font-family = \"Fira Code\"\n# worker\n{file_line}\nscrollback-limit = 5\n");
+            assert_eq!(c.apply_file(&text, &mut crate::keymap::Keymap::default()), Vec::<String>::new(), "{file_line}");
+            assert_eq!(c.worker_words(), words, "{file_line}");
+            assert_eq!(
+                c.font_family.as_deref(),
+                Some("Fira Code"),
+                "another setting's value loses its pair of quotes as before"
+            );
+            let written = crate::config_edit::edit_text("", "worker-command", Some(&c.worker_command));
+            let mut back = Config::default();
+            back.apply_file(&written, &mut crate::keymap::Keymap::default());
+            assert_eq!(back.worker_words(), words, "written by the settings writer and read again: {written}");
         }
         for k in super::keys()
             .filter(|k| !matches!(*k, "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars"))

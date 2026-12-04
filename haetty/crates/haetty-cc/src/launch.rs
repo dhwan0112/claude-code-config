@@ -184,6 +184,20 @@ pub fn quote(s: &str) -> String {
     }
 }
 
+/// One word of a line shown on Windows for the person to paste into cmd, PowerShell or Git Bash: plain when it is safe
+/// in all three, else in double quotes, which the three read alike for a path with spaces, `\` or Hangul (single
+/// quotes mean nothing to cmd; Git Bash drops a `\` outside quotes; PowerShell splits a bare `a,b` and reads a bare
+/// `@x` as a variable). A `%NAME%` is still expanded by cmd and a `$name` by the other two: Windows allows both in
+/// a file name, and no spelling is common to the three then.
+pub fn quote_windows(s: &str) -> String {
+    let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:+".contains(c));
+    if plain {
+        return s.to_string();
+    }
+    let tail = s.len() - s.trim_end_matches('\\').len();
+    format!("\"{s}{}\"", "\\".repeat(tail))
+}
+
 /// The line typed into a restored shell tab: `claude ARGS --resume ID`, quoted for a POSIX shell.
 pub fn resume_line(args: &[String], id: &str) -> String {
     resume_line_for(LineShell::Posix, args, id)
@@ -327,6 +341,18 @@ mod tests {
         assert!(looks_secret("a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7"));
         assert!(!looks_secret("/home/me/projects/very-long-folder-name-for-tests"));
         assert!(!looks_secret("acceptEdits"));
+    }
+
+    #[test]
+    fn a_word_for_cmd_powershell_and_git_bash_alike() {
+        for plain in ["mcp", "--", "--scope", "haetty-dev", "HAETTY_INSTANCE=dev"] {
+            assert_eq!(quote_windows(plain), plain);
+        }
+        assert_eq!(quote_windows(r"C:\tools\haetty.exe"), r#""C:\tools\haetty.exe""#, "Git Bash drops a bare \\");
+        assert_eq!(quote_windows(r"C:\새 폴더 a\haetty.exe"), r#""C:\새 폴더 a\haetty.exe""#);
+        assert_eq!(quote_windows(r"C:\my dir\"), r#""C:\my dir\\""#, "a \\ before the closing quote is doubled");
+        assert_eq!(quote_windows(""), "\"\"");
+        assert_eq!((quote_windows("a,b"), quote_windows("@x")), ("\"a,b\"".into(), "\"@x\"".into()), "PowerShell");
     }
 
     #[test]

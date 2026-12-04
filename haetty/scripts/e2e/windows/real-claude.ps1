@@ -2,15 +2,17 @@
 # real-claude.sh; stage PL's lessons L5 and L6, the group "real-runs"). It starts nothing itself.
 #   Get-RealClaudePath PATH
 #       PATH itself when its file name is one haetty takes for Claude Code (claude, claude.exe, npm's claude.cmd,
-#       claude.bat). Anything else (the native install keeps its binaries as ...\claude\versions\X.Y.Z, so such a tab
-#       gets no integration) is given the name claude.exe in $env:HAETTY_RUN\real-claude-bin: a hard link, or a copy
+#       claude.bat). Anything else (the native install keeps its binaries as ...\claude\versions\X.Y.Z; haetty takes
+#       that path for Claude Code too, any other folder's file not) is given the name claude.exe in
+#       $env:HAETTY_RUN\real-claude-bin: a hard link, or a copy
 #       where no link can be made ($script:RealClaudeLinkKind says which). Returns the path to start.
 #   Confirm-RealClaudeTrust EXE SESSION [SECONDS]
 #       Reads the observable tab SESSION with `EXE screen SESSION` until Claude Code's folder-trust question or its
 #       prompt shows (SECONDS, default 30). The question selects "No, exit" first: it presses Down, and Enter only
 #       after the screen shows the selection on "Yes, I trust this folder" (the pointer U+276F before it, as in
 #       2.1.334 on Linux; ">" is taken too, in case Claude Code draws an ASCII pointer in a Windows console: not
-#       seen on a real one, which no test here starts). Returns $true when it answered Yes or the
+#       seen on a real one, which no test here starts). SendKeys' {DOWN} reaches the window as the keypad's Down
+#       (no extended-key flag): a haetty before stage PW4 sent nothing for it. Returns $true when it answered Yes or the
 #       tab is past the question already (then it presses nothing), $false when the selection did not move (nothing
 #       is confirmed) or neither showed in time; one line on the host says which.
 # The keys go through lib.ps1's Keys: only into the haetty window while it is in the foreground, and never after

@@ -2,13 +2,15 @@
 # real-claude-check.sh with trust-fake.py's behaviour; stage PL's lessons L5 and L6). The fake is a console program
 # compiled here (C#, Windows PowerShell 5.1's Add-Type; no Python) and kept as $W\share\claude\versions\$VersionName,
 # the way Claude Code's native Windows install names its binaries (X.Y.Z, no .exe; haetty-cc's settings::is_claude
-# takes only claude, claude.exe, claude.cmd and claude.bat for Claude Code). It draws 2.1.334's folder-trust question
+# takes claude, claude.exe, claude.cmd, claude.bat and ...\claude\versions\X.Y.Z for Claude Code; the helper's link
+# is for any other name). It draws 2.1.334's folder-trust question
 # with "No, exit" selected, moves the selection on Up and Down, and on Enter either ends (exit 1, "exit" in
 # $W\claude.log) or goes on to a prompt with "? for shortcuts" ("trusted" in the log; every key after that is logged
 # as "late key"). Checked: Get-RealClaudePath gives the versions file the name claude.exe (a link or a copy) and
 # keeps a path already named so; the window started with that path gets haetty's --settings; Confirm-RealClaudeTrust
 # answers Down, then Enter on Yes, and presses nothing once past the question; a second tab shows "No, exit"
-# selected first and Enter alone ends it. The real claude is never started (Set-HaettyClaudeGuard; every path here is
+# selected first and Enter alone ends it; a window started with the raw versions\X.Y.Z path, without a link, gets
+# --settings too. The real claude is never started (Set-HaettyClaudeGuard; every path here is
 # in the run directory). Writes only in its run directory.
 #   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File real-claude-check.ps1 -Exe C:\...\haetty.exe
 # The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
@@ -100,6 +102,12 @@ if ($B -and (Screen-Of $B).Contains("$([char]0x276f) No, exit")) { Ok "the quest
 Keys "{ENTER}" 1000
 $stateB = "$((@(Sessions | Where-Object { $_.id -eq $B }) | Select-Object -First 1).state)"
 if ((@(Log-Lines) -ccontains "exit") -and $stateB -ne "running") { Ok "Enter alone answers No: claude ends (the pitfall the helper avoids)" } else { Bad "enter alone" "state '$stateB'; the log's end: $(@(Log-Lines) | Select-Object -Last 1)" }
+Stop-All
+$starts = @(Log-Lines | Where-Object { $_.StartsWith("args ") }).Count
+Open-Gui 100 30 $V @() "$W\proj"
+[void](Wait-Until { @(Log-Lines | Where-Object { $_.StartsWith("args ") }).Count -gt $starts } 8000)
+$raw = @(Log-Lines | Where-Object { $_.StartsWith("args ") } | Select-Object -Skip $starts)
+if ($raw.Count -and $raw[0].Contains("--settings")) { Ok "the raw versions\X.Y.Z path, without a link, gets haetty's integration (--settings)" } else { Bad "raw path" "$($raw | Select-Object -First 1)" }
 } catch { Script-Error $_ } finally {
     Stop-All
     $linked = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$env:HAETTY_RUN\real-claude-bin\", [StringComparison]::OrdinalIgnoreCase) })

@@ -14,6 +14,9 @@ path = "src/main.rs"
 haetty-core.workspace = true
 haetty-cc.workspace = true
 
+[dev-dependencies]
+haetty-testkit.workspace = true
+
 [features]
 default = ["ghostty"]
 ghostty = ["haetty-core/ghostty", "haetty-cc/ghostty"]

@@ -2508,8 +2508,19 @@ impl Win {
             WKey::Named(NamedKey::Space) => Some(' '),
             _ => None,
         };
-        let raw =
-            RawKey { code, state: ev.state, repeat: ev.repeat, text: ev.text.as_deref(), unshifted, mods: self.mods };
+        let named = match &ev.logical_key {
+            WKey::Named(n) => Some(*n),
+            _ => None,
+        };
+        let raw = RawKey {
+            code,
+            named,
+            state: ev.state,
+            repeat: ev.repeat,
+            text: ev.text.as_deref(),
+            unshifted,
+            mods: self.mods,
+        };
         let k = input::key_input(&raw);
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();

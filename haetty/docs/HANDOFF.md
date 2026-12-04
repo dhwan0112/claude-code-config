@@ -63,29 +63,26 @@ Stages:
   3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`); the next branch is
-  **`windows/2026-12-05-pw4`** on the new `main` (its brief: "For the Windows PC" in
-  [history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md)).
-  - **One catch-up run on an idle desktop** (`tools/windows-catchup.ps1` from a normal PowerShell window; nothing
-    below ran in a window yet): `sidebar`, `title-save`, `real-claude`, `lessons`, `sessions` (its window half),
-    `kill-shells`, `update` (the panel's forms), `orchestrator`, `settings`, `focus-probe`, the soaks; a display
-    scale other than 100 % and a non-elevated window.
+  `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`);
+  **`windows/2026-12-05-pw4`** is pushed and waits for its merge: [history/2026-12-05-pw4.md](history/2026-12-05-pw4.md)
+  ("For kramers": Linux behaviour that changes, a PTY-layer change; the list this one replaced). **Open first:** a
+  haetty-pty test fails on this PC from a new console window, `main`'s code too (the gate: 0, then 1; its record).
+  - **The catch-up ran once on an idle desk** (2026-12-04, pw3's `9f3be53`, elevated): 13 items passed, 5 failed,
+    none through the job object. PW4 fixed two product faults (a keypad key with Num Lock off typed nothing in a tab;
+    a worker kept the coordinator tab's proxy on `Path`) and the scripts. **Owed, each on an empty desk** (the
+    record's "For the person: what to run"): `coordinator`, `real-claude`, `update` again; the two ten-minute soaks
+    with the short soak's numbers, and the same on `8ba1dcc`'s build; `connections` (new, never run); a window that
+    is not elevated; a display scale other than 100 %.
   - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
-    object (`28f3108`, PTY layer) and for `3cf5291`.
-  - Decided by the person (2026-12-03): the session job's rows 9 and 10 stay (README, SELF-HOSTING); the console
-    host shows as the tab's `†` and in `haetty status` only. Open: `integration off` on Windows (a proposal).
-  - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT; the rest is
-    tested without a window); a real Claude Code with the editor server and with Ctrl+C in a proxied tab; the
-    night-run items from P9 (`NOT-RUN (foreground)`, the hand-over). The night run needs no WSL any more
-    (`tools/overnight-soak.ps1`: its dry run passed, a real night was not run).
-  - Test files: all moved; Unix only on purpose: the list in [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md).
-  - P5 (2026-12-03): reference frames `connections-overlay`, `tools-sidebar` (new); `haetty mcp` started by Claude
-    Code with pipes (the windowed executable's standard handles); `haetty mcp install` finding `claude.exe`; the
-    Connections screen's project lookup in `.claude.json` (`toolset.rs` compares the folder as spelled).
-  - PW3 merge (2026-12-03): the Linux fixes on Windows (exit 2, `worker-command` quotes with a `C:\Program Files`
-    path, a transcript without `cwd`, `exe_path` for a new window); `spawn_daemon`'s inheritable standard handles;
-    which `.claude` Claude Code uses when `HOME` and `USERPROFILE` differ; UNC paths; `Task::is_folder` and
-    `diffview::shown` compare exact spellings (the PW3 record's "For kramers" 7, 8).
+    object (`28f3108`), `3cf5291` and PW4's batch-file command line (`1d46e12`); its first try stopped after 28 s
+    on input at the desk. Without a window: 3000 sessions leave the daemon's handles and job objects where they were.
+  - For the person (the record's "what to decide"): a Windows stable through the panel (recommended: yes, the
+    versioned install); a batch-file worker's line breaks; `worker-command` quoted as a whole; which `.claude` when
+    `HOME` and `USERPROFILE` differ; which file a haetty behind the install's junction names for itself; older:
+    `integration off` on Windows. Decided 2026-12-03: the session job's rows 9 and 10 stay.
+  - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT); a real Claude
+    Code with the editor server, with Ctrl+C in a proxied tab, starting `haetty mcp`, as an npm `claude.cmd` worker;
+    the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet).
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart; the daemon's
     `write_private` through the shared `owner_only` (`cca3288`: the injected settings file and the IDE lock file keep
@@ -190,6 +187,8 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   programs: the MSYS runtime starts every program outside such a job (PW3).
 - Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
   a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
+- Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
+  script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
 
 ## 6. Next tasks
