@@ -2,7 +2,9 @@
 //! subsystem `haetty.exe` the folder belongs to (named in `haetty.path` beside it) with the same arguments, and gives
 //! the tab what a console program would: its output on the tab's console, its exit code, and an end on Ctrl+C. A
 //! GUI-subsystem program cannot write to a console it was handed without being attached to it, so output meant for
-//! the console goes through pipes this program copies; pipes and files are passed on as they are.
+//! the console goes through pipes this program copies; pipes and files are passed on as they are. A terminal as input
+//! cannot be passed on either: the program gets no input and is told so (`haetty_cc::proxy::CONSOLE_INPUT_ENV`), so
+//! the one command that asks the person (`haetty mcp install`) can read the answer from this console.
 
 use std::io::{IsTerminal as _, Read, Write};
 use std::process::{Command, Stdio};
@@ -17,11 +19,17 @@ pub fn main(args: Vec<String>) -> ! {
             std::process::exit(127);
         }
     };
+    let in_tty = std::io::stdin().is_terminal();
     let out_tty = std::io::stdout().is_terminal();
     let err_tty = std::io::stderr().is_terminal();
     let mut cmd = Command::new(&target);
+    if in_tty {
+        cmd.env(haetty_cc::proxy::CONSOLE_INPUT_ENV, "1");
+    } else {
+        cmd.env_remove(haetty_cc::proxy::CONSOLE_INPUT_ENV);
+    }
     cmd.args(&args)
-        .stdin(if std::io::stdin().is_terminal() { Stdio::null() } else { Stdio::inherit() })
+        .stdin(if in_tty { Stdio::null() } else { Stdio::inherit() })
         .stdout(if out_tty { Stdio::piped() } else { Stdio::inherit() })
         .stderr(if err_tty { Stdio::piped() } else { Stdio::inherit() });
     let mut child = match cmd.spawn() {

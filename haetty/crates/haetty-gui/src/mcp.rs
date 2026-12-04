@@ -621,19 +621,55 @@ fn canon(p: &Path) -> PathBuf {
 }
 
 /// The path to register: the first `haetty` on `PATH` (the proxy folder left out) that is this program, so the
-/// registration follows the installed link across updates; else this program's own path.
+/// registration follows the installed link across updates (Windows: the `current` junction); else this program's
+/// own path. Never with Windows' `\\?\` prefix, which this program sees as its own path when it was started by one.
 pub fn server_exe(exe: &Path) -> PathBuf {
     let own = canon(exe);
     let name = if cfg!(windows) { "haetty.exe" } else { "haetty" };
-    std::env::split_paths(&search_path())
-        .map(|d| d.join(name))
-        .find(|c| c.is_file() && canon(c) == own)
-        .unwrap_or_else(|| exe.to_path_buf())
+    let found = std::env::split_paths(&search_path()).map(|d| d.join(name)).find(|c| c.is_file() && canon(c) == own);
+    haetty_cc::winpath::plain_path(&found.unwrap_or_else(|| exe.to_path_buf()))
 }
 
 /// The claude the person installed: the first on `PATH` that is not haetty, the proxy folder left out.
 pub fn real_claude() -> Option<PathBuf> {
     haetty_cc::proxy::find_real(&search_path(), &haetty_proto::product::exe_path())
+}
+
+/// The command as the person would type it: every word quoted for a POSIX shell. On Windows `claude` by its name
+/// (the one found is the first on `PATH`) and the other words in double quotes where needed: the one spelling cmd,
+/// PowerShell and Git Bash read alike. A quoted program path starts nothing in PowerShell, and cmd knows no single
+/// quotes.
+fn shown_line(windows: bool, claude: &Path, args: &[String]) -> String {
+    let words: Vec<String> = if windows {
+        std::iter::once("claude".to_string()).chain(args.iter().map(|w| haetty_cc::launch::quote_windows(w))).collect()
+    } else {
+        std::iter::once(claude.to_string_lossy().into_owned())
+            .chain(args.iter().cloned())
+            .map(|w| haetty_cc::launch::quote(&w))
+            .collect()
+    };
+    words.join(" ")
+}
+
+/// The person's answer: a line of standard input. On Windows, when that is at its end and the proxy folder's
+/// console `haetty.exe` started this windowed program from a tab's terminal (it cannot hand the terminal on as
+/// input, and says so in the environment), a line of that terminal.
+fn answer_line() -> Option<String> {
+    let mut line = String::new();
+    match std::io::stdin().read_line(&mut line) {
+        Ok(n) if n > 0 => Some(line),
+        _ => terminal_line(),
+    }
+}
+
+#[cfg(windows)]
+fn terminal_line() -> Option<String> {
+    crate::FROM_TAB_TERMINAL.load(Ordering::Relaxed).then(crate::parent_console_line).flatten()
+}
+
+#[cfg(not(windows))]
+fn terminal_line() -> Option<String> {
+    None
 }
 
 /// `haetty mcp install|uninstall`: shows Claude Code's command, runs it after Enter (an empty line), and gives its
@@ -644,21 +680,15 @@ pub fn admin(a: &Admin) -> (String, i32) {
         return ("haetty mcp: no claude on PATH (Claude Code's own command does the registration)".into(), 1);
     };
     let args = claude_args(a, &server_exe(&exe));
-    let shown = std::iter::once(claude.to_string_lossy().into_owned())
-        .chain(args.iter().cloned())
-        .map(|w| haetty_cc::launch::quote(&w))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let shown = shown_line(cfg!(windows), &claude, &args);
     if a.print {
         return (shown, 0);
     }
     println!("{shown}");
     print!("Enter runs it; anything else or end of input cancels: ");
     let _ = std::io::stdout().flush();
-    let mut answer = String::new();
-    match std::io::stdin().read_line(&mut answer) {
-        Ok(n) if n > 0 && answer.trim().is_empty() => {}
-        _ => return ("cancelled".into(), 1),
+    if !answer_line().is_some_and(|l| l.trim().is_empty()) {
+        return ("cancelled".into(), 1);
     }
     match std::process::Command::new(&claude).args(&args).status() {
         Ok(st) => (String::new(), st.code().unwrap_or(1)),
@@ -852,5 +882,23 @@ mod tests {
         assert_eq!(&v[v.len() - 3..], ["--", "/opt/h/haetty", "mcp"]);
         let r = claude_args(&Admin { install: false, ..a }, Path::new("/x"));
         assert_eq!(r, ["mcp", "remove", "--scope", "local", name.as_str()]);
+    }
+
+    #[test]
+    fn the_shown_line_is_quoted_for_the_shells_of_its_platform() {
+        let a = Admin { install: true, scope: "user".into(), print: true };
+        let name = server_name();
+        let env = match haetty_proto::product::instance() {
+            i if i.is_empty() => String::new(),
+            i => format!(" -e HAETTY_INSTANCE={i}"),
+        };
+        let posix = shown_line(false, Path::new("/opt/my tools/claude"), &claude_args(&a, Path::new("/opt/h/haetty")));
+        assert_eq!(posix, format!("'/opt/my tools/claude' mcp add --scope user {name}{env} -- /opt/h/haetty mcp"));
+        let claude = Path::new(r"C:\Program Files\nodejs\claude.cmd");
+        for exe in [r"C:\Program Files\haetty\current\haetty.exe", r"C:\새 폴더 a\haetty.exe", r"C:\tools\haetty.exe"]
+        {
+            let line = shown_line(true, claude, &claude_args(&a, Path::new(exe)));
+            assert_eq!(line, format!("claude mcp add --scope user {name}{env} -- \"{exe}\" mcp"));
+        }
     }
 }

@@ -22,6 +22,7 @@ pub mod shell;
 pub mod state;
 pub mod toolset;
 pub mod transcript;
+pub mod winpath;
 
 pub use json::Json;
 pub use similar;
