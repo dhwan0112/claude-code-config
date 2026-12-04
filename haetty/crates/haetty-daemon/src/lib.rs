@@ -1299,7 +1299,7 @@ impl Daemon {
             log::error!("session {id}: {}: {e}", path.display());
             return None;
         }
-        let base = spec.env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| std::ffi::OsString::from(v));
+        let base = spec_path(&spec.env, cfg!(windows)).map(std::ffi::OsString::from);
         let base = base.or_else(|| std::env::var_os("PATH")).unwrap_or_default();
         let mut parts = vec![dir.clone()];
         parts.extend(std::env::split_paths(&base).filter(|p| p != dir));
@@ -1647,6 +1647,13 @@ fn zsh_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         .ok()
 }
 
+/// A tab's own `PATH` among the variables its spec carries: on Windows by the name in any case (cmd, PowerShell and
+/// Explorer hand their children `Path`), elsewhere by its exact bytes.
+fn spec_path(env: &[(String, String)], windows: bool) -> Option<&str> {
+    let named = |k: &str| if windows { k.eq_ignore_ascii_case("PATH") } else { k == "PATH" };
+    env.iter().find(|(k, _)| named(k)).map(|(_, v)| v.as_str())
+}
+
 fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
     let mut o = std::fs::OpenOptions::new();
@@ -1667,6 +1674,17 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(test)]
 mod proxy_folder_tests {
     use super::*;
+
+    #[test]
+    fn a_tab_s_own_path_is_found_by_its_name_in_any_case_on_windows_only() {
+        let env = |k: &str| vec![("HOME".to_string(), "/h".to_string()), (k.to_string(), "/own".to_string())];
+        for name in ["Path", "path", "PATH"] {
+            assert_eq!(spec_path(&env(name), true), Some("/own"), "{name} on Windows");
+        }
+        assert_eq!(spec_path(&env("PATH"), false), Some("/own"));
+        assert_eq!(spec_path(&env("Path"), false), None, "elsewhere `Path` is another variable");
+        assert_eq!(spec_path(&env("PATHX"), true), None);
+    }
 
     #[test]
     fn the_console_program_is_linked_or_copied_and_a_same_one_stays() {
