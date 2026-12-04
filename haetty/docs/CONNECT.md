@@ -70,6 +70,21 @@ claude mcp add --scope user haetty -- ~/.local/bin/haetty mcp
 claude mcp remove haetty --scope user
 ```
 
+On Windows the line `--print` shows names `claude` and has this haetty.exe in double quotes, the one spelling cmd,
+PowerShell and Git Bash all run as it stands (the `current` folder of the install when that is on `PATH`):
+
+```
+claude mcp add --scope user haetty -- "C:\Users\<you>\AppData\Local\Programs\haetty\current\haetty.exe" mcp
+```
+
+**Windows.** haetty.exe is a windowed program. A client that starts it with pipes (Claude Code, an editor) and a
+shell's `< requests > answers` (cmd, Git Bash, PowerShell's `Start-Process -RedirectStandardInput/-Output`) get the
+same bytes as on Linux: UTF-8 whatever the console's code page, one `\n` after each message, never `\r\n`; a request
+may end in `\r\n`, and a byte order mark before the first request is passed over. PowerShell's own pipeline
+(`… | haetty mcp`) got no line back from the windowed program; inside a haetty tab `haetty` is a console program and the
+pipeline works, and PowerShell reads Hangul back only with `[Console]::OutputEncoding` set to UTF-8. Checked by
+`tests/mcp_stdio.rs` and `tests/mcp_install.rs` (stage PW4).
+
 Claude Code 2.1.334 defers MCP tools by default (tool search): only the server's name and its one-line instructions
 are in the context until the model looks a tool up. With `ENABLE_TOOL_SEARCH=false` the seven tool definitions are
 loaded at once: their `tools/list` answer is 2,531 bytes; the measured context size is in
