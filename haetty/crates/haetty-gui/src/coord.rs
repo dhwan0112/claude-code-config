@@ -434,27 +434,8 @@ fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
 /// would wait until the window closes.
 fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
     #[cfg(windows)]
-    keep_standard_handles();
+    haetty_proto::client::keep_standard_handles();
     c.spawn().map(|_| ())
-}
-
-#[cfg(windows)]
-fn keep_standard_handles() {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetStdHandle(which: u32) -> *mut core::ffi::c_void;
-        fn SetHandleInformation(handle: *mut core::ffi::c_void, mask: u32, flags: u32) -> i32;
-    }
-    const HANDLE_FLAG_INHERIT: u32 = 1;
-    for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
-        // SAFETY: plain Win32 calls on this process's own standard handles; one that is missing or closed is refused.
-        unsafe {
-            let handle = GetStdHandle(which);
-            if !handle.is_null() && handle as isize != -1 {
-                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
