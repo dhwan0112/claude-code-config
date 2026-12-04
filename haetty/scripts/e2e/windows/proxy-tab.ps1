@@ -85,7 +85,7 @@ function Invoke-Piped([string]$program, [string[]]$a) {
     $p.StandardInput.Close()
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; return [pscustomobject]@{ Code = $null; Out = ""; Err = "did not end within 30 s" } }
-    $p.WaitForExit()
+    [void]$o.Wait(10000); [void]$e.Wait(10000)
     [pscustomobject]@{ Code = $p.ExitCode; Out = $o.Result.Trim(); Err = $e.Result.Trim() }
 }
 $pe = [IO.File]::ReadAllBytes($Exe); $at = [BitConverter]::ToInt32($pe, 0x3c); $subsystem = [BitConverter]::ToUInt16($pe, $at + 92)
