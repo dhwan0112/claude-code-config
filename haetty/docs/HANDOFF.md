@@ -8,20 +8,18 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage p6 (branch `haetty/p6`, worktree `~/projects/claude-code-config-wt/p6`). Remaining: two protected commits (ObserverClient::sessions filter, write_private via owner_only); P6 SSH/Tailscale/Hosts screen; ObserverClient path test; 0.7.0 candidate
-
 ## 1. Current state
 
-- **Version** **`haetty-v0.6.1` = `b8b2d40`** (the PW3 merge; tagged, signed and published by the person 2026-12-03,
+- **Version** 0.7.0 candidate **`58298cf`** (P6, 2026-12-04, protocol 24 as 0.6.1; not tagged: the person tags, its
+  record has the commands). **`haetty-v0.6.1` = `b8b2d40`** (the PW3 merge; tagged, signed and published by the person 2026-12-03,
   Latest; manifest read 2026-12-03 at P6's start: 0.6.1, `b8b2d40347b3`, protocol 24). 0.6.0 = `f5cb1c3` (P5,
   protocol 23). 0.5.0 = `2d52b71` (P4) and 0.4.5 = `4c8ef5d` (the PW merge), published 2026-12-02. 0.4.4: `9e1405c`
   (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
 - **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
   2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
   for rollback. This line changes only when the user installs another.
-- **Pushed commits that fail the gate:** P5's `149fe21`..`4ccbd00` (0.6.0 included) fail the gate's step "tests that
-  would break on Windows" (`toolset.rs`, a path in JSON; fixed `84572a0`); they went in with `git commit` and
-  check-range did not run that step then (RULES #143 since `3d03df0`; check-range judges them as before).
+- **Pushed commits that fail the gate:** P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
+  Windows" (`toolset.rs`; fixed `84572a0`); check-range did not run that step then (RULES #143 since `3d03df0`).
 - Last stages (records in [history](history/)): T1–T7, U1–U6, V1–V7, E0–E5, F0–F6, G0–G7, K0–K4, H.
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
   values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
@@ -48,23 +46,19 @@ Stages:
   are in [history/2026-11-20-p3c.md](history/2026-11-20-p3c.md), "Moved from HANDOFF", each with its record.
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
-  HANDOFF". **PW merge** (kramers, 2026-12-02): `windows/2026-12-02-pw` in `main`, the Linux fixes after it, 0.4.5
-  candidate: [history/2026-12-02-pw-merge.md](history/2026-12-02-pw-merge.md). **P4**: [history/2026-12-02-p4.md](history/2026-12-02-p4.md).
-  **PW2 merge** (kramers, 2026-12-03): [history/2026-12-03-pw2-merge.md](history/2026-12-03-pw2-merge.md).
-  **P5** (2026-12-03): `haetty mcp`, the Connections screen, [CONNECT.md](CONNECT.md), the Rakazo route, 0.6.0
-  candidate: [history/2026-12-03-p5.md](history/2026-12-03-p5.md). **PW3 merge** (kramers, 2026-12-03), the Linux
-  fixes after it, 0.6.1 candidate: [history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md).
+  HANDOFF". **PW merge**, **P4**, **PW2 merge**, **P5**, **PW3 merge** (2026-12-02/03): their lines in
+  [history/2026-12-04-p6.md](history/2026-12-04-p6.md), "Moved from HANDOFF", each with its record. **P6**
+  (2026-12-04): SSH tabs, the Hosts screen, `haetty ssh`; before it the observer's reduced list and the shared
+  `owner_only`; 0.7.0 candidate: [history/2026-12-04-p6.md](history/2026-12-04-p6.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
-  each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a stage's end its line moves
-  to "Done" (`docs/OPERATING.md`).
-  1. **P6** SSH, Tailscale (system OpenSSH), the Hosts screen. Candidate.
-  2. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides); P8 takes P5's
+  each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
+  stage's end its line moves to "Done" (`docs/OPERATING.md`).
+  1. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides); P8 takes P5's
      Rakazo research (its record).
-  3. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  2. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
-  4. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches and goes on
-     with 1-3.
+  3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`); the next branch is
@@ -187,8 +181,9 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - A failed run's folder and every Rust test binary's `haetty-test-<pid>-*` folder stay in `HAETTY_TEST_TMP`; a full
   `/tmp` stalled a candidate check for 34 h (PL). `haetty_sweep` clears them at each start and refuses a full folder;
   a bare `wait` fails the gate: use `haetty_reap SECONDS PID` (PW merge, RULES #138, #139).
-- `haetty lesson encoded --rule N` reads the nearest `docs/RULES.md` from the current folder: run it in `haetty/`,
-  not at the repository's top (PW merge).
+- `haetty lesson encoded --rule N` reads the nearest `docs/RULES.md` from the current folder: run it in `haetty/` (PW merge).
+- Waiting for an end with `pgrep -f PATTERN` finds the waiting shell itself (2026-12-02; P6: 15 h): wait by PID; a
+  candidate check only through `tools/candidate-check.sh`, nothing beside it (three leftovers failures; RULES #145, #146).
 - Windows: a job object that lets programs leave (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`) does not hold a Git Bash tab's
   programs: the MSYS runtime starts every program outside such a job (PW3).
 - Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
