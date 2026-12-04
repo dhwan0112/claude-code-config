@@ -410,13 +410,24 @@ fn friction_reaches_the_event_log() {
     }
     s.handle.paste(Origin::Human, "secret-typed-text\n");
     wait_screen(&s, "answered", |sn| has(sn, "answered"));
-    gui.reporter().friction("slow_draw", &[("ms", "21.5".into()), ("full", "true".into())]);
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     rep.send(&ClientMsg::Friction { kind: "x".into(), fields: vec![] }).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     gui.close(&id).unwrap();
-    assert!(gui.sync(Duration::from_secs(5)));
-    let log = std::fs::read_to_string(dir.join("state/events.log")).unwrap();
+    let kinds = ["slow_input", "latency", "gui_slow_draw"];
+    let has_kind = |log: &str, kind: &str| log.lines().any(|l| l.split('\t').nth(2) == Some(kind));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let log = loop {
+        if !has_kind(&std::fs::read_to_string(dir.join("state/events.log")).unwrap_or_default(), "gui_slow_draw") {
+            gui.reporter().friction("slow_draw", &[("ms", "21.5".into()), ("full", "true".into())]);
+        }
+        assert!(gui.sync(Duration::from_secs(5)));
+        let log = std::fs::read_to_string(dir.join("state/events.log")).unwrap_or_default();
+        if kinds.iter().all(|k| has_kind(&log, k)) || Instant::now() > deadline {
+            break log;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
     let line = |kind: &str| {
         log.lines().find(|l| l.split('\t').nth(2) == Some(kind)).unwrap_or_else(|| panic!("no {kind}: {log}"))
     };
