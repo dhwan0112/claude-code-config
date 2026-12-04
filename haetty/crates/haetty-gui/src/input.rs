@@ -2,7 +2,7 @@
 
 use haetty_core::{Key, KeyAction, KeyInput, Mods, MouseButton};
 use winit::event::{ElementState, MouseButton as WButton, MouseScrollDelta};
-use winit::keyboard::{KeyCode, ModifiersState};
+use winit::keyboard::{KeyCode, ModifiersState, NamedKey};
 
 pub fn mods(m: ModifiersState) -> Mods {
     let mut out = Mods::empty();
@@ -26,6 +26,8 @@ pub fn mods(m: ModifiersState) -> Mods {
 #[derive(Clone, Debug)]
 pub struct RawKey<'a> {
     pub code: Option<KeyCode>,
+    /// `KeyEvent::logical_key` when it is a named key: what a keypad key means with Num Lock off.
+    pub named: Option<NamedKey>,
     pub state: ElementState,
     pub repeat: bool,
     /// `KeyEvent::text`: what the key produces with the current modifiers.
@@ -46,7 +48,11 @@ pub fn palette_text(text: Option<&str>) -> Option<&str> {
 /// sequences from the key and the unshifted character), except for AltGr on
 /// Windows, which arrives as Ctrl+Alt with printable text.
 pub fn key_input(k: &RawKey) -> KeyInput {
-    let key = k.code.map_or(Key::Unidentified, map_code);
+    let key = match (k.code, k.named) {
+        (Some(code), Some(named)) => keypad_navigation(code, named).unwrap_or_else(|| map_code(code)),
+        (Some(code), None) => map_code(code),
+        (None, _) => Key::Unidentified,
+    };
     let action = match (k.state, k.repeat) {
         (ElementState::Released, _) => KeyAction::Release,
         (ElementState::Pressed, true) => KeyAction::Repeat,
@@ -75,6 +81,44 @@ pub fn key_input(k: &RawKey) -> KeyInput {
         unshifted: k.unshifted.map(|c| c.to_lowercase().next().unwrap_or(c)),
         composing: false,
     }
+}
+
+/// A keypad digit or decimal key that names a navigation key (Num Lock off; on Windows also an arrow key sent
+/// without the extended-key flag, as `SendKeys` does): the keypad's navigation key, which every encoder sends
+/// as the navigation key itself. The physical key alone would be the digit, which types nothing then.
+pub fn keypad_navigation(code: KeyCode, named: NamedKey) -> Option<Key> {
+    use KeyCode as C;
+    let keypad = matches!(
+        code,
+        C::Numpad0
+            | C::Numpad1
+            | C::Numpad2
+            | C::Numpad3
+            | C::Numpad4
+            | C::Numpad5
+            | C::Numpad6
+            | C::Numpad7
+            | C::Numpad8
+            | C::Numpad9
+            | C::NumpadDecimal
+    );
+    if !keypad {
+        return None;
+    }
+    Some(match named {
+        NamedKey::ArrowDown => Key::NumpadDown,
+        NamedKey::ArrowUp => Key::NumpadUp,
+        NamedKey::ArrowLeft => Key::NumpadLeft,
+        NamedKey::ArrowRight => Key::NumpadRight,
+        NamedKey::Home => Key::NumpadHome,
+        NamedKey::End => Key::NumpadEnd,
+        NamedKey::PageUp => Key::NumpadPageUp,
+        NamedKey::PageDown => Key::NumpadPageDown,
+        NamedKey::Insert => Key::NumpadInsert,
+        NamedKey::Delete => Key::NumpadDelete,
+        NamedKey::Clear => Key::NumpadBegin,
+        _ => return None,
+    })
 }
 
 pub fn map_code(code: KeyCode) -> Key {
@@ -325,7 +369,35 @@ mod tests {
     use winit::dpi::PhysicalPosition;
 
     fn raw<'a>(code: KeyCode, text: Option<&'a str>, unshifted: Option<char>, mods: ModifiersState) -> RawKey<'a> {
-        RawKey { code: Some(code), state: ElementState::Pressed, repeat: false, text, unshifted, mods }
+        RawKey { code: Some(code), named: None, state: ElementState::Pressed, repeat: false, text, unshifted, mods }
+    }
+
+    #[test]
+    fn a_keypad_key_with_num_lock_off_is_the_navigation_key_it_names() {
+        let none = ModifiersState::empty();
+        for (code, named, key) in [
+            (KeyCode::Numpad2, NamedKey::ArrowDown, Key::NumpadDown),
+            (KeyCode::Numpad8, NamedKey::ArrowUp, Key::NumpadUp),
+            (KeyCode::Numpad4, NamedKey::ArrowLeft, Key::NumpadLeft),
+            (KeyCode::Numpad6, NamedKey::ArrowRight, Key::NumpadRight),
+            (KeyCode::Numpad7, NamedKey::Home, Key::NumpadHome),
+            (KeyCode::Numpad1, NamedKey::End, Key::NumpadEnd),
+            (KeyCode::Numpad9, NamedKey::PageUp, Key::NumpadPageUp),
+            (KeyCode::Numpad3, NamedKey::PageDown, Key::NumpadPageDown),
+            (KeyCode::Numpad0, NamedKey::Insert, Key::NumpadInsert),
+            (KeyCode::NumpadDecimal, NamedKey::Delete, Key::NumpadDelete),
+            (KeyCode::Numpad5, NamedKey::Clear, Key::NumpadBegin),
+        ] {
+            let k = key_input(&RawKey { named: Some(named), ..raw(code, None, None, none) });
+            assert_eq!(k.key, key, "{code:?} as {named:?}");
+        }
+        let digit = key_input(&raw(KeyCode::Numpad2, Some("2"), Some('2'), none));
+        assert_eq!((digit.key, digit.text.as_deref()), (Key::Numpad2, Some("2")));
+        let arrow =
+            key_input(&RawKey { named: Some(NamedKey::ArrowDown), ..raw(KeyCode::ArrowDown, None, None, none) });
+        assert_eq!(arrow.key, Key::ArrowDown);
+        let enter = key_input(&RawKey { named: Some(NamedKey::Enter), ..raw(KeyCode::NumpadEnter, None, None, none) });
+        assert_eq!(enter.key, Key::NumpadEnter);
     }
 
     #[test]
