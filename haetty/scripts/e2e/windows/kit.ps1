@@ -109,7 +109,7 @@ function Cell-X([int]$Col) { $script:OX + $Col * $script:CW + [int]($script:CW /
 function Cell-Y([int]$Row) { $script:OY + $Row * $script:CH + [int]($script:CH / 2) }
 
 function Guard-Pointer([string]$What) {
-    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    if (Someone-Active) { Stop-ForInput "$What not done" }
     if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: $What not done"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
 }
 function Pointer-To([int]$X, [int]$Y) {
@@ -132,7 +132,7 @@ function Clicks-Cell([int]$Col, [int]$Row, [int]$Count, [string]$Mod = "", [int]
         }
     } finally {
         if ($vk) { [HW]::keybd_event([byte]$vk, 0, 2, [UIntPtr]::Zero) }
-        $script:LastSent = Last-Input
+        Mark-Sent
     }
     Start-Sleep -Milliseconds $WaitMs
 }
@@ -149,7 +149,7 @@ function Drag-Cells([int]$C0, [int]$R0, [int]$C1, [int]$R1, [string]$Mod = "", [
     } finally {
         [HW]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
         if ($vk) { [HW]::keybd_event([byte]$vk, 0, 2, [UIntPtr]::Zero) }
-        $script:LastSent = Last-Input
+        Mark-Sent
     }
     Start-Sleep -Milliseconds $WaitMs
 }

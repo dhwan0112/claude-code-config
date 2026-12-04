@@ -28,6 +28,7 @@ public static class HW {
   [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RC r);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref PT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out PT p);
   [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
@@ -118,14 +119,30 @@ function Focus-Diag([string]$Where) {
         $fg, $fn, $fp, $fi, $(if ($fg -ne [IntPtr]::Zero) { [HW]::ClassName($fg) } else { "-" }), $ours, $(if ($script:Gui) { Ours } else { "-" }), $locked, [HW]::InputDesktop(), (Idle-Seconds), [HW]::ForegroundLockTimeout(), (Display-Timeout))
 }
 
+function Pointer-Now { $p = New-Object HW+PT; [void][HW]::GetCursorPos([ref]$p); "$($p.x),$($p.y)" }
+# After every key or pointer move of the script itself: the input stamp and the pointer's place to compare with.
+function Mark-Sent { $script:LastSent = Last-Input; $script:LastPointer = Pointer-Now }
 function Require-Idle {
     $i = Idle-Seconds
     if ($i -lt $script:MinIdle) { Write-Host "SKIP: the desktop is in use (last input $i s ago; needs $script:MinIdle s idle)"; exit 77 }
-    $script:LastSent = Last-Input
+    Mark-Sent
 }
 # Input since our own last keys (GetLastInputInfo counts SendInput too: only what came after it, plus a margin):
 # somebody uses the computer — stop before sending anything more.
 function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
+# The stop for somebody's input, with what the log needs to tell a person from a program afterwards: how long after
+# the script's own last key the input came, whether the pointer moved (a mouse; else a key, a button or the wheel),
+# and which program's window is in front (Focus-Diag: process and window class, never the title).
+function Stop-ForInput([string]$What) {
+    Write-Host "STOP: keyboard or mouse input from somebody else; $What"
+    $after = [int64](Last-Input) - [int64]$script:LastSent
+    $ago = [int64][HaettyIdle]::Since([HaettyIdle]::GetTickCount(), [uint32](Last-Input))
+    $at = Pointer-Now
+    $kind = if ($at -ne $script:LastPointer) { "the pointer moved (a mouse or a touchpad)" } else { "the pointer did not move (a key, a button or the wheel)" }
+    Write-Host "DIAG input: $ago ms ago, $after ms after this script's own last key or pointer move; $kind"
+    Focus-Diag "stopped by input"
+    Stop-Gui; Total "aborted" -Stopped; exit 2
+}
 
 function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
     if (-not $NoDesktop) { Require-Idle }
@@ -171,7 +188,7 @@ function Front {
     for ($i = 0; $i -lt 10; $i++) {
         if (Ours) { return $true }
         [HW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [HW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)  # Alt: allows SetForegroundWindow
-        $script:LastSent = Last-Input
+        Mark-Sent
         [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 9)
         $ok = [HW]::SetForegroundWindow($script:Gui.MainWindowHandle); $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
         $tries += "$ok/$err"
@@ -185,15 +202,12 @@ function Front {
 }
 # SendKeys syntax: ^ Ctrl, + Shift, % Alt, {ENTER}, {BS}; literal text must not contain + ^ % ~ ( ) { } [ ].
 function Keys([string]$k, [int]$WaitMs = 600) {
-    if (Someone-Active) {
-        Write-Host "STOP: keyboard or mouse input from somebody else; no more keys are sent"
-        Stop-Gui; Total "aborted" -Stopped; exit 2
-    }
+    if (Someone-Active) { Stop-ForInput "no more keys are sent" }
     if (-not (Front)) {
         Bad "focus" "the haetty window is not in the foreground: stopping without sending more keys ($k)"
         Stop-Gui; Total "aborted" -Stopped; exit 2
     }
-    [System.Windows.Forms.SendKeys]::SendWait($k); $script:LastSent = Last-Input; Start-Sleep -Milliseconds $WaitMs
+    [System.Windows.Forms.SendKeys]::SendWait($k); Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}" }
 
@@ -201,17 +215,17 @@ function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}"
 # nothing unless the haetty window is in front. ($X, $Y) are pixels in the window's client area.
 function Client-Size { $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
 function Move-To([int]$X, [int]$Y, [int]$WaitMs = 400) {
-    if (Someone-Active) { Write-Host "STOP: keyboard or mouse input from somebody else; the pointer is not moved"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
+    if (Someone-Active) { Stop-ForInput "the pointer is not moved" }
     if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: the pointer is not moved"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
     [void][HW]::SetCursorPos($p.x, $p.y)
     [HW]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)   # a zero move: the window gets a pointer-moved message
-    $script:LastSent = Last-Input; Start-Sleep -Milliseconds $WaitMs
+    Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 function Click-At([int]$X, [int]$Y, [int]$WaitMs = 600) {
     Move-To $X $Y 200
     [HW]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); [HW]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # left down, up
-    $script:LastSent = Last-Input; Start-Sleep -Milliseconds $WaitMs
+    Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 
 # haetty.exe as a hidden child (no console window: a `cmd /c` window takes the foreground from the haetty window
