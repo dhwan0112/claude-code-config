@@ -814,6 +814,7 @@ name = "haetty-pty"
 version = "0.6.1"
 dependencies = [
  "conpty-bin-vendored",
+ "haetty-testkit",
  "libc",
  "log",
  "portable-pty",

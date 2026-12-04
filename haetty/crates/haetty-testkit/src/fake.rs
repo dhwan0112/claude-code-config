@@ -86,6 +86,26 @@ public static class FakePrint {
 }
 "#;
 
+const RECORDING_CS: &str = r#"using System;
+using System.IO;
+using System.Text;
+public static class FakeRecording {
+    public static int Main(string[] a) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        StringBuilder b = new StringBuilder(Environment.CurrentDirectory);
+        foreach (string x in a) b.Append('\0').Append(x);
+        File.WriteAllText(self + ".tmp", b.ToString(), new UTF8Encoding(false));
+        File.Move(self + ".tmp", self + ".started");
+        string stay = Environment.GetEnvironmentVariable("HAETTY_FAKE_STAY_MS");
+        if (!String.IsNullOrEmpty(stay)) {
+            System.Threading.Thread.Sleep(Int32.Parse(stay));
+            File.WriteAllText(self + ".ended", "x");
+        }
+        return 0;
+    }
+}
+"#;
+
 /// The C# console program `source`, compiled once per test run into `<run dir>\fake-<name>\<name>.exe`.
 fn compiled(name: &str, source: &str) -> Vec<u8> {
     static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
@@ -128,6 +148,29 @@ pub fn named(exe: &Path, script: &str) {
     std::fs::create_dir_all(crate::check(dir)).unwrap();
     std::fs::write(crate::check(exe), compiled("named", NAMED_CS)).unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
     write_script(&PathBuf::from(format!("{}.fake.ps1", exe.display())), script);
+}
+
+/// Makes `exe` a console program that records how it was started and exits 0: its working folder and each argument
+/// as a program reads them from its command line (the C runtime's rules, what `node` or a native `claude` gets), in
+/// `<exe>.started`. Read it with [`started`]. One start per file: a second start does not replace the record. With
+/// [`STAY_MS`] in its environment it then stays that many milliseconds and writes `<exe>.ended`. It starts no other
+/// program, so started without a console it shows no window.
+pub fn recording(exe: &Path) {
+    let dir = exe.parent().expect("a fake program's folder");
+    std::fs::create_dir_all(crate::check(dir)).unwrap();
+    std::fs::write(crate::check(exe), compiled("recording", RECORDING_CS))
+        .unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
+}
+
+/// The environment variable that makes a [`recording`] program stay: milliseconds.
+pub const STAY_MS: &str = "HAETTY_FAKE_STAY_MS";
+
+/// What a [`recording`] program wrote: its working folder and its arguments; `None` until it has run to its end.
+pub fn started(exe: &Path) -> Option<(String, Vec<String>)> {
+    let text = std::fs::read_to_string(format!("{}.started", exe.display())).ok()?;
+    let mut parts = text.split('\0').map(str::to_string);
+    let cwd = parts.next()?;
+    Some((cwd, parts.collect()))
 }
 
 /// The bytes of a console program that prints `text` (to stdout, nothing else) and exits 0, under any file name: the
