@@ -181,3 +181,73 @@ fn the_worker_command_s_quoted_program_is_started_with_its_arguments() {
     common::close_sessions(&client);
     haetty_testkit::remove_dir_all(&dir);
 }
+
+/// `C:\a\b` as the same folder reached through this PC's own share of the drive, `\\localhost\C$\a\b`.
+fn network_spelling(p: &Path) -> Option<String> {
+    let (drive, rest) = p.to_str()?.split_once(":\\")?;
+    (drive.len() == 1).then(|| format!(r"\\localhost\{drive}$\{rest}"))
+}
+
+/// A network path (`\\server\share\folder`) as a session's folder and as a task's repository, on this PC's own
+/// share of the drive when it is reachable without a question (else the test says so and checks nothing): a program
+/// starts in it, `git -C` and `haetty task new` work on it. `cmd.exe` takes no network path as its folder (it says
+/// so in the tab), so the program behind a batch file starts in Windows' own folder unless the person turned that
+/// check of `cmd.exe` off.
+#[test]
+fn a_network_path_is_a_session_s_folder_and_a_task_s_repository() {
+    let dir = haetty_testkit::run_dir("worker-unc");
+    let Some(unc) = network_spelling(&dir).filter(|u| Path::new(u).is_dir()) else {
+        println!("no network spelling of {} is reachable here: not run", dir.display());
+        return;
+    };
+    let ep = common::endpoint(&dir, "worker-unc");
+    let _d = haetty_daemon::spawn(Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: None,
+        health_every: haetty_daemon::HEALTH_EVERY,
+    });
+    let client = common::connect(&ep, "worker-unc-test");
+    std::fs::create_dir_all(dir.join("cfg")).unwrap();
+    let folder = format!(r"{unc}\tab 폴더");
+    std::fs::create_dir_all(&folder).unwrap();
+    let native = dir.join("native").join("claude.exe");
+    haetty_testkit::fake::recording(&native);
+    let npm = dir.join("npm");
+    let node = npm.join("node.exe");
+    haetty_testkit::fake::recording(&node);
+    std::fs::write(npm.join("claude.cmd"), "@\"%~dp0node.exe\" %*\r\n").unwrap();
+    let in_folder = |program: &Path, recorder: &Path| {
+        let mut spec = common::spec(&program.to_string_lossy(), &["x"]);
+        spec.cwd = Some(folder.clone());
+        let sid = client.create(spec).unwrap();
+        let s = client.list_sessions().unwrap().into_iter().find(|s| s.id == sid).expect("the session");
+        assert_eq!(s.cwd, folder, "the session's folder as it was given");
+        started(recorder).0
+    };
+    assert_eq!(in_folder(&native, &native), folder, "a program starts in the network folder");
+    let through_cmd = in_folder(&npm.join("claude.cmd"), &node);
+    let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+    println!("the program behind a batch file given the folder {folder} started in {through_cmd}");
+    assert!(
+        same_folder(&through_cmd, &windows) || through_cmd == folder,
+        "cmd.exe's own folder for a network path is Windows' folder: {through_cmd}"
+    );
+
+    let repo = format!(r"{unc}\repo 저장소");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(Path::new(&repo), &["init", "-q", "-b", "main"]);
+    git(Path::new(&repo), &["commit", "-q", "--allow-empty", "-m", "start"]);
+    std::fs::write(dir.join("cfg").join("config"), format!("worker-command = \"{}\"\n", native.display())).unwrap();
+    let (code, out, err) =
+        ran(cli(&ep, &dir, None).args(["task", "new", "--title", "Net", "--json", "--repo"]).arg(&repo));
+    assert_eq!(code, Some(0), "task new on a network repository: {out} {err}");
+    let worktree = format!(r"{unc}\repo 저장소-tasks\t1-net");
+    let s = client.list_sessions().unwrap().into_iter().find(|s| s.cwd == worktree);
+    assert!(s.is_some() && Path::new(&worktree).join(".git").exists(), "the worktree beside it: {out}");
+    assert_eq!(started(&native).0, worktree, "its worker starts in the worktree");
+
+    common::close_sessions(&client);
+    haetty_testkit::remove_dir_all(&dir);
+}

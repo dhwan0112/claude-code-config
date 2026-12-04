@@ -282,7 +282,8 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
         .filter(|(k, _)| !drop.contains(&k.as_str()))
         .map(|(k, v)| match &dir {
             Some(d) if is_path(&k) => {
-                let kept: Vec<_> = std::env::split_paths(&v).filter(|p| !same_folder_spelling(p, d)).collect();
+                let kept: Vec<_> =
+                    std::env::split_paths(&v).filter(|p| !haetty_proto::paths::same_folder_spelling(p, d)).collect();
                 let joined = std::env::join_paths(kept).map_or(v, |j| j.to_string_lossy().into_owned());
                 (k, joined)
             }
@@ -290,16 +291,6 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
         })
         .collect();
     crate::config::child_env(env, saving)
-}
-
-/// Whether the `PATH` entry `entry` names the folder `dir`: the same text; on Windows also in another case, with
-/// `/` for `\` or with a separator at its end. Nothing is asked of the file system.
-fn same_folder_spelling(entry: &std::path::Path, dir: &str) -> bool {
-    if !cfg!(windows) {
-        return entry.as_os_str() == dir;
-    }
-    let plain = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
-    plain(&entry.to_string_lossy()) == plain(dir)
 }
 
 /// `haetty task new`: the task (worktree, branch, record) and its worker session, as the palette's "New task" makes
