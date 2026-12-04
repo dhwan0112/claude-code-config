@@ -2906,13 +2906,7 @@ fn save_ui_state(st: &UiState) {
     }
 }
 
-/// A directory from OSC 7 (`file://host/path`) or a plain path.
-pub(crate) fn osc7_path(p: &str) -> String {
-    match p.strip_prefix("file://") {
-        Some(r) => r.find('/').map_or(r.to_string(), |i| r[i..].to_string()),
-        None => p.to_string(),
-    }
-}
+pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
 
 /// The chord of a key press: modifiers plus the key without modifiers.
 fn chord_of(ev: &KeyEvent, m: ModifiersState) -> Option<Chord> {

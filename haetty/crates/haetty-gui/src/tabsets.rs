@@ -160,12 +160,8 @@ pub fn load(dir: &Path, name: &str) -> Option<Vec<SavedTab>> {
     std::fs::read_to_string(path(dir, name)).ok().map(|t| parse(&t))
 }
 
-fn plain_dir(p: &str) -> &str {
-    let p = match p.strip_prefix("file://") {
-        Some(r) => r.find('/').map_or(r, |i| &r[i..]),
-        None => p,
-    };
-    p.trim_end_matches('/')
+fn plain_dir(p: &str) -> String {
+    haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
 /// The saved tabs that are not running in the daemon (DESIGN.md §3.8): a

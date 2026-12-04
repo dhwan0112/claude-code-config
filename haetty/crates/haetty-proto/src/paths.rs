@@ -212,8 +212,76 @@ fn below<'a>(path: &'a str, root: &str, windows: bool) -> Option<&'a str> {
     rest.starts_with(['/', '\\']).then(|| &rest[1..])
 }
 
+/// The folder of an OSC 7 report (`file://host/path`, its bytes escaped as `%XX` the way shells send it), or `p` as
+/// it is when it is a plain path. On Windows a drive keeps no `/` before its letter: `file://host/C:/x` is `C:/x`
+/// (elsewhere `/C:/x` is a folder of its own). An escape that does not decode to UTF-8 leaves the path as written.
+pub fn osc7_folder(p: &str) -> String {
+    osc7_folder_on(p, cfg!(windows))
+}
+
+fn osc7_folder_on(p: &str, windows: bool) -> String {
+    let Some(rest) = p.strip_prefix("file://") else { return p.to_string() };
+    let path = rest.find('/').map_or(rest, |i| &rest[i..]);
+    let path = unescaped(path).unwrap_or_else(|| path.to_string());
+    let b = path.as_bytes();
+    let drive = windows
+        && b.len() >= 3
+        && b[0] == b'/'
+        && b[1].is_ascii_alphabetic()
+        && b[2] == b':'
+        && b.get(3).is_none_or(|c| *c == b'/');
+    if drive {
+        path[1..].to_string()
+    } else {
+        path
+    }
+}
+
+fn unescaped(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        match hex {
+            Some(v) => {
+                out.push(v);
+                i += 3;
+            }
+            None => {
+                out.push(b[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 #[cfg(test)]
 mod folder_tests {
+    #[test]
+    fn an_osc7_folder_on_windows_and_with_escaped_bytes() {
+        for (report, windows, elsewhere) in [
+            ("file://host/C:/Users/u/proj", "C:/Users/u/proj", "/C:/Users/u/proj"),
+            ("file://host/c:/", "c:/", "/c:/"),
+            ("file:///D:/w%20x", "D:/w x", "/D:/w x"),
+            ("file://host/C:", "C:", "/C:"),
+            ("file://host/home/u/my%20dir/%ED%95%9C", "/home/u/my dir/한", "/home/u/my dir/한"),
+            ("file://host/home/u/proj", "/home/u/proj", "/home/u/proj"),
+            ("file://host/Cx:/a", "/Cx:/a", "/Cx:/a"),
+            ("file://host/C:x", "/C:x", "/C:x"),
+            ("file://host/a%2", "/a%2", "/a%2"),
+            ("file://host/a%zz/%FF", "/a%zz/%FF", "/a%zz/%FF"),
+            ("file://host", "host", "host"),
+            ("/plain/path", "/plain/path", "/plain/path"),
+            (r"C:\plain", r"C:\plain", r"C:\plain"),
+        ] {
+            assert_eq!(osc7_folder_on(report, true), windows, "{report} on Windows");
+            assert_eq!(osc7_folder_on(report, false), elsewhere, "{report} elsewhere");
+        }
+        assert_eq!(osc7_folder("file://h/C:/x"), if cfg!(windows) { "C:/x" } else { "/C:/x" });
+    }
+
     use super::*;
     use std::ffi::OsStr;
 
