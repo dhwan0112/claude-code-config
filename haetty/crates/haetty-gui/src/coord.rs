@@ -275,13 +275,14 @@ fn read_brief(path: &str) -> Result<String, String> {
 pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
     use haetty_cc::proxy;
     let dir = inherited.iter().find(|(k, _)| k == proxy::DIR_ENV).map(|(_, v)| v.clone());
+    let is_path = |name: &str| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name == "PATH" };
     let drop = [proxy::DIR_ENV, proxy::SETTINGS_ENV, proxy::PROXIED_ENV, haetty_proto::product::SESSION_ENV];
     let env = inherited
         .into_iter()
         .filter(|(k, _)| !drop.contains(&k.as_str()))
-        .map(|(k, v)| match (&dir, k.as_str()) {
-            (Some(d), "PATH") => {
-                let kept: Vec<_> = std::env::split_paths(&v).filter(|p| p.as_os_str() != d.as_str()).collect();
+        .map(|(k, v)| match &dir {
+            Some(d) if is_path(&k) => {
+                let kept: Vec<_> = std::env::split_paths(&v).filter(|p| !same_folder_spelling(p, d)).collect();
                 let joined = std::env::join_paths(kept).map_or(v, |j| j.to_string_lossy().into_owned());
                 (k, joined)
             }
@@ -289,6 +290,16 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
         })
         .collect();
     crate::config::child_env(env, saving)
+}
+
+/// Whether the `PATH` entry `entry` names the folder `dir`: the same text; on Windows also in another case, with
+/// `/` for `\` or with a separator at its end. Nothing is asked of the file system.
+fn same_folder_spelling(entry: &std::path::Path, dir: &str) -> bool {
+    if !cfg!(windows) {
+        return entry.as_os_str() == dir;
+    }
+    let plain = |s: &str| s.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
+    plain(&entry.to_string_lossy()) == plain(dir)
 }
 
 /// `haetty task new`: the task (worktree, branch, record) and its worker session, as the palette's "New task" makes
@@ -554,6 +565,26 @@ mod tests {
         ];
         let out = worker_env(env, false);
         assert_eq!(out, vec![("PATH".to_string(), p(&["/usr/bin"])), ("LANG".to_string(), "C".to_string())]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_worker_loses_the_coordinators_claude_as_windows_spells_the_variable_and_the_folder() {
+        let proxy = r"C:\Users\u\AppData\Local\haetty\run\bin";
+        for (name, entry) in [
+            ("Path", proxy.to_string()),
+            ("PATH", proxy.to_ascii_uppercase()),
+            ("path", format!(r"{proxy}\")),
+            ("Path", proxy.replace('\\', "/")),
+        ] {
+            let env = vec![
+                (name.to_string(), format!(r"{entry};C:\Windows\System32;C:\Tools")),
+                (haetty_cc::proxy::DIR_ENV.to_string(), proxy.to_string()),
+                ("CLAUDECODE".to_string(), "1".to_string()),
+            ];
+            let out = worker_env(env, false);
+            assert_eq!(out, vec![(name.to_string(), r"C:\Windows\System32;C:\Tools".to_string())], "{name}={entry}");
+        }
     }
 
     #[test]
