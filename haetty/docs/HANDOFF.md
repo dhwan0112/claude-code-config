@@ -8,14 +8,11 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage p78 (branch `haetty/p78`, worktree `~/projects/claude-code-config-wt/p78`). Remaining: P7·P8 design docs (docs/design/14-remote-daemon.md, 15-delegation.md), What the person decides, record, HANDOFF
-
 ## 1. Current state
 
-- **Version** 0.7.1 candidate **`2077427`** (the PW4 merge, 2026-12-04, protocol 24; not tagged: the person tags, its
-  record has the commands). **`haetty-v0.7.0` = `58298cf`** (P6; tagged, signed, published by the person 2026-12-04,
-  Latest; manifest read at the PW4 merge's start: 0.7.0, `58298cfefced`, protocol 24). 0.6.1 = `b8b2d40`, 0.6.0 =
-  `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
+- **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
+  2026-12-04 17:33Z, Latest; seen with `gh release list` at P7·P8's start). `haetty-v0.7.0` = `58298cf` (P6).
+  0.6.1 = `b8b2d40`, 0.6.0 = `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
 - **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
   2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
   for rollback. This line changes only when the user installs another.
@@ -47,24 +44,23 @@ Stages:
   are in [history/2026-11-20-p3c.md](history/2026-11-20-p3c.md), "Moved from HANDOFF", each with its record.
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
-  HANDOFF". **PW merge**, **P4**, **PW2 merge**, **P5**, **PW3 merge** (2026-12-02/03): their lines in
-  [history/2026-12-04-p6.md](history/2026-12-04-p6.md), "Moved from HANDOFF", each with its record. **P6**
-  (2026-12-04): SSH tabs, the Hosts screen, `haetty ssh`; before it the observer's reduced list and the shared
-  `owner_only`; 0.7.0 candidate: [history/2026-12-04-p6.md](history/2026-12-04-p6.md).
-  **PW4 merge** (2026-12-04): `windows/2026-12-05-pw4` merged (`e4f074e`); the keypad on X11 (`keypad.sh`), OSC 7
-  folders, the `worker-command` note, a test's daemon ended on failure, `proxy_env`'s `PATH` (protected, approved);
-  0.7.1 candidate: [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md).
+  HANDOFF". **PW merge** … **PW3 merge** (2026-12-02/03): in [history/2026-12-04-p6.md](history/2026-12-04-p6.md);
+  **P6**, **PW4 merge** (2026-12-04): in [history/2026-12-05-p78.md](history/2026-12-05-p78.md); both "Moved from
+  HANDOFF", each with its record.
+  **P7·P8** (2026-12-05, docs only): [design/14-remote-daemon.md](design/14-remote-daemon.md) (`ssh HOST haetty
+  bridge`, remote tabs that survive a drop, stages R0–R6), [design/15-delegation.md](design/15-delegation.md)
+  (observe / delegate / tasks only, stages D1–D3); **the person decides items 1–10** (§14.10, §15.6); record
+  [history/2026-12-05-p78.md](history/2026-12-05-p78.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1. **P7·P8** remote daemon, delegation scope (design docs only, one session; then the person decides); P8 takes P5's
-     Rakazo research (its record).
-  2. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  1. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
      `haetty.path` are then the new version against the old daemon): a second function for the running file.
-  3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
+  2. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1.
+  3. **P7's and P8's implementation** (R0–R6, D1–D3): after the person's decisions; not "next stage" until then.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
@@ -84,6 +80,8 @@ Stages:
     Code with the editor server, with Ctrl+C in a proxied tab, starting `haetty mcp`, as an npm `claude.cmd` worker;
     the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet);
     `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
+  - P7·P8 (2026-12-05, design): `haetty bridge` with Windows' OpenSSH and the named pipe; a Windows GUI to a Linux
+    remote (R6).
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 
