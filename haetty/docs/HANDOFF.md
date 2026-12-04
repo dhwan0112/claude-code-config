@@ -8,15 +8,12 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
-> **In progress:** stage pw4-into-main (branch `haetty/pw4-into-main`, worktree `~/projects/claude-code-config-wt/pw4-into-main`). Remaining: merge origin/windows/2026-12-05-pw4 (7c18550); For kramers 1-12; keypad e2e; worker-command note; osc7/mcp.rs fixes; proxy_env (protected, approved); 0.7.1 candidate
-
 ## 1. Current state
 
-- **Version** 0.7.0 candidate **`58298cf`** (P6, 2026-12-04, protocol 24 as 0.6.1; not tagged: the person tags, its
-  record has the commands). **`haetty-v0.6.1` = `b8b2d40`** (the PW3 merge; tagged, signed and published by the person 2026-12-03,
-  Latest; manifest read 2026-12-03 at P6's start: 0.6.1, `b8b2d40347b3`, protocol 24). 0.6.0 = `f5cb1c3` (P5,
-  protocol 23). 0.5.0 = `2d52b71` (P4) and 0.4.5 = `4c8ef5d` (the PW merge), published 2026-12-02. 0.4.4: `9e1405c`
-  (PL); 0.4.3 (`9cded3e`), 0.4.2 (`6005817`): the PW record, "Moved from HANDOFF"; older ones there.
+- **Version** 0.7.1 candidate **`2077427`** (the PW4 merge, 2026-12-04, protocol 24; not tagged: the person tags, its
+  record has the commands). **`haetty-v0.7.0` = `58298cf`** (P6; tagged, signed, published by the person 2026-12-04,
+  Latest; manifest read at the PW4 merge's start: 0.7.0, `58298cfefced`, protocol 24). 0.6.1 = `b8b2d40`, 0.6.0 =
+  `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
 - **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
   2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
   for rollback. This line changes only when the user installs another.
@@ -52,6 +49,9 @@ Stages:
   [history/2026-12-04-p6.md](history/2026-12-04-p6.md), "Moved from HANDOFF", each with its record. **P6**
   (2026-12-04): SSH tabs, the Hosts screen, `haetty ssh`; before it the observer's reduced list and the shared
   `owner_only`; 0.7.0 candidate: [history/2026-12-04-p6.md](history/2026-12-04-p6.md).
+  **PW4 merge** (2026-12-04): `windows/2026-12-05-pw4` merged (`e4f074e`); the keypad on X11 (`keypad.sh`), OSC 7
+  folders, the `worker-command` note, a test's daemon ended on failure, `proxy_env`'s `PATH` (protected, approved);
+  0.7.1 candidate: [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -59,34 +59,31 @@ Stages:
      Rakazo research (its record).
   2. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
-     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW.
+     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
+     install's junction a running haetty names the junction path for itself (a new window, the hook commands and
+     `haetty.path` are then the new version against the old daemon): a second function for the running file.
   3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`);
-  **`windows/2026-12-05-pw4`** is pushed and waits for its merge: [history/2026-12-05-pw4.md](history/2026-12-05-pw4.md)
-  ("For kramers": Linux behaviour that changes, a PTY-layer change; the list this one replaced). **Open first:** a
-  haetty-pty test fails on this PC from a new console window, `main`'s code too (the gate: 0, then 1; its record).
-  - **The catch-up ran once on an idle desk** (2026-12-04, pw3's `9f3be53`, elevated): 13 items passed, 5 failed,
-    none through the job object. PW4 fixed two product faults (a keypad key with Num Lock off typed nothing in a tab;
-    a worker kept the coordinator tab's proxy on `Path`) and the scripts. **Owed, each on an empty desk** (the
-    record's "For the person: what to run"): `coordinator`, `real-claude`, `update` again; the two ten-minute soaks
-    with the short soak's numbers, and the same on `8ba1dcc`'s build; `connections` (new, never run); a window that
-    is not elevated; a display scale other than 100 %.
+  `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
+  `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
+  [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`, then the frames).
+  - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
+    PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
+  - **Owed on an empty desk** (PW4's record, "For the person: what to run"): `coordinator`, `real-claude`, `update`
+    again; the two ten-minute soaks with the short soak's numbers, and on `8ba1dcc`'s build; `connections` (never
+    run); a window that is not elevated; a display scale other than 100 %.
   - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
-    object (`28f3108`), `3cf5291` and PW4's batch-file command line (`1d46e12`); its first try stopped after 28 s
-    on input at the desk. Without a window: 3000 sessions leave the daemon's handles and job objects where they were.
-  - For the person (the record's "what to decide"): a Windows stable through the panel (recommended: yes, the
-    versioned install); a batch-file worker's line breaks; `worker-command` quoted as a whole; which `.claude` when
-    `HOME` and `USERPROFILE` differ; which file a haetty behind the install's junction names for itself; older:
-    `integration off` on Windows. Decided 2026-12-03: the session job's rows 9 and 10 stay.
+    object (`28f3108`), `3cf5291` and the batch-file command line (`1d46e12`).
+  - PW4 merge (2026-12-04): `proxy_env`'s `PATH` on Windows (`3fc42a0`); which `.claude` — one order for haetty,
+    `CLAUDE_CONFIG_DIR` then `USERPROFILE` as documented (`fa69d0f` on the PC); `test-guard.ps1` counts a hard link
+    once; the `TestDaemon` end, OSC 7 from PowerShell, the worker note there.
   - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT); a real Claude
     Code with the editor server, with Ctrl+C in a proxied tab, starting `haetty mcp`, as an npm `claude.cmd` worker;
-    the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet).
+    the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet);
+    `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
-    (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart; the daemon's
-    `write_private` through the shared `owner_only` (`cca3288`: the injected settings file and the IDE lock file keep
-    one access entry, the user's).
+    (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
@@ -190,6 +187,8 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
   script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
+- README's settings table is generated from `config::SETTINGS`: change the setting's `doc`, then
+  `HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table`; a plain `git commit` skips that check (PW4 merge).
 
 ## 6. Next tasks
 
