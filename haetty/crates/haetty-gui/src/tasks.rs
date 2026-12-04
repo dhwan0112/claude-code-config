@@ -402,6 +402,26 @@ mod tests {
         assert!(text.contains("## Scope\n\nparser.rs only\n") && text.contains("## Done when\n\ncargo test passes\n"));
     }
 
+    /// The palette's "New task" builds its worker tab from the same two steps (`app.rs`, `new_task`): the words of
+    /// `worker-command`, then `worker_args`; the prompt is typed into the tab once, not given as an argument.
+    #[test]
+    fn a_quoted_windows_program_of_worker_command_is_the_tab_s_program() {
+        let mut c = crate::config::Config::default();
+        c.set(
+            "worker-command",
+            r#""C:\Program Files\nodejs\claude.cmd" --model opus --append-system-prompt "be brief""#,
+        )
+        .unwrap();
+        let words = c.worker_words();
+        let (program, args) = words.split_first().unwrap();
+        assert_eq!(program, r"C:\Program Files\nodejs\claude.cmd");
+        let mut t = Task::default();
+        assert_eq!(worker_args(args, &t), ["--model", "opus", "--append-system-prompt", "be brief"]);
+        t.model = "haiku".into();
+        assert_eq!(worker_args(args, &t), ["--append-system-prompt", "be brief", "--model", "haiku"]);
+        assert!(haetty_cc::settings::is_claude(program), "the integration applies to it");
+    }
+
     #[test]
     fn create_and_remove_worktrees() {
         let Some(r) = repo("tasks-git") else { return };
