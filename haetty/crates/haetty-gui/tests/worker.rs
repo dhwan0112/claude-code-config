@@ -192,7 +192,9 @@ fn network_spelling(p: &Path) -> Option<String> {
 /// share of the drive when it is reachable without a question (else the test says so and checks nothing): a program
 /// starts in it, `git -C` and `haetty task new` work on it. `cmd.exe` takes no network path as its folder (it says
 /// so in the tab), so the program behind a batch file starts in Windows' own folder unless the person turned that
-/// check of `cmd.exe` off.
+/// check of `cmd.exe` off. Through the administrative share a folder made by a user who is no administrator is owned
+/// by the Administrators group, which git refuses as another's repository: the test tells git to take it
+/// (`safe.directory`, for this test's programs only).
 #[test]
 fn a_network_path_is_a_session_s_folder_and_a_task_s_repository() {
     let dir = haetty_testkit::run_dir("worker-unc");
@@ -200,6 +202,11 @@ fn a_network_path_is_a_session_s_folder_and_a_task_s_repository() {
         println!("no network spelling of {} is reachable here: not run", dir.display());
         return;
     };
+    for (name, value) in
+        [("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "safe.directory"), ("GIT_CONFIG_VALUE_0", "*")]
+    {
+        std::env::set_var(name, value);
+    }
     let ep = common::endpoint(&dir, "worker-unc");
     let _d = haetty_daemon::spawn(Config {
         endpoint: ep.clone(),
