@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage p78 (branch `haetty/p78`, worktree `~/projects/claude-code-config-wt/p78`). Remaining: P7·P8 design docs (docs/design/14-remote-daemon.md, 15-delegation.md), What the person decides, record, HANDOFF
+
 ## 1. Current state
 
 - **Version** 0.7.1 candidate **`2077427`** (the PW4 merge, 2026-12-04, protocol 24; not tagged: the person tags, its
