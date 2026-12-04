@@ -15,7 +15,7 @@ mod common;
 use std::io::{Read, Write};
 use std::os::windows::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -244,7 +244,7 @@ const PS_SETUPS: [(&str, &str); 3] = [
 /// The test's daemon and its sessions, ended when the test ends or fails (a daemon left running keeps the handles
 /// the test run's output goes to).
 struct Stage {
-    daemon: Child,
+    daemon: TestDaemon,
     client: haetty_proto::Client,
 }
 

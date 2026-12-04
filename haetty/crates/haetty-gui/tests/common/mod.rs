@@ -135,8 +135,41 @@ pub fn endpoint(dir: &Path, name: &str) -> Endpoint {
     }
 }
 
+/// A test's `haetty daemon` process. When the test ends, also by a failed assertion, a daemon still running is ended
+/// with its sessions: one left behind keeps its sessions' programs, and on Windows the handles the test run's output
+/// goes to, so that run never ends (PW4's record, "For kramers" 10).
+pub struct TestDaemon {
+    child: Child,
+    ep: Endpoint,
+}
+
+impl std::ops::Deref for TestDaemon {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl std::ops::DerefMut for TestDaemon {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
+impl Drop for TestDaemon {
+    fn drop(&mut self) {
+        if matches!(self.child.try_wait(), Ok(None)) {
+            if let Ok(c) = Client::connect(&self.ep, Role::Control, "test-end") {
+                close_sessions(&c);
+            }
+            let _ = self.child.kill();
+        }
+        let _ = self.child.wait();
+    }
+}
+
 /// `haetty daemon` as a dev instance on `ep`, its state in `dir/state`.
-pub fn daemon(dir: &Path, ep: &Endpoint) -> Child {
+pub fn daemon(dir: &Path, ep: &Endpoint) -> TestDaemon {
     let mut c = Command::new(bin());
     c.arg("daemon")
         .env("HAETTY_INSTANCE", "dev")
@@ -147,7 +180,7 @@ pub fn daemon(dir: &Path, ep: &Endpoint) -> Child {
         .stderr(Stdio::null());
     #[cfg(unix)]
     c.env("XDG_RUNTIME_DIR", dir.join("rt"));
-    c.spawn().expect("start daemon")
+    TestDaemon { child: c.spawn().expect("start daemon"), ep: ep.clone() }
 }
 
 /// Closes every session of the daemon and waits until it has none and their programs, with everything those
