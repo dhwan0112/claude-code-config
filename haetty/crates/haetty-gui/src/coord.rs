@@ -340,6 +340,9 @@ pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
     let (cfg, _) = crate::config::reread(&[]);
     let words: Vec<String> = cfg.worker_words();
     let (program, base_args) = words.split_first().ok_or("worker-command is empty")?;
+    if let Some(note) = crate::config::worker_words_note(&words) {
+        eprintln!("haetty: {note}");
+    }
     let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;
     let client = match Client::connect(&ep, Role::Control, "task") {
         Ok(c) => c,

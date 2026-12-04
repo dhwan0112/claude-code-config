@@ -723,7 +723,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text { empty_ok: false },
         default: "claude",
         default_note: None,
-        doc: "the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1)",
+        doc: "the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = \"/opt/my tools/claude\" --model opus`; `\"claude --model opus\"` is one program name, and starting a worker then says so in one line",
         line: "The orchestrator's worker program and arguments.",
         group: Group::Claude,
         when: When::NextStart,
@@ -1169,6 +1169,23 @@ pub fn help_lines() -> String {
     s
 }
 
+/// One line for the person when `worker-command` is a single word with a space in it that names no file: a value
+/// quoted as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a
+/// worker cannot start. Said where the worker is started, so it does not fail without a reason.
+pub fn worker_words_note(words: &[String]) -> Option<String> {
+    one_word_note(words, |w| std::path::Path::new(w).exists() || crate::hosts::on_path(w))
+}
+
+fn one_word_note(words: &[String], exists: impl Fn(&str) -> bool) -> Option<String> {
+    let [word] = words else { return None };
+    (word.contains([' ', '\t']) && !exists(word)).then(|| {
+        format!(
+            "worker-command is one program name, \"{word}\", because its quotes go around the whole value, and no file \
+             has that name: write it without those quotes (worker-command = {word}) and quote only a path with a space"
+        )
+    })
+}
+
 impl Config {
     /// `worker-command` as a program and its arguments: words split at spaces and tabs, where a part in double or
     /// single quotes keeps its spaces (the quotes go; a backslash is a plain character, as in a Windows path).
@@ -1544,6 +1561,35 @@ fn parse_bool(v: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_worker_command_quoted_as_a_whole_is_named_with_its_fix() {
+        let words = |v: &str| {
+            let mut c = Config::default();
+            c.set("worker-command", v).unwrap();
+            c.worker_words()
+        };
+        let none = |_: &str| false;
+        let note = one_word_note(&words("\"claude --model opus\""), none).expect("one word with a space, no such file");
+        assert!(
+            note.contains("\"claude --model opus\"") && note.contains("worker-command = claude --model opus"),
+            "{note}"
+        );
+        assert!(!note.contains('\n'), "one line: {note}");
+        assert_eq!(
+            one_word_note(&words("\"/opt/새 폴더/claude\""), |w| w == "/opt/새 폴더/claude"),
+            None,
+            "a file of that name"
+        );
+        assert_eq!(one_word_note(&words("claude --model opus"), none), None, "three words");
+        assert_eq!(
+            one_word_note(&words("\"/opt/my dir/claude\" --model opus"), none),
+            None,
+            "a quoted path and its arguments"
+        );
+        assert_eq!(one_word_note(&words("claude"), none), None, "no space");
+        assert_eq!(one_word_note(&[], none), None);
+    }
 
     /// SETTINGS and the parser know the same keys; each default, set through the parser, gives `Config::default()`;
     /// `Config::value` writes back what `set` read.

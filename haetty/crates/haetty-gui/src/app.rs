@@ -1425,12 +1425,16 @@ impl Win {
             once: vec![t.prompt()],
             plain: false,
         };
+        let note = crate::config::worker_words_note(&self.worker_command);
         match self.open_spec(spec) {
             Ok(()) => {
                 if self.cfg.observe_workers && !self.tabs.is_empty() {
                     self.set_observable(self.tabs.len() - 1, true);
                 }
-                self.show_hint(format!("task {} started on {}", t.id, t.branch))
+                match note {
+                    Some(n) => self.show_hint(format!("task {}: {n}", t.id)),
+                    None => self.show_hint(format!("task {} started on {}", t.id, t.branch)),
+                }
             }
             Err(e) => self.show_hint(format!("task {} made, worker not started: {e}", t.id)),
         }
