@@ -56,8 +56,7 @@ fn type_name(handle: Handle) -> Option<String> {
         return None;
     }
     let bytes = info.as_ptr().cast::<u8>();
-    // SAFETY: on success the buffer starts with UNICODE_STRING { Length: u16, MaximumLength: u16, Buffer: *u16 } on
-    // 64-bit Windows, and Buffer points at Length bytes of UTF-16 inside `info`.
+    // SAFETY: on success `info` starts with a 64-bit UNICODE_STRING (Length at 0, Buffer at 8, text inside `info`).
     unsafe {
         let units = usize::from(*bytes.cast::<u16>()) / 2;
         let text = *bytes.add(8).cast::<*const u16>();
