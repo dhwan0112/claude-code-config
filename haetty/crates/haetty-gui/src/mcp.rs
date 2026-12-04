@@ -31,6 +31,9 @@ const EVENTS_LIMIT: usize = 100;
 const POLL: Duration = Duration::from_millis(250);
 /// How long calls still running may answer after the input ended.
 const LAST_CALLS: Duration = Duration::from_secs(2);
+/// The UTF-8 byte order mark: Windows PowerShell's pipeline (once `$OutputEncoding` is UTF-8) and a file saved by
+/// Notepad or PowerShell 5.1 put it before the first message.
+const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
 /// One tool: its name, the sentence Claude Code shows the model, and its input schema (JSON text).
 pub struct Tool {
@@ -92,13 +95,15 @@ pub fn main() -> i32 {
 pub fn serve(input: &mut dyn BufRead, out: &Out) {
     let calls = Arc::new(Calls::default());
     let mut buf = Vec::new();
+    let mut first = true;
     loop {
         buf.clear();
         match read_line(input, &mut buf) {
             Ok(Line::End) | Err(_) => return calls.drain(LAST_CALLS),
             Ok(Line::TooLong) => send(out, &error(Json::Null, -32700, "message longer than 1 MiB")),
             Ok(Line::Text) => {
-                let text = String::from_utf8_lossy(&buf);
+                let marked = std::mem::take(&mut first) && buf.starts_with(BYTE_ORDER_MARK);
+                let text = String::from_utf8_lossy(&buf[if marked { BYTE_ORDER_MARK.len() } else { 0 }..]);
                 if !text.trim().is_empty() {
                     handle(text.trim(), out, &calls);
                 }
@@ -758,6 +763,12 @@ mod tests {
         let t0 = Instant::now();
         calls.drain(Duration::from_secs(5));
         assert!(t0.elapsed() < Duration::from_secs(1), "nothing is left to wait for");
+    }
+
+    #[test]
+    fn a_byte_order_mark_before_the_first_message_is_passed_over() {
+        let got = served(b"\xEF\xBB\xBF{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n", Duration::ZERO);
+        assert_eq!(got, "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}\n");
     }
 
     #[test]
