@@ -123,6 +123,12 @@ Only you replace the stable binary. The steps:
    - the short soak (`scripts/e2e/soak-short.sh`, about 10 min, verdict
      PASS; `docs/dev-commands.md`, "Short soak").
 
+   `tools/candidate-check.sh haetty-v<previous> <commit> OUTDIR` runs them
+   (with the install test and a `release.sh` dry run) one after another,
+   check-range last, holding every heavy slot so nothing runs beside run-all
+   (about 50 min plus check-range); `OUTDIR/steps.txt` ends with
+   `CANDIDATE <commit>: PASS`.
+
    The results go into `HANDOFF.md` and the release's history record. The
    one-hour soak (`tools/overnight-soak-linux.sh night`) is not a tag
    condition since P1c (2026-11-12); a stage that changes the PTY layer, the

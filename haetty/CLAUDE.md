@@ -105,6 +105,10 @@ the start of a session.
   cannot be undone or that touched stable or the real environment counts at once. A tool that would grow bigger than
   the work is written in the report as a proposal. The three skills' check runs once at a stage's end, on its diff.
   Every rule and what enforces it: [docs/RULES.md](docs/RULES.md).
+- A wait for a process's end is by its PID (`kill -0 PID`, `haetty_reap SECONDS PID…`, `haetty wait`), never by a
+  name or command-line pattern (`pgrep -f`, `pidof`, `ps | grep`): the waiting shell's own command line holds the
+  pattern, so it waits for itself (2026-12-02, and P6: 15 hours). The candidate check is `tools/candidate-check.sh`, with
+  nothing beside it.
 - Heavy jobs: at most two at a time, Linux and Windows together (`tools/heavy.sh`, `tools/heavy.ps1`; the test
   and build scripts take a slot themselves; `tools/heavy.sh --status` shows who holds them).
 - vtdiff known differences (`docs/vtdiff/known-vt-differences.txt`): an entry is added directly only when

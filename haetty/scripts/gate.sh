@@ -35,6 +35,7 @@ step "clippy windows"; cout=$(cargo clippy --all-targets --target x86_64-pc-wind
 step "test"; tout=$(cargo test 2>&1); echo "$tout" | grep -E "^test result|FAILED|panicked|^error"; if grep -qE 'FAILED|panicked|^error(\[|:)' <<< "$tout" || ! grep -q "^test result" <<< "$tout"; then fail=1; echo "GATE STEP FAILED: test"; fi
 step "the scripts the person runs are executable"; bash tools/check-exec.sh || { fail=1; echo "GATE STEP FAILED: exec bits"; }
 step "no unbounded wait in scripts"; bash tools/check-waits.sh || { fail=1; echo "GATE STEP FAILED: waits"; }
+step "the wait check and the candidate check catch their old mistakes"; for t in check-waits candidate-check; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
 step "tests that would break on Windows"; python3 -I tools/check-test-portability.py || { fail=1; echo "GATE STEP FAILED: test portability"; }
 step "the test guard: old folders, size limit, bounded waits"; bash scripts/test-guard-selftest.sh > "$HAETTY_TEST_TMP/gate-guard.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-guard.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-guard.log"; echo "GATE STEP FAILED: test guard"; }
 step "comments on added lines (a warning until 2026-12-19)"; bash tools/check-comments.sh || { fail=1; echo "GATE STEP FAILED: comments"; }
