@@ -47,7 +47,7 @@ Stages:
   HANDOFF", each with its record.
   **P7·P8** (2026-12-05, docs only): [design/14](design/14-remote-daemon.md) (`haetty bridge`, remote tabs, work to
   another machine, Tailscale, compute jobs; R0–R8, T1, J1–J5), [design/15](design/15-delegation.md) (observe /
-  delegate / tasks, D1–D3); **the person decides items 1–16** (§14.12, §15.6); PA registered; record
+  delegate / tasks, D1–D3); **the person decides items 1–17** (§14.12, §15.6); PA registered; record
   [history/2026-12-05-p78.md](history/2026-12-05-p78.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a

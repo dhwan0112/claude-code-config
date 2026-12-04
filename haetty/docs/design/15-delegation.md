@@ -105,7 +105,7 @@ D1 and D2 are one session each; a release candidate after either.
 
 ## 15.6 What the person decides (P8)
 
-Continuing P7's list ([14-remote-daemon.md](14-remote-daemon.md) §14.12, items 1–6 and 11–16).
+Continuing P7's list ([14-remote-daemon.md](14-remote-daemon.md) §14.12, items 1–6 and 11–17).
 
 7. **What other tools may do**: (a) observe only; (b) a delegate role; (c) making tasks only; or (c) then (b).
    **Recommendation: (c) first (D1), (b) later only if the person still wants it after using (c) (D2).** (c) gives the
