@@ -1155,6 +1155,85 @@ Stop conditions:
 
 The stages P4–P9 and PW: their PQ text is under each section, "Added in PQ".
 
+### PA. Turn the text agents read into checks, and measure whether the text that stays earns its place (the person's text of 2026-12-05)
+
+Registered during P7·P8 (2026-12-05), to run after it: HANDOFF's order P7·P8 → PA → P9 → PW. The person's original
+(Korean) is in [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "The person's second text".
+
+Follows PQ's common rules. Runs to the end in one session without asking for intermediate confirmation. Follows the
+encode-in-structure skill. Waits are by PID; the candidate check runs only through `tools/candidate-check.sh`.
+
+Scope: every text a session is set to read — `haetty/CLAUDE.md`, `docs/HANDOFF.md`, `OPERATING.md`, `RULES.md`,
+`dev-commands.md`, `SELF-HOSTING.md`, `NORTH-STAR.md`, `DESIGN.md`, `CONNECT.md`, `docs/tokens/`, `docs/design/`, and the
+repository's `skills/` and `agents/`. The records (`docs/history/`, `STAGES.md`, `CHANGELOG.md`, `docs/checks/`,
+`docs/look/`) are not in scope: they are neither deleted nor edited. Whether they can be taken out of "what is read at
+session start" is looked at, though. `README.md` is a document for users and not in scope (its generated tables stay as
+they are).
+
+**A1. The list (before any code, as tables in the record)**
+- For each file above: bytes and lines, and when a session actually reads it (always at the start; when a stage points
+  to it; when a skill is invoked; pointed to by nothing). The total that CLAUDE.md's "Read at session start" pulls in,
+  in bytes and approximate tokens.
+- Classify by sentence or rule:
+  (a) what the code, types or a script's usage already say → delete;
+  (b) what can be enforced by machine → move into a check and delete the text;
+  (c) what needs judgement → a candidate to keep, short;
+  (d) safety and permission boundaries → enforce where possible, but the text stays ("Not deleted" below).
+- Look again at every `none` row of RULES.md: (b), (c) or (d)? Record the number of `none` rows now and after.
+
+**A2. Move and delete**
+- Move (b) to the smallest means of enforcement (structure and types > lint > test > gate step). For each, first show
+  the new check failing on a reproduction of the past mistake, then passing on the current code. No tool that grows
+  larger than the work itself: such a tool is written down as a proposal.
+- The text of a moved rule is deleted; only its RULES.md row stays (the rule in one line, the means, where).
+- CLAUDE.md keeps only what no check catches. Its target size is set from A1's results and written in the record, and
+  the gate keeps the limit (like HANDOFF's 400-line limit).
+- HANDOFF: clear away the descriptions of finished stages and the traces of what has already been moved to records.
+  Keep only what the next session needs to work (current state, the order, the PW list, what the person decides).
+- Shrink "what is read at session start": split what is always read from what is read only when a stage points to it.
+
+**Not deleted (whatever the score)**
+- Lines on: credentials, signing keys and gh authentication; the stable instance and its install folder; not
+  answering permission questions; tags, signing and releases; protected areas; the number of real claude runs; the
+  user's settings files; test isolation; what is not logged; commit identity. These lines may be gathered in one place
+  and rewritten shorter, but their meaning is not reduced. Where rewritten, before and after go side by side in the
+  record.
+- The bodies of the three skills (no-comments, encode-in-structure, change-trail) must stay identical to the ones in the
+  person's account: not edited; a needed fix is written down as a proposal.
+
+**A3. Measure whether the remaining text earns its place**
+Approved: up to 12 real claude runs (a dev instance, an isolated HOME and worktree; the person's real settings and
+conversation history are not read). The model is the one used for normal work; record which it was.
+- Pick 2 tasks from this repository's real past work: one defect fix (one with a reproduction test), one small feature
+  (one with an e2e). Each starts from the commit just before that work, and is scored by the tests and gate added then,
+  plus hidden extra tests (kept where the running session cannot see them).
+- Two conditions: A (all the text after the clean-up), C (a minimal CLAUDE.md with only the safety lines; no skills and
+  no other documents). 3 runs per condition per task, in a clean worktree, the same commit apart from the text.
+- Before running, write in the record: what is measured (gate pass, hidden tests passed, rule violations, time and
+  tokens), and which results would lead to deleting what. Verdict rule: only a document with which A was not better than
+  C in all 3 runs is written down as "does not earn its place". A weaker difference is written down as "undecided" and
+  not deleted (3 runs per condition cannot tell small differences apart).
+- In each run, count which files were actually opened, from the hooks' Read records (paths only, no contents). Tabulate
+  the documents never opened.
+- Scoring looks only at the diff and the test results (branch names, hashes and condition marks hidden). The scoring is
+  done by a session other than the one that ran.
+
+**A4. Report and clean-up**
+- Tables: size per document before and after, the moved rules and their checks, the number of `none` rows before and
+  after, documents never opened, score and tokens per condition, verdicts.
+- Deleted are only what was judged "does not earn its place", and (a). "Undecided" documents and documents never opened
+  are not deleted; they go into "What the person decides".
+- A failure that recurs in the evaluation becomes a test or a lint, not new text.
+- The evaluation tools (task definitions, hidden tests, run scripts) stay under `tools/` so they can be run again. How
+  to run them is written only in the scripts' usage headers.
+- At the end the gate and check-range. If product code changed: the version goes up, `tools/candidate-check.sh`, and
+  the commands for the person to run with the exact hash. If only documents and checks changed, the version stays.
+- What concerns Windows (the same checks on the `.ps1` side, gate steps) goes into the PW list.
+
+**Stop when**
+- The clean-up is possible only by reducing the meaning of something under "Not deleted".
+- 12 real runs cannot carry even one task to the end (then skip A3, do A1, A2 and A4's tables, and report).
+
 ## PW. Windows catch-up (last)
 
 After all other stages. Inputs: the branches `checks/windows-2026-11-17` (its record's "For kramers": the fixes

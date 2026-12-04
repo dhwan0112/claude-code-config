@@ -32,12 +32,10 @@ and checks too, on `windows/<date>-<stage>` (and `checks/windows-<date>`) branch
 2026-11-27), so kramers runs the Linux gate, `tools/check-range.sh` and `run-all` on such a branch and merges it,
 never rewriting its history (the person, 2026-12-02; `docs/dev-commands.md`, `docs/OPERATING.md`). One stage per
 session (`docs/OPERATING.md`); after `/clear` the person says "next stage".
-The text this list replaced: [history/2026-11-12-p0-north-star.md](history/2026-11-12-p0-north-star.md).
 
-**Windows (the person, 2026-11-19; changed 2026-12-02):** the rule of 2026-11-19 (all Windows work waits for a last
-stage PW) ended when the person moved PW to now. Windows work goes on beside the Linux stages, on the Windows PC's own
-`windows/*` branches, merged by kramers as above. A Linux stage keeps the gate's `x86_64-pc-windows-gnu` build and
-clippy green, does no Windows-only work itself, and adds one line to PW's list below for what only Windows can show.
+**Windows (the person, 2026-12-02):** Windows work goes on beside the Linux stages on the Windows PC's branches. A Linux
+stage keeps the gate's Windows build and clippy green, does no Windows-only work, and adds a PW line for what only
+Windows can show.
 
 Stages:
 - **Done:** P0, P1a–P1c, PS, PU, P3 research, v0.3.3, PH, PM (P2 in real use, P3b), P2b — their lines, as they stood,
@@ -47,20 +45,22 @@ Stages:
   HANDOFF". **PW merge** … **PW3 merge** (2026-12-02/03): in [history/2026-12-04-p6.md](history/2026-12-04-p6.md);
   **P6**, **PW4 merge** (2026-12-04): in [history/2026-12-05-p78.md](history/2026-12-05-p78.md); both "Moved from
   HANDOFF", each with its record.
-  **P7·P8** (2026-12-05, docs only): [design/14-remote-daemon.md](design/14-remote-daemon.md) (`ssh HOST haetty
-  bridge`, remote tabs that survive a drop, stages R0–R6), [design/15-delegation.md](design/15-delegation.md)
-  (observe / delegate / tasks only, stages D1–D3); **the person decides items 1–10** (§14.10, §15.6); record
+  **P7·P8** (2026-12-05, docs only): [design/14](design/14-remote-daemon.md) (`haetty bridge`, remote tabs surviving
+  drops, work sent to another machine, Tailscale; R0–R8, T1), [design/15](design/15-delegation.md) (observe /
+  delegate / tasks, D1–D3); **the person decides items 1–14** (§14.12, §15.6); PA registered; record
   [history/2026-12-05-p78.md](history/2026-12-05-p78.md).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+  1. **PA** the text agents read turned into checks, and what stays measured (12 real runs approved): STAGES "PA"
+     (the person's text of 2026-12-05, registered in P7·P8).
+  2. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
      `haetty.path` are then the new version against the old daemon): a second function for the running file.
-  2. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1.
-  3. **P7's and P8's implementation** (R0–R6, D1–D3): after the person's decisions; not "next stage" until then.
+  3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
+  4. **P7's and P8's implementation** (R0–R8, T1, D1–D3): after the person's decisions; not "next stage" before.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
@@ -81,7 +81,7 @@ Stages:
     the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet);
     `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
   - P7·P8 (2026-12-05, design): `haetty bridge` with Windows' OpenSSH and the named pipe; a Windows GUI to a Linux
-    remote (R6).
+    remote (R6); `tailscale.exe`'s path and the "Tailscale" service (T1); R7 with a Windows remote.
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 

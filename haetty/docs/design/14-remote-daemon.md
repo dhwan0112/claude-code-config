@@ -1,7 +1,7 @@
 # 14. Remote daemon (P7, design only)
 
 Stage P7 (with P8, one session, 2026-12-05; docs/STAGES.md, P7 and "Added in PQ"). No code was changed. The person
-reads this, decides the items in §14.10, and instructs the implementation separately. Point 2 (SSH and Tailscale) and
+reads this, decides the items in §14.12, and instructs the implementation separately. Point 2 (SSH and Tailscale) and
 point 3 (Claude Code, many jobs) move.
 
 ## 14.1 Goal
@@ -194,9 +194,142 @@ GUI that holds each read for a set time (no `tc`, no root).
 R1–R3 are each one session; R4–R5 fit one; R6 goes with R2 or R3. A release candidate after R2 (remote tabs usable)
 and after R5. The one-hour soak (OPERATING) for R1 and R2: they change the daemon's per-client threads.
 
-## 14.10 What the person decides (P7)
+## 14.10 Sending work to another machine (added 2026-12-05, the person's second text)
 
-Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list; P7's are 1–6.
+The goal: start a worker in a remote daemon from the local window or command line — `haetty task new --host HOST`,
+`haetty handoff --host HOST`, and the palette ("New task on host…") — and see it in the local sidebar's Workers with the
+machine's name (dim, as in the tab bar); `haetty wait worker` and the worker's report (STATUS, §8.2) work as for a
+local worker.
+
+**How it runs.** Today `task new` makes the task in the calling process: `tasks::create` runs `git worktree add`
+beside the repository, writes the record and the briefing into the state folder, then creates the session through a
+short Control connection (§8.5). With `--host`, the same command runs **on the remote machine**: the local haetty runs
+`ssh HOST haetty task new …` with the same arguments (the brief sent on stdin, not as a path), so the worktree, the
+record, the briefing and the session are all the remote's, made by the remote's own code; the local side adds nothing
+but the host. Decision 11 gives the other way (a daemon message). The remote haetty must be the same version (its
+`--version` is read first; otherwise §14.8's refusal and `haetty remote install`).
+
+**Where things are made.**
+
+| What | Where | Why |
+|---|---|---|
+| worktree and branch | the remote, beside the remote repository (`--repo PATH` is a remote path; default: the remote's repository of the same name as the local one's top folder, refused if absent) | the worker runs there |
+| task record, briefing | the remote's state folder | the remote daemon and its hooks update the record (report, state) |
+| `handoff --host`'s summary | written by the sending session into **its** machine's `<state>/handoffs/`, as today; then sent on stdin to `ssh HOST haetty handoff --summary -`, which keeps it as `<remote state>/handoffs/<task>.md` | the receiving worker's first prompt is read on its machine |
+| the worker's session | the remote daemon (detached, §8.5) | it survives drops |
+
+**The remote repository missing, or at another commit.** The remote must already have the repository and the base
+commit: `ssh HOST git -C PATH cat-file -e BASE^{commit}`. If not, nothing is made and the line says what is missing
+(`pauli: ~/projects/x has no commit 1a2b3c4`); decision 12 is whether haetty offers the fetch command. haetty never
+pushes, copies a repository, or changes a remote's branches by itself.
+
+**Permission answers stay with the person at the window.** The remote worker's permission questions are held by the
+remote daemon (§3.7, §14.5): it refuses input whose origin is not `Human` while the session asks. The origin travels
+in every input message over the bridge. `Human` is set only by the GUI's input code for a key or click from an OS
+input event in a window where that remote tab is open; everything a program sends — the local orchestrator, `haetty
+send`, a message, a palette action, `task new` itself — is `Program`, locally and over SSH (`ssh HOST haetty send …`
+reaches the remote daemon as a local Program sender there). So no local program can answer a remote tab's question
+through haetty's code. As locally, this is the cooperative rule of §3.7, not a boundary against the user's own
+processes: any process of the user that can log in to HOST could open its own bridge and claim `Human`. The tests keep
+it true for haetty's code: no `Origin::Human` outside the GUI's input path (the existing source tests for the
+orchestrator and messages, extended to the remote paths), and a Program paste to an asking remote session refused
+through a bridge with 0 bytes delivered.
+
+**During a drop the worker keeps working.** The session, claude and its hooks are the remote's; the report lands in the
+remote record. The local Workers line shows the last known state with `· host unreachable`; on reconnect `ListTasks`
+(§14.6) refreshes it. `haetty wait worker ID --host HOST` waits through the bridge; on a drop it keeps waiting and
+reconnecting until its `--until` time ends (exit 124 as today), never reporting a state it did not read.
+
+**Claude not logged in on the remote.** haetty moves no credentials (NORTH-STAR conditions; CLAUDE.md). A remote claude
+without a login shows its own login screen in the worker's tab; the worker never finishes a turn, so its Workers line
+stays at the start-up state (today's `no_report`, "open the tab") — the person opens the tab and logs in there, as with
+the folder-trust question. Whether Claude Code sends any hook before login is not known (unverified; R7 checks it once
+with a real claude in an isolated HOME without credentials: no turn, no tokens). The line could then say "not logged
+in" where the hooks or the screen allow knowing it; haetty does not guess.
+
+**Hidden tabs and the observe rule.** The local GUI's bridge is Control (the person; §14.5), so it sees every remote
+worker, as `haetty workers` sees every local one. A tool on `bridge --observe` or `haetty mcp` sees remote workers only
+through the observe rule of decision 1: `ListTasks` is reduced exactly like `ListSessions` (a task of a session that is
+not observable is left out, as P6 does for `mcp`'s `workers`). `observe-workers` is read from the remote's config, so a
+remote worker is observable only if the remote is set so.
+
+**Asks and messages across machines.** A remote worker's `HAETTY_COORDINATOR` names a session of the remote daemon only.
+A worker made with `--host` from a local coordinator has none there, so its `haetty ask` goes to the person (the
+sidebar's asks line, read through `GetMessages` over the bridge) — decision 13 offers a relay.
+
+**Stages (after R1–R3; they use the bridge and `ListTasks`).**
+
+| Stage | Content | Tests (no real remote: a second instance behind the isolated sshd, §14.9) | Size |
+|---|---|---|---|
+| R7 | `task new --host`, `handoff --host` (remote CLI over SSH, brief and summary on stdin), Workers with the host, `wait worker --host`, the palette entry; the missing-repository and missing-commit refusals | fake `claude` in the "remote" instance: the worktree and record appear in the remote run folder, none locally; Workers shows `host`; the report reaches the local Workers; drop by PID during the work → the fake keeps writing, the report is there after reconnect; a Program paste to the asking remote worker through the bridge → refused, 0 bytes; no commit → nothing made, the line names the commit; a real claude once without credentials (login screen, no turn) | ~600 lines |
+| R8 | Decision 13 (b), if chosen: asks and messages relayed between daemons through the GUI's bridge | two instances, an ask from the remote worker answered by the local coordinator; the relay stops when the GUI goes | ~400 lines |
+
+## 14.11 Tailscale on the Hosts screen (added 2026-12-05, the person's second text)
+
+P6 reads `tailscale status --json` only. The scope proposed here is what the **local `tailscale` command** can do;
+nothing that needs the admin console or an API key.
+
+**In scope.**
+- Per device: online or not, Tailscale SSH or not, last seen (`ipnstate.PeerStatus`: `Online`, `sshHostKeys`,
+  `LastSeen` — "only present if offline"; pkg.go.dev, tailscale.com/ipn/ipnstate, v1.106.4. Tailscale's docs document
+  only `Peer` and `Peer[].Relay` and say the JSON format is "subject to change", kb/1080).
+- This machine's state from `BackendState` (`NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting`, `Running`; same
+  source) — one dim line at the top of the Hosts screen.
+- Connect and disconnect: `tailscale up`, `tailscale down`.
+- Exit node: the devices that can be one (`ExitNodeOption`; `tailscale exit-node list`, kb/1080), the current one
+  (`ExitNode`), choose with `tailscale set --exit-node=NAME`, none with `--exit-node=` (installed 1.104.5's `set --help`:
+  "IP, base name, or auto:any …, or empty string to not use an exit node").
+- `tailscale ping HOST` on a device row: the answer (direct or relayed, the time) in the row's place.
+
+**Not done (written down so it stays so):** device approval, ACL edits, key expiry, tags and anything else of the admin
+console or the API (kb/1103: exit nodes are "approved in the admin console"; key expiry on the Machines page, kb/1031;
+ACLs through the console, GitOps or the API, kb/1018; API keys are made by Owner, Admin, IT admin or Network admin,
+kb/1101). haetty handles no credentials (NORTH-STAR); `tailscale up` that needs a login prints Tailscale's own login
+URL in the tab — the person opens it.
+
+**Privileges (sources; "not stated" where the official docs do not say).**
+
+| Command | Linux: root needed? | Windows: Administrator? | Sources |
+|---|---|---|---|
+| `status`, `status --json` | shown without `sudo` | not stated | kb/1031 (`tailscale status` without sudo); P6 runs it as the user |
+| `ping HOST` | not stated | not stated | kb/1080 |
+| `exit-node list` | not stated | not stated | kb/1080 |
+| `up`, `down` | shown with `sudo` (`sudo tailscale up`); without root possible for the **operator**: "Unix username to allow to operate on tailscaled without sudo" | not stated; with unattended mode "the Windows account that activated it owns the Tailscale configuration … other users cannot … make configuration changes" | kb/1031; installed 1.104.5 `tailscale set --help`; tailscale.com/docs/how-to/run-unattended |
+| `set --exit-node=…` | shown with `sudo`; operator as above | not stated; the docs use the tray menu | tailscale.com/docs/features/exit-nodes/use; `set --help` |
+| `set --operator=$USER` (once) | needs root (it is what lifts the need) | — (Unix only) | kb/1241: `--operator` "Provide a Unix username other than root to operate tailscaled. The operator can manage Serve and Funnel port targets, but serving a file, directory, or Unix socket still requires root." |
+
+The docs do not list which subcommands an operator may run; the CLI's own help says "without sudo" in general. haetty
+does not find out by trying a change; decision 14 picks the way.
+
+**Ways to run a command that may need elevation** (decision 14):
+- (a) **Shown, Enter runs it in a new tab** (as `haetty mcp install`): the tab shows the exact command (`tailscale up`, or
+  `sudo tailscale up` when the screen's last attempt said "access denied"/needs root); a `sudo` password or a Windows
+  UAC prompt is answered by the person in that tab or dialog, never by haetty; the Hosts screen re-reads `status` when
+  the tab's command ends.
+- (b) Run directly from the screen (no tab); on a permission error show the error and the command to run elevated.
+- (c) Read-only only (status, ping); change commands shown for copying.
+
+**Linux and Windows.**
+- Finding the command: Linux `tailscale` on `PATH` (P6). Windows: `tailscale.exe` on `PATH`, else
+  `%ProgramFiles%\Tailscale\tailscale.exe` (the only path in the docs is that one, in the unattended-mode page's example;
+  the install page names none — Windows unverified, PW list).
+- The service: Linux `tailscaled`, "typically … a systemd service" (kb/1278); Windows a service named "Tailscale"
+  (kb/1278, `net stop Tailscale` / `net start Tailscale`). haetty reads its state only through `tailscale status
+  --json`'s `BackendState`; when the command cannot reach the daemon, the line says `tailscaled not running` (Linux) /
+  `Tailscale service not running` (Windows) and shows the start command for the person (`sudo systemctl start
+  tailscaled`; `net start Tailscale` in an elevated prompt) — never run by haetty. `sc query` / `systemctl is-active`
+  are not needed.
+- `--operator` is a Unix user name: on Windows there is no operator setting in the docs.
+
+**Stage.**
+
+| Stage | Content | Tests | Size |
+|---|---|---|---|
+| T1 | The Hosts screen's Tailscale line, online / SSH / last seen columns, `p` ping, `x` exit node (a small list), `u` up / down, per decision 14; DESIGN §2 change (the line, the columns, the keys: the person approves) | fake `tailscale` (records its arguments, answers JSON with each `BackendState`, offline peers with `LastSeen`, an "access denied" reply): the right command in the new tab, nothing run without Enter, `status` re-read after the tab ends, no admin-console command anywhere; reference frames; Windows paths to the PW list | ~450 lines |
+
+## 14.12 What the person decides (P7)
+
+Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P7's are 1–6 and 11–14, P8's 7–10.
 
 1. **Who applies the observe rule to `ListSessions`** (from the PW3 merge, 2026-12-03). Today the daemon answers
    every role with every session; `ObserverClient` reduces hidden sessions. Options: (a) as now; (b) the daemon
@@ -225,5 +358,25 @@ Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list; P
    session differently from a local one only in the engine's known differences, but the release work of (b) is the
    person's each time. Stage R5.
 
-After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6, in HANDOFF's order where the person puts
-them.
+Added with the person's second text (2026-12-05; §14.10, §14.11):
+
+11. **How a task is made on another machine**: (a) the remote's own CLI over SSH (`ssh HOST haetty task new …`, the
+    brief on stdin; no protocol change); (b) a new daemon message `CreateTask`, so the remote daemon makes the
+    worktree and the record (task making moves from the CLI into the daemon, a protocol version, `git` run by the
+    daemon). **Recommendation: (a)** — the same code makes local and remote tasks, and the daemon stays free of `git`.
+    Stage R7.
+12. **The remote repository lacks the base commit**: (a) refuse, and show the fetch command for that host (`git -C PATH
+    fetch`, Enter runs it in a new tab on that host, then `task new` is tried again by the person); (b) refuse with the
+    line only; (c) haetty pushes or copies the commit (not proposed: haetty never pushes by itself). **Recommendation:
+    (a)**. Stage R7.
+13. **Asks and messages between machines** (a remote worker's `haetty ask` to a local coordinator): (a) not in the first
+    step — the ask goes to the person through the sidebar's asks line; (b) relayed through the GUI's bridge while a
+    window is connected (stage R8). **Recommendation: (a)** first, (b) after R7 has been used.
+14. **Tailscale on the Hosts screen**: the scope of §14.11 (status columns, up/down, exit node, ping; nothing of the
+    admin console), and how a change runs: (a) shown, Enter runs it in a new tab (a `sudo` or UAC prompt answered by the
+    person there); (b) run directly, the error and the elevated command shown on failure; (c) read-only only.
+    **Recommendation: (a)** — the same pattern as `haetty mcp install`, haetty never answers a password prompt, and it
+    works whether or not the person set `--operator`. Stage T1 (independent of R0–R8; it can come first).
+
+After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6 → R7 (→ R8); T1 at any point; in
+HANDOFF's order where the person puts them.
