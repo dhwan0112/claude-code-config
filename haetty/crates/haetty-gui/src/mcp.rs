@@ -11,6 +11,7 @@
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -143,10 +144,12 @@ fn read_line(r: &mut dyn BufRead, buf: &mut Vec<u8>) -> std::io::Result<Line> {
     }
 }
 
-/// The calls running now, and those the client cancelled (their answers are dropped).
+/// The calls running now, those the client cancelled (their answers are dropped), and how many started calls have
+/// their answer neither written nor dropped yet.
 #[derive(Default)]
 struct Calls {
     state: Mutex<(HashSet<String>, HashSet<String>)>,
+    unanswered: AtomicUsize,
 }
 
 impl Calls {
@@ -156,19 +159,28 @@ impl Calls {
             return false;
         }
         g.0.insert(key.to_string());
+        self.unanswered.fetch_add(1, Ordering::SeqCst);
         true
     }
 
-    /// Whether the answer should be sent (the call was not cancelled).
+    /// The call ended and its id is free for the client's next request. Whether the answer should be sent (the call
+    /// was not cancelled); after sending it, or not, the caller says [`answered`], and the server does not exit
+    /// before that.
+    ///
+    /// [`answered`]: Calls::answered
     fn finish(&self, key: &str) -> bool {
         let mut g = self.state.lock().unwrap_or_else(|p| p.into_inner());
         g.0.remove(key);
         !g.1.remove(key)
     }
 
+    fn answered(&self) {
+        self.unanswered.fetch_sub(1, Ordering::SeqCst);
+    }
+
     fn drain(&self, within: Duration) {
         let end = Instant::now() + within;
-        while Instant::now() < end && !self.state.lock().unwrap_or_else(|p| p.into_inner()).0.is_empty() {
+        while Instant::now() < end && self.unanswered.load(Ordering::SeqCst) > 0 {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -290,6 +302,7 @@ fn call(id: Json, params: &Json, out: &Out, calls: &Arc<Calls>) {
             let content = Json::Arr(vec![obj([("type", s("text")), ("text", s(cut(&text)))])]);
             send(&out, &response(id, obj([("content", content), ("isError", Json::Bool(failed))])));
         }
+        calls.answered();
     });
 }
 
@@ -700,6 +713,51 @@ mod tests {
         let mut edge = vec![b'y'; MAX_LINE];
         edge.push(b'\n');
         assert_eq!(lines(&edge)[0].len(), MAX_LINE);
+    }
+
+    struct Slow(Arc<Mutex<Vec<u8>>>, Duration);
+
+    impl Write for Slow {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            std::thread::sleep(self.1);
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// What `serve` has written when it returns, each write taking `delay`.
+    fn served(mut input: &[u8], delay: Duration) -> String {
+        let got = Arc::new(Mutex::new(vec![]));
+        let out: Out = Arc::new(Mutex::new(Box::new(Slow(got.clone(), delay))));
+        serve(&mut input, &out);
+        let bytes = got.lock().unwrap().clone();
+        String::from_utf8(bytes).unwrap()
+    }
+
+    #[test]
+    fn the_server_ends_only_after_a_calls_answer_is_written() {
+        let call = br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"screen","arguments":{}}}"#;
+        let got = served(call, Duration::from_millis(300));
+        assert!(got.contains(r#""id":7"#) && got.contains("session is needed") && got.ends_with('\n'), "{got:?}");
+    }
+
+    #[test]
+    fn an_id_is_free_again_while_its_answer_is_written() {
+        let calls = Calls::default();
+        assert!(calls.start("54") && !calls.start("54"), "one call per id at a time");
+        assert!(calls.finish("54"), "not cancelled: the answer is wanted");
+        assert!(calls.start("54"), "the client may use the id again as soon as it reads the answer");
+        calls.cancel("54");
+        assert!(!calls.finish("54"), "a cancelled call's answer is dropped");
+        calls.answered();
+        calls.answered();
+        let t0 = Instant::now();
+        calls.drain(Duration::from_secs(5));
+        assert!(t0.elapsed() < Duration::from_secs(1), "nothing is left to wait for");
     }
 
     #[test]
