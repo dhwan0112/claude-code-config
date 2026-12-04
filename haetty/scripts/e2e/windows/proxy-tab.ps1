@@ -10,7 +10,10 @@
   code through the console haetty.exe, values with %, " and & whole, nothing typed lost after Ctrl+C while the real
   claude waits, and the arguments of `haetty send` (%, &, a quote, Hangul, an empty one) through the console
   haetty.exe compared with a program started directly (a copy of the console haetty.exe whose haetty.path names the
-  recording fake). Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder.
+  recording fake). Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder; and a command
+  line that cannot be used gives exit code 2 and its line on the error stream, read through pipes from haetty.exe
+  and from the proxy folder's console haetty.exe, typed in each shell's tab, and with the error stream sent to a
+  file (check 15).
 
     $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
     pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
@@ -65,6 +68,47 @@ Ok ((& $same "$bin\claude.exe") -and (& $same "$bin\haetty.exe")) "claude.exe an
 Ok ((Test-Path "$bin\haetty.path") -and (Get-Content -Raw "$bin\haetty.path").Trim() -eq $Exe) "haetty.path names this haetty.exe"
 Ok (-not (Get-ChildItem $bin -Filter *.cmd)) "no .cmd in the proxy folder"
 if (-not (Test-Path "$bin\claude.exe")) { Write-Host "proxy-tab.ps1: the daemon made no proxy folder"; exit ($script:fail + 1) }
+
+function Invoke-Piped([string]$program, [string[]]$a) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $program
+    foreach ($x in $a) { $psi.ArgumentList.Add($x) }
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.Environment["HAETTY_INSTANCE"] = "dev"
+    $psi.Environment["HAETTY_SOCKET"] = "\\.\pipe\haetty-test-proxytab-none-$PID"
+    $psi.Environment["HAETTY_STATE_DIR"] = "$w\state-none"
+    $psi.Environment["HAETTY_CONFIG_DIR"] = "$w\cfg-none"
+    $psi.Environment["USERPROFILE"] = "$w\home"; $psi.Environment["HOME"] = "$w\home"
+    $psi.Environment["LOCALAPPDATA"] = "$w\home\local"; $psi.Environment["APPDATA"] = "$w\home\roaming"
+    [void]$psi.Environment.Remove("HAETTY_SESSION_ID")
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $p.StandardInput.Close()
+    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; return [pscustomobject]@{ Code = $null; Out = ""; Err = "did not end within 30 s" } }
+    $p.WaitForExit()
+    [pscustomobject]@{ Code = $p.ExitCode; Out = $o.Result.Trim(); Err = $e.Result.Trim() }
+}
+$pe = [IO.File]::ReadAllBytes($Exe); $at = [BitConverter]::ToInt32($pe, 0x3c); $subsystem = [BitConverter]::ToUInt16($pe, $at + 92)
+Write-Host "INFO haetty.exe is $(if ($subsystem -eq 2) { 'a GUI-subsystem program' } else { "a console program (subsystem $subsystem): the redirected checks below do not show the GUI-subsystem case" })"
+$refused = @(
+    @{ a = @("handoff", "--to", "x"); line = "usage: haetty handoff [--to new-tab|new-window|worktree]" },
+    @{ a = @("handoff", "--model"); line = "usage: haetty handoff" },
+    @{ a = @("send"); line = "usage: haetty send" },
+    @{ a = @("task"); line = "usage: haetty task" },
+    @{ a = @("task", "new"); line = "a task needs --title" },
+    @{ a = @("status", "--bogus"); line = "" },
+    @{ a = @("sessions", "x"); line = "" },
+    @{ a = @("--cols", "x"); line = "" }
+)
+foreach ($form in @{ name = "haetty.exe, its output read through pipes"; exe = $Exe }, @{ name = "the proxy folder's console haetty.exe, its output read through pipes"; exe = "$bin\haetty.exe" }) {
+    $bad = foreach ($c in $refused) {
+        $r = Invoke-Piped $form.exe $c.a
+        if ($r.Code -ne 2 -or $r.Out -ne "" -or $r.Err -eq "" -or -not $r.Err.StartsWith($c.line)) { "[$($c.a -join ' ')] exit $($r.Code), output '$($r.Out)', error line '$(($r.Err -split "`n")[0])'" }
+    }
+    Ok (-not $bad) "$($form.name): $($refused.Count) command lines that cannot be used exit 2 with their line on the error stream" ($bad -join '; ')
+    $r = Invoke-Piped $form.exe @("handoff", "--help")
+    Ok ($r.Code -eq 0 -and $r.Out.StartsWith("usage: haetty handoff") -and $r.Err -eq "") "$($form.name): the help asked for exits 0 with its text on the output (exit $($r.Code))" $r.Err
+}
 
 [IO.File]::WriteAllText("$w\settings-s1.json", '{"hooks":{},"statusLine":{"type":"command","command":"x"}}')
 $src = @'
@@ -156,6 +200,13 @@ foreach ($shell in ($Shells -split ',')) {
     Ok ($r.Screen -match '"daemon_pid":null') "$shell 10: haetty's output through a pipe in the tab (status --json)"
     $r = Invoke-Tab $shell 'haetty wait pid 4 --timeout 1' "$w\real" $true
     Ok ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
+    $r = Invoke-Tab $shell 'haetty handoff --to x' "$w\real" $true
+    Ok ($r.Screen -match 'usage: haetty handoff \[--to new-tab\|new-window\|worktree\]' -and $r.Code -eq 2) "$shell 15: a destination that cannot be used: the usage line in the tab and exit 2 (got $($r.Code))"
+    $errFile = "$w\err-$shell.txt"; Remove-Item -LiteralPath $errFile -ErrorAction SilentlyContinue
+    $to = if ($shell -eq 'gitbash') { $errFile -replace '\\', '/' } else { $errFile -replace '\\', '\\' }
+    $r = Invoke-Tab $shell "haetty task 2> `"$to`"" "$w\real" $true
+    $kept = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile) } else { "" }
+    Ok ($kept -match 'usage: haetty task' -and $r.Code -eq 2 -and $r.Screen -notmatch 'usage: haetty task new') "$shell 15: its error stream sent to a file: the line is in the file, exit 2 (got $($r.Code))" $kept
     $vals = @{
         cmd = 'claude --p "100%" --v "a&b" --y "a\"b"'; powershell = "claude --p '100%' --v 'a&b'"
         pwsh = "claude --p '100%' --v 'a&b' --y 'a`"b'"; gitbash = "claude --p '100%' --v 'a&b' --y 'a`"b'"
