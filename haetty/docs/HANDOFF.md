@@ -69,7 +69,8 @@ Stages:
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2` and `-04-pw3` are merged (`6b1ded8`, `8460446`, `6105d60`);
   **`windows/2026-12-05-pw4`** is pushed and waits for its merge: [history/2026-12-05-pw4.md](history/2026-12-05-pw4.md)
-  ("For kramers": Linux behaviour that changes, a PTY-layer change, a flaky test; the list this one replaced).
+  ("For kramers": Linux behaviour that changes, a PTY-layer change; the list this one replaced). **Open first:** a
+  haetty-pty test that fails on this PC when started from a new console window (the gate: 0, then 1; its record).
   - **The catch-up ran once on an idle desk** (2026-12-04, pw3's `9f3be53`, elevated): 13 items passed, 5 failed,
     none through the job object. PW4 fixed two product faults (a keypad key with Num Lock off typed nothing in a tab;
     a worker kept the coordinator tab's proxy on `Path`) and the scripts. **Owed, each on an empty desk** (the
@@ -86,7 +87,6 @@ Stages:
   - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT); a real Claude
     Code with the editor server, with Ctrl+C in a proxied tab, starting `haetty mcp`, as an npm `claude.cmd` worker;
     the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet).
-  - Test files: all moved; Unix only on purpose: the list in [history/2026-12-02-pw2.md](history/2026-12-02-pw2.md).
   - P6 (`837457d`, in `main` since this branch began): frames `hosts-overlay`, `ssh-tab-lost`; SSH tabs with `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;

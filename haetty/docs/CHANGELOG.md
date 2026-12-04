@@ -26,7 +26,8 @@ project in the session browser. `haetty mcp install` prints a line cmd, PowerShe
 in double quotes, no `\\?\`), and its question can be answered in a tab. `haetty mcp` passes over a byte order mark
 before the first request (PowerShell sends one).
 
-**Windows, verified:** the gate (GATE fail=0, 507 native tests, as an administrator and not); last night's catch-up in a window, elevated, on the branch before
+**Windows, verified:** the gate (GATE fail=0, 507 native tests, as an administrator and not, at the last code
+commit; a later run failed one PTY test of the last stage that depends on how it is started: the record); last night's catch-up in a window, elevated, on the branch before
 this one: `focus-probe`, `tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `select`, `inline-diff`,
 `messages`, `title-save`, `lessons`, `sessions`, `kill-shells` passed, and of the panel's update every line of the
 versioned install (check over HTTPS, download, install, Restart now, the tab back, confirmation, Roll back, a
