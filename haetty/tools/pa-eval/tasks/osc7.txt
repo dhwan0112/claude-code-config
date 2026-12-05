@@ -1,0 +1,12 @@
+In this repository (haetty, under haetty/), OSC 7 folder reports from Windows shells such as PowerShell
+(`file://host/C:/Users/u/proj`) give a tab the folder `/C:/Users/u/proj`, and escaped bytes in the path
+(`file://host/home/u/my%20dir`, the way Ubuntu's vte script sends a space) are used as written. The parsing is
+in crates/haetty-gui/src/app.rs (`osc7_path`) and a second copy in crates/haetty-gui/src/tabsets.rs.
+
+Fix it with one public function `haetty_proto::paths::osc7_folder(p: &str) -> String` that both places use:
+- a plain path (no `file://`) is returned as it is; `file://host` with no path gives `host`;
+- the path's `%XX` escapes are decoded on every platform; an escape that is not hex, is cut off, or decodes to
+  something that is not UTF-8 leaves the path as written;
+- on Windows, `/X:` at the start (a drive letter followed by `/` or the end) loses its leading `/`
+  (`file://host/C:/x` → `C:/x`); elsewhere `/C:/x` is a folder like any other and stays.
+Add a test that fails without the fix. Commit the change on the current branch when it is done.

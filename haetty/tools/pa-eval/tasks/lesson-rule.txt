@@ -1,0 +1,9 @@
+In this repository (haetty, under haetty/), `haetty lesson encoded GROUP --by CHECK --rule N` marks the group's
+open lessons encoded before it looks at docs/RULES.md. Run from the repository's top, where the nearest RULES.md is
+haetty/docs/RULES.md (below the top), it turned the lessons encoded and then stopped with "no docs/RULES.md in this
+repository"; a second run answered "no open lesson". The same happens for a row number that does not exist
+("docs/RULES.md has no row #N"): the group counts as checked while the row still says `none`.
+
+Fix it so that the file and the row are found first and a refusal changes nothing (the lessons stay open and
+RULES.md is unchanged). Add a case to scripts/e2e/lessons.sh: `--rule 999` is refused with "no row #999", the
+lesson stays open and RULES.md is unchanged. Commit the change on the current branch when it is done.

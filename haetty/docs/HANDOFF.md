@@ -4,7 +4,6 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage pa (branch `haetty/pa`, worktree `~/projects/claude-code-config-wt/pa`). Remaining: PA: A1 list, A2 checks and clean-up, A3 12 real runs, A4 report
 
 ## 1. Current state
 
@@ -29,24 +28,25 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to P7·P8 (2026-12-05) and the person's decisions on it; each has its record in
-  [history/](history/) (the newest: [history/2026-12-05-p78.md](history/2026-12-05-p78.md)).
+- **Done:** every stage up to PA (2026-12-05: the text a session reads cut to what no check catches, two new gate
+  checks, 12 real runs); each has its record in [history/](history/) (the newest:
+  [history/2026-12-05-pa.md](history/2026-12-05-pa.md); three points for the person in its "What the person
+  decides").
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1. **PA** the text agents read turned into checks, and what stays measured (12 real runs approved): STAGES "PA"
-     (the person's text of 2026-12-05, registered in P7·P8).
-  2.–9. **P7's and P8's implementation** (the person, 2026-12-05): **R0·R1** (one session) → **R2** (one session,
-     0.8.0 candidate; its record lists the protected-area approvals R3 on and D1 need: no R3 without them, "next
-     stage" after R2 is T1) → **T1** → **R3** (R6 may go with it) → **R4·R5** (one session, candidate) → **R6** →
-     **R7** → **D1**. Content, tests, size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals:
-     STAGES "PQ", "R, T and D". Not in the order: R8, D2, J1–J5.
-  10. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
-      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
-      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
-      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
-      `haetty.path` are then the new version against the old daemon): a second function for the running file.
-  11. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): **R0·R1** (one session; its research first
+     includes Rex, added 2026-12-05: STAGES "R, T and D") → **R2** (one session, 0.8.0 candidate; its record lists
+     the protected-area approvals R3 on and D1 need: no R3 without them, "next stage" after R2 is T1) → **T1** →
+     **R3** (R6 may go with it) → **R4·R5** (one session, candidate) → **R6** → **R7** → **D1**. Content, tests,
+     size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
+     the order: R8, D2, J1–J5.
+  9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+     the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
+     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
+     install's junction a running haetty names the junction path for itself (a new window, the hook commands and
+     `haetty.path` are then the new version against the old daemon): a second function for the running file.
+  10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
@@ -68,6 +68,8 @@ Stages:
     `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
   - P7·P8 (2026-12-05, design): `haetty bridge` with Windows' OpenSSH and the named pipe; a Windows GUI to a Linux
     remote (R6); `tailscale.exe`'s path and the "Tailscale" service (T1); R7 to a Windows remote; J1–J3 by ssh.exe.
+  - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
+    `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 

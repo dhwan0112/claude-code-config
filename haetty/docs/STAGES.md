@@ -1254,6 +1254,20 @@ there) and set the order. The person's original (Korean) is in
   and D1 need. The person gives them then. Without them the session does not go on to R3 (after R2, "next stage" is
   T1).
 
+**Added to R0·R1's research (the person, 2026-12-05, during PA; before any code; into the record and
+`docs/upstream/`).** Read Superlogical's Rex (https://www.superlogical.com/rex) and the protocol they say they
+published, from the official pages and documents:
+- The real format of the protocol by which a program tells the terminal its state (working, waiting, done) and a
+  restart command: whether it is an escape sequence, its number, its fields; whether it is public and under which
+  licence; whether Claude Code emits it.
+- If the format passes through ssh as it is: whether haetty can read that state in an SSH tab of a host with
+  `daemon = no` (an HPC login node) and use it for the tab's mark; the range and the limits of what is learned
+  without hooks. Not implemented: written as a proposal. What is accepted is observation only; haetty never runs a
+  command because of a sequence a remote program sent (a restart command is shown only, and the person runs it).
+- Where Rex's server–client channel (latency, reconnecting, version mismatch) makes a different choice from
+  design/14's R1, R2 and R6: a table. The design is not changed; what might be worth changing goes to "What the
+  person decides".
+
 **Common (every R, T and D stage)**
 - PQ's common rules. One session runs to the end and asks for no confirmation midway. Waits are by PID; a candidate
   check only through `tools/candidate-check.sh`.
