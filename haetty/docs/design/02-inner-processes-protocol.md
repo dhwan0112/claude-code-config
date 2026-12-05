@@ -271,6 +271,11 @@ run with Zig's safety checks is a separate command
   local `observe` keeps the whole list: decision 1 (c)), and gives a session
   created through a bridge the bridge's environment instead of the one in
   `CreateSession` (the client's machine's variables never reach the remote).
+  The bridge itself (R1, decision 3) answers a `Hello` of another version
+  with its own versions, refuses `Report`, and with `--observe` refuses
+  every role but `observe`, before it opens the daemon's socket. The local
+  side starts `ssh HOST haetty bridge` only for a host whose
+  `ssh-host.NAME.daemon` is `yes` (decision 17, default `no`).
 - Hence the rule for remote adapters (CLI over SSH, MCP, milestone 4+):
   they must be built on a client type that **cannot send Control messages
   at all** (an observe-only client API, no input or session methods), not

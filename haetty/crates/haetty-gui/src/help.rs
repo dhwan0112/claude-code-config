@@ -102,6 +102,18 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "bridge",
+        usage: "haetty bridge [--observe]",
+        about: "what `ssh HOST haetty bridge` runs on a remote machine: the daemon protocol on standard input and output to that machine's daemon (started when none runs), with the remote login's environment for new sessions; a client of another protocol version is refused with both versions; Report is never carried",
+        options: &[("--observe", "carry Observe only (for a restricted key of another tool)")],
+    },
+    Sub {
+        name: "remote",
+        usage: "haetty remote check HOST",
+        about: "through `ssh HOST haetty bridge --observe`: the remote daemon's protocol and how many sessions it has; only for a host with `ssh-host.HOST.daemon = yes` in the config file",
+        options: &[],
+    },
+    Sub {
         name: "mcp",
         usage: "haetty mcp [install | uninstall] [--scope user|local|project] [--print]",
         about: "an MCP server on standard input and output for Claude Code and other tools: read-only tools over the tabs that allow observing (sessions, screen, events, wait, workers, agents, run_log); install and uninstall show Claude Code's own registration command and run it after Enter",

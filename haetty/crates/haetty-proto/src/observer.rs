@@ -48,11 +48,16 @@ pub struct ObserverClient {
 impl ObserverClient {
     /// Connects as an observer; never starts a daemon.
     pub fn connect(ep: &Endpoint, name: &str) -> Result<ObserverClient, ConnectError> {
-        let mut stream = match dial(ep, Duration::from_secs(2)) {
+        let stream = match dial(ep, Duration::from_secs(2)) {
             Dial::Connected(s) => s,
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
+        ObserverClient::over(stream, name)
+    }
+
+    /// Says hello as an observer over a connection made elsewhere (a bridge: `haetty remote check`).
+    pub fn over(mut stream: Stream, name: &str) -> Result<ObserverClient, ConnectError> {
         let hello = ClientMsg::Hello {
             magic: MAGIC,
             version: VERSION,

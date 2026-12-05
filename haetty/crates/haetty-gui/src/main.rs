@@ -59,6 +59,7 @@ mod migrate;
 mod msgcli;
 #[cfg(test)]
 mod reftest;
+mod remote;
 mod render;
 mod run;
 mod selection;
@@ -142,6 +143,8 @@ pub const SUBCOMMANDS: &[&str] = &[
     "sessions",
     "mcp",
     "ssh",
+    "bridge",
+    "remote",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -170,12 +173,22 @@ pub const IMPLEMENTED: &[&str] = &[
     "sessions",
     "mcp",
     "ssh",
+    "bridge",
+    "remote",
 ];
 
 /// What the command line asks for.
 #[derive(Debug)]
 pub enum Command {
     Gui(Box<Options>),
+    /// `bridge [--observe]` (stage R1): run by `ssh HOST haetty bridge`, the daemon on standard input and output.
+    Bridge {
+        observe: bool,
+    },
+    /// `remote check HOST` (stage R1): through the bridge as an observer.
+    RemoteCheck {
+        host: String,
+    },
     SshList {
         json: bool,
     },
@@ -412,6 +425,15 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [h] if !h.starts_with('-') => ssh_window(h, false),
             [c, h] if c == "--claude" && !h.starts_with('-') => ssh_window(h, true),
             _ => Err("usage: haetty ssh [--claude] HOST | haetty ssh --list [--json]".into()),
+        },
+        Some("bridge") => match &args[1..] {
+            [] => Ok(Command::Bridge { observe: false }),
+            [o] if o == "--observe" => Ok(Command::Bridge { observe: true }),
+            _ => Err("usage: haetty bridge [--observe]".into()),
+        },
+        Some("remote") => match &args[1..] {
+            [c, h] if c == "check" && !h.starts_with('-') => Ok(Command::RemoteCheck { host: h.clone() }),
+            _ => Err("usage: haetty remote check HOST".into()),
         },
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
@@ -880,6 +902,30 @@ fn main() {
         Command::Workers { json } => {
             init_log(None);
             let (text, code) = coord::workers(json);
+            exit_with(&text, code)
+        }
+        Command::Bridge { observe } => {
+            init_log(None);
+            let ep = match haetty_proto::paths::Endpoint::default_for_user() {
+                Ok(ep) => ep,
+                Err(e) => exit_with(&format!("haetty bridge: {e}"), 1),
+            };
+            let env = haetty_proto::bridge::environment();
+            let out = std::io::stdout().lock();
+            match haetty_proto::bridge::serve(std::io::stdin(), out, &ep, observe, env, true) {
+                Ok(haetty_proto::bridge::End::Closed { .. }) => std::process::exit(0),
+                Ok(haetty_proto::bridge::End::Refused(_)) => std::process::exit(3),
+                Err(e) => exit_with(&format!("haetty bridge: {e}"), 1),
+            }
+        }
+        Command::RemoteCheck { host } => {
+            init_log(None);
+            let path = haetty_proto::paths::config_dir().join("config");
+            let mut c = config::Config::default();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                c.apply_file(&text, &mut keymap::Keymap::default());
+            }
+            let (text, code) = remote::check(&host, &c.ssh_host(&host));
             exit_with(&text, code)
         }
         Command::SshList { json } => {

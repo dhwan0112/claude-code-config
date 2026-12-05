@@ -351,6 +351,7 @@ keybind = ctrl+shift+n=new_tab
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = "/opt/my tools/claude" --model opus`; `"claude --model opus"` is one program name, and starting a worker then says so in one line | `claude` |
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
 | `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
+| `ssh-host.NAME.daemon` | whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host) | `no` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
@@ -970,6 +971,11 @@ never writes it, never handles a key, password or passphrase, never turns on age
   Hosts screen's rows.
 - **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
   `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
+- **The remote daemon** (from 0.8.0, being built: stages R0–R2): `ssh HOST haetty bridge` carries haetty's daemon
+  protocol to a haetty installed on the host, so its sessions live there and survive a drop. haetty starts nothing on
+  a host unless the config file says `ssh-host.NAME.daemon = yes` (default `no`: an HPC login node is never touched).
+  `haetty remote check HOST` connects through the bridge as an observer and prints the remote daemon's protocol and
+  its sessions. A remote of another version is refused with both versions. Remote tabs in the window come with R2.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
   remote command starts the login shell again through `env` (`exec env COLORTERM=… TERM_PROGRAM=haetty "$SHELL" -l`;
   a POSIX shell or fish on the remote). `TERM` stays `xterm-256color`, which every remote with ncurses knows. When

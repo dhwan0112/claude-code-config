@@ -25,6 +25,8 @@ pub enum ConnectError {
     NotRunning,
     Refused(String),
     Io(io::Error),
+    /// Through a bridge: what the remote side said, or why the connection ended before it answered.
+    Remote(String),
 }
 
 impl std::fmt::Display for ConnectError {
@@ -37,6 +39,7 @@ impl std::fmt::Display for ConnectError {
             ),
             ConnectError::Refused(r) => write!(f, "daemon refused the connection: {r}"),
             ConnectError::Io(e) => write!(f, "daemon connection: {e}"),
+            ConnectError::Remote(r) => f.write_str(r),
         }
     }
 }
@@ -94,11 +97,16 @@ impl Client {
 
     /// [`Client::connect`] with a dial timeout (hooks use a short one).
     pub fn connect_with(ep: &Endpoint, role: Role, name: &str, timeout: Duration) -> Result<Client, ConnectError> {
-        let mut stream = match dial(ep, timeout) {
+        let stream = match dial(ep, timeout) {
             Dial::Connected(s) => s,
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
+        Client::over(stream, role, name)
+    }
+
+    /// Says hello over a connection made elsewhere (a bridge's pipes).
+    pub fn over(mut stream: Stream, role: Role, name: &str) -> Result<Client, ConnectError> {
         write_msg(
             &mut stream,
             &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.into(), via: Via::Direct },
@@ -118,6 +126,14 @@ impl Client {
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
         Ok(Client { shared, replies: rrx, request: Mutex::new(0), daemon_pid, role })
+    }
+
+    /// Speaks to a remote daemon through `cmd`'s standard input and output (`ssh … HOST haetty bridge`, design/14
+    /// §14.4); see [`Spawned`]. The child is ended by its PID when the client goes.
+    pub fn connect_command(cmd: std::process::Command, role: Role, name: &str) -> Result<Client, ConnectError> {
+        let sp = Spawned::start(cmd)?;
+        let stream = sp.stream.try_clone()?;
+        Client::over(stream, role, name).map_err(|e| sp.why(e))
     }
 
     /// Connects, starting a detached daemon (`<exe> daemon`) when none runs.
@@ -730,9 +746,82 @@ mod daemon_start {
     }
 }
 
+/// A started bridge command (`ssh … HOST haetty bridge`) and the tail of its standard error.
+pub struct Spawned {
+    pub stream: Stream,
+    said: Arc<Mutex<Vec<u8>>>,
+}
+
+impl Spawned {
+    pub fn start(mut cmd: std::process::Command) -> io::Result<Spawned> {
+        use std::process::Stdio;
+        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let said = Arc::new(Mutex::new(Vec::<u8>::new()));
+        if let Some(mut err) = child.stderr.take() {
+            let said = said.clone();
+            std::thread::Builder::new().name("haetty-bridge-stderr".into()).spawn(move || {
+                let mut buf = [0u8; 1024];
+                while let Ok(n @ 1..) = io::Read::read(&mut err, &mut buf) {
+                    let mut v = said.lock().unwrap_or_else(|p| p.into_inner());
+                    v.extend_from_slice(&buf[..n]);
+                    let cut = v.len().saturating_sub(4096);
+                    v.drain(..cut);
+                }
+            })?;
+        }
+        Ok(Spawned { stream: Stream::child(child)?, said })
+    }
+
+    /// A failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last
+    /// line on standard error (ssh's own message).
+    pub fn why(&self, e: ConnectError) -> ConnectError {
+        if let ConnectError::Refused(r) = e {
+            return ConnectError::Remote(remote_refusal(&r));
+        }
+        let end = Instant::now() + Duration::from_secs(2);
+        loop {
+            let text = String::from_utf8_lossy(&self.said.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
+            if let Some(last) = text.lines().map(str::trim).rfind(|l| !l.is_empty()) {
+                return ConnectError::Remote(format!("{last} ({NO_ANSWER})"));
+            }
+            if Instant::now() > end {
+                return ConnectError::Remote(format!("{NO_ANSWER}: {e}"));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+const NO_ANSWER: &str = "the remote ended without answering; a haetty older than 0.8.0 has no `haetty bridge`";
+
+/// What the bridge answers a `Hello` of another protocol version with (design/14 §14.8).
+pub fn version_refusal() -> String {
+    format!("remote haetty {} (protocol {VERSION})", env!("CARGO_PKG_VERSION"))
+}
+
+fn remote_refusal(reason: &str) -> String {
+    if reason.starts_with("remote haetty ") {
+        format!("{reason}, here {}", &version_refusal()["remote ".len()..])
+    } else {
+        format!("remote: {reason}")
+    }
+}
+
 #[cfg(test)]
 mod refusal_text {
     use super::ConnectError;
+
+    #[test]
+    fn a_remote_of_another_version_is_named_with_both_versions() {
+        let here = super::version_refusal();
+        let t = super::remote_refusal("remote haetty 0.7.1 (protocol 24)");
+        assert_eq!(t, format!("remote haetty 0.7.1 (protocol 24), here {}", &here[7..]));
+        assert!(t.ends_with(&format!("(protocol {})", super::VERSION)), "{t}");
+        assert_eq!(
+            super::remote_refusal("Report is not accepted through a bridge"),
+            "remote: Report is not accepted through a bridge"
+        );
+    }
 
     #[test]
     fn another_versions_daemon_is_named_in_plain_words() {

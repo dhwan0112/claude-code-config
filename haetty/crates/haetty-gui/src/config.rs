@@ -96,6 +96,8 @@ pub enum DiffViewSetting {
 pub struct SshHost {
     pub dir: String,
     pub command: String,
+    /// `ssh-host.NAME.daemon = yes` (decision 17, default no): haetty may start `haetty bridge` there.
+    pub daemon: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -749,6 +751,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host)",
         line: "The remote command of an SSH host's Claude Code connection.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.daemon",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host)",
+        line: "Whether haetty may run its daemon on an SSH host.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1449,13 +1463,20 @@ impl Config {
     }
 
     fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
-        let bad = || format!("unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir or ssh-host.NAME.command)");
+        let bad = || {
+            format!("unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command or ssh-host.NAME.daemon)")
+        };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
         let v = value.trim().to_string();
         let h = self.ssh_hosts.entry(name.to_string()).or_default();
         match field {
             "dir" => h.dir = v,
             "command" => h.command = v,
+            "daemon" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.daemon = true,
+                "no" | "false" | "0" => h.daemon = false,
+                _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
+            },
             _ => return Err(bad()),
         }
         Ok(())
@@ -1979,14 +2000,19 @@ mod tests {
         let mut c = Config::default();
         let bad = c.apply_file(
             "ssh-host.pauli.dir = ~/work\nssh-host.pauli.command = \"claude --model haiku\"\nssh-host.a.b.dir = /x\n\
-             ssh-host.pauli.port = 2\nssh-host..dir = y\n",
+             ssh-host.pauli.port = 2\nssh-host..dir = y\nssh-host.pauli.daemon = yes\nssh-host.hpc.daemon = maybe\n",
             &mut crate::keymap::Keymap::default(),
         );
-        assert_eq!(c.ssh_host("pauli"), SshHost { dir: "~/work".into(), command: "claude --model haiku".into() });
-        assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new() });
+        assert_eq!(
+            c.ssh_host("pauli"),
+            SshHost { dir: "~/work".into(), command: "claude --model haiku".into(), daemon: true }
+        );
+        assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new(), daemon: false });
         assert_eq!(c.ssh_host("other"), SshHost::default());
-        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
+        assert_eq!(bad.len(), 3, "{bad:?}");
         assert!(bad[0].starts_with("line 4: unknown setting") && bad[1].starts_with("line 5:"), "{bad:?}");
+        assert!(bad[2].starts_with("line 7:") && bad[2].contains("yes or no"), "{bad:?}");
     }
 
     fn rgb(v: u32) -> haetty_core::Rgb {

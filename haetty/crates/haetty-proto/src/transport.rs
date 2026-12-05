@@ -1,8 +1,11 @@
 //! Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user
 //! named pipe on Windows. Both give a [`Stream`] (Read + Write, clonable so
-//! one thread reads while another writes) and a [`Listener`].
+//! one thread reads while another writes) and a [`Listener`]. A [`Stream`]
+//! can also be a child's standard input and output (`ssh HOST haetty bridge`,
+//! design/14 §14.4) or any pair of pipes (tests).
 
-use std::io;
+use std::io::{self, Read, Write};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::paths::Endpoint;
@@ -26,24 +29,24 @@ mod unix {
     use super::*;
     use std::os::unix::net::{UnixListener, UnixStream};
 
-    pub struct Stream(UnixStream);
+    pub struct Local(UnixStream);
 
-    impl Stream {
-        pub fn try_clone(&self) -> io::Result<Stream> {
-            Ok(Stream(self.0.try_clone()?))
+    impl Local {
+        pub fn try_clone(&self) -> io::Result<Local> {
+            Ok(Local(self.0.try_clone()?))
         }
         pub fn shutdown(&self) {
             let _ = self.0.shutdown(std::net::Shutdown::Both);
         }
     }
 
-    impl io::Read for Stream {
+    impl io::Read for Local {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             self.0.read(buf)
         }
     }
 
-    impl io::Write for Stream {
+    impl io::Write for Local {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             self.0.write(buf)
         }
@@ -52,7 +55,7 @@ mod unix {
         }
     }
 
-    impl std::fmt::Debug for Stream {
+    impl std::fmt::Debug for Local {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("Stream(unix)")
         }
@@ -60,7 +63,7 @@ mod unix {
 
     pub fn dial(ep: &Endpoint, _timeout: Duration) -> Dial {
         match UnixStream::connect(&ep.0) {
-            Ok(s) => Dial::Connected(Stream(s)),
+            Ok(s) => Dial::Connected(Local(s).into()),
             Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
                 Dial::NotRunning
             }
@@ -90,7 +93,7 @@ mod unix {
             }
         }
         pub fn accept(&self) -> io::Result<Stream> {
-            Ok(Stream(self.0.accept()?.0))
+            Ok(Local(self.0.accept()?.0).into())
         }
     }
 
@@ -130,18 +133,18 @@ mod win {
         }
     }
 
-    /// A pipe end and whether [`Stream::shutdown`] was called on it (an operation started after the shutdown's
+    /// A pipe end and whether [`Local::shutdown`] was called on it (an operation started after the shutdown's
     /// `CancelIoEx` cancels itself).
     #[derive(Clone)]
-    pub struct Stream(Arc<Handle>, Arc<AtomicBool>);
+    pub struct Local(Arc<Handle>, Arc<AtomicBool>);
 
-    impl Stream {
-        fn new(h: Handle) -> Stream {
-            Stream(Arc::new(h), Arc::new(AtomicBool::new(false)))
+    impl Local {
+        fn new(h: Handle) -> Local {
+            Local(Arc::new(h), Arc::new(AtomicBool::new(false)))
         }
     }
 
-    impl std::fmt::Debug for Stream {
+    impl std::fmt::Debug for Local {
         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("Stream(pipe)")
         }
@@ -192,8 +195,8 @@ mod win {
         }
     }
 
-    impl Stream {
-        pub fn try_clone(&self) -> io::Result<Stream> {
+    impl Local {
+        pub fn try_clone(&self) -> io::Result<Local> {
             Ok(self.clone())
         }
         pub fn shutdown(&self) {
@@ -206,7 +209,7 @@ mod win {
         }
     }
 
-    impl io::Read for Stream {
+    impl io::Read for Local {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
             let h = self.0 .0;
             let len = buf.len().min(u32::MAX as usize) as u32;
@@ -215,7 +218,7 @@ mod win {
         }
     }
 
-    impl io::Write for Stream {
+    impl io::Write for Local {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
             let h = self.0 .0;
             let len = buf.len().min(u32::MAX as usize) as u32;
@@ -300,7 +303,7 @@ mod win {
                 )
             };
             if h != INVALID_HANDLE_VALUE {
-                return Dial::Connected(Stream::new(Handle(h)));
+                return Dial::Connected(Local::new(Handle(h)).into());
             }
             // SAFETY: no preconditions.
             let e = unsafe { GetLastError() };
@@ -431,7 +434,131 @@ mod win {
                 res?;
             }
             *self.next.lock().unwrap() = Some(self.instance(false)?);
-            Ok(Stream::new(h))
+            Ok(Local::new(h).into())
+        }
+    }
+}
+
+/// A connection: the daemon's socket or named pipe, or a pair of pipes (a child's standard input and output).
+pub struct Stream(Inner);
+
+enum Inner {
+    Local(Local),
+    Pipes(Arc<Pipes>),
+}
+
+type Reader = Mutex<Box<dyn Read + Send>>;
+type Writer = Mutex<Option<Box<dyn Write + Send>>>;
+
+struct Pipes {
+    r: Reader,
+    w: Writer,
+    child: Mutex<Option<std::process::Child>>,
+    pid: Option<u32>,
+}
+
+impl Pipes {
+    fn end(&self) {
+        self.w.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(mut c) = self.child.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+}
+
+impl Drop for Pipes {
+    fn drop(&mut self) {
+        self.end();
+    }
+}
+
+impl From<Local> for Stream {
+    fn from(l: Local) -> Stream {
+        Stream(Inner::Local(l))
+    }
+}
+
+impl Stream {
+    /// Reads from `r` and writes to `w` (an in-process bridge in tests).
+    pub fn pipes(r: impl Read + Send + 'static, w: impl Write + Send + 'static) -> Stream {
+        let p =
+            Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), child: Mutex::new(None), pid: None };
+        Stream(Inner::Pipes(Arc::new(p)))
+    }
+
+    /// Speaks over a started child's standard output and input; [`Stream::shutdown`] (or the last clone's drop) ends
+    /// the child by its PID.
+    pub fn child(mut c: std::process::Child) -> io::Result<Stream> {
+        let (Some(w), Some(r)) = (c.stdin.take(), c.stdout.take()) else {
+            let _ = c.kill();
+            let _ = c.wait();
+            return Err(io::Error::other("the child has no piped standard input or output"));
+        };
+        let pid = Some(c.id());
+        let p = Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), child: Mutex::new(Some(c)), pid };
+        Ok(Stream(Inner::Pipes(Arc::new(p))))
+    }
+
+    /// The PID of the child this stream speaks over, if it is one.
+    pub fn child_pid(&self) -> Option<u32> {
+        match &self.0 {
+            Inner::Pipes(p) => p.pid,
+            Inner::Local(_) => None,
+        }
+    }
+
+    pub fn try_clone(&self) -> io::Result<Stream> {
+        Ok(Stream(match &self.0 {
+            Inner::Local(l) => Inner::Local(l.try_clone()?),
+            Inner::Pipes(p) => Inner::Pipes(p.clone()),
+        }))
+    }
+
+    pub fn shutdown(&self) {
+        match &self.0 {
+            Inner::Local(l) => l.shutdown(),
+            Inner::Pipes(p) => p.end(),
+        }
+    }
+}
+
+fn with_writer<T>(w: &Writer, f: impl FnOnce(&mut Box<dyn Write + Send>) -> io::Result<T>) -> io::Result<T> {
+    match w.lock().unwrap_or_else(|p| p.into_inner()).as_mut() {
+        Some(w) => f(w),
+        None => Err(io::ErrorKind::BrokenPipe.into()),
+    }
+}
+
+impl Read for Stream {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match &mut self.0 {
+            Inner::Local(l) => l.read(buf),
+            Inner::Pipes(p) => p.r.lock().unwrap_or_else(|e| e.into_inner()).read(buf),
+        }
+    }
+}
+
+impl Write for Stream {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        match &mut self.0 {
+            Inner::Local(l) => l.write(buf),
+            Inner::Pipes(p) => with_writer(&p.w, |w| w.write(buf)),
+        }
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.0 {
+            Inner::Local(l) => l.flush(),
+            Inner::Pipes(p) => with_writer(&p.w, |w| w.flush()),
+        }
+    }
+}
+
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.0 {
+            Inner::Local(l) => l.fmt(f),
+            Inner::Pipes(p) => write!(f, "Stream(pipes, child {:?})", p.pid),
         }
     }
 }

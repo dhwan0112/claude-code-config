@@ -3,6 +3,7 @@
 //! wire types and their framing, the local transport (Unix socket / named
 //! pipe) and a client that mirrors `haetty_core::SessionHandle` over it.
 
+pub mod bridge;
 pub mod client;
 pub mod observer;
 pub mod paths;
