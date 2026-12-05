@@ -605,7 +605,7 @@ Windows PC, which merges, fixes and checks itself (no more "kramers does W-a, th
 Changed by the person later the same day: the Windows PC has no WSL (removed 2026-11-27), so it pushes only to
 `windows/*` branches; the Linux gate, check-range and the merge into `main` are kramers'. Old branches
 (`windows/2026-11-17-fixes`, `windows/2026-11-17-ph-fixes`, `checks/windows-*`) are kept. Set by the person (2026-12-05, after
-P7·P8's decisions): PA → R0·R1 → R2 → T1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA).
+P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA).
 
 ### Common rules (every stage)
 
@@ -1241,18 +1241,30 @@ The person decided items 1–17 of design/14 §14.12 and design/15 §15.6 (each 
 there) and set the order. The person's original (Korean) is in
 [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "The person's decisions and order".
 
-**Order** (HANDOFF "Next session"): PA → R0·R1 → R2 → T1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW.
+**Order** (HANDOFF "Next session"; T1·P-R1 since decision 21): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW.
 - Each stage's content, tests and size are its line in design/14 §14.9–§14.11 and design/15 §15.5; they are not
   copied here.
   - R0, R1, R2, R3, R4, R5, R6: [design/14](design/14-remote-daemon.md) §14.9's table.
   - R7: §14.10 (work sent to another machine; decisions 11–13).
   - T1: §14.11 (Tailscale on the Hosts screen; decision 14).
+  - P-R1: [upstream/rex-program-status.md](upstream/rex-program-status.md) §4 and the conditions below (decision 21).
   - D1: [design/15](design/15-delegation.md) §15.5 (decisions 7, 8, 10).
-- R0·R1 are one session. R2 is one session and ends with a release candidate (0.8.0). T1 is one session. R4·R5 are one
+- R0·R1 are one session. R2 is one session and ends with a release candidate (0.8.0). T1 and P-R1 are one session (T1·P-R1). R4·R5 are one
   session and end with a candidate. R6 may go with R3. R8, D2 and the J stages are not in the order.
 - When R2 ends, its record's "For the person" lists, numbered, the protected-area approvals R3 and the stages after it
   and D1 need. The person gives them then. Without them the session does not go on to R3 (after R2, "next stage" is
-  T1).
+  T1·P-R1).
+
+**P-R1 and decisions 18–21 (the person, 2026-12-05, before R2; the original in
+[history/2026-12-05-r0-r1.md](history/2026-12-05-r0-r1.md), "What the person decides").** 18: the exact version match
+stays. 19: compression is decided after R6's measurements. 20: a window that opens again reconnects its remote tabs
+by itself; a host that asks for a password or OTP waits on its line. 21: P-R1 (OSC 7501 marks) is done, with T1 in
+one session. Its conditions:
+- Observation only. The setting is off by default.
+- Not used for the input hold.
+- haetty runs no command because of a sequence in remote output.
+- `msg`'s content goes into no log and no event record.
+- The tab mark uses the shape of the existing marks and no new accent colour.
 
 **Added to R0·R1's research (the person, 2026-12-05, during PA; before any code; into the record and
 `docs/upstream/`).** Read Superlogical's Rex (https://www.superlogical.com/rex) and the protocol they say they
@@ -1297,7 +1309,8 @@ published, from the official pages and documents:
 - R2: the DESIGN §2 change (the connection-lost notice, the host mark on tabs and in the sidebar, `Enter` on the Hosts
   screen); code and reference frames in one commit. Up to 2 real claude runs (dev instance, haiku, in a tab behind the
   fake remote): whether a remote tab's sidebar follows through the real hooks.
-- T1: the DESIGN §2 change (the Hosts screen's Tailscale columns and actions, decision 14). haetty answers no `sudo`
+- T1·P-R1: the DESIGN §2 change (the Hosts screen's Tailscale columns and actions, decision 14; P-R1's tab mark in
+  the existing marks' shape, no new accent colour, decision 21). haetty answers no `sudo`
   or UAC question; a changing command is shown and Enter runs it in a new tab. `tailscale` runs only as a fake in
   tests.
 - No other protected area is touched (the hooks' content and output rules, the injected settings, the delegated

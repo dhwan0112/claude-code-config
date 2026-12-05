@@ -78,7 +78,7 @@ What it does not give, and hooks do: the conversation id, turns, tokens, the mod
 transcript's edits (inline diff), the input hold. A tab whose program is `cat` of a file containing the sequence would
 set the mark too: the mark is advisory, as the title is.
 
-## 4. Proposal (not implemented; for the person)
+## 4. Proposal (P-R1 decided 2026-12-05: done in stage T1·P-R1; the conditions are in STAGES.md "R, T and D")
 
 - **P-R1 (observe only).** The engine answers `OSC 7501 ; ?` with `?` and keeps the latest record per tab; an SSH tab
   without the remote daemon shows the tab mark from `state`/`kind` (the same marks as a hooked tab: busy, attention),
@@ -110,7 +110,7 @@ first 100 000 characters of 370 693).
 Not found on Rex's pages: the wire format of its own client–server API, how a silent drop is detected (a ping or
 TCP), what is queued during an outage.
 
-## Questions for the person (into the record's "What the person decides")
+## Questions for the person (decided 2026-12-05 as recommended: items 18–21 of the R0·R1 record)
 
 - Q1: keep the exact version match (design/14 §14.8), or later accept a range (Rex's way)?
 - Q2: frame compression over a bridge: decide after R6's measurements?

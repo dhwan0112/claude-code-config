@@ -153,13 +153,15 @@ its `ServerAlive*` values are the person's.
   version and haetty version, and the local tab says `remote haetty 0.7.0 (protocol 24), here 0.8.0 (protocol 25)`
   and offers `haetty remote install HOST` (shown, Enter runs it). A remote daemon running an older version with
   sessions is never stopped by haetty (as locally: the person decides; its sessions stay reachable from an older local
-  haetty). No translation between versions.
+  haetty). No translation between versions. *Decision 18 (2026-12-05): the exact match stays; no range of versions (Rex's way).*
 - **Drops.** A drop is the ssh child ending (exit 255 or EOF on its stdout) or, for a silent drop, no answer within
   the person's `ServerAlive` time. The remote sessions keep running. Each remote tab shows `connection lost ·
   reconnecting` (dim, one line, the P6 notice's place), the GUI retries with back-off (1 s, 2 s, 4 s … 30 s) while the
   window is open; a refusal that will not change (host key changed, authentication refused, version differs) stops
   retrying and says so; Enter retries at once. Reconnecting re-sends `Attach` for each remote tab: a full frame, so
-  the screen is right at once.
+  the screen is right at once. *Decision 20 (2026-12-05):* a window that opens again (a restored tab set) reconnects
+  its remote tabs by itself, without Enter; a host whose ssh asks for a password or OTP waits on that tab's line until
+  the person answers there (haetty types nothing into ssh's prompt).
 - **An application-level ping** (decision 4): with the person's config often having no `ServerAlive`, a silent drop
   (a laptop's Wi-Fi gone) is seen only by TCP after minutes. Option: the GUI sends a no-op query every 15 s on an idle
   bridge and calls the link lost after 45 s without any frame (no protocol change: `ListSessions` serves as the ping).
@@ -398,10 +400,19 @@ Added with the person's third and fourth texts (2026-12-05; §14.13, independent
     person sets `yes` for pauli and dirac (recommended: nothing of haetty is ever started on an HPC login node by
     mistake); (b) default `yes`, `no` set for each HPC host. Stage R1 (the bridge honours it) and J1 (the Hosts mark).
 
+Added with R0·R1 (its record's "What the person decides"; Rex research, [upstream/rex-program-status.md](../upstream/rex-program-status.md)):
+
+18. *Decided 2026-12-05: keep the exact match.* **Versions**: the exact protocol match of §14.8, or a range (Rex's way).
+19. *Decided 2026-12-05: after R6's measurements.* **Compressing frames over a bridge.**
+20. *Decided 2026-12-05: reconnect by itself; a password or OTP host waits on its line.* **A window that opens again**:
+    remote tabs reconnect by themselves (§14.8, "Drops") or wait for Enter (Rex's Windows client).
+21. *Decided 2026-12-05: done, as stage T1·P-R1 after R2.* **P-R1**: OSC 7501 marks for SSH tabs of hosts without the
+    remote daemon; the conditions are in STAGES.md "R, T and D".
+
 After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6 → R7 (→ R8); T1 at any point; J-stages
 as decision 15 says (independent of the R-stages); in HANDOFF's order where the person puts them.
 
-**The order the person set (2026-12-05):** PA → R0·R1 → R2 → T1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW. R8, D2 and the
+**The order the person set (2026-12-05; P-R1 added with decision 21):** PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW. R8, D2 and the
 J stages are not in it. The common rules and the approvals given in advance: STAGES.md, "PQ", "R, T and D".
 
 ## 14.13 Compute jobs on other machines (added 2026-12-05, the person's third and fourth texts)
