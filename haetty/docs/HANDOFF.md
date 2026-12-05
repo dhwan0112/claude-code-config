@@ -8,6 +8,8 @@ the old sections). The code lives in `haetty/` of the `dhwan0112/claude-code-con
 
 **Start with [NORTH-STAR.md](NORTH-STAR.md)** (the four points every stage serves) and "Next session" below.
 
+> **In progress:** stage pa (branch `haetty/pa`, worktree `~/projects/claude-code-config-wt/pa`). Remaining: PA: A1 list, A2 checks and clean-up, A3 12 real runs, A4 report
+
 ## 1. Current state
 
 - **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
