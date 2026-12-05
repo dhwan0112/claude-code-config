@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage r2 (branch `haetty/r2`, worktree `~/projects/claude-code-config-wt/r2`). Remaining: remote tabs (design/14 §14.9 R2): per-host bridge, connection lost · reconnecting, back-off, reattach, tab sets with host, Hosts Enter on a daemon host; e2e remote.sh; frames; 1-h soak; 0.8.0 candidate; record with R3+/D1 approvals
+
 ## 1. Current state
 
 - **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
