@@ -782,7 +782,7 @@ mod tests {
         let (rule, enf, wh) = rule_row(RULES, 93).unwrap();
         assert!(rule.contains("\\| grep -q"));
         assert!(enf.starts_with("Code: `scripts/gate.sh`"));
-        assert_eq!(wh, "HANDOFF §4; `scripts/gate.sh`");
+        assert_eq!(wh, "`docs/pitfalls.md`; `scripts/gate.sh`");
         assert_eq!(rule_row(RULES, 4).unwrap().1, "`none`");
         assert_eq!(rule_row(RULES, 9999), None);
     }

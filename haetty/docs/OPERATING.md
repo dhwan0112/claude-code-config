@@ -45,7 +45,7 @@ a time. A commit message file lives outside the repository (the session folder o
 4. `tools/stage/c.sh MSGFILE` (through `tools/heavy.sh`): the gate, then the commit.
 5. `tools/stage/stage.sh finish` (through `tools/heavy.sh`): fast-forward main, check-range, push, Dropbox mirror, the
    worktree removed.
-6. HANDOFF: the in-progress line goes; "Next session" says what is done and what is next; the file stays under 400 lines.
+6. HANDOFF: the in-progress line goes; "Next session" says what is done and what is next; `tools/check-docs.py` (the gate) keeps it under 400 lines.
 
 ## An issue
 

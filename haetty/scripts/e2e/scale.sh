@@ -3,7 +3,7 @@
 # --cols 80 --rows 24: the program in the tab sees 80x24 (stty), the daemon has the session at 80x24, and the
 # window's pixel size is the one the log says was asked for that grid at that scale.
 # Wayland's late scale event (a fractional scale arriving after the surface is shown, the kramers case) cannot be
-# made here (no compositor with fractional scaling): HANDOFF §6.1 item 32.
+# made here (no compositor with fractional scaling): `docs/person-checks.md` item 32.
 . "$(dirname "$0")/lib.sh"
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 for s in 1 1.25 1.5 2; do

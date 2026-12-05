@@ -1,0 +1,192 @@
+# The person's manual checks
+
+What automation could not show, for the person to run (CLAUDE.md "Read when the stage points to it"). Moved from
+HANDOFF §6.1 in stage PA (2026-12-05); a stage that adds a check adds it here.
+
+
+The re-check list of 0.3.1 and the results table (kramers 2026-11-06 and 2026-11-09, files in [`docs/checks/`](checks/)):
+[history/2026-12-03-pw3-merge.md](history/2026-12-03-pw3-merge.md), "Moved from HANDOFF".
+
+What automation could not show: real keyboards, IMEs, displays, desktops,
+and a logged-in Claude Code (the tests use a fake key, so Claude Code never
+answers, edits or asks for permission). "Real account" = Claude Code logged
+in. Commands below assume `haetty` is on `PATH` (or run it by its path);
+for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
+
+#### A. Linux, no real account needed (a shell, `vim`/`less`, or Claude Code's start screen)
+
+1. [kramers 2026-11-09: pass] **Name and icon.** `haetty install-desktop`, then on GNOME/KDE: the
+   launcher shows "haetty" with the new icon (window with an orange bar,
+   grey `❯_`); a started window is matched to it in the dock (X11 and
+   Wayland session: `WM_CLASS`/`app_id` = `io.github.dhwan0112.haetty`);
+   the icon at the smallest sizes (top bar, Alt+Tab, a 16/24 px panel) —
+   `❯`, cursor and orange bar still recognisable.
+2. [kramers 2026-11-09: not applicable (no ccTerm settings on kramers)] **Migration from ccterm** (only if you used ccterm): the first `haetty`
+   start shows "settings and tab sets copied from ccterm"; your
+   `~/.config/ccterm/config` settings apply; the palette's "Open the
+   previous run's tabs" offers your old tabs; the ccterm files are still
+   there. With a `ccterm` window still open: the hint says a ccterm daemon
+   is running, and that window keeps working.
+3. [kramers 2026-11-09: pass] **Old variable names**: `CCTERM_LOG=info haetty` still logs, with one
+   line asking to rename it to `HAETTY_LOG`.
+4. [kramers 2026-11-09: pass] **Hangul IME**: ibus or fcitx5 under native Wayland
+   (`zwp_text_input_v3`) and under X11 (XIM): composition inline at the
+   cursor, commit on Space/Enter, Hangul typed into the palette (Ctrl+Shift+P).
+5. [kramers 2026-11-09: pass] **Keys and tabs** with a real keyboard: Ctrl+Shift+T/W (W twice),
+   Ctrl+Tab / Ctrl+Shift+Tab, Alt+1..9, Ctrl+Shift+P, Ctrl+Shift+V,
+   Shift+Insert; the tab bar and hints legible on your display.
+6. [kramers 2026-11-09: pass] **Mouse**: a wheel notch = one step in a full-screen program; touchpad
+   scrolling smooth enough.
+7. [kramers 2026-11-09: FAIL, still in 0.2.0 (open, §6.0)] **Window**: drag the edge to resize (padding while dragging); HiDPI
+   150–200 % on Wayland and moving between monitors of different scale;
+   dark title bar on GNOME/KDE X11 (`_GTK_THEME_VARIANT`) and the dark
+   adwaita decorations on Wayland.
+8. [kramers 2026-11-09: pass] **Clipboard** with a real clipboard manager on X11 and Wayland: copy in
+   the terminal, paste elsewhere; paste a large text (bracketed paste).
+9. [kramers 2026-11-09: pass] **Fonts**: `--font` with a few families; Hangul next to Latin (size and
+   baseline), the symbols ⏸ ⚠ ✔ ● (judged from frame dumps only so far).
+10. [kramers 2026-11-09: pass] **Reattach** without Claude Code: open two tabs with shells, `kill -9`
+    the haetty window (or let it crash), start `haetty` again from the
+    launcher — both shells come back as they were (same history), nothing
+    restarted; a second window killed → palette "Attach detached sessions"
+    takes its tabs.
+
+25. [kramers 2026-11-09: pass on Wayland; X11 and 200 % pending] **Integrated title bar on GNOME** (Wayland session, `decorations`
+    unset = auto): one colour from the title row to the bottom (no `#303030`
+    bar); the window buttons where GNOME puts them (Ubuntu: minimize,
+    maximize, close on the right; change it in Tweaks → Window Titlebars and
+    restart haetty); drag empty title space to move, double-click to
+    maximize/restore, drag each edge and corner to resize — also at 200 %
+    scale; buttons dim, brighter under the pointer, no colour on ×; the
+    window's corners and shadow (mutter's, not haetty's: record what you
+    see); a right click on the title row does nothing. X11 session: the
+    system title bar again (auto = native), dark.
+
+26. [kramers 2026-11-09: pass] **Tab features with a real Claude Code** (stage S2): in a git
+    repository a new Claude Code tab is named `repo:branch` until Claude
+    Code names the session; `git checkout` elsewhere renames it within a
+    few seconds; Ctrl+Shift+R with Korean typed through the IME (fcitx5 /
+    ibus) renames the tab and the name survives closing and reopening the
+    window; close a Claude Code tab after a few turns, "Reopen a closed tab"
+    resumes the same conversation (the earlier messages are there); choose
+    it twice quickly — only one tab; "Detach tab", then "Attach detached
+    sessions" (also from a second window); Ctrl+Shift+D, `m`, `m` in a real
+    repository — the working tree view lists what Claude Code changed with
+    Bash too, and returns within a moment.
+
+27. [kramers 2026-11-09: pass] **Orchestrator with a real Claude Code** (stage S3; follow README
+    "Orchestrator: tasks and workers" — steps 1–5 and the safety boundary
+    are written for exactly this check): palette "New task"
+    in a real repository — the worktree appears beside it on
+    `task/t1-…`; the worker tab shows Claude Code's folder-trust question
+    and the task is submitted only after you answer it (a positional prompt
+    with haetty's `--settings` after it must reach Claude Code as the first
+    prompt); with your bypass setting on or off, the worker asks or does not
+    ask as your own Claude Code does; the final message ends with the report
+    and the tab turns `✓` / `✗` / `◇`; "Message the worker" while it asks
+    for a permission is refused with a hint, and after the turn it arrives
+    as one message; `haetty status --json` shows the report; close the
+    tab, "Remove a task's worktree" removes it (and refuses while there are
+    uncommitted files); restore the tab set — the worker resumes without
+    getting the task again.
+
+28. [kramers 2026-11-09: pass] **Daemon crash with real Claude Code tabs** (stage S4): with two Claude
+    Code tabs in a dev instance, end the dev daemon by its PID (`haetty
+    status --json` → `daemon_pid`); the window stays with the hint, no
+    `claude` process of those tabs is left (`ps` / Task Manager); start haetty
+    again — both conversations resume. On Windows also check that no
+    `node`/`claude` or `OpenConsole` process of those tabs stays.
+
+29. [kramers 2026-11-09: not run] **Windows GUI end-to-end runs** (`tabs.ps1`, `orchestrator.ps1`; need
+    a desktop nobody uses): at night with item 30's `-GuiE2E` (`RESULT
+    GUI-TABS` / `GUI-ORCHESTRATOR`), or by hand (`pwsh -ExecutionPolicy
+    Bypass -File scripts\e2e\windows\tabs.ps1 -Exe <haetty.exe>`). Expect
+    GUI-TABS FAIL for `63822de` (the Hangul rename fix is `6a67b22`);
+    `main` passed 14/14 and 17/17 (V6).
+
+30. **Night runs.** Windows PC: `tools/overnight-soak.ps1` from a PowerShell window (the command, the rules and
+    the result file: `docs/dev-commands.md`, "Windows night run"). kramers: the short soak is in the candidate check;
+    the one-hour soak is a stage's own check (`docs/dev-commands.md`, "Short soak", "One-hour soak"; P1c).
+
+31. [kramers 2026-11-09: not run] **Observing a tab** (V3): palette "Observing: allow or stop for this
+    tab" — a dim `◦` appears after the tab's number (grey, also on the
+    active tab; no colour) and goes again with the same entry; `haetty
+    screen --json <id>` (id from `haetty status`) shows that tab and refuses
+    another one; `haetty events --follow` prints its events while you work
+    in it (never what you type). Linux and Windows.
+
+32. [kramers 2026-11-09: open: the 2026-11-09 run was on 0.2.0 and failed (see 7)] **A7 again on kramers** (fixed after `b442fff`): Wayland, lid closed,
+    the external monitor at 125 % (then 100 % and 200 %):
+    - `haetty --cols 80 --rows 24 bash -c 'sleep 3; tput cols; tput lines;
+      sleep 2'` prints 80 and 24;
+    - with `HAETTY_LOG=debug` the log has `scale 1.25: keeping the 80x24
+      grid` and `opening tabs at a 80x24 grid`, and no `grid 64x19`;
+    - moving the window between monitors of different scales keeps 80x24;
+      Windows likewise at 125 %/150 %.
+33. [new, PS 2026-11-16] **Settings button and panel** (DESIGN §2.4): with a real mouse, the shell tab's ⚙ appears
+    near the bottom-right corner and goes when you type; a Claude Code tab's ⚙ is in its status row; a click, Ctrl+,
+    and the palette open the panel; at 150–200 % the click hits the ⚙ cell; a font family typed with the Hangul IME is
+    applied or refused with a reason; your config keeps its comments (`config.bak` beside it). Windows: the same.
+34. [new, PU 2026-11-16] **Releases and updates** (SELF-HOSTING "Releases"): the minisign key and `haetty.pub` commit;
+    a tag, `tools/release.sh` in your terminal, the draft checked and published; an installed haetty updates from the
+    panel (Restart now brings the tabs back, Roll back returns). Windows: the Windows check list.
+35. [new, PH 2026-11-17] **Agents in real work**: a Claude Code session that starts five or more subagents (some
+    nested, some in the background): the sidebar's Agents follow (parent, model, tool, `◌`/`●`, `✓` and STATUS),
+    a click opens an agent's record, Ctrl+Shift+A lists every tab's agents; idle CPU and keys stay quick while they
+    run; `claude` typed in your zsh tab becomes a Claude Code tab (from PI also when your `.zshrc` puts `~/.local/bin`
+    first on PATH: the shell integration). Windows: `claude` in cmd, PowerShell
+    and Git Bash tabs (the Windows check list).
+36. [new, PI 2026-11-20] **Shell integration and the sidebar's keyboard**: in your own zsh, `claude` and `haetty` typed
+    in a new tab are haetty's (`whence -p claude` → the runtime folder's `bin`); your prompt and startup files behave
+    as before; Ctrl+Shift+E, ↑/↓, Enter, Esc in the docked sidebar; nothing typed meanwhile reaches the program.
+
+#### B. Linux with a real account (Claude Code logged in)
+
+11. [kramers 2026-11-09: pass] **Ctrl+C twice** right after Claude Code starts, a few times (rare
+    misses were seen only within the first seconds, §3).
+12. [kramers 2026-11-09: FAIL; fixed in K1, re-check in K4] **Attention marks**: in a background tab, a permission prompt shows the
+    red `?` *already when the dialog appears* (the hook is synchronous; no
+    noticeable delay before the dialog); Stop shows the amber dot;
+    selecting the tab clears amber; answering clears `?`.
+13. [kramers 2026-11-09: pass] **Unfocused window**: when Claude Code finishes or asks, the window gets
+    the urgency hint and a desktop notification (`notify-send`; off with
+    `notifications = false`), with no session text in it.
+14. [kramers 2026-11-09: pass] **Status row and panel**: context %, 5h/7d limits, cost match Claude
+    Code's `/status`; "esc to interrupt" while it works; Ctrl+Shift+S panel
+    (reset times, subagents with durations, last edit).
+15. [kramers 2026-11-09: pass] **Edits and diff**: after an Edit or Write by Claude Code, "N files
+    changed · Ctrl+Shift+D"; Ctrl+Shift+D shows exactly that edit (side by
+    side at ≥ 110 columns); a multi-MB Write shows no hook error, with and
+    without the daemon running.
+16. [kramers 2026-11-09: pass] **Permission prompt and the palette**: while Claude Code asks, the
+    palette's "Paste" is refused with a hint; Ctrl+Shift+V typed by you
+    goes through.
+17. [kramers 2026-11-09: pass; the reboot case pending] **Resume and reattach**: kill the window during a long Claude Code turn
+    and start haetty again → the same conversation continues in its tab
+    (not restarted, no second `--resume`); after a reboot (daemon gone) the
+    tabs reopen and each Claude Code tab resumes its conversation once.
+37. [new, P3c 2026-11-20] **haetty as the editor** (`ide-integration = true`, new tabs): an Edit or Write Claude Code
+    asks about opens the diff overlay; `a` makes Claude Code write it, `d` rejects it, Esc leaves the question in the
+    terminal; answering in the terminal closes the overlay.
+38. [new, PX 2026-11-21] **Selecting with a real mouse** and touchpad (HiDPI): drag, double/triple click, Shift+click,
+    Alt+drag; middle-click into another Wayland window (PRIMARY checked on Xvfb only). The update part (0.4.1 from the
+    settings panel's Updates) was done by the person 2026-11-22.
+39. [new, PD 2026-11-22] **Edit blocks side by side** in real use (docked sidebar, HiDPI): blocks redrawn, a click on
+    `⇄` turns one back, the palette's "Toggle inline diff layout" (record, "For the person").
+
+#### C. Windows 11 (and 10 where noted)
+
+Items 18–23 (name and icon, migration, the Korean IME, keys and HiDPI, a real account, the status line without
+Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm.md), "Moved from HANDOFF".
+
+24. [kramers 2026-11-09: not run (Windows)] **Theme** (Linux and Windows): IBM 5153 CGA on your display — text
+    `#cecece` on `#141414`, colour 3 brown, blue dark; the title bar
+    (Windows 11), padding, tab bar and status row in the same greys; the
+    waiting mark brown, the question mark red. `theme = haetty classic`
+    brings the old look back; a Ghostty theme file in the themes folder
+    works by its name (for a `HAETTY_INSTANCE=dev` build the folder is
+    `~/.config/haetty-dev/themes`, Windows `%APPDATA%\haetty-dev\themes`);
+    `minimum-contrast = 3` makes dark blue text white.
+    In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
+    then uses the theme's colours.
+

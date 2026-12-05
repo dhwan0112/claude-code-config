@@ -95,9 +95,9 @@ run the result. Only the Windows PC can do these:
 - the native unit and integration tests (`cargo test` built for Windows: `scripts/e2e/README.md`, "Windows");
 - the smoke run (`scripts/windows-smoke.ps1`) and the daemon-crash runs;
 - the GUI end-to-end runs (`scripts/e2e/windows/tabs.ps1`, `orchestrator.ps1`; an idle desktop);
-- the Windows soak and the night run (`tools/overnight-soak.ps1`, HANDOFF §6.1 item 30);
+- the Windows soak and the night run (`tools/overnight-soak.ps1`, `docs/person-checks.md` item 30);
 - the installer and dev-run self-tests (`tools/test-install-stable.ps1`, `tools/test-dev-run.ps1`,
-  `tools/test-heavy.ps1`), ConPTY, the IME, DWM and HiDPI checks of HANDOFF §6.1 C.
+  `tools/test-heavy.ps1`), ConPTY, the IME, DWM and HiDPI checks of `docs/person-checks.md` C.
 
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
 Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch

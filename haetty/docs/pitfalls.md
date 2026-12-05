@@ -1,0 +1,82 @@
+# Pitfalls already hit (do not repeat)
+
+One line each, read before building, testing, or running Claude Code or haetty from a script (CLAUDE.md). The full
+text with details and evidence of the older ones is in [history/pitfalls.md](history/pitfalls.md) (same order); a
+new pitfall gets one line here, its details in the stage's record. Moved from HANDOFF §4 in stage PA (2026-12-05).
+
+Backend and ConPTY:
+- ConPTY flag 0x8 is `PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES` now: never send it to the in-box host.
+- portable-pty hard-codes ConPTY flags and cannot pick the DLL: hence our own Windows backend.
+- The in-box conhost drops mouse modes, APC and kitty keys; the embedded OpenConsole 1.25 passes kitty flags.
+- `conpty.dll` silently falls back to the system conhost without `OpenConsole.exe` beside it: ship both.
+- libghostty-vt callbacks run inside `vt_write`: only queue there, never call back into the terminal.
+- OSC 9 / 777 / 99 and OSC 9;4 are not surfaced by libghostty-vt: `haetty-core/src/osc.rs` scans the stream.
+- OSC 10/11 get no reply unless default fg/bg are set on the terminal.
+- Wheel: send button 4/5 presses only; a release reads as a second notch.
+- Claude Code caps colours at 256 when `TMUX` is set: `Session` removes `TMUX`/`TMUX_PANE`.
+- Claude Code's first byte takes seconds on a cold start: wait with `wait-text` / a large `wait-idle`.
+- A background grandchild can hold the PTY: `Exited` comes after 500 ms grace without EOF.
+- portable-pty's Unix writer types "\n"+EOF with a blocking write on drop: haetty uses its own non-blocking reader/writer (P1a).
+- The libghostty-vt crate is pinned `=0.2.2`; upgrade deliberately.
+
+GUI (winit, fonts, rendering):
+- winit#4746 is not fixed in 0.30.13: `app.rs::preedit_cursor` works around it (Windows); remove when fixed.
+- winit X11 double-counts XTest wheel clicks (`xdotool click 4` = two notches); do not halve; `click` without `--window`.
+- softbuffer's buffer is not a back buffer: keep our canvas, check `buffer.age()`.
+- A snapshot with another grid size must force a full repaint.
+- X11 ignored `request_inner_size` right after creation: set `with_inner_size` up front.
+- smithay-clipboard pinned `=0.7.2` (0.7.3 pulls a second sctk, +89 KB).
+- fontdb without `memmap` has no shared files: the GUI maps font files itself (memmap2).
+- swash's `underline_offset` sign varies: use its absolute value below the baseline.
+- Cascadia Mono on Windows 11 is variable: fontdb sees only regular, bold/italic synthesised.
+- WSL has no Noto Sans Symbols 2 (`⏸` missing there); Windows uses Segoe UI Symbol.
+- libghostty-vt's `max_scrollback` is bytes, not lines (`scrollback-limit`, default 12 MB).
+- glibc keeps freed large buffers: map font files instead of reading them (16 MB anonymous memory saved).
+- Debian names it "Noto Sans Symbols2" (no space): list both names; check with `fc-scan`.
+- VS15/VS16 stay in the cell text; presentation must come from the text, not the width.
+- Hinting can make a larger size 1 px narrower: pixel tests need 1 px tolerance.
+
+Testing and Claude Code:
+- Testing Claude Code inside a Claude Code session leaks `CLAUDE_CODE_*` markers: strip them (and `CLAUDECODE`).
+- With `CLAUDE_CONFIG_DIR`, Claude Code reads `$CLAUDE_CONFIG_DIR/.claude.json`; write it with a JSON library.
+- Fullscreen Claude Code: Ctrl+C with a selection copies; a test that drags must not expect Ctrl+C twice to exit.
+- Claude Code's double Ctrl+C window is 700–1500 ms; right after start a second press may be missed: wait a few seconds.
+- Two private Xvfb on the same display number share the abstract X socket across `unshare -rm` (T4): `xvfb.sh` picks a free one.
+- check-range of commits before `0a23bf0` / K2 on kramers needs GNU `cat` and no session markers: `check-range.sh` sets both (P1c). Commits `8dd43d1`–`f17926a` (P3c to PX's start) fail `tests/ide.rs` one run in sixteen (its wrong token could be the right one; fixed `1a74f43`, PX): rerun such a FAIL. `haetty-daemon`'s `friction_reaches_the_event_log` failed twice under load (P5's finish, the PW3 candidate's check-range beside run-all) and passes alone (40 of 40 under CPU load): rerun; check-range keeps a failing test's output since PW3 (`check-<hash>.test.log` in the kept run folder).
+- Unix socket paths are limited to 108 bytes: keep `HAETTY_TEST_TMP` short (the gate refuses > 32 characters).
+- Never probe an older haetty with a new subcommand: it opens a window and reaches the running daemon; grep `--help` (PU).
+- Asking a daemon whether it still runs by connecting keeps it busy (no idle exit): watch its PID instead (PU).
+- A script typing blind into a palette breaks silently when it gains a step: check the result (soaks made no task G5→PS).
+- Ubuntu 26.04 has uutils coreutils: its `cat` stops after the first read from a raw terminal (use python3 in fixtures); kramers' `/tmp` is a tmpfs (RAM). `echo "$out" | grep -q` under `pipefail` fails when grep matches early (SIGPIPE): read a here-string (the gate did this until 2026-11-10).
+
+The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/2026-11-19-pm.md), for PW):
+- `cargo build --target <triple>` writes `target/<triple>/`: plain `target/release/haetty` may be stale.
+- Xvfb without sudo: an extracted root, `unshare -rm` overlay for `xkbcomp` and a tmpfs X socket dir (`scripts/e2e/README.md`).
+- Build directories other than `target/` (the gate's `target-native`, worktrees' `target-*`) reached the Dropbox mirror until E4; `tools/mirror-dropbox.sh` now skips `target-*/`. Files Dropbox holds are removed from Windows (`rmdir /s /q`), not through `/mnt/c`.
+- `tools/check-range.sh` builds into the usual target dir, and our crates' artifacts are named the same in every checkout: a build of another worktree into it meanwhile got stale or missing crates (E5). Give other builds their own `CARGO_TARGET_DIR` while it runs. The same with `tools/stage/e.sh`: a main-checkout test can run the worktree's build (`touch` the file; P3).
+- Claude Code may stop idle background shells when memory runs low (seen on Windows too, against its docs, U3): keep long runs outside Claude Code.
+- Replacing a running daemon's binary file in place: since P2b the hooks use the file now at that path (a new build there may speak another protocol than the running daemon); still start a new build beside, never `mv` over a running one (P13, history/2026-11-19-pm.md).
+- Claude Code with `blockReadsOutsideWorkingDirectories` asks before any Read outside its folders: briefs, test output and frame dumps a worker must open belong inside its worktree (PM).
+- In a tab of a daemon older than PI, `haetty` and `claude` are not the proxy's when `.zshrc` puts `~/.local/bin` first; call `$HAETTY_PROXY_DIR/haetty` there (P2b; the shell integration fixes it from PI on).
+- `script -c CMD` runs `$SHELL -c CMD`: dash drops `BASH_FUNC_…%%` variables (haetty's bash hook) and a zsh `$SHELL` reads haetty's `.zshenv` first in a non-interactive shell; test shells as the tab's own program (PI).
+- `haetty …` with a non-zero exit prints its line on stderr: an e2e check of that line captures `2>&1` (P2b).
+- An e2e run from a Claude Code session inside haetty inherits `HAETTY_PROXIED=1` and the tab's other markers: `scripts/e2e/lib.sh` clears them since PX (P3c, PX: sidebar.sh and coordinator.sh failed); a script that does not source lib.sh must clear them itself.
+- Claude Code's folder-trust question selects "No, exit" first, and a `worker-command` naming the versioned binary
+  (`…/claude/versions/X`) gets no integration (P3c; hit again in PL): a real-run script sources
+  `scripts/e2e/real-claude.sh` (`real_claude_trust`, `real_claude_path`), checked by `real-claude-check.sh` (PW merge).
+- A failed run's folder and every Rust test binary's `haetty-test-<pid>-*` folder stay in `HAETTY_TEST_TMP`; a full
+  `/tmp` stalled a candidate check for 34 h (PL). `haetty_sweep` clears them at each start and refuses a full folder;
+  a bare `wait` fails the gate: use `haetty_reap SECONDS PID` (PW merge, RULES #138, #139).
+- `haetty lesson encoded --rule N` reads the nearest `docs/RULES.md` from the current folder: run it in `haetty/` (PW merge).
+- Waiting for an end with `pgrep -f PATTERN` finds the waiting shell itself (2026-12-02; P6: 15 h): wait by PID; a
+  candidate check only through `tools/candidate-check.sh`, nothing beside it (three leftovers failures; RULES #145, #146).
+- Windows: a job object that lets programs leave (`JOB_OBJECT_LIMIT_BREAKAWAY_OK`) does not hold a Git Bash tab's
+  programs: the MSYS runtime starts every program outside such a job (PW3).
+- Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
+  a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
+- Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
+  script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
+- `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).
+- README's settings table is generated from `config::SETTINGS`: change the setting's `doc`, then
+  `HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table`; a plain `git commit` skips that check (PW4 merge).
+

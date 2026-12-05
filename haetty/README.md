@@ -1036,12 +1036,12 @@ right daemon and tab.
 - Windows: Claude Code runs the status line through PowerShell when Git
   Bash is missing; haetty then passes a path without spaces (8.3 short path
   or a copy, DESIGN.md §3.13). A machine without Git Bash was not
-  available for testing (HANDOFF.md §6.1, check 23).
+  available for testing (`docs/person-checks.md`, check 23).
 - Windows: no toast notifications; only the taskbar flash.
 - The sidebar's reset times are in UTC.
 - `scrollback-limit` takes plain bytes; suffixes such as `10MB` are not
   parsed.
-- Not yet checked by hand (`docs/HANDOFF.md` §6.1): tabs and the palette
+- Not yet checked by hand (`docs/person-checks.md`): tabs and the palette
   with a real keyboard, `install-desktop` on GNOME/KDE, the attention marks
   and diff view with a real Claude Code account, notifications, and the
   PowerShell status-line case above; also the Microsoft IME, a real mouse
