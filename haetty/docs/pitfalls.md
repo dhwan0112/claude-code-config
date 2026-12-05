@@ -82,3 +82,4 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - A haetty older than 0.8.0 takes an unknown first word (`bridge`) for a program to open a window for: the bridge's
   remote command drops `DISPLAY`/`WAYLAND_DISPLAY` so it ends at once (R0·R1). `systemd-inhibit` from a Claude Code
   session is refused (no interactive authentication): the soak then runs without it.
+- `stage.sh finish` with three commits can outlast a 10-minute tool call (its check-range builds each commit cold: > 10 min here, 5 min when rerun): run it in the background.
