@@ -331,7 +331,7 @@ does not find out by trying a change; decision 14 picks the way.
 
 Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P7's are 1–6 and 11–17, P8's 7–10.
 
-1. **Who applies the observe rule to `ListSessions`** (from the PW3 merge, 2026-12-03). Today the daemon answers
+1. *Decided 2026-12-05: (c): the daemon reduces only Observe connections that came in through a bridge.* **Who applies the observe rule to `ListSessions`** (from the PW3 merge, 2026-12-03). Today the daemon answers
    every role with every session; `ObserverClient` reduces hidden sessions. Options: (a) as now; (b) the daemon
    reduces for every Observe connection, haetty's local commands (`status`, `workers`, `wait worker`, `agents`,
    `sessions`) then need a Control connection or a new local-only query; (c) the daemon reduces for Observe
@@ -339,19 +339,19 @@ Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P
    **Recommendation: (c)** — the boundary sits where the remote party enters, the local commands are untouched, and a
    tool behind `bridge --observe` or `haetty mcp` over SSH sees no hidden session's folder or title. Stages: R0 (with
    `tests/observe.rs`), then R1.
-2. **The channel**: (A) `ssh HOST haetty bridge`, (B) socket forwarding. **Recommendation: (A)** (§14.4). Stages R1, R2.
-3. **What a bridge may carry**: (i) `bridge` = Control and Observe, `bridge --observe` = Observe only, Report never
+2. *Decided 2026-12-05: (A): `ssh HOST haetty bridge`.* **The channel**: (A) `ssh HOST haetty bridge`, (B) socket forwarding. **Recommendation: (A)** (§14.4). Stages R1, R2.
+3. *Decided 2026-12-05: (i): `bridge` carries Control and Observe, `bridge --observe` Observe only, Report never.* **What a bridge may carry**: (i) `bridge` = Control and Observe, `bridge --observe` = Observe only, Report never
    (the recommendation); (ii) Observe only through any bridge (remote tabs then cannot type: P7's goal is not met);
    (iii) a new role `Remote` between Control and Observe (input yes, `Close`, `SetObservable` and messages no).
    **Recommendation: (i)**: the person's own login can do everything there anyway; (iii) adds a role to keep in step
    for no boundary gained. Protected: §3.7. Stage R0.
-4. **A ping for silent drops**: (a) only the person's `ServerAlive` (P6's rule; silent drops may take minutes);
+4. *Decided 2026-12-05: (b): the GUI's 15 s query, lost after 45 s without an answer.* **A ping for silent drops**: (a) only the person's `ServerAlive` (P6's rule; silent drops may take minutes);
    (b) the GUI's 15 s no-op query, lost after 45 s (no protocol change). **Recommendation: (b)**, the person's ssh
    options stay untouched. Stage R2.
-5. **The session browser for hosts not connected**: (a) the last list with `as of` (no connection opened); (b) open a
+5. *Decided 2026-12-05: (a): the last list with `as of`.* **The session browser for hosts not connected**: (a) the last list with `as of` (no connection opened); (b) open a
    bridge to every host with haetty when the browser opens (costs a login per host; a password host would ask).
    **Recommendation: (a)**. Stage R4.
-6. **The build a remote gets**: (a) the normal release asset of the same version; (b) a native-engine-only asset
+6. *Decided 2026-12-05: (a): the normal release asset of the same version.* **The build a remote gets**: (a) the normal release asset of the same version; (b) a native-engine-only asset
    (STAGES' wording; F4's native-only build, smaller, no libghostty), which the release then has to carry (release.sh and
    the manifest change; the person signs one more file). **Recommendation: (a) first, (b) when the default engine
    question (on hold) is decided** — a remote with a different engine than the local window would show the same
@@ -360,19 +360,19 @@ Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P
 
 Added with the person's second text (2026-12-05; §14.10, §14.11):
 
-11. **How a task is made on another machine**: (a) the remote's own CLI over SSH (`ssh HOST haetty task new …`, the
+11. *Decided 2026-12-05: (a): the remote's own command line over ssh.* **How a task is made on another machine**: (a) the remote's own CLI over SSH (`ssh HOST haetty task new …`, the
     brief on stdin; no protocol change); (b) a new daemon message `CreateTask`, so the remote daemon makes the
     worktree and the record (task making moves from the CLI into the daemon, a protocol version, `git` run by the
     daemon). **Recommendation: (a)** — the same code makes local and remote tasks, and the daemon stays free of `git`.
     Stage R7.
-12. **The remote repository lacks the base commit**: (a) refuse, and show the fetch command for that host (`git -C PATH
+12. *Decided 2026-12-05: (a): refuse and show the fetch command.* **The remote repository lacks the base commit**: (a) refuse, and show the fetch command for that host (`git -C PATH
     fetch`, Enter runs it in a new tab on that host, then `task new` is tried again by the person); (b) refuse with the
     line only; (c) haetty pushes or copies the commit (not proposed: haetty never pushes by itself). **Recommendation:
     (a)**. Stage R7.
-13. **Asks and messages between machines** (a remote worker's `haetty ask` to a local coordinator): (a) not in the first
+13. *Decided 2026-12-05: (a): not in the first step.* **Asks and messages between machines** (a remote worker's `haetty ask` to a local coordinator): (a) not in the first
     step — the ask goes to the person through the sidebar's asks line; (b) relayed through the GUI's bridge while a
     window is connected (stage R8). **Recommendation: (a)** first, (b) after R7 has been used.
-14. **Tailscale on the Hosts screen**: the scope of §14.11 (status columns, up/down, exit node, ping; nothing of the
+14. *Decided 2026-12-05: (a): shown, Enter runs it in a new tab; the scope of §14.11.* **Tailscale on the Hosts screen**: the scope of §14.11 (status columns, up/down, exit node, ping; nothing of the
     admin console), and how a change runs: (a) shown, Enter runs it in a new tab (a `sudo` or UAC prompt answered by the
     person there); (b) run directly, the error and the elevated command shown on failure; (c) read-only only.
     **Recommendation: (a)** — the same pattern as `haetty mcp install`, haetty never answers a password prompt, and it
@@ -380,7 +380,7 @@ Added with the person's second text (2026-12-05; §14.10, §14.11):
 
 Added with the person's third and fourth texts (2026-12-05; §14.13, independent of R0–R8):
 
-15. **Compute jobs on other machines, and when**: (a) seeing only (J1, J2); (b) starting jobs as well (J1–J4); (c) the
+15. *Decided 2026-12-05: (d): not now; after the remote daemon has been used the person decides again, starting from (a). No J stage is in the order.* **Compute jobs on other machines, and when**: (a) seeing only (J1, J2); (b) starting jobs as well (J1–J4); (c) the
     remote daemon owns them, on `daemon = yes` hosts only (J5 after R2); **(d) not now — after P7's remote daemon is in
     use**, then decide between (a) and (b); or **not done** (haetty stays a terminal; the person keeps using `ssh`,
     `qstat`/`squeue` and `tmux` in a tab). **Recommendation: (d), then (a)** — the person says it is not urgent, the
@@ -388,18 +388,21 @@ Added with the person's third and fourth texts (2026-12-05; §14.13, independent
     and its own permission question, then `haetty job wait` and `job log`) while haetty starts and cancels nothing and
     keeps no job records. (b) adds a submit surface that duplicates `ssh HOST qsub`; (c) helps only on the person's own
     machines. "Not done" is a fair choice: none of the four points asks for it. Files: no transfer in any option.
-16. **Reusing one login for reads (OTP hosts)**: (i) only the person's own `ControlMaster` — on hosts without one, reads
+16. *Decided 2026-12-05: (ii), written down as the answer for when item 15 is reopened.* **Reusing one login for reads (OTP hosts)**: (i) only the person's own `ControlMaster` — on hosts without one, reads
     are off (a read must never log in); (ii) the person's own where set, otherwise haetty's own master per host, started
     only by the person in a tab, with `-o ControlMaster/ControlPath/ControlPersist` on haetty's commands and
     `-O check` + `BatchMode` before every read (§14.13.3; an exception to P6's "no `-o` the person did not set", for
     job reads only); (iii) a new connection per read (not workable with OTP; rejected). **Recommendation: (ii)**. Stage
     J1.
-17. **`ssh-host.NAME.daemon`** (which hosts may ever run `haetty bridge` or a remote install): (a) default `no`, the
+17. *Decided 2026-12-05: (a): default `no`; the person writes `yes` for pauli and dirac.* **`ssh-host.NAME.daemon`** (which hosts may ever run `haetty bridge` or a remote install): (a) default `no`, the
     person sets `yes` for pauli and dirac (recommended: nothing of haetty is ever started on an HPC login node by
     mistake); (b) default `yes`, `no` set for each HPC host. Stage R1 (the bridge honours it) and J1 (the Hosts mark).
 
 After the decisions: R0 → R1 → R2 (candidate) → R3 → R4·R5 (candidate) → R6 → R7 (→ R8); T1 at any point; J-stages
 as decision 15 says (independent of the R-stages); in HANDOFF's order where the person puts them.
+
+**The order the person set (2026-12-05):** PA → R0·R1 → R2 → T1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW. R8, D2 and the
+J stages are not in it. The common rules and the approvals given in advance: STAGES.md, "PQ", "R, T and D".
 
 ## 14.13 Compute jobs on other machines (added 2026-12-05, the person's third and fourth texts)
 

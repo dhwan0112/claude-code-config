@@ -107,18 +107,20 @@ D1 and D2 are one session each; a release candidate after either.
 
 Continuing P7's list ([14-remote-daemon.md](14-remote-daemon.md) §14.12, items 1–6 and 11–17).
 
-7. **What other tools may do**: (a) observe only; (b) a delegate role; (c) making tasks only; or (c) then (b).
+7. *Decided 2026-12-05: (c) first (D1); (b) the person decides again after using (c).* **What other tools may do**: (a) observe only; (b) a delegate role; (c) making tasks only; or (c) then (b).
    **Recommendation: (c) first (D1), (b) later only if the person still wants it after using (c) (D2).** (c) gives the
    bot the use that moves points 3 and 4 most — "start this job" from a chat — with a natural point where the person
    approves (the held start) and nothing typed into a session the person is using; (b)'s value (steering a running
    session from the phone) carries the largest risk (§15.4) and needs the bypass refusal to be safe, which in the
    person's usual bypass sessions means (b) would mostly be refused anyway.
-8. **(c)'s held start**: (a) held until the person opens the tab (recommended); (b) at once. Stage D1.
-9. **(b)'s refusal by permission mode**: (a) refuse `bypassPermissions` only; (b) refuse `bypassPermissions` and
+8. *Decided 2026-12-05: (a): held until the person opens the tab.* **(c)'s held start**: (a) held until the person opens the tab (recommended); (b) at once. Stage D1.
+9. *Decided 2026-12-05: (b): `bypassPermissions` and `auto` both refused.* **(b)'s refusal by permission mode**: (a) refuse `bypassPermissions` only; (b) refuse `bypassPermissions` and
    `auto`; (c) no refusal, a warning line only. **Recommendation: (b)** — `auto` also approves without the person.
    Stage D2.
-10. **The marks' look** (DESIGN §2): the delegated tab's glyph and the sidebar's lead line (b), the held worker's line
+10. *Decided 2026-12-05: the proposed look as it is: a dim `»` after the tab number; `delegated: NAME` and `held · click to start` in the dim grey.* **The marks' look** (DESIGN §2): the delegated tab's glyph and the sidebar's lead line (b), the held worker's line
     (c). Proposed: a dim `»` after the tab number; `delegated: NAME` and `held · click to start` in the dim grey. The
     person chooses or approves. Stages D1, D2.
 
 After the decisions "next stage" stays P9 (HANDOFF's order); the R- and D-stages go where the person puts them.
+
+**The order the person set (2026-12-05):** D1 after R7 and before P9 (design/14 §14.12's end); D2 is not in it.

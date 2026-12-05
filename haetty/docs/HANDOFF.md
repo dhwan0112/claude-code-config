@@ -43,24 +43,24 @@ Stages:
   **PI**, **P3c**, **PX**, **PD**, **PK**: their lines in [history/2026-11-30-pt.md](history/2026-11-30-pt.md),
   "Moved from HANDOFF". **PT**, **PL**: their lines in [history/2026-12-01-pl.md](history/2026-12-01-pl.md), "Moved from
   HANDOFF". **PW merge** … **PW3 merge** (2026-12-02/03): in [history/2026-12-04-p6.md](history/2026-12-04-p6.md);
-  **P6**, **PW4 merge** (2026-12-04): in [history/2026-12-05-p78.md](history/2026-12-05-p78.md); both "Moved from
-  HANDOFF", each with its record.
-  **P7·P8** (2026-12-05, docs only): [design/14](design/14-remote-daemon.md) (`haetty bridge`, remote tabs, work to
-  another machine, Tailscale, compute jobs; R0–R8, T1, J1–J5), [design/15](design/15-delegation.md) (observe /
-  delegate / tasks, D1–D3); **the person decides items 1–17** (§14.12, §15.6); PA registered; record
-  [history/2026-12-05-p78.md](history/2026-12-05-p78.md).
+  **P6**, **PW4 merge** (2026-12-04), **P7·P8** (2026-12-05, docs only; the person decided its items 1–17 and set the
+  order on 2026-12-05): in [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "Moved from HANDOFF", each with its record.
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1. **PA** the text agents read turned into checks, and what stays measured (12 real runs approved): STAGES "PA"
      (the person's text of 2026-12-05, registered in P7·P8).
-  2. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
-     the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
-     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
-     install's junction a running haetty names the junction path for itself (a new window, the hook commands and
-     `haetty.path` are then the new version against the old daemon): a second function for the running file.
-  3. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches, then 1-2.
-  4. **P7's and P8's implementation** (R0–R8, T1, J1–J5, D1–D3): after the person's decisions; not "next stage".
+  2.–9. **P7's and P8's implementation** (the person, 2026-12-05): **R0·R1** (one session) → **R2** (one session,
+     0.8.0 candidate; its record lists the protected-area approvals R3 on and D1 need: no R3 without them, "next
+     stage" after R2 is T1) → **T1** → **R3** (R6 may go with it) → **R4·R5** (one session, candidate) → **R6** →
+     **R7** → **D1**. Content, tests, size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals:
+     STAGES "PQ", "R, T and D". Not in the order: R8, D2, J1–J5.
+  10. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
+      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
+      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
+      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
+      `haetty.path` are then the new version against the old daemon): a second function for the running file.
+  11. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
