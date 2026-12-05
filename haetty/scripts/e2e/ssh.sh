@@ -121,7 +121,7 @@ A=$(last_args)
 case "$A" in "-F $W/ssh_config -t -- test-a cd '$W/rhome/sub dir' && exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"\$SHELL\" -l") ok "ssh's arguments: -F, -t, the host, the folder and the environment" ;; *) bad "args" "$A" ;; esac
 echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "forwarding" "$A" || ok "no forwarding and no option of haetty's own"
 xdotool type --delay 20 'echo "C=$COLORTERM P=$TERM_PROGRAM T=$TERM D=$(pwd)"'; key Return
-waitscr "C=truecolor P=haetty T=xterm-256color D=$W/rhome/sub dir" && ok "COLORTERM, TERM_PROGRAM and TERM reach the remote shell, in ssh-host.test-a.dir" || bad "env" "$(scr | tail -3)"
+waitscr "C=truecolor P=haetty T=xterm-256color D=$W/rhome/sub dir" && ok "COLORTERM, TERM_PROGRAM and TERM reach the remote shell, in ssh-host.test-a.dir" || bad "env" "$(scr | tail -6 | tr '\n' '|')"
 xdotool type --delay 20 "printf '\\033[48;2;17;34;51m          \\033[0m\\n'"; key Return; sleep 1
 python3 -I - $W/f.ppm <<'PY' && ok "a 24-bit colour from the remote shell is drawn as given (17,34,51)" || bad "24-bit" "not in the frame"
 import sys

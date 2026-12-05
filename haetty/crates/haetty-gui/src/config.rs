@@ -1546,11 +1546,16 @@ pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
 /// CLAUDE_EFFORT are not here: they are not child markers. docs/history/2026-11-09-k2-child-markers.md has the test.
 pub const CHILD_MARKERS: [&str; 8] = haetty_core::CHILD_MARKERS;
 
-/// The environment of a new session: the inherited variables without the child markers, then the saving mode's limits
-/// when `saving` is on (the caller decides that: a Claude Code program in saving mode).
+/// The environment of a new session: the inherited variables without the child markers and without the terminal's
+/// own variables (`haetty_core::TERMINAL_ENV`: the daemon sets those, and an inherited `TERM` or `TMUX` from the
+/// terminal the window was started in would win over them), then the saving mode's limits when `saving` is on (the
+/// caller decides that: a Claude Code program in saving mode).
 pub fn child_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> =
-        inherited.into_iter().filter(|(k, _)| !CHILD_MARKERS.contains(&k.as_str())).collect();
+    let mut env: Vec<(String, String)> = inherited
+        .into_iter()
+        .filter(|(k, _)| !CHILD_MARKERS.contains(&k.as_str()))
+        .filter(|(k, _)| !haetty_core::TERMINAL_ENV.iter().any(|(t, _)| t == k))
+        .collect();
     if saving {
         saving_env(&mut env);
     }
@@ -2084,5 +2089,32 @@ mod tests {
         assert!(saved.iter().any(|(k, v)| k == "BASH_MAX_OUTPUT_LENGTH" && v == "12000"));
         assert!(!saved.iter().any(|(k, _)| CHILD_MARKERS.contains(&k.as_str())));
         assert_eq!(saved.len(), 3, "HOME and the two limits");
+    }
+
+    /// A window started inside tmux (or another terminal) must not give its tabs that terminal's variables: the
+    /// session's own (`TERM=xterm-256color`, no `TMUX`) are set by the daemon, and an inherited value would win over
+    /// them as if the window had chosen it (R2's candidate check, run inside tmux: an SSH tab got `tmux-256color`).
+    #[test]
+    fn the_outer_terminal_s_variables_are_not_passed_on() {
+        let outer = [
+            ("TERM", "tmux-256color"),
+            ("COLORTERM", "24bit"),
+            ("TERM_PROGRAM", "tmux"),
+            ("TERM_PROGRAM_VERSION", "3.4"),
+            ("TMUX", "/tmp/tmux-1000/default,1,0"),
+            ("TMUX_PANE", "%3"),
+        ];
+        let mut inherited: Vec<(String, String)> = outer.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        inherited.push(("HOME".to_string(), "/h".to_string()));
+        for saving in [false, true] {
+            let env = child_env(inherited.clone(), saving);
+            assert!(env.iter().any(|(k, v)| k == "HOME" && v == "/h"));
+            for (name, _) in outer {
+                assert!(!env.iter().any(|(k, _)| k == name), "{name} passed on (saving {saving})");
+            }
+        }
+        let names: Vec<(String, String)> =
+            haetty_core::TERMINAL_ENV.iter().map(|(k, _)| (k.to_string(), "outer".to_string())).collect();
+        assert!(child_env(names, false).is_empty(), "every variable the daemon sets for a session is dropped");
     }
 }

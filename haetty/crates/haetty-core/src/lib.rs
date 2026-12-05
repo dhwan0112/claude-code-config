@@ -201,19 +201,24 @@ pub const CHILD_MARKERS: [&str; 8] = [
     "CLAUDE_PID",
 ];
 
+/// The terminal's own variables in every session's environment (`None`: removed). `TMUX` and `TMUX_PANE` go because
+/// Claude Code lowers its colour depth when it sees TMUX. A value the caller gives explicitly wins, so a window passes
+/// on none of these from the terminal it was started in (`haetty-gui`'s `config::child_env`).
+pub const TERMINAL_ENV: [(&str, Option<&str>); 6] = [
+    ("TERM", Some("xterm-256color")),
+    ("COLORTERM", Some("truecolor")),
+    ("TERM_PROGRAM", Some("haetty")),
+    ("TERM_PROGRAM_VERSION", Some(env!("CARGO_PKG_VERSION"))),
+    ("TMUX", None),
+    ("TMUX_PANE", None),
+];
+
 impl Session {
     pub fn spawn(cfg: SessionConfig) -> std::io::Result<Session> {
         let mut command = cfg.command.clone();
         if cfg.terminal_env {
-            let mut env: Vec<(OsString, Option<OsString>)> = vec![
-                ("TERM".into(), Some("xterm-256color".into())),
-                ("COLORTERM".into(), Some("truecolor".into())),
-                ("TERM_PROGRAM".into(), Some("haetty".into())),
-                ("TERM_PROGRAM_VERSION".into(), Some(env!("CARGO_PKG_VERSION").into())),
-                // Claude Code lowers its colour depth when it sees TMUX.
-                ("TMUX".into(), None),
-                ("TMUX_PANE".into(), None),
-            ];
+            let mut env: Vec<(OsString, Option<OsString>)> =
+                TERMINAL_ENV.iter().map(|(k, v)| (OsString::from(*k), v.map(OsString::from))).collect();
             // A Claude Code parent's markers: removed whatever environment haetty itself was started with (K2b).
             env.extend(CHILD_MARKERS.iter().map(|m| (OsString::from(*m), None)));
             // The caller's own settings win.
