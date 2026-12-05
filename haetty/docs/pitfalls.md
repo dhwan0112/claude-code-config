@@ -83,3 +83,11 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   remote command drops `DISPLAY`/`WAYLAND_DISPLAY` so it ends at once (R0·R1). `systemd-inhibit` from a Claude Code
   session is refused (no interactive authentication): the soak then runs without it.
 - `stage.sh finish` with three commits can outlast a 10-minute tool call (its check-range builds each commit cold: > 10 min here, 5 min when rerun): run it in the background.
+- An `ssh` started with a pipe as standard input and `DISPLAY` set asks through `ssh-askpass` (a dialog, or a failure
+  where none is installed), never on a terminal: the bridge's ssh runs without `DISPLAY`/`WAYLAND_DISPLAY` and with a
+  pseudo-terminal of its own (R2, `bridges.rs`). A wait loop on `pgrep -f` matches its own shell when the pattern is
+  in its own command line (again in R2, stopped at once): wait on the PID.
+- A session that runs the checks inside tmux has `TERM=tmux-256color` and `TMUX` set: the windows the tests start
+  inherit them, so a check of a tab's environment sees whether haetty's own values win (R2's first candidate check
+  found a window passing them on, 0.7.1 too; fixed in `199ab35`). Do not scrub them in the scripts: that would hide
+  the case again.

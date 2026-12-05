@@ -4,10 +4,11 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r2 (branch `haetty/r2`, worktree `~/projects/claude-code-config-wt/r2`). Remaining: remote tabs (design/14 §14.9 R2): per-host bridge, connection lost · reconnecting, back-off, reattach, tab sets with host, Hosts Enter on a daemon host; e2e remote.sh; frames; 1-h soak; 0.8.0 candidate; record with R3+/D1 approvals
-
 ## 1. Current state
 
+- **0.8.0 candidate = `e47b335`** (R0·R1 and R2, protocol 25; candidate check passed 2026-12-06; the one-hour soak's
+  verdict FAIL twice on `scrollback_full` alone — the end sample on libghostty's sawtooth, memory flat — the person
+  decides; record [history/2026-12-05-r2.md](history/2026-12-05-r2.md)); not tagged: the person tags and runs `release.sh`.
 - **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
   2026-12-04 17:33Z, Latest; seen with `gh release list` at P7·P8's start). `haetty-v0.7.0` = `58298cf` (P6).
   0.6.1 = `b8b2d40`, 0.6.0 = `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
@@ -29,15 +30,16 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to R0·R1 (2026-12-05: protocol 25 with `via: Bridge`, `haetty bridge [--observe]`,
-  `ssh-host.NAME.daemon`, `haetty remote check`, the Rex / OSC 7501 research); each has its record in
-  [history/](history/) (the newest: [history/2026-12-05-r0-r1.md](history/2026-12-05-r0-r1.md); items 18–21
-  decided 2026-12-05 in its "What the person decides"; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
+- **Done:** every stage up to R2 (2026-12-05: remote-daemon tabs — one bridge per host, `connection lost ·
+  reconnecting`, back-off and reattach, tab sets with host, ssh's questions on the tab's line, the Hosts screen's
+  Enter on a daemon host; 0.8.0 candidate `e47b335`); each has its record in [history/](history/) (the newest:
+  [history/2026-12-05-r2.md](history/2026-12-05-r2.md), whose "For the person" numbers the approvals R3 on and D1
+  need; R0·R1's items 18–21 decided 2026-12-05; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1 (done) → **R2** (one session, 0.8.0 candidate; its record lists
-     the protected-area approvals R3 on and D1 need: no R3 without them, "next stage" after R2 is T1·P-R1) → **T1·P-R1** (one session; P-R1 = decision 21) →
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2 (done; R2's record lists
+     the protected-area approvals R3 on and D1 need: no R3 without them) → **T1·P-R1** (next; one session; P-R1 = decision 21) →
      **R3** (R6 may go with it) → **R4·R5** (one session, candidate) → **R6** → **R7** → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: R8, D2, J1–J5.

@@ -193,7 +193,7 @@ GUI that holds each read for a set time (no `tc`, no root).
 | R5 | `haetty remote install HOST` (§14.8) | against the isolated sshd with a fake `uname`: refusal for another architecture, the copy into the fake remote home, no link over an existing one without `--activate`, no daemon touched | ~350 lines |
 | R6 | Measurements and Windows | keystroke-to-frame latency with `measure.sh` locally, through the bridge on loopback and with 20/80 ms relay delay (target: added latency ≤ the delay + 2 ms); bytes per second of a firehose and of an idle claude tab; Windows remote and Windows client to the PW list | a record |
 
-R1–R3 are each one session; R4–R5 fit one; R6 goes with R2 or R3. A release candidate after R2 (remote tabs usable)
+R2 done 2026-12-05 ([history/2026-12-05-r2.md](../history/2026-12-05-r2.md); what it left for later is its "Left for later"). R1–R3 are each one session; R4–R5 fit one; R6 goes with R2 or R3. A release candidate after R2 (remote tabs usable)
 and after R5. The one-hour soak (OPERATING) for R1 and R2: they change the daemon's per-client threads.
 
 ## 14.10 Sending work to another machine (added 2026-12-05, the person's second text)
