@@ -1,19 +1,34 @@
 # Changelog
 
-## Unreleased (0.8.0 after R2)
+## 0.8.0 (2026-12-05, candidate)
 
 **Protocol 25** (R0): a 0.8.0 daemon and 0.7.x windows and commands refuse each other with both versions (checked
-with the published 0.7.1). Stages R0·R1 (`docs/history/2026-12-05-r0-r1.md`): the first half of the remote daemon.
+with the published 0.7.1). Stages R0·R1 (`docs/history/2026-12-05-r0-r1.md`) and R2 (`docs/history/2026-12-05-r2.md`):
+the remote daemon, usable from the window.
+
+**New in R2, remote tabs:** on the Hosts screen a host with `ssh-host.NAME.daemon = yes` opens a tab of that host's
+haetty daemon (Enter; `c` runs the host's command there) through one `ssh HOST haetty bridge` per host. The session
+lives on the remote and outlives the connection and the window: a drop keeps the tab and its screen with `connection
+lost · reconnecting` in the hint place, the tab reconnects by itself (1 s … 30 s back-off; a silent drop is seen
+within 45 s), keys typed meanwhile are not sent, Enter retries at once; a refusal that will not change (host key,
+refused login, another version) stops until Enter. A window started again reconnects its remote tabs from the tab
+set and reattaches their sessions. ssh's password, OTP, passphrase or host-key question waits on the tab's line and
+the answer is typed there (never shown or logged). A Claude Code in a remote tab reports through the remote's hooks;
+the sidebar shows its lead, agents and Log. The host is dim after the tab's name and leads the sidebar.
+**Not yet for remote tabs:** the git lines, Tools, Lessons, Workers and the diff's git views (R3), moving or
+detaching the tab, copying a selection beyond the screen, `--resume` of a remote conversation whose session is gone.
 
 **New:** `haetty bridge [--observe]`, what `ssh HOST haetty bridge` runs on a remote machine: the daemon protocol on
 standard input and output, sessions that live on the remote and outlive the connection, the remote login's
 environment for new sessions (never the local one), Report never carried, `--observe` Observe only; a client of
 another version is answered with both versions. `ssh-host.NAME.daemon = yes|no` (default `no`): nothing of haetty is
 started on a host without `yes`. `haetty remote check HOST`: the remote daemon's protocol and sessions through the
-bridge. An Observe connection through a bridge sees hidden sessions as their id only. Remote tabs in the window: R2.
+bridge. An Observe connection through a bridge sees hidden sessions as their id only.
 
 **Windows, unverified:** the bridge over the named pipe and under Windows' OpenSSH; the remote command is POSIX shell
-words (a Windows or fish login shell on the remote is not served yet).
+words (a Windows or fish login shell on the remote is not served yet); remote tabs in a Windows window (reference
+frames `remote-tab-lost`, `remote-tab-asks` not made there yet; ssh's questions cannot be answered on a remote tab's
+line: no terminal for `ssh.exe`, so only key and agent logins work).
 
 ## 0.7.1 (2026-12-04, candidate)
 
