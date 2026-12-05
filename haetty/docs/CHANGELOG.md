@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased (0.8.0 after R2)
+
+**Protocol 25** (R0): a 0.8.0 daemon and 0.7.x windows and commands refuse each other with both versions (checked
+with the published 0.7.1). Stages R0·R1 (`docs/history/2026-12-05-r0-r1.md`): the first half of the remote daemon.
+
+**New:** `haetty bridge [--observe]`, what `ssh HOST haetty bridge` runs on a remote machine: the daemon protocol on
+standard input and output, sessions that live on the remote and outlive the connection, the remote login's
+environment for new sessions (never the local one), Report never carried, `--observe` Observe only; a client of
+another version is answered with both versions. `ssh-host.NAME.daemon = yes|no` (default `no`): nothing of haetty is
+started on a host without `yes`. `haetty remote check HOST`: the remote daemon's protocol and sessions through the
+bridge. An Observe connection through a bridge sees hidden sessions as their id only. Remote tabs in the window: R2.
+
+**Windows, unverified:** the bridge over the named pipe and under Windows' OpenSSH; the remote command is POSIX shell
+words (a Windows or fish login shell on the remote is not served yet).
+
 ## 0.7.1 (2026-12-04, candidate)
 
 The Windows work of `windows/2026-12-05-pw4` merged after 0.7.0 (the next section) and the Linux work of its merge

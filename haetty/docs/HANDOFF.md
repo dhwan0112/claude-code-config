@@ -4,8 +4,6 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r0-r1 (branch `haetty/r0-r1`, worktree `~/projects/claude-code-config-wt/r0-r1`). Remaining: R0 (via: Bridge, decision 1 role rule, bridged Create env, protocol 25), R1 (haetty bridge [--observe], stdio transport, version refusal, ssh-host.NAME.daemon), Rex research, one-hour soak, record
-
 ## 1. Current state
 
 - **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
@@ -29,15 +27,14 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to PA (2026-12-05: the text a session reads cut to what no check catches, two new gate
-  checks, 12 real runs); each has its record in [history/](history/) (the newest:
-  [history/2026-12-05-pa.md](history/2026-12-05-pa.md); three points for the person in its "What the person
-  decides").
+- **Done:** every stage up to R0·R1 (2026-12-05: protocol 25 with `via: Bridge`, `haetty bridge [--observe]`,
+  `ssh-host.NAME.daemon`, `haetty remote check`, the Rex / OSC 7501 research); each has its record in
+  [history/](history/) (the newest: [history/2026-12-05-r0-r1.md](history/2026-12-05-r0-r1.md); items 18–21 for the
+  person in its "What the person decides"; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): **R0·R1** (one session; its research first
-     includes Rex, added 2026-12-05: STAGES "R, T and D") → **R2** (one session, 0.8.0 candidate; its record lists
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1 (done) → **R2** (one session, 0.8.0 candidate; its record lists
      the protected-area approvals R3 on and D1 need: no R3 without them, "next stage" after R2 is T1) → **T1** →
      **R3** (R6 may go with it) → **R4·R5** (one session, candidate) → **R6** → **R7** → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
@@ -69,6 +66,10 @@ Stages:
     `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
   - P7·P8 (2026-12-05, design): `haetty bridge` with Windows' OpenSSH and the named pipe; a Windows GUI to a Linux
     remote (R6); `tailscale.exe`'s path and the "Tailscale" service (T1); R7 to a Windows remote; J1–J3 by ssh.exe.
+  - R0·R1 (2026-12-05): `haetty bridge` on a Windows remote (the named pipe through `Stream`, `haetty.exe`'s standard
+    handles under Windows' OpenSSH, a remote command for PowerShell/cmd: today's is POSIX shell words);
+    `tests/bridge.rs` is unix-only (an in-process part with `cmd /c`, the sshd part with Windows' `sshd`); `haetty
+    remote check` through `ssh.exe`.
   - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`

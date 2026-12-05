@@ -34,3 +34,10 @@ Findings 1 and 2 also explain why haetty's known-differences list holds them
 commit after the fixes, both entries would no longer be needed.
 
 See also `libghostty-update-2026-11.md` (E5e): what a libghostty-vt update after 0.2.2 would change (survey, no version change).
+
+## Other terminals' protocols (research, not reports)
+
+- [`rex-program-status.md`](rex-program-status.md) (stage R0·R1, 2026-12-05): Superlogical's Rex, its Program
+  Status Protocol (OSC 7501) and Program Resume Protocol (OSC 7577); what the installed Claude Code 2.1.336 sends;
+  what an SSH tab without the remote daemon could learn from it (a proposal, not implemented); Rex's server–client
+  channel against design/14.
