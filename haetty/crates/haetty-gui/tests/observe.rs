@@ -254,3 +254,98 @@ fn an_observer_sees_a_hidden_session_only_as_its_id() {
     d.wait().unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+/// A connection as `haetty bridge` makes it: `Hello` with `via: Bridge` and the bridge's environment.
+fn bridged(
+    ep: &haetty_proto::paths::Endpoint,
+    role: Role,
+    env: &[(&str, &str)],
+) -> (haetty_proto::transport::Stream, DaemonMsg) {
+    use haetty_proto::transport::{dial, Dial};
+    use haetty_proto::wire::{read_msg, write_msg, Via, MAGIC, VERSION};
+    let Dial::Connected(mut s) = dial(ep, Duration::from_secs(2)) else { panic!("no daemon") };
+    let env = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let via = Via::Bridge { env: Secret(env) };
+    write_msg(&mut s, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: "test-bridge".into(), via })
+        .unwrap();
+    let answer = read_msg::<DaemonMsg>(&mut s).unwrap();
+    (s, answer)
+}
+
+fn next<T>(s: &mut haetty_proto::transport::Stream, mut pick: impl FnMut(DaemonMsg) -> Option<T>) -> T {
+    loop {
+        if let Some(t) = pick(haetty_proto::wire::read_msg::<DaemonMsg>(s).unwrap()) {
+            return t;
+        }
+    }
+}
+
+#[test]
+fn a_bridged_observer_sees_hidden_sessions_as_ids_and_a_bridged_session_gets_the_bridge_s_environment() {
+    use haetty_proto::wire::write_msg;
+    let dir = haetty_testkit::run_dir("observe-bridge");
+    let ep = endpoint(&dir, "observe-bridge");
+    let _d = daemon(&dir, &ep);
+    let c = connect(&ep, "test-control");
+    let folder = dir.join("hidden folder");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut s = marked("hidden-arguments", &dir.join("a-input.txt"));
+    s.cwd = Some(folder.to_string_lossy().into_owned());
+    let hidden = c.create(s).unwrap();
+    let shown = c.create(marked("shown", &dir.join("b-input.txt"))).unwrap();
+    c.set_observable(&shown, true).unwrap();
+    assert!(c.sync(Duration::from_secs(5)));
+
+    let (mut o, answer) = bridged(&ep, Role::Observe, &[]);
+    assert!(matches!(answer, DaemonMsg::Welcome { .. }), "{answer:?}");
+    write_msg(&mut o, &ClientMsg::ListSessions).unwrap();
+    let list = next(&mut o, |m| if let DaemonMsg::Sessions(v) = m { Some(v) } else { None });
+    let h = list.iter().find(|s| s.id == hidden).expect("the hidden session's id is listed");
+    assert!(!h.observable && h.program.is_empty() && h.cwd.is_empty() && h.args.is_empty() && h.pid.is_none(), "{h:?}");
+    assert!(!format!("{list:?}").contains("hidden"), "a bridged observer gets nothing of a hidden session but its id");
+    let v = list.iter().find(|s| s.id == shown).unwrap();
+    assert!(v.observable && v.args.iter().any(|a| a.contains("shown")), "{v:?}");
+    let local = Client::connect(&ep, Role::Observe, "status").unwrap();
+    let h2 = local.list_sessions().unwrap().into_iter().find(|s| s.id == hidden).unwrap();
+    assert!(h2.cwd.contains("hidden folder"), "a local Observe connection keeps the whole list: {h2:?}");
+
+    let (_r, answer) = bridged(&ep, Role::Report, &[]);
+    assert!(
+        matches!(&answer, DaemonMsg::Refused { reason } if reason.contains("bridge")),
+        "Report is never accepted through a bridge: {answer:?}"
+    );
+
+    #[cfg(unix)]
+    {
+        let out = dir.join("env.txt");
+        let (mut b, answer) =
+            bridged(&ep, Role::Control, &[("HAETTY_TEST_BRIDGE_ONLY", "remote"), ("PATH", "/usr/bin:/bin")]);
+        assert!(matches!(answer, DaemonMsg::Welcome { .. }), "{answer:?}");
+        let mut spec = spec(
+            "sh",
+            &["-c", &format!("echo \"L=${{HAETTY_TEST_LOCAL_ONLY:-none}} B=${{HAETTY_TEST_BRIDGE_ONLY:-none}}\" > '{}'; sleep 30", out.display())],
+        );
+        spec.env = vec![("HAETTY_TEST_LOCAL_ONLY".into(), "local".into())];
+        write_msg(&mut b, &ClientMsg::Create { req: 7, spec }).unwrap();
+        let id = next(&mut b, |m| match m {
+            DaemonMsg::Created { req: 7, session } => Some(session),
+            DaemonMsg::CreateFailed { error, .. } => panic!("{error}"),
+            _ => None,
+        });
+        let end = Instant::now() + Duration::from_secs(10);
+        while !std::fs::read_to_string(&out).is_ok_and(|t| t.ends_with('\n')) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap().trim(),
+            "L=none B=remote",
+            "a session made through a bridge has the bridge's environment, never the client's"
+        );
+        let _ = c.close(&id);
+    }
+
+    drop(local);
+    drop(o);
+    common::close_sessions(&c);
+    haetty_testkit::remove_dir_all(&dir);
+}

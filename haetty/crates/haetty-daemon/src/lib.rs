@@ -74,7 +74,7 @@ pub fn instance_run_dir(endpoint: &Endpoint, shared: PathBuf) -> PathBuf {
 type ClientId = u64;
 
 enum Ev {
-    Hello(ClientId, Role, String, Sender<DaemonMsg>),
+    Hello(ClientId, Role, String, Via, Sender<DaemonMsg>),
     Msg(ClientId, ClientMsg),
     Gone(ClientId),
     Session(SessionId, SessionEvent),
@@ -243,6 +243,8 @@ struct Cli {
     subs: HashMap<SessionId, Sub>,
     /// An observer that asked to follow the event log (`ReadEvents`).
     follows: bool,
+    /// Through `haetty bridge` (design/14 §14.5): the bridge's environment for the sessions it creates.
+    bridge: Option<Vec<(String, String)>>,
 }
 
 /// Binds the endpoint and serves until idle. `AddrInUse` means another
@@ -339,10 +341,13 @@ pub fn spawn(cfg: Config) -> std::thread::JoinHandle<io::Result<()>> {
 }
 
 fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>) {
-    let hello = read_msg::<ClientMsg>(&mut s);
-    let (role, name) = match hello {
-        Ok(ClientMsg::Hello { magic, version, role, name }) if magic == MAGIC && version == VERSION => (role, name),
-        Ok(ClientMsg::Hello { version, .. }) => {
+    let (role, name, via) = match read_hello(&mut s) {
+        Ok(HelloRead::Hello { role: Role::Report, via: Via::Bridge { .. }, .. }) => {
+            let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "Report is not accepted through a bridge".into() });
+            return;
+        }
+        Ok(HelloRead::Hello { role, name, via }) => (role, name, via),
+        Ok(HelloRead::Version(version)) => {
             let _ = write_msg(
                 &mut s,
                 &DaemonMsg::Refused { reason: format!("protocol version {version}, daemon speaks {VERSION}") },
@@ -367,7 +372,7 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>) {
             }
         }
     });
-    if tx.send(Ev::Hello(id, role, name, wtx)).is_err() {
+    if tx.send(Ev::Hello(id, role, name, via, wtx)).is_err() {
         return;
     }
     loop {
@@ -581,9 +586,14 @@ impl Daemon {
 
     fn handle(&mut self, ev: Ev) {
         match ev {
-            Ev::Hello(id, role, name, tx) => {
-                log::info!("client {id} ({name}) connected as {role:?}");
-                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false });
+            Ev::Hello(id, role, name, via, tx) => {
+                let bridge = match via {
+                    Via::Direct => None,
+                    Via::Bridge { env } => Some(env.0),
+                };
+                let through = if bridge.is_some() { " through a bridge" } else { "" };
+                log::info!("client {id} ({name}) connected as {role:?}{through}");
+                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, bridge });
             }
             Ev::Gone(id) => {
                 if let Some(c) = self.clients.remove(&id) {
@@ -757,6 +767,7 @@ impl Daemon {
         match m {
             ClientMsg::Hello { .. } => {}
             ClientMsg::ListSessions => {
+                let reduce = self.clients.get(&c).is_some_and(|cl| cl.role == Role::Observe && cl.bridge.is_some());
                 let mut v: Vec<SessionInfo> = self
                     .sessions
                     .iter()
@@ -778,13 +789,21 @@ impl Daemon {
                             i.report.clone_from(&cl.info.report);
                         }
                         i.messages = self.book.marks(id, s.receive);
+                        if reduce && !i.observable {
+                            return SessionInfo::reduced(i.id);
+                        }
                         i
                     })
                     .collect();
                 v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
                 self.reply(c, DaemonMsg::Sessions(v));
             }
-            ClientMsg::Create { req, spec } => self.create(c, req, spec),
+            ClientMsg::Create { req, mut spec } => {
+                if let Some(env) = self.clients.get(&c).and_then(|cl| cl.bridge.clone()) {
+                    spec.env = env;
+                }
+                self.create(c, req, spec)
+            }
             ClientMsg::Attach { session } => {
                 let Some(s) = self.sessions.get_mut(&session) else {
                     self.reply(c, DaemonMsg::NoSession { session });

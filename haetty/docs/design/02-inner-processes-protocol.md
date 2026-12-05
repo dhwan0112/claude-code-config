@@ -197,8 +197,10 @@ run with Zig's safety checks is a separate command
   2 336 / 4 307 bytes. postcard is chosen: derive-based (no hand-written
   codec for ~40 message types), smallest frames (varints).
 - Versioning: the client's first message is `Hello { magic: "CCTM",
-  version, role, name }`, the daemon answers `Welcome { version }` or
-  `Refused`. postcard encodes enum variants by index and a receiver
+  version, role, name, via }`, the daemon answers `Welcome { version }` or
+  `Refused`. `via` (version 25) is last and the daemon reads `magic` and
+  `version` before the rest, so a daemon of either side of 25 still sees the
+  other's version and refuses it with both numbers. postcard encodes enum variants by index and a receiver
   cannot skip a variant it does not know (the decode fails and the
   connection drops), so **every** new variant or field bumps the version:
   an older daemon then refuses a newer client in `Hello`, and the GUI says
@@ -261,6 +263,14 @@ run with Zig's safety checks is a separate command
   answer a permission prompt) and make mistakes visible (`Denied`). The
   boundary against other users is the socket's permissions; against the
   user's own processes there is none.
+- Through `haetty bridge` (version 25, R0; design/14 §14.5): a client
+  always says `via: Direct`; the bridge replaces it with `via: Bridge` and
+  its own environment, so the client cannot choose. The daemon refuses
+  `Report` through a bridge, answers an `observe` connection through a
+  bridge with hidden sessions reduced to their id in `ListSessions` (a
+  local `observe` keeps the whole list: decision 1 (c)), and gives a session
+  created through a bridge the bridge's environment instead of the one in
+  `CreateSession` (the client's machine's variables never reach the remote).
 - Hence the rule for remote adapters (CLI over SSH, MCP, milestone 4+):
   they must be built on a client type that **cannot send Control messages
   at all** (an observe-only client API, no input or session methods), not

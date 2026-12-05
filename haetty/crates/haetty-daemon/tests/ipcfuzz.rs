@@ -13,7 +13,9 @@ use std::time::{Duration, Instant};
 use haetty_daemon::Config;
 use haetty_proto::paths::Endpoint;
 use haetty_proto::transport::{dial, Dial};
-use haetty_proto::wire::{read_msg, write_msg, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, MAGIC, VERSION};
+use haetty_proto::wire::{
+    read_msg, write_msg, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, Via, MAGIC, VERSION,
+};
 use haetty_proto::{Client, Role};
 
 struct Rng(u64);
@@ -36,7 +38,7 @@ fn frame(body: &[u8]) -> Vec<u8> {
 }
 
 fn hello(role: Role, version: u32, magic: [u8; 4]) -> Vec<u8> {
-    let m = ClientMsg::Hello { magic, version, role, name: "fuzz".into() };
+    let m = ClientMsg::Hello { magic, version, role, name: "fuzz".into(), via: Via::Direct };
     frame(&postcard::to_stdvec(&m).unwrap())
 }
 

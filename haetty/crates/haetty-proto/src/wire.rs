@@ -17,7 +17,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 24;
+pub const VERSION: u32 = 25;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -43,6 +43,12 @@ impl std::fmt::Debug for Secret<Vec<u8>> {
 impl std::fmt::Debug for Secret<Vec<String>> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "<{} arguments>", self.0.len())
+    }
+}
+
+impl std::fmt::Debug for Secret<Vec<(String, String)>> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "<{} variables>", self.0.len())
     }
 }
 
@@ -75,6 +81,16 @@ pub enum Role {
     Observe,
     /// Hook and status-line processes: only `Hook` and `StatusLine`.
     Report,
+}
+
+/// How a connection reached the daemon (version 25; design/14 §14.5). A client always says `Direct`; `haetty
+/// bridge` replaces it with `Bridge` and its own environment, so a client behind a bridge cannot choose either.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub enum Via {
+    #[default]
+    Direct,
+    /// Through `haetty bridge` (over SSH): the environment is the bridge's, given to sessions this connection creates.
+    Bridge { env: Secret<Vec<(String, String)>> },
 }
 
 /// Who produced an input message (DESIGN.md §3.7). While a session waits
@@ -201,6 +217,33 @@ pub struct SessionInfo {
 }
 
 impl SessionInfo {
+    /// What an observer may see of a session whose observing is off: its id, `observable: false`, nothing else.
+    pub fn reduced(id: String) -> SessionInfo {
+        SessionInfo {
+            id,
+            program: String::new(),
+            title: String::new(),
+            cwd: String::new(),
+            state: SessionState::Running,
+            created_ms: 0,
+            pid: None,
+            cols: 0,
+            rows: 0,
+            args: vec![],
+            attached: 0,
+            claude_session: String::new(),
+            attention: Attention::None,
+            busy: false,
+            turns: 0,
+            background: 0,
+            report: None,
+            observable: false,
+            scrollback: 0,
+            messages: MessageMarks::default(),
+            pty: String::new(),
+        }
+    }
+
     /// Windows: the session runs in Windows' own console host, because the ConPTY haetty ships could not be written
     /// or loaded (DESIGN.md §2.1: the tab's dim `†`).
     pub fn system_console_host(&self) -> bool {
@@ -215,6 +258,8 @@ pub enum ClientMsg {
         version: u32,
         role: Role,
         name: String,
+        /// Last, so an older daemon still reads the version and refuses (version 25).
+        via: Via,
     },
     ListSessions,
     Create {
@@ -1032,6 +1077,44 @@ pub fn read_msg<T: for<'de> Deserialize<'de>>(r: &mut impl Read) -> io::Result<T
     postcard::from_bytes(&body).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
+/// The first message of a connection as the daemon and the bridge read it.
+#[derive(Debug, PartialEq)]
+pub enum HelloRead {
+    Hello {
+        role: Role,
+        name: String,
+        via: Via,
+    },
+    /// A `Hello` of another protocol version; its fields after the version are not read.
+    Version(u32),
+    NotHello,
+}
+
+#[derive(Deserialize)]
+enum HelloHead {
+    Hello { magic: [u8; 4], version: u32 },
+}
+
+/// Reads the first frame: a `Hello` of this version, the version of another one, or something else.
+pub fn read_hello(r: &mut impl Read) -> io::Result<HelloRead> {
+    let mut len = [0u8; 4];
+    r.read_exact(&mut len)?;
+    let n = u32::from_le_bytes(len) as usize;
+    if n > MAX_FRAME {
+        return Ok(HelloRead::NotHello);
+    }
+    let mut body = vec![0u8; n];
+    r.read_exact(&mut body)?;
+    Ok(match postcard::from_bytes::<HelloHead>(&body) {
+        Ok(HelloHead::Hello { magic, version }) if magic == MAGIC && version != VERSION => HelloRead::Version(version),
+        Ok(HelloHead::Hello { magic, .. }) if magic == MAGIC => match postcard::from_bytes::<ClientMsg>(&body) {
+            Ok(ClientMsg::Hello { role, name, via, .. }) => HelloRead::Hello { role, name, via },
+            _ => HelloRead::NotHello,
+        },
+        _ => HelloRead::NotHello,
+    })
+}
+
 // ------------------------------------------------------------ conversions
 
 pub fn rgb(c: Rgb) -> [u8; 3] {
@@ -1357,6 +1440,46 @@ pub fn wire_to_event(e: WireEvent) -> SessionEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum HelloOf24 {
+        Hello { magic: [u8; 4], version: u32, role: Role, name: String },
+    }
+
+    #[test]
+    fn hellos_of_both_versions_read_as_their_version_so_each_side_refuses_the_other() {
+        let mut old = vec![];
+        write_msg(&mut old, &HelloOf24::Hello { magic: MAGIC, version: 24, role: Role::Control, name: "gui".into() })
+            .unwrap();
+        assert_eq!(read_hello(&mut &old[..]).unwrap(), HelloRead::Version(24));
+
+        let env = Secret(vec![("A".to_string(), "1".to_string())]);
+        let new = ClientMsg::Hello {
+            magic: MAGIC,
+            version: VERSION,
+            role: Role::Observe,
+            name: "x".into(),
+            via: Via::Bridge { env: env.clone() },
+        };
+        let mut buf = vec![];
+        write_msg(&mut buf, &new).unwrap();
+        assert_eq!(
+            read_hello(&mut &buf[..]).unwrap(),
+            HelloRead::Hello { role: Role::Observe, name: "x".into(), via: Via::Bridge { env } }
+        );
+        let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
+        assert_eq!(version, 25, "a daemon of version 24 reads the version of a new Hello and refuses it");
+
+        let mut other = vec![];
+        write_msg(&mut other, &ClientMsg::ListSessions).unwrap();
+        assert_eq!(read_hello(&mut &other[..]).unwrap(), HelloRead::NotHello);
+        let mut magic = vec![];
+        write_msg(&mut magic, &HelloOf24::Hello { magic: *b"XXXX", version: 9, role: Role::Control, name: "".into() })
+            .unwrap();
+        assert_eq!(read_hello(&mut &magic[..]).unwrap(), HelloRead::NotHello);
+        let shown = format!("{:?}", Via::Bridge { env: Secret(vec![("K".into(), "secret".into())]) });
+        assert!(!shown.contains("secret"), "{shown}");
+    }
 
     fn snap(cols: u16, rows: u16, fill: &str) -> Snapshot {
         Snapshot {

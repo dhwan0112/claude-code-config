@@ -17,8 +17,7 @@ use crate::client::ConnectError;
 use crate::paths::Endpoint;
 use crate::transport::{dial, Dial, Stream};
 use crate::wire::{
-    read_msg, write_msg, Attention, ClaudeInfo, ClientMsg, DaemonMsg, LogEvent, MessageMarks, Role, ScreenView,
-    SessionInfo, SessionState, MAGIC, VERSION,
+    read_msg, write_msg, ClaudeInfo, ClientMsg, DaemonMsg, LogEvent, Role, ScreenView, SessionInfo, Via, MAGIC, VERSION,
 };
 
 /// The only messages an observer can send.
@@ -54,7 +53,13 @@ impl ObserverClient {
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
-        let hello = ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::Observe, name: name.into() };
+        let hello = ClientMsg::Hello {
+            magic: MAGIC,
+            version: VERSION,
+            role: Role::Observe,
+            name: name.into(),
+            via: Via::Direct,
+        };
         write_msg(&mut stream, &hello)?;
         match read_msg::<DaemonMsg>(&mut stream)? {
             DaemonMsg::Welcome { daemon_pid, .. } => Ok(ObserverClient { stream, daemon_pid }),
@@ -139,7 +144,7 @@ impl ObserverClient {
             DaemonMsg::Sessions(v) => Some(v),
             _ => None,
         })?;
-        Ok(all.into_iter().map(|s| if s.observable { s } else { reduced(s.id) }).collect())
+        Ok(all.into_iter().map(|s| if s.observable { s } else { SessionInfo::reduced(s.id) }).collect())
     }
 
     /// The sessions that allow observing, whole; the others are not named.
@@ -155,32 +160,6 @@ impl ObserverClient {
             DaemonMsg::ClaudeState { session, info } if session == want => Some(*info),
             _ => None,
         })
-    }
-}
-
-fn reduced(id: String) -> SessionInfo {
-    SessionInfo {
-        id,
-        program: String::new(),
-        title: String::new(),
-        cwd: String::new(),
-        state: SessionState::Running,
-        created_ms: 0,
-        pid: None,
-        cols: 0,
-        rows: 0,
-        args: vec![],
-        attached: 0,
-        claude_session: String::new(),
-        attention: Attention::None,
-        busy: false,
-        turns: 0,
-        background: 0,
-        report: None,
-        observable: false,
-        scrollback: 0,
-        messages: MessageMarks::default(),
-        pty: String::new(),
     }
 }
 

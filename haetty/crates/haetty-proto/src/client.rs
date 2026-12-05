@@ -99,7 +99,10 @@ impl Client {
             Dial::NotRunning => return Err(ConnectError::NotRunning),
             Dial::Failed(e) => return Err(ConnectError::Io(e)),
         };
-        write_msg(&mut stream, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.into() })?;
+        write_msg(
+            &mut stream,
+            &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: name.into(), via: Via::Direct },
+        )?;
         let daemon_pid = match read_msg::<DaemonMsg>(&mut stream)? {
             DaemonMsg::Welcome { daemon_pid, .. } => daemon_pid,
             DaemonMsg::Refused { reason } => return Err(ConnectError::Refused(reason)),
