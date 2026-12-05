@@ -211,6 +211,8 @@ impl Win {
             claude_session: item.conv.id.clone(),
             active: false,
             claude_args: vec![],
+            host: String::new(),
+            remote_id: String::new(),
         }
     }
 

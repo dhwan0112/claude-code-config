@@ -41,6 +41,9 @@ unicode-width = { version = "0.2", default-features = false }
 # (shares smithay-client-toolkit with winit), libwayland-client dlopen'ed.
 copypasta = { version = "0.10.2", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # Not used directly: pins copypasta's Wayland clipboard to the release that
 # shares smithay-client-toolkit 0.19 with winit 0.30 (0.7.3 pulls in 0.20,

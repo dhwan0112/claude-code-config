@@ -196,7 +196,7 @@ impl Win {
         let mut src = ScreenRows {
             snap,
             top: top_of(snap),
-            client: &self.client,
+            client: self.client_of(self.active).unwrap_or(&self.client),
             session: &self.tab().session.id,
             cache: vec![],
         };
@@ -309,7 +309,8 @@ impl Win {
             },
             Over::Term { session, .. } => {
                 let Some(snap) = self.tab().snap.as_ref() else { return };
-                let mut src = ScreenRows { snap, top: top_of(snap), client: &self.client, session, cache: vec![] };
+                let client = self.client_of(self.active).unwrap_or(&self.client);
+                let mut src = ScreenRows { snap, top: top_of(snap), client, session, cache: vec![] };
                 s.sel.bounds(&mut src, &wc)
             }
         };

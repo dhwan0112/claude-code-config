@@ -777,6 +777,7 @@ dependencies = [
  "haetty-proto",
  "haetty-testkit",
  "haetty-update",
+ "libc",
  "log",
  "smithay-clipboard",
  "softbuffer",

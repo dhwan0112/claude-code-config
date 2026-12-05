@@ -12,7 +12,9 @@ impl Win {
         let config = hosts::config_path()
             .map(|p| crate::sessionview::home_short(&p.to_string_lossy()))
             .unwrap_or_else(|| "~/.ssh/config".into());
-        self.host_view = Some(HostView::new(config, false));
+        let mut view = HostView::new(config, false);
+        view.daemon_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
+        self.host_view = Some(view);
         log::info!("hosts: opened");
         self.conn_view = None;
         self.session_view = None;
@@ -66,6 +68,9 @@ impl Win {
     }
 
     fn connect(&mut self, host: &Host, claude: bool) -> Result<(), String> {
+        if self.cfg.ssh_host(&host.name).daemon {
+            return self.open_remote(&host.name, claude);
+        }
         let args = hosts::connect_args(&host.name, &self.cfg.ssh_host(&host.name), claude, host.remote_command);
         log::info!("hosts: a connection in a new tab ({})", if claude { "claude" } else { "shell" });
         self.open_spec(TabSpec { program: "ssh".into(), args, ..TabSpec::default() })

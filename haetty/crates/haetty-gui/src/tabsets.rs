@@ -1,8 +1,9 @@
 //! Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in
 //! the state directory, `tabs/<NAME>.tsv`. One line per tab in order:
-//! `name  cwd  program  args  claude_session_id  active  custom  claude_args`, tab-separated
+//! `name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session`, tab-separated
 //! (`custom` 1: the name was given by the person — older files lack it; `claude_args`: the arguments a `claude` typed
-//! in a shell tab was started with, kept for resuming it — older files lack it);
+//! in a shell tab was started with, kept for resuming it — older files lack it; `host` and `remote_session`: a tab of
+//! another machine's daemon and its session there, stage R2 — older files lack them);
 //! args are joined with U+001F; tabs, newlines and backslashes in fields are
 //! escaped. A `#` header line says what the file is.
 //!
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use haetty_proto::wire::{SessionInfo, SessionState};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SavedTab {
     pub name: String,
     pub cwd: String,
@@ -29,6 +30,10 @@ pub struct SavedTab {
     pub custom: bool,
     /// A shell tab: the arguments its `claude` was started with, as kept for resuming (`haetty_cc::launch::kept`).
     pub claude_args: Vec<String>,
+    /// A tab of another machine's daemon: the host as the SSH config names it (stage R2).
+    pub host: String,
+    /// That daemon's session id, reattached when it still runs there.
+    pub remote_id: String,
 }
 
 /// Closed tabs kept for "Reopen a closed tab" (newest first).
@@ -89,14 +94,14 @@ pub fn path(dir: &Path, name: &str) -> PathBuf {
 
 pub fn format(name: &str, tabs: &[SavedTab]) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated)\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session\n",
         tabs.len()
     );
     for t in tabs {
         let args: Vec<String> = t.args.iter().map(|a| esc(a)).collect();
         let claude_args: Vec<String> = t.claude_args.iter().map(|a| esc(a)).collect();
         s.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&t.name),
             esc(&t.cwd),
             esc(&t.program),
@@ -104,7 +109,9 @@ pub fn format(name: &str, tabs: &[SavedTab]) -> String {
             esc(&t.claude_session),
             u8::from(t.active),
             u8::from(t.custom),
-            claude_args.join("\u{1f}")
+            claude_args.join("\u{1f}"),
+            esc(&t.host),
+            esc(&t.remote_id)
         ));
     }
     s
@@ -131,6 +138,8 @@ pub fn parse(text: &str) -> Vec<SavedTab> {
                     .filter(|a| !a.is_empty())
                     .map(|a| a.split('\u{1f}').map(unesc).collect())
                     .unwrap_or_default(),
+                host: f.get(8).map(|h| unesc(h)).unwrap_or_default(),
+                remote_id: f.get(9).map(|h| unesc(h)).unwrap_or_default(),
             })
         })
         .collect()
@@ -173,6 +182,10 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
     let mut out = vec![];
     for t in saved {
+        if !t.host.is_empty() {
+            out.push(t.clone());
+            continue;
+        }
         let hit = if !t.claude_session.is_empty() {
             free.iter().position(|s| s.claude_session == t.claude_session)
         } else {
@@ -221,6 +234,8 @@ mod tests {
             } else {
                 vec![]
             },
+            host: if name.starts_with("two") { "me@pauli".into() } else { String::new() },
+            remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
         }
     }
 
@@ -302,6 +317,8 @@ mod tests {
             active: false,
             custom: false,
             claude_args: vec![],
+            host: String::new(),
+            remote_id: String::new(),
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),

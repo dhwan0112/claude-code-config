@@ -39,6 +39,8 @@ pub struct HostView {
     pub filter: String,
     pub typing: bool,
     pub note: Option<String>,
+    /// Hosts with `ssh-host.NAME.daemon = yes`: Enter opens a tab of their haetty (stage R2).
+    pub daemon_hosts: Vec<String>,
 }
 
 fn words_match(q: &str, text: &str) -> bool {
@@ -58,6 +60,7 @@ impl HostView {
             filter: String::new(),
             typing: false,
             note: None,
+            daemon_hosts: vec![],
         };
         v.fill();
         v
@@ -168,6 +171,9 @@ impl HostView {
         match self.host() {
             Some(h) if h.source == Source::Tailscale && h.tailscale_ssh != Some(true) => {
                 format!("Enter runs: ssh {} (not in the SSH config; it does not run Tailscale SSH)", h.name)
+            }
+            Some(h) if self.daemon_hosts.contains(&h.name) => {
+                format!("Enter opens: a tab of {}'s haetty (ssh {} haetty bridge)", h.name, h.name)
             }
             Some(h) => format!("Enter runs: ssh {}", h.name),
             None => String::new(),
@@ -335,6 +341,9 @@ mod tests {
     fn enter_connects_c_runs_claude_and_the_filter_narrows() {
         let mut v = view();
         assert_eq!(v.command_line(), "Enter runs: ssh pauli");
+        v.daemon_hosts = vec!["pauli".into()];
+        assert_eq!(v.command_line(), "Enter opens: a tab of pauli's haetty (ssh pauli haetty bridge)");
+        v.daemon_hosts.clear();
         assert!(matches!(v.key("enter", None, 20), Key::Connect { ref host, claude: false } if host.name == "pauli"));
         v.key("down", None, 20);
         assert!(matches!(v.key("c", Some("c"), 20), Key::Connect { ref host, claude: true } if host.name == "work"));

@@ -66,6 +66,8 @@ struct Shared {
     writer: Mutex<Stream>,
     /// The daemon's connection broke (the daemon ended or crashed).
     lost: std::sync::atomic::AtomicBool,
+    /// When the daemon last sent anything.
+    heard: Mutex<Instant>,
 }
 
 impl Shared {
@@ -121,11 +123,24 @@ impl Client {
             mirrors: Mutex::new(HashMap::new()),
             writer: Mutex::new(stream),
             lost: std::sync::atomic::AtomicBool::new(false),
+            heard: Mutex::new(Instant::now()),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
         std::thread::Builder::new().name("haetty-client-reader".into()).spawn(move || reader_loop(reader, sh, rtx))?;
         Ok(Client { shared, replies: rrx, request: Mutex::new(0), daemon_pid, role })
+    }
+
+    /// When the daemon last sent anything (a frame, an event, a reply).
+    pub fn heard(&self) -> Instant {
+        *self.shared.heard.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Asks for the session list without waiting for it: its answer only shows the link is alive (design/14 §14.8,
+    /// decision 4); the answers nobody waited for are dropped first.
+    pub fn ping(&self) {
+        while self.replies.try_recv().is_ok() {}
+        let _ = self.send(&ClientMsg::ListSessions);
     }
 
     /// Speaks to a remote daemon through `cmd`'s standard input and output (`ssh … HOST haetty bridge`, design/14
@@ -400,7 +415,10 @@ impl Drop for Client {
 fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
     loop {
         let msg = match read_msg::<DaemonMsg>(&mut r) {
-            Ok(m) => m,
+            Ok(m) => {
+                *sh.heard.lock().unwrap_or_else(|p| p.into_inner()) = Instant::now();
+                m
+            }
             Err(e) => {
                 log::info!("daemon connection closed: {e}");
                 sh.lost.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -491,6 +509,21 @@ pub struct RemoteSession {
     pub id: SessionId,
     pub handle: RemoteHandle,
     pub events: Receiver<SessionEvent>,
+}
+
+impl RemoteSession {
+    /// A session that cannot be reached now (a remote tab before its connection): no frame or event comes, and
+    /// input goes nowhere, never kept for later.
+    pub fn unreachable(id: &str) -> RemoteSession {
+        let shared = Arc::new(Shared {
+            mirrors: Mutex::new(HashMap::new()),
+            writer: Mutex::new(Stream::pipes(io::empty(), io::sink())),
+            lost: std::sync::atomic::AtomicBool::new(true),
+            heard: Mutex::new(Instant::now()),
+        });
+        let (_, events) = unbounded();
+        RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }
+    }
 }
 
 /// Same methods as `haetty_core::SessionHandle`, except that every input
@@ -749,13 +782,20 @@ mod daemon_start {
 /// A started bridge command (`ssh … HOST haetty bridge`) and the tail of its standard error.
 pub struct Spawned {
     pub stream: Stream,
-    said: Arc<Mutex<Vec<u8>>>,
+    said: Option<Arc<Mutex<Vec<u8>>>>,
 }
 
 impl Spawned {
-    pub fn start(mut cmd: std::process::Command) -> io::Result<Spawned> {
+    pub fn start(cmd: std::process::Command) -> io::Result<Spawned> {
+        Spawned::start_with(cmd, None)
+    }
+
+    /// As [`Spawned::start`], with standard error where `stderr` says (a terminal for ssh's questions) and not kept.
+    pub fn start_with(mut cmd: std::process::Command, stderr: Option<std::process::Stdio>) -> io::Result<Spawned> {
         use std::process::Stdio;
-        let mut child = cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let keep = stderr.is_none();
+        let mut child =
+            cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr.unwrap_or_else(Stdio::piped)).spawn()?;
         let said = Arc::new(Mutex::new(Vec::<u8>::new()));
         if let Some(mut err) = child.stderr.take() {
             let said = said.clone();
@@ -769,7 +809,7 @@ impl Spawned {
                 }
             })?;
         }
-        Ok(Spawned { stream: Stream::child(child)?, said })
+        Ok(Spawned { stream: Stream::child(child)?, said: keep.then_some(said) })
     }
 
     /// A failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last
@@ -778,9 +818,10 @@ impl Spawned {
         if let ConnectError::Refused(r) = e {
             return ConnectError::Remote(remote_refusal(&r));
         }
+        let Some(said) = &self.said else { return ConnectError::Remote(format!("{NO_ANSWER}: {e}")) };
         let end = Instant::now() + Duration::from_secs(2);
         loop {
-            let text = String::from_utf8_lossy(&self.said.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
+            let text = String::from_utf8_lossy(&said.lock().unwrap_or_else(|p| p.into_inner())).into_owned();
             if let Some(last) = text.lines().map(str::trim).rfind(|l| !l.is_empty()) {
                 return ConnectError::Remote(format!("{last} ({NO_ANSWER})"));
             }

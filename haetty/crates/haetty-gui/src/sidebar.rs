@@ -139,6 +139,8 @@ pub struct Model<'a> {
     pub keys: bool,
     /// An SSH tab's host (stage P6): the lead names it, and that the remote program has no integration.
     pub host: Option<&'a str>,
+    /// The tab is a session of that host's haetty daemon (stage R2): the integration comes through the bridge.
+    pub bridged: bool,
 }
 
 /// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
@@ -479,6 +481,12 @@ pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
 
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
+    if let (Some(h), true) = (m.host, m.bridged) {
+        o.line(0, &[(h, g.strong, true)], None, Some(Hit::Sessions));
+        let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
+        o.line(0, &[(name, g.dim, false)], None, None);
+        return;
+    }
     if let Some(h) = m.host {
         o.line(0, &[(h, g.strong, true)], None, Some(Hit::Sessions));
         o.line(0, &[("ssh", g.dim, false)], None, None);
@@ -683,6 +691,7 @@ mod tests {
             selected: None,
             keys: false,
             host: None,
+            bridged: false,
         }
     }
 

@@ -64,7 +64,8 @@ impl Win {
     ) -> (Vec<Vec<haetty_core::Cell>>, Vec<(usize, Hit)>) {
         let tab = self.tab();
         let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
-        let folder = tab.folder().unwrap_or_default();
+        let folder = tab.place().unwrap_or_default();
+        let home = if tab.remote.is_some() { String::new() } else { home };
         let folder = match folder.strip_prefix(home.as_str()) {
             Some(rest) if !home.is_empty() => format!("~{rest}"),
             _ => folder,
@@ -108,6 +109,7 @@ impl Win {
             selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
             keys: self.sidebar_keys(),
             host: host.as_deref(),
+            bridged: tab.remote.is_some(),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
         if let Some(shown) = self.diff_shown() {
@@ -512,7 +514,7 @@ impl Win {
         // The Log: asked when the tab's Claude Code state changed (`log_at` cleared), else now and then.
         if self.cfg.sidebar_log && self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY) {
             self.tabs[i].log_at = Some(now);
-            if let Ok(l) = self.client.session_log(&self.tabs[i].session.id) {
+            if let Some(Ok(l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
                 if l != self.tabs[i].log {
                     self.tabs[i].log = l;
                     redraw = true;

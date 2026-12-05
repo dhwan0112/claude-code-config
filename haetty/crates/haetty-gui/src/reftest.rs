@@ -469,6 +469,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             selected,
             keys: false,
             host: None,
+            bridged: false,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
     };
@@ -604,6 +605,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         selected: None,
         keys: false,
         host: None,
+        bridged: false,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
     let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
@@ -676,6 +678,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         selected: None,
         keys: false,
         host: None,
+        bridged: false,
     };
     let area = ROWS as usize;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -698,6 +701,31 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "ssh-tab-lost",
         Compose { tab_bar: Some(bar), panel: Some(panel), hint: Some(crate::hosts::LOST_LINE), ..compose(&s3) }.build(),
+        None,
+        None,
+    ));
+    let (bar, panel, s4) = remote_tab_parts(&theme(), g, COLS, ROWS);
+    out.push((
+        "remote-tab-lost",
+        Compose {
+            tab_bar: Some(bar.clone()),
+            panel: Some(panel.clone()),
+            hint: Some(crate::bridges::LOST_LINE),
+            ..compose(&s4)
+        }
+        .build(),
+        None,
+        None,
+    ));
+    out.push((
+        "remote-tab-asks",
+        Compose {
+            tab_bar: Some(bar),
+            panel: Some(panel),
+            hint: Some("pauli: (kim@pauli) Verification code: "),
+            ..compose(&s4)
+        }
+        .build(),
         None,
         None,
     ));
@@ -1462,6 +1490,7 @@ fn update_connections_dumps() {
             selected: None,
             keys: false,
             host: None,
+            bridged: false,
         };
         let (cols, rows_n) = (90u16, 20u16);
         let panel = crate::sidebar::draw(&m, 32, rows_n as usize, g).0;
@@ -1523,6 +1552,23 @@ fn update_hosts_dumps() {
         let cv = render(&mut painter, &c.build(), None, None);
         std::fs::write(dir.join(format!("p6-ssh-tab-lost-{slug}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels)))
             .unwrap();
+        for (what, hint) in [("lost", crate::bridges::LOST_LINE), ("asks", "pauli: (kim@pauli) Verification code: ")] {
+            let (bar, panel, s) = remote_tab_parts(&t, g, cols, rows_n);
+            let c = Compose {
+                cols,
+                rows: rows_n,
+                tab_bar: Some(bar),
+                panel: Some(panel),
+                hint: Some(hint),
+                ..compose(&s, &t.palette)
+            };
+            let cv = render(&mut painter, &c.build(), None, None);
+            std::fs::write(
+                dir.join(format!("r2-remote-tab-{what}-{slug}.png")),
+                png_wh(cv.width, cv.height, &rgba(&cv.pixels)),
+            )
+            .unwrap();
+        }
     }
 }
 
@@ -1547,6 +1593,54 @@ fn hosts_sample() -> crate::hostview::HostView {
         true,
     );
     v
+}
+
+/// Stage R2: a tab of pauli's haetty daemon, its host after the name and as the sidebar's lead.
+fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let tab = |name, host: Option<&str>| TabView {
+        name,
+        exited: false,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: host.map(String::from),
+    };
+    let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some("pauli"))];
+    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "/home/kim/src".into(),
+        root: "/home/kim/src".into(),
+        branch: None,
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: Some("pauli"),
+        bridged: true,
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let lines = [
+        "kim@pauli:~/src$ cargo build",
+        "   Compiling parser v0.3.1",
+        "    Finished release in 41.2s",
+        "kim@pauli:~/src$ ",
+    ];
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, Some((17, 3)));
+    (bar, panel, s)
 }
 
 /// An SSH tab whose connection dropped (stage P6): the tab bar with the host dim after the name, the sidebar's lead,
@@ -1584,6 +1678,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         selected: None,
         keys: false,
         host: Some("pauli"),
+        bridged: false,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -1761,6 +1856,7 @@ fn update_lessons_dumps() {
                 selected: None,
                 keys: false,
                 host: None,
+                bridged: false,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
             let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));

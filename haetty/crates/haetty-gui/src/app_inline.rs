@@ -32,7 +32,8 @@ impl Win {
         if gen == self.tabs[i].patches.gen {
             return;
         }
-        if let Ok((gen, list)) = self.client.patches(&self.tabs[i].session.id) {
+        let Some(c) = self.client_of(i) else { return };
+        if let Ok((gen, list)) = c.patches(&self.tabs[i].session.id) {
             let p = &mut self.tabs[i].patches;
             p.gen = gen;
             p.list = list.iter().map(Patch::from_wire).collect();

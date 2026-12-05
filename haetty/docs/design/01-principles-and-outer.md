@@ -141,6 +141,17 @@ away. Functions stay; what changes is when they are visible.
   Enter to reconnect` (dim, right-aligned, where any hint shows; no row is added); Enter starts the same connection in
   the same place. Reference frames `hosts-overlay`, `ssh-tab-lost`; dumps `docs/look/p6-*` (wide and narrow, three
   themes, a dropped tab with the sidebar).
+- Remote-daemon tabs (stage R2, approved in STAGES "R, T and D"; design/14 §14.8): on the Hosts screen a host with
+  `ssh-host.NAME.daemon = yes` says `Enter opens: a tab of NAME's haetty (ssh NAME haetty bridge)` on its last row,
+  and Enter (or `c`) opens a tab of that host's daemon instead of an SSH tab. Such a tab shows its host dim after the
+  name in the tab bar, as an SSH tab does (the same mark, no accent), and its sidebar lead is the host and the remote
+  folder's name dim (no git lines: those files are not here until R3). While its host's connection is down the tab
+  keeps the last screen it had and the bottom row's hint place shows one dim line, right-aligned, where any hint
+  shows (no row is added): `connection lost · reconnecting`; `HOST: connecting` before the first connection;
+  `HOST: <ssh's question>` while ssh asks for a password, an OTP or a host key on the tab's line (what the person
+  types goes to ssh only, never shown or kept); `HOST: <why> · Enter to retry` after a refusal that will not change.
+  A key typed meanwhile is not sent and the hint says `not sent: HOST is not connected`. Reference frames
+  `remote-tab-lost`, `remote-tab-asks`; dumps `docs/look/r2-*` (three themes).
 - Console host (stage PW, approved 2026-12-03; Windows only): a tab whose session runs in Windows' own console host,
   because the ConPTY haetty ships could not be written or loaded, gets one dim `†` after its number in the tab bar,
   beside the observable `◦` and the messages' `✉` (no accent). The host never changes while a session lives, so the

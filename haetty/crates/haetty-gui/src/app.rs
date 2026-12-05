@@ -53,6 +53,8 @@ mod app_hosts;
 mod app_inline;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_remote.rs"]
+mod app_remote;
 #[path = "app_select.rs"]
 mod app_select;
 #[path = "app_sessions.rs"]
@@ -79,6 +81,10 @@ pub enum UserEvent {
     Sessions(Box<haetty_cc::convo::Index>, haetty_cc::convo::Refresh, Duration),
     /// A selection's text read from the daemon (stage PX).
     Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
+    /// A remote host's bridge connected or failed (stage R2): the host, the attempt.
+    Link(String, u64, crate::bridges::Connected),
+    /// ssh's last line on its terminal while connecting (a question; shown, never logged).
+    LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
 }
 
 #[derive(Debug)]
@@ -164,11 +170,21 @@ struct Tab {
     waiting_since: Option<Instant>,
     /// Claude Code's edits for the inline diff (stage PD).
     patches: app_inline::TabPatches,
+    /// A tab of another machine's daemon (stage R2).
+    remote: Option<app_remote::Remote>,
 }
 
 impl Tab {
-    /// The folder the tab's program works in (as far as haetty knows).
+    /// The folder the tab's program works in on this machine; none for a remote tab (its files are not here).
     fn folder(&self) -> Option<String> {
+        if self.remote.is_some() {
+            return None;
+        }
+        self.place()
+    }
+
+    /// The folder the tab's program works in, on whatever machine it runs.
+    fn place(&self) -> Option<String> {
         let pwd = self.snap.as_ref().map(|s| osc7_path(&s.pwd)).filter(|p| !p.is_empty());
         pwd.or_else(|| self.spec.cwd.clone())
     }
@@ -213,6 +229,9 @@ impl Tab {
 
     /// An SSH tab's host as the tab bar and the sidebar show it (stage P6).
     fn host_label(&self) -> Option<String> {
+        if let Some(r) = &self.remote {
+            return Some(crate::hosts::short(&r.host).to_string());
+        }
         crate::hosts::host_of(&self.spec.program, &self.spec.args).map(|h| crate::hosts::short(&h).to_string())
     }
 
@@ -280,6 +299,9 @@ struct Win {
     /// The whole window grid (tab bar included).
     grid: GridSize,
     client: Client,
+    /// The bridges to other machines' daemons, one per host (stage R2).
+    links: Vec<crate::bridges::Link>,
+    remote_seq: u64,
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
     active: usize,
@@ -608,6 +630,8 @@ impl App {
             link_press: false,
             link_note: None,
             daemon_lost: false,
+            links: vec![],
+            remote_seq: 0,
             pending_close: None,
             swallowed: HashSet::new(),
             command,
@@ -982,6 +1006,10 @@ impl Win {
         let live = self.client.list_sessions().unwrap_or_default();
         let mut n = 0;
         for t in set {
+            if !t.host.is_empty() {
+                n += usize::from(self.open_saved_remote(t));
+                continue;
+            }
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
                 continue;
@@ -1074,7 +1102,7 @@ impl Win {
                     n
                 }
             }),
-            cwd: t.folder().unwrap_or_default(),
+            cwd: t.place().unwrap_or_default(),
             program: t.spec.program.clone(),
             // Without an earlier --resume: the session id below says which.
             args: haetty_cc::resume::without_resume(&t.spec.args),
@@ -1082,6 +1110,8 @@ impl Win {
             active: i == self.active,
             custom: t.custom_name.is_some(),
             claude_args: t.claude.as_ref().filter(|c| c.via_proxy).map(|c| c.launch_args.0.clone()).unwrap_or_default(),
+            host: t.remote.as_ref().map(|r| r.host.clone()).unwrap_or_default(),
+            remote_id: t.remote.as_ref().filter(|r| r.known).map(|_| t.session.id.clone()).unwrap_or_default(),
         }
     }
 
@@ -1147,8 +1177,10 @@ impl Win {
 
     /// Allows or stops observe-only readers for tab `i` (DESIGN.md §6.1).
     fn set_observable(&mut self, i: usize, on: bool) {
-        let Some(t) = self.tabs.get_mut(i) else { return };
-        match self.client.set_observable(&t.session.id, on) {
+        let Some(c) = self.client_of(i) else { return };
+        let r = c.set_observable(&self.tabs[i].session.id, on);
+        let t = &mut self.tabs[i];
+        match r {
             Ok(()) => t.observable = on,
             Err(e) => log::warn!("observable {}: {e}", t.session.id),
         }
@@ -1156,7 +1188,7 @@ impl Win {
 
     /// Attaches session `id` as a new, selected tab.
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
-        let session = self.client.attach(&id, None).map_err(|e| format!("attach: {e}"))?;
+        let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
         log::info!(
             "tab {} = session {id} in daemon {}, grid {}x{}",
             self.tabs.len() + 1,
@@ -1164,19 +1196,18 @@ impl Win {
             size.cols,
             size.rows
         );
-        let events = session.events.clone();
-        let proxy = self.proxy.clone();
-        let sid = id.clone();
-        std::thread::Builder::new()
-            .name("haetty-gui-events".into())
-            .spawn(move || {
-                for ev in events.iter() {
-                    if proxy.send_event(UserEvent::Session(sid.clone(), ev)).is_err() {
-                        break;
-                    }
-                }
-            })
-            .map_err(|e| e.to_string())?;
+        self.push_tab(session, spec, size, integrated, None)
+    }
+
+    /// Shows `session` as a new, selected tab.
+    fn push_tab(
+        &mut self,
+        session: RemoteSession,
+        spec: TabSpec,
+        size: GridSize,
+        integrated: bool,
+        remote: Option<app_remote::Remote>,
+    ) -> Result<(), String> {
         if let Some(t) = self.tabs.get(self.active) {
             t.session.handle.focus(false);
         }
@@ -1211,6 +1242,7 @@ impl Win {
             fg_at: None,
             waiting_since: None,
             patches: Default::default(),
+            remote,
         };
         let folder = tab.spec.cwd.clone().unwrap_or_default();
         tab.task =
@@ -1272,11 +1304,17 @@ impl Win {
                 log::warn!("tab set closed: {e}");
             }
         }
-        let t = self.tabs.remove(i);
-        if let Err(e) = self.client.close(&t.session.id) {
-            log::warn!("close session {}: {e}", t.session.id);
+        match self.client_of(i) {
+            Some(c) => {
+                let id = &self.tabs[i].session.id;
+                if let Err(e) = c.close(id) {
+                    log::warn!("close session {id}: {e}");
+                }
+                let _ = c.detach(id);
+            }
+            None => log::warn!("tab {}: its host is not connected; the remote session keeps running there", i + 1),
         }
-        let _ = self.client.detach(&t.session.id);
+        let t = self.tabs.remove(i);
         if self.tabs.is_empty() {
             self.quit = Some(t.exited.flatten().map_or(0, |c| c as i32));
             self.save_last();
@@ -1447,6 +1485,10 @@ impl Win {
             return;
         }
         let i = self.active;
+        if self.tabs[i].remote.is_some() {
+            self.show_hint("a remote tab cannot move to another window yet".into());
+            return;
+        }
         let sid = self.tabs[i].session.id.clone();
         let t = self.tabs.remove(i);
         if let Err(e) = self.client.detach(&t.session.id) {
@@ -1474,6 +1516,10 @@ impl Win {
             return;
         }
         let i = self.active;
+        if self.tabs[i].remote.is_some() {
+            self.show_hint("a remote tab cannot be detached yet".into());
+            return;
+        }
         let t = self.tabs.remove(i);
         if let Err(e) = self.client.detach(&t.session.id) {
             log::warn!("detach session {}: {e}", t.session.id);
@@ -1596,7 +1642,7 @@ impl Win {
         let edit = if mode == DiffMode::Head && file.is_some() {
             None
         } else {
-            match self.client.get_edit(&id) {
+            match self.client_of(self.active).map(|c| c.get_edit(&id)).unwrap_or(Ok(None)) {
                 Ok(e) => e,
                 Err(e) => {
                     self.show_hint(format!("diff: {e}"));
@@ -1757,7 +1803,8 @@ impl Win {
             Action::StopMessages | Action::ReceiveMessages => {
                 let on = a == Action::ReceiveMessages;
                 let sid = self.tab().session.id.clone();
-                match self.client.set_receive(&sid, on) {
+                let r = self.client_of(self.active).map(|c| c.set_receive(&sid, on));
+                match r.unwrap_or_else(|| Err(std::io::Error::other("its host is not connected"))) {
                     Ok(()) if on => self.show_hint("this tab receives messages again".into()),
                     Ok(()) => self.show_hint("messages to this tab stopped; waiting ones withdrawn".into()),
                     Err(e) => self.show_hint(format!("not changed: {e}")),
@@ -2019,7 +2066,7 @@ impl Win {
     /// A tab's screen changed: take its snapshot (so its next frame may
     /// come) and redraw if it is the visible one.
     fn refresh(&mut self, sid: &str) {
-        let Some(i) = self.tabs.iter().position(|t| t.session.id == sid) else { return };
+        let Some(i) = self.tabs.iter().position(|t| t.key() == sid) else { return };
         let Some(next) = self.tabs[i].session.handle.snapshot() else { return };
         let title_changed = self.tabs[i].snap.as_ref().is_none_or(|s| s.title != next.title);
         self.tabs[i].snap = Some(next);
@@ -2048,6 +2095,8 @@ impl Win {
                 self.recompose(); // tab bar: mark, name
             }
             if sid_changed {
+                let on = self.tabs[i].remote.as_ref().map(|r| format!(" (on {})", crate::hosts::short(&r.host)));
+                log::info!("tab {}: Claude Code reported its conversation{}", i + 1, on.unwrap_or_default());
                 self.save_last(); // the conversation to resume
             }
         }
@@ -2115,7 +2164,9 @@ impl Win {
     fn seen(&self) {
         let t = self.tab();
         if t.attention() == Attention::Wait {
-            let _ = self.client.clear_attention(&t.session.id);
+            if let Some(c) = self.client_of(self.active) {
+                let _ = c.clear_attention(&t.session.id);
+            }
         }
     }
 
@@ -2203,6 +2254,7 @@ impl Win {
             (None, None) => None,
         };
         let settings = settings.or(agent_rows);
+        let remote_line = self.remote_line();
         let mut next = Compose {
             screen,
             accents: &self.theme.palette,
@@ -2217,6 +2269,7 @@ impl Win {
                 .hint
                 .as_ref()
                 .map(|(h, _)| h.as_str())
+                .or(remote_line.as_deref())
                 .or(self.tab().dropped().then_some(crate::hosts::LOST_LINE)),
             link: self.link_hover.as_deref().map(|l| (l, self.link_row(), self.link_note.as_deref())),
             settings,
@@ -2414,6 +2467,17 @@ impl Win {
                     self.swallowed.insert(c);
                 }
                 self.run(a, Origin::Human);
+                return;
+            }
+            if !chord.alt
+                && !chord.sup
+                && !self.over_terminal()
+                && !self.sidebar_keys()
+                && self.remote_key(&chord.key, ev.text.as_deref(), chord.ctrl)
+            {
+                if let Some(c) = code {
+                    self.swallowed.insert(c);
+                }
                 return;
             }
             let plain = !(chord.ctrl || chord.alt || chord.shift || chord.sup);
@@ -2819,8 +2883,32 @@ impl Win {
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
-        [hint, relayout, update, sidebar, select].into_iter().flatten().min()
+        let links = self.links_tick(now);
+        [hint, relayout, update, sidebar, select, links].into_iter().flatten().min()
     }
+}
+
+/// Attaches session `id` of `client`'s daemon; its events reach the window under `key`.
+fn attach_on(
+    client: &Client,
+    id: &str,
+    key: String,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<RemoteSession, String> {
+    let session = client.attach(id, None).map_err(|e| format!("attach: {e}"))?;
+    let events = session.events.clone();
+    let proxy = proxy.clone();
+    std::thread::Builder::new()
+        .name("haetty-gui-events".into())
+        .spawn(move || {
+            for ev in events.iter() {
+                if proxy.send_event(UserEvent::Session(key.clone(), ev)).is_err() {
+                    break;
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(session)
 }
 
 /// A GUI panic is reported to the daemon's event log (location and our own
@@ -2983,12 +3071,27 @@ impl ApplicationHandler<UserEvent> for App {
                 win.put(to, text.0, cut);
                 return;
             }
+            UserEvent::Link(host, gen, r) => {
+                win.link_done(&host, gen, r);
+                return;
+            }
+            UserEvent::LinkSaid(host, gen, text, open) => {
+                win.link_said(&host, gen, text.0, open);
+                return;
+            }
         };
-        let Some(i) = win.tabs.iter().position(|t| t.session.id == sid) else { return };
+        let Some(i) = win.tabs.iter().position(|t| t.key() == sid) else { return };
         match ev {
             SessionEvent::Wakeup => win.refresh(&sid),
             SessionEvent::Title(_) => {}
             SessionEvent::Exited(status) => {
+                if let Some(host) = win.tabs[i].remote.as_ref().map(|r| r.host.clone()) {
+                    let gone = win.link_of(&host).and_then(|l| l.client.as_ref()).is_none_or(|c| c.is_lost());
+                    if gone {
+                        win.link_lost(&host);
+                        return;
+                    }
+                }
                 log::info!("tab {} ({sid}) exited: {status:?}", i + 1);
                 if win.client.is_lost() {
                     // Not the program's own end: the daemon is gone. Keep

@@ -233,6 +233,58 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// A connection as `haetty bridge` makes it (stage R2: a window on another machine): `via: Bridge`.
+fn bridged(ep: &Endpoint, role: Role) -> haetty_proto::transport::Stream {
+    use haetty_proto::transport::{dial, Dial};
+    use haetty_proto::wire::{read_msg, write_msg, Via, MAGIC, VERSION};
+    let Dial::Connected(mut s) = dial(ep, Duration::from_secs(2)) else { panic!("no daemon") };
+    let via = Via::Bridge { env: Secret(vec![]) };
+    write_msg(&mut s, &ClientMsg::Hello { magic: MAGIC, version: VERSION, role, name: "remote-gui".into(), via })
+        .unwrap();
+    assert!(matches!(read_msg::<DaemonMsg>(&mut s).unwrap(), DaemonMsg::Welcome { .. }), "{role:?} through a bridge");
+    s
+}
+
+/// [`taken`] over a raw bridged connection.
+fn taken_over(s: &mut haetty_proto::transport::Stream, m: ClientMsg) -> bool {
+    use haetty_proto::wire::{read_msg, write_msg};
+    write_msg(s, &m).unwrap();
+    write_msg(s, &ClientMsg::Sync).unwrap();
+    let mut denied = false;
+    loop {
+        match read_msg::<DaemonMsg>(s).unwrap() {
+            DaemonMsg::Denied { .. } => denied = true,
+            DaemonMsg::Synced => return !denied,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none() {
+    // Stage R2 (STAGES "R, T and D", common rules): a remote tab's window speaks to the remote daemon through
+    // `haetty bridge`; the remote daemon holds the input, the Origin travels in the protocol.
+    let (dir, ep, gui, id) = fake_claude("permission-r2");
+    hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
+    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+    assert_eq!(info(&gui, &id).attention, Attention::Ask);
+    let mut window = bridged(&ep, Role::Control);
+    let mut observer = bridged(&ep, Role::Observe);
+    let write = |origin| ClientMsg::Write { session: id.clone(), origin, bytes: Secret(b"y\r".to_vec()) };
+    assert!(!taken_over(&mut window, write(Origin::Program)), "a program's input through a bridge is held");
+    assert!(!taken_over(&mut observer, write(Origin::Human)), "an observer through a bridge sends no input");
+    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    let click = |origin| ClientMsg::Mouse { session: id.clone(), origin, mouse: WireMouse::from(&press) };
+    assert!(!taken_over(&mut observer, click(Origin::Human)), "nor a click");
+    assert!(!taken_over(&mut window, click(Origin::Program)), "a program's click through a bridge is held");
+    assert_eq!(info(&gui, &id).attention, Attention::Ask, "nothing answered yet");
+    assert!(taken_over(&mut window, click(Origin::Human)), "the person's click through a bridge is taken");
+    assert_eq!(info(&gui, &id).attention, Attention::None, "and answers");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {

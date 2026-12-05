@@ -28,6 +28,7 @@
 
 mod agentview;
 mod app;
+mod bridges;
 mod chrome;
 mod cli;
 mod clipboard;

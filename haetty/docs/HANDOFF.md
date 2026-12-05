@@ -74,6 +74,8 @@ Stages:
     remote check` through `ssh.exe`.
   - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
+  - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
+    line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 
