@@ -4,6 +4,7 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage r0-r1 (branch `haetty/r0-r1`, worktree `~/projects/claude-code-config-wt/r0-r1`). Remaining: R0 (via: Bridge, decision 1 role rule, bridged Create env, protocol 25), R1 (haetty bridge [--observe], stdio transport, version refusal, ssh-host.NAME.daemon), Rex research, one-hour soak, record
 
 ## 1. Current state
 
