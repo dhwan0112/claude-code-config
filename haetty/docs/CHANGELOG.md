@@ -25,6 +25,11 @@ another version is answered with both versions. `ssh-host.NAME.daemon = yes|no` 
 started on a host without `yes`. `haetty remote check HOST`: the remote daemon's protocol and sessions through the
 bridge. An Observe connection through a bridge sees hidden sessions as their id only.
 
+**Fixes (Linux and Windows):** a window started inside tmux (or another terminal) gave its tabs and workers that
+terminal's `TERM` and `TMUX` (and `COLORTERM`, `TERM_PROGRAM`), which won over haetty's own: an SSH tab's remote shell
+got `TERM=tmux-256color` and Claude Code lowered its colours on seeing `TMUX`; now every tab gets `TERM=xterm-256color`
+and no `TMUX` whatever the window was started from (since 0.1; found by 0.8.0's first candidate check, run in tmux).
+
 **Windows, unverified:** the bridge over the named pipe and under Windows' OpenSSH; the remote command is POSIX shell
 words (a Windows or fish login shell on the remote is not served yet); remote tabs in a Windows window (reference
 frames `remote-tab-lost`, `remote-tab-asks` not made there yet; ssh's questions cannot be answered on a remote tab's
