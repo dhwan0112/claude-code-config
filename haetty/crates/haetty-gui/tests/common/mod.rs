@@ -233,6 +233,7 @@ pub fn spec(program: &str, args: &[&str]) -> CreateSpec {
         claude_integration: false,
         shell_integration: false,
         ide_integration: false,
+        program_status: false,
         engine: String::new(),
     }
 }

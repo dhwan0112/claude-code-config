@@ -196,6 +196,7 @@ fn shell(d: &Daemon, home: &Path, program: &str, args: &[&str], env: &[(&str, St
             claude_integration: true,
             shell_integration: integration,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();

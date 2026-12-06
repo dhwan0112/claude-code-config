@@ -470,6 +470,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             keys: false,
             host: None,
             bridged: false,
+            status_only: false,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
     };
@@ -606,6 +607,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         keys: false,
         host: None,
         bridged: false,
+        status_only: false,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
     let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
@@ -679,6 +681,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         keys: false,
         host: None,
         bridged: false,
+        status_only: false,
     };
     let area = ROWS as usize;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -701,6 +704,22 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "ssh-tab-lost",
         Compose { tab_bar: Some(bar), panel: Some(panel), hint: Some(crate::hosts::LOST_LINE), ..compose(&s3) }.build(),
+        None,
+        None,
+    ));
+    let mut view = hosts_sample();
+    view.key("x", Some("x"), 20);
+    view.key("down", None, 20);
+    out.push((
+        "hosts-exit-node",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+    let (bar, panel, s5) = ssh_status_parts(&theme(), g, COLS, ROWS);
+    out.push((
+        "ssh-tab-status",
+        Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s5) }.build(),
         None,
         None,
     ));
@@ -1491,6 +1510,7 @@ fn update_connections_dumps() {
             keys: false,
             host: None,
             bridged: false,
+            status_only: false,
         };
         let (cols, rows_n) = (90u16, 20u16);
         let panel = crate::sidebar::draw(&m, 32, rows_n as usize, g).0;
@@ -1502,6 +1522,65 @@ fn update_connections_dumps() {
             png_wh(cv.width, cv.height, &rgba(&cv.pixels)),
         )
         .unwrap();
+    }
+}
+
+/// `docs/look/t1-*.png` (stage T1·P-R1): the Hosts screen with Tailscale's line, wide and narrow, armed and its
+/// exit-node list with the command Enter runs (wide), and SSH tabs marked from OSC 7501, in the three built-in themes.
+/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_tailnet_dumps -- --ignored`
+#[test]
+#[ignore]
+fn update_tailnet_dumps() {
+    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(None) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    for (theme_name, slug) in [
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let rows_n = 16u16;
+        let mut shoot = |name: String, cols: u16, c: Compose| {
+            let cv = render(&mut painter, &Compose { cols, rows: rows_n, ..c }.build(), None, None);
+            std::fs::write(dir.join(name), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+        };
+        for (size, cols) in [("wide", 110u16), ("narrow", 64u16)] {
+            let s = screen_in(&t, cols, rows_n, &["$ ", ""], Some((2, 0)));
+            let mut view = hosts_sample();
+            let draw = |v: &crate::hostview::HostView| Some((v.draw(cols as usize, rows_n as usize, g), None));
+            shoot(
+                format!("t1-hosts-{size}-{slug}.png"),
+                cols,
+                Compose { settings: draw(&view), ..compose(&s, &t.palette) },
+            );
+            if size == "narrow" {
+                continue;
+            }
+            view.key("u", Some("u"), 10);
+            shoot(
+                format!("t1-hosts-armed-{size}-{slug}.png"),
+                cols,
+                Compose { settings: draw(&view), ..compose(&s, &t.palette) },
+            );
+            view.key("escape", None, 10);
+            view.key("x", Some("x"), 10);
+            view.key("down", None, 10);
+            shoot(
+                format!("t1-exit-node-{size}-{slug}.png"),
+                cols,
+                Compose { settings: draw(&view), ..compose(&s, &t.palette) },
+            );
+        }
+        let cols = 90u16;
+        let (bar, panel, s) = ssh_status_parts(&t, g, cols, rows_n);
+        shoot(
+            format!("t1-ssh-tab-status-{slug}.png"),
+            cols,
+            Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s, &t.palette) },
+        );
     }
 }
 
@@ -1575,13 +1654,15 @@ fn update_hosts_dumps() {
 /// The Hosts screen's sample (stage P6): a machine in both sources, one from the config, one offline device.
 fn hosts_sample() -> crate::hostview::HostView {
     use crate::hosts::{Host, Source};
-    let h = |name: &str, address: &str, source, online, ts| Host {
+    let h = |name: &str, address: &str, source, online, ts: Option<bool>| Host {
         name: name.into(),
         source,
         address: address.into(),
         remote_command: false,
         online,
         tailscale_ssh: ts,
+        last_seen: (online == Some(false)).then(|| "2026-12-01".into()),
+        device: ts.map(|_| name.into()),
     };
     let mut v = crate::hostview::HostView::new("~/.ssh/config".into(), true);
     v.set_hosts(
@@ -1592,7 +1673,61 @@ fn hosts_sample() -> crate::hostview::HostView {
         ],
         true,
     );
+    v.set_tailnet(Some(crate::tailnet::Tailnet {
+        backend: "Running".into(),
+        exit_node: None,
+        exit_options: vec!["dirac".into(), "pauli".into()],
+    }));
     v
+}
+
+/// Stage T1·P-R1: an SSH tab whose program reported `blocked` with OSC 7501 (a `?` on another tab's place) and the
+/// sidebar of that tab saying where its marks come from.
+fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let tab = |name, attention, host: Option<&str>| TabView {
+        name,
+        exited: false,
+        attention,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: host.map(String::from),
+    };
+    let tabs = [
+        tab("kim@atlas: ~/run", Attention::None, Some("atlas")),
+        tab("kim@vanda: ~/md", Attention::Ask, Some("vanda")),
+        tab("kim@nscc: ~", Attention::Wait, Some("nscc")),
+    ];
+    let bar = ui::tab_bar(&tabs, 0, cols as usize, g);
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/run".into(),
+        root: "/home/u".into(),
+        branch: None,
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: Some("atlas"),
+        bridged: false,
+        status_only: true,
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let lines = ["kim@atlas:~/run$ claude", "", "> summarise the last job's log", "", "* Reading slurm-4412.out…"];
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, None);
+    (bar, panel, s)
 }
 
 /// Stage R2: a tab of pauli's haetty daemon, its host after the name and as the sidebar's lead.
@@ -1630,6 +1765,7 @@ fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         keys: false,
         host: Some("pauli"),
         bridged: true,
+        status_only: false,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -1679,6 +1815,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         keys: false,
         host: Some("pauli"),
         bridged: false,
+        status_only: false,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -1857,6 +1994,7 @@ fn update_lessons_dumps() {
                 keys: false,
                 host: None,
                 bridged: false,
+                status_only: false,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
             let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));

@@ -170,7 +170,7 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
-fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -213,6 +213,8 @@ pub struct Device {
     pub online: bool,
     /// The device runs Tailscale SSH (it published SSH host keys, `sshHostKeys`).
     pub ssh: bool,
+    /// The date an offline device was last seen (`LastSeen`, only present when offline), `YYYY-MM-DD`.
+    pub last_seen: Option<String>,
 }
 
 impl Device {
@@ -246,6 +248,11 @@ fn device(j: &Json) -> Option<Device> {
             .unwrap_or_default(),
         online: j.get("Online").and_then(Json::bool).unwrap_or(false),
         ssh: j.get("sshHostKeys").and_then(Json::arr).is_some_and(|a| !a.is_empty()),
+        last_seen: j
+            .get("LastSeen")
+            .and_then(Json::str)
+            .map(|t| t.split('T').next().unwrap_or_default().to_string())
+            .filter(|d| d.len() == 10 && !d.starts_with("0001")),
     };
     (!d.name.is_empty() || !d.dns.is_empty()).then_some(d)
 }
@@ -261,11 +268,16 @@ pub fn parse_tailscale(text: &str) -> Vec<Device> {
     out
 }
 
-/// The devices of the tailnet; empty when `tailscale` is not installed, not running or not logged in.
-pub fn tailscale_devices() -> Vec<Device> {
-    let mut c = Command::new("tailscale");
+/// The devices of the tailnet and its state; no state when `tailscale` is not installed, an empty `backend` when the
+/// command could not reach its daemon.
+pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
+    let Some(cmd) = crate::tailnet::command() else { return (vec![], None) };
+    let mut c = Command::new(cmd);
     c.args(["status", "--json"]);
-    output_within(c, ASK_FOR).map(|t| parse_tailscale(&t)).unwrap_or_default()
+    match output_within(c, ASK_FOR) {
+        Some(t) => (parse_tailscale(&t), Some(crate::tailnet::parse(&t).unwrap_or_default())),
+        None => (vec![], Some(Default::default())),
+    }
 }
 
 /// Where a row came from.
@@ -299,6 +311,10 @@ pub struct Host {
     pub online: Option<bool>,
     /// From Tailscale: it runs Tailscale SSH.
     pub tailscale_ssh: Option<bool>,
+    /// From Tailscale: the date an offline device was last seen.
+    pub last_seen: Option<String>,
+    /// From Tailscale: the name `tailscale ping` is given (its MagicDNS name or address).
+    pub device: Option<String>,
 }
 
 fn address(r: &Resolved) -> String {
@@ -325,6 +341,8 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             remote_command: r.remote_command,
             online: d.map(|i| devices[i].online),
             tailscale_ssh: d.map(|i| devices[i].ssh),
+            last_seen: d.and_then(|i| devices[i].last_seen.clone()),
+            device: d.map(|i| devices[i].target()),
         });
     }
     for d in devices.iter().zip(&used).filter(|(_, u)| !**u).map(|(d, _)| d) {
@@ -335,6 +353,8 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             remote_command: false,
             online: Some(d.online),
             tailscale_ssh: Some(d.ssh),
+            last_seen: d.last_seen.clone(),
+            device: Some(d.target()),
         });
     }
     out
@@ -342,10 +362,16 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
 
 /// Both sources read and merged (blocking: `ssh -G` once per config host, `tailscale status` once).
 pub fn read_all() -> Vec<Host> {
+    read_with_tailnet().0
+}
+
+/// [`read_all`] and the tailnet's state from the same `tailscale status`.
+pub fn read_with_tailnet() -> (Vec<Host>, Option<crate::tailnet::Tailnet>) {
     let names = config_path().map(|p| config_hosts(&p)).unwrap_or_default();
     let config: Vec<(String, Resolved)> =
         names.into_iter().map(|n| (n.clone(), resolve(&n).unwrap_or_default())).collect();
-    merge(&config, &tailscale_devices())
+    let (devices, tailnet) = tailscale_status();
+    (merge(&config, &devices), tailnet)
 }
 
 fn quote(s: &str) -> String {

@@ -110,6 +110,7 @@ impl Win {
             keys: self.sidebar_keys(),
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
+            status_only: tab.remote.is_none() && tab.program_status.is_some(),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
         if let Some(shown) = self.diff_shown() {
@@ -419,7 +420,9 @@ impl Win {
                 }
             }
             SidebarEvent::Tools(sid, dir, t) => self.tools_read(&sid, &dir, *t),
-            SidebarEvent::Hosts(list, tailscale) => self.hosts_read(list, tailscale),
+            SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
+            SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
+            SidebarEvent::Tailnet(t) => self.tailnet_read(t),
             SidebarEvent::Git(sid, sum, branch) => {
                 if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == sid) {
                     t.git_sum = Some(sum);

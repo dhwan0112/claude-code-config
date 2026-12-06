@@ -1402,6 +1402,7 @@ impl Daemon {
         cfg.size = GridSize::from(spec.size);
         cfg.pty.conpty_dir = Some(self.conpty_dir.clone());
         cfg.scrollback_limit = spec.scrollback_limit as usize;
+        cfg.program_status = spec.program_status;
         cfg.default_fg = from_rgb(spec.default_fg);
         cfg.default_bg = from_rgb(spec.default_bg);
         if let Ok(p) = <[[u8; 3]; 16]>::try_from(spec.palette.as_slice()) {

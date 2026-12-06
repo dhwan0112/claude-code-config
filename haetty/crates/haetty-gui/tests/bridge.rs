@@ -315,7 +315,8 @@ fn through_an_isolated_sshd_the_bridge_serves_a_second_instance() {
     let (code, text) = check("test-r");
     assert_eq!(code, Some(0), "{text}");
     assert!(
-        text.contains("test-r: haetty daemon (protocol 25") && text.contains(&format!("pid {remote_daemon}")),
+        text.contains(&format!("test-r: haetty daemon (protocol {}", haetty_proto::wire::VERSION))
+            && text.contains(&format!("pid {remote_daemon}")),
         "{text}"
     );
     let calls = std::fs::read_to_string(dir.join("ssh-calls")).unwrap();

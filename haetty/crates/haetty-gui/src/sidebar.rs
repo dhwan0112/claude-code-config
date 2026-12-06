@@ -141,6 +141,8 @@ pub struct Model<'a> {
     pub host: Option<&'a str>,
     /// The tab is a session of that host's haetty daemon (stage R2): the integration comes through the bridge.
     pub bridged: bool,
+    /// An SSH tab's program reported its state with OSC 7501 (stage T1·P-R1): its marks come from that.
+    pub status_only: bool,
 }
 
 /// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
@@ -491,7 +493,8 @@ fn shell_lead(o: &mut Out, m: &Model) {
         o.line(0, &[(h, g.strong, true)], None, Some(Hit::Sessions));
         o.line(0, &[("ssh", g.dim, false)], None, None);
         o.gap();
-        o.line(0, &[("remote: no integration (P7)", g.dim, false)], None, None);
+        let what = if m.status_only { "remote: OSC 7501 status" } else { "remote: no integration (P7)" };
+        o.line(0, &[(what, g.dim, false)], None, None);
         return;
     }
     let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
@@ -692,6 +695,7 @@ mod tests {
             keys: false,
             host: None,
             bridged: false,
+            status_only: false,
         }
     }
 

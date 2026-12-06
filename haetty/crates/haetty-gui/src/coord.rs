@@ -399,6 +399,7 @@ pub fn spec(
         claude_integration: cfg.claude_integration,
         shell_integration: false,
         ide_integration: false,
+        program_status: false,
         engine: cfg.engine.name().into(),
     };
     (spec, cfg.observe_workers)

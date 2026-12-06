@@ -222,6 +222,7 @@ impl Win {
             claude_integration: self.claude_integration,
             shell_integration: self.shell_integration,
             ide_integration: false,
+            program_status: false,
             engine: self.engine.name().into(),
         };
         let c = self.link_of(&host).and_then(Link::up).ok_or_else(|| "not connected".to_string())?;

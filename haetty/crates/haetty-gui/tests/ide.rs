@@ -148,6 +148,7 @@ fn create(d: &Daemon, h: &Path, program: &str, args: &[&str], ide: bool) -> Stri
             claude_integration: true,
             shell_integration: false,
             ide_integration: ide,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap()

@@ -100,6 +100,7 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
             claude_integration: true,
             shell_integration: false,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();
@@ -329,6 +330,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
             claude_integration: true,
             shell_integration: false,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();
@@ -419,6 +421,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
             claude_integration: true,
             shell_integration: false,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();

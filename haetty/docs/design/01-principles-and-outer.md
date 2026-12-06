@@ -152,6 +152,28 @@ away. Functions stay; what changes is when they are visible.
   types goes to ssh only, never shown or kept); `HOST: <why> · Enter to retry` after a refusal that will not change.
   A key typed meanwhile is not sent and the hint says `not sent: HOST is not connected`. Reference frames
   `remote-tab-lost`, `remote-tab-asks`; dumps `docs/look/r2-*` (three themes).
+- Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
+  `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
+  (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start
+  tailscaled` when the read fails), and the keys line adds `p: ping · u: up/down · x: exit node`. An offline device's
+  row adds `last seen YYYY-MM-DD` after `offline`; `p` on a device row puts the ping's answer (`ping: direct 3ms`,
+  `ping: relayed (DERP sin) 45ms`, `ping: no answer`) in that row's state place until the screen closes. `u` arms
+  `tailscale down` (Running, Starting) or `tailscale up` (any other state): the last row turns from dim to the strong
+  grey and reads `Enter runs: tailscale down (in a new tab)`; Enter runs it, any other key disarms. `x` replaces the
+  rows with the exit-node list (`Exit node · N devices can be one`, `no exit node` first, the one in use marked `·
+  in use`); the last row shows `tailscale set --exit-node=NAME` for the selected one and Enter runs it, Esc goes back.
+  A change runs in a new tab (a plain one-off tab named by its command) where `sudo`'s password or Tailscale's login
+  URL is the person's; when its command ends, `status` is read again, and if it said it needs root ("access denied")
+  the next change is shown as `sudo tailscale …` and run as `sudo` with tailscale's full path (Linux; Windows has no
+  sudo, a UAC prompt is the person's). Nothing of the admin console. No accent colour. Reference frames `hosts-overlay` (the line and the
+  keys), `hosts-exit-node`; dumps `docs/look/t1-*` (wide and narrow; armed and the exit-node list wide; three themes).
+- OSC 7501 marks (stage P-R1, approved with T1; decision 21; `docs/upstream/rex-program-status.md` §4): with
+  `program-status = on` (default off) the engine answers `OSC 7501 ; ?` and keeps a program's latest record. An SSH
+  tab (not a remote-daemon tab, not a hooked tab: those keep the hooks as the only source) shows the existing marks
+  from it: `blocked` the attention `?`, `done`, `idle` and `error` the waiting `●`, `working` and `clear` none; its
+  sidebar lead says `remote: OSC 7501 status` dim instead of `remote: no integration (P7)`. Observation only: no input
+  hold, no key refused, nothing run because of a sequence, the `msg` never logged or recorded. Reference frame
+  `ssh-tab-status`; dumps `docs/look/t1-ssh-tab-status-*`.
 - Console host (stage PW, approved 2026-12-03; Windows only): a tab whose session runs in Windows' own console host,
   because the ConPTY haetty ships could not be written or loaded, gets one dim `†` after its number in the tab bar,
   beside the observable `◦` and the messages' `✉` (no accent). The host never changes while a session lives, so the

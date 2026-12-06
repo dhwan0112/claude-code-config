@@ -1,11 +1,16 @@
 //! The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of the person's `~/.ssh/config` and the devices of
 //! `tailscale status` in one list, one row per machine. Greys only, the frame and keys of the other overlays. Enter
 //! connects in a new tab (the system's `ssh`), `c` connects and runs Claude Code there (`ssh-host.NAME.command` when
-//! set).
+//! set). With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state,
+//! when an offline device was last seen, `p` pings a device (the answer in its row), `u` arms `tailscale up` or
+//! `down` and `x` lists the exit nodes; the armed command stands on the last row and only Enter runs it.
+
+use std::collections::HashMap;
 
 use haetty_core::Cell;
 
 use crate::hosts::{Host, Source};
+use crate::tailnet::{self, Change, Tailnet};
 use crate::ui::{blank, fit, put, Greys};
 
 /// What a key asks of the window.
@@ -18,15 +23,21 @@ pub enum Key {
         host: Host,
         claude: bool,
     },
+    /// `tailscale ping` this device (a read, off the UI thread); the answer goes to [`HostView::pinged`].
+    Ping(String),
+    /// Run this change in a new tab.
+    Run(Change),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Row {
     Head,
     Keys,
+    Tail,
     Gap,
     Text(String),
     Host(usize),
+    Exit(Option<String>),
 }
 
 pub struct HostView {
@@ -41,6 +52,15 @@ pub struct HostView {
     pub note: Option<String>,
     /// Hosts with `ssh-host.NAME.daemon = yes`: Enter opens a tab of their haetty (stage R2).
     pub daemon_hosts: Vec<String>,
+    tailnet: Option<Tailnet>,
+    /// The last change said it needs root: the next one is shown and run with `sudo` (Linux).
+    pub sudo: bool,
+    armed: Option<Change>,
+    /// `x`: the exit-node list is shown instead of the hosts (the selection inside it).
+    exits: Option<usize>,
+    /// The host row selected when the exit-node list opened.
+    back: usize,
+    pings: HashMap<String, String>,
 }
 
 fn words_match(q: &str, text: &str) -> bool {
@@ -61,6 +81,12 @@ impl HostView {
             typing: false,
             note: None,
             daemon_hosts: vec![],
+            tailnet: None,
+            sudo: false,
+            armed: None,
+            exits: None,
+            back: 0,
+            pings: HashMap::new(),
         };
         v.fill();
         v
@@ -73,12 +99,62 @@ impl HostView {
         self.fill();
     }
 
+    /// The tailnet's state from the same read (`None`: `tailscale` is not installed).
+    pub fn set_tailnet(&mut self, t: Option<Tailnet>) {
+        let shift = t.is_some() as usize;
+        let before = self.tailnet.is_some() as usize;
+        self.selected = (self.selected + shift).saturating_sub(before);
+        self.tailscale = t.is_some();
+        self.tailnet = t;
+        self.fill();
+    }
+
+    /// A ping's answer for the device `name`.
+    pub fn pinged(&mut self, name: &str, text: String) {
+        self.pings.insert(name.to_string(), text);
+    }
+
+    /// The command Enter runs now, if one is armed or picked in the exit-node list.
+    pub fn armed(&self) -> Option<String> {
+        self.pending().map(|c| c.line(self.sudo))
+    }
+
+    fn pending(&self) -> Option<Change> {
+        if self.exits.is_some() {
+            return match self.rows.get(self.selected) {
+                Some(Row::Exit(n)) => Some(Change::ExitNode(n.clone())),
+                _ => None,
+            };
+        }
+        self.armed.clone()
+    }
+
+    fn exit_rows(&self) -> Vec<Row> {
+        let t = self.tailnet.as_ref();
+        let mut rows = vec![Row::Exit(None)];
+        rows.extend(t.map(|t| t.exit_options.clone()).unwrap_or_default().into_iter().map(|n| Row::Exit(Some(n))));
+        rows
+    }
+
     fn list(&self) -> &[Host] {
         self.hosts.as_deref().unwrap_or(&[])
     }
 
     fn fill(&mut self) {
-        let mut rows = vec![Row::Head, Row::Keys, Row::Gap];
+        let mut rows = vec![Row::Head, Row::Keys];
+        if self.tailnet.is_some() {
+            rows.push(Row::Tail);
+        }
+        rows.push(Row::Gap);
+        if let Some(at) = self.exits {
+            rows.extend(self.exit_rows());
+            self.rows = rows;
+            self.selected = (at + 4).min(self.rows.len() - 1);
+            if !self.pickable(self.selected) {
+                self.selected = 4;
+            }
+            return;
+        }
         match &self.hosts {
             None => rows.push(Row::Text("reading the SSH config and tailscale…".into())),
             Some(h) if h.is_empty() => {
@@ -110,7 +186,7 @@ impl HostView {
     }
 
     fn pickable(&self, i: usize) -> bool {
-        matches!(self.rows.get(i), Some(Row::Host(_)))
+        matches!(self.rows.get(i), Some(Row::Host(_) | Row::Exit(_)))
     }
 
     /// The selected host.
@@ -121,24 +197,50 @@ impl HostView {
         }
     }
 
-    fn state(h: &Host) -> String {
+    fn state(&self, h: &Host) -> String {
+        if let Some(p) = h.device.as_ref().and_then(|d| self.pings.get(d)) {
+            return p.clone();
+        }
         let online = match h.online {
             Some(true) => "online",
             Some(false) => "offline",
             None => "",
         };
+        let seen = h.last_seen.as_ref().filter(|_| h.online == Some(false)).map(|d| format!("last seen {d}"));
         let ssh = if h.tailscale_ssh == Some(true) { "tailscale ssh" } else { "" };
-        [online, ssh, h.source.name()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" · ")
+        [online, seen.as_deref().unwrap_or(""), ssh, h.source.name()]
+            .iter()
+            .filter(|s| !s.is_empty())
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" · ")
     }
 
     fn line(&self, r: &Row, w: usize) -> (String, bool, bool) {
         match r {
+            Row::Head if self.exits.is_some() => {
+                let n = self.tailnet.as_ref().map_or(0, |t| t.exit_options.len());
+                (format!("Exit node · {n} device{} can be one", if n == 1 { "" } else { "s" }), false, true)
+            }
+            Row::Keys if self.exits.is_some() => ("Enter: use it (shown below first) · Esc: back".into(), true, false),
+            Row::Tail => (self.tailnet.as_ref().map(tailnet::state_line).unwrap_or_default(), true, false),
+            Row::Exit(n) => {
+                let current = self.tailnet.as_ref().and_then(|t| t.exit_node.as_ref()) == n.as_ref();
+                let name = n.as_deref().unwrap_or("no exit node");
+                (format!("  {name}{}", if current { " · in use" } else { "" }), false, false)
+            }
             Row::Head => {
                 let n = self.list().len();
                 let src = if self.tailscale { format!("{} and tailscale", self.config) } else { self.config.clone() };
                 (format!("Hosts · {n} host{} · {src}", if n == 1 { "" } else { "s" }), false, true)
             }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
+            Row::Keys if self.tailnet.is_some() => (
+                "Enter: connect · c: connect and run claude · p: ping · u: up/down · x: exit node · /: filter · Esc"
+                    .into(),
+                true,
+                false,
+            ),
             Row::Keys => {
                 ("Enter: connect in a new tab · c: connect and run claude · /: filter · Esc".into(), true, false)
             }
@@ -150,7 +252,7 @@ impl HostView {
                 let aw = (w / 3).min(30);
                 let name = fit(&h.name, nw);
                 let addr = fit(&h.address, aw);
-                (format!("  {name:<nw$}  {addr:<aw$}  {}", Self::state(h)), h.online == Some(false), false)
+                (format!("  {name:<nw$}  {addr:<aw$}  {}", self.state(h)), h.online == Some(false), false)
             }
         }
     }
@@ -168,6 +270,9 @@ impl HostView {
     }
 
     fn command_line(&self) -> String {
+        if let Some(c) = self.armed() {
+            return format!("Enter runs: {c} (in a new tab)");
+        }
         match self.host() {
             Some(h) if h.source == Source::Tailscale && h.tailscale_ssh != Some(true) => {
                 format!("Enter runs: ssh {} (not in the SSH config; it does not run Tailscale SSH)", h.name)
@@ -212,7 +317,62 @@ impl HostView {
             self.follow(height);
             return Key::Stay;
         }
+        if let Some(at) = self.exits {
+            let n = self.exit_rows().len();
+            let k = match key {
+                "escape" | "q" => {
+                    self.exits = None;
+                    self.selected = self.back;
+                    Key::Stay
+                }
+                "down" | "j" => {
+                    self.exits = Some((at + 1).min(n - 1));
+                    Key::Stay
+                }
+                "up" | "k" => {
+                    self.exits = Some(at.saturating_sub(1));
+                    Key::Stay
+                }
+                "enter" => match self.pending() {
+                    Some(c) => {
+                        self.exits = None;
+                        self.selected = self.back;
+                        Key::Run(c)
+                    }
+                    None => Key::Stay,
+                },
+                _ => Key::Stay,
+            };
+            self.fill();
+            return k;
+        }
+        if let Some(c) = self.armed.take() {
+            self.fill();
+            return if key == "enter" { Key::Run(c) } else { Key::Stay };
+        }
         let k = match key {
+            "u" => {
+                self.armed = self.tailnet.as_ref().and_then(tailnet::toggle);
+                Key::Stay
+            }
+            "x" if self.tailnet.as_ref().is_some_and(|t| !t.backend.is_empty()) => {
+                let at = self.tailnet.as_ref().and_then(|t| {
+                    t.exit_node.as_ref().and_then(|e| t.exit_options.iter().position(|o| o == e)).map(|i| i + 1)
+                });
+                self.back = self.selected;
+                self.exits = Some(at.unwrap_or(0));
+                Key::Stay
+            }
+            "p" => match self.host().and_then(|h| h.device.clone()) {
+                Some(d) => {
+                    self.pings.insert(d.clone(), "ping…".into());
+                    Key::Ping(d)
+                }
+                None => {
+                    self.note = Some("p pings a Tailscale device; this host is not one".into());
+                    Key::Stay
+                }
+            },
             "escape" if !self.filter.is_empty() => {
                 self.filter.clear();
                 self.fill();
@@ -267,12 +427,13 @@ impl HostView {
             return rows;
         }
         let mut lines = self.lines(w.saturating_sub(4));
+        let head = if self.tailnet.is_some() { 3 } else { 2 };
         if let Some(n) = &self.note {
-            lines.insert(2, (n.clone(), true, false, false));
+            lines.insert(head, (n.clone(), true, false, false));
         }
         let body_h = h.saturating_sub(1);
-        let top: Vec<_> = lines.iter().take(2).cloned().collect();
-        let body = lines.iter().skip(2 + self.scroll.min(lines.len().saturating_sub(2)));
+        let top: Vec<_> = lines.iter().take(head).cloned().collect();
+        let body = lines.iter().skip(head + self.scroll.min(lines.len().saturating_sub(head)));
         for (row, (t, dim, strong, sel)) in rows.iter_mut().take(body_h).zip(top.iter().chain(body)) {
             let fg = if *strong || *sel {
                 g.strong
@@ -287,7 +448,8 @@ impl HostView {
             put(row, 2, &fit(t, w.saturating_sub(4)), fg, g.bg, *strong);
         }
         if h >= 3 {
-            put(&mut rows[h - 1], 2, &fit(&self.command_line(), w.saturating_sub(4)), g.dim, g.bg, false);
+            let fg = if self.armed().is_some() { g.strong } else { g.dim };
+            put(&mut rows[h - 1], 2, &fit(&self.command_line(), w.saturating_sub(4)), fg, g.bg, false);
         }
         rows
     }
@@ -298,7 +460,16 @@ mod tests {
     use super::*;
 
     fn host(name: &str, address: &str, source: Source, online: Option<bool>, ts: Option<bool>) -> Host {
-        Host { name: name.into(), source, address: address.into(), remote_command: false, online, tailscale_ssh: ts }
+        Host {
+            name: name.into(),
+            source,
+            address: address.into(),
+            remote_command: false,
+            online,
+            tailscale_ssh: ts,
+            last_seen: None,
+            device: ts.map(|_| name.into()),
+        }
     }
 
     fn view() -> HostView {
@@ -360,5 +531,47 @@ mod tests {
         assert!(t.iter().any(|l| l.starts_with("  work")) && !t.iter().any(|l| l.starts_with("  pauli")), "{t:?}");
         assert_eq!(v.key("escape", None, 20), Key::Stay, "Esc clears the filter first");
         assert_eq!(v.key("escape", None, 20), Key::Close);
+    }
+
+    #[test]
+    fn tailscale_changes_wait_for_enter() {
+        let mut v = view();
+        assert_eq!(v.key("u", Some("u"), 20), Key::Stay, "no tailnet read: nothing to arm");
+        assert_eq!(v.armed(), None);
+        v.set_tailnet(Some(Tailnet {
+            backend: "Running".into(),
+            exit_node: Some("pauli".into()),
+            exit_options: vec!["dirac".into(), "pauli".into()],
+        }));
+        assert_eq!(texts(&v)[2], "tailscale: Running · exit node pauli");
+        assert_eq!(v.key("u", Some("u"), 20), Key::Stay);
+        assert_eq!(v.command_line(), "Enter runs: tailscale down (in a new tab)");
+        assert_eq!(v.key("j", Some("j"), 20), Key::Stay, "another key disarms");
+        assert_eq!(v.armed(), None);
+        v.key("u", Some("u"), 20);
+        v.sudo = true;
+        assert_eq!(v.armed().as_deref(), Some("sudo tailscale down"));
+        assert_eq!(v.key("enter", None, 20), Key::Run(Change::Down));
+        v.sudo = false;
+        v.key("x", Some("x"), 20);
+        assert_eq!(v.armed().as_deref(), Some("tailscale set --exit-node=pauli"), "the one in use is selected");
+        assert!(texts(&v).iter().any(|l| l == "  pauli · in use"), "{:?}", texts(&v));
+        v.key("up", None, 20);
+        v.key("up", None, 20);
+        assert_eq!(v.armed().as_deref(), Some("tailscale set --exit-node="));
+        assert_eq!(v.key("escape", None, 20), Key::Stay);
+        assert_eq!(v.armed(), None, "Esc leaves the list and runs nothing");
+        v.key("x", Some("x"), 20);
+        v.key("k", Some("k"), 20);
+        assert_eq!(v.key("enter", None, 20), Key::Run(Change::ExitNode(Some("dirac".into()))));
+        assert_eq!(v.key("p", Some("p"), 20), Key::Ping("pauli".into()));
+        v.pinged("pauli", "ping: direct 3ms".into());
+        assert!(
+            texts(&v).iter().any(|l| l.starts_with("  pauli") && l.ends_with("ping: direct 3ms")),
+            "{:?}",
+            texts(&v)
+        );
+        v.key("down", None, 20);
+        assert_eq!(v.key("p", Some("p"), 20), Key::Stay, "a config-only host is no device");
     }
 }

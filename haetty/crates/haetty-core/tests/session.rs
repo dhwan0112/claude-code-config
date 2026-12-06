@@ -96,6 +96,41 @@ fn answers_startup_queries() {
 /// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
 #[cfg(unix)]
 #[test]
+fn osc_7501_is_answered_and_reported_only_when_turned_on() {
+    for on in [false, true] {
+        let mut cfg = config(command(&["python3", PROBE, "status"]));
+        cfg.size = GridSize::new(100, 30);
+        cfg.program_status = on;
+        let s = Session::spawn(cfg).expect("spawn");
+        let mut seen = wait_text(&s, "DONE", Duration::from_secs(20));
+        let line = line_with(&s, "STATUS=");
+        assert_eq!(line.starts_with("STATUS=\\e]7501;?\\e\\\\e[?62;"), on, "{line}");
+        assert!(line.contains("\\e[?62;"), "DA1 still answers: {line}");
+        while let Ok(ev) = s.events.recv_timeout(Duration::from_millis(300)) {
+            seen.push(ev);
+        }
+        let states: Vec<ProgramStatus> = seen
+            .iter()
+            .filter_map(|e| match e {
+                SessionEvent::ProgramStatus(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        let want = if on {
+            vec![
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
+                ProgramStatus { state: StatusState::Done, kind: None },
+            ]
+        } else {
+            vec![]
+        };
+        assert_eq!(states, want);
+    }
+}
+
+/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
+#[cfg(unix)]
+#[test]
 fn encodes_keys_mouse_paste_focus() {
     let s = spawn(&["python3", PROBE, "echo-input", "1006", "1003", "2004", "1004", "kitty=1"], 80, 30);
     wait_text(&s, "READY", Duration::from_secs(10));

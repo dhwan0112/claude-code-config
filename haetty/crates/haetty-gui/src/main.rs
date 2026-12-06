@@ -69,6 +69,7 @@ mod settings;
 mod sidebar;
 mod tabnames;
 mod tabsets;
+mod tailnet;
 mod tasks;
 mod titlebar;
 mod tokens;

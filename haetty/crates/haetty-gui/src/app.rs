@@ -95,8 +95,12 @@ pub enum SidebarEvent {
     Git(String, crate::sidebar::GitSummary, Option<String>),
     /// What Claude Code has connected for a folder (session id, folder; stage P5).
     Tools(String, String, Box<haetty_cc::toolset::Toolset>),
-    /// The Hosts screen's list and whether `tailscale` is installed (stage P6).
-    Hosts(Vec<crate::hosts::Host>, bool),
+    /// The Hosts screen's list and the tailnet's state, `None` when `tailscale` is not installed (stages P6, T1).
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    /// `tailscale ping`'s answer for a device (stage T1).
+    Ping(String, String),
+    /// `tailscale status` read again after a change's tab ended (stage T1).
+    Tailnet(Option<crate::tailnet::Tailnet>),
 }
 
 pub struct App {
@@ -172,6 +176,8 @@ struct Tab {
     patches: app_inline::TabPatches,
     /// A tab of another machine's daemon (stage R2).
     remote: Option<app_remote::Remote>,
+    /// The program's own OSC 7501 record (`program-status = on`; stage T1·P-R1): an SSH tab's mark.
+    program_status: Option<haetty_core::ProgramStatus>,
 }
 
 impl Tab {
@@ -208,6 +214,14 @@ impl Tab {
 
     fn attention(&self) -> Attention {
         self.claude.as_ref().map_or(Attention::None, |c| c.attention)
+    }
+
+    /// The tab bar's mark: the hooks' attention, or for an SSH tab without them its program's OSC 7501 record.
+    fn mark(&self) -> Attention {
+        if self.claude.is_some() || self.remote.is_some() || self.host_label().is_none() || self.exited.is_some() {
+            return self.attention();
+        }
+        status_mark(self.program_status)
     }
 
     /// Program input is refused: a permission dialog is open or was answered and its turn has not ended (K1).
@@ -385,6 +399,7 @@ struct Win {
     claude_integration: bool,
     shell_integration: bool,
     ide_integration: bool,
+    program_status: bool,
     /// `restore-claude = resume` (stage PH, H1).
     restore_claude: bool,
     restore_claude_args: bool,
@@ -422,6 +437,9 @@ struct Win {
     conn_view: Option<crate::connview::ConnView>,
     /// The Hosts screen (stage P6).
     host_view: Option<crate::hostview::HostView>,
+    /// Stage T1: the tab running the last Tailscale change, and whether one said it needs root.
+    tailscale_change: Option<String>,
+    tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
     /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
@@ -651,6 +669,7 @@ impl App {
             claude_integration: self.opts.config.claude_integration,
             shell_integration: self.opts.config.shell_integration,
             ide_integration: self.opts.config.ide_integration,
+            program_status: self.opts.config.program_status,
             restore_claude: self.opts.config.restore_claude,
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
@@ -668,6 +687,8 @@ impl App {
             session_view: None,
             conn_view: None,
             host_view: None,
+            tailscale_change: None,
+            tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
             lessons: Default::default(),
@@ -1159,6 +1180,7 @@ impl Win {
             shell_integration: self.shell_integration,
             ide_integration: self.ide_integration && !spec.plain,
             engine: self.engine.name().into(),
+            program_status: self.program_status,
         };
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
@@ -1243,6 +1265,7 @@ impl Win {
             waiting_since: None,
             patches: Default::default(),
             remote,
+            program_status: None,
         };
         let folder = tab.spec.cwd.clone().unwrap_or_default();
         tab.task =
@@ -2199,7 +2222,7 @@ impl Win {
                 .map(|(n, t)| TabView {
                     name: n,
                     exited: t.exited.is_some(),
-                    attention: t.attention(),
+                    attention: t.mark(),
                     observed: t.observable,
                     clear: self.clear_mark(t),
                     mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
@@ -3114,6 +3137,9 @@ impl ApplicationHandler<UserEvent> for App {
                     return;
                 }
                 win.tabs[i].exited = Some(status.code);
+                if win.tailscale_change.as_deref() == Some(sid.as_str()) {
+                    win.tailscale_change_ended(i, status.code);
+                }
                 if win.tabs[i].dropped() {
                     log::info!("tab {} ({sid}): the connection dropped", i + 1);
                     win.recompose();
@@ -3141,6 +3167,11 @@ impl ApplicationHandler<UserEvent> for App {
             SessionEvent::ClipboardWrite(text) => {
                 log::debug!("clipboard write from application: {} bytes", text.len());
                 win.clipboard.set(text);
+            }
+            SessionEvent::ProgramStatus(p) => {
+                win.tabs[i].program_status = Some(p);
+                log::debug!("tab {} ({sid}): program status {}, mark {:?}", i + 1, p.state.name(), win.tabs[i].mark());
+                win.recompose();
             }
             SessionEvent::Pwd(_)
             | SessionEvent::Notification { .. }
@@ -3451,6 +3482,16 @@ fn edit_arrived(old: Option<&ClaudeInfo>, new: Option<&ClaudeInfo>) -> Option<St
     (new.edits > old.edits).then(|| new.last_edit.as_ref().map(|m| m.path.clone())).flatten()
 }
 
+/// An OSC 7501 record as a tab mark: `blocked` asks, `done`, `idle` and `error` wait, `working` and `clear` none.
+fn status_mark(p: Option<haetty_core::ProgramStatus>) -> Attention {
+    use haetty_core::StatusState as S;
+    match p.map(|p| p.state) {
+        Some(S::Blocked) => Attention::Ask,
+        Some(S::Done | S::Idle | S::Error) => Attention::Wait,
+        Some(S::Working | S::Clear) | None => Attention::None,
+    }
+}
+
 fn after_edit_allowed(on: bool, asking: bool, attention: Attention, ui_busy: bool) -> bool {
     on && !asking && attention != Attention::Ask && !ui_busy
 }
@@ -3532,7 +3573,7 @@ mod tests {
         }
     }
 
-    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, step_index};
+    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, status_mark, step_index};
     use crate::diffview::{DiffFile, DiffLayoutPref, DiffView, Key as DKey, Layout as DLayout};
     use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, Secret, SnapStatus};
 
@@ -3644,6 +3685,23 @@ mod tests {
         assert!(!after_edit_allowed(false, false, Attention::None, false));
         assert!(!after_edit_allowed(true, true, Attention::None, false));
         assert!(!after_edit_allowed(true, false, Attention::Ask, false));
+    }
+
+    #[test]
+    fn an_osc_7501_record_is_a_mark_only() {
+        use haetty_core::{ProgramStatus, StatusKind, StatusState};
+        let p = |state, kind| Some(ProgramStatus { state, kind });
+        assert_eq!(status_mark(None), Attention::None);
+        assert_eq!(status_mark(p(StatusState::Blocked, Some(StatusKind::Permission))), Attention::Ask);
+        assert_eq!(status_mark(p(StatusState::Done, None)), Attention::Wait);
+        assert_eq!(status_mark(p(StatusState::Idle, None)), Attention::Wait);
+        assert_eq!(status_mark(p(StatusState::Error, None)), Attention::Wait);
+        assert_eq!(status_mark(p(StatusState::Working, None)), Attention::None);
+        assert_eq!(status_mark(p(StatusState::Clear, None)), Attention::None);
+        let src = include_str!("app.rs");
+        let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
+        let asking = &asking[..asking.find("\n    }\n").unwrap()];
+        assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
     }
 

@@ -33,7 +33,7 @@ use std::time::Duration;
 use crossbeam_channel::{bounded, unbounded, Receiver, Sender};
 
 pub use haetty_pty::{is_system_console_host, CommandSpec, ExitStatus, PtyOptions, PtySize};
-pub use osc::Progress;
+pub use osc::{ProgramStatus, Progress, StatusKind, StatusState};
 pub use types::*;
 
 use engine::{Cmd, EngineConfig};
@@ -111,6 +111,9 @@ pub struct SessionConfig {
     pub raw_log: Option<PathBuf>,
     /// The terminal engine (DESIGN.md §10.4).
     pub engine: vt::EngineKind,
+    /// Answer the Program Status Protocol's probe (`OSC 7501 ; ?`) and emit
+    /// [`SessionEvent::ProgramStatus`] for the program's own record.
+    pub program_status: bool,
 }
 
 impl SessionConfig {
@@ -131,6 +134,7 @@ impl SessionConfig {
             trace_replies: false,
             raw_log: None,
             engine: vt::EngineKind::default_kind(),
+            program_status: false,
         };
         c.apply_theme(&theme::Theme::default());
         c
@@ -162,6 +166,8 @@ pub enum SessionEvent {
         body: String,
     },
     Progress(Progress),
+    /// The program's OSC 7501 record (only with `program_status`).
+    ProgramStatus(ProgramStatus),
     /// Bytes sent back to the application in answer to a query (only with
     /// `trace_replies`).
     Reply(Vec<u8>),
@@ -290,6 +296,7 @@ impl Session {
             trace_replies: cfg.trace_replies,
             raw_log,
             engine: cfg.engine,
+            program_status: cfg.program_status,
         };
         let writer = spawned.writer;
         let control = spawned.control;

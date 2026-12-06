@@ -80,6 +80,9 @@ set the mark too: the mark is advisory, as the title is.
 
 ## 4. Proposal (P-R1 decided 2026-12-05: done in stage T1·P-R1; the conditions are in STAGES.md "R, T and D")
 
+Done 2026-12-06 (stage T1·P-R1; DESIGN §2 "OSC 7501 marks"): as proposed, with the sidebar line `remote: OSC 7501
+status` (the proposed text did not fit the panel); wire protocol 26 carries the record and the setting.
+
 - **P-R1 (observe only).** The engine answers `OSC 7501 ; ?` with `?` and keeps the latest record per tab; an SSH tab
   without the remote daemon shows the tab mark from `state`/`kind` (the same marks as a hooked tab: busy, attention),
   and the sidebar line `remote: no integration (P7)` becomes `remote: status only (OSC 7501)`. Hooked tabs (local, or

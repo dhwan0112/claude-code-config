@@ -117,6 +117,7 @@ fn fake(client: &Client, dir: &Path, name: &str) -> Fake {
             claude_integration: true,
             shell_integration: false,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();

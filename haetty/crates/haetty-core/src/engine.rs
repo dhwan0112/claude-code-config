@@ -164,7 +164,10 @@ pub(crate) struct EngineConfig {
     pub trace_replies: bool,
     pub raw_log: Option<File>,
     pub engine: crate::vt::EngineKind,
+    pub program_status: bool,
 }
+
+const STATUS_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
 
 pub(crate) fn run(
     cfg: EngineConfig,
@@ -302,10 +305,20 @@ pub(crate) fn run(
                         let _ = f.write_all(&data);
                     }
                     for ev in st.osc.feed(&data) {
-                        let _ = events.send(match ev {
+                        let ev = match ev {
                             OscEvent::Notification { title, body } => SessionEvent::Notification { title, body },
                             OscEvent::Progress(p) => SessionEvent::Progress(p),
-                        });
+                            OscEvent::ProgramStatus(p) if cfg.program_status => SessionEvent::ProgramStatus(p),
+                            OscEvent::ProgramStatusProbe if cfg.program_status => {
+                                out.reply(STATUS_REPLY);
+                                if cfg.trace_replies {
+                                    let _ = events.send(SessionEvent::Reply(STATUS_REPLY.to_vec()));
+                                }
+                                continue;
+                            }
+                            OscEvent::ProgramStatus(_) | OscEvent::ProgramStatusProbe => continue,
+                        };
+                        let _ = events.send(ev);
                     }
                     term.feed(&data);
                     st.dirty = true;

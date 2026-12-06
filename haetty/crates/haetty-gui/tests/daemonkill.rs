@@ -120,6 +120,7 @@ fn tab(h: &Path, program: &str, args: &[&str], extra_path: &[String], shell_inte
         claude_integration: true,
         shell_integration,
         ide_integration: false,
+        program_status: false,
         engine: String::new(),
     }
 }

@@ -142,6 +142,9 @@ pub struct Config {
     pub shell_integration: bool,
     /// `ide-integration = true`: haetty acts as Claude Code's editor in new tabs (DESIGN.md §13.9).
     pub ide_integration: bool,
+    /// `program-status = on`: new tabs answer OSC 7501's probe and mark an SSH tab from its program's record
+    /// (stage T1·P-R1, docs/upstream/rex-program-status.md §4).
+    pub program_status: bool,
     /// What a finished mouse selection is copied to (`copy-on-select`).
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
@@ -212,6 +215,7 @@ impl Default for Config {
             claude_integration: true,
             shell_integration: true,
             ide_integration: false,
+            program_status: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
@@ -715,6 +719,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration`",
         line: "Edit and Write proposals also show in haetty's diff overlay (unofficial protocol).",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "program-status",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers",
+        line: "SSH tabs get their marks from the program's OSC 7501 reports (observation only).",
         group: Group::Claude,
         when: When::NextStart,
         panel: true,
@@ -1287,6 +1303,7 @@ impl Config {
             "claude-integration" => self.claude_integration = flag(),
             "shell-integration" => self.shell_integration = text() == "auto",
             "ide-integration" => self.ide_integration = flag(),
+            "program-status" => self.program_status = text() == "on",
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -1408,6 +1425,7 @@ impl Config {
             "claude-integration" => b(self.claude_integration),
             "shell-integration" => (if self.shell_integration { "auto" } else { "off" }).into(),
             "ide-integration" => b(self.ide_integration),
+            "program-status" => (if self.program_status { "on" } else { "off" }).into(),
             "copy-on-select" => match self.copy_on_select {
                 CopyOnSelect::Off => "false",
                 CopyOnSelect::Primary => "true",
@@ -1776,6 +1794,7 @@ mod tests {
             claude_integration: true,
             shell_integration: true,
             ide_integration: false,
+            program_status: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),

@@ -12,12 +12,13 @@ use std::io::{self, Read, Write};
 
 use haetty_core::{
     Cell, CellFlags, Cursor, CursorShape, GridSize, Key, KeyAction, KeyInput, Modes, Mods, MouseAction, MouseButton,
-    MouseInput, Progress, Rgb, ScrollTo, Scrollbar, SessionEvent, Snapshot, TextRow, TextRows, Underline, Width,
+    MouseInput, ProgramStatus, Progress, Rgb, ScrollTo, Scrollbar, SessionEvent, Snapshot, TextRow, TextRows,
+    Underline, Width,
 };
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 25;
+pub const VERSION: u32 = 26;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -166,6 +167,8 @@ pub struct CreateSpec {
     /// The terminal engine, `ghostty` or `native` (empty: the daemon's
     /// default; DESIGN.md §10.4). Version 9.
     pub engine: String,
+    /// Answer OSC 7501's probe and report the program's record (`program-status = on`). Version 26.
+    pub program_status: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -901,9 +904,20 @@ pub enum WireEvent {
     Pwd(String),
     Bell,
     ClipboardWrite(String),
-    Notification { title: Option<String>, body: String },
+    Notification {
+        title: Option<String>,
+        body: String,
+    },
     Progress(WireProgress),
-    Exited { code: Option<u32>, signal: Option<String> },
+    /// OSC 7501: `state` and, with `blocked`, `kind` (names of the protocol, revision 0.4). Version 26.
+    ProgramStatus {
+        state: String,
+        kind: Option<String>,
+    },
+    Exited {
+        code: Option<u32>,
+        signal: Option<String>,
+    },
     Error(String),
 }
 
@@ -1412,6 +1426,9 @@ pub fn event_to_wire(e: &SessionEvent) -> Option<WireEvent> {
             Progress::Indeterminate => WireProgress::Indeterminate,
             Progress::Paused(n) => WireProgress::Paused(n),
         }),
+        SessionEvent::ProgramStatus(p) => {
+            WireEvent::ProgramStatus { state: p.state.name().into(), kind: p.kind.map(|k| k.name().into()) }
+        }
         SessionEvent::Exited(s) => WireEvent::Exited { code: s.code, signal: s.signal.clone() },
         SessionEvent::Error(e) => WireEvent::Error(e.clone()),
         SessionEvent::Wakeup | SessionEvent::Reply(_) => return None,
@@ -1432,6 +1449,10 @@ pub fn wire_to_event(e: WireEvent) -> SessionEvent {
             WireProgress::Indeterminate => Progress::Indeterminate,
             WireProgress::Paused(n) => Progress::Paused(n),
         }),
+        WireEvent::ProgramStatus { state, kind } => match ProgramStatus::from_names(&state, kind.as_deref()) {
+            Some(p) => SessionEvent::ProgramStatus(p),
+            None => SessionEvent::Error(format!("unknown program status {state}")),
+        },
         WireEvent::Exited { code, signal } => SessionEvent::Exited(haetty_core::ExitStatus { code, signal }),
         WireEvent::Error(e) => SessionEvent::Error(e),
     }
@@ -1468,7 +1489,17 @@ mod tests {
             HelloRead::Hello { role: Role::Observe, name: "x".into(), via: Via::Bridge { env } }
         );
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
-        assert_eq!(version, 25, "a daemon of version 24 reads the version of a new Hello and refuses it");
+        assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
+
+        let mut of25 = vec![];
+        let hello25 =
+            ClientMsg::Hello { magic: MAGIC, version: 25, role: Role::Control, name: "gui".into(), via: Via::Direct };
+        write_msg(&mut of25, &hello25).unwrap();
+        assert_eq!(
+            read_hello(&mut &of25[..]).unwrap(),
+            HelloRead::Version(25),
+            "0.8.0 (25) and this (26) refuse each other"
+        );
 
         let mut other = vec![];
         write_msg(&mut other, &ClientMsg::ListSessions).unwrap();

@@ -132,6 +132,7 @@ fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
             claude_integration: false,
             shell_integration: false,
             ide_integration: false,
+            program_status: false,
             engine: String::new(),
         })
         .unwrap();

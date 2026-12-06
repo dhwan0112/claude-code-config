@@ -1,6 +1,8 @@
 //! Side-channel scanner for OSC sequences that libghostty-vt parses but does
 //! not surface through `Terminal` callbacks: desktop notifications (OSC 9,
-//! OSC 777;notify, OSC 99) and ConEmu-style progress (OSC 9;4).
+//! OSC 777;notify, OSC 99), ConEmu-style progress (OSC 9;4) and the Program
+//! Status Protocol (OSC 7501, revision 0.4: the state of a program's own
+//! record, never its `msg` or `title`).
 //!
 //! The scanner only observes the byte stream; the same bytes still go to the
 //! terminal. It is streaming: sequences split across reads are reassembled.
@@ -20,11 +22,86 @@ pub enum Progress {
     Paused(u8),
 }
 
+/// `state` of an OSC 7501 record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusState {
+    Idle,
+    Working,
+    Done,
+    Blocked,
+    Error,
+    Clear,
+}
+
+/// `kind` of a `blocked` OSC 7501 record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusKind {
+    Permission,
+    Question,
+    Auth,
+}
+
+/// A program's top-level OSC 7501 record (one without an `id`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramStatus {
+    pub state: StatusState,
+    pub kind: Option<StatusKind>,
+}
+
+impl StatusKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            StatusKind::Permission => "permission",
+            StatusKind::Question => "question",
+            StatusKind::Auth => "auth",
+        }
+    }
+}
+
+impl ProgramStatus {
+    /// From the protocol's names of `state` and `kind`; `None` for a state it does not define.
+    pub fn from_names(state: &str, kind: Option<&str>) -> Option<ProgramStatus> {
+        let state = match state {
+            "idle" => StatusState::Idle,
+            "working" => StatusState::Working,
+            "done" => StatusState::Done,
+            "blocked" => StatusState::Blocked,
+            "error" => StatusState::Error,
+            "clear" => StatusState::Clear,
+            _ => return None,
+        };
+        let kind = match (state, kind) {
+            (StatusState::Blocked, Some("permission")) => Some(StatusKind::Permission),
+            (StatusState::Blocked, Some("question")) => Some(StatusKind::Question),
+            (StatusState::Blocked, Some("auth")) => Some(StatusKind::Auth),
+            _ => None,
+        };
+        Some(ProgramStatus { state, kind })
+    }
+}
+
+impl StatusState {
+    pub fn name(self) -> &'static str {
+        match self {
+            StatusState::Idle => "idle",
+            StatusState::Working => "working",
+            StatusState::Done => "done",
+            StatusState::Blocked => "blocked",
+            StatusState::Error => "error",
+            StatusState::Clear => "clear",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OscEvent {
     Notification { title: Option<String>, body: String },
     Progress(Progress),
+    ProgramStatus(ProgramStatus),
+    ProgramStatusProbe,
 }
+
+const MAX_STATUS: usize = 4096;
 
 const MAX_OSC: usize = 64 * 1024;
 
@@ -175,8 +252,35 @@ fn parse(s: &str) -> Option<OscEvent> {
                 Some(OscEvent::Notification { title: None, body: payload.to_owned() })
             }
         }
+        "7501" => parse_status(rest),
         _ => None,
     }
+}
+
+fn parse_status(rest: &str) -> Option<OscEvent> {
+    if rest.len() > MAX_STATUS {
+        return None;
+    }
+    if rest == "?" || rest.starts_with("?:") {
+        return Some(OscEvent::ProgramStatusProbe);
+    }
+    let (mut state, mut kind, mut id) = (None, None, false);
+    for pair in rest.split(':') {
+        let Some((k, v)) = pair.split_once('=') else { continue };
+        if v.is_empty() || !v.bytes().all(|b| b.is_ascii_alphanumeric() || b"_.,+/=-".contains(&b)) {
+            continue;
+        }
+        match k {
+            "state" => state = Some(v),
+            "kind" => kind = Some(v),
+            "id" => id = true,
+            _ => {}
+        }
+    }
+    if id {
+        return None;
+    }
+    ProgramStatus::from_names(state?, kind).map(OscEvent::ProgramStatus)
 }
 
 fn parse_progress(p: &str) -> Option<Progress> {
@@ -231,6 +335,37 @@ mod tests {
         let mut s = OscScanner::new();
         assert!(s.feed(b"\x1b]0;title\x07\x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\").is_empty());
         assert!(s.feed(b"\x1b]9;9;C:\\\\path\x07").is_empty());
+    }
+
+    #[test]
+    fn program_status_7501() {
+        let mut s = OscScanner::new();
+        let st = |state, kind| vec![OscEvent::ProgramStatus(ProgramStatus { state, kind })];
+        assert_eq!(s.feed(b"\x1b]7501;?\x1b\\"), vec![OscEvent::ProgramStatusProbe]);
+        assert_eq!(
+            s.feed(b"\x1b]7501;state=working:app=brew:msg=SW5zdGFsbGluZyB1cGRhdGVz\x1b\\"),
+            st(StatusState::Working, None)
+        );
+        assert_eq!(
+            s.feed(b"\x1b]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\x07"),
+            st(StatusState::Blocked, Some(StatusKind::Permission))
+        );
+        assert_eq!(
+            s.feed(b"\x1b]7501;kind=question:state=done\x07"),
+            st(StatusState::Done, None),
+            "kind only with blocked"
+        );
+        assert_eq!(s.feed(b"\x1b]7501;state=idle:state=error\x07"), st(StatusState::Error, None), "the last key wins");
+        assert_eq!(s.feed(b"\x1b]7501;state=clear\x07"), st(StatusState::Clear, None));
+        assert!(
+            s.feed(b"\x1b]7501;state=working:id=build/1\x07").is_empty(),
+            "a child record is not the program's own"
+        );
+        assert!(s.feed(b"\x1b]7501;state=sleeping\x07").is_empty());
+        assert!(s.feed(b"\x1b]7501;app=x\x07").is_empty(), "state is required");
+        assert!(s.feed(b"\x1b]7501;state=wor king\x07").is_empty());
+        let long = format!("\x1b]7501;state=done:msg={}\x07", "A".repeat(4100));
+        assert!(s.feed(long.as_bytes()).is_empty());
     }
 
     #[test]
