@@ -91,3 +91,4 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   inherit them, so a check of a tab's environment sees whether haetty's own values win (R2's first candidate check
   found a window passing them on, 0.7.1 too; fixed in `199ab35`). Do not scrub them in the scripts: that would hide
   the case again.
+- A soak's binary rebuilt under it (a cargo build into the shared target) changes the protocol mid-run: soak.sh now runs a copy (RULES #149).

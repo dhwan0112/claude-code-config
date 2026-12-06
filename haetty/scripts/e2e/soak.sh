@@ -29,6 +29,7 @@ SOAK_LIMIT=${SOAK_LIMIT:-800000}
 # The sample interval (s): 300 for the hour; the short soak (soak-short.sh, 600 s) samples every 30 s.
 SOAK_SAMPLE_S=${SOAK_SAMPLE_S:-300}
 W=$HAETTY_RUN/soak; haetty_guard $W; mkdir -p $W/rt $W/state/tabs $W/cfg $W/bin $W/claude; chmod 700 $W/rt
+mkdir -p $W/exe; cp "$BIN" $W/exe/haetty; BIN=$W/exe/haetty
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg
 export HAETTY_LOG=info HAETTY_LOG_FILE=$W/gui.log CLAUDE_CONFIG_DIR=$W/claude
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
