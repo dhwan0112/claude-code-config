@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage t1-pr1 (branch `haetty/t1-pr1`, worktree `~/projects/claude-code-config-wt/t1-pr1`). Remaining: soak verdict band for libghostty (separate commit), then T1 and P-R1
+
 ## 1. Current state
 
 - **0.8.0 candidate = `e47b335`** (R0·R1 and R2, protocol 25; candidate check passed 2026-12-06; the one-hour soak's
