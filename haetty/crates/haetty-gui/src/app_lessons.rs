@@ -1,11 +1,12 @@
-//! The window's side of the lessons (stage PL, DESIGN.md §13): the active tab's lessons file read when it changes, the
+//! The window's side of the lessons (stage PL, DESIGN.md §13): the active tab's lessons file as the daemon of its
+//! machine reads it when it changes (`Query::GetLessons`, stage R3; another machine's are shown, not changed), the
 //! correction mark, the note line, the Lessons overlay and its keys, a worker's report turning its group encoded. A
 //! child of `app.rs` (it reaches `Win`'s fields); the files are `haetty_cc::lessons`, the drawing `crate::lessonview`.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use haetty_cc::lessons::{self, Book, Rules, State};
+use haetty_proto::query::{Lessons, Query};
 use haetty_proto::wire::{Correction, EditMeta, EditView, Secret, SnapStatus};
 
 use crate::keymap::Chord;
@@ -19,22 +20,23 @@ use super::{now_ms, Win};
 /// The largest text file the read-only view shows.
 const MAX_VIEW: u64 = 1 << 20;
 
-/// The active tab's lessons: its file, the repository and `docs/RULES.md`'s counts, read again when a file changes.
+/// The active tab's lessons: its file, the repository and `docs/RULES.md`'s counts, asked again each second and
+/// answered in full when a file changed.
 #[derive(Default)]
 pub(super) struct LessonsState {
+    /// The tab they belong to (`Tab::key`).
+    key: String,
     dir: String,
+    /// Another machine's lessons: shown, never written from here.
+    host: Option<String>,
     pub(super) path: PathBuf,
     pub(super) root: Option<PathBuf>,
     pub(super) book: Book,
     pub(super) rules: Option<Rules>,
     pub(super) reasons: Vec<(String, String)>,
-    stamp: Option<(Option<SystemTime>, Option<SystemTime>)>,
+    stamp: u64,
     mark: bool,
     waiting: usize,
-}
-
-fn mtime(p: &Path) -> Option<SystemTime> {
-    std::fs::metadata(p).and_then(|m| m.modified()).ok()
 }
 
 fn git_text(root: &Path, spec: &str) -> Option<String> {
@@ -52,29 +54,68 @@ impl Win {
             || self.host_view.is_some()
     }
 
-    /// Reads the active tab's lessons again when its folder or a file changed; true when anything shown changed.
+    /// Asks the daemon of the active tab's machine for its lessons (in full when a file changed since the last
+    /// answer); a tab other than the last one's starts empty. True when anything shown changed now.
     pub(super) fn refresh_lessons(&mut self) -> bool {
-        let dir = self.tab().folder().unwrap_or_default();
-        if dir.is_empty() {
-            let had = self.lessons.book != Book::default() || self.lessons.rules.is_some();
-            self.lessons = LessonsState::default();
-            return had;
+        let i = self.active;
+        let key = self.tabs[i].key();
+        let mut changed = false;
+        if key != self.lessons.key {
+            changed = self.lessons.book != Book::default() || self.lessons.rules.is_some();
+            self.lessons = LessonsState { key, ..LessonsState::default() };
         }
-        let (path, root) = lessoncli::place(Path::new(&dir));
-        let rules_path = lessoncli::rules_file(Path::new(&dir), root.as_deref());
-        let stamp = (mtime(&path), rules_path.as_deref().and_then(mtime));
-        if dir == self.lessons.dir && self.lessons.stamp == Some(stamp) {
+        self.lessons.dir = self.tabs[i].place().unwrap_or_default();
+        self.lessons.host = self.host_of(i);
+        let q = Query::GetLessons { session: self.tabs[i].session.id.clone(), known: self.lessons.stamp };
+        self.ask_tab(i, q);
+        changed
+    }
+
+    /// Reads the lessons again at once (after a change made here).
+    fn reread_lessons(&mut self) {
+        self.lessons.stamp = 0;
+        self.refresh_lessons();
+    }
+
+    /// The daemon's answer for the active tab; true when anything shown changed.
+    pub(super) fn lessons_answered(&mut self, session: &str, answer: Option<Box<Lessons>>) -> bool {
+        if self.tab().session.id != session || self.tab().key() != self.lessons.key {
             return false;
         }
         let l = &mut self.lessons;
-        l.book = lessons::read(&path).unwrap_or_default();
-        l.rules = rules_path.and_then(|p| std::fs::read_to_string(p).ok()).map(|t| lessons::rules_summary(&t));
-        l.dir = dir;
-        l.path = path;
-        l.root = root;
-        l.stamp = Some(stamp);
+        match answer {
+            None => {
+                let had = l.book != Book::default() || l.rules.is_some();
+                l.book = Book::default();
+                l.rules = None;
+                l.path = PathBuf::new();
+                l.root = None;
+                l.stamp = 0;
+                return had;
+            }
+            Some(a) if a.unchanged && a.stamp == l.stamp => return false,
+            Some(a) => {
+                l.book = Book::parse(&a.book.0);
+                l.rules = a.rules;
+                l.path = PathBuf::from(&a.path);
+                l.root = a.root.as_ref().map(PathBuf::from);
+                l.stamp = if a.unchanged { 0 } else { a.stamp };
+            }
+        }
         if let Some(v) = self.lesson_view.as_mut().filter(|v| matches!(v.mode, lessonview::Mode::List)) {
             v.fill(&self.lessons.book, self.lessons.rules.as_ref(), &self.lessons.reasons);
+        }
+        true
+    }
+
+    /// The lessons shown are another machine's: a change is refused with a hint. True when refused.
+    fn lessons_elsewhere(&mut self) -> bool {
+        let Some(h) = self.lessons.host.clone() else { return false };
+        let note = format!("the lessons of {} are shown only: change them on that machine", crate::hosts::short(&h));
+        if self.lesson_view.is_some() {
+            self.view_note(note);
+        } else {
+            self.show_hint(note);
         }
         true
     }
@@ -99,14 +140,15 @@ impl Win {
 
     /// The workers that encode a group (L3): a verified report turns it encoded; the others' reasons are shown.
     pub(super) fn sync_lessons(&mut self, list: &[haetty_proto::SessionInfo]) -> bool {
-        if self.lessons.path.as_os_str().is_empty() || !self.tasks.iter().any(|t| !t.lesson.is_empty()) {
+        let elsewhere = self.lessons.host.is_some();
+        if elsewhere || self.lessons.path.as_os_str().is_empty() || !self.tasks.iter().any(|t| !t.lesson.is_empty()) {
             return false;
         }
         let reasons = lessoncli::sync(&self.lessons.path, &self.tasks, list);
         let changed = reasons != self.lessons.reasons;
         self.lessons.reasons = reasons;
-        self.lessons.stamp = None;
-        self.refresh_lessons() || changed
+        self.reread_lessons();
+        changed
     }
 
     /// The sidebar's Lessons section: shown when the repository has lessons or a `docs/RULES.md`.
@@ -152,7 +194,9 @@ impl Win {
     }
 
     pub(super) fn save_note(&mut self, text: String, group: String, incident: bool) {
-        self.refresh_lessons();
+        if self.lessons_elsewhere() {
+            return;
+        }
         let sid = self.tab().session.id.clone();
         let cand = self.open_candidate();
         let (location, signal, evidence) = lessoncli::from_candidate(cand.as_ref(), &sid, self.lessons.root.as_deref());
@@ -171,14 +215,12 @@ impl Win {
             }
             Err(e) => format!("not noted: {e}"),
         };
-        self.lessons.stamp = None;
-        self.refresh_lessons();
+        self.reread_lessons();
         self.show_hint(hint);
     }
 
     pub(super) fn open_lessons(&mut self) {
-        self.lessons.stamp = None;
-        self.refresh_lessons();
+        self.reread_lessons();
         let l = &self.lessons;
         self.lesson_view = Some(LessonView::list(&l.book, l.rules.as_ref(), &l.reasons));
         self.sidebar_overlay = false;
@@ -217,12 +259,11 @@ impl Win {
         let Some(v) = self.lesson_view.as_mut() else { return false };
         v.note = None;
         match v.key(&chord.key, chord.shift, area) {
+            lessonview::Key::Drop(_) | lessonview::Key::Move(_) | lessonview::Key::Encode(_)
+                if self.lessons_elsewhere() => {}
             lessonview::Key::Close => self.lesson_view = None,
             lessonview::Key::Stay => {}
-            lessonview::Key::Refresh => {
-                self.lessons.stamp = None;
-                self.refresh_lessons();
-            }
+            lessonview::Key::Refresh => self.reread_lessons(),
             lessonview::Key::Evidence(id) => self.open_evidence(&id),
             lessonview::Key::Encode(group) => self.encode_group(&group),
             lessonview::Key::Drop(id) => {
@@ -231,8 +272,7 @@ impl Win {
                 if let Err(e) = r {
                     self.view_note(format!("not dropped: {e}"));
                 }
-                self.lessons.stamp = None;
-                self.refresh_lessons();
+                self.reread_lessons();
             }
             lessonview::Key::Move(id) => {
                 self.palette = Some(Palette::move_lesson(id, lessoncli::group_names(&self.lessons.book)));
@@ -244,18 +284,23 @@ impl Win {
     }
 
     pub(super) fn move_lesson(&mut self, id: &str, group: &str) {
+        if self.lessons_elsewhere() {
+            return;
+        }
         let r = lessons::update(&self.lessons.path, |b| b.move_to(id, group));
         self.show_hint(match r {
             Ok(true) => format!("{id} moved"),
             Ok(false) => format!("no lesson {id}"),
             Err(e) => format!("not moved: {e}"),
         });
-        self.lessons.stamp = None;
-        self.refresh_lessons();
+        self.reread_lessons();
     }
 
     /// Enter on a lesson: its evidence in the diff overlay — an edit snapshot the daemon still keeps, or a commit.
     fn open_evidence(&mut self, id: &str) {
+        if self.lessons_elsewhere() {
+            return;
+        }
         let Some(l) = self.lessons.book.get(id).cloned() else { return };
         let file = l.location.rsplit_once(':').map_or(l.location.as_str(), |(f, _)| f).to_string();
         let edit: Option<EditView> =
@@ -306,7 +351,7 @@ impl Win {
                     "{} encodes \"{group}\" on {}: open it from the sidebar's Workers",
                     t.id, t.branch
                 ));
-                self.refresh_workers();
+                self.tasks = self.local_tasks();
             }
             Err(e) => self.view_note(format!("not started: {e}")),
         }

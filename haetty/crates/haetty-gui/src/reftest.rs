@@ -748,6 +748,13 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
+    let (bar, panel, s6) = remote_sidebar_parts(&theme(), g, COLS, ROWS);
+    out.push((
+        "remote-tab-sidebar",
+        Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s6) }.build(),
+        None,
+        None,
+    ));
 
     // Stage PS (DESIGN.md §2.4): the button over a shell tab's last cell, under the pointer.
     let s = screen(COLS, ROWS, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
@@ -1776,6 +1783,81 @@ fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         "kim@pauli:~/src$ ",
     ];
     let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, Some((17, 3)));
+    (bar, panel, s)
+}
+
+/// A remote tab's sidebar from its machine's daemon (stage R3): the branch and git changes, the Workers of its task
+/// records, the Tools and the Lessons of the remote repository.
+fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let tab = |name, host: Option<&str>| TabView {
+        name,
+        exited: false,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: host.map(String::from),
+    };
+    let tabs = [tab("bash", None), tab("kim@pauli: ~/src/parser", Some("pauli"))];
+    let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
+    let git = crate::sidebar::GitSummary {
+        top: "/home/kim/src/parser".into(),
+        files: vec![
+            ("/home/kim/src/parser/src/lib.rs".into(), 12, 3),
+            ("/home/kim/src/parser/src/cache.rs".into(), 40, 0),
+        ],
+        untracked: 1,
+    };
+    let workers = [crate::sidebar::WorkerRow {
+        text: "t3 parser cache".into(),
+        agents: 0,
+        session: String::new(),
+        blockers: None,
+        next: None,
+        tokens: None,
+        question: None,
+        summary: None,
+    }];
+    let tools = haetty_cc::toolset::Toolset {
+        root: "/home/kim/src/parser".into(),
+        servers: vec![haetty_cc::toolset::Server {
+            name: "docs".into(),
+            scope: haetty_cc::toolset::Scope::Project,
+            transport: "stdio".into(),
+        }],
+        skills: 2,
+        ..Default::default()
+    };
+    let lessons = crate::sidebar::LessonsModel { summary: "1 open · rules 12, 2 none".into(), ..Default::default() };
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "/home/kim/src/parser".into(),
+        root: "/home/kim/src/parser".into(),
+        branch: Some("cache".into()),
+        git: Some(&git),
+        workers: &workers,
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[crate::sidebar::Section::Workers, crate::sidebar::Section::Tools, crate::sidebar::Section::Lessons],
+        hidden: &[crate::sidebar::Section::Files],
+        tokens: None,
+        lessons: Some(&lessons),
+        tools: Some(&tools),
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: Some("pauli"),
+        bridged: true,
+        status_only: false,
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let lines =
+        ["kim@pauli:~/src/parser$ git status --short", " M src/lib.rs", "?? src/cache.rs", "kim@pauli:~/src/parser$ "];
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &lines, Some((24, 3)));
     (bar, panel, s)
 }
 

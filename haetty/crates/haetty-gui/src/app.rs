@@ -13,6 +13,7 @@ use haetty_core::theme::Theme;
 use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
 use haetty_proto::paths::Endpoint;
+use haetty_proto::query::GitScope;
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
 use haetty_proto::{Client, Origin, RemoteHandle, RemoteSession, Role};
 use winit::application::ApplicationHandler;
@@ -53,6 +54,8 @@ mod app_hosts;
 mod app_inline;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_query.rs"]
+mod app_query;
 #[path = "app_remote.rs"]
 mod app_remote;
 #[path = "app_select.rs"]
@@ -77,24 +80,20 @@ pub enum UserEvent {
     Update(crate::updater::Event),
     /// The sidebar's background reads (stage PH, H2).
     Sidebar(SidebarEvent),
-    /// The session browser's read of the transcripts (stage P4).
-    Sessions(Box<haetty_cc::convo::Index>, haetty_cc::convo::Refresh, Duration),
     /// A selection's text read from the daemon (stage PX).
     Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
     /// A remote host's bridge connected or failed (stage R2): the host, the attempt.
     Link(String, u64, crate::bridges::Connected),
     /// ssh's last line on its terminal while connecting (a question; shown, never logged).
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
+    /// A daemon's answer about its machine's files (stage R3): the host (`None`: this machine), the answer.
+    Answer(Option<String>, Box<haetty_proto::query::Answer>),
 }
 
 #[derive(Debug)]
 pub enum SidebarEvent {
     /// An agent's record was read (its id; the record or why not).
     Record(String, Result<crate::agentview::Record, String>),
-    /// A shell tab's git changes and branch (its session id).
-    Git(String, crate::sidebar::GitSummary, Option<String>),
-    /// What Claude Code has connected for a folder (session id, folder; stage P5).
-    Tools(String, String, Box<haetty_cc::toolset::Toolset>),
     /// The Hosts screen's list and the tailnet's state, `None` when `tailscale` is not installed (stages P6, T1).
     Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
     /// `tailscale ping`'s answer for a device (stage T1).
@@ -408,8 +407,11 @@ struct Win {
     notifications: bool,
     /// New tabs start observable (`observe-new-tabs`, DESIGN.md §6.1).
     observe_new_tabs: bool,
-    /// The transcripts read for the token lines, in the background (`tokens.rs`).
-    tokens: crate::tokens::Watch,
+    /// The token totals of tabs' transcripts by tab key, as their daemons answered (stage R3).
+    token_totals: std::collections::HashMap<String, haetty_cc::transcript::Summary>,
+    tokens_at: Option<Instant>,
+    /// The task records of other machines, for a remote tab's Workers (stage R3).
+    host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
     /// `token-status` (the config's), read when the window is made.
     token_status: bool,
     /// `clear-hint` (percent, 0 off) and `context-window` (tokens): the dim `/clear` mark of worker tabs.
@@ -615,7 +617,9 @@ impl App {
             client,
             proxy: self.proxy.clone(),
             tabs: vec![],
-            tokens: crate::tokens::Watch::new(),
+            token_totals: std::collections::HashMap::new(),
+            tokens_at: None,
+            host_tasks: std::collections::HashMap::new(),
             token_status: self.opts.config.token_status,
             clear_hint: self.opts.config.clear_hint,
             saving_mode: self.opts.config.saving_mode,
@@ -637,7 +641,7 @@ impl App {
             keys: self.opts.keymap.clone(),
             palette: None,
             closed: vec![],
-            tasks: tasks::load_all(&tasks::dir()),
+            tasks: vec![],
             detached_workers: vec![],
             open_asks: Default::default(),
             secondary: false,
@@ -729,6 +733,8 @@ impl App {
             pending_since: None,
             requested_grid,
         };
+        app_query::answers_to(&win.client, &self.proxy, None);
+        win.tasks = win.local_tasks();
         // "last" becomes "previous" before the first tab rewrites "last".
         let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
         let previous =
@@ -1383,42 +1389,23 @@ impl Win {
         self.tabs.iter().find(|x| x.task.as_ref().is_some_and(|(id, _)| id.as_str() == task))
     }
 
-    /// The token line of a tab's session, when `token-status` is on and its transcript has been read (`tokens.rs`).
     /// Whether a worker tab's context has passed the `clear-hint` share of `context-window`: the dim `/clear` mark. The
-    /// transcript is read; nothing is sent.
+    /// transcript is read by its daemon; nothing is sent.
     fn clear_mark(&self, tab: &Tab) -> bool {
         tab.task.is_some()
             && self
-                .tokens
-                .summary(&tab.session.id)
+                .token_totals
+                .get(&tab.key())
                 .is_some_and(|s| crate::tokens::over_share(s.context, self.context_window, self.clear_hint))
     }
 
+    /// The token line of a tab's session, when `token-status` is on and its daemon has read its transcript.
     fn token_line_of(&self, tab: &Tab) -> Option<String> {
         if !self.token_status {
             return None;
         }
-        let id = tab.claude.as_ref().map(|c| c.claude_session.as_str()).filter(|s| !s.is_empty())?;
-        self.tokens.summary(id).map(|s| crate::tokens::line(&s))
-    }
-
-    /// The transcripts the token lines need: the active tab's, and each worker's.
-    fn watched_transcripts(&self) -> crate::tokens::Watched {
-        let file = |t: &Tab| -> Option<(String, std::path::PathBuf)> {
-            let id = t.claude.as_ref().map(|c| c.claude_session.clone()).filter(|s| !s.is_empty())?;
-            let folder = t.folder()?;
-            let path = haetty_cc::resume::transcript_path(&folder, &id)?;
-            Some((id, path))
-        };
-        let mut out: Vec<(String, std::path::PathBuf)> = file(self.tab()).into_iter().collect();
-        for t in &self.tasks {
-            if let Some(f) = self.worker_tab(&t.id).and_then(file) {
-                if !out.iter().any(|(id, _)| *id == f.0) {
-                    out.push(f);
-                }
-            }
-        }
-        out
+        tab.claude.as_ref().filter(|c| !c.claude_session.is_empty())?;
+        self.token_totals.get(&tab.key()).map(crate::tokens::line)
     }
 
     /// The WORKERS section of the status panel.
@@ -1475,7 +1462,7 @@ impl Win {
         };
         // Ids and counts only: titles and descriptions are typed text.
         log::info!("orchestrator: task {} made (worktree and branch created)", t.id);
-        self.tasks = tasks::load_all(&tasks::dir());
+        self.tasks = self.local_tasks();
         let Some((program, args)) = self.worker_command.split_first() else { return };
         let spec = TabSpec {
             program: program.clone(),
@@ -1483,7 +1470,7 @@ impl Win {
             cwd: Some(t.worktree.clone()),
             name: Some(t.title.clone()),
             custom: false,
-            once: vec![t.prompt()],
+            once: vec![tasks::prompt(&t)],
             plain: false,
         };
         let note = crate::config::worker_words_note(&self.worker_command);
@@ -1575,7 +1562,7 @@ impl Win {
         if std::path::Path::new(path).is_absolute() {
             return path.to_string();
         }
-        let folder = self.tab().folder().unwrap_or_default();
+        let folder = self.tab().place().unwrap_or_default();
         std::path::Path::new(&folder).join(path).to_string_lossy().into_owned()
     }
 
@@ -1678,12 +1665,11 @@ impl Win {
             (DiffMode::Edit, Some(_), None) => DiffMode::Head,
             _ => mode,
         };
-        let limits = gitview::Limits::default();
         let mut v = match mode {
             DiffMode::Edit => diffview::DiffView::new(edit.as_deref()),
             DiffMode::Head => {
                 match file.map(|f| self.full_path(f)).or_else(|| edit.as_deref().map(|e| e.meta.path.clone())) {
-                    Some(p) => diffview::DiffView::git(mode, gitview::head(&p, &limits)),
+                    Some(file) => diffview::DiffView::git(mode, self.git_files(self.active, GitScope::Head { file })),
                     None => diffview::DiffView::note_only(
                         mode,
                         "[vs HEAD] no edit yet".into(),
@@ -1697,9 +1683,11 @@ impl Win {
                 let dir = edit
                     .as_deref()
                     .and_then(|e| std::path::Path::new(&e.meta.path).parent().map(|p| p.to_string_lossy().into_owned()))
-                    .or_else(|| self.tab().folder());
+                    .or_else(|| self.tab().place());
                 match dir {
-                    Some(d) => diffview::DiffView::git(mode, gitview::tree(&d, &limits)),
+                    Some(d) => {
+                        diffview::DiffView::git(mode, self.git_files(self.active, GitScope::Tree { dir: Some(d) }))
+                    }
                     None => diffview::DiffView::note_only(mode, "[working tree]".into(), "No folder known.".into()),
                 }
             }
@@ -1877,7 +1865,7 @@ impl Win {
                 }
             }
             Action::RemoveTaskWorktree => {
-                self.tasks = tasks::load_all(&tasks::dir());
+                self.tasks = self.local_tasks();
                 let items = self
                     .tasks
                     .iter()
@@ -2247,9 +2235,6 @@ impl Win {
         });
         let pc = docked.max(self.overlay_cols() as usize);
         let area = (self.grid.rows as usize).saturating_sub(self.top() as usize + usize::from(status.is_some()));
-        if (self.token_status || self.clear_hint > 0) && pc > 0 {
-            self.tokens.follow(self.watched_transcripts());
-        }
         let mut new_hits = vec![];
         let panel = (pc > 0).then(|| {
             let (rows, hits) = self.sidebar_rows(pc, area, g);
@@ -2736,7 +2721,7 @@ impl Win {
                             match tasks::remove(&tasks::dir(), &t) {
                                 Ok(()) => {
                                     log::info!("orchestrator: worktree of task {} removed", t.id);
-                                    self.tasks = tasks::load_all(&tasks::dir());
+                                    self.tasks = self.local_tasks();
                                     self.show_hint(format!("worktree of {} removed; branch {} kept", t.id, t.branch));
                                 }
                                 Err(e) => self.show_hint(format!("not removed: {e}")),
@@ -3086,10 +3071,6 @@ impl ApplicationHandler<UserEvent> for App {
                 win.sidebar_event(e);
                 return;
             }
-            UserEvent::Sessions(idx, st, took) => {
-                win.sessions_read(*idx, st, took);
-                return;
-            }
             UserEvent::Copied { to, text, cut } => {
                 win.put(to, text.0, cut);
                 return;
@@ -3100,6 +3081,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::LinkSaid(host, gen, text, open) => {
                 win.link_said(&host, gen, text.0, open);
+                return;
+            }
+            UserEvent::Answer(host, a) => {
+                win.answered(host, *a);
                 return;
             }
         };

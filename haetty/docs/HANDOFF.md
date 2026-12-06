@@ -4,15 +4,13 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r3 (branch `haetty/r3`, worktree `~/projects/claude-code-config-wt/r3`). Remaining: design/14 §14.6's read-only queries (protocol 27), the GUI's file reads replaced by them, a remote tab's sidebar
-
 ## 1. Current state
 
 - **0.8.0 candidate = `e47b335`** (R0·R1 and R2, protocol 25; candidate check passed 2026-12-06; the one-hour soak's
   verdict FAIL twice on `scrollback_full` alone — the end sample on libghostty's sawtooth, memory flat; the person
   then set the band rule (`441fa0d`), under which both series pass as `soak-cases`; record
   [history/2026-12-05-r2.md](history/2026-12-05-r2.md)); not tagged: the person tags and runs `release.sh`. `main`
-  after it: T1·P-R1, protocol 26.
+  after it: T1·P-R1 (protocol 26), R3 (protocol 27).
 - **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
   2026-12-04 17:33Z, Latest; seen with `gh release list` at P7·P8's start). `haetty-v0.7.0` = `58298cf` (P6).
   0.6.1 = `b8b2d40`, 0.6.0 = `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
@@ -34,16 +32,15 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to T1·P-R1 (2026-12-06: Tailscale on the Hosts screen, OSC 7501 marks with
-  `program-status`, protocol 26, the soak verdict's libghostty band; record
-  [history/2026-12-06-t1-pr1.md](history/2026-12-06-t1-pr1.md)); R2 (2026-12-05, 0.8.0 candidate `e47b335`); each
+- **Done:** every stage up to R3 (2026-12-06: the remote daemon's read-only queries, protocol 27, a remote tab's
+  Workers, Tools, Lessons, git lines and diff; record [history/2026-12-06-r3.md](history/2026-12-06-r3.md)); R2 (2026-12-05, 0.8.0 candidate `e47b335`); each
   has its record in [history/](history/) ([history/2026-12-05-r2.md](history/2026-12-05-r2.md)'s "For the person"
-  numbers the approvals R3 on and D1 need: **1–6 approved 2026-12-06** (verbatim in R3's record); R0·R1's items 18–21 decided 2026-12-05; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
+  numbers the approvals R3 on and D1 need: **1–6 approved 2026-12-06**, 1–2 used by R3; R0·R1's items 18–21 decided 2026-12-05; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1 (done) →
-     **R3** (next; approvals 1–6 given; protocol 27; R6 may go with it) → **R4·R5** (one session, candidate) → **R6** → **R7** → **D1**. Content, tests,
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3 (done) →
+     **R4·R5** (next; one session, candidate; items 3–4 approved) → **R6** → **R7** → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: R8, D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
@@ -54,8 +51,7 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw`, `-03-pw2`, `-04-pw3` and `-05-pw4` are merged (`6b1ded8`, `8460446`, `6105d60`,
-  `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
+  `windows/2026-12-02-pw` to `-05-pw4` are merged (last `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
   [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`, then the frames).
   - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
     PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
@@ -85,6 +81,7 @@ Stages:
     `ssh-tab-status` (new); `tailscale.exe` found on `PATH` or in `%ProgramFiles%\Tailscale` and the "Tailscale
     service not running" line; a change runs without `sudo` there and a UAC prompt is the person's (nothing elevated
     by haetty); `tailscale.sh`'s counterpart; OSC 7501 in an SSH tab through `ssh.exe` and ConPTY.
+  - R3: reference frame `remote-tab-sidebar` (new).
   - The soak verdict's libghostty band (2026-12-06, before T1·P-R1; DESIGN §10.11): `soak-verdict.ps1`'s band and
     `soak.ps1` passing engine, limit and grid were written on kramers and never run (no `pwsh`): run
     `pwsh -File scripts/e2e/windows/test-soak-verdict.ps1` (want `mismatches: 0`, 22 cases), then a short soak and

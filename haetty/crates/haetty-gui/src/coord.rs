@@ -360,7 +360,7 @@ pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
         tasks::save(&tasks::dir(), &t).map_err(|e| e.to_string())?;
     }
     let mut args = tasks::worker_args(base_args, &t);
-    args.push(t.prompt());
+    args.push(tasks::prompt(&t));
     let (spec, observe) = spec(&cfg, program, args, &t.worktree, parent.as_deref());
     let sid = client.create(spec).map_err(|e| format!("task {} made, worker not started: {e}", t.id))?;
     let observable = observe && client.set_observable(&sid, true).is_ok();

@@ -10,57 +10,13 @@ use haetty_cc::orch;
 
 use crate::gitview;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Task {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    /// What the worker may touch (blank: the whole repository).
-    pub scope: String,
-    /// Files to start from, comma-separated (blank: none named).
-    pub related: String,
-    /// Claude Code's `--model` (blank: its default).
-    pub model: String,
-    /// Claude Code's `--effort` (blank: its default).
-    pub effort: String,
-    /// The repository's top-level folder.
-    pub repo: String,
-    pub base: String,
-    pub branch: String,
-    pub worktree: String,
-    /// The briefing file, a copy of what the first prompt carries: beside the task record, not in the repository.
-    pub briefing: String,
-    pub created_ms: u64,
-    /// The worker's session when the task has no worktree of its own (`haetty handoff` to a new tab or window).
-    pub session: String,
-    /// The session that handed over to this one (`haetty handoff`), or that made the task (`haetty task new`).
-    pub parent: String,
-    /// The lesson group the worker encodes (stage PL, `haetty lesson encode`).
-    pub lesson: String,
-}
+#[cfg(test)]
+use haetty_proto::query::parse_task as parse;
+pub use haetty_proto::query::{format_task as format, load_tasks as load_all, Task};
 
-impl Task {
-    pub fn prompt(&self) -> String {
-        orch::prompt(&self.id, &self.title, &briefing_text(self), &self.branch, &self.base)
-    }
-
-    /// Whether `folder` is this task's worktree: with or without a separator at its end, and on Windows in any
-    /// spelling `haetty_proto::paths::same_folder_spelling` takes for one folder.
-    pub fn is_folder(&self, folder: &str) -> bool {
-        fn t(s: &str) -> &str {
-            s.trim_end_matches(['/', '\\'])
-        }
-        !self.worktree.is_empty() && haetty_proto::paths::same_folder_spelling(t(folder), t(&self.worktree))
-    }
-
-    /// Whether a session in `folder` with the id `session` is this task's worker.
-    pub fn owns(&self, folder: &str, session: &str) -> bool {
-        if self.session.is_empty() {
-            self.is_folder(folder)
-        } else {
-            self.session == session
-        }
-    }
+/// A worker's first prompt: the task, its briefing, its branch.
+pub fn prompt(t: &Task) -> String {
+    orch::prompt(&t.id, &t.title, &briefing_text(t), &t.branch, &t.base)
 }
 
 /// A worker's start arguments without the task prompt (it is given once).
@@ -71,82 +27,6 @@ pub fn is_prompt_arg(a: &str) -> bool {
 
 pub fn dir() -> PathBuf {
     haetty_proto::paths::state_dir().join("tasks")
-}
-
-fn esc(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\r', "\\r")
-}
-
-fn unesc(s: &str) -> String {
-    let mut out = String::new();
-    let mut it = s.chars();
-    while let Some(c) = it.next() {
-        if c != '\\' {
-            out.push(c);
-            continue;
-        }
-        match it.next() {
-            Some('n') => out.push('\n'),
-            Some('t') => out.push('\t'),
-            Some('r') => out.push('\r'),
-            Some(o) => out.push(o),
-            None => out.push('\\'),
-        }
-    }
-    out
-}
-
-pub fn format(t: &Task) -> String {
-    let mut s = String::from("# haetty task (DESIGN.md §8)\n");
-    for (k, v) in [
-        ("id", &t.id),
-        ("title", &t.title),
-        ("description", &t.description),
-        ("scope", &t.scope),
-        ("related", &t.related),
-        ("model", &t.model),
-        ("effort", &t.effort),
-        ("repo", &t.repo),
-        ("base", &t.base),
-        ("branch", &t.branch),
-        ("worktree", &t.worktree),
-        ("briefing", &t.briefing),
-        ("created_ms", &t.created_ms.to_string()),
-        ("session", &t.session),
-        ("parent", &t.parent),
-        ("lesson", &t.lesson),
-    ] {
-        s.push_str(&format!("{k}={}\n", esc(v)));
-    }
-    s
-}
-
-pub fn parse(text: &str) -> Option<Task> {
-    let mut t = Task::default();
-    for l in text.lines().filter(|l| !l.starts_with('#')) {
-        let Some((k, v)) = l.split_once('=') else { continue };
-        let v = unesc(v);
-        match k {
-            "id" => t.id = v,
-            "title" => t.title = v,
-            "description" => t.description = v,
-            "scope" => t.scope = v,
-            "related" => t.related = v,
-            "model" => t.model = v,
-            "effort" => t.effort = v,
-            "briefing" => t.briefing = v,
-            "repo" => t.repo = v,
-            "base" => t.base = v,
-            "branch" => t.branch = v,
-            "worktree" => t.worktree = v,
-            "created_ms" => t.created_ms = v.parse().unwrap_or(0),
-            "session" => t.session = v,
-            "parent" => t.parent = v,
-            "lesson" => t.lesson = v,
-            _ => {}
-        }
-    }
-    (!t.id.is_empty() && (!t.worktree.is_empty() || !t.session.is_empty())).then_some(t)
 }
 
 /// What the person typed for a new task. The optional answers may be blank.
@@ -227,25 +107,8 @@ pub fn worker_args(base: &[String], t: &Task) -> Vec<String> {
     out
 }
 
-fn num(id: &str) -> u64 {
-    id.strip_prefix('t').and_then(|n| n.parse().ok()).unwrap_or(0)
-}
-
 pub fn next_id(dir: &Path) -> String {
-    format!("t{}", load_all(dir).iter().map(|t| num(&t.id)).max().unwrap_or(0) + 1)
-}
-
-/// Every task, by number.
-pub fn load_all(dir: &Path) -> Vec<Task> {
-    let mut v: Vec<Task> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().extension().is_some_and(|x| x == "task"))
-        .filter_map(|e| std::fs::read_to_string(e.path()).ok().and_then(|s| parse(&s)))
-        .collect();
-    v.sort_by_key(|t| num(&t.id));
-    v
+    format!("t{}", load_all(dir).iter().map(|t| haetty_proto::query::task_number(&t.id)).max().unwrap_or(0) + 1)
 }
 
 pub fn save(dir: &Path, t: &Task) -> io::Result<()> {
@@ -363,8 +226,8 @@ mod tests {
         assert!(h.owns("/anywhere", "s4") && !h.owns("/anywhere", "s5"));
         assert!(!t.owns("/elsewhere", "s4") && t.owns("/r-tasks/t12-fix-parser/", "x"));
         assert!(t.is_folder("/r-tasks/t12-fix-parser/") && !t.is_folder("/r-tasks/t1"));
-        assert!(is_prompt_arg(&t.prompt()) && !is_prompt_arg("haetty task t1: x"));
-        assert!(t.prompt().contains("## Scope\n\nparser.rs only\n") && !t.prompt().contains("/state/tasks/"));
+        assert!(is_prompt_arg(&prompt(&t)) && !is_prompt_arg("haetty task t1: x"));
+        assert!(prompt(&t).contains("## Scope\n\nparser.rs only\n") && !prompt(&t).contains("/state/tasks/"));
         // A task file from before the optional answers has them blank.
         let old = parse("id=t3\ntitle=Old\nworktree=/w\n").unwrap();
         assert_eq!((old.scope.as_str(), old.model.as_str(), old.briefing.as_str()), ("", "", ""));

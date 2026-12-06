@@ -8,7 +8,10 @@
 # running, the tab says `connection lost · reconnecting`, a key typed meanwhile never arrives; sshd back on the same
 # port: the tab reconnects by itself to the same session and rows; a window started again reattaches the remote
 # session from the tab set (decision 20); a passphrase question waits on the tab's line and the typed answer logs in;
-# a host without `daemon = yes` still gets a plain ssh tab and no bridge. Writes only in $HAETTY_RUN.
+# a host without `daemon = yes` still gets a plain ssh tab and no bridge. Stage R3: the remote tab's sidebar gets
+# the remote machine's task records, tools and git changes, not this machine's (each side has its own fixtures; the
+# remote logins start in the remote's HOME, so nothing reads this machine's real home).
+# Writes only in $HAETTY_RUN.
 # usage: remote.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
@@ -31,6 +34,7 @@ cat $W/k/locked.pub $W/k/user.pub > $W/k/authorized_keys
 ln -s "$BIN" $W/rhome/.local/bin/haetty
 PORT=$(python3 -Ic 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 printf 'export PS1="remote\\$ "\n' > $W/rhome/.profile
+printf 'cd "$HOME"\n' | tee $W/rhome/.zshenv > $W/rhome/.bashenv
 cat > $W/sshd_config <<EOF
 Port $PORT
 ListenAddress 127.0.0.1
@@ -47,7 +51,7 @@ PrintLastLog no
 AllowTcpForwarding no
 AllowAgentForwarding no
 X11Forwarding no
-SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
+SetEnv HOME=$W/rhome ZDOTDIR=$W/rhome BASH_ENV=$W/rhome/.bashenv SHELL=/bin/sh ENV=$W/rhome/.profile PATH=$W/rbin:/usr/bin:/bin $REMOTE_ENV
 EOF
 sshd_up() {
   $SSHD -D -e -f $W/sshd_config >> $W/sshd.log 2>&1 & SP=$!
@@ -89,6 +93,13 @@ read line
 h SessionEnd "{\$base,\"reason\":\"prompt_input_exit\"}"
 EOF
 chmod +x $W/rbin/claude
+mkdir -p $W/state/tasks $W/rstate/tasks
+for t in t1 t2; do printf 'id=%s\ntitle=local-task\nsession=local-%s\n' $t $t > $W/state/tasks/$t.task; done
+printf 'id=t1\ntitle=remote-task\nsession=remote-t1\n' > $W/rstate/tasks/t1.task
+printf '{"mcpServers":{"local-one":{"command":"x"}}}' > $W/home/.claude.json
+printf '{"mcpServers":{"remote-one":{"command":"x"},"remote-two":{"type":"http","url":"http://127.0.0.1:9"}}}' > $W/rhome/.claude.json
+git -C $W/rhome init -q -b main && printf '1\n2\n' > $W/rhome/a.txt && git -C $W/rhome add a.txt \
+  && git -C $W/rhome -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -qm one && printf '1\n3\n' > $W/rhome/a.txt
 cat > $W/cfg/config <<EOF
 ssh-host.test-r.daemon = yes
 ssh-host.test-p.daemon = yes
@@ -128,6 +139,10 @@ echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "forwarding" "$A" || ok 
 typ 'echo "T=$TERM_PROGRAM H=$HOME S=${HAETTY_SOCKET##*/rrt/}"'; key Return
 waitrscr "T=haetty H=$W/rhome S=d.sock" "$RS" && ok "typed keys reach the remote session; its environment is the remote login's" || bad "typed" "$(rscr "$RS" | tail -3)"
 shot r2-e2e-1-remote-tab
+waitlog "remote test-r: 1 task record" 1 60 && ok "R3: the remote tab's Workers are the remote's task records (1 there, 2 here)" || bad "remote tasks" "$(grep -E 'task record|remote test-r' $W/gui.log | tail -3)"
+waitlog "remote test-r: the tab's tools came from there: 2 MCP server(s), 0 skill" 1 80 && ok "R3: the remote tab's Tools are the remote's (2 servers and no skills there, 1 server here)" || bad "remote tools" "$(grep -E 'tools came' $W/gui.log | tail -3)"
+waitlog "git (on test-r): 1 changed" 1 60 && ok "R3: the remote tab's git line is the remote repository's" || bad "remote git" "$(grep -E 'git' $W/gui.log | tail -3)"
+shot r3-e2e-remote-sidebar
 
 # 2. The remote program keeps running while the connection is down; the tab says so; keys typed then never arrive.
 typ "while :; do date +%s%N > $W/tick; sleep 0.2; done &"; key Return; sleep 1

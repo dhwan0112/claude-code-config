@@ -1,12 +1,13 @@
-//! The Connections screen and the sidebar's Tools section in the window (stage P5): Claude Code's files are read off
-//! the UI thread (`haetty_cc::toolset`), and a row's command runs in a new tab of the project's folder.
+//! The Connections screen and the sidebar's Tools section in the window (stage P5): Claude Code's files are read by
+//! the daemon of the tab's machine (`Query::GetToolset`, stage R3), and a row's command runs in a new tab of the
+//! project's folder.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use haetty_proto::Origin;
 
-use super::{SidebarEvent, TabSpec, UserEvent, Win};
+use super::{TabSpec, Win};
 use crate::connview::{self, ConnView, Run};
 use crate::keymap::Chord;
 
@@ -14,26 +15,22 @@ use crate::keymap::Chord;
 pub(super) const TOOLS_EVERY: Duration = Duration::from_secs(15);
 
 impl Win {
-    /// Reads the toolset of `dir` on a thread; the answer comes as `SidebarEvent::Tools`.
-    pub(super) fn read_tools(&self, sid: String, dir: String) {
-        let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new().name("haetty-tools".into()).spawn(move || {
-            let t = haetty_cc::toolset::Places::from_env()
-                .map(|p| haetty_cc::toolset::scan(&p, std::path::Path::new(&dir)))
-                .unwrap_or_default();
-            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Tools(sid, dir, Box::new(t))));
-        });
+    /// Asks the daemon of tab `i` for its toolset; the answer comes as `Answer::Toolset`.
+    pub(super) fn read_tools(&mut self, i: usize) {
+        let q = haetty_proto::query::Query::GetToolset { session: self.tabs[i].session.id.clone() };
+        self.tabs[i].tools_busy = self.ask_tab(i, q);
     }
 
     /// The active tab's tool list is due: read it (once at a time).
     pub(super) fn tools_tick(&mut self, now: Instant) -> Option<Instant> {
         let i = self.active;
-        let dir = self.tabs[i].folder()?;
+        if self.tabs[i].exited.is_some() {
+            return None;
+        }
         let due = self.tabs[i].tools_at.is_none_or(|t| now.duration_since(t) >= TOOLS_EVERY);
         if due && !self.tabs[i].tools_busy {
-            self.tabs[i].tools_busy = true;
             self.tabs[i].tools_at = Some(now);
-            self.read_tools(self.tabs[i].session.id.clone(), dir);
+            self.read_tools(i);
         }
         self.tabs[i].tools_at.map(|t| t + TOOLS_EVERY)
     }
@@ -75,7 +72,7 @@ impl Win {
         self.agent_view = None;
         self.sidebar_overlay = false;
         self.sidebar_focus = false;
-        self.read_tools(self.tabs[self.active].session.id.clone(), dir);
+        self.read_tools(self.active);
         self.full = true;
         self.recompose();
     }

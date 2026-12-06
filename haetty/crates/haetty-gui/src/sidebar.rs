@@ -99,15 +99,7 @@ pub struct LessonsModel {
     pub reasons: Vec<(String, String)>,
 }
 
-/// A shell tab's git state (collected off the UI thread).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct GitSummary {
-    /// The repository's top-level folder; the files are shown relative to it.
-    pub top: String,
-    /// (full path, added, removed) of tracked changes against HEAD.
-    pub files: Vec<(String, u64, u64)>,
-    pub untracked: usize,
-}
+pub use haetty_proto::query::GitSummary;
 
 pub struct Model<'a> {
     pub claude: Option<&'a ClaudeInfo>,
@@ -481,12 +473,33 @@ pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
     (!m.last_from.is_empty()).then(|| format!("last from {}", m.last_from))
 }
 
+/// A shell tab's git changes, only inside a repository (a branch is known or files changed).
+fn git_line(o: &mut Out, m: &Model) {
+    let g = o.g;
+    if let Some(gs) = m.git.filter(|gs| m.branch.is_some() || !gs.files.is_empty()) {
+        let (a, r) = gs.files.iter().fold((0, 0), |(a, r), (_, x, y)| (a + x, r + y));
+        let mut t = if gs.files.is_empty() {
+            "no changes".to_string()
+        } else {
+            format!("{} changed +{a} -{r}", gs.files.len())
+        };
+        if gs.untracked > 0 {
+            t.push_str(&format!(" · {} new", gs.untracked));
+        }
+        o.line(0, &[(&t, g.normal, false)], None, None);
+    }
+}
+
 fn shell_lead(o: &mut Out, m: &Model) {
     let g = o.g;
     if let (Some(h), true) = (m.host, m.bridged) {
         o.line(0, &[(h, g.strong, true)], None, Some(Hit::Sessions));
         let name = m.folder.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&m.folder);
         o.line(0, &[(name, g.dim, false)], None, None);
+        if let Some(b) = &m.branch {
+            o.line(0, &[(b, g.dim, false)], None, None);
+        }
+        git_line(o, m);
         return;
     }
     if let Some(h) = m.host {
@@ -502,19 +515,7 @@ fn shell_lead(o: &mut Out, m: &Model) {
     if let Some(b) = &m.branch {
         o.line(0, &[(b, g.dim, false)], None, None);
     }
-    // Git changes only inside a repository (a branch is known or files changed).
-    if let Some(gs) = m.git.filter(|gs| m.branch.is_some() || !gs.files.is_empty()) {
-        let (a, r) = gs.files.iter().fold((0, 0), |(a, r), (_, x, y)| (a + x, r + y));
-        let mut t = if gs.files.is_empty() {
-            "no changes".to_string()
-        } else {
-            format!("{} changed +{a} -{r}", gs.files.len())
-        };
-        if gs.untracked > 0 {
-            t.push_str(&format!(" · {} new", gs.untracked));
-        }
-        o.line(0, &[(&t, g.normal, false)], None, None);
-    }
+    git_line(o, m);
     if m.unintegrated {
         o.gap();
         o.line(0, &[("claude is running without", g.normal, false)], None, None);

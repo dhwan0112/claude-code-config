@@ -133,6 +133,7 @@ impl Win {
         match r.0 {
             Ok((client, live)) => {
                 let pid = client.daemon_pid;
+                super::app_query::answers_to(&client, &self.proxy, Some(host.to_string()));
                 self.links[k].connected(client);
                 log::info!(
                     "remote {}: connected, daemon pid {pid}, {} sessions",

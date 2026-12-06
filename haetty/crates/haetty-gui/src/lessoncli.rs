@@ -23,19 +23,7 @@ pub fn place(dir: &Path) -> (PathBuf, Option<PathBuf>) {
     (lessons::path_for(dir, &haetty_proto::paths::state_dir()), lessons::repo_root(dir))
 }
 
-/// The `docs/RULES.md` nearest to `dir`, looking up to the repository's top (a project can be a folder of it).
-pub fn rules_file(dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
-    let root = root?;
-    let mut at = Some(dir);
-    while let Some(d) = at.filter(|d| d.starts_with(root)) {
-        let f = d.join("docs").join("RULES.md");
-        if f.is_file() {
-            return Some(f);
-        }
-        at = d.parent();
-    }
-    None
-}
+pub use haetty_cc::lessons::rules_file;
 
 /// A path as the lessons file keeps it: relative to the repository when it is inside.
 pub fn relative(file: &str, root: Option<&Path>) -> String {

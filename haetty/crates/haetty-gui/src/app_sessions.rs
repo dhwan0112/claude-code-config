@@ -1,7 +1,7 @@
 //! The session browser in the window (stage P4): opened from the palette, Ctrl+Shift+O or the sidebar's top line;
 //! the saved index shows at once, a background read brings it up to the transcripts (`UserEvent::Sessions`).
 
-use super::{now_ms, Chord, Pick, SavedTab, TabSpec, UserEvent, Win};
+use super::{now_ms, Chord, Pick, SavedTab, TabSpec, Win};
 use crate::convos::{self, TabLook};
 use crate::sessionview::{self, Item, Place, SessionView};
 use crate::ui::Palette;
@@ -36,16 +36,12 @@ impl Win {
 
     fn session_items(&self, idx: &Index) -> Vec<Item> {
         let live = self.client.list_sessions().unwrap_or_default();
-        let tasks = crate::tasks::load_all(&crate::tasks::dir());
-        convos::items(idx, &Marks::load(&convos::marks_file()), &live, &self.tab_looks(&live), &tasks)
+        convos::items(idx, &Marks::load(&convos::marks_file()), &live, &self.tab_looks(&live), &self.tasks)
     }
 
     pub(super) fn open_sessions(&mut self) {
-        let t = std::time::Instant::now();
-        let idx = Index::load(&convos::index_file());
-        let items = self.session_items(&idx);
-        log::info!("sessions: {} shown from the saved index in {} ms", items.len(), t.elapsed().as_millis());
-        self.sessions_index = idx;
+        let items = self.session_items(&self.sessions_index);
+        log::info!("sessions: {} shown from the last answer", items.len());
         self.session_view = Some(SessionView::new(items, now_ms(), "reading the transcripts…".into()));
         self.lesson_view = None;
         self.agent_view = None;
@@ -62,12 +58,12 @@ impl Win {
         if self.sessions_reading {
             return;
         }
-        self.sessions_reading = true;
-        let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new().name("haetty-sessions".into()).spawn(move || {
-            let (idx, st, took) = convos::read_index();
-            let _ = proxy.send_event(UserEvent::Sessions(Box::new(idx), st, took));
-        });
+        self.sessions_reading = self.client.query(haetty_proto::query::Query::ListConversations { since: 0 }).is_ok();
+        if !self.sessions_reading {
+            if let Some(v) = self.session_view.as_mut() {
+                v.status = "the daemon did not take the question".into();
+            }
+        }
     }
 
     pub(super) fn sessions_read(&mut self, idx: Index, st: Refresh, took: Duration) {

@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 
 use crate::agentview::{self, AgentView};
 use crate::keymap::Chord;
+use haetty_proto::query::{GitScope, Query};
 use haetty_proto::wire::MessageState;
 
-use crate::sidebar::{self, GitSummary, Hit, Section, WorkerRow};
+use crate::sidebar::{self, Hit, Section, WorkerRow};
 use crate::ui::Greys;
 
 use super::{now_ms, SidebarEvent, UserEvent, Win};
@@ -75,7 +76,10 @@ impl Win {
             .as_deref()
             .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
             .or_else(|| tab.git_branch.clone());
-        let workers = self.worker_rows();
+        let workers = match &tab.remote {
+            Some(r) => self.host_worker_rows(&r.host),
+            None => self.worker_rows(),
+        };
         let hidden: Vec<Section> = [
             (Section::Agents, self.cfg.sidebar_agents),
             (Section::Files, self.cfg.sidebar_files),
@@ -91,7 +95,7 @@ impl Win {
         let lessons = self.lessons_model();
         let m = sidebar::Model {
             claude: tab.claude.as_deref(),
-            root: tab.folder().unwrap_or_default(),
+            root: tab.place().unwrap_or_default(),
             folder,
             branch,
             git: tab.git_sum.as_ref().filter(|_| tab.claude.is_none()),
@@ -125,6 +129,32 @@ impl Win {
             }
         }
         (rows, hits)
+    }
+
+    /// A remote tab's Workers: the task records of its machine, each with the tab of that machine showing its worker
+    /// (when this window has one).
+    fn host_worker_rows(&self, host: &str) -> Vec<WorkerRow> {
+        let Some(list) = self.host_tasks.get(host) else { return vec![] };
+        list.iter()
+            .map(|t| {
+                let tab = self.tabs.iter().find(|x| {
+                    x.remote.as_ref().is_some_and(|r| r.host == host)
+                        && t.owns(&x.place().map(|p| super::osc7_path(&p)).unwrap_or_default(), &x.session.id)
+                });
+                WorkerRow {
+                    text: format!("{} {}", t.id, t.title),
+                    agents: tab
+                        .and_then(|x| x.claude.as_ref())
+                        .map_or(0, |c| c.workers.iter().filter(|a| a.ended_ms.is_none()).count()),
+                    session: tab.map(|x| x.session.id.clone()).unwrap_or_default(),
+                    blockers: None,
+                    next: None,
+                    tokens: tab.and_then(|x| self.token_line_of(x)),
+                    question: None,
+                    summary: None,
+                }
+            })
+            .collect()
     }
 
     /// The Workers section: the orchestrator's tasks, each with the agents running in its worker tab.
@@ -419,17 +449,9 @@ impl Win {
                     }
                 }
             }
-            SidebarEvent::Tools(sid, dir, t) => self.tools_read(&sid, &dir, *t),
             SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
-            SidebarEvent::Git(sid, sum, branch) => {
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == sid) {
-                    t.git_sum = Some(sum);
-                    t.git_branch = branch;
-                    t.git_sum_busy = false;
-                }
-            }
         }
         self.recompose();
     }
@@ -439,7 +461,10 @@ impl Win {
     /// The task records again (a coordinator may have made one with `haetty task new`) and the worker sessions no
     /// window shows; true when either changed.
     pub(super) fn refresh_workers(&mut self) -> bool {
-        let tasks = crate::tasks::load_all(&crate::tasks::dir());
+        if self.tabs.get(self.active).is_some_and(|t| t.remote.is_some()) {
+            self.ask_tab(self.active, haetty_proto::query::Query::ListTasks);
+        }
+        let tasks = self.local_tasks();
         let live = if tasks.is_empty() { vec![] } else { self.client.list_sessions().unwrap_or_default() };
         let detached: Vec<haetty_proto::SessionInfo> = live
             .iter()
@@ -486,22 +511,22 @@ impl Win {
         }
         next = min(next, self.lessons_at.map(|t| t + LESSONS_EVERY));
         next = min(next, self.tools_tick(now));
+        if self.token_status || self.clear_hint > 0 {
+            self.ask_tokens(now);
+            next = min(next, self.tokens_at.map(|t| t + super::app_query::TOKENS_EVERY));
+        }
         let i = self.active;
-        // Shell tab: git changes (off the UI thread) and whether a claude runs without the integration.
-        if self.tabs[i].claude.is_none() && !haetty_cc::settings::is_claude(&self.tabs[i].spec.program) {
+        let shell = self.tabs[i].claude.is_none() && !haetty_cc::settings::is_claude(&self.tabs[i].spec.program);
+        if shell || self.tabs[i].remote.is_some() {
             let due = self.tabs[i].git_sum_at.is_none_or(|t| now.duration_since(t) >= GIT_EVERY);
             if due && !self.tabs[i].git_sum_busy {
-                if let Some(dir) = self.tabs[i].folder() {
-                    self.tabs[i].git_sum_busy = true;
-                    self.tabs[i].git_sum_at = Some(now);
-                    let (proxy, sid) = (self.proxy.clone(), self.tabs[i].session.id.clone());
-                    let _ = std::thread::Builder::new().name("haetty-gitsum".into()).spawn(move || {
-                        let (sum, branch) = git_summary(std::path::Path::new(&dir));
-                        let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Git(sid, sum, branch)));
-                    });
-                }
+                self.tabs[i].git_sum_at = Some(now);
+                let q = Query::GetGitDiff { session: self.tabs[i].session.id.clone(), scope: GitScope::Summary };
+                self.tabs[i].git_sum_busy = self.ask_tab(i, q);
             }
             next = min(next, self.tabs[i].git_sum_at.map(|t| t + GIT_EVERY));
+        }
+        if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
                 let fg = self.tabs[i].session.handle.pid().is_some_and(crate::fgproc::claude_in_foreground);
@@ -553,28 +578,6 @@ fn min(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     }
 }
 
-/// A folder's git changes against HEAD (numstat; untracked files counted) and its branch, with `gitview`'s limits.
-pub(super) fn git_summary(dir: &std::path::Path) -> (GitSummary, Option<String>) {
-    let branch = crate::gitview::repo_branch(dir).and_then(|n| n.split_once(':').map(|x| x.1.to_string()));
-    let Some((top, _)) = crate::gitview::find_top(dir) else { return (GitSummary::default(), branch) };
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let mut sum = GitSummary { top: top.to_string_lossy().into_owned(), ..Default::default() };
-    if let Ok(out) = crate::gitview::run_git(&top, &["diff", "--numstat", "HEAD", "--"], deadline) {
-        for line in String::from_utf8_lossy(&out).lines().take(500) {
-            let mut f = line.splitn(3, '\t');
-            let (a, r, p) = (f.next().unwrap_or("-"), f.next().unwrap_or("-"), f.next().unwrap_or(""));
-            if !p.is_empty() {
-                let full = top.join(p).to_string_lossy().into_owned();
-                sum.files.push((full, a.parse().unwrap_or(0), r.parse().unwrap_or(0)));
-            }
-        }
-    }
-    if let Ok(out) = crate::gitview::run_git(&top, &["ls-files", "--others", "--exclude-standard"], deadline) {
-        sum.untracked = out.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count();
-    }
-    (sum, branch)
-}
-
 fn mark_row(row: &mut [haetty_core::Cell], g: Greys) {
     for c in row.iter_mut().skip(2) {
         if !c.text.is_empty() && c.fg == Some(g.normal) {
@@ -597,28 +600,6 @@ fn proxy_missing() -> bool {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn git_summary_counts_changes_and_new_files() {
-        let dir = haetty_testkit::run_dir("sidebar-git");
-        let sh = |args: &[&str]| {
-            std::process::Command::new("git").current_dir(&dir).args(args).output().unwrap();
-        };
-        std::fs::create_dir_all(&dir).unwrap();
-        sh(&["init", "-q", "-b", "work"]);
-        std::fs::write(dir.join("a.txt"), "1\n2\n").unwrap();
-        sh(&["add", "-A"]);
-        sh(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"]);
-        std::fs::write(dir.join("a.txt"), "1\n3\n4\n").unwrap();
-        std::fs::write(dir.join("new.txt"), "x\n").unwrap();
-        let (sum, branch) = super::git_summary(&dir);
-        assert_eq!(branch.as_deref(), Some("work"));
-        let top = crate::gitview::find_top(&dir).unwrap().0;
-        assert_eq!(sum.files, [(top.join("a.txt").to_string_lossy().into_owned(), 2, 1)]);
-        assert_eq!(sum.top, top.to_string_lossy());
-        assert_eq!(sum.untracked, 1);
-        haetty_testkit::remove_dir_all(&dir);
-    }
-
     #[test]
     fn the_shown_file_row_is_marked() {
         use crate::ui::{put, Greys};

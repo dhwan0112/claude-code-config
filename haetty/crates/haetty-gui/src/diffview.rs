@@ -282,7 +282,7 @@ impl DiffView {
             let sat = b.split.len();
             let (hu, hs) = (b.hunks_u.len(), b.hunks_s.len());
             let (mut fa, mut fd) = (0, 0);
-            let title = match (&f.before, &f.after, f.why) {
+            let title = match (&f.before, &f.after, f.why.as_deref()) {
                 (Some(bf), Some(af), _) => {
                     diff_rows(bf, af, &mut b);
                     fa = b.unified[at..].iter().filter(|r| r.kind == Kind::Add).count();
@@ -323,7 +323,7 @@ impl DiffView {
         let header = match mode {
             Mode::Head => {
                 let p = c.files.first().map_or("", |f| f.path.as_str());
-                match c.files.first().and_then(|f| f.why) {
+                match c.files.first().and_then(|f| f.why.as_deref()) {
                     Some(w) => format!("[vs HEAD] {top}/{p} · {w}"),
                     None => format!("[vs HEAD] {top}/{p} · +{added} -{removed}"),
                 }
@@ -333,7 +333,7 @@ impl DiffView {
         let note = if c.files.is_empty() {
             Some("No changes against HEAD.".to_string())
         } else if mode == Mode::Head && b.unified.is_empty() {
-            Some(match c.files[0].why {
+            Some(match c.files[0].why.as_deref() {
                 Some(w) => format!("No diff: {w}."),
                 None => "The file is as in HEAD.".to_string(),
             })
@@ -915,11 +915,11 @@ mod tests {
     #[test]
     fn git_views_list_files_and_reasons() {
         use crate::gitview::FileDiff;
-        let f = |p: &str, b: Option<&str>, a: Option<&str>, why| FileDiff {
+        let f = |p: &str, b: Option<&str>, a: Option<&str>, why: Option<&str>| FileDiff {
             path: p.into(),
             before: b.map(Into::into),
             after: a.map(Into::into),
-            why,
+            why: why.map(Into::into),
         };
         let c = Collected {
             top: "/w/proj".into(),
