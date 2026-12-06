@@ -95,10 +95,12 @@ while (((Get-Date) - $t0).TotalSeconds -lt $Dur) {
 }
 Start-Sleep 3; Sample ([int]((Get-Date) - $t0).TotalSeconds)
 $alive = (-not $script:Gui.HasExited) -and [bool](Get-Process -Id $DP -ErrorAction SilentlyContinue)
+$grid = @((Status).sessions | Where-Object { $null -ne $_.cols } | ForEach-Object { "$($_.cols)x$($_.rows)" })[0]
+$engine = if ($env:HAETTY_E2E_ENGINE) { $env:HAETTY_E2E_ENGINE } else { "ghostty" }
 Stop-Gui
 Write-Host "operations: tabs $script:tabs, detach $script:dets, tasks $script:tasks, themes $script:themes; task failures (not created or not cleaned up) $script:fails; alive at the end: $alive; scrollback limit $SoakLimit bytes, a sample every $SoakSample s"
 $series = Read-SoakSeries $Out
-$v = Get-SoakVerdict $series $Dur $(if ($alive) { "yes" } else { "no" })
+$v = Get-SoakVerdict $series $Dur $(if ($alive) { "yes" } else { "no" }) $engine $SoakLimit $grid
 $v.Lines | ForEach-Object { Write-Host $_ }
 if ($script:fails -gt 0) { Write-Host "FAIL task_cleanup: $($script:fails) task(s) not created or left with a worktree" }
 $passed = $v.Ok -and $alive -and $script:fails -eq 0

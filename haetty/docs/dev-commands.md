@@ -181,6 +181,9 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
   (`HandleLidSwitch=suspend`): the run then stops and its verdict is FAIL or missing — keep the charger in.
   `systemd-inhibit --what=sleep:idle` blocks an idle or requested suspend, not the lid switch.
 - Engine `native` instead of `ghostty` runs every session on haetty's own engine.
+- The verdict (DESIGN.md §10.11): on `ghostty` a tab's rows go up and down by a libghostty page, so such a tab is
+  judged by the band computed from the engine and the scrollback limit (352–738 rows for the soak's tabs) and fails
+  only above it; on `native` by growth.
 
 ## Windows night run (moved from HANDOFF §6.1 item 30, 2026-11-10)
 
@@ -203,7 +206,8 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
       `-OutDir\target` (several GB, kept for the next night; `CARGO_TARGET_DIR` names another one), so the first
       night builds everything. The test scripts are the checkout's own.
     - The soak judges daemon memory with the rule of DESIGN.md section 10.11 (per session: full when its rows stop
-      growing; then at least 30 min, and +4 MB at most). It runs with the test-only scrollback limit of 800 kB, so
+      growing, on libghostty when they reach the band its pages hold, FAIL above that band; then at least 30 min, and
+      +4 MB at most). It runs with the test-only scrollback limit of 800 kB, so
       both engines fill within the first 15 min.
     - Result: `%PUBLIC%\haetty-overnight\latest.txt`, first lines `RESULT WINDOWS|GUI-TABS|GUI-ORCHESTRATOR …`
       (a result written before PW3 starts with a `RESULT LINUX` line), then the commit and `engine: native`;

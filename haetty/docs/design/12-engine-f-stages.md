@@ -25,11 +25,29 @@ and the same rule runs on both engines.
   task worktrees 0 at the end; every operation done; the window and the daemon alive. A series without the
   `sessions_rows` column (an old script) is not judged: FAIL. The short tabs of the operations never appear in a
   sample, and one-line workers never grow by 100 rows, so neither moves the baseline.
+- **libghostty: a band, not growth (the person, 2026-12-06).** libghostty keeps whole pages and drops the oldest
+  when it needs a new one, so a full tab's rows go up and down by a page and never settle; in stage R2 two runs of
+  `e47b335` failed only because their extra end sample sat on the sawtooth's top (725, 736 rows), memory flat. On
+  the `ghostty` engine a session that grew is judged by a band: FAIL only when a sample, the end sample included, is
+  more than max(100 rows, 1 %) above the band's top; full from the first sample that reaches the band's bottom (or
+  from which it stops growing, as above). The band is computed from the engine and the scrollback setting: for
+  libghostty-vt 0.2.2 (measured with `crates/haetty-core/examples/mem.rs`) a page is 401 408 bytes and holds 387 rows
+  at 120 columns, the engine keeps `max(limit, (pages the screen needs + 1) × page) / page` pages, so the soak's
+  120 × 36 tabs at 800 000 (and at the short soak's 160 000) bytes hold two pages: 352–738 rows. When it cannot be
+  computed (another pin, a column count whose rows per page are not known, no grid given) the band comes from the
+  first half of the run: after the session's first drop of more than 100 rows, its lowest sample up to its highest
+  plus the largest drop seen. The native engine is judged by growth as before. `soak.sh` passes the engine
+  (`E2E_ENGINE`, default `ghostty`), the limit and the sessions' grid (from `status --json`) to the verdict, and
+  `soak.ps1` the same. One sample of `8017f64`'s passing run is 739, a row above the computed top: not explained,
+  within the margin.
 - **Where it is written.** Linux: `scripts/e2e/soak-verdict.py`, run by `soak.sh` at the end. Windows:
   `scripts/e2e/windows/soak-verdict.ps1`, dot-sourced by `soak.ps1`. Both judge the same synthetic series
   (`scripts/e2e/soak-cases`: ten cases, full early, full late, never full, growth after full, legacy column, a closed
-  session, one-line workers, a sawtooth, operations short, no growth). `tools/test-soak-verdict.sh` runs both (Windows
-  through `pwsh`); all ten agree with `expect.txt` on both platforms.
+  session, one-line workers, a sawtooth, operations short, no growth; four of the short soak; and since 2026-12-06
+  eight of libghostty's band from R2's three one-hour runs: the two `e47b335` runs and `8017f64`'s pass, the sawtooth
+  climbing fails, each with the computed band and with the first half's, and the native engine and no engine keep
+  the growth rule). `tools/test-soak-verdict.sh` runs both (Windows through `pwsh`); all agree with `expect.txt` on
+  Linux; the Windows verdict's band is not yet run (no `pwsh` on kramers: HANDOFF's PW list).
 - **Overnight.** `tools/overnight-soak.ps1` takes `-Commit HEAD` by default (the main checkout's HEAD when the run
   starts; the Linux build's first line prints its hash, and the result header carries it) and `-Engine`. The command
   for the night is §6.1 item 30.

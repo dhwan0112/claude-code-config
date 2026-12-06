@@ -12,3 +12,11 @@ short-full-early PASS 600
 short-full-late FAIL 600
 short-grow-after-full FAIL 600
 short-ops-short FAIL 600
+ghostty-8017f64 PASS 3600 ghostty 800000 120x36
+ghostty-e47b335-1 PASS 3600 ghostty 800000 120x36
+ghostty-e47b335-2 PASS 3600 ghostty 800000 120x36
+ghostty-climbing FAIL 3600 ghostty 800000 120x36
+ghostty-early-band PASS 3600 ghostty 800000 -
+ghostty-early-climbing FAIL 3600 ghostty 800000 -
+native-e47b335-1 FAIL 3600 native
+none-8017f64 PASS 3600

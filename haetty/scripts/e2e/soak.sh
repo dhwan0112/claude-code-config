@@ -10,17 +10,21 @@
 #   HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/soak.sh OUT.csv [DUR]
 # Verdict: scripts/e2e/soak-verdict.py (its header has the rule; scripts/e2e/windows/soak-verdict.ps1 is the same
 # rule for Windows). In short: threads, fds, descendants and sessions unchanged from the first sample; task worktrees
-# 0; per session, the full time (its rows stop growing); from the last full time on, at least 30 min, and the GUI's
-# and the daemon's anonymous memory at most 4 MB above their values at that time; every operation done; alive.
+# 0; per session, the full time (its rows stop growing; on libghostty, whose rows go up and down by a page, the time
+# they reach the band its pages hold, and a FAIL only above that band); from the last full time on, at least 30 min,
+# and the GUI's and the daemon's anonymous memory at most 4 MB above their values at that time; every operation
+# done; alive.
 # The run's scrollback limit is the test's alone (SOAK_LIMIT, below): the product default is 12 MB. The short soak
 # (soak-short.sh: 600 s, a smaller limit) is part of the candidate check for a tag.
 . "$(dirname "$0")/lib.sh"
 OUT=$1; DUR=${2:-3600}
 # The test's scrollback limit (bytes), the same for both engines (DESIGN.md section 10.11). The product default is
 # 12 MB. Measured in the one-hour runs of 2026-11-09: the burst tab is full after about 5 min (native 2 578 rows,
-# libghostty 686 at the end), the slow tab after about 15 min (native 3 703 rows at 907 s; libghostty's count goes
-# between about 380 and 730 rows, page-granular, so the rule judges the level it reaches). The rule needs the
-# baseline plus 30 min inside the run, so 800 000 bytes leaves more than 30 min of judged time in a 60 min run.
+# libghostty 686 at the end), the slow tab after about 15 min (native 3 703 rows at 907 s). libghostty keeps two
+# pages of 387 rows here (the limit is below its minimum of two pages, so the short soak's 160 000 bytes give the same)
+# and drops the oldest page when it needs a new one: its count goes up and down between 352 and 738 rows, and the
+# verdict judges it by that band. The rule needs the baseline plus 30 min inside the run, so 800 000 bytes leaves more
+# than 30 min of judged time in a 60 min run.
 SOAK_LIMIT=${SOAK_LIMIT:-800000}
 # The sample interval (s): 300 for the hour; the short soak (soak-short.sh, 600 s) samples every 30 s.
 SOAK_SAMPLE_S=${SOAK_SAMPLE_S:-300}
@@ -100,6 +104,8 @@ while [ $(( $(date +%s) - t0 )) -lt $DUR ]; do
 done
 sleep 3; sample $(( $(date +%s) - t0 ))
 alive=$(kill -0 $GP 2>/dev/null && kill -0 $DP 2>/dev/null && echo yes || echo no)
+grid=$(J | python3 -Ic 'import json,sys; print(next(("%dx%d" % (s["cols"], s["rows"]) for s in json.load(sys.stdin)["sessions"] if "cols" in s), "-"))' 2>/dev/null)
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "operations: tabs $tabs/200, detach $dets/50, tasks $tasks/20, themes $themes/10; task failures (not created or not cleaned up) $fails; alive at the end: $alive"
-python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive"
+echo "verdict: engine ${E2E_ENGINE:-ghostty}, scrollback limit $SOAK_LIMIT bytes, grid ${grid:--}"
+python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive" "${E2E_ENGINE:-ghostty}" "$SOAK_LIMIT" "${grid:--}"

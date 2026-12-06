@@ -80,6 +80,10 @@ Stages:
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
   - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
     line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
+  - The soak verdict's libghostty band (2026-12-06, before T1·P-R1; DESIGN §10.11): `soak-verdict.ps1`'s band and
+    `soak.ps1` passing engine, limit and grid were written on kramers and never run (no `pwsh`): run
+    `pwsh -File scripts/e2e/windows/test-soak-verdict.ps1` (want `mismatches: 0`, 22 cases), then a short soak and
+    check that its verdict prints `band: libghostty-vt 0.2.2 …` with the grid `status --json` gives there.
   - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
     (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
 
