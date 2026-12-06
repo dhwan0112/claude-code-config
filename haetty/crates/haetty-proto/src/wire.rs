@@ -18,7 +18,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 26;
+pub const VERSION: u32 = 27;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -450,6 +450,12 @@ pub enum ClientMsg {
     SetReceive {
         session: SessionId,
         on: bool,
+    },
+    /// A read-only question about the daemon's machine (stage R3; answer: `Answer` with the same `req`; on
+    /// `GetClaude`'s line: an observe-only client only for observable sessions; version 27).
+    Query {
+        req: u32,
+        query: crate::query::Query,
     },
 }
 
@@ -1011,6 +1017,11 @@ pub enum DaemonMsg {
         session: Option<SessionId>,
         messages: Vec<WireMessage>,
     },
+    /// Answer to `Query` (version 27), in any order: work done off the daemon's main loop.
+    Answer {
+        req: u32,
+        answer: crate::query::Answer,
+    },
 }
 
 /// One edit of a Claude Code session in the shape Claude Code draws it (stage PD): from PostToolUse's
@@ -1491,15 +1502,22 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        let mut of25 = vec![];
-        let hello25 =
-            ClientMsg::Hello { magic: MAGIC, version: 25, role: Role::Control, name: "gui".into(), via: Via::Direct };
-        write_msg(&mut of25, &hello25).unwrap();
-        assert_eq!(
-            read_hello(&mut &of25[..]).unwrap(),
-            HelloRead::Version(25),
-            "0.8.0 (25) and this (26) refuse each other"
-        );
+        for older in [25, 26] {
+            let mut buf = vec![];
+            let hello = ClientMsg::Hello {
+                magic: MAGIC,
+                version: older,
+                role: Role::Control,
+                name: "gui".into(),
+                via: Via::Direct,
+            };
+            write_msg(&mut buf, &hello).unwrap();
+            assert_eq!(
+                read_hello(&mut &buf[..]).unwrap(),
+                HelloRead::Version(older),
+                "0.8.0 (25), T1·P-R1 (26) and this ({VERSION}) refuse each other"
+            );
+        }
 
         let mut other = vec![];
         write_msg(&mut other, &ClientMsg::ListSessions).unwrap();

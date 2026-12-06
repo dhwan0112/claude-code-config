@@ -305,6 +305,28 @@ fn a_bridged_observer_sees_hidden_sessions_as_ids_and_a_bridged_session_gets_the
     assert!(!format!("{list:?}").contains("hidden"), "a bridged observer gets nothing of a hidden session but its id");
     let v = list.iter().find(|s| s.id == shown).unwrap();
     assert!(v.observable && v.args.iter().any(|a| a.contains("shown")), "{v:?}");
+    for (req, query) in [
+        (1, haetty_proto::query::Query::GetToolset { session: hidden.clone() }),
+        (2, haetty_proto::query::Query::GetLessons { session: hidden.clone(), known: 0 }),
+    ] {
+        write_msg(&mut o, &ClientMsg::Query { req, query }).unwrap();
+        let why = next(&mut o, |m| match m {
+            DaemonMsg::Answer { req: r, answer: haetty_proto::query::Answer::Refused { why, .. } } if r == req => {
+                Some(why)
+            }
+            DaemonMsg::Answer { answer, .. } => {
+                panic!("a bridged observer was answered about a hidden session: {answer:?}")
+            }
+            _ => None,
+        });
+        assert_eq!(why, "not observable");
+    }
+    write_msg(&mut o, &ClientMsg::Query { req: 3, query: haetty_proto::query::Query::ListTasks }).unwrap();
+    let tasks = next(&mut o, |m| match m {
+        DaemonMsg::Answer { req: 3, answer: haetty_proto::query::Answer::Tasks(v) } => Some(v),
+        _ => None,
+    });
+    assert!(tasks.is_empty(), "{tasks:?}");
     let local = Client::connect(&ep, Role::Observe, "status").unwrap();
     let h2 = local.list_sessions().unwrap().into_iter().find(|s| s.id == hidden).unwrap();
     assert!(h2.cwd.contains("hidden folder"), "a local Observe connection keeps the whole list: {h2:?}");

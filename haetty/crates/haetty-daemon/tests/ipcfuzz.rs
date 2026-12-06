@@ -133,6 +133,7 @@ fn alive(ep: &Endpoint, s: &haetty_proto::RemoteSession, what: &str) {
 #[test]
 fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     let dir = haetty_testkit::run_dir("ipcfuzz");
+    std::env::set_var("CLAUDE_CONFIG_DIR", dir.join("claude"));
     let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
     let cfg = Config {
         endpoint: ep.clone(),

@@ -312,6 +312,20 @@ pub fn path_for(dir: &Path, state_dir: &Path) -> PathBuf {
     }
 }
 
+/// The `docs/RULES.md` nearest to `dir`, looking up to the repository's top (a project can be a folder of it).
+pub fn rules_file(dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    let root = root?;
+    let mut at = Some(dir);
+    while let Some(d) = at.filter(|d| d.starts_with(root)) {
+        let f = d.join("docs").join("RULES.md");
+        if f.is_file() {
+            return Some(f);
+        }
+        at = d.parent();
+    }
+    None
+}
+
 /// Reads the book; a missing file is an empty book.
 pub fn read(path: &Path) -> io::Result<Book> {
     match fs::read(path) {
@@ -378,15 +392,7 @@ pub fn update<R>(path: &Path, f: impl FnOnce(&mut Book) -> R) -> io::Result<R> {
     Ok(r)
 }
 
-/// The counts of docs/RULES.md.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Rules {
-    pub total: usize,
-    /// Rows whose enforcement is `none`.
-    pub none: usize,
-    /// Rows whose enforcement starts with `Partial`.
-    pub partial: usize,
-}
+pub use haetty_proto::query::RuleCounts as Rules;
 
 /// Byte spans of the cells of a table line, split on `|` not preceded by a backslash.
 fn cell_spans(line: &str) -> Vec<(usize, usize)> {

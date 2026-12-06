@@ -68,7 +68,13 @@ struct Shared {
     lost: std::sync::atomic::AtomicBool,
     /// When the daemon last sent anything.
     heard: Mutex<Instant>,
+    /// Where `Answer`s go once [`Client::on_answer`] set it; before that they wait among the replies.
+    answers: Mutex<Option<AnswerFn>>,
+    /// The `req`s [`Client::ask`] waits for: their answers go to it, not to `answers`.
+    awaited: Mutex<Vec<u32>>,
 }
+
+type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
 
 impl Shared {
     fn send(&self, msg: &ClientMsg) -> io::Result<()> {
@@ -124,6 +130,8 @@ impl Client {
             writer: Mutex::new(stream),
             lost: std::sync::atomic::AtomicBool::new(false),
             heard: Mutex::new(Instant::now()),
+            answers: Mutex::new(None),
+            awaited: Mutex::new(Vec::new()),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
@@ -188,6 +196,36 @@ impl Client {
                 Err(_) => return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer from the daemon")),
             }
         }
+    }
+
+    /// Every `Answer` from now on goes to `f` (called on the reader thread), with the `req` [`Client::query`] gave.
+    pub fn on_answer(&self, f: impl Fn(u32, crate::query::Answer) + Send + 'static) {
+        *self.shared.answers.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
+    }
+
+    /// Asks a read-only question (stage R3) without waiting: its `req`; the answer comes to [`Client::on_answer`].
+    pub fn query(&self, query: crate::query::Query) -> io::Result<u32> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g = g.wrapping_add(1);
+        let req = *g;
+        self.send(&ClientMsg::Query { req, query })?;
+        Ok(req)
+    }
+
+    /// Asks a read-only question and waits for its answer (before [`Client::on_answer`]; tests and the command line).
+    pub fn ask(&self, query: crate::query::Query, timeout: Duration) -> io::Result<crate::query::Answer> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g = g.wrapping_add(1);
+        let req = *g;
+        self.shared.awaited.lock().unwrap_or_else(|p| p.into_inner()).push(req);
+        let r = self.send(&ClientMsg::Query { req, query }).and_then(|()| {
+            self.wait_reply(timeout, |m| match m {
+                DaemonMsg::Answer { req: r, answer } if r == req => Some(answer),
+                _ => None,
+            })
+        });
+        self.shared.awaited.lock().unwrap_or_else(|p| p.into_inner()).retain(|r| *r != req);
+        r
     }
 
     /// Waits until the daemon has handled everything sent before.
@@ -477,6 +515,16 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 }
                 let _ = replies.send(DaemonMsg::NoSession { session });
             }
+            DaemonMsg::Answer { req, answer } => {
+                let awaited = sh.awaited.lock().unwrap_or_else(|p| p.into_inner()).contains(&req);
+                let f = sh.answers.lock().unwrap_or_else(|p| p.into_inner());
+                match f.as_ref().filter(|_| !awaited) {
+                    Some(f) => f(req, answer),
+                    None => {
+                        let _ = replies.send(DaemonMsg::Answer { req, answer });
+                    }
+                }
+            }
             other => {
                 if let DaemonMsg::Denied { what } = &other {
                     log::warn!("daemon denied: {what}");
@@ -520,6 +568,8 @@ impl RemoteSession {
             writer: Mutex::new(Stream::pipes(io::empty(), io::sink())),
             lost: std::sync::atomic::AtomicBool::new(true),
             heard: Mutex::new(Instant::now()),
+            answers: Mutex::new(None),
+            awaited: Mutex::new(Vec::new()),
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }

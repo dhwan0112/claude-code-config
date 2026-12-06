@@ -26,14 +26,16 @@ pub enum End {
 }
 
 /// What a bridge started by ssh gives the sessions it creates: its own environment (the remote login's) with the
-/// two variables haetty's tabs carry.
+/// terminal's own variables of every haetty tab (a login's `TERM`, `TMUX` or a Claude Code parent's markers never pass).
 pub fn environment() -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = std::env::vars_os()
-        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
-        .filter(|(k, _)| k != "COLORTERM" && k != "TERM_PROGRAM")
-        .collect();
-    env.push(("COLORTERM".into(), "truecolor".into()));
-    env.push(("TERM_PROGRAM".into(), "haetty".into()));
+    environment_from(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
+}
+
+fn environment_from(vars: impl Iterator<Item = (String, String)>) -> Vec<(String, String)> {
+    let own =
+        |k: &str| haetty_core::TERMINAL_ENV.iter().any(|(t, _)| *t == k) || haetty_core::CHILD_MARKERS.contains(&k);
+    let mut env: Vec<(String, String)> = vars.filter(|(k, _)| !own(k)).collect();
+    env.extend(haetty_core::TERMINAL_ENV.iter().filter_map(|(k, v)| Some((k.to_string(), (*v)?.to_string()))));
     env
 }
 
@@ -118,4 +120,31 @@ pub fn serve(
     let up = up.load(Ordering::Relaxed);
     log::info!("bridge: {name} ended, {up} bytes up, {down} down");
     Ok(End::Closed { up, down })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_bridged_session_gets_the_login_s_environment_without_its_terminal_variables() {
+        let login = [
+            ("HOME", "/home/u"),
+            ("PATH", "/usr/bin"),
+            ("TERM", "tmux-256color"),
+            ("TMUX", "/tmp/tmux-1000/default,1,0"),
+            ("TMUX_PANE", "%1"),
+            ("COLORTERM", "24bit"),
+            ("TERM_PROGRAM", "tmux"),
+            ("CLAUDECODE", "1"),
+        ];
+        let env = environment_from(login.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+        let get = |k: &str| env.iter().filter(|(n, _)| n == k).map(|(_, v)| v.as_str()).collect::<Vec<_>>();
+        assert_eq!(get("HOME"), ["/home/u"]);
+        assert_eq!(get("PATH"), ["/usr/bin"]);
+        assert_eq!(get("TERM"), ["xterm-256color"]);
+        assert_eq!(get("COLORTERM"), ["truecolor"]);
+        assert_eq!(get("TERM_PROGRAM"), ["haetty"]);
+        assert!(get("TMUX").is_empty() && get("TMUX_PANE").is_empty() && get("CLAUDECODE").is_empty(), "{env:?}");
+    }
 }

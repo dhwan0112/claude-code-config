@@ -8,6 +8,7 @@ pub mod client;
 pub mod observer;
 pub mod paths;
 pub mod product;
+pub mod query;
 pub mod transport;
 pub mod wire;
 

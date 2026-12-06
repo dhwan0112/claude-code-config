@@ -7,6 +7,7 @@ pub mod agents;
 pub mod convo;
 pub mod correct;
 pub mod edit;
+pub mod gitview;
 pub mod ide;
 pub mod json;
 pub mod launch;

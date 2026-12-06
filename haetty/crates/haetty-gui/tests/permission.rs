@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use haetty_core::{MouseAction, MouseButton, MouseInput};
 use haetty_daemon::Config;
 use haetty_proto::paths::Endpoint;
+use haetty_proto::query::{GitScope, Query};
 use haetty_proto::wire::{Attention, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, SessionInfo, WireMouse};
 use haetty_proto::{Client, Role};
 
@@ -279,6 +280,19 @@ fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none()
     assert!(!taken_over(&mut observer, click(Origin::Human)), "nor a click");
     assert!(!taken_over(&mut window, click(Origin::Program)), "a program's click through a bridge is held");
     assert_eq!(info(&gui, &id).attention, Attention::Ask, "nothing answered yet");
+    std::env::set_var("CLAUDE_CONFIG_DIR", dir.join("claude"));
+    for query in [
+        Query::ListTasks,
+        Query::GetToolset { session: id.clone() },
+        Query::GetGitDiff { session: id.clone(), scope: GitScope::Summary },
+        Query::GetLessons { session: id.clone(), known: 0 },
+        Query::GetTokens { session: id.clone() },
+    ] {
+        for s in [&mut window, &mut observer] {
+            taken_over(s, ClientMsg::Query { req: 1, query: query.clone() });
+        }
+    }
+    assert_eq!(info(&gui, &id).attention, Attention::Ask, "a question about the machine's files answers nothing");
     assert!(taken_over(&mut window, click(Origin::Human)), "the person's click through a bridge is taken");
     assert_eq!(info(&gui, &id).attention, Attention::None, "and answers");
     gui.close(&id).unwrap();

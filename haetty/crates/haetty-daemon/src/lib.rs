@@ -11,6 +11,7 @@ mod health;
 mod ide;
 mod log_file;
 mod messages;
+mod queries;
 
 use std::collections::HashMap;
 use std::io;
@@ -302,6 +303,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
         health_every: cfg.health_every,
         next_health: Instant::now() + cfg.health_every,
         book: messages::Book::default(),
+        queries: queries::Pool::new(cfg.state_dir.clone()),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -390,6 +392,15 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>) {
     }
 }
 
+/// The working folder of a session's program when the session names none (Linux: `/proc/PID/cwd`).
+fn process_folder(pid: u32) -> Option<String> {
+    if cfg!(target_os = "linux") {
+        std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned())
+    } else {
+        None
+    }
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -418,6 +429,8 @@ struct Daemon {
     next_health: Instant,
     /// Messages between sessions (stage PT, DESIGN.md §8.6).
     book: messages::Book,
+    /// The answers to `Query`, off the main loop (stage R3).
+    queries: queries::Pool,
 }
 
 impl Daemon {
@@ -749,6 +762,7 @@ impl Daemon {
                 | ClientMsg::GetRows { .. }
                 // The inline diff's edits (stage PD, PQ's rule for read-only queries): on GetClaude's line.
                 | ClientMsg::GetPatches { .. }
+                | ClientMsg::Query { .. }
                 | ClientMsg::GetMessages { .. }
                 | ClientMsg::Attach { .. }
                 | ClientMsg::Detach { .. }
@@ -843,6 +857,7 @@ impl Daemon {
                         self.log_latency(&session, f);
                     }
                     self.event("session_closed", &session, &[]);
+                    self.queries.forget(&session);
                     for cl in self.clients.values_mut() {
                         if cl.subs.remove(&session).is_some() {
                             let _ = cl.tx.send(DaemonMsg::NoSession { session: session.clone() });
@@ -926,6 +941,7 @@ impl Daemon {
                 self.reply(c, DaemonMsg::MessageResult { req, result });
             }
             ClientMsg::SetReceive { session, on } => self.set_receive(&session, on),
+            ClientMsg::Query { req, query } => self.query(c, role, req, query),
             ClientMsg::GetClaude { session } => {
                 let info = self.sessions.get(&session).and_then(|s| s.claude.as_ref()).map(|cl| cl.info.clone());
                 match info {
@@ -966,6 +982,49 @@ impl Daemon {
             ClientMsg::IdeAnswer { session, origin, id, accept } => self.ide_answer(c, session, origin, id, accept),
             input => self.input(c, input),
         }
+    }
+
+    /// What the main loop knows of a session for a query: its folder, its Claude Code and the files it edited.
+    fn seen(&self, id: &str) -> Option<queries::Seen> {
+        let s = self.sessions.get(id)?;
+        let claude = s.claude.as_ref();
+        Some(queries::Seen {
+            id: id.to_string(),
+            folder: Some(haetty_proto::paths::osc7_folder(&s.info.cwd))
+                .filter(|f| !f.is_empty())
+                .or_else(|| s.info.pid.and_then(process_folder))
+                .unwrap_or_default(),
+            claude_session: claude.map(|c| c.info.claude_session.clone()).unwrap_or_default(),
+            edited: claude.map(|c| c.patches().1.into_iter().map(|p| p.path).collect()).unwrap_or_default(),
+        })
+    }
+
+    /// A read-only question about this machine's files (stage R3): an observe-only client gets answers only for
+    /// observable sessions, and its lists only what those sessions own; the work runs on the query threads.
+    fn query(&mut self, c: ClientId, role: Role, req: u32, query: haetty_proto::query::Query) {
+        let Some(reply) = self.clients.get(&c).map(|cl| cl.tx.clone()) else { return };
+        let refuse = |why: &str| {
+            let answer = haetty_proto::query::Answer::Refused { query: query.clone(), why: why.into() };
+            let _ = reply.send(DaemonMsg::Answer { req, answer });
+        };
+        let observe = role == Role::Observe;
+        let session = match query.session() {
+            Some(id) => match self.sessions.get(id) {
+                None => return refuse("no session"),
+                Some(s) if observe && !s.info.observable => {
+                    log::warn!("client {c}: denied Query {} as Observe", query.name());
+                    return refuse("not observable");
+                }
+                Some(_) => self.seen(id),
+            },
+            None => None,
+        };
+        let visible = observe.then(|| {
+            let ids: Vec<SessionId> =
+                self.sessions.iter().filter(|(_, s)| s.info.observable).map(|(id, _)| id.clone()).collect();
+            ids.iter().filter_map(|id| self.seen(id)).collect()
+        });
+        self.queries.ask(queries::Job { req, query, session, visible, reply });
     }
 
     /// The person's accept or reject of an editor proposal (protected area, approved: stage P3, "accept and reject
@@ -1533,6 +1592,7 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::CancelMessage { .. } => "CancelMessage",
         ClientMsg::GetMessages { .. } => "GetMessages",
         ClientMsg::SetReceive { .. } => "SetReceive",
+        ClientMsg::Query { .. } => "Query",
     }
 }
 

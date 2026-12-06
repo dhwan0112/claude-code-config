@@ -249,6 +249,30 @@ pub struct Summary {
     pub context: u64,
 }
 
+impl From<Summary> for haetty_proto::query::TokenTotals {
+    fn from(s: Summary) -> Self {
+        let t = s.totals;
+        haetty_proto::query::TokenTotals {
+            responses: s.responses,
+            input: t.input,
+            output: t.output,
+            cache_write: t.cache_write,
+            cache_read: t.cache_read,
+            context: s.context,
+        }
+    }
+}
+
+impl From<haetty_proto::query::TokenTotals> for Summary {
+    fn from(t: haetty_proto::query::TokenTotals) -> Self {
+        Summary {
+            responses: t.responses,
+            totals: Tokens { input: t.input, output: t.output, cache_write: t.cache_write, cache_read: t.cache_read },
+            context: t.context,
+        }
+    }
+}
+
 /// A transcript read as it grows. [`Tracker::refresh`] reads the lines appended since the last call, complete lines
 /// only (a line still being written waits for its newline); a file that became shorter starts again.
 pub struct Tracker {

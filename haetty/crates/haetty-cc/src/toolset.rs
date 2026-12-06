@@ -9,47 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::json::Json;
 use crate::winpath::same_folder_with_or_without_prefix;
 
-/// Where Claude Code keeps a server (`claude mcp add --scope`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Scope {
-    Local,
-    Project,
-    User,
-}
-
-impl Scope {
-    pub fn name(self) -> &'static str {
-        match self {
-            Scope::Local => "local",
-            Scope::Project => "project",
-            Scope::User => "user",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Server {
-    pub name: String,
-    pub scope: Scope,
-    /// `stdio`, `http`, `sse`, `ws`, or what the file says.
-    pub transport: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Toolset {
-    /// The project's root: its git top folder, else the folder itself.
-    pub root: PathBuf,
-    /// Nearest scope first (local, project, user), each by name; a name in two scopes is listed twice.
-    pub servers: Vec<Server>,
-    pub skills: usize,
-    pub commands: usize,
-    pub agents: usize,
-    pub plugins: usize,
-    /// Hook events and how many handlers each has, in the order first seen.
-    pub hooks: Vec<(String, usize)>,
-    /// Files that exist but could not be read or parsed.
-    pub unreadable: Vec<PathBuf>,
-}
+pub use haetty_proto::query::{Scope, Server, Toolset};
 
 /// Claude Code's configuration folder and its `.claude.json`: `CLAUDE_CONFIG_DIR` when set, else `~/.claude` and
 /// `~/.claude.json`.
