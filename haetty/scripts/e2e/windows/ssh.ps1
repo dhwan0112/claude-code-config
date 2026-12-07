@@ -82,9 +82,7 @@ if ($Window) {
     if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "ssh.ps1: tools\heavy.ps1 not found"; exit 2 }
     Enter-HaettyHeavy "ssh.ps1"
 }
-$script:P = 0; $script:F = 0
-function Ok($what) { $script:P++; Write-Host "PASS $what" }
-function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%' -replace [regex]::Escape(($env:HAETTY_REAL_HOME -replace '\\', '/')), '%USERPROFILE%'
     foreach ($n in $script:RealNames) { if ($n) { $t = $t -replace "(?i)\b$([regex]::Escape($n))\b", '<name>' } }
@@ -598,7 +596,7 @@ foreach ($one in $mine) { if ($one.Under) { [void](Stop-TestSshdProcess $one.Id 
 $secret = @(Get-ChildItem -LiteralPath "$W\out", "$W\state", "$W\rec" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet })
 if (Test-Path -LiteralPath "$W\gui.log") { if (Select-String -LiteralPath "$W\gui.log" -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet) { $secret += Get-Item "$W\gui.log" } }
 if (-not $secret.Count) { Ok "no key material in the screens, traces, records and logs the run wrote" } else { Bad "key material" (($secret | ForEach-Object { $_.Name }) -join ', ') }
-Write-Host "TOTAL ssh.ps1: $script:P passed, $script:F failed"
+Write-Host "TOTAL ssh.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 Exit-HaettyHeavy
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)
