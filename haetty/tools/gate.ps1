@@ -13,12 +13,24 @@
   Ghostty engine; tools\windows-env.ps1, Enter-HaettyLinuxCheckEnv); the native tests in an isolated environment
   (HAETTY_TEST_TMP, default %PUBLIC%\haetty-test; LOCALAPPDATA and APPDATA in the run directory; no claude outside
   it on PATH); the comment check on added lines;
-  tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); tools/check-test-portability.py
-  (the two ways a Linux test breaks on Windows) with the first of `python`, `python3`, `py -3` that runs and says
-  "Python 3" (a Store stub does not; without one the step prints that it is skipped); the test guard's self-test;
-  stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
-  Prints "GATE fail=0" when every step passed ("GATE STEP FAILED: …" for each one that did not); exit code: the
-  number of failed steps. The full output of each step: $HAETTY_TEST_TMP\gate-win\<step>.log.
+  tools/check-waits.sh (no wait without a time limit in a .sh or .ps1; Git Bash); tools/check-build-shape.sh (Git
+  Bash: Cargo.lock holds no web view, GPU renderer or UI framework, and haetty.exe and haetty-headless.exe import
+  only Windows' own DLLs, read with MinGW-w64's objdump; both lists live in that script, the Linux gate's too);
+  tools/check-docs.py (the size of CLAUDE.md, HANDOFF and what every session reads, and their pointers); the
+  self-tests that show the checks failing on their old mistakes (tools/test-check-waits.sh, test-check-docs.sh,
+  test-check-test-portability.sh, test-check-frames.sh in Git Bash, with a test folder of their own under the gate's
+  logs; tools/test-candidate-check.sh stays with the Linux gate: one line says so); tools/check-test-portability.py
+  (the two ways a Linux test breaks on Windows); tools/check-frames.sh (every Linux reference frame has its Windows
+  frame or its name in HANDOFF's PW list). The Python steps use the first of `python`, `python3`, `py -3` that runs
+  and says "Python 3" (a Store stub does not; without one each prints that it is skipped). Then the test guard's
+  self-test; the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under scripts\e2e\windows, and
+  none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and fail, replaces
+  count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its self-test
+  tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and
+  haetty-headless.exe import (each must be in System32).
+  Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
+  for each of them; exit code: the number of failed steps. The full output of each step:
+  $HAETTY_TEST_TMP\gate-win\<step>.log.
 #>
 param([switch]$NoTest)
 $ErrorActionPreference = "Stop"
@@ -145,12 +157,58 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail "waits" }
     } else { Write-Host "no bash (Git Bash): the wait check cannot run"; Fail "waits" }
 
-    Step "tests that would break on Windows (tools/check-test-portability.py, RULES #140, #141)"
     $py = Get-GatePython
+    $objdump = Get-HaettyMingwTool objdump
+    $targetDir = $env:CARGO_TARGET_DIR -replace '\\', '/'
+    $env:HAETTY_SHAPE_ELF = "none"
+    $env:HAETTY_SHAPE_OBJDUMP = $objdump
+    $env:HAETTY_PYTHON = if ($py) { $py -join ' ' } else { $null }
+
+    Step "the build's shape: no UI framework, Windows' own DLLs only (tools/check-build-shape.sh, RULES #5, #7)"
+    if (-not $bash) { Write-Host "no bash (Git Bash): the build shape check cannot run"; Fail "build shape" }
+    elseif (-not $objdump) { Write-Host "no MinGW-w64 objdump: the executables' DLL lists cannot be read"; Fail "build shape" }
+    else {
+        & $bash tools/check-build-shape.sh $targetDir
+        if ($LASTEXITCODE -ne 0) { Fail "build shape" }
+    }
+
+    Step "the text sessions read: sizes and pointers (tools/check-docs.py)"
+    if ($py) {
+        & $py[0] @($py | Select-Object -Skip 1) -I tools/check-docs.py
+        if ($LASTEXITCODE -ne 0) { Fail "docs" }
+    } else { Write-Host "no Python 3 that runs (python, python3, py -3): the docs check is skipped (kramers' gate runs it)" }
+
+    Step "the wait, docs, test portability and frame checks catch their old mistakes"
+    Write-Host "tools/test-candidate-check.sh: not run here (the candidate check is Linux's: tools/heavy.sh holds its slots with flock, which Git Bash lacks); kramers' gate runs it"
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try {
+        foreach ($check in "check-waits", "check-docs", "check-test-portability", "check-frames") {
+            if (-not $bash) { Write-Host "no bash (Git Bash): tools/test-$check.sh cannot run"; Fail "test-$check"; continue }
+            if (-not $py -and $check -in "check-docs", "check-test-portability") {
+                Write-Host "no Python 3 that runs: tools/test-$check.sh is skipped (kramers' gate runs it)"
+                continue
+            }
+            $line = @($bash, "tools/test-$check.sh")
+            if ($check -eq "check-docs") { $line += $targetDir }
+            $r = Run "selftest-$check.log" $line
+            $said = @($r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^(FAIL|TOTAL)' })
+            if ($said.Count) { $said | ForEach-Object { Write-Host $_ } } else { Write-Host (Tail $r.Text) }
+            if ($r.Rc -ne 0) { Fail "test-$check" }
+        }
+    } finally { $env:HAETTY_TEST_TMP = $savedTmp }
+
+    Step "tests that would break on Windows (tools/check-test-portability.py, RULES #140, #141)"
     if ($py) {
         & $py[0] @($py | Select-Object -Skip 1) -I tools/check-test-portability.py
         if ($LASTEXITCODE -ne 0) { Fail "test portability" }
     } else { Write-Host "no Python 3 that runs (python, python3, py -3): the test portability check is skipped (kramers' gate runs it)" }
+
+    Step "reference scenes have their frames on both sides (tools/check-frames.sh, RULES #142)"
+    if ($bash) {
+        & $bash tools/check-frames.sh
+        if ($LASTEXITCODE -ne 0) { Fail "frames" }
+    } else { Write-Host "no bash (Git Bash): the frame check cannot run"; Fail "frames" }
 
     Step "test-guard self-test (Windows PowerShell 5.1 and PowerShell 7)"
     $r = Run "guard-selftest.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "scripts\test-guard-selftest.ps1"))
@@ -166,6 +224,19 @@ try {
     foreach ($u in $unguarded) { Write-Host "  $($u.FullName.Substring($script:HaettyRoot.Length + 1)): Initialize-HaettyGuard without Set-HaettyClaudeGuard" }
     if ($unguarded.Count) { Fail "claude guard" }
 
+    Step "the e2e scripts' pass and fail counts: no script sets or reads them but through count.ps1 (tools\check-e2e-counters.ps1)"
+    $r = Run "e2e-counters.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-e2e-counters.ps1"))
+    $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1:\d+: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "e2e counters" }
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try { $r = Run "selftest-check-e2e-counters.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-check-e2e-counters.ps1")) }
+    finally { $env:HAETTY_TEST_TMP = $savedTmp }
+    $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test-check-e2e-counters" }
+
     Step "PowerShell scripts measure idle time against GetTickCount"
     $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |
         Select-String -Pattern '\[Environment\]::TickCount\b' | Where-Object { $_.Path -ne $PSCommandPath -and $_.Line.TrimStart() -notmatch '^#' })
@@ -174,7 +245,6 @@ try {
 
     Step "sizes (stripped copies)"
     $strip = Get-HaettyMingwTool strip
-    $objdump = Get-HaettyMingwTool objdump
     $sizes = Join-Path $logs "sizes"; New-Item -ItemType Directory -Force $sizes | Out-Null
     $exes = foreach ($n in "haetty-headless.exe", "haetty.exe") { Join-Path $env:CARGO_TARGET_DIR "$T\release\$n" }
     foreach ($b in $exes) {
@@ -185,9 +255,8 @@ try {
             "{0,-70} {1,10} bytes  ({2:N1} MiB)" -f $b, (Get-Item $out).Length, ((Get-Item $out).Length / 1MB)
         } else { "{0,-70} {1,10} bytes  (not stripped: no MinGW-w64 strip)" -f $b, (Get-Item $b).Length }
     }
-    Write-Host "GATE fail=$($failed.Count)"
 
-    Write-Host "== linkage"
+    Step "linkage"
     if (-not $objdump) { Write-Host "no MinGW-w64 objdump: DLL list not checked"; Fail "linkage" }
     else {
         foreach ($b in $exes) {
@@ -198,6 +267,7 @@ try {
             if ($foreign.Count) { Write-Host "  not system DLLs: $($foreign -join ' ')"; Fail "linkage" }
         }
     }
-    if ($failed.Count) { Write-Host "GATE fail=$($failed.Count) ($($failed -join ', '))" }
+    $names = if ($failed.Count) { " ($($failed -join ', '))" } else { "" }
+    Write-Host "GATE fail=$($failed.Count)$names"
 } finally { Exit-HaettyHeavy }
 exit $failed.Count

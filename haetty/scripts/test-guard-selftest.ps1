@@ -1,30 +1,45 @@
 # Self-test of test-guard.ps1 under both Windows PowerShell 5.1 (powershell.exe, what windows-smoke.ps1 is run
 # with) and PowerShell 7 (pwsh): each base below must be refused or accepted as stated. Run:
 #   powershell -ExecutionPolicy Bypass -File scripts\test-guard-selftest.ps1
-# It writes only in $env:PUBLIC\haetty-test\guard-selftest (an accepted base) and removes it. The sweep cases: a kept
-# run with an ended owner (a read-only file inside), one whose owner's PID now belongs to a younger process, and an
-# ended test process's folder go; a live owner's and fresh ones stay; a base over HAETTY_TEST_TMP_MAX_MB refuses;
-# Wait-HaettyProcess returns an ended process's exit code and kills one past its limit (137).
+# or with pwsh, as tools\gate.ps1 does (each child script is handed on as -EncodedCommand: Windows PowerShell 5.1
+# passes a -Command text on without its double quotes, and a child's line on the error stream must not stop this
+# script). It writes only in $env:PUBLIC\haetty-test\haetty-test-<its PID>-guard-selftest (an accepted base; its
+# own, so two self-tests at the same time do not remove each other's files, and named as a test process's folder,
+# so the sweep takes what a stopped run left) and removes it. The sweep cases: a kept run with an ended owner (a
+# read-only file inside), one whose owner's PID now belongs to a younger process, and an ended test process's
+# folder go; a live owner's and fresh ones stay; a base over HAETTY_TEST_TMP_MAX_MB refuses; a file with three more
+# hard links counts once (600000 bytes stay under a limit of 1 MB) and a copy of it, with a link of its own, a
+# second time (over it); a size that cannot be measured (Add-Type builds nothing, no handler on the stack) stops
+# the script, it does not count as empty; Wait-HaettyProcess returns an ended process's exit code and kills one
+# past its limit (137).
 $ErrorActionPreference = "Stop"
 $guard = Join-Path $PSScriptRoot "test-guard.ps1"
-$ok = Join-Path $env:PUBLIC "haetty-test\guard-selftest"
+$ok = Join-Path $env:PUBLIC "haetty-test\haetty-test-$PID-guard-selftest"
 $cases = @(
     @("", "refuse"), @("relative\dir", "refuse"), @("C:relative", "refuse"), @("\rooted-no-drive", "refuse"),
     @("$env:APPDATA\haetty-test", "refuse"), @("$env:LOCALAPPDATA\x", "refuse"), @("$env:USERPROFILE", "refuse"),
     @($ok, "accept")
 )
 $fail = 0
+function Invoke-Child([string]$Shell, [string]$Text) {
+    $coded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Text))
+    $ErrorActionPreference = "Continue"
+    & $Shell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $coded 2>&1 | Out-String
+}
 foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { Write-Host "SKIP $shell (not installed)"; continue }
     foreach ($c in $cases) {
         $base, $want = $c
         $env:GUARD_SELFTEST_BASE = $base
         $script = "`$ErrorActionPreference='Continue'; `$env:HAETTY_TEST_TMP=`$env:GUARD_SELFTEST_BASE; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue; . '$guard'; try { `$r = Initialize-HaettyGuard -Name HAETTY_TEST_TMP; 'ACCEPT ' + `$r } catch { 'REFUSE ' + `$_ }"
-        $out = & $shell -NoProfile -ExecutionPolicy Bypass -Command $script 2>&1 | Out-String
+        $out = Invoke-Child $shell $script
         $got = if ($out -match '(?m)^ACCEPT ') { "accept" } elseif ($out -match '(?m)^REFUSE test-guard: refusing') { "refuse" } else { "error" }
         $shown = if ($base) { $base } else { "(empty)" }
         if ($got -eq $want) { Write-Host "PASS $shell $want $shown" } else { Write-Host "FAIL $shell $shown -> $got (want $want): $($out.Trim())"; $fail++ }
     }
+    $script = "`$inner = [powershell]::Create().AddScript(`". '$guard'; function Add-Type { }; 'SIZE [' + (Get-HaettyTreeBytes '$ok') + ']'`"); try { 'WENT-ON ' + (`$inner.Invoke() -join ' ') } catch { 'STOPPED ' + `$_.Exception.InnerException.Message }"
+    $out = Invoke-Child $shell $script
+    if ($out -match '(?m)^STOPPED test-guard: refusing: the size of ') { Write-Host "PASS $shell a size that cannot be measured stops the script" } else { Write-Host "FAIL $shell a size that cannot be measured does not stop the script: $($out.Trim())"; $fail++ }
 }
 $probe = @'
 $ErrorActionPreference = 'Stop'
@@ -74,6 +89,15 @@ $left = (Get-ChildItem $b -Directory -Force | ForEach-Object { $_.Name.Replace("
 [IO.File]::WriteAllBytes((Join-Path $b 'haetty-run.fresh\big'), (New-Object byte[] 2000000))
 $env:HAETTY_TEST_TMP_MAX_MB = '1'
 try { Invoke-HaettySweep $b; 'SWEEP-LIMIT not refused' } catch { "SWEEP-LIMIT $("$_" -match 'limit 1 MB')" }
+$t = Join-Path $env:GUARD_SELFTEST_BASE 'links'; [void](Remove-HaettyTree $t); New-Item -ItemType Directory -Force (Join-Path $t 'sub') | Out-Null
+$one = Join-Path $t 'one'; [IO.File]::WriteAllBytes($one, (New-Object byte[] 600000))
+foreach ($n in 'two', 'sub\three', 'sub\four') { New-Item -ItemType HardLink -Path (Join-Path $t $n) -Target $one | Out-Null }
+"LINKS-ONCE $(Get-HaettyTreeBytes $t)"
+try { Invoke-HaettySweep $t; 'LINKS-UNDER-LIMIT True' } catch { "LINKS-UNDER-LIMIT $_" }
+Copy-Item -LiteralPath $one (Join-Path $t 'copy')
+New-Item -ItemType HardLink -Path (Join-Path $t 'sub\copy-link') -Target (Join-Path $t 'copy') | Out-Null
+"COPY-TWICE $(Get-HaettyTreeBytes $t)"
+try { Invoke-HaettySweep $t; 'COPY-OVER-LIMIT not refused' } catch { "COPY-OVER-LIMIT $("$_" -match 'limit 1 MB')" }
 Remove-Item env:HAETTY_TEST_TMP_MAX_MB
 $t0 = Get-Date
 $old = [Console]::Error; [Console]::SetError((New-Object System.IO.StringWriter))
@@ -84,10 +108,11 @@ $env:GUARD_SELFTEST_GUARD = $guard
 foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { continue }
     $env:GUARD_SELFTEST_BASE = $ok
-    $out = & $shell -NoProfile -ExecutionPolicy Bypass -Command $probe 2>&1 | Out-String
+    $out = Invoke-Child $shell $probe
     $want = @('OUTSIDE-DROPPED True', 'INSIDE-KEPT True', 'MARKERS-GONE True', 'SECOND-GUARD ok', 'KEPT-ON-FAIL True', 'REMOVED-ON-SUCCESS True',
         'OWNER-WRITTEN True', 'WAIT-EXIT-CODE 5', 'SWEEP-LEFT haetty-run.busy haetty-run.fresh haetty-test-DEAD-2 haetty-test-LIVE-1',
-        'SWEEP-SAID True', 'SWEEP-LIMIT True', 'WAIT-LIMIT 137 True True')
+        'SWEEP-SAID True', 'SWEEP-LIMIT True', 'LINKS-ONCE 600000', 'LINKS-UNDER-LIMIT True', 'COPY-TWICE 1200000', 'COPY-OVER-LIMIT True',
+        'WAIT-LIMIT 137 True True')
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }

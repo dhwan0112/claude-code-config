@@ -34,8 +34,8 @@ if ($From) {
     if (-not $Server) { $Server = Join-Path $From "fake_release_server.exe" }
 }
 if (-not $Ca) { $Ca = Join-Path $PSScriptRoot "..\..\..\crates\haetty-update\tests\TEST-ONLY-ca.pem" }
-foreach ($f in $Old, $New, $Server, $Ca) {
-    if (-not $f -or -not (Test-Path -LiteralPath $f -PathType Leaf)) { throw "update.ps1: missing '$f' (-From <the folder tools\build.ps1 -UpdateTest prints>, or -Old, -New and -Server)" }
+foreach ($given in $Old, $New, $Server, $Ca) {
+    if (-not $given -or -not (Test-Path -LiteralPath $given -PathType Leaf)) { throw "update.ps1: missing '$given' (-From <the folder tools\build.ps1 -UpdateTest prints>, or -Old, -New and -Server)" }
 }
 $Old, $New, $Server, $Ca = $Old, $New, $Server, $Ca | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath }
 . (Join-Path $PSScriptRoot "lib.ps1")
@@ -121,7 +121,7 @@ if ($SetupOnly) {
     Stop-Server
     if ((Real-State) -eq $real0) { Ok "the real install folder and Start menu are as before" } else { Bad "real" "changed" }
     Total "update.ps1 (-SetupOnly: no window, no key)"
-    exit $script:F
+    exit (Get-HaettyFailed)
 }
 
 function Wait-Log([string]$Pattern, [int]$Tries = 100) {
@@ -266,4 +266,4 @@ finally {
     Get-ChildItem $OPT -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
     Total "update.ps1"
 }
-exit $script:F
+exit (Get-HaettyFailed)

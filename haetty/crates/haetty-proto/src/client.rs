@@ -847,19 +847,19 @@ impl Spawned {
         let mut child =
             cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(stderr.unwrap_or_else(Stdio::piped)).spawn()?;
         let said = Arc::new(Mutex::new(Vec::<u8>::new()));
-        if let Some(mut err) = child.stderr.take() {
-            let said = said.clone();
-            std::thread::Builder::new().name("haetty-bridge-stderr".into()).spawn(move || {
-                let mut buf = [0u8; 1024];
-                while let Ok(n @ 1..) = io::Read::read(&mut err, &mut buf) {
-                    let mut v = said.lock().unwrap_or_else(|p| p.into_inner());
-                    v.extend_from_slice(&buf[..n]);
-                    let cut = v.len().saturating_sub(4096);
-                    v.drain(..cut);
-                }
-            })?;
+        if let Some(err) = child.stderr.take() {
+            tail(err, said.clone())?;
         }
         Ok(Spawned { stream: Stream::child(child)?, said: keep.then_some(said) })
+    }
+
+    /// A bridge command that somebody else started (Windows: the PTY layer, on a console of its own, where ssh asks
+    /// its questions): the protocol goes over `stream`, and `stderr` is the command's standard error, kept as
+    /// [`Spawned::start`] keeps it.
+    pub fn over(stream: Stream, stderr: impl io::Read + Send + 'static) -> io::Result<Spawned> {
+        let said = Arc::new(Mutex::new(Vec::<u8>::new()));
+        tail(stderr, said.clone())?;
+        Ok(Spawned { stream, said: Some(said) })
     }
 
     /// A failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last
@@ -881,6 +881,20 @@ impl Spawned {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+}
+
+/// Keeps the last 4096 bytes a bridge command writes on its standard error `err` in `said`, on a thread of its own.
+fn tail(mut err: impl io::Read + Send + 'static, said: Arc<Mutex<Vec<u8>>>) -> io::Result<()> {
+    std::thread::Builder::new().name("haetty-bridge-stderr".into()).spawn(move || {
+        let mut buf = [0u8; 1024];
+        while let Ok(n @ 1..) = io::Read::read(&mut err, &mut buf) {
+            let mut v = said.lock().unwrap_or_else(|p| p.into_inner());
+            v.extend_from_slice(&buf[..n]);
+            let cut = v.len().saturating_sub(4096);
+            v.drain(..cut);
+        }
+    })?;
+    Ok(())
 }
 
 const NO_ANSWER: &str = "the remote ended without answering; a haetty older than 0.8.0 has no `haetty bridge`";
@@ -912,6 +926,18 @@ mod refusal_text {
             super::remote_refusal("Report is not accepted through a bridge"),
             "remote: Report is not accepted through a bridge"
         );
+    }
+
+    #[test]
+    fn a_command_started_elsewhere_fails_in_the_last_line_of_its_standard_error() {
+        let stream = crate::transport::Stream::pipes(std::io::empty(), std::io::sink());
+        let said =
+            "Warning: Permanently added 'h' to the list of known hosts.\r\nme@h: Permission denied (publickey).\r\n";
+        let sp = super::Spawned::over(stream, said.as_bytes()).unwrap();
+        let why = sp.why(ConnectError::Io(std::io::ErrorKind::UnexpectedEof.into())).to_string();
+        assert!(why.starts_with("me@h: Permission denied (publickey). (the remote ended without answering"), "{why}");
+        let refused = sp.why(ConnectError::Refused("remote haetty 0.7.1 (protocol 24)".into())).to_string();
+        assert!(refused.starts_with("remote haetty 0.7.1 (protocol 24), here "), "{refused}");
     }
 
     #[test]

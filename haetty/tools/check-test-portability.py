@@ -148,7 +148,7 @@ def shell_claude(path, lines, file_unix):
 def main():
     found = []
     for path in rust_files():
-        rel = os.path.relpath(path, ROOT)
+        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
         lines = open(path, encoding="utf-8").read().split("\n")
         file_unix = any(l.strip() in ("#![cfg(unix)]", "#![cfg(not(windows))]") for l in lines[:20])
         if "/tests/" in rel or "#[cfg(test)]" in "\n".join(lines):
