@@ -13,8 +13,11 @@
   ways through ssh -T and the bridge (both clients; the console build and a windowed one), a second instance served
   through the bridge (sessions, a bridged session's environment, --observe, Report, another protocol version), a
   remote whose haetty ends without answering or is missing, and `haetty remote check` through Windows' ssh.exe (a host
-  with daemon = yes, one without: no connection; one whose ssh config sets a RemoteCommand). Afterwards no process of
-  the fixture is left and none showed a window.
+  with daemon = yes; one without, which names the listener: no connection; one whose ssh config sets a RemoteCommand:
+  no connection; the fixture's test-p, whose key asks for a passphrase that nobody can see: the 30 s limit and its
+  line). Afterwards no process of the fixture is left and none showed a window. With HAETTY_TEST_BIN naming a release
+  haetty.exe the test runs that build everywhere (the windowed rows are then the release build itself, not a debug
+  copy marked windowed).
 
   The login shell here is MSYS bash, so the bridge's POSIX words are what runs; Windows' own sshd (cmd or PowerShell
   as the login shell) is not on this machine and none is installed. Exit code: the number of failed checks. Without
@@ -48,12 +51,13 @@ $W = Join-Path $run "bridge"; Assert-HaettyPath $W
 New-Item -ItemType Directory -Force $W | Out-Null
 $S = $null
 try {
-    $S = Start-TestSshd -Dir "$W\sshd" -GitRoot $GitRoot -RemoteEnv @{ HAETTY_TEST_BRIDGE_SET = "1" }
+    $S = Start-TestSshd -Dir "$W\sshd" -GitRoot $GitRoot -Passphrase "throwaway-$([IO.Path]::GetRandomFileName())" -RemoteEnv @{ HAETTY_TEST_BRIDGE_SET = "1" }
     foreach ($l in $S.Evidence) { Write-Host "INFO $(Plain $l)" }
     $rc = Join-Path $W "ssh_config_rc"
     $key = $S.UserKey -replace '\\', '/'
-    Write-TestSshConfig $S $rc "Host test-rc`n  HostName 127.0.0.1`n  Port $($S.Port)`n  User $($S.User)`n  IdentityFile $key`n  BatchMode yes`n  RemoteCommand echo not-haetty`n" -NoDefaultIdentity
-    foreach ($l in (Test-TestSshConfigIsolation $S "test-rc" -Config $rc)) { Write-Host "INFO $(Plain $l)" }
+    $block = "  HostName 127.0.0.1`n  Port $($S.Port)`n  User $($S.User)`n  IdentityFile $key`n  BatchMode yes`n"
+    Write-TestSshConfig $S $rc "Host test-rc`n$block  RemoteCommand echo not-haetty`nHost test-no`n$block" -NoDefaultIdentity
+    foreach ($h in "test-rc", "test-no") { foreach ($l in (Test-TestSshConfigIsolation $S $h -Config $rc)) { Write-Host "INFO $(Plain $l)" } }
 
     $through = if ($tools.WindowsSsh) { $tools.WindowsSsh } else { $tools.GitSsh }
     $r = Invoke-TestSsh $S $through @("-T", $S.HostAlias, 'cmd //c set HAETTY_; printf "haetty=%s\n" "$(command -v haetty)"')

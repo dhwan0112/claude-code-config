@@ -14,7 +14,7 @@
 //! Windows: the sshd part is `through_the_test_sshd_on_windows`, run by `scripts\e2e\windows\bridge.ps1`, which owns
 //! the test sshd (Git for Windows' MSYS sshd, a POSIX login shell) and hands it over in `HAETTY_TEST_SSHD_*`; without
 //! them that test prints one SKIP line. `haetty remote check` starts its ssh without a console when it has no console
-//! window: `remote_check_starts_ssh_without_a_console_and_ends_with_ssh_s_line`.
+//! window: `remote_check_starts_ssh_with_a_console_without_a_window_and_ends_with_ssh_s_line`.
 
 mod common;
 
@@ -542,7 +542,8 @@ fn the_daemon_s_endpoint_carries_a_write_beside_a_waiting_read_and_ends_with_eit
 }
 
 /// A stand-in `ssh.exe` that connects nowhere: it notes its console (its window, the processes on it) and its
-/// arguments in `<exe>.notes`, answers `-G` with a host's values and otherwise ends with 255 and a line of its own.
+/// arguments in `<exe>.notes`, answers `-G` with a host's values and otherwise first starts itself again without any
+/// flag, as Win32-OpenSSH starts a `ProxyCommand` (that one only notes), then ends with 255 and a line of its own.
 #[cfg(windows)]
 const CONSOLE_NOTING_SSH: &str = r#"using System; using System.IO; using System.Text; using System.Runtime.InteropServices;
 public static class ConsoleNotingSsh {
@@ -555,6 +556,10 @@ public static class ConsoleNotingSsh {
         string line = "window=" + (w == IntPtr.Zero ? "none" : "0x" + w.ToInt64().ToString("x")) + " consoles=" + n + " args=" + string.Join(" ", a);
         File.AppendAllText(self + ".notes", line + "\n", new UTF8Encoding(false));
         if (Array.IndexOf(a, "-G") >= 0) { Console.Out.Write("hostname 127.0.0.1\nuser test\nport 22\n"); return 0; }
+        if (a.Length == 1 && a[0] == "--proxy") return 0;
+        System.Diagnostics.ProcessStartInfo p = new System.Diagnostics.ProcessStartInfo(self, "--proxy");
+        p.UseShellExecute = false;
+        System.Diagnostics.Process.Start(p).WaitForExit(10000);
         Console.Error.WriteLine("stand-in ssh: no connection is made");
         return 255;
     }
@@ -563,7 +568,7 @@ public static class ConsoleNotingSsh {
 
 #[cfg(windows)]
 #[test]
-fn remote_check_starts_ssh_without_a_console_and_ends_with_ssh_s_line() {
+fn remote_check_starts_ssh_with_a_console_without_a_window_and_ends_with_ssh_s_line() {
     let dir = haetty_testkit::run_dir("bridge-console");
     let bin_dir = dir.join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
@@ -612,11 +617,18 @@ fn remote_check_starts_ssh_without_a_console_and_ends_with_ssh_s_line() {
         assert!(text.starts_with("test-x: stand-in ssh: no connection is made ("), "{what}: ssh's own line: {text}");
         let seen = std::fs::read_to_string(&notes).unwrap_or_default();
         let lines: Vec<&str> = seen.lines().collect();
-        assert_eq!(lines.len(), 2, "{what}: `ssh -G` and the bridge's ssh: {seen}");
+        assert_eq!(lines.len(), 3, "{what}: `ssh -G`, the bridge's ssh and the program it started: {seen}");
         assert!(lines[0].contains(" -G -- test-x") && lines[1].contains("bridge --observe"), "{what}: {seen}");
-        for l in &lines {
-            assert!(l.starts_with("window=none consoles=0 "), "{what}: an ssh with a console: {l}");
+        for l in &lines[..2] {
+            assert!(
+                l.starts_with("window=none consoles=1 "),
+                "{what}: an ssh that shares a console or has a window: {l}"
+            );
         }
+        assert_eq!(
+            lines[2], "window=none consoles=2 args=--proxy",
+            "{what}: what ssh starts shares its console: {seen}"
+        );
         println!("{what} ({}): {text}; ssh: {}", exe.display(), lines.join(" | "));
     }
     haetty_testkit::remove_dir_all(&dir);
@@ -830,7 +842,7 @@ fn through_the_test_sshd_on_windows() {
         std::fs::create_dir_all(&cfg).unwrap();
         std::fs::write(
             cfg.join("config"),
-            format!("ssh-host.{}.daemon = yes\nssh-host.test-rc.daemon = yes\n", s.host),
+            format!("ssh-host.{}.daemon = yes\nssh-host.test-rc.daemon = yes\nssh-host.test-p.daemon = yes\n", s.host),
         )
         .unwrap();
         let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
@@ -864,16 +876,24 @@ fn through_the_test_sshd_on_windows() {
         let counted = s.connections();
         assert!(counted > before, "the listener's log counts connections ({before} then {counted})");
         println!("remote check {} through {}: {}", s.host, windows_ssh.display(), text.trim());
-        let (code, text) = check("test-no", &s.config);
+        let (code, text) = check("test-no", &s.config_rc);
         assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("ssh-host.test-no.daemon = yes"), "{text}");
-        assert_eq!(s.connections(), counted, "no connection for a host without daemon = yes");
+        assert_eq!(s.connections(), counted, "no connection for a host without daemon = yes (it names the listener)");
         println!("remote check test-no: {}", text.trim());
         let (code, text) = check("test-rc", &s.config_rc);
         assert_eq!(code, Some(2), "{text}");
         assert!(text.contains("RemoteCommand"), "{text}");
         assert_eq!(s.connections(), counted, "no connection for a host whose ssh config sets a RemoteCommand");
         println!("remote check test-rc: {}", text.trim());
+        let t0 = Instant::now();
+        let (code, text) = check("test-p", &s.config);
+        let took = t0.elapsed();
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.starts_with("test-p: no answer within 30 s;"), "{text}");
+        assert!(took >= Duration::from_secs(29) && took < Duration::from_secs(60), "{took:?}");
+        assert!(s.connections() > counted, "ssh did connect to the host whose key asks for a passphrase");
+        println!("remote check test-p (a key with a passphrase), after {took:?}: {}", text.trim());
     } else {
         println!("SKIP remote check: no Windows ssh.exe");
     }

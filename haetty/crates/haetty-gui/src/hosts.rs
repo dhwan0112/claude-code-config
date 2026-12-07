@@ -202,25 +202,28 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
-/// Windows: `c` starts without a console when this process has no console window to show its questions in. A console
-/// program that a windowed program (the release `haetty.exe`) starts gets a console of its own otherwise, and with it
-/// a window on the person's screen; and a console without a window (`CREATE_NO_WINDOW`) keeps a question such as
-/// ssh's passphrase prompt waiting for an answer nobody can give, where without a console ssh ends with its own line.
-pub(crate) fn without_console_window(c: &mut Command) {
+/// Windows: `c` starts with a console that has no window (`CREATE_NO_WINDOW`) when this process has no console window;
+/// true then. A console program that a windowed program (the release `haetty.exe`) starts gets a console of its own
+/// otherwise, and with it a window on the person's screen. Not `DETACHED_PROCESS`: a console program that such a child
+/// starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window
+/// again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody
+/// can give: a caller that connects gives up after a time.
+pub(crate) fn without_console_window(c: &mut Command) -> bool {
     #[cfg(windows)]
     {
         #[link(name = "kernel32")]
         extern "system" {
             fn GetConsoleWindow() -> *mut core::ffi::c_void;
         }
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         // SAFETY: plain Win32 call without arguments.
         if unsafe { GetConsoleWindow() }.is_null() {
-            std::os::windows::process::CommandExt::creation_flags(c, DETACHED_PROCESS);
+            std::os::windows::process::CommandExt::creation_flags(c, CREATE_NO_WINDOW);
+            return true;
         }
     }
-    #[cfg(not(windows))]
     let _ = c;
+    false
 }
 
 pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {

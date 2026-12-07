@@ -2,6 +2,7 @@
 //! unless the person wrote `ssh-host.NAME.daemon = yes` (decision 17), and `haetty remote check HOST`.
 
 use std::process::Command;
+use std::time::Duration;
 
 use haetty_proto::client::Spawned;
 use haetty_proto::ObserverClient;
@@ -61,6 +62,10 @@ pub fn bridge_command(
     Ok(c)
 }
 
+/// How long [`check`] waits for the remote daemon's answer when ssh has no console window: a question of ssh's (a
+/// passphrase, a password, a new host key) would wait there for ever.
+const WITHOUT_WINDOW_FOR: Duration = Duration::from_secs(30);
+
 /// `haetty remote check HOST`: through the bridge as an observer, the remote daemon's protocol and its sessions.
 pub fn check(host: &str, set: &SshHost) -> (String, i32) {
     if let Err(e) = bridge_command(host, set, true, false) {
@@ -71,7 +76,7 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
         Ok(c) => c,
         Err(e) => return (e, 2),
     };
-    crate::hosts::without_console_window(&mut cmd);
+    let hidden = crate::hosts::without_console_window(&mut cmd);
     let sp = match Spawned::start(cmd) {
         Ok(s) => s,
         Err(e) => return (format!("{host}: ssh: {e}"), 1),
@@ -80,15 +85,32 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
         Ok(s) => s,
         Err(e) => return (format!("{host}: {e}"), 1),
     };
-    let mut o = match ObserverClient::over(stream, "remote-check") {
-        Ok(o) => o,
-        Err(e) => return (format!("{host}: {}", sp.why(e)), 1),
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let answer = ObserverClient::over(stream, "remote-check").map(|mut o| {
+            let sessions = o.sessions();
+            (o.daemon_pid, sessions)
+        });
+        let _ = tx.send(answer);
+    });
+    let answer = if hidden { rx.recv_timeout(WITHOUT_WINDOW_FOR).ok() } else { rx.recv().ok() };
+    let Some(answer) = answer else {
+        sp.stream.shutdown();
+        return (
+            format!(
+                "{host}: no answer within {} s; ssh runs without a window here, so a question of its own (a passphrase, \
+                 a password, a new host key) cannot be answered: connect once with `ssh {host}` in a terminal, or use \
+                 ssh-agent",
+                WITHOUT_WINDOW_FOR.as_secs()
+            ),
+            1,
+        );
     };
-    match o.sessions() {
-        Ok(v) => {
+    match answer {
+        Err(e) => (format!("{host}: {}", sp.why(e)), 1),
+        Ok((pid, Ok(v))) => {
             let open = v.iter().filter(|s| s.observable).count();
             let p = haetty_proto::wire::VERSION;
-            let pid = o.daemon_pid;
             (
                 format!(
                     "{host}: haetty daemon (protocol {p}, pid {pid}), {} sessions, {open} allow observing",
@@ -97,7 +119,7 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
                 0,
             )
         }
-        Err(e) => (format!("{host}: {e}"), 1),
+        Ok((_, Err(e))) => (format!("{host}: {e}"), 1),
     }
 }
 
