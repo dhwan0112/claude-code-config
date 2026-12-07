@@ -1,0 +1,326 @@
+//! A pseudoconsole that carries no session (design/14 §14.8, decision 20): the console of a program whose standard
+//! input, output and error are pipes. `ssh.exe` asks for a password, a passphrase or a host-key answer on its console
+//! and never on its standard handles, so the `ssh.exe` of a bridge needs both. The console shows no window and the
+//! process that opens it is not attached to it. Closing it ends the programs that are still on it by its host's
+//! rules: one that does not leave when told (`ssh.exe` waiting at a question) is ended five seconds later. A program
+//! that is to go at once is ended by its handle first ([`ConsoleProgram::end`]) and its console closed after it.
+
+use std::time::Duration;
+
+use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+
+use super::*;
+
+/// A pseudoconsole and nothing else. Dropping it closes the console.
+pub struct Console {
+    pc: PseudoConsole,
+    describe: String,
+}
+
+impl Console {
+    /// Opens a console of `size` on the host `opts` chooses, as a session's is chosen. With it come what its programs
+    /// write on it (to be read to its end: its host waits for a reader) and where the keys for them are written
+    /// (to be kept open: its host takes the end of that pipe for the end of the console).
+    pub fn open(size: PtySize, opts: &PtyOptions) -> io::Result<(Console, File, File)> {
+        let api = ConPtyApi::load(opts)?;
+        let (mut in_r, mut in_w) = pipe()?;
+        let (mut out_r, mut out_w) = pipe()?;
+        let flags = api.flags(opts);
+        let mut hpc: Hpcon = 0;
+        let hr = unsafe { (api.create)(coord(size), in_r.0, out_w.0, flags, &mut hpc) };
+        if hr < 0 {
+            return Err(io::Error::other(format!("CreatePseudoConsole failed: HRESULT {hr:#x}")));
+        }
+        let describe = format!("conpty {} flags={flags:#x}", api.origin);
+        let pc = PseudoConsole { hpc, api, job: None };
+        in_r.take_and_close();
+        out_w.take_and_close();
+        let reader = unsafe { File::from_raw_handle(out_r.take() as RawHandle) };
+        let writer = unsafe { File::from_raw_handle(in_w.take() as RawHandle) };
+        Ok((Console { pc, describe }, reader, writer))
+    }
+
+    /// The host in use, as [`PtyControl::describe`] names a session's.
+    pub fn describe(&self) -> &str {
+        &self.describe
+    }
+
+    /// Starts `spec` on this console with three new pipes as its standard input, output and error. Of this process's
+    /// handles it inherits those three ends and no other.
+    pub fn start(&self, spec: &CommandSpec) -> io::Result<Piped> {
+        let env = merged_env(&spec.env);
+        let program = resolve_program(&spec.program, &env)?;
+        let (mut in_r, mut in_w) = pipe()?;
+        let (mut out_r, mut out_w) = pipe()?;
+        let (mut err_r, mut err_w) = pipe()?;
+        let theirs = [in_r.0, out_w.0, err_w.0];
+        for h in theirs {
+            if unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+                return Err(last_error("SetHandleInformation"));
+            }
+        }
+        let started = create_process(spec, &env, &program, self.pc.hpc, None, Some(theirs));
+        in_r.take_and_close();
+        out_w.take_and_close();
+        err_w.take_and_close();
+        Ok(Piped {
+            program: ConsoleProgram(started?),
+            stdin: unsafe { File::from_raw_handle(in_w.take() as RawHandle) },
+            stdout: unsafe { File::from_raw_handle(out_r.take() as RawHandle) },
+            stderr: unsafe { File::from_raw_handle(err_r.take() as RawHandle) },
+        })
+    }
+}
+
+/// A program on a [`Console`] and this side's ends of its standard handles.
+pub struct Piped {
+    pub program: ConsoleProgram,
+    pub stdin: File,
+    pub stdout: File,
+    pub stderr: File,
+}
+
+/// A program on a [`Console`], held by its process handle: the same process whatever became of its PID.
+pub struct ConsoleProgram(WinChild);
+
+impl ConsoleProgram {
+    pub fn pid(&self) -> u32 {
+        self.0.pid
+    }
+
+    /// Ends the program and waits until it is gone, at most `wait`. Whether it is gone.
+    pub fn end(&self, wait: Duration) -> bool {
+        unsafe { TerminateProcess(self.0.process, 1) };
+        self.gone_within(wait)
+    }
+
+    /// Whether the program has ended, waiting at most `wait` for it.
+    pub fn gone_within(&self, wait: Duration) -> bool {
+        let ms = u32::try_from(wait.as_millis()).unwrap_or(INFINITE - 1).min(INFINITE - 1);
+        unsafe { WaitForSingleObject(self.0.process, ms) == WAIT_OBJECT_0 }
+    }
+
+    /// The exit code of the program once it has ended.
+    pub fn exit_code(&self) -> Option<u32> {
+        if !self.gone_within(Duration::ZERO) {
+            return None;
+        }
+        self.0.exit_code().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    use haetty_testkit::fake;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
+
+    const ALONE: &str = "HAETTY_TEST_CONSOLES_ALONE";
+    const QUESTION: &str = "passphrase for key";
+
+    /// What a console wrote so far, read to its end by a thread of its own.
+    #[derive(Clone)]
+    struct Shown(Arc<Mutex<Vec<u8>>>);
+
+    impl Shown {
+        fn of(mut console: File) -> Shown {
+            let shown = Shown(Arc::new(Mutex::new(Vec::new())));
+            let seen = shown.0.clone();
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(n @ 1..) = console.read(&mut buf) {
+                    seen.lock().unwrap().extend_from_slice(&buf[..n]);
+                }
+            });
+            shown
+        }
+
+        fn times(&self, text: &str) -> usize {
+            self.0.lock().unwrap().windows(text.len()).filter(|w| *w == text.as_bytes()).count()
+        }
+
+        fn shows(&self, text: &str, times: usize, seconds: u64) -> bool {
+            let end = Instant::now() + Duration::from_secs(seconds);
+            while self.times(text) < times {
+                if Instant::now() >= end {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            true
+        }
+    }
+
+    /// The next `count` bytes of `from` (fewer at its end), or nothing when they do not come within `seconds`.
+    fn next(from: &File, count: usize, seconds: u64) -> Option<Vec<u8>> {
+        let mut from = from.try_clone().unwrap();
+        let (got, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = vec![0u8; count];
+            let mut have = 0;
+            while have < count {
+                match from.read(&mut bytes[have..]) {
+                    Ok(n @ 1..) => have += n,
+                    _ => break,
+                }
+            }
+            bytes.truncate(have);
+            let _ = got.send(bytes);
+        });
+        wait.recv_timeout(Duration::from_secs(seconds)).ok()
+    }
+
+    /// Windows' own console host, and the one haetty ships (written into `dir`).
+    fn hosts(dir: &Path) -> [PtyOptions; 2] {
+        let own = PtyOptions { conpty_sideload: false, conpty_embedded: false, ..PtyOptions::default() };
+        let shipped =
+            PtyOptions { conpty_sideload: false, conpty_dir: Some(dir.join("conpty")), ..PtyOptions::default() };
+        [own, shipped]
+    }
+
+    fn handles() -> u32 {
+        let mut count = 0u32;
+        assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0, "GetProcessHandleCount");
+        count
+    }
+
+    #[test]
+    fn a_program_on_a_console_is_asked_there_and_keeps_its_pipes() {
+        let dir = haetty_testkit::run_dir("console-asks");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        for (k, opts) in hosts(&dir).iter().enumerate() {
+            let (console, out, mut keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
+            assert_eq!(
+                crate::is_system_console_host(console.describe()),
+                k == 0 || !cfg!(feature = "embedded-conpty"),
+                "{}",
+                console.describe()
+            );
+            let shown = Shown::of(out);
+            let spec =
+                CommandSpec::new(&exe).args(["--secret", "open sesame", "--before", "A host asks.\\n", "--tries", "2"]);
+            let Piped { program, mut stdin, stdout, stderr: _stderr } = console.start(&spec).unwrap();
+            let host = console.describe().to_string();
+            assert!(shown.shows(QUESTION, 1, 20), "{host}: the question is on the console");
+            let found = fake::asking_found(&exe, program.pid()).expect("the program wrote what it found");
+            assert_eq!(
+                found.split(" window=").next(),
+                Some(format!("std=3,3,3 console={}", program.pid()).as_str()),
+                "{host}: its standard handles are the three pipes, and it is alone on its console (this process is \
+                 not on it)"
+            );
+            assert!(!found.ends_with("window=visible"), "{host}: the console shows no window: {found}");
+            keys.write_all(b"not it\r").unwrap();
+            assert!(shown.shows(QUESTION, 2, 20), "{host}: a wrong answer is asked for again");
+            keys.write_all(b"open sesX\x7fame\r").unwrap();
+            assert_eq!(
+                next(&stdout, 10, 20).as_deref(),
+                Some(b"LOGGED-IN\n".as_slice()),
+                "{host}: the keys reached the program, a taken-back one too, and nothing of the question or the \
+                 answer came before its own first bytes on its standard output"
+            );
+            stdin.write_all(b"over the pipes\n").unwrap();
+            assert_eq!(next(&stdout, 15, 20).as_deref(), Some(b"over the pipes\n".as_slice()), "{host}");
+            assert!(program.exit_code().is_none(), "{host}: it runs while its standard input is open");
+            drop(stdin);
+            assert!(program.gone_within(Duration::from_secs(20)), "{host}: the end of its input ends it");
+            assert_eq!(program.exit_code(), Some(0), "{host}");
+            assert_eq!(shown.times("host asks."), 1, "{host}");
+        }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_program_ended_by_its_handle_is_gone_at_once_and_its_pipes_end() {
+        let dir = haetty_testkit::run_dir("console-ends");
+        let exe = dir.join("asking.exe");
+        fake::asking(&exe);
+        for opts in hosts(&dir).iter() {
+            for wait_for_the_question in [true, false] {
+                let (console, out, _keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
+                let shown = Shown::of(out);
+                let Piped { program, stdin: _stdin, stdout, stderr } =
+                    console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                let host = console.describe().to_string();
+                if wait_for_the_question {
+                    assert!(shown.shows(QUESTION, 1, 20), "{host}");
+                }
+                let asked = Instant::now();
+                assert!(program.end(Duration::from_secs(10)), "{host}: ended by its handle");
+                let took = asked.elapsed();
+                assert_eq!(program.exit_code(), Some(1), "{host}");
+                assert_eq!(next(&stdout, 1, 10), Some(vec![]), "{host}: its standard output ends with it");
+                assert_eq!(next(&stderr, 1, 10), Some(vec![]), "{host}: and its standard error");
+                assert!(took < Duration::from_secs(2), "{host}: {took:?}");
+                drop(console);
+            }
+        }
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    /// Run alone by `consoles_opened_and_closed_in_a_row_leave_nothing`, in a process of its own: the processes it
+    /// starts and its handles are then this test's and no other's.
+    #[test]
+    fn opens_and_closes_consoles_in_a_row() {
+        let Some(dir) = std::env::var_os(ALONE).map(PathBuf::from) else { return };
+        let exe = dir.join("asking.exe");
+        let me = std::process::id();
+        let mut slowest = Duration::ZERO;
+        let mut before = 0;
+        for (k, opts) in hosts(&dir).iter().enumerate() {
+            for round in 0..31 {
+                if round == 1 {
+                    before = handles();
+                }
+                let (console, out, keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
+                let shown = Shown::of(out);
+                let Piped { program, .. } = console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                if round % 3 == 0 {
+                    assert!(shown.shows(QUESTION, 1, 20), "host {k} round {round}");
+                } else {
+                    std::thread::sleep(Duration::from_millis([0u64, 4, 8, 12, 16, 20, 25, 30, 40, 60][round % 10]));
+                }
+                let asked = Instant::now();
+                assert!(program.end(Duration::from_secs(10)), "host {k} round {round}");
+                slowest = slowest.max(asked.elapsed());
+                drop(keys);
+                drop(console);
+            }
+            let end = Instant::now() + Duration::from_secs(30);
+            let mut left = haetty_testkit::platform::started_by(me);
+            while !left.is_empty() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(200));
+                left = haetty_testkit::platform::started_by(me);
+            }
+            assert!(left.is_empty(), "host {k}: left behind: {left:?}");
+            let after = handles();
+            println!("host {k}: 30 consoles; handles {before} before, {after} after; the slowest end {slowest:?}");
+            assert!(after <= before + 8, "host {k}: handles {before} before, {after} after");
+        }
+    }
+
+    #[test]
+    fn consoles_opened_and_closed_in_a_row_leave_nothing() {
+        let dir = haetty_testkit::run_dir("console-row");
+        fake::asking(&dir.join("asking.exe"));
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "win::console::tests::opens_and_closes_consoles_in_a_row", "--nocapture"])
+            .env(ALONE, &dir)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{said}");
+        let rows: Vec<&str> = said.lines().filter(|l| l.contains("30 consoles")).collect();
+        for row in &rows {
+            println!("{row}");
+        }
+        assert_eq!(rows.len(), 2, "{said}");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}

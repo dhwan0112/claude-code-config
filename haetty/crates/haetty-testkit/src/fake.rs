@@ -1,4 +1,4 @@
-//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Three kinds, all small C#
+//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Four kinds, all small C#
 //! console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C#
 //! compiler; both are part of every Windows 10 and 11), inside this run's directory only:
 //!
@@ -8,6 +8,8 @@
 //!   update's new `haetty.exe`, whose `--version` must name a commit).
 //! - [`recording`]: a program under a given name that writes the arguments it was started with to a file and ends
 //!   (what `haetty mcp install` hands to `claude`, word for word).
+//! - [`asking`]: a program that asks a question on its console and reads the answer there, as Windows' `ssh.exe`
+//!   asks for a passphrase, while its standard handles are whatever it was started with.
 //!
 //! Where the name does not matter, a test runs `powershell.exe` (see [`powershell`]) or `cmd.exe` directly.
 
@@ -120,6 +122,86 @@ public static class FakeArgs {
 }
 "#;
 
+const ASKING_CS: &str = r#"using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+public static class FakeAsking {
+    [DllImport("msvcrt.dll", CharSet = CharSet.Unicode, CallingConvention = CallingConvention.Cdecl)] static extern int _cputws(string s);
+    [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] static extern int _getch();
+    [DllImport("msvcrt.dll", CallingConvention = CallingConvention.Cdecl)] static extern int _kbhit();
+    [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+    [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
+    [DllImport("kernel32.dll")] static extern uint GetConsoleProcessList(uint[] list, uint count);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    static string Arg(string[] a, string name, string otherwise) {
+        for (int i = 0; i + 1 < a.Length; i++) if (a[i] == name) return a[i + 1];
+        return otherwise;
+    }
+    static void Say(Stream to, string text) {
+        byte[] b = Encoding.UTF8.GetBytes(text);
+        to.Write(b, 0, b.Length);
+        to.Flush();
+    }
+    static void Copy(Stream from, Stream to) {
+        byte[] b = new byte[65536];
+        try {
+            int n;
+            while ((n = from.Read(b, 0, b.Length)) > 0) { to.Write(b, 0, n); to.Flush(); }
+        } catch (IOException) { } catch (ObjectDisposedException) { }
+    }
+    public static int Main(string[] a) {
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        Stream input = Console.OpenStandardInput(), output = Console.OpenStandardOutput(), error = Console.OpenStandardError();
+        uint[] on = new uint[64];
+        uint count = GetConsoleProcessList(on, 64);
+        StringBuilder found = new StringBuilder("std=" + GetFileType(GetStdHandle(-10)) + "," + GetFileType(GetStdHandle(-11)) + "," + GetFileType(GetStdHandle(-12)) + " console=");
+        for (int i = 0; i < count && i < 64; i++) found.Append(i == 0 ? "" : ",").Append(on[i]);
+        IntPtr w = GetConsoleWindow();
+        found.Append(" window=" + (w == IntPtr.Zero ? "none" : IsWindowVisible(w) ? "visible" : "hidden"));
+        string mine = self + "." + Process.GetCurrentProcess().Id;
+        File.WriteAllText(mine + ".tmp", found.ToString(), new UTF8Encoding(false));
+        File.Move(mine + ".tmp", mine + ".found");
+        string before = Arg(a, "--before", "");
+        if (before.Length > 0) _cputws(before.Replace("\\n", "\n"));
+        string secret = Arg(a, "--secret", "");
+        int tries = Int32.Parse(Arg(a, "--tries", "3"));
+        for (int t = 0; t < tries; t++) {
+            while (_kbhit() != 0) _getch();
+            _cputws(Arg(a, "--prompt", "Enter passphrase for key 'k': "));
+            StringBuilder got = new StringBuilder();
+            while (true) {
+                int ch = _getch();
+                if (ch == '\r') { if (_kbhit() != 0) _getch(); break; }
+                if (ch == '\n') break;
+                if (ch == '\b') { if (got.Length > 0) got.Length--; continue; }
+                if (ch == 3) { Say(error, "\r\n"); return 255; }
+                got.Append((char)ch);
+            }
+            _cputws("\n");
+            if (got.ToString() != secret) continue;
+            string after = Arg(a, "--after", "");
+            if (after.Length > 0) _cputws(after.Replace("\\n", "\n"));
+            string pipe = Arg(a, "--pipe", "");
+            if (pipe.Length == 0) { Say(output, "LOGGED-IN\n"); Copy(input, output); return 0; }
+            NamedPipeClientStream p = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+            p.Connect(10000);
+            Thread up = new Thread(delegate() { Copy(input, p); p.Dispose(); });
+            up.IsBackground = true;
+            up.Start();
+            Copy(p, output);
+            return 0;
+        }
+        Say(error, "me@fake: Permission denied (publickey,password).\r\n");
+        return 255;
+    }
+}
+"#;
+
 /// The C# console program `source`, compiled once per test run into `<run dir>\fake-<name>\<name>.exe`.
 fn compiled(name: &str, source: &str) -> Vec<u8> {
     static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
@@ -195,6 +277,29 @@ pub fn args_recording(exe: &Path) -> PathBuf {
     std::fs::create_dir_all(crate::check(dir)).unwrap();
     std::fs::write(crate::check(exe), compiled("args", ARGS_CS)).unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
     PathBuf::from(format!("{}.args", exe.display()))
+}
+
+/// Makes `exe` a console program that asks the way Windows' `ssh.exe` asks for a passphrase: it writes the question
+/// on its console and reads the answer from its console key by key, without echo, whatever its standard handles are
+/// (Backspace takes a key back; Ctrl+C ends it with 255). Its arguments: `--prompt TEXT`; `--before TEXT` and
+/// `--after TEXT`, written on the console before the first question and after the right answer (`\n` in them is a
+/// line break); `--secret TEXT`; `--tries N` (3); `--pipe NAME`. After the right answer it joins its standard input
+/// and output with the named pipe `\\.\pipe\NAME` (a daemon's); without `--pipe` it writes `LOGGED-IN` on its
+/// standard output and copies its standard input there. After `--tries` wrong answers it says `Permission denied` on
+/// its standard error and ends with 255. It writes neither a question nor an answer to a file. What it found when it
+/// started: [`asking_found`].
+pub fn asking(exe: &Path) {
+    let dir = exe.parent().expect("a fake program's folder");
+    std::fs::create_dir_all(crate::check(dir)).unwrap();
+    std::fs::write(crate::check(exe), compiled("asking", ASKING_CS))
+        .unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
+}
+
+/// What the [`asking`] program `exe` with process id `pid` found when it started, as `std=3,3,3 console=1234
+/// window=hidden`: the kinds of its standard input, output and error (`GetFileType`: 3 is a pipe, 2 a console), the
+/// processes on its console, and whether that console has a window and shows it. `None` until it is written.
+pub fn asking_found(exe: &Path, pid: u32) -> Option<String> {
+    std::fs::read_to_string(format!("{}.{pid}.found", exe.display())).ok()
 }
 
 /// The bytes of a console program that prints `text` (to stdout, nothing else) and exits 0, under any file name: the
