@@ -230,8 +230,12 @@ fn osc7_folder_on(p: &str, windows: bool) -> String {
         && b[1].is_ascii_alphabetic()
         && b[2] == b':'
         && b.get(3).is_none_or(|c| *c == b'/');
+    let msys_drive =
+        windows && b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b.get(2).is_none_or(|c| *c == b'/');
     if drive {
         path[1..].to_string()
+    } else if msys_drive {
+        format!("{}:/{}", b[1].to_ascii_uppercase() as char, path.get(3..).unwrap_or(""))
     } else {
         path
     }
@@ -275,6 +279,14 @@ mod folder_tests {
             ("file://host", "host", "host"),
             ("/plain/path", "/plain/path", "/plain/path"),
             (r"C:\plain", r"C:\plain", r"C:\plain"),
+            ("file://host/c/Users/u/my%20dir/%ED%95%9C", "C:/Users/u/my dir/한", "/c/Users/u/my dir/한"),
+            ("file://host/c/Users/u/proj", "C:/Users/u/proj", "/c/Users/u/proj"),
+            ("file:///d/w", "D:/w", "/d/w"),
+            ("file://host/c", "C:/", "/c"),
+            ("file://host/c/", "C:/", "/c/"),
+            ("file://host/cd/a", "/cd/a", "/cd/a"),
+            ("file://host/home/u", "/home/u", "/home/u"),
+            ("file://host/1/a", "/1/a", "/1/a"),
         ] {
             assert_eq!(osc7_folder_on(report, true), windows, "{report} on Windows");
             assert_eq!(osc7_folder_on(report, false), elsewhere, "{report} elsewhere");
