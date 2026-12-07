@@ -123,5 +123,5 @@ if (Same-Left nbefore nafter) { Ok "narrow: Esc leaves the frame as before" } el
 Stop-Gui
 } catch { Script-Error $_ } finally { Stop-All }
 Total "diff (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

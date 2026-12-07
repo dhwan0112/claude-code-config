@@ -46,8 +46,8 @@ Since stage PW (2026-12-02) the Windows PC builds and tests natively: `pwsh -Fil
 runs on Windows in an isolated environment (`docs/dev-commands.md`, "Building on Windows (without WSL)"), and
 `scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe>` checks the claude proxy in four shells. The GUI scripts
 (`tabs`, `orchestrator`, `settings`, `diff`, `sidebar`, `coordinator`, `select`, `inline-diff`, `messages`,
-`title-save`, `real-claude-check`, `lessons`, `sessions`, `connections`, `update`, `soak`; shared helpers in `lib.ps1`, `kit.ps1`,
-`idle.ps1`) run
+`title-save`, `real-claude-check`, `lessons`, `sessions`, `connections`, `update`, `soak`; shared helpers in `lib.ps1`, `count.ps1` (the pass and fail counts),
+`kit.ps1`, `idle.ps1`) run
 one after another, each after 120 s without input, from
 `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\windows-catchup.ps1` (result: `%PUBLIC%\haetty-catchup\latest.txt`;
 `-DryRun`, `-Only a,b`, `-NoBuild`). The night run, the hour of `soak` on a commit it builds itself, is

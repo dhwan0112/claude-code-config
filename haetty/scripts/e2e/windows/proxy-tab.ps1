@@ -63,7 +63,7 @@ Copy-Item -LiteralPath $Exe "$w\lonely\haetty.exe"
 $lonelyBin = Start-TestDaemon "$w\lonely\haetty.exe" "lonely"
 Ok (-not (Test-Path "$lonelyBin\claude.exe") -and -not (Test-Path "$lonelyBin\haetty.exe")) "without haetty-headless.exe beside haetty.exe: no claude proxy is made"
 $bin = Start-TestDaemon $Exe "main"
-$same = { param($f) (Test-Path $f) -and ([IO.File]::ReadAllBytes($f).Length -eq [IO.File]::ReadAllBytes($headless).Length) }
+$same = { param($file) (Test-Path $file) -and ([IO.File]::ReadAllBytes($file).Length -eq [IO.File]::ReadAllBytes($headless).Length) }
 Ok ((& $same "$bin\claude.exe") -and (& $same "$bin\haetty.exe")) "claude.exe and haetty.exe are haetty-headless.exe"
 Ok ((Test-Path "$bin\haetty.path") -and (Get-Content -Raw "$bin\haetty.path").Trim() -eq $Exe) "haetty.path names this haetty.exe"
 Ok (-not (Get-ChildItem $bin -Filter *.cmd)) "no .cmd in the proxy folder"
@@ -232,7 +232,7 @@ foreach ($shell in ($Shells -split ',')) {
 if (($Shells -split ',') -contains 'gitbash') {
     $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\..\crates\haetty-cc\src\shell.rs"))
     $func = [regex]::Match($src, '(?s)const BASH_FUNC: &str = "(.*?)";\r?\n').Groups[1].Value -replace '\\"', '"'
-    $posix = { param($p) '/' + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
+    $posix = { param($winPath) '/' + $winPath.Substring(0, 1).ToLower() + ($winPath.Substring(2) -replace '\\', '/') }
     [IO.File]::WriteAllText("$w\home\.bashrc", "export PATH=`"$(& $posix "$w\real"):`$PATH`"`n")
     $hook = @("--env", "BASH_FUNC__haetty_path_first%%=$func", "--env", "PROMPT_COMMAND=_haetty_path_first", "--env", "HAETTY_PROXY_DIR_POSIX=$(& $posix $bin)")
     $login = @("$git\bin\bash.exe", "-i")
@@ -244,7 +244,7 @@ if (($Shells -split ',') -contains 'gitbash') {
 }
 $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($w, [StringComparison]::OrdinalIgnoreCase) })
 Ok ($left.Count -eq 0) "no process of this run is left" (($left | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')
-foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+foreach ($leftover in $left) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }
 Write-Host "TOTAL proxy-tab.ps1: $script:pass passed, $script:fail failed"
 Exit-HaettyHeavy
 Complete-HaettyRun $script:fail

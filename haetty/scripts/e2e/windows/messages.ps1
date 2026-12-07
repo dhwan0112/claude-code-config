@@ -136,5 +136,5 @@ if ($leak) { Bad "log" "message text in a log: $leak" } else { Ok "no message te
 if (Get-ChildItem "$W\state" -Recurse -File -ErrorAction SilentlyContinue | Select-String -Pattern "message_delivered" -SimpleMatch -List) { Ok "event log: message lines" } else { Bad "events" ((Get-ChildItem "$W\state").Name -join ' ') }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "messages (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)
