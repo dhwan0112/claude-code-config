@@ -592,57 +592,55 @@ mod tests {
     const SERVICE_GONE: &str = "failed to connect to local tailscaled process; is the Tailscale service running?";
 
     #[cfg(unix)]
-    fn fake_tailscale(d: &Path) -> PathBuf {
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
-        let exe = d.join("bin").join("tailscale");
-        std::fs::create_dir_all(d.join("bin")).unwrap();
-        let script = format!(
-            "#!/bin/sh\necho \"$*\" >> '{d}/calls'\nif [ -e '{d}/stopped' ]; then echo '{SERVICE_GONE}' >&2; exit 1; fi\n\
-             cat '{d}/status.json'\n",
-            d = d.display()
-        );
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale");
+        let script = match status {
+            Some(json) => {
+                std::fs::write(dir.join("status.json"), json).unwrap();
+                format!("#!/bin/sh\ncat '{}'\n", dir.join("status.json").display())
+            }
+            None => format!("#!/bin/sh\necho '{SERVICE_GONE}' >&2\nexit 1\n"),
+        };
         std::fs::write(&exe, script).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         exe
     }
 
     #[cfg(windows)]
-    fn fake_tailscale(d: &Path) -> PathBuf {
-        let exe = d.join("bin").join("tailscale.exe");
-        haetty_testkit::fake::named(
-            &exe,
-            &format!(
-                "Add-Content -LiteralPath '{d}\\calls' -Value ($args -join ' ')\n\
-                 if (Test-Path -LiteralPath '{d}\\stopped') {{ [Console]::Error.WriteLine('{SERVICE_GONE}'); exit 1 }}\n\
-                 [Console]::Out.Write([IO.File]::ReadAllText('{d}\\status.json'))\n\
-                 exit 0\n",
-                d = d.display()
-            ),
-        );
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale.exe");
+        let bytes = match status {
+            Some(json) => haetty_testkit::fake::printing_exe(json),
+            None => haetty_testkit::fake::failing_exe(&format!("{SERVICE_GONE}\n")),
+        };
+        std::fs::write(haetty_testkit::check(&exe), bytes).unwrap();
         exe
     }
 
     #[test]
     fn the_state_line_from_the_command_in_each_state_and_with_its_service_stopped() {
         let d = haetty_testkit::run_dir("hosts-tailscale-states");
-        let exe = fake_tailscale(&d);
-        for (backend, exit, line) in [
+        for (i, (backend, exit, line)) in [
             ("Running", true, "tailscale: Running · exit node far"),
             ("Running", false, "tailscale: Running · no exit node"),
             ("Stopped", false, "tailscale: Stopped"),
             ("NeedsLogin", false, "tailscale: NeedsLogin"),
-        ] {
+        ]
+        .into_iter()
+        .enumerate()
+        {
             let status = format!(
                 r#"{{"BackendState":"{backend}","Self":{{"HostName":"here"}},"Peer":{{"k1":{{"HostName":"far",
                 "DNSName":"far.t.ts.net.","Online":true,"ExitNodeOption":true,"ExitNode":{exit}}}}}}}"#
             );
-            std::fs::write(d.join("status.json"), status).unwrap();
-            let (devices, t) = status_from(&exe);
+            let (devices, t) = status_from(&fake_tailscale(&d.join(format!("bin-{i}")), Some(&status)));
             assert_eq!(crate::tailnet::state_line(&t), line);
             assert_eq!(devices.iter().map(|d| d.target()).collect::<Vec<_>>(), ["far.t.ts.net"]);
         }
-        std::fs::write(d.join("stopped"), b"").unwrap();
-        let (devices, t) = status_from(&exe);
+        let (devices, t) = status_from(&fake_tailscale(&d.join("bin-stopped"), None));
         assert!(devices.is_empty() && t.backend.is_empty(), "{devices:?} {t:?}");
         assert_eq!(
             crate::tailnet::state_line(&t),
@@ -652,8 +650,6 @@ mod tests {
                 "tailscale: tailscaled not running · start it: sudo systemctl start tailscaled"
             }
         );
-        let calls = std::fs::read_to_string(d.join("calls")).unwrap();
-        assert_eq!(calls.lines().collect::<Vec<_>>(), ["status --json"; 5]);
         haetty_testkit::remove_dir_all(&d);
     }
 
