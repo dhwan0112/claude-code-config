@@ -80,13 +80,21 @@ run 1 "used by an earlier start" "... and for a take-over" bash "$C" take-over t
 run 2 "^usage: " "a name with a space or a slash is refused" bash "$C" claim "a/b"
 run 0 "'three' holds " "a new name claims the free worktree" bash "$C" claim three
 ok "$(cut -f2 "$log" | sort | uniq -c | tr -s ' ' | paste -sd, | grep -qx " 2 claim, [0-9]* refused, 1 release, 1 take-over" && echo 1 || echo 0)" "the log: two claims, the refusals, one release, one take-over"
-quiet "a copy outside any repository: check passes" env HAETTY_CLAIM=x bash "$P/worktree-claim.sh" check
-run 2 "no git directory above " "... and nothing can be claimed there" bash "$P/worktree-claim.sh" claim x
+outside=1
+bash "$P/worktree-claim.sh" status 2>&1 | grep -q "no git directory above " || {
+  outside=0
+  echo "SKIP the cases outside any repository: $HAETTY_RUN lies inside a git checkout, whose worktree is never claimed here"
+}
+if [ $outside = 1 ]; then
+  quiet "a copy outside any repository: check passes" env HAETTY_CLAIM=x bash "$P/worktree-claim.sh" check
+  run 2 "no git directory above " "... and nothing can be claimed there" bash "$P/worktree-claim.sh" claim x
+fi
 
 export HAETTY_HEAVY_DIR=$HAETTY_RUN/heavy HAETTY_HEAVY_SLOTS=2
 if ! command -v flock > /dev/null; then
   mkdir -p "$HAETTY_RUN/bin" && printf '#!/bin/sh\nexit 0\n' > "$HAETTY_RUN/bin/flock" && chmod +x "$HAETTY_RUN/bin/flock"
-  PATH=$HAETTY_RUN/bin:$PATH
+  PATH=$(cd "$HAETTY_RUN/bin" && pwd):$PATH
+  command -v flock > /dev/null || { echo "FAIL setup: the stand-in flock is not found on PATH"; exit 1; }
   echo "no flock here: a stand-in that always gets the lock (the door is tested, not the slots)"
 fi
 M=$HAETTY_RUN/ran
@@ -103,7 +111,7 @@ run 0 "^heavy slots " "heavy.sh --status is not refused" bash "$H" --status
 run 3 "claimed by 'lane-a'" "heavy.sh in the linked worktree asks that worktree's claim" env HAETTY_CLAIM=three bash "$W/haetty/tools/heavy.sh" --label door -- true
 run 0 "'lane-a' released " "the linked worktree is released" bash "$L" release lane-a
 run 0 "^ran$" "heavy.sh in a worktree without a claim runs a job without a name, as before" bash "$W/haetty/tools/heavy.sh" --label door -- echo ran
-run 0 "^ran$" "heavy.sh outside any repository runs as before" bash "$P/heavy.sh" --label door -- echo ran
+[ $outside = 0 ] || run 0 "^ran$" "heavy.sh outside any repository runs as before" bash "$P/heavy.sh" --label door -- echo ran
 run 0 "^ran$" "heavy.sh without worktree-claim.sh beside it runs as before" bash "$A/heavy.sh" --label door -- echo ran
 printf '#!/bin/sh\nexit 2\n' > "$A/worktree-claim.sh"
 run 0 "^ran$" "heavy.sh runs as before when the worktree-claim.sh beside it fails without refusing (exit 2)" bash "$A/heavy.sh" --label door -- echo ran

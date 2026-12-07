@@ -62,13 +62,17 @@ function Direct([string]$Shell, [string]$Name) {
 }
 
 $claim = Join-Path $repo ".git\haetty-claim"
+$outside = $true
+for ($d = $plain; $d; $d = Split-Path -Parent $d) { if (Test-Path -LiteralPath (Join-Path $d ".git")) { $outside = $false } }
 foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $shell, $tag = $s
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { "SKIP $shell (not installed)"; continue }
     $one = "one-$tag"; $two = "two-$tag"; $side = "lane-$tag"
 
-    $r = Job $shell $plain ""
-    Ok ($r.rc -eq 0 -and $r.ran) "$shell heavy.ps1 copied outside any repository takes its slot as before (exit $($r.rc))"
+    if ($outside) {
+        $r = Job $shell $plain ""
+        Ok ($r.rc -eq 0 -and $r.ran) "$shell heavy.ps1 copied outside any repository takes its slot as before (exit $($r.rc))"
+    } else { "SKIP $shell heavy.ps1 outside any repository: $T lies inside a git checkout" }
     $r = Job $shell $rt ""
     Ok ($r.rc -eq 0 -and $r.ran) "$shell no claim: a job without a name runs as before (exit $($r.rc))"
     Ok ((Direct $shell "") -eq 7) "$shell no claim: heavy.ps1 -Label .. -- CMD passes the exit code on"
