@@ -53,7 +53,11 @@
                     a LOCALAPPDATA, a USERNAME or a HAETTY_* of the listener does not arrive). The fixture sets the
                     first seven: PATH is DIR\rhome\bin, Git's usr\bin and mingw64\bin and Windows' own folders, each
                     refused when it holds a claude or a tailscale.exe; ProgramFiles is the empty DIR\pf, so
-                    `%ProgramFiles%\Tailscale` is not the real one. SetEnv adds USERPROFILE, LOCALAPPDATA, APPDATA,
+                    `%ProgramFiles%\Tailscale` is not the real one. That holds because the listener's environment
+                    has no ProgramW6432: a new 64-bit process gets its ProgramFiles from ProgramW6432 when that one
+                    is there, whatever ProgramFiles itself was given (a script that changes ProgramFiles in an
+                    environment it inherited must change ProgramW6432 with it); the probe asks a Windows program
+                    of a login (cmd.exe) for the value it has. SetEnv adds USERPROFILE, LOCALAPPDATA, APPDATA,
                     TEMP, TMP and TMPDIR in DIR and the remote instance's HAETTY_INSTANCE=dev, HAETTY_SOCKET,
                     HAETTY_STATE_DIR, HAETTY_CONFIG_DIR and CLAUDE_CONFIG_DIR (-RemoteEnv adds or replaces); sshd
                     reads only its first SetEnv line, so they are one line, and a backslash is written twice.
@@ -311,6 +315,7 @@ function Test-TestSshdLogin($Sshd, [string]$Ssh, [switch]$Login) {
         if (-not $same) { $bad += "$k is '$got', not '$want'" }
     }
     if ((& $norm $p.Vars.PROGRAMFILES) -ne (& $norm $Sshd.RemoteProgramFiles)) { $bad += "PROGRAMFILES is $($p.Vars.PROGRAMFILES)" }
+    if ((& $norm $p.Facts.winprogramfiles) -ne (& $norm $Sshd.RemoteProgramFiles)) { $bad += "a Windows program of a login has ProgramFiles '$($p.Facts.winprogramfiles)'" }
     if ($p.Twice.Count) { $bad += "set twice: $($p.Twice -join ', ')" }
     $folders = @($p.Facts.winpath -split ';' | Where-Object { $_ })
     foreach ($d in $folders) {
@@ -333,7 +338,7 @@ function Test-TestSshdLogin($Sshd, [string]$Ssh, [switch]$Login) {
     $Sshd.Facts.Shell = $p.Vars.SHELL
     $Sshd.Facts.Tmp = $p.Facts.wintmp
     $found = ("claude", "haetty", "tailscale" | ForEach-Object { "$_ $(if ($p.Facts[$_]) { 'in rhome\bin' } else { 'none' })" }) -join ', '
-    "$kind through ${Ssh}: starts in rhome, HOME there, SHELL $($p.Vars.SHELL); $($Sshd.RemoteEnv.Count) SetEnv values as set ($($Sshd.RemoteEnv.Keys -join ', ')); PROGRAMFILES in the fixture's folder; PATH $($folders.Count) folders, each the fixture's, Git's or Windows' own, none with a claude or a tailscale.exe; $found; no value names the real profile folder"
+    "$kind through ${Ssh}: starts in rhome, HOME there, SHELL $($p.Vars.SHELL); $($Sshd.RemoteEnv.Count) SetEnv values as set ($($Sshd.RemoteEnv.Keys -join ', ')); PROGRAMFILES in the fixture's folder, and a Windows program started there (cmd.exe) has the same ProgramFiles; PATH $($folders.Count) folders, each the fixture's, Git's or Windows' own, none with a claude or a tailscale.exe; $found; no value names the real profile folder"
 }
 
 function Get-TestSshdProcesses($Sshd) {
@@ -539,7 +544,7 @@ function Start-TestSshd {
         Write-TestSshConfig $S $S.ProbeConfig (& $hostBlock $HostAlias $S.UserKey "yes") -NoDefaultIdentity -KnownHosts $S.ProbeKnownHosts
         $probe = 'printf "pwd=%s\n" "$(pwd)"', 'printf "winhome=%s\n" "$(cygpath -w "$HOME")"', 'printf "wintmp=%s\n" "$(cygpath -w /tmp)"',
             'printf "winpath=%s\n" "$(cygpath -w -p "$PATH")"', 'printf "claude=%s\n" "$(command -v claude)"', 'printf "haetty=%s\n" "$(command -v haetty)"',
-            'printf "tailscale=%s\n" "$(command -v tailscale)"', 'echo --env', 'env'
+            'printf "tailscale=%s\n" "$(command -v tailscale)"', 'printf "winprogramfiles=%s\n" "$(cmd.exe //c "echo %ProgramFiles%" | tr -d "\r")"', 'echo --env', 'env'
         [IO.File]::WriteAllText($S.ProbeScript, ($probe -join "`n") + "`n")
         $S.Evidence += Test-TestSshdListener $S
         $S.Evidence += Test-TestSshConfigIsolation $S $HostAlias

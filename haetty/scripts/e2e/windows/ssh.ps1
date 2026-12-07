@@ -14,7 +14,8 @@
        tailscale asked for nothing but `status --json`. Through Windows' ssh.exe and through Git's.
     2. Which file `ssh` is: for haetty's own `ssh -G` and for a session's program `ssh`, with two recording ssh.exe in
        two folders of PATH (both must take the first), and what the same does with an ssh.cmd in the first folder
-       and with an ssh.exe beside haetty.exe (printed, not judged).
+       and with an ssh.exe beside haetty.exe (printed, not judged). That PATH has no tailscale.exe: the list must
+       be the config's hosts alone, which it is not when a program of the run reaches the PC's own Tailscale.
     3. `haetty ssh` with a command line that cannot be used: the usage line, exit 2, no window.
     4. A session under haetty-headless whose program is the client with the arguments of hosts::ssh_args (-F, -t, --,
        the host, the remote command with the folder), in the ConPTY haetty ships and in Windows' own console host
@@ -37,9 +38,12 @@
   /etc/bash.bash_logout clears the screen, and the colours are read from the screen at the end.
 
   Isolation: test-guard.ps1's run folder; a dev instance with a pipe of its own; USERPROFILE, HOME, LOCALAPPDATA,
-  APPDATA and ProgramFiles in the run folder; PATH made here of the run folder's bin and Windows' own folders; the
-  script stops (exit 3) before anything runs when the tailscale haetty would find, or a claude or an ssh.exe on that
-  PATH, lies outside the run folder. Exit code: the number of failed checks (3: refused before running).
+  APPDATA and ProgramFiles in the run folder (ProgramW6432 with it: a new 64-bit process takes its ProgramFiles
+  from that one, so the script asks a cmd.exe what it got); PATH made here of the run folder's bin and Windows' own
+  folders. The script stops (exit 3) before anything runs when the tailscale haetty would find, or a claude or an
+  ssh.exe on that PATH, lies outside the run folder, and every later call of haetty.exe or haetty-headless.exe is
+  refused when, with that call's own PATH, haetty would find a tailscale outside it. Exit code: the number of
+  failed checks (3: refused before running).
 #>
 param([Parameter(Mandatory = $true)][string]$Exe, [string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
@@ -55,6 +59,11 @@ function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%' -replace [regex]::Escape(($env:HAETTY_REAL_HOME -replace '\\', '/')), '%USERPROFILE%'
     foreach ($n in $script:RealNames) { if ($n) { $t = $t -replace "(?i)\b$([regex]::Escape($n))\b", '<name>' } }
     $t
+}
+function Rows-Shown($Rows) {
+    (@($Rows) | ForEach-Object {
+        if ("$($_.name)" -match '^(in-[ab](-included)?|test-[ab]|far\.t\.ts\.net)$') { "$($_.name) [$($_.source); $($_.address); online $($_.online)]" } else { "<a row this test did not make>" }
+    }) -join ', '
 }
 function Last-Lines([string]$Text, [int]$N = 3) { Plain ((@($Text -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -Last $N) -join ' | ') }
 function Wait-For([scriptblock]$Cond, [int]$Ms) {
@@ -75,6 +84,7 @@ $sys = Join-Path $env:SystemRoot "System32"
 $winSsh = Join-Path $sys "OpenSSH\ssh.exe"
 if (-not (Test-Path -LiteralPath $winSsh -PathType Leaf)) { $winSsh = $null }
 $tools = Get-TestSshdTools $GitRoot
+$realTailscale = Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath("ProgramFiles")) "Tailscale\tailscale.exe") -PathType Leaf
 $inherited = @(Get-Command ssh.exe -All -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1)
 Write-Host "INFO on the PATH this run was started with, the first ssh.exe is $(if ($inherited.Count) { "$(Plain $inherited[0].Source) ($(Version-Of $inherited[0].Source))" } else { 'none' })"
 $clients = @()
@@ -92,20 +102,30 @@ foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -match '^(CLAUDE_CO
 $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-ssh-$PID"
 $env:HAETTY_STATE_DIR = "$W\state"; $env:HAETTY_CONFIG_DIR = "$W\cfg"; $env:HAETTY_LOG = "debug"; $env:HAETTY_LOG_FILE = "$W\gui.log"
 $env:CLAUDE_CONFIG_DIR = "$W\claude"; $env:USERPROFILE = "$W\home"; $env:HOME = "$W\home"
-$env:LOCALAPPDATA = "$W\home\local"; $env:APPDATA = "$W\home\roaming"; $env:ProgramFiles = "$W\pf"
+$env:LOCALAPPDATA = "$W\home\local"; $env:APPDATA = "$W\home\roaming"; $env:ProgramFiles = "$W\pf"; $env:ProgramW6432 = "$W\pf"
 $env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"
 $env:HAETTY_SSH_CONFIG = "$W\ssh_config"
 $base = @($sys, $env:SystemRoot, "$sys\Wbem", "$sys\WindowsPowerShell\v1.0")
 $env:PATH = (@("$W\bin") + $base) -join ';'
 Set-HaettyClaudeGuard
 
-function Get-TailscaleAsHaetty {
-    foreach ($d in ($env:PATH -split ';')) {
+$asked = Complete-TestSshdTool (Start-TestSshdTool (Join-Path $sys "cmd.exe") @("/d", "/c", "echo %ProgramFiles%"))
+$script:ChildProgramFiles = $asked.Out.Trim()
+if ($asked.Rc -ne 0 -or -not (Test-HaettyInside $script:ChildProgramFiles $W)) {
+    Write-Host "ssh.ps1: refusing: a program started from here has ProgramFiles '$(Plain $script:ChildProgramFiles)', not the run folder's (a new 64-bit process takes it from ProgramW6432)"; exit 3
+}
+function Get-TailscaleAsHaetty([string]$Path = $env:PATH) {
+    foreach ($d in ($Path -split ';')) {
         if ($d -and [IO.Path]::IsPathRooted($d) -and (Test-Path -LiteralPath (Join-Path $d "tailscale.exe") -PathType Leaf)) { return (Join-Path $d "tailscale.exe") }
     }
-    $inFiles = Join-Path $env:ProgramFiles "Tailscale\tailscale.exe"
+    $inFiles = Join-Path $script:ChildProgramFiles "Tailscale\tailscale.exe"
     if (Test-Path -LiteralPath $inFiles -PathType Leaf) { return $inFiles }
     $null
+}
+function Assert-RunFolderTailscale([hashtable]$Environment) {
+    foreach ($k in $Environment.Keys) { if ($k -match '^(ProgramFiles|ProgramW6432)$') { throw "ssh.ps1: refusing: a call may not change $k" } }
+    $found = Get-TailscaleAsHaetty $(if ($Environment.ContainsKey("PATH")) { $Environment["PATH"] } else { $env:PATH })
+    if ($found -and -not (Test-HaettyInside $found $W)) { throw "ssh.ps1: refusing: with this call's PATH haetty would run $(Plain $found), a tailscale outside the run folder" }
 }
 
 $fakeSource = @'
@@ -165,9 +185,10 @@ foreach ($d in ($env:PATH -split ';')) {
         Write-Host "ssh.ps1: refusing: $(Plain $d), a folder of this run's PATH outside the run folder, holds a claude, a tailscale.exe or an ssh.exe"; exit 3
     }
 }
-Write-Host "INFO this run's PATH: its bin folder, then $(($base | ForEach-Object { $_ -replace [regex]::Escape($env:SystemRoot), '%SystemRoot%' }) -join ', '); the tailscale haetty finds: the run folder's bin\tailscale.exe; ProgramFiles: an empty folder of the run"
+Write-Host "INFO this run's PATH: its bin folder, then $(($base | ForEach-Object { $_ -replace [regex]::Escape($env:SystemRoot), '%SystemRoot%' }) -join ', '); the tailscale haetty finds: the run folder's bin\tailscale.exe; ProgramFiles as a program started from here has it (asked of cmd.exe): an empty folder of the run; a Tailscale\tailscale.exe in this PC's own ProgramFiles: $(if ($realTailscale) { 'there is one (never run from here)' } else { 'none' })"
 
 function Invoke-Haetty([string[]]$Arguments, [hashtable]$Environment = @{}, [int]$TimeoutMs = 60000, [string]$File = $Exe) {
+    Assert-RunFolderTailscale $Environment
     $with = @{ HAETTY_LOG = "warn"; HAETTY_LOG_FILE = $null }
     foreach ($k in $Environment.Keys) { $with[$k] = $Environment[$k] }
     Complete-TestSshdTool (Start-TestSshdTool $File $Arguments $with) $TimeoutMs
@@ -176,6 +197,7 @@ function Start-Session([string]$Name, [string[]]$Program, [string[]]$Steps, [has
     $al = @("--cols", "$Cols", "--rows", "$Rows", "--timeout", "$Seconds", "--trace", "--dump", "vt", "--cwd", $W)
     foreach ($one in $Steps) { $al += @("-e", $one) }
     $al += @("--") + $Program
+    Assert-RunFolderTailscale $Environment
     $with = @{ HAETTY_LOG = "warn"; HAETTY_LOG_FILE = $null }
     foreach ($k in $Environment.Keys) { $with[$k] = $Environment[$k] }
     [pscustomobject]@{ Name = $Name; Run = (Start-TestSshdTool $headless $al $with); Seconds = $Seconds }
@@ -269,7 +291,7 @@ try {
         if ($r.Rc -eq 0 -and $names -eq "test-b test-a far.t.ts.net" -and $merged -eq 2 -and $by["test-b"].address -eq "$user@127.0.0.1:$port" -and $by["test-a"].address -eq "$user@127.0.0.1:$port" -and
             $by["far.t.ts.net"].source -eq "tailscale" -and $by["far.t.ts.net"].online -eq $false) {
             Ok "ssh --list --json ($($c.Name)): the Include followed, no wildcard host, the Match applied (test-b's port), both aliases of the tailscale device merged with it"
-        } else { Bad "list ($($c.Name))" "exit $($r.Rc): $(Plain $r.Out.Trim()) $(Last-Lines $r.Err)" }
+        } else { Bad "list ($($c.Name))" "exit $($r.Rc): $(Plain (Rows-Shown $rows)) $(Last-Lines $r.Err)" }
         $asked = @(Records $rec "ssh")
         $shape = @($asked | Where-Object { $_.Args.Count -eq 5 -and $_.Args[0] -eq "-F" -and $_.Args[1] -eq $c.Config -and $_.Args[2] -eq "-G" -and $_.Args[3] -eq "--" })
         $told = @(Records $rec "tailscale")
@@ -280,13 +302,18 @@ try {
         $text = @($r.Out -split "`r?`n" | Where-Object { $_ } | ForEach-Object { ($_ -replace '\s+', ' ').Trim() })
         if ($r.Rc -eq 0 -and ($text -join ' / ') -eq "test-b online ssh config, tailscale $user@127.0.0.1:$port / test-a online ssh config, tailscale $user@127.0.0.1:$port / far.t.ts.net offline tailscale") {
             Ok "ssh --list ($($c.Name)): the text list, one row per machine"
-        } else { Bad "text list ($($c.Name))" "exit $($r.Rc): $(Plain ($text -join ' / '))" }
+        } else { Bad "text list ($($c.Name))" "exit $($r.Rc): $(Plain (($text | ForEach-Object { if ($_ -match '^(test-[ab]|far\.t\.ts\.net) ') { $_ } else { '<a row this test did not make>' } }) -join ' / '))" }
     }
 
     $first = $clients[0]
     $two = (@("$W\w1", "$W\w2") + $base) -join ';'
     $rec = New-RecordDir "which-own"
     $r = Invoke-Haetty @("ssh", "--list", "--json") @{ PATH = $two; HAETTY_TEST_RECORD = $rec; HAETTY_TEST_SSH_REAL = $first.Path }
+    $rows = $null
+    try { $rows = @($r.Out | ConvertFrom-Json) } catch {}
+    if ($r.Rc -eq 0 -and ((@($rows) | ForEach-Object { $_.name }) -join ' ') -eq "test-b test-a") {
+        Ok "no tailscale.exe on PATH and none in the ProgramFiles the run's programs get: the list is the config's two hosts alone$(if ($realTailscale) { ' (this PC''s own Tailscale was not asked)' })"
+    } else { Bad "a list without tailscale" "exit $($r.Rc): $(Plain (Rows-Shown $rows))" }
     $own = @(Records $rec "ssh" | ForEach-Object { $_.Self } | Sort-Object -Unique)
     $rec = New-RecordDir "which-tab"
     $t = Invoke-Session "which-tab" @("ssh", "-V") @("wait-exit 20000") @{ PATH = $two; HAETTY_TEST_RECORD = $rec; HAETTY_TEST_SSH_REAL = $first.Path }
