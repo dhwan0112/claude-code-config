@@ -337,7 +337,7 @@ Write-Host "SKIP integration off (two checks of sessions.sh: the state of a clau
 if ((Running-Count) -eq 1) { Ok "a window with a cmd tab in the project gamma" } else { Bad "window" "$(Running-Count) running sessions" }
 
 Keys "^+o"
-if (Wait-Log "shown from the last answer") { Ok "Ctrl+Shift+O, the window's first: $(Log-Tail "shown from the last answer")" } else { Bad "open" (Log-Tail "sessions:") }
+if (Wait-Log "sessions: $Total shown") { Ok "Ctrl+Shift+O: $(Log-Tail "sessions: $Total shown")" } else { Bad "open" (Log-Tail "sessions:") }
 if (Wait-Log "sessions: $Total transcripts") { Ok "the background read: $(Log-Tail "sessions: $Total transcripts")" } else { Bad "read" (Log-Tail "sessions:") }
 Filter-To "renamed"; Keys "{ENTER}" 1500
 [void](Wait-Until { $null -ne (Args-With @($C4)) } 15000)
