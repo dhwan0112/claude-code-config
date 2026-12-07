@@ -751,8 +751,85 @@ fn lossy(w: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    use std::io::Read;
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::System::JobObjects::{
+        IsProcessInJob, JobObjectBasicAccountingInformation, QueryInformationJobObject,
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+    };
     use windows_sys::Win32::System::Threading::CreateEventW;
+
+    /// The exit code of a program ended by its console's close (`STATUS_CONTROL_C_EXIT`).
+    const ENDED_BY_ITS_CONSOLE: u32 = 0xC000_013A;
+
+    /// A session's job in a test's hands: what is still in it ends when the test leaves, by a failed check too.
+    struct EndedWithTheTest(Option<Job>);
+
+    impl EndedWithTheTest {
+        fn job(&self) -> &Job {
+            self.0.as_ref().expect("held until the test leaves")
+        }
+
+        fn processes(&self) -> u32 {
+            let mut info: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION = unsafe { std::mem::zeroed() };
+            let ok = unsafe {
+                QueryInformationJobObject(
+                    self.job().0,
+                    JobObjectBasicAccountingInformation,
+                    &mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION as *mut c_void,
+                    std::mem::size_of::<JOBOBJECT_BASIC_ACCOUNTING_INFORMATION>() as u32,
+                    null_mut(),
+                )
+            };
+            assert_ne!(ok, 0, "QueryInformationJobObject");
+            info.ActiveProcesses
+        }
+
+        fn empty_within(&self, seconds: u64) -> bool {
+            let end = Instant::now() + Duration::from_secs(seconds);
+            while self.processes() > 0 {
+                if Instant::now() >= end {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            true
+        }
+    }
+
+    impl Drop for EndedWithTheTest {
+        fn drop(&mut self) {
+            if let Some(job) = self.0.take() {
+                let handle = job.0;
+                std::mem::forget(job);
+                unsafe { CloseHandle(handle) };
+            }
+        }
+    }
+
+    /// Whether the console shows `text` within `seconds`. The console is read on to its end, so its host never waits
+    /// for a reader.
+    fn shows(mut console: File, text: &'static str, seconds: u64) -> bool {
+        let (shown, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut told = false;
+            while let Ok(n) = console.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if !told {
+                    seen.extend_from_slice(&buf[..n]);
+                    told = seen.windows(text.len()).any(|w| w == text.as_bytes());
+                    if told {
+                        let _ = shown.send(());
+                    }
+                }
+            }
+        });
+        wait.recv_timeout(Duration::from_secs(seconds)).is_ok()
+    }
 
     fn in_box() -> PtyOptions {
         PtyOptions { conpty_sideload: false, conpty_embedded: false, ..PtyOptions::default() }
@@ -853,12 +930,19 @@ mod tests {
 
     #[test]
     fn a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it() {
-        let mut s = start(&cmd("ping -n 60 127.0.0.1 > nul"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
-        let job = s.pc.job.as_ref().expect("the session keeps its job");
-        assert!(in_job(&s.child, job), "the program is in the session's job");
-        assert!(s.child.try_wait().unwrap().is_none(), "and runs");
+        let mut s = start(&cmd("ping -n 60 127.0.0.1"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
+        assert!(in_job(&s.child, job.job()), "the program is in the session's job");
+        assert!(shows(s.reader, "TTL=", 20), "the program started ping, and ping writes its answers on the console");
+        assert!(job.processes() >= 2, "both are in the session's job");
+        assert!(s.child.try_wait().unwrap().is_none(), "and the program runs");
         drop(s.pc);
-        assert!(ends_within(&mut s.child, 20).is_some(), "the closed console ended the program");
+        assert_eq!(
+            ends_within(&mut s.child, 20).and_then(|st| st.code),
+            Some(ENDED_BY_ITS_CONSOLE),
+            "the closed console ended the program"
+        );
+        assert!(job.empty_within(20), "and what the program had started");
     }
 
     #[test]
