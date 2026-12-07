@@ -53,6 +53,10 @@
   Include (it does not follow one written with a drive letter). The session of 4 is left without a logout: Git's
   /etc/bash.bash_logout clears the screen, and the colours are read from the screen at the end.
 
+  The recording ssh.exe (the fake of 1 and 2, and with -Window the `ssh` of every tab) waits for the ssh it hands on
+  to for HAETTY_TEST_SSH_SECONDS at most (900 when that is unset or no number: several times the whole run), then
+  ends it and ends itself with 253, which is none of the codes the checks look for (0, 3, 255).
+
   Isolation: test-guard.ps1's run folder; a dev instance with a pipe of its own; USERPROFILE, HOME, LOCALAPPDATA,
   APPDATA and ProgramFiles in the run folder (ProgramW6432 with it: a new 64-bit process takes its ProgramFiles
   from that one, so the script asks a cmd.exe what it got); PATH made here of the run folder's bin and Windows' own
@@ -180,12 +184,17 @@ public static class SshFakes {
     if (!string.IsNullOrEmpty(code)) { Console.WriteLine("fake ssh: ending with " + code); return int.Parse(code); }
     string real = Environment.GetEnvironmentVariable("HAETTY_TEST_SSH_REAL");
     if (string.IsNullOrEmpty(real)) { Console.Error.WriteLine("recording ssh: HAETTY_TEST_SSH_REAL names no ssh"); return 254; }
+    int seconds;
+    if (!int.TryParse(Environment.GetEnvironmentVariable("HAETTY_TEST_SSH_SECONDS"), out seconds) || seconds < 1 || seconds > 86400) seconds = 900;
     ProcessStartInfo start = new ProcessStartInfo(real, Rest(Marshal.PtrToStringUni(GetCommandLineW())));
     start.UseShellExecute = false;
     Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; };
     using (Process child = Process.Start(start)) {
-      for (; !child.WaitForExit(500); ) { }
-      return child.ExitCode;
+      if (child.WaitForExit(seconds * 1000)) return child.ExitCode;
+      try { child.Kill(); } catch (Exception) { }
+      child.WaitForExit(5000);
+      Console.Error.WriteLine("recording ssh: the real ssh still ran after " + seconds + " s and was ended");
+      return 253;
     }
   }
 }
