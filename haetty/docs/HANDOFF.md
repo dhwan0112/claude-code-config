@@ -52,7 +52,7 @@ Stages:
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-05-pw4` are merged (last `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
-  [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`, then the frames).
+  [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`).
   - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
     PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
   - **Owed on an empty desk** (PW4's record, "For the person: what to run"): `coordinator`, `real-claude`, `update`
@@ -75,19 +75,17 @@ Stages:
     remote check` through `ssh.exe`.
   - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
-  - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
-    line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
-  - T1·P-R1 (2026-12-06): reference frames `hosts-overlay` (now with the Tailscale line), `hosts-exit-node`,
-    `ssh-tab-status` (new); `tailscale.exe` found on `PATH` or in `%ProgramFiles%\Tailscale` and the "Tailscale
+  - R2 (2026-12-05): ssh's questions on a remote tab's line (a terminal for `ssh.exe` there: today none, so a
+    password host cannot log in from a Windows window).
+  - T1·P-R1 (2026-12-06): `tailscale.exe` found on `PATH` or in `%ProgramFiles%\Tailscale` and the "Tailscale
     service not running" line; a change runs without `sudo` there and a UAC prompt is the person's (nothing elevated
     by haetty); `tailscale.sh`'s counterpart; OSC 7501 in an SSH tab through `ssh.exe` and ConPTY.
-  - R3: reference frame `remote-tab-sidebar` (new).
   - The soak verdict's libghostty band (2026-12-06, before T1·P-R1; DESIGN §10.11): `soak-verdict.ps1`'s band and
     `soak.ps1` passing engine, limit and grid were written on kramers and never run (no `pwsh`): run
     `pwsh -File scripts/e2e/windows/test-soak-verdict.ps1` (want `mismatches: 0`, 22 cases), then a short soak and
     check that its verdict prints `band: libghostty-vt 0.2.2 …` with the grid `status --json` gives there.
-  - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
-    (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
+  - P6 (2026-12-03): SSH tabs with Windows' own `ssh.exe` (`-t` through ConPTY, its exit code 255 on a drop,
+    `haetty ssh`), `ssh.sh`'s counterpart.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
