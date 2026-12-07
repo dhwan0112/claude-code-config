@@ -212,14 +212,24 @@ fn below<'a>(path: &'a str, root: &str, windows: bool) -> Option<&'a str> {
     rest.starts_with(['/', '\\']).then(|| &rest[1..])
 }
 
-/// The folder of an OSC 7 report (`file://host/path`, its bytes escaped as `%XX` the way shells send it), or `p` as
-/// it is when it is a plain path. On Windows a drive keeps no `/` before its letter: `file://host/C:/x` is `C:/x`
-/// (elsewhere `/C:/x` is a folder of its own). An escape that does not decode to UTF-8 leaves the path as written.
+/// The folder of an OSC 7 report from a session of this machine (`file://host/path`, its bytes escaped as `%XX` the
+/// way shells send it), or `p` as it is when it is a plain path. On Windows a drive keeps no `/` before its letter:
+/// `file://host/C:/x` is `C:/x` (elsewhere `/C:/x` is a folder of its own), and MSYS's spelling of a drive (Git Bash's
+/// `$PWD`) is that drive: `/c/x` is `C:/x`, `/c` is `C:/`; MSYS's own folders (`/home`, `/tmp`), Cygwin's
+/// `/cygdrive/c` and WSL's `/mnt/c` stay as written. An escape that does not decode to UTF-8 leaves the path as
+/// written. A report from another machine's session: [`osc7_remote_folder`].
 pub fn osc7_folder(p: &str) -> String {
-    osc7_folder_on(p, cfg!(windows))
+    osc7_folder_on(p, cfg!(windows), true)
 }
 
-fn osc7_folder_on(p: &str, windows: bool) -> String {
+/// The folder of an OSC 7 report from a session of another machine (a remote tab), whose platform is not known here:
+/// as [`osc7_folder`] without MSYS's spelling of a drive, so that a Linux folder `/w/proj` stays `/w/proj`; a Windows
+/// host's `file://host/C:/x` is still `C:/x` on Windows.
+pub fn osc7_remote_folder(p: &str) -> String {
+    osc7_folder_on(p, cfg!(windows), false)
+}
+
+fn osc7_folder_on(p: &str, windows: bool, here: bool) -> String {
     let Some(rest) = p.strip_prefix("file://") else { return p.to_string() };
     let path = rest.find('/').map_or(rest, |i| &rest[i..]);
     let path = unescaped(path).unwrap_or_else(|| path.to_string());
@@ -230,8 +240,12 @@ fn osc7_folder_on(p: &str, windows: bool) -> String {
         && b[1].is_ascii_alphabetic()
         && b[2] == b':'
         && b.get(3).is_none_or(|c| *c == b'/');
-    let msys_drive =
-        windows && b.len() >= 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b.get(2).is_none_or(|c| *c == b'/');
+    let msys_drive = windows
+        && here
+        && b.len() >= 2
+        && b[0] == b'/'
+        && b[1].is_ascii_alphabetic()
+        && b.get(2).is_none_or(|c| *c == b'/');
     if drive {
         path[1..].to_string()
     } else if msys_drive {
@@ -288,10 +302,32 @@ mod folder_tests {
             ("file://host/home/u", "/home/u", "/home/u"),
             ("file://host/1/a", "/1/a", "/1/a"),
         ] {
-            assert_eq!(osc7_folder_on(report, true), windows, "{report} on Windows");
-            assert_eq!(osc7_folder_on(report, false), elsewhere, "{report} elsewhere");
+            assert_eq!(osc7_folder_on(report, true, true), windows, "{report} on Windows");
+            assert_eq!(osc7_folder_on(report, false, true), elsewhere, "{report} elsewhere");
+            assert_eq!(osc7_folder_on(report, false, false), elsewhere, "{report} from another machine, elsewhere");
         }
         assert_eq!(osc7_folder("file://h/C:/x"), if cfg!(windows) { "C:/x" } else { "/C:/x" });
+    }
+
+    #[test]
+    fn an_osc7_folder_of_another_machine_keeps_a_one_letter_folder() {
+        for (report, windows, elsewhere) in [
+            ("file://kramers/w/proj", "/w/proj", "/w/proj"),
+            ("file://host/c/Users/u/my%20dir/%ED%95%9C", "/c/Users/u/my dir/한", "/c/Users/u/my dir/한"),
+            ("file:///d/w", "/d/w", "/d/w"),
+            ("file://host/c", "/c", "/c"),
+            ("file://host/c/", "/c/", "/c/"),
+            ("file://host/C:/Users/u/proj", "C:/Users/u/proj", "/C:/Users/u/proj"),
+            ("file://host/c:/", "c:/", "/c:/"),
+            ("file:///D:/w%20x", "D:/w x", "/D:/w x"),
+            ("file://host/home/u/proj", "/home/u/proj", "/home/u/proj"),
+            ("/plain/path", "/plain/path", "/plain/path"),
+        ] {
+            assert_eq!(osc7_folder_on(report, true, false), windows, "{report} from another machine, on Windows");
+            assert_eq!(osc7_folder_on(report, false, false), elsewhere, "{report} from another machine, elsewhere");
+        }
+        assert_eq!(osc7_remote_folder("file://kramers/w/proj"), "/w/proj");
+        assert_eq!(osc7_remote_folder("file://h/C:/x"), if cfg!(windows) { "C:/x" } else { "/C:/x" });
     }
 
     use super::*;
