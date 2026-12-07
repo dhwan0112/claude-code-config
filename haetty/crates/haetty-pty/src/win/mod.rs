@@ -38,6 +38,10 @@ use windows_sys::Win32::System::Threading::{
 
 use crate::{ChildProcess, CommandSpec, ExitStatus, GlyphWidth, PtyControl, PtyOptions, PtySize, Spawned};
 
+mod console;
+
+pub use console::{Console, ConsoleProgram, Piped};
+
 // Glyph-width flags of the out-of-band ConPTY (its conpty.h). The in-box host
 // gets no flags: 0x8 had another meaning in older declarations.
 const GLYPH_WIDTH_GRAPHEMES: u32 = 0x08;
@@ -47,6 +51,8 @@ const GLYPH_WIDTH_CONSOLE: u32 = 0x18;
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
 /// `ProcThreadAttributeValue(13, FALSE, TRUE, FALSE)`: the jobs a new process starts in.
 const PROC_THREAD_ATTRIBUTE_JOB_LIST: usize = 0x0002_000D;
+/// `ProcThreadAttributeValue(2, FALSE, TRUE, FALSE)`: the only handles a new process inherits.
+const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
 const STILL_ACTIVE: u32 = 259;
 
 type Hpcon = isize;
@@ -447,11 +453,13 @@ struct AttrList {
     buf: Vec<u8>,
     /// The job list attribute's value, read when the process is created.
     job: Box<HANDLE>,
+    /// The handle list attribute's value, read when the process is created.
+    inherit: Box<[HANDLE]>,
 }
 
 impl AttrList {
-    fn new(hpc: Hpcon, job: Option<HANDLE>) -> io::Result<Self> {
-        let count = if job.is_some() { 2 } else { 1 };
+    fn new(hpc: Hpcon, job: Option<HANDLE>, inherit: &[HANDLE]) -> io::Result<Self> {
+        let count = 1 + u32::from(job.is_some()) + u32::from(!inherit.is_empty());
         let mut size = 0usize;
         unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &mut size) };
         let mut buf = vec![0u8; size];
@@ -459,7 +467,7 @@ impl AttrList {
         if unsafe { InitializeProcThreadAttributeList(list, count, 0, &mut size) } == 0 {
             return Err(last_error("InitializeProcThreadAttributeList"));
         }
-        let me = Self { buf, job: Box::new(job.unwrap_or(null_mut())) };
+        let me = Self { buf, job: Box::new(job.unwrap_or(null_mut())), inherit: inherit.into() };
         // The attribute value is the HPCON itself (passed by value), as in
         // Microsoft's ConPTY samples.
         let ok: BOOL = unsafe {
@@ -492,6 +500,22 @@ impl AttrList {
                 return Err(last_error("UpdateProcThreadAttribute (job)"));
             }
         }
+        if !me.inherit.is_empty() {
+            let ok: BOOL = unsafe {
+                UpdateProcThreadAttribute(
+                    list,
+                    0,
+                    PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                    me.inherit.as_ptr() as *const c_void,
+                    std::mem::size_of_val(&*me.inherit),
+                    null_mut(),
+                    null(),
+                )
+            };
+            if ok == 0 {
+                return Err(last_error("UpdateProcThreadAttribute (handles)"));
+            }
+        }
         Ok(me)
     }
     fn as_ptr(&mut self) -> LPPROC_THREAD_ATTRIBUTE_LIST {
@@ -511,39 +535,43 @@ fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(
     let env = merged_env(&spec.env);
     let program = resolve_program(&spec.program, &env)?;
     if let Some(job) = job {
-        match create_process(spec, &env, &program, hpc, Some(job.0)) {
+        match create_process(spec, &env, &program, hpc, Some(job.0), None) {
             Ok(child) => return Ok((child, Some(job))),
             Err(e) => {
-                let child = create_process(spec, &env, &program, hpc, None)?;
+                let child = create_process(spec, &env, &program, hpc, None, None)?;
                 log::warn!("conpty: {} runs outside a job: {e}", program.display());
                 return Ok((child, None));
             }
         }
     }
-    Ok((create_process(spec, &env, &program, hpc, None)?, None))
+    Ok((create_process(spec, &env, &program, hpc, None, None)?, None))
 }
 
+/// Starts `program` on the pseudoconsole. With `stdio` its standard input, output and error are those handles
+/// (inheritable ones, and the only ones it inherits); without, it has the console's.
 fn create_process(
     spec: &CommandSpec,
     env: &[(OsString, OsString)],
     program: &Path,
     hpc: Hpcon,
     job: Option<HANDLE>,
+    stdio: Option<[HANDLE; 3]>,
 ) -> io::Result<WinChild> {
     let mut cmdline = build_cmdline(program, &spec.args);
     let mut env_block = env_block(env);
     let cwd = spec.cwd.clone().or_else(|| std::env::current_dir().ok());
     let cwd_w = cwd.as_ref().map(|p| wide(p.as_os_str()));
 
-    let mut attrs = AttrList::new(hpc, job)?;
+    let mut attrs = AttrList::new(hpc, job, stdio.as_ref().map_or(&[], |h| h.as_slice()))?;
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
     // Without explicit (invalid) std handles the child could inherit ours
     // instead of attaching to the pseudoconsole.
+    let [input, output, error] = stdio.unwrap_or([INVALID_HANDLE_VALUE; 3]);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
-    si.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
-    si.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
+    si.StartupInfo.hStdInput = input;
+    si.StartupInfo.hStdOutput = output;
+    si.StartupInfo.hStdError = error;
     si.lpAttributeList = attrs.as_ptr();
 
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
@@ -553,7 +581,7 @@ fn create_process(
             cmdline.as_mut_ptr(),
             null(),
             null(),
-            0,
+            BOOL::from(stdio.is_some()),
             EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
             env_block.as_mut_ptr() as *const c_void,
             cwd_w.as_ref().map_or(null(), |w| w.as_ptr()),
@@ -986,5 +1014,84 @@ mod tests {
         std::mem::forget(job);
         unsafe { CloseHandle(handle) };
         assert!(ends_within(&mut s.child, 10).is_some(), "what a killed owner's closing handle does");
+    }
+
+    const HOLDS: &str = "HAETTY_TEST_CONSOLE_HOLDER";
+
+    /// Run alone by `a_console_opened_inside_a_session_ends_with_its_opener_and_ends_no_other_session`, as that
+    /// test's session program: it opens a console of its own, starts a program on it and stays until it is ended.
+    #[test]
+    fn holds_a_console_of_its_own() {
+        let Some(told) = std::env::var_os(HOLDS) else { return };
+        let (dir, shipped) = (PathBuf::from(&told), told.to_string_lossy().ends_with("shipped"));
+        let opts = PtyOptions {
+            conpty_sideload: false,
+            conpty_embedded: shipped,
+            conpty_dir: Some(dir.join("conpty")),
+            ..PtyOptions::default()
+        };
+        let (console, mut out, _keys) = Console::open(PtySize::cells(200, 30), &opts).unwrap();
+        let asking = dir.parent().unwrap().join("asking.exe");
+        let piped = console.start(&CommandSpec::new(&asking).args(["--secret", "s"])).unwrap();
+        let mut seen = Vec::new();
+        let mut buf = [0u8; 4096];
+        while !seen.windows(10).any(|w| w == b"passphrase") {
+            let n = out.read(&mut buf).unwrap();
+            assert_ne!(n, 0, "the console ended before the question");
+            seen.extend_from_slice(&buf[..n]);
+        }
+        std::fs::write(dir.join("holds.tmp"), format!("{} {}", piped.program.pid(), console.describe())).unwrap();
+        std::fs::rename(dir.join("holds.tmp"), dir.join("holds")).unwrap();
+        std::thread::sleep(Duration::from_secs(300));
+    }
+
+    #[test]
+    fn a_console_opened_inside_a_session_ends_with_its_opener_and_ends_no_other_session() {
+        let dir = haetty_testkit::run_dir("console-in-session");
+        haetty_testkit::fake::asking(&dir.join("asking.exe"));
+        let mut other =
+            start(&cmd("ping -n 300 127.0.0.1 > nul"), PtySize::cells(80, 24), &in_box(), Job::new()).unwrap();
+        let other_job = EndedWithTheTest(Some(other.pc.job.take().expect("the session keeps its job")));
+        for host in ["own", "shipped"] {
+            let told = dir.join(host);
+            std::fs::create_dir_all(&told).unwrap();
+            let spec = CommandSpec::new(std::env::current_exe().unwrap())
+                .args(["--exact", "win::tests::holds_a_console_of_its_own", "--nocapture"])
+                .env(HOLDS, &told);
+            let mut s = start(&spec, PtySize::cells(120, 30), &in_box(), Job::new()).unwrap();
+            let job = EndedWithTheTest(Some(s.pc.job.take().expect("the session keeps its job")));
+            let mut session = s.reader;
+            std::thread::spawn(move || {
+                let mut buf = [0u8; 4096];
+                while let Ok(1..) = session.read(&mut buf) {}
+            });
+            let end = Instant::now() + Duration::from_secs(60);
+            while !told.join("holds").exists() {
+                assert!(Instant::now() < end, "{host}: the session's program opened no console of its own");
+                assert!(s.child.try_wait().unwrap().is_none(), "{host}: the session's program ended");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let holds = std::fs::read_to_string(told.join("holds")).unwrap();
+            assert_eq!(
+                crate::is_system_console_host(holds.split_once(' ').unwrap().1),
+                host == "own" || !cfg!(feature = "embedded-conpty"),
+                "{holds}"
+            );
+            assert!(
+                job.processes() >= 3,
+                "{host}: the opener, its console's host and the program on it are in the session's job: {}",
+                job.processes()
+            );
+            s.child.kill().unwrap();
+            assert!(
+                job.empty_within(30),
+                "{host}: the opener was ended and closed nothing, yet its console's host and program stay: {} left",
+                job.processes()
+            );
+            drop(s.pc);
+        }
+        assert!(other.child.try_wait().unwrap().is_none(), "the session that was there before runs on");
+        assert!(other_job.processes() >= 2, "with what it started: {}", other_job.processes());
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

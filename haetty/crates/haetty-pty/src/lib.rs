@@ -28,6 +28,9 @@ mod unix;
 #[cfg(windows)]
 mod win;
 
+#[cfg(windows)]
+pub use win::{Console, ConsoleProgram, Piped};
+
 /// Size of the terminal grid. Pixel sizes are advisory (Unix `TIOCSWINSZ`
 /// carries them, ConPTY ignores them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
