@@ -701,12 +701,14 @@ function Scenario-mcp {
     if (-not (Outcome $kind $proc "mcp")) { return }
     Ok "mcp: Claude Code's prompt"
     $script:McpProc = $null
-    [void](Wait-Until { $script:McpProc = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $($proc.Id)" -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -ieq $Exe -and $_.CreationDate -ge $proc.StartTime.AddMilliseconds(-50) }) | Select-Object -First 1; [bool]$script:McpProc } 30000)
+    [void](Wait-Until { $script:McpProc = @(Tree-Of $proc.Id $proc.StartTime | Where-Object { $_.ExecutablePath -ieq $Exe }) | Select-Object -First 1; [bool]$script:McpProc } 30000)
     $mp = $script:McpProc
-    if (-not $mp) { Bad "mcp child" "no $Exe started by claude within 30 s"; [void](End-Claude $proc); return }
+    if (-not $mp) { Bad "mcp child" "no $Exe started under claude within 30 s"; [void](End-Claude $proc); return }
     $mline = "$($mp.CommandLine)".Trim()
-    [IO.File]::WriteAllText("$W\mcp-process.txt", "pid $($mp.ProcessId)`nstarted $($mp.CreationDate.ToString('o'))`nparent $($proc.Id) (claude)`ncommand line $mline`n")
-    if ($mline -match '\s"?mcp"?$') { Ok "mcp: haetty mcp runs as claude's child (pid $($mp.ProcessId), started $($mp.CreationDate.ToString('HH:mm:ss.fff')), command line in mcp-process.txt)" } else { Bad "mcp command line" "the child's command line does not end with mcp (mcp-process.txt)" }
+    $direct = [int]$mp.ParentProcessId -eq $proc.Id
+    $via = if ($direct) { "as claude's child" } else { "under claude, through pid $($mp.ParentProcessId) ($((Get-CimInstance Win32_Process -Filter "ProcessId = $($mp.ParentProcessId)" -ErrorAction SilentlyContinue).Name))" }
+    [IO.File]::WriteAllText("$W\mcp-process.txt", "pid $($mp.ProcessId)`nstarted $($mp.CreationDate.ToString('o'))`nparent $($mp.ParentProcessId)$(if ($direct) { ' (claude)' })`nclaude $($proc.Id)`ncommand line $mline`n")
+    if ($mline -match '\s"?mcp"?$') { Ok "mcp: haetty mcp runs $via (pid $($mp.ProcessId), started $($mp.CreationDate.ToString('HH:mm:ss.fff')), command line in mcp-process.txt)" } else { Bad "mcp command line" "the process's command line does not end with mcp (mcp-process.txt)" }
     $mproc = Proc-Of ([int]$mp.ProcessId) $proc.StartTime
     if ($byBytes) {
         $script:McpWritten = 0
