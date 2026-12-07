@@ -13,6 +13,7 @@ use haetty_proto::Client;
 
 use super::{Tab, TabSpec, UserEvent, Win};
 use crate::bridges::{self, Connected, Link, State};
+use crate::config::{RemoteShell, SshHost};
 use crate::tabsets::SavedTab;
 
 /// A tab's place on another machine.
@@ -31,15 +32,23 @@ pub(super) fn event_key(host: &str, id: &str) -> String {
 }
 
 /// What a new remote tab of a host with the settings `set` runs there: the login shell again, in `ssh-host.NAME.dir`,
-/// running the host's command (or `claude`) with `claude`.
-fn remote_spec(set: &crate::config::SshHost, claude: bool) -> TabSpec {
+/// running the host's command (or `claude`) with `claude`. A Windows host (`ssh-host.NAME.shell` cmd or powershell)
+/// has no `/bin/sh`: its tab runs `cmd.exe` or `powershell.exe`, started in that folder.
+fn remote_spec(set: &SshHost, claude: bool) -> TabSpec {
     let dir = Some(set.dir.as_str()).filter(|d| !d.is_empty());
     let command = claude.then_some(if set.command.is_empty() { "claude" } else { set.command.as_str() });
-    TabSpec {
-        program: "/bin/sh".into(),
-        args: vec!["-c".into(), crate::hosts::remote_command(dir, command)],
-        ..TabSpec::default()
+    let (program, mut args, run) = match set.shell {
+        RemoteShell::Posix => {
+            let words = crate::hosts::remote_command(dir, command);
+            return TabSpec { program: "/bin/sh".into(), args: vec!["-c".into(), words], ..TabSpec::default() };
+        }
+        RemoteShell::Cmd => ("cmd.exe", vec!["/d".to_string()], "/c"),
+        RemoteShell::PowerShell => ("powershell.exe", vec!["-NoLogo".to_string()], "-Command"),
+    };
+    if let Some(c) = command {
+        args.extend([run.to_string(), c.to_string()]);
     }
+    TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() }
 }
 
 /// Whether a remote tab's own session `id` is one of the host daemon's running sessions `live`, to be attached again;
@@ -223,7 +232,7 @@ impl Win {
         let create = CreateSpec {
             program: spec.program.clone(),
             args: spec.args.clone(),
-            cwd: None,
+            cwd: spec.cwd.clone(),
             env: vec![],
             size: size.into(),
             scrollback_limit: self.scrollback_limit as u64,
@@ -356,6 +365,40 @@ impl Win {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_remote_tab_runs_the_shell_of_its_host() {
+        let posix = SshHost { daemon: true, dir: "/w/my proj".into(), ..SshHost::default() };
+        for claude in [false, true] {
+            let s = remote_spec(&posix, claude);
+            let words = crate::hosts::remote_command(Some("/w/my proj"), claude.then_some("claude"));
+            assert_eq!((s.program.as_str(), s.args, s.cwd), ("/bin/sh", vec!["-c".to_string(), words], None));
+        }
+        let cmd = SshHost {
+            shell: RemoteShell::Cmd,
+            dir: r"C:\w\my proj".into(),
+            command: "claude --model sonnet".into(),
+            ..posix.clone()
+        };
+        let s = remote_spec(&cmd, false);
+        assert_eq!(
+            (s.program.as_str(), s.args, s.cwd.as_deref()),
+            ("cmd.exe", vec!["/d".to_string()], Some(r"C:\w\my proj"))
+        );
+        assert_eq!(remote_spec(&cmd, true).args, ["/d", "/c", "claude --model sonnet"]);
+        let ps = SshHost { shell: RemoteShell::PowerShell, ..SshHost::default() };
+        let s = remote_spec(&ps, true);
+        assert_eq!(
+            (s.program.as_str(), s.args, s.cwd),
+            ("powershell.exe", vec!["-NoLogo".into(), "-Command".into(), "claude".into()], None)
+        );
+        assert_eq!(remote_spec(&ps, false).args, ["-NoLogo"]);
     }
 }
 

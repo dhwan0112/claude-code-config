@@ -24,9 +24,9 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, DaemonMsg, Grid, Origin, Role, SessionInfo, SessionState};
 use haetty_proto::{Client, RemoteSession};
 
-use super::{remote_spec, still_running};
+use super::{remote_spec, still_running, TabSpec};
 use crate::bridges::{key_bytes, Connected, Link, State, LOST_LINE, PING_EVERY, SILENT};
-use crate::config::SshHost;
+use crate::config::{RemoteShell, SshHost};
 use crate::tabsets::{self, SavedTab};
 
 const SOON: Duration = Duration::from_secs(60);
@@ -149,6 +149,12 @@ fn tab_spec(program: &str, args: &[&str]) -> CreateSpec {
         program_status: false,
         engine: String::new(),
     }
+}
+
+/// What the window's `create_remote` makes of a remote tab's spec.
+fn create_of(t: &TabSpec) -> CreateSpec {
+    let args: Vec<&str> = t.args.iter().map(String::as_str).collect();
+    CreateSpec { cwd: t.cwd.clone(), ..tab_spec(&t.program, &args) }
 }
 
 fn screen(s: &RemoteSession) -> String {
@@ -371,8 +377,7 @@ fn remote_tabs_through_the_test_sshd() {
     ));
 
     let posix = remote_spec(&daemon, false);
-    let sh = tab_spec(&posix.program, &posix.args.iter().map(String::as_str).collect::<Vec<_>>());
-    match w.client().create(sh) {
+    match w.client().create(create_of(&posix)) {
         Err(e) => println!(
             "MEASURED a remote tab's own program ({} {:?}) on this Windows remote: Create refused: {e}",
             posix.program, posix.args
@@ -396,7 +401,11 @@ fn remote_tabs_through_the_test_sshd() {
         }
     }
 
-    let id = w.client().create(tab_spec("cmd.exe", &["/d"])).expect("a cmd.exe session on the remote");
+    let place = f.home.join("my proj");
+    std::fs::create_dir_all(&place).unwrap();
+    let windows = SshHost { shell: RemoteShell::Cmd, dir: place.display().to_string(), ..daemon.clone() };
+    let spec = remote_spec(&windows, false);
+    let id = w.client().create(create_of(&spec)).expect("a cmd.exe session on the remote");
     let shell = w.client().attach(&id, None).unwrap();
     w.tabs[0] = Tab { id: id.clone(), known: true, session: None, before: None };
     wait_screen(&shell, ">");
@@ -413,9 +422,32 @@ fn remote_tabs_through_the_test_sshd() {
         assert!(Instant::now() < end, "no folder on the screen: {text}");
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(Path::new(&folder).starts_with(&f.dir), "the session's folder {folder} is on the remote side");
-    check(&format!("a cmd.exe tab on the remote: typed keys reach it, its screen comes back; its environment is the remote login's (USERPROFILE the remote home, no variable of this side), its folder the remote side's ({})", folder.replace(&home, "<remote home>")));
+    assert_eq!(Path::new(&folder), place.as_path(), "the tab starts in ssh-host.NAME.dir on the remote side");
+    check(&format!(
+        "a remote tab of a host with ssh-host.NAME.shell = cmd ({} {:?}): typed keys reach it, its screen comes back; its environment is the remote login's (USERPROFILE the remote home, no variable of this side), its folder ssh-host.NAME.dir on the remote side ({})",
+        spec.program,
+        spec.args,
+        folder.replace(&home, "<remote home>")
+    ));
     w.tabs[0].session = Some(shell);
+
+    let ps = remote_spec(&SshHost { shell: RemoteShell::PowerShell, ..windows.clone() }, false);
+    let ps_id = w.client().create(create_of(&ps)).expect("a PowerShell session on the remote");
+    let ps_tab = w.client().attach(&ps_id, None).unwrap();
+    wait_screen(&ps_tab, "PS ");
+    typed(&ps_tab, "'P=' + $env:TERM_PROGRAM + ' D=' + (Get-Location).Path");
+    wait_screen(&ps_tab, &format!("P=haetty D={}", place.display()));
+    let run = SshHost { command: "echo c-ran-%TERM_PROGRAM%& ping -n 30 127.0.0.1 >nul".into(), ..windows.clone() };
+    let c = remote_spec(&run, true);
+    let c_id = w.client().create(create_of(&c)).expect("the host's command on the remote");
+    wait_screen(&w.client().attach(&c_id, None).unwrap(), "c-ran-haetty");
+    check(&format!(
+        "ssh-host.NAME.shell = powershell: {} {:?} starts in the folder; `c` with ssh-host.NAME.command on a cmd host: {} {:?} runs it there",
+        ps.program, ps.args, c.program, c.args
+    ));
+    for gone in [ps_id, c_id] {
+        let _ = w.client().close(&gone);
+    }
 
     let ticker = w
         .client()
