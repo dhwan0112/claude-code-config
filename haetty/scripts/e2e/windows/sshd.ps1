@@ -29,6 +29,10 @@
   Write-TestSshConfig $S FILE BODY   another client config: BODY (Host blocks, an Include) and then the lines that
                                 keep it inside DIR; Test-TestSshConfigIsolation $S HOST [-Config FILE] is the probe's
                                 part (a) for a host of it, to run before the first connection to that host
+  Protect-TestSshFile FILE      one access entry, the user's: for a file an Include of such a config names and for
+                                a private key the test makes itself. Windows' own ssh.exe refuses an included file
+                                with the entries every file under %PUBLIC% inherits ("Bad permissions", INTERACTIVE),
+                                also under -F, although the file -F names passes with those same entries
 
   The object: Dir, Port, HostAlias, User, Config, KnownHosts, UserKey, LockedKey, RemoteHome, RemoteBin, RemoteEnv,
   RemoteProgramFiles, Log, ListenerPid, ListenerStart, Tools (Sshd, GitSsh, WindowsSsh, Keygen), Evidence (the probe's
@@ -221,6 +225,13 @@ function Start-TestSsh($Sshd, [string]$Ssh, [string[]]$Arguments, [string]$Confi
 
 function Invoke-TestSsh($Sshd, [string]$Ssh, [string[]]$Arguments, [int]$TimeoutMs = 30000, [string]$Config = "") {
     Complete-TestSshdTool (Start-TestSsh $Sshd $Ssh $Arguments $Config) $TimeoutMs
+}
+
+function Protect-TestSshFile([string]$Path) {
+    Assert-HaettyPath $Path
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $said = & (Join-Path $env:SystemRoot "System32\icacls.exe") $Path /inheritance:r /grant:r "*${sid}:(F)" 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "sshd.ps1: icacls on ${Path}: $said" }
 }
 
 function Write-TestSshConfig($Sshd, [string]$Path, [string]$Body, [switch]$NoDefaultIdentity, [string]$KnownHosts = "", [string]$HostKeyChecking = "yes") {
@@ -491,14 +502,12 @@ function Start-TestSshd {
         $who = Complete-TestSshdTool (Start-TestSshdTool $tools.Id @("-un") $S.ListenerEnvironment -OnlyEnvironment)
         $S.User = $who.Out.Trim()
         if ($who.Rc -ne 0 -or -not $S.User) { throw "sshd.ps1: ``id -un`` gave no user name: $($who.Err.Trim())" }
-        $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
         $made = @(@{ File = $S.HostKey; Comment = "test-host"; Pass = "" }, @{ File = $S.UserKey; Comment = "test-user"; Pass = "" })
         if ($Passphrase) { $made += @{ File = $S.LockedKey; Comment = "test-locked"; Pass = $Passphrase } }
         foreach ($k in $made) {
             $r = Complete-TestSshdTool (Start-TestSshdTool $tools.Keygen @("-q", "-t", "ed25519", "-N", $k.Pass, "-C", $k.Comment, "-f", ($k.File -replace '\\', '/')) $S.ListenerEnvironment -OnlyEnvironment)
             if ($r.Rc -ne 0 -or -not (Test-Path -LiteralPath "$($k.File).pub")) { throw "sshd.ps1: ssh-keygen made no $($k.Comment) key: $($r.Err.Trim())" }
-            $acl = & (Join-Path $sys "icacls.exe") $k.File /inheritance:r /grant:r "*${sid}:(F)" 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "sshd.ps1: icacls on $($k.File): $acl" }
+            Protect-TestSshFile $k.File
         }
         $pubs = @((Get-Content -LiteralPath "$($S.UserKey).pub" -Raw).Trim())
         if ($Passphrase) { $pubs += (Get-Content -LiteralPath "$($S.LockedKey).pub" -Raw).Trim() }
