@@ -8,18 +8,19 @@
 #   tools/worktree-claim.sh claim NAME [NOTE]        take a free worktree; refused (exit 1) while it is claimed, and
 #                                                    for a name an earlier start used here
 #   tools/worktree-claim.sh check [NAME]             NAME (default $HAETTY_CLAIM) is the holder's: exit 0, and the claim
-#                                                    counts as seen now; another name or none: exit 1 with who holds
-#                                                    it since when; no claim: exit 0 and silent
+#                                                    counts as seen now; another name or none: exit 1 with since when
+#                                                    it is claimed; no claim: exit 0 and silent
 #   tools/worktree-claim.sh release NAME             the holder gives it back
 #   tools/worktree-claim.sh take-over NAME REASON    NAME replaces the holder and the reason goes to the log: the
 #                                                    decision of the session that started the helpers or of the person,
 #                                                    never a helper's
-#   tools/worktree-claim.sh status                   free, or who holds it since when and when it was last seen
+#   tools/worktree-claim.sh status                   free, or who holds it since when and when it was last seen: the
+#                                                    only output that names the holder (no refusal does)
 # A claim not seen for $HAETTY_CLAIM_STALE_MIN minutes (default 120; a gate or a soak is one job, seen at its start) is
 # called stale: its holder may have been cut off. That is a label for whoever decides a take-over; age lets nobody in.
 # Held: another helper or session, the starting session in a helper's worktree, a replaced start that comes back.
-# Not held: two copies of one helper (one name, one prompt), a party that takes the holder's name from a refusal, file
-# edits and plain git commands (they pass no door).
+# Not held: two copies of one helper (one name, one prompt), a party that reads the holder's name from status, the
+# claim file or its log, file edits and plain git commands (they pass no door).
 set -u
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
 limit=${HAETTY_CLAIM_STALE_MIN:-120}
@@ -60,17 +61,16 @@ age() {
 held() {
   local a
   a=$(age)
-  printf "claimed by '%s' since %s, last seen %s min ago" "$holder" "$since" "$a"
+  printf "claimed%s since %s, last seen %s min ago" "$1" "${since:-?}" "$a"
   [ "$a" -lt "$limit" ] || printf " (stale: over %s min, the holder may have been cut off)" "$limit"
-  [ -z "$note" ] || printf "; note: %s" "$note"
 }
 log() { printf '%s\t%s\t%s\t%s\n' "$(date +%FT%T)" "$1" "$2" "$3" 2> /dev/null >> "$F.log"; }
 refuse() {
   log refused "$2" "$1"
   {
     echo "worktree-claim: refused: $1"
-    echo "  $G is $(held)"
-    echo "  only the start that was given the name '$holder' puts HAETTY_CLAIM=$holder on its commands; anyone else stops here and works in another worktree"
+    echo "  $G is $(held "")"
+    echo "  only the start that was given the holder's name in its start prompt passes, with HAETTY_CLAIM set to that name; anyone else stops here and works in another worktree"
     echo "  taking it over is decided by the session that started the helpers or by the person, never by a helper: tools/worktree-claim.sh take-over NEWNAME REASON"
   } >&2
   exit 1
@@ -89,7 +89,7 @@ case "$cmd" in
     if [ -z "$G" ]; then
       echo "worktree-claim: no git directory above $here: nothing to claim"
     elif load; then
-      echo "worktree-claim: $G is $(held)"
+      echo "worktree-claim: $G is $(held " by '$holder'")$([ -z "$note" ] || printf '; note: %s' "$note")"
     else
       echo "worktree-claim: $G is free"
     fi

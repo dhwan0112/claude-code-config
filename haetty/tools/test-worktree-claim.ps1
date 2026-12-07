@@ -4,10 +4,11 @@
 # opened). A job is a script that dot-sources heavy.ps1 with $ErrorActionPreference = "Stop" and calls
 # Enter-HaettyHeavy, as the gate does. heavy.ps1 copied outside any repository, and a worktree without a claim, take a
 # slot as before; in a claimed worktree a job without a name or under another name is refused and does not run, also
-# when the claim was not seen for three hours; the holder's job runs and the claim counts as seen; `heavy.ps1 -Label
+# when the claim was not seen for three hours (and is told it is stale); a refusal never names the holder, not even to
+# a replaced start after a take-over; the holder's job runs and the claim counts as seen; `heavy.ps1 -Label
 # .. -- CMD` passes the holder's exit code on; a job nested in a slot is not asked again; a linked worktree (a .git
-# file) has a claim of its own; a claim file without a name lets nobody in. The claim is made, taken over and
-# released through worktree-claim.ps1 (Git Bash), so both sides read one file.
+# file, an absolute or a relative gitdir) has a claim of its own; a claim file without a name lets nobody in. The
+# claim is made, taken over and released through worktree-claim.ps1 (Git Bash), so both sides read one file.
 #   pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %PUBLIC%\haetty-test)
 if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
@@ -27,6 +28,8 @@ $rt = Join-Path $repo "haetty\tools"; $lt = Join-Path $lane "haetty\tools"
 & git -C $repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base 2>&1 | Out-Null
 & git -C $repo worktree add -q -b lane $lane 2>&1 | Out-Null
 if (-not (Test-Path -LiteralPath (Join-Path $lane ".git") -PathType Leaf)) { "FAIL setup: the throwaway repository with its linked worktree"; exit 1 }
+$gitfile = Join-Path $lane ".git"
+$adm = "$(Get-Content -LiteralPath $gitfile -TotalCount 1)".Trim() -replace '^.*[/\\]', ''
 foreach ($d in $rt, $lt, $plain) {
     New-Item -ItemType Directory -Force $d | Out-Null
     foreach ($f in "heavy.ps1", "worktree-claim.ps1", "worktree-claim.sh") { Copy-Item -LiteralPath (Join-Path $PSScriptRoot $f) -Destination $d }
@@ -49,6 +52,7 @@ function Job([string]$Shell, [string]$Tools, [string]$Name) {
     Remove-Item env:HAETTY_CLAIM -ErrorAction SilentlyContinue
     @{ rc = $rc; out = $out; ran = (Test-Path -LiteralPath $marker); refused = ($rc -ne 0 -and -not (Test-Path -LiteralPath $marker)) }
 }
+function Names([string]$Out, [string]$Name) { $Out.Contains("'$Name'") -or $Out.Contains("=$Name") }
 function Claim([string]$Shell, [string]$Tools) {
     $out = (& $Shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Tools "worktree-claim.ps1") @args 2>&1 | ForEach-Object { "$_" }) -join "`n"
     @{ rc = $LASTEXITCODE; out = $out }
@@ -80,13 +84,14 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $c = Claim $shell $rt claim $one self-test
     Ok ($c.rc -eq 0 -and $c.out -match "'$one' holds ") "$shell worktree-claim.ps1 claim $one (exit $($c.rc))"
     $r = Job $shell $rt ""
-    Ok ($r.refused -and $r.out -match "REFUSED heavy: refused: this command gave no name .* is claimed by '$one' since \d{4}-") "$shell claimed: a job without a name is refused and does not run (exit $($r.rc))"
+    Ok ($r.refused -and $r.out -match "REFUSED heavy: refused: this command gave no name .* is claimed since \d{4}-") "$shell claimed: a job without a name is refused and does not run (exit $($r.rc))"
+    Ok (-not (Names $r.out $one)) "$shell ... and the refusal does not name the holder"
     Ok ($r.out -match "take-over NEWNAME REASON") "$shell the refusal says how the claim is taken over"
     $r = Job $shell $rt $two
     Ok ($r.refused -and $r.out -match "REFUSED heavy: refused: this command's name '$two' is not the holder's") "$shell claimed: a job under another name is refused and does not run (exit $($r.rc))"
     (Get-Item -LiteralPath $claim).LastWriteTime = (Get-Date).AddHours(-3)
     $r = Job $shell $rt $two
-    Ok ($r.refused -and $r.out -match "last seen 18\d min ago") "$shell age lets nobody in: a claim not seen for three hours still refuses another name"
+    Ok ($r.refused -and $r.out -match "last seen 18\d min ago \(stale: over 120 min") "$shell age lets nobody in: a claim not seen for three hours still refuses another name, and says it is stale"
     $r = Job $shell $rt $one
     Ok ($r.rc -eq 0 -and $r.ran -and ((Get-Date) - (Get-Item -LiteralPath $claim).LastWriteTime).TotalMinutes -lt 5) "$shell the holder's job runs and the claim counts as seen now (exit $($r.rc))"
     Ok ((Direct $shell $one) -eq 7) "$shell heavy.ps1 -Label .. -- CMD under the holder's name passes the exit code on"
@@ -101,7 +106,12 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     Ok ($r.rc -eq 0 -and $r.ran) "$shell the linked worktree is not claimed with it: a job without a name runs (exit $($r.rc))"
     $c = Claim $shell $lt claim $side
     $r = Job $shell $lt $one
-    Ok ($c.rc -eq 0 -and $r.refused -and $r.out -match "is claimed by '$side' since ") "$shell the linked worktree's own claim refuses the main checkout's holder (exit $($r.rc))"
+    Ok ($c.rc -eq 0 -and $r.refused -and $r.out -match "is claimed since " -and -not (Names $r.out $side)) "$shell the linked worktree's own claim refuses the main checkout's holder, without naming its own (exit $($r.rc))"
+    [System.IO.File]::SetAttributes($gitfile, 'Normal')
+    [System.IO.File]::WriteAllText($gitfile, "gitdir: ../repo/.git/worktrees/$adm`n")
+    $rel = "$(Get-Content -LiteralPath $gitfile -TotalCount 1)" -eq "gitdir: ../repo/.git/worktrees/$adm"
+    $r = Job $shell $lt $one
+    Ok ($rel -and $r.refused -and $r.out -match "is claimed since ") "$shell a linked worktree whose .git file names a relative path is found too (exit $($r.rc))"
     $c = Claim $shell $lt release $side
     $r = Job $shell $lt ""
     Ok ($c.rc -eq 0 -and $r.rc -eq 0 -and $r.ran) "$shell the linked worktree released: a job without a name runs again"
@@ -114,7 +124,7 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $logged = @(Get-Content -LiteralPath "$claim.log" | Where-Object { $_ -match "`ttake-over`t$two`tfrom '$one' .*: the self-test takes it over$" })
     Ok ($c.rc -eq 0 -and $logged.Count -eq 1) "$shell worktree-claim.ps1 take-over: the reason, with its spaces, is in the log"
     $r = Job $shell $rt $one
-    Ok ($r.refused -and $r.out -match "is claimed by '$two' since ") "$shell the replaced start comes back: refused (exit $($r.rc))"
+    Ok ($r.refused -and $r.out -match "is claimed since " -and -not (Names $r.out $two)) "$shell the replaced start comes back: refused, and not told the new holder's name (exit $($r.rc))"
     $c = Claim $shell $rt release $two
     $r = Job $shell $rt ""
     Ok ($c.rc -eq 0 -and $r.rc -eq 0 -and $r.ran) "$shell released: a job without a name runs again"

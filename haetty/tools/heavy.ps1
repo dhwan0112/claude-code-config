@@ -15,8 +15,8 @@
 #   the handle and the slot is free.
 # In a worktree someone claimed (tools\worktree-claim.ps1, tools/worktree-claim.sh) Enter-HaettyHeavy lets a job in
 # only under the holder's name, $env:HAETTY_CLAIM: under another name or none it throws before it takes or waits for
-# a slot. It reads the claim file itself (no git, no Git Bash); a nested job was asked at its outer one. A worktree
-# without a claim, or a copy of this file outside any checkout: nothing changes.
+# a slot, without naming the holder. It reads the claim file itself (no git, no Git Bash); a nested job was asked at
+# its outer one. A worktree without a claim, or a copy of this file outside any checkout: nothing changes.
 # No param() block: the command's own switches (-NoProfile, …) must not be bound as this script's parameters.
 $HeavyLabel = ""; $HeavyCmd = @($args)
 if ($HeavyCmd.Count -ge 2 -and $HeavyCmd[0] -eq '-Label') { $HeavyLabel = $HeavyCmd[1]; $HeavyCmd = @($HeavyCmd | Select-Object -Skip 2) }
@@ -142,9 +142,12 @@ function Assert-HaettyClaim {
         return
     }
     $why = if ($env:HAETTY_CLAIM) { "this command's name '$env:HAETTY_CLAIM' is not the holder's" } else { "this command gave no name (HAETTY_CLAIM is not set)" }
-    $seen = try { "$([int][Math]::Floor(((Get-Date) - [System.IO.File]::GetLastWriteTime($f)).TotalMinutes)) min ago" } catch { "?" }
+    $m = try { [int][Math]::Floor(((Get-Date) - [System.IO.File]::GetLastWriteTime($f)).TotalMinutes) } catch { $null }
+    $limit = if ("$env:HAETTY_CLAIM_STALE_MIN" -match '^\d{1,9}$') { [int]$env:HAETTY_CLAIM_STALE_MIN } else { 120 }
+    $seen = if ($null -eq $m) { "?" } elseif ($m -ge $limit) { "$m min ago (stale: over $limit min, the holder may have been cut off)" } else { "$m min ago" }
+    if (-not $since) { $since = "?" }
     try { [System.IO.File]::AppendAllText("$f.log", "$((Get-Date).ToString('s'))`trefused`t$env:HAETTY_CLAIM`t$why`n") } catch { }
-    throw "heavy: refused: $why. $(Split-Path -Parent $f) is claimed by '$name' since $since, last seen $seen. Only the start that was given the name '$name' puts HAETTY_CLAIM=$name on its commands; anyone else stops here and works in another worktree. Taking it over is decided by the session that started the helpers or by the person, never by a helper: tools\worktree-claim.ps1 take-over NEWNAME REASON (status says more)."
+    throw "heavy: refused: $why. $(Split-Path -Parent $f) is claimed since $since, last seen $seen. Only the start that was given the holder's name in its start prompt passes, with HAETTY_CLAIM set to that name; anyone else stops here and works in another worktree. Taking it over is decided by the session that started the helpers or by the person, never by a helper: tools\worktree-claim.ps1 take-over NEWNAME REASON."
 }
 
 function Enter-HaettyHeavy([string]$Text) {

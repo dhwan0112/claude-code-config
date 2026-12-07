@@ -2,7 +2,8 @@
 # Self-test of tools/worktree-claim.sh and of the door in tools/heavy.sh, on a throwaway repository of the test run with
 # one linked worktree, a space in its path (copies of both scripts under haetty/tools, as in the real tree; no real
 # worktree is claimed): a worktree without a claim behaves as before; the holder's name passes; a second name and no
-# name are refused, and the refusal says who holds it since when and how it is taken over; a linked worktree has a
+# name are refused, and the refusal says since when it is claimed and how it is taken over, but never the holder's name
+# (only status shows it), not even to a replaced start that comes back after a take-over; a linked worktree has a
 # claim of its own; a claim not seen for three hours is reported as stale and still lets nobody else in; a take-over
 # needs a reason and logs it with the old holder, and the replaced start is refused when it comes back; a release
 # frees the worktree; a name an earlier start used is refused. The door: heavy.sh refuses a job under another name or
@@ -31,6 +32,7 @@ quiet() {
   rc=$?
   ok "$([ $rc = 0 ] && [ ! -s "$O" ] && echo 1 || echo 0)" "exit $rc, $(wc -c < "$O") bytes said: $what"
 }
+unnamed() { ok "$(! grep -qF -e "'$1'" -e "=$1" "$O" && echo 1 || echo 0)" "... and the refusal does not name the holder '$1'"; }
 R=$HAETTY_RUN/repo W="$HAETTY_RUN/lane two" P=$HAETTY_RUN/plain/tools A=$HAETTY_RUN/alone
 git init -q "$R" && git -C "$R" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base \
   && git -C "$R" worktree add -q -b lane "$W" > /dev/null 2>&1 || { echo "FAIL setup: the throwaway repository"; exit 1; }
@@ -49,19 +51,24 @@ run 0 "'one' holds .*HAETTY_CLAIM=one$" "claim one" bash "$C" claim one first he
 run 0 "claimed by 'one' since .*last seen 0 min ago; note: first helper$" "status: the holder, since when, last seen, its note" bash "$C" status
 quiet "the holder's name passes" env HAETTY_CLAIM=one bash "$C" check
 run 1 "name 'two' is not the holder's" "a second name is refused" env HAETTY_CLAIM=two bash "$C" check
+unnamed one
 run 1 "gave no name" "no name is refused in a claimed worktree" bash "$C" check
-ok "$(grep -q "claimed by 'one' since " "$O" && grep -q "take-over NEWNAME REASON" "$O" && echo 1 || echo 0)" "the refusal says who holds it since when and how it is taken over"
-run 1 "claimed by 'one'" "claim two is refused while one holds the worktree" bash "$C" claim two
-run 1 "claimed by 'one'" "a second claim under the holder's own name is refused too (one claim per start)" bash "$C" claim one
+ok "$(grep -q " is claimed since .*, last seen 0 min ago$" "$O" && grep -q "take-over NEWNAME REASON" "$O" && echo 1 || echo 0)" "the refusal says since when it is claimed and how it is taken over"
+unnamed one
+run 1 "the worktree is taken" "claim two is refused while one holds the worktree" bash "$C" claim two
+unnamed one
+run 1 "the worktree is taken" "a second claim under the holder's own name is refused too (one claim per start)" bash "$C" claim one
 quiet "the linked worktree is not claimed with it" bash "$L" check
 run 0 "'lane-a' holds " "the linked worktree is claimed on its own" bash "$L" claim lane-a
 run 1 "name 'one' is not the holder's" "the main checkout's holder is refused in the linked worktree" env HAETTY_CLAIM=one bash "$L" check
+unnamed lane-a
 printf 'gitdir: ../repo/.git/worktrees/%s\n' "$adm" > "$W/.git"
 run 0 "claimed by 'lane-a'" "a linked worktree whose .git file names a relative path is found too" bash "$L" status
 
 touch -d '3 hours ago' "$R/.git/haetty-claim"
 run 0 "last seen 18[0-9] min ago (stale: over 120 min" "a claim not seen for three hours is reported as stale" bash "$C" status
 run 1 "(stale: over 120 min" "age lets nobody in: another name is still refused, and told the claim is stale" env HAETTY_CLAIM=two bash "$C" check
+unnamed one
 quiet "the stale claim's holder still passes" env HAETTY_CLAIM=one bash "$C" check
 bash "$C" status > "$O" 2>&1
 ok "$(grep -q "last seen 0 min ago" "$O" && ! grep -q stale "$O" && echo 1 || echo 0)" "the holder's command counts as seen: no longer stale"
@@ -71,8 +78,10 @@ run 0 "'two' holds " "a take-over with a reason" bash "$C" take-over two one was
 said=$(awk -F'\t' '$2 == "take-over" && $3 == "two" { print $4 }' "$log")
 ok "$(grep -qx "from 'one' (since .*, last seen 0 min ago): one was cut off at 13:19" <<< "$said" && echo 1 || echo 0)" "the log has the take-over, the old holder and the reason"
 run 1 "name 'one' is not the holder's" "the replaced start comes back: refused" env HAETTY_CLAIM=one bash "$C" check
+unnamed two
 quiet "the new holder passes" env HAETTY_CLAIM=two bash "$C" check
 run 1 "who is not the holder" "a release by another name is refused" bash "$C" release one
+unnamed two
 run 0 "'two' released " "the holder releases" bash "$C" release two
 quiet "released: a command without a name passes again" bash "$C" check
 run 1 "used by an earlier start" "a name an earlier start used here is refused for a new claim" bash "$C" claim one
@@ -99,6 +108,7 @@ if ! command -v flock > /dev/null; then
 fi
 M=$HAETTY_RUN/ran
 run 3 "gave no name" "heavy.sh in the claimed worktree: a job without a name is refused" bash "$H" --label door -- touch "$M"
+unnamed three
 ok "$([ ! -e "$M" ] && echo 1 || echo 0)" "... and did not run"
 run 3 "name 'two' is not the holder's" "heavy.sh: a job under another name is refused" env HAETTY_CLAIM=two bash "$H" --label door -- touch "$M"
 ok "$([ ! -e "$M" ] && echo 1 || echo 0)" "... and did not run"
@@ -108,7 +118,8 @@ rc=$?
 ok "$([ $rc = 7 ] && [ -e "$M" ] && echo 1 || echo 0)" "heavy.sh: the holder's job runs and its exit code is passed on (exit $rc)"
 run 0 "^nested$" "heavy.sh: a job nested in a slot is not asked again" env HAETTY_HEAVY_SLOT=1 bash "$H" --label door -- echo nested
 run 0 "^heavy slots " "heavy.sh --status is not refused" bash "$H" --status
-run 3 "claimed by 'lane-a'" "heavy.sh in the linked worktree asks that worktree's claim" env HAETTY_CLAIM=three bash "$W/haetty/tools/heavy.sh" --label door -- true
+run 3 "name 'three' is not the holder's" "heavy.sh in the linked worktree asks that worktree's claim" env HAETTY_CLAIM=three bash "$W/haetty/tools/heavy.sh" --label door -- true
+unnamed lane-a
 run 0 "'lane-a' released " "the linked worktree is released" bash "$L" release lane-a
 run 0 "^ran$" "heavy.sh in a worktree without a claim runs a job without a name, as before" bash "$W/haetty/tools/heavy.sh" --label door -- echo ran
 [ $outside = 0 ] || run 0 "^ran$" "heavy.sh outside any repository runs as before" bash "$P/heavy.sh" --label door -- echo ran
