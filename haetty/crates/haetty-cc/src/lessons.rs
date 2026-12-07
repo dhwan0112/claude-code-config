@@ -354,7 +354,7 @@ impl Lock {
                         .and_then(|m| m.modified())
                         .ok()
                         .and_then(|t| SystemTime::now().duration_since(t).ok());
-                    if age.is_some_and(|a| a > LOCK_STALE) {
+                    if e.kind() == ErrorKind::AlreadyExists && age.is_some_and(|a| a > LOCK_STALE) {
                         let _ = fs::remove_file(&path);
                         continue;
                     }
@@ -754,22 +754,28 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[test]
-    fn a_lock_file_on_its_way_out_is_waited_for() {
+    fn on_its_way_out(lock: &Path) -> fs::File {
         use std::os::windows::fs::OpenOptionsExt;
         let (every_sharing, delete_access, delete_on_close) = (7, 0x0001_0000, 0x0400_0000);
-        let t = Tmp::new();
-        let p = t.0.join("lessons.tsv");
-        let lock = sibling(&p, ".lock");
-        fs::write(&lock, "").unwrap();
-        let still_open = fs::OpenOptions::new().read(true).share_mode(every_sharing).open(&lock).unwrap();
+        let still_open = fs::OpenOptions::new().read(true).share_mode(every_sharing).open(lock).unwrap();
         let remover = fs::OpenOptions::new()
             .access_mode(delete_access)
             .share_mode(every_sharing)
             .custom_flags(delete_on_close)
-            .open(&lock)
+            .open(lock)
             .unwrap();
         drop(remover);
+        still_open
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_file_on_its_way_out_is_waited_for() {
+        let t = Tmp::new();
+        let p = t.0.join("lessons.tsv");
+        let lock = sibling(&p, ".lock");
+        fs::write(&lock, "").unwrap();
+        let still_open = on_its_way_out(&lock);
         let refused = fs::OpenOptions::new().write(true).create_new(true).open(&lock).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::PermissionDenied, "a name whose file is being removed: {refused}");
         let waiting = std::thread::spawn({
@@ -781,6 +787,49 @@ mod tests {
         drop(still_open);
         assert_eq!(waiting.join().unwrap().unwrap(), 7);
         assert!(!lock.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_refused_lock_name_never_counts_as_a_stale_lock() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (write_attributes, opens_a_folder) = (0x0100, 0x0200_0000);
+        let old = SystemTime::now() - Duration::from_secs(60);
+        let t = Tmp::new();
+        let going = t.0.join("going").join("lessons.tsv");
+        let folder = t.0.join("folder").join("lessons.tsv");
+        let (going_lock, folder_lock) = (sibling(&going, ".lock"), sibling(&folder, ".lock"));
+        fs::create_dir_all(going.parent().unwrap()).unwrap();
+        fs::write(&going_lock, "").unwrap();
+        fs::File::options().write(true).open(&going_lock).unwrap().set_modified(old).unwrap();
+        let still_open = on_its_way_out(&going_lock);
+        fs::create_dir_all(&folder_lock).unwrap();
+        fs::OpenOptions::new()
+            .access_mode(write_attributes)
+            .custom_flags(opens_a_folder)
+            .open(&folder_lock)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        for lock in [&going_lock, &folder_lock] {
+            let refused = fs::OpenOptions::new().write(true).create_new(true).open(lock).unwrap_err();
+            assert_eq!(refused.kind(), ErrorKind::PermissionDenied, "{}: {refused}", lock.display());
+            let age = SystemTime::now().duration_since(fs::metadata(lock).unwrap().modified().unwrap()).unwrap();
+            assert!(age > LOCK_STALE, "{} is listed as {age:?} old", lock.display());
+        }
+        let (start, limit) = (std::time::Instant::now(), LOCK_WAIT + Duration::from_secs(2));
+        let updates = [going, folder].map(|p| std::thread::spawn(move || update(&p, |_| ())));
+        while updates.iter().any(|u| !u.is_finished()) && start.elapsed() < limit {
+            std::thread::sleep(LOCK_RETRY);
+        }
+        let ended = updates.each_ref().map(|u| u.is_finished());
+        drop(still_open);
+        fs::remove_dir(&folder_lock).unwrap();
+        let results = updates.map(|u| u.join().unwrap());
+        assert_eq!(ended, [true, true], "an update ends after the wait while its lock name stays refused, however old");
+        for r in results {
+            assert_eq!(r.unwrap_err().kind(), ErrorKind::PermissionDenied);
+        }
     }
 
     #[test]
