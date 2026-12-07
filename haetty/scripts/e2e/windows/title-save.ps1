@@ -89,5 +89,5 @@ $l = Leaks "OLD0"; if (-not $l) { Ok "after the next start no file holds the old
 $l = Leaks "NEW"; if (-not $l) { Ok "nothing of the typed command lines on disk after a restart" } else { Bad "after restart" $l }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "title-save (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

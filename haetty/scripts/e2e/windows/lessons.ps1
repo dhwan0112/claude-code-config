@@ -48,8 +48,8 @@ if ($LockOnly) {
     $W = New-WindowlessRun "lessonlock"
     try { Test-LessonLock } catch { Script-Error $_ }
     Total "lessons -LockOnly (Windows)"
-    Complete-HaettyRun $script:F
-    exit $script:F
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
 }
 $W = New-HaettyRun "lessonrun"
 if (-not $W) { throw "lessons.ps1: no run folder (lib.ps1 failed)" }
@@ -182,5 +182,5 @@ if ($leak.Count -or $logs.Count -ne 2) { Bad "log" "text in a log: $($leak -join
 Write-Host "SKIP the four frame PNGs of lessons.sh (pl-e2e-*): pictures for a person, no check; the Windows reference frames lessons-* (reftest) cover the look"
 } catch { Script-Error $_ } finally { Stop-All }
 Total "lessons (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

@@ -302,8 +302,8 @@ if ($NoWindow) {
     $W = New-WindowlessRun "sessions"
     try { Set-SessionsProfile; New-Transcripts; Test-SessionsCli } catch { Script-Error $_ }
     Total "sessions -NoWindow (Windows)"
-    Complete-HaettyRun $script:F
-    exit $script:F
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
 }
 
 $W = New-HaettyRun "sessrun"
@@ -373,5 +373,5 @@ if ((Log-Lines "sessions:") -gt 0 -and -not $leak) { Ok "no names or prompts in 
 Write-Host "SKIP the four frame PNGs of sessions.sh (p4-e2e-*): pictures for a person, no check; the Windows reference frame sessions-overlay (reftest) covers the look"
 } catch { Script-Error $_ } finally { Stop-All }
 Total "sessions (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

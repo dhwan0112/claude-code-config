@@ -138,7 +138,7 @@ $run = {
     $script:ver += "harness: $((RootGit log -1 --format='%h %s') -join ' ')$(if (RootGit status --porcelain) { ' (+ uncommitted changes)' })"
     $ver | ForEach-Object { Say $_ }
     $bad = @()
-    foreach ($f in @((Join-Path $root "scripts\test-guard.ps1")) + @("lib.ps1", "kit.ps1", "idle.ps1", "soak-verdict.ps1" | ForEach-Object { Join-Path $e2e $_ }) + @($ran | ForEach-Object { Join-Path $e2e $_ })) {
+    foreach ($f in @((Join-Path $root "scripts\test-guard.ps1")) + @("lib.ps1", "count.ps1", "kit.ps1", "idle.ps1", "soak-verdict.ps1" | ForEach-Object { Join-Path $e2e $_ }) + @($ran | ForEach-Object { Join-Path $e2e $_ })) {
         $t = $null; $e = $null
         [void][System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e)
         if ($e.Count) { $bad += "$(Split-Path -Leaf $f): line $($e[0].Extent.StartLineNumber): $($e[0].Message)" }
