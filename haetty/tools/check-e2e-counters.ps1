@@ -12,7 +12,9 @@
     - $script:p, $global:fail and the like anywhere; a function reading one of them without its own of that name;
     - Set-Variable and the other variable commands, or -OutVariable / -PipelineVariable and the like, naming one;
     - in a file that shares lib.ps1's scope (it dot-sources lib.ps1 or count.ps1, or one of them dot-sources it):
-      a function or alias with the name of a function count.ps1 defines;
+      a function or alias with the name of a function count.ps1 defines, and Ok with more than one argument or Bad
+      with more than two (`Ok ($cond) "what"`, a Check of a script's own written as Ok, would count a pass whatever
+      $cond says);
     - an accessor of count.ps1 passed as a bare word (`exit Get-HaettyFailed` runs it, `Complete-HaettyRun
       Get-HaettyFailed` passes its name);
     - count.ps1 keeping anything in a $script: or $global: variable.
@@ -172,6 +174,11 @@ foreach ($file in @($parsed.Keys | Sort-Object)) {
             if ((Is $e "StringConstantExpressionAst") -and "$($e.StringConstantType)" -eq "BareWord" -and $accessors -contains $e.Value.ToLowerInvariant()) {
                 Add-Finding $file $c "$($e.Value) as a bare word passes its name, not the count: write ($($e.Value))"
             }
+        }
+        if ($shared.ContainsKey($file) -and $cn -in "Ok", "Bad") {
+            $given = @($els | Select-Object -Skip 1 | Where-Object { -not (Is $_ "CommandParameterAst") }).Count
+            $most = if ($cn -eq "Ok") { 1 } else { 2 }
+            if ($given -gt $most) { Add-Finding $file $c "$cn with $given arguments: count.ps1's $cn takes $most (what$(if ($most -eq 2) { ', why' })); a condition first is a Check of the script's own, else it counts whatever the condition says" }
         }
         if ($shared.ContainsKey($file) -and $cn -and $aliasCommands -contains $cn) {
             $arg = Get-NameArgument $c

@@ -24,8 +24,9 @@
   frame or its name in HANDOFF's PW list). The Python steps use the first of `python`, `python3`, `py -3` that runs
   and says "Python 3" (a Store stub does not; without one each prints that it is skipped). Then the test guard's
   self-test; the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under scripts\e2e\windows, and
-  none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p and f or replaces count.ps1's Ok,
-  Bad and accessors; its self-test tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and
+  none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and fail, replaces
+  count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its self-test
+  tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and
   haetty-headless.exe import (each must be in System32).
   Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
   for each of them; exit code: the number of failed steps. The full output of each step:

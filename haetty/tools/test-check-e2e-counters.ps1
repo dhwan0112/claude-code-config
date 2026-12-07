@@ -71,6 +71,8 @@ Test-Refused "-OutVariable" @($lib, 'Get-Date -OutVariable f | Out-Null') 2
 Test-Refused "-OutVariable with +" @($lib, 'Get-Date -OutVariable +p | Out-Null') 2
 Test-Refused "-PipelineVariable" @($lib, '1..2 | ForEach-Object -PipelineVariable p { $_ } | Out-Null') 2
 Test-Refused "an accessor as a bare word" @($lib, 'Complete-HaettyRun Get-HaettyFailed') 2
+Test-Refused "Ok with a condition first (a Check of its own written as Ok)" @($lib, 'Ok (1 -eq 2) "what" "why"') 2
+Test-Refused "Bad with three arguments" @($lib, 'Bad (1 -eq 2) "what" "why"') 2
 Test-Refused "a function Ok after lib.ps1" @($lib, 'function Ok($what) { Write-Host "PASS $what" }') 2
 Test-Refused "a function Bad after lib.ps1, any case" @($lib, 'function bAD($what, $why) { }') 2
 Test-Refused "an alias for Bad" @($lib, 'Set-Alias Bad Write-Host') 2
