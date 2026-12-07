@@ -12,7 +12,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use haetty_cc::json::{obj, s, Json};
 use haetty_proto::query::{Answer, Query};
@@ -163,6 +163,18 @@ fn seen_with(dir: &Path, tag: &str, env: &[(&str, &std::ffi::OsStr)]) -> Seen {
     let mut spec = common::spec("cmd.exe", &["/c", "ping -n 300 127.0.0.1 > nul"]);
     spec.cwd = Some(project.to_string_lossy().into_owned());
     let id = client.create(spec).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    let started = loop {
+        let pid = client.list_sessions().unwrap().into_iter().find(|s| s.id == id).and_then(|s| s.pid);
+        if pid.is_some_and(|p| !common::children(p).is_empty()) {
+            break true;
+        }
+        if Instant::now() > end {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(started, "{tag}: the session's ping started before its console is closed");
     let connections = match client.ask(Query::GetToolset { session: id }, Duration::from_secs(20)).unwrap() {
         Answer::Toolset { toolset, .. } => toolset.servers.iter().map(|s| s.name.clone()).collect(),
         other => panic!("{tag}: {other:?}"),
