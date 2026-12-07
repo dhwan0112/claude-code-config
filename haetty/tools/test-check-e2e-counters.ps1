@@ -79,6 +79,8 @@ Test-Refused "a helper a lib.ps1 script dot-sources that defines Bad" @('functio
 Remove-Item -LiteralPath "$e2e\user.ps1"
 Test-Refused "a script outside scripts\e2e\windows that dot-sources lib.ps1" @('. (Join-Path $PSScriptRoot "..\scripts\e2e\windows\lib.ps1")', '$p = 1') 2 $toolsDir "other.ps1"
 Test-Refused "a script that dot-sources count.ps1 alone" @('. (Join-Path $PSScriptRoot "count.ps1")', 'exit $F') 2
+Test-Refused "a pair of its own named pass and fail (proxy-tab.ps1, test-idle.ps1 before)" @('$script:pass = 0; $script:fail = 0') 1
+Test-Refused "exit `$fail left behind" @('. (Join-Path $PSScriptRoot "count.ps1")', 'exit $fail') 2
 
 [IO.File]::WriteAllText("$e2e\count.ps1", $store + "`$script:passed = 0`n")
 $r = Invoke-Check
@@ -93,7 +95,7 @@ Test-Passed "locals in functions, the accessors in parentheses, other names" @($
     'Write-Host "TOTAL x: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"',
     'Complete-HaettyRun (Get-HaettyFailed)',
     'exit (Get-HaettyFailed)')
-Test-Passed "a script in scripts\e2e\windows without lib.ps1 keeps its own Ok" @('$script:pass = 0', 'function Ok([bool]$c, [string]$m) { if ($c) { $script:pass++ } }', 'Ok $true "x"')
+Test-Passed "a script in scripts\e2e\windows without lib.ps1 keeps its own Ok" @('$script:passes = 0', 'function Ok([bool]$c, [string]$m) { if ($c) { $script:passes++ } }', 'Ok $true "x"')
 Test-Passed "a tools script that does not dot-source lib.ps1 may use `$p" @('foreach ($p in 1..2) { $p }', '# lib.ps1 named in a comment only') $toolsDir "clean.ps1"
 
 [IO.File]::WriteAllText("$e2e\broken.ps1", "function {`n")

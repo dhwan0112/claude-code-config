@@ -5,11 +5,12 @@
   dot-sourced, so `$P = "$W\p\proj"` in connections.ps1 broke its count. This check reads every .ps1 in
   scripts\e2e\windows and every .ps1 under scripts\ and tools\ that dot-sources lib.ps1 or count.ps1 with
   PowerShell's parser and fails on:
-    - a variable named p or f (any case; the names lib.ps1 counted in) used outside a function: a write in any form
+    - a variable named p, f, pass or fail (any case; the names lib.ps1 and the scripts with a pair of their own
+      counted in) used outside a function: a write in any form
       (assignment, foreach, param, ++, [ref]) or a read, also inside a ForEach-Object, Where-Object or other
       script block at script level;
-    - $script:p, $global:f and the like anywhere; a function reading p or f without its own of that name;
-    - Set-Variable and the other variable commands, or -OutVariable / -PipelineVariable and the like, naming p or f;
+    - $script:p, $global:fail and the like anywhere; a function reading one of them without its own of that name;
+    - Set-Variable and the other variable commands, or -OutVariable / -PipelineVariable and the like, naming one;
     - in a file that shares lib.ps1's scope (it dot-sources lib.ps1 or count.ps1, or one of them dot-sources it):
       a function or alias with the name of a function count.ps1 defines;
     - an accessor of count.ps1 passed as a bare word (`exit Get-HaettyFailed` runs it, `Complete-HaettyRun
@@ -23,7 +24,7 @@
 #>
 param([string]$Root = (Join-Path $PSScriptRoot ".."), [string[]]$Extra = @())
 $ErrorActionPreference = "Stop"
-$Legacy = @("p", "f")
+$Legacy = @("p", "f", "pass", "fail")
 $Root = (Resolve-Path -LiteralPath $Root).ProviderPath
 $e2e = Join-Path $Root "scripts\e2e\windows"
 $Asts = "System.Management.Automation.Language."
@@ -186,6 +187,6 @@ foreach ($file in @($parsed.Keys | Sort-Object)) {
 }
 
 $findings | ForEach-Object { Write-Host $_ }
-Write-Host "check-e2e-counters: $($findings.Count) finding(s) in $($parsed.Count) files ($(Show-Path $e2e) and every .ps1 that dot-sources lib.ps1 or count.ps1; names p, f; count.ps1's functions: $(if ($protected.Count) { $protected -join ', ' } else { 'none (no count.ps1)' }))"
+Write-Host "check-e2e-counters: $($findings.Count) finding(s) in $($parsed.Count) files ($(Show-Path $e2e) and every .ps1 that dot-sources lib.ps1 or count.ps1; names $($Legacy -join ', '); count.ps1's functions: $(if ($protected.Count) { $protected -join ', ' } else { 'none (no count.ps1)' }))"
 if ($findings.Count) { exit 1 }
 exit 0
