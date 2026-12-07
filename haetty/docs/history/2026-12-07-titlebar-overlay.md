@@ -83,4 +83,8 @@ There is no Processes overlay.
   sidebar or the session browser reads the real `~/.claude.json`, `~/.claude/skills` or `~/.claude/projects`. Since
   R3 the dev daemon does these reads; before R3 the GUI did.
   - This is the second time in two sessions; R3's `remote.sh` was the first.
-  - The enforcement is the next commit, before P10.
+  - The enforcement is the next commit (RULES #150).
+    - `tools/check-e2e-home.sh` runs in the gate, with the self-test `tools/test-check-e2e-home.sh` (5 cases).
+    - The 12 scripts that run haetty with the real `HOME` now call `haetty_claude_isolated` (`lib.sh`). It sets
+      `CLAUDE_CONFIG_DIR` to the run folder and keeps `HOME`, so the user's fonts stay as before for the frames and
+      screenshots.
