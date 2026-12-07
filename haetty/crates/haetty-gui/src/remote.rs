@@ -96,6 +96,9 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
     let answer = if hidden { rx.recv_timeout(WITHOUT_WINDOW_FOR).ok() } else { rx.recv().ok() };
     let Some(answer) = answer else {
         sp.stream.shutdown();
+        if !hidden {
+            return (format!("{host}: the check ended without an answer"), 1);
+        }
         return (
             format!(
                 "{host}: no answer within {} s; ssh runs without a window here, so a question of its own (a passphrase, \

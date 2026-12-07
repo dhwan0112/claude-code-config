@@ -206,6 +206,8 @@ fn a_client_of_another_protocol_version_is_refused_by_the_bridge_itself() {
         matches!(dial(&ep, Duration::from_millis(100)), Dial::NotRunning),
         "no daemon was started for a refused client"
     );
+    #[cfg(unix)]
+    assert!(!ep.0.exists(), "no daemon was started for a refused client");
     haetty_testkit::remove_dir_all(&dir);
 }
 
