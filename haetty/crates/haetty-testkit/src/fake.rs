@@ -170,9 +170,10 @@ public static class FakeAsking {
         if (before.Length > 0) _cputws(before.Replace("\\n", "\n"));
         string secret = Arg(a, "--secret", "");
         int tries = Int32.Parse(Arg(a, "--tries", "3"));
-        for (int t = 0; t < tries; t++) {
+        bool right = tries == 0;
+        for (int t = 1; t <= tries && !right; t++) {
             while (_kbhit() != 0) _getch();
-            _cputws(Arg(a, "--prompt", "Enter passphrase for key 'k': "));
+            _cputws(Arg(a, "--prompt", "Enter passphrase for key 'k': ").Replace("{n}", t.ToString()));
             StringBuilder got = new StringBuilder();
             while (true) {
                 int ch = _getch();
@@ -183,21 +184,23 @@ public static class FakeAsking {
                 got.Append((char)ch);
             }
             _cputws("\n");
-            if (got.ToString() != secret) continue;
-            string after = Arg(a, "--after", "");
-            if (after.Length > 0) _cputws(after.Replace("\\n", "\n"));
-            string pipe = Arg(a, "--pipe", "");
-            if (pipe.Length == 0) { Say(output, "LOGGED-IN\n"); Copy(input, output); return 0; }
-            NamedPipeClientStream p = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
-            p.Connect(10000);
-            Thread up = new Thread(delegate() { Copy(input, p); p.Dispose(); });
-            up.IsBackground = true;
-            up.Start();
-            Copy(p, output);
-            return 0;
+            right = got.ToString() == secret;
         }
-        Say(error, "me@fake: Permission denied (publickey,password).\r\n");
-        return 255;
+        if (!right) {
+            Say(error, "me@fake: Permission denied (publickey,password).\r\n");
+            return 255;
+        }
+        string after = Arg(a, "--after", "");
+        if (after.Length > 0) _cputws(after.Replace("\\n", "\n"));
+        string pipe = Arg(a, "--pipe", "");
+        if (pipe.Length == 0) { Say(output, "LOGGED-IN\n"); Copy(input, output); return 0; }
+        NamedPipeClientStream p = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+        p.Connect(10000);
+        Thread up = new Thread(delegate() { Copy(input, p); p.Dispose(); });
+        up.IsBackground = true;
+        up.Start();
+        Copy(p, output);
+        return 0;
     }
 }
 "#;
@@ -281,13 +284,14 @@ pub fn args_recording(exe: &Path) -> PathBuf {
 
 /// Makes `exe` a console program that asks the way Windows' `ssh.exe` asks for a passphrase: it writes the question
 /// on its console and reads the answer from its console key by key, without echo, whatever its standard handles are
-/// (Backspace takes a key back; Ctrl+C ends it with 255). Its arguments: `--prompt TEXT`; `--before TEXT` and
-/// `--after TEXT`, written on the console before the first question and after the right answer (`\n` in them is a
-/// line break); `--secret TEXT`; `--tries N` (3); `--pipe NAME`. After the right answer it joins its standard input
-/// and output with the named pipe `\\.\pipe\NAME` (a daemon's); without `--pipe` it writes `LOGGED-IN` on its
-/// standard output and copies its standard input there. After `--tries` wrong answers it says `Permission denied` on
-/// its standard error and ends with 255. It writes neither a question nor an answer to a file. What it found when it
-/// started: [`asking_found`].
+/// (Backspace takes a key back; Ctrl+C ends it with 255). Its arguments: `--prompt TEXT` (`{n}` in it is the
+/// question's number, so a question asked again reads differently); `--before TEXT` and `--after TEXT`, written on
+/// the console before the first question and after the right answer (`\n` in them is a line break); `--secret TEXT`;
+/// `--tries N` (3; with 0 it asks nothing and goes on as after the right answer); `--pipe NAME`. After the right
+/// answer it joins its standard input and output with the named pipe `\\.\pipe\NAME` (a daemon's); without `--pipe`
+/// it writes `LOGGED-IN` on its standard output and copies its standard input there. After `--tries` wrong answers it
+/// says `Permission denied` on its standard error and ends with 255. It writes neither a question nor an answer to a
+/// file. What it found when it started: [`asking_found`].
 pub fn asking(exe: &Path) {
     let dir = exe.parent().expect("a fake program's folder");
     std::fs::create_dir_all(crate::check(dir)).unwrap();
