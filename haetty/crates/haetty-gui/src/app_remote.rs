@@ -30,6 +30,24 @@ pub(super) fn event_key(host: &str, id: &str) -> String {
     format!("{host}\u{1f}{id}")
 }
 
+/// What a new remote tab of a host with the settings `set` runs there: the login shell again, in `ssh-host.NAME.dir`,
+/// running the host's command (or `claude`) with `claude`.
+fn remote_spec(set: &crate::config::SshHost, claude: bool) -> TabSpec {
+    let dir = Some(set.dir.as_str()).filter(|d| !d.is_empty());
+    let command = claude.then_some(if set.command.is_empty() { "claude" } else { set.command.as_str() });
+    TabSpec {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), crate::hosts::remote_command(dir, command)],
+        ..TabSpec::default()
+    }
+}
+
+/// Whether a remote tab's own session `id` is one of the host daemon's running sessions `live`, to be attached again;
+/// else the tab starts anew.
+fn still_running(known: bool, id: &str, live: &[SessionInfo]) -> bool {
+    known && live.iter().any(|s| s.id == id && s.state == SessionState::Running)
+}
+
 impl Tab {
     pub(super) fn key(&self) -> String {
         match &self.remote {
@@ -62,14 +80,7 @@ impl Win {
 
     /// The Hosts screen's Enter (or `c`) on a host with `ssh-host.NAME.daemon = yes`: a tab of that host's daemon.
     pub(super) fn open_remote(&mut self, host: &str, claude: bool) -> Result<(), String> {
-        let set = self.cfg.ssh_host(host);
-        let dir = Some(set.dir.as_str()).filter(|d| !d.is_empty());
-        let command = claude.then_some(if set.command.is_empty() { "claude" } else { set.command.as_str() });
-        let spec = TabSpec {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), crate::hosts::remote_command(dir, command)],
-            ..TabSpec::default()
-        };
+        let spec = remote_spec(&self.cfg.ssh_host(host), claude);
         log::info!("remote {}: a new tab ({})", crate::hosts::short(host), if claude { "claude" } else { "shell" });
         self.placeholder(host, spec, None)?;
         self.realize_or_connect(host);
@@ -175,7 +186,7 @@ impl Win {
                 continue;
             }
             let old = self.tabs[i].session.id.clone();
-            let running = r.known && live.iter().any(|s| s.id == old && s.state == SessionState::Running);
+            let running = still_running(r.known, &old, live);
             if r.known && !running {
                 log::info!("remote {short}: tab {} has no session there any more; it starts again", i + 1);
             }
@@ -347,3 +358,7 @@ impl Win {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "app_remote_sshd.rs"]
+mod through_sshd;
