@@ -550,7 +550,8 @@ mod tests {
         assert_eq!(v.armed(), None);
         v.key("u", Some("u"), 20);
         v.sudo = true;
-        assert_eq!(v.armed().as_deref(), Some("sudo tailscale down"));
+        let with_sudo = if cfg!(windows) { "tailscale down" } else { "sudo tailscale down" };
+        assert_eq!(v.armed().as_deref(), Some(with_sudo), "Windows has no sudo: the line is the same");
         assert_eq!(v.key("enter", None, 20), Key::Run(Change::Down));
         v.sudo = false;
         v.key("x", Some("x"), 20);
