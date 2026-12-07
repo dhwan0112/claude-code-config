@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use haetty_core::theme::Theme;
 use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
-use haetty_proto::paths::Endpoint;
+use haetty_proto::paths::{osc7_remote_folder, Endpoint};
 use haetty_proto::query::GitScope;
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
 use haetty_proto::{Client, Origin, RemoteHandle, RemoteSession, Role};
@@ -180,6 +180,49 @@ struct Tab {
 }
 
 impl Tab {
+    fn new(
+        session: RemoteSession,
+        spec: TabSpec,
+        size: GridSize,
+        integrated: bool,
+        remote: Option<app_remote::Remote>,
+    ) -> Tab {
+        let program = spec.program.clone();
+        let custom_name = spec.name.clone().filter(|_| spec.custom);
+        Tab {
+            session,
+            snap: None,
+            spec,
+            program,
+            exited: None,
+            size,
+            integrated,
+            claude: None,
+            custom_name,
+            git_name: None,
+            git_read: None,
+            task: None,
+            observable: false,
+            console_host: false,
+            git_sum: None,
+            git_sum_at: None,
+            git_sum_busy: false,
+            tools: None,
+            tools_at: None,
+            tools_busy: false,
+            git_branch: None,
+            log: vec![],
+            log_at: None,
+            ide_seen: None,
+            unintegrated: false,
+            fg_at: None,
+            waiting_since: None,
+            patches: Default::default(),
+            remote,
+            program_status: None,
+        }
+    }
+
     /// The folder the tab's program works in on this machine; none for a remote tab (its files are not here).
     fn folder(&self) -> Option<String> {
         if self.remote.is_some() {
@@ -190,7 +233,8 @@ impl Tab {
 
     /// The folder the tab's program works in, on whatever machine it runs.
     fn place(&self) -> Option<String> {
-        let pwd = self.snap.as_ref().map(|s| osc7_path(&s.pwd)).filter(|p| !p.is_empty());
+        let read = if self.remote.is_some() { osc7_remote_folder } else { osc7_path };
+        let pwd = self.snap.as_ref().map(|s| read(&s.pwd)).filter(|p| !p.is_empty());
         pwd.or_else(|| self.spec.cwd.clone())
     }
 
@@ -250,7 +294,11 @@ impl Tab {
 
     /// An SSH tab whose `ssh` ended with its connection error.
     fn dropped(&self) -> bool {
-        self.exited == Some(Some(crate::hosts::LOST)) && self.host_label().is_some()
+        let code = self.exited.flatten();
+        if self.remote.is_some() {
+            return code == Some(crate::hosts::LOST);
+        }
+        crate::hosts::lost(&self.spec.program, &self.spec.args, code)
     }
 
     fn saved_name(&self) -> String {
@@ -1239,40 +1287,7 @@ impl Win {
         if let Some(t) = self.tabs.get(self.active) {
             t.session.handle.focus(false);
         }
-        let program = spec.program.clone();
-        let custom_name = spec.name.clone().filter(|_| spec.custom);
-        let mut tab = Tab {
-            session,
-            snap: None,
-            spec,
-            program,
-            exited: None,
-            size,
-            integrated,
-            claude: None,
-            custom_name,
-            git_name: None,
-            git_read: None,
-            task: None,
-            observable: false,
-            console_host: false,
-            git_sum: None,
-            git_sum_at: None,
-            git_sum_busy: false,
-            tools: None,
-            tools_at: None,
-            tools_busy: false,
-            git_branch: None,
-            log: vec![],
-            log_at: None,
-            ide_seen: None,
-            unintegrated: false,
-            fg_at: None,
-            waiting_since: None,
-            patches: Default::default(),
-            remote,
-            program_status: None,
-        };
+        let mut tab = Tab::new(session, spec, size, integrated, remote);
         let folder = tab.spec.cwd.clone().unwrap_or_default();
         tab.task =
             self.tasks.iter().find(|k| k.owns(&folder, &tab.session.id)).map(|k| (k.id.clone(), k.title.clone()));
@@ -3701,6 +3716,29 @@ mod tests {
             assert_eq!(zero, None);
         } else {
             assert_eq!(zero, Some((0, 0)));
+        }
+    }
+
+    #[test]
+    fn a_remote_tab_keeps_its_machines_spelling_of_a_one_letter_folder() {
+        use super::app_remote::Remote;
+        use super::{osc7_path, Tab, TabSpec};
+        use haetty_core::{GridSize, Snapshot};
+        use haetty_proto::RemoteSession;
+        let place = |remote: Option<Remote>, pwd: &str| {
+            let session = RemoteSession::unreachable("s1");
+            let mut t = Tab::new(session, TabSpec::default(), GridSize::new(80, 24), false, remote);
+            t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
+            t.place()
+        };
+        let far = || Some(Remote { host: "kramers".into(), live: true, known: true });
+        assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
+        assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
+        assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
+        let drive = if cfg!(windows) { "C:/Users/u/proj" } else { "/C:/Users/u/proj" };
+        assert_eq!(place(far(), "file://pc/C:/Users/u/proj").as_deref(), Some(drive));
+        for pwd in ["file://pc/c/Users/u/proj", "file://kramers/w/proj", "file://pc/C:/Users/u/proj"] {
+            assert_eq!(place(None, pwd), Some(osc7_path(pwd)), "{pwd} in a tab of this machine");
         }
     }
 }

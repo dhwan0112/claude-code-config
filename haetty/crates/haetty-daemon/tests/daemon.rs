@@ -556,6 +556,35 @@ fn a_pipe_keeps_the_shared_run_dir() {
     assert_eq!(haetty_daemon::instance_run_dir(&dev, shared.clone()), shared);
 }
 
+/// A program's own exit code is what the session's client and the session list get, 255 among them: an SSH tab reads
+/// that one as its lost connection (haetty-gui's `hosts::LOST`).
+#[test]
+fn a_program_s_exit_code_reaches_its_client_and_the_list() {
+    let dir = tmp("exit-code");
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let c = Client::connect(&ep, Role::Control, "gui").unwrap();
+    for code in [255u32, 3, 0] {
+        let id = c.create(spec(&format!("{}; exit {code}", os("sleep 1", "Start-Sleep 1")))).unwrap();
+        let s = c.attach(&id, None).unwrap();
+        let end = Instant::now() + Duration::from_secs(20);
+        let told = loop {
+            if let Ok(haetty_core::SessionEvent::Exited(status)) = s.events.recv_timeout(Duration::from_millis(100)) {
+                break status.code;
+            }
+            assert!(Instant::now() < end, "no end of the program that exits with {code}");
+        };
+        assert_eq!(told, Some(code), "the attached client's event");
+        let listed = c.list_sessions().unwrap().into_iter().find(|i| i.id == id).map(|i| i.state);
+        assert_eq!(listed, Some(haetty_proto::wire::SessionState::Exited { code: Some(code) }), "the session list");
+        c.close(&id).unwrap();
+        drop(s);
+    }
+    assert!(c.sync(Duration::from_secs(5)));
+    drop(c);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 /// Stage PW: a session names the PTY backend it runs on (protocol 24).
 #[test]
 fn a_session_names_its_pty_backend() {

@@ -25,6 +25,10 @@
 #        connections   the Connections screen over a made-up Claude Code configuration (the project's key in .claude.json
 #                      spelled with / and a lower-case drive letter): the sidebar's tool counts, Enter, x, the filter,
 #                      "Add a server" typed and not run, `haetty mcp install --print`
+#        ssh           SSH tabs and the Hosts screen against a test sshd of the run (Git for Windows' sshd.exe on
+#                      127.0.0.1; sshd.ps1), through Windows' own ssh.exe and Git's: `haetty ssh --list`, sessions in
+#                      both console hosts, the drop's 255 without a window; then in a window the Hosts screen, Enter,
+#                      the drop and Enter reconnecting, `c`, a saved tab set, `haetty ssh HOST`
 #        kill-shells   daemon-kill-shells.ps1: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a
 #                      Git Bash tab, also while they start programs (a window, no key sent)
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
@@ -84,6 +88,7 @@ $items = @(
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
+    @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
@@ -131,7 +136,7 @@ function Version-Of([string]$File) {
     $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.StandardError.ReadToEnd(); [void]$p.WaitForExit(10000)
     $o
 }
-$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"),
+$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
 if ($DryRun) {

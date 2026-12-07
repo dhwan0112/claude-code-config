@@ -161,5 +161,5 @@ Keys "{BS}{BS}{BS}{BS}"
 Stop-Gui
 } catch { Script-Error $_ } finally { Stop-All }
 Total "sidebar (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

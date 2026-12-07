@@ -5,11 +5,11 @@ $cases = Join-Path $PSScriptRoot "..\soak-cases"
 $bad = 0
 foreach ($line in Get-Content (Join-Path $cases "expect.txt")) {
     if (-not $line.Trim()) { continue }
-    $f = @($line.Trim() -split '\s+')
-    $name, $want, $dur = $f[0..2]
-    $engine = if ($f.Count -gt 3) { $f[3] } else { "" }
-    $limit = if ($f.Count -gt 4) { [long]$f[4] } else { 0 }
-    $grid = if ($f.Count -gt 5) { $f[5] } else { "" }
+    $fields = @($line.Trim() -split '\s+')
+    $name, $want, $dur = $fields[0..2]
+    $engine = if ($fields.Count -gt 3) { $fields[3] } else { "" }
+    $limit = if ($fields.Count -gt 4) { [long]$fields[4] } else { 0 }
+    $grid = if ($fields.Count -gt 5) { $fields[5] } else { "" }
     $csv = Join-Path $cases "windows\$name.csv"
     $series = Read-SoakSeries $csv
     $r = Get-SoakVerdict $series ([int]$dur) "yes" $engine $limit $grid

@@ -35,9 +35,7 @@ if (-not (Test-Path -LiteralPath $bash)) { Write-Host "daemon-kill-shells.ps1: G
 $w = Join-Path $run "killshells"; Assert-HaettyPath $w
 $homeDir = Join-Path $w "home"
 foreach ($d in $w, "$homeDir\.local\bin", "$homeDir\AppData\Roaming", "$homeDir\AppData\Local") { New-Item -ItemType Directory -Force $d | Out-Null }
-$script:P = 0; $script:F = 0
-function Ok([string]$what) { $script:P++; Write-Host "PASS $what" }
-function Bad([string]$what, [string]$why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 
 $src = @'
 using System; using System.IO; using System.Diagnostics; using System.Threading;
@@ -171,6 +169,6 @@ else {
     Close-Round $r (@($leftJobs) + @($leftTree))
 }
 Start-Sleep 1
-Write-Host "TOTAL daemon-kill-shells: $script:P passed, $script:F failed"
-Complete-HaettyRun $script:F
-exit $script:F
+Write-Host "TOTAL daemon-kill-shells: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

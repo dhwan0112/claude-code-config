@@ -18,4 +18,4 @@ else { Bad "focus" "the haetty window did not get the foreground (the DIAG lines
 Focus-Diag "end"
 Stop-Gui
 Total "focus-probe"
-exit $script:F
+exit (Get-HaettyFailed)

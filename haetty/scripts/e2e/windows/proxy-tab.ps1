@@ -42,8 +42,8 @@ $headless = Join-Path (Split-Path $Exe) "haetty-headless.exe"
 if (-not (Test-Path -LiteralPath $headless)) { Write-Host "proxy-tab.ps1: no haetty-headless.exe beside $Exe"; exit 2 }
 $w = Join-Path $run "proxy"; Assert-HaettyPath $w
 foreach ($d in "$w\real", "$w\realcmd", "$w\home", "$w\lonely") { New-Item -ItemType Directory -Force $d | Out-Null }
-$script:pass = 0; $script:fail = 0
-function Ok([bool]$c, [string]$m, [string]$why = "") { if ($c) { $script:pass++; Write-Host "PASS $m" } else { $script:fail++; Write-Host "FAIL $m $why" } }
+. (Join-Path $PSScriptRoot "count.ps1")
+function Check([bool]$c, [string]$m, [string]$why = "") { if ($c) { Ok $m } else { Bad $m $why } }
 
 function Start-TestDaemon([string]$exe, [string]$tag) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $exe
@@ -64,13 +64,13 @@ function Start-TestDaemon([string]$exe, [string]$tag) {
 
 Copy-Item -LiteralPath $Exe "$w\lonely\haetty.exe"
 $lonelyBin = Start-TestDaemon "$w\lonely\haetty.exe" "lonely"
-Ok (-not (Test-Path "$lonelyBin\claude.exe") -and -not (Test-Path "$lonelyBin\haetty.exe")) "without haetty-headless.exe beside haetty.exe: no claude proxy is made"
+Check (-not (Test-Path "$lonelyBin\claude.exe") -and -not (Test-Path "$lonelyBin\haetty.exe")) "without haetty-headless.exe beside haetty.exe: no claude proxy is made"
 $bin = Start-TestDaemon $Exe "main"
-$same = { param($f) (Test-Path $f) -and ([IO.File]::ReadAllBytes($f).Length -eq [IO.File]::ReadAllBytes($headless).Length) }
-Ok ((& $same "$bin\claude.exe") -and (& $same "$bin\haetty.exe")) "claude.exe and haetty.exe are haetty-headless.exe"
-Ok ((Test-Path "$bin\haetty.path") -and (Get-Content -Raw "$bin\haetty.path").Trim() -eq $Exe) "haetty.path names this haetty.exe"
-Ok (-not (Get-ChildItem $bin -Filter *.cmd)) "no .cmd in the proxy folder"
-if (-not (Test-Path "$bin\claude.exe")) { Write-Host "proxy-tab.ps1: the daemon made no proxy folder"; exit ($script:fail + 1) }
+$same = { param($file) (Test-Path $file) -and ([IO.File]::ReadAllBytes($file).Length -eq [IO.File]::ReadAllBytes($headless).Length) }
+Check ((& $same "$bin\claude.exe") -and (& $same "$bin\haetty.exe")) "claude.exe and haetty.exe are haetty-headless.exe"
+Check ((Test-Path "$bin\haetty.path") -and (Get-Content -Raw "$bin\haetty.path").Trim() -eq $Exe) "haetty.path names this haetty.exe"
+Check (-not (Get-ChildItem $bin -Filter *.cmd)) "no .cmd in the proxy folder"
+if (-not (Test-Path "$bin\claude.exe")) { Write-Host "proxy-tab.ps1: the daemon made no proxy folder"; exit ((Get-HaettyFailed) + 1) }
 
 function Invoke-Piped([string]$program, [string[]]$a) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $program
@@ -108,9 +108,9 @@ foreach ($form in @{ name = "haetty.exe, its output read through pipes"; exe = $
         $r = Invoke-Piped $form.exe $c.a
         if ($r.Code -ne 2 -or $r.Out -ne "" -or $r.Err -eq "" -or -not $r.Err.StartsWith($c.line)) { "[$($c.a -join ' ')] exit $($r.Code), output '$($r.Out)', error line '$(($r.Err -split "`n")[0])'" }
     }
-    Ok (-not $bad) "$($form.name): $($refused.Count) command lines that cannot be used exit 2 with their line on the error stream" ($bad -join '; ')
+    Check (-not $bad) "$($form.name): $($refused.Count) command lines that cannot be used exit 2 with their line on the error stream" ($bad -join '; ')
     $r = Invoke-Piped $form.exe @("handoff", "--help")
-    Ok ($r.Code -eq 0 -and $r.Out.StartsWith("usage: haetty handoff") -and $r.Err -eq "") "$($form.name): the help asked for exits 0 with its text on the output (exit $($r.Code))" $r.Err
+    Check ($r.Code -eq 0 -and $r.Out.StartsWith("usage: haetty handoff") -and $r.Err -eq "") "$($form.name): the help asked for exits 0 with its text on the output (exit $($r.Code))" $r.Err
 }
 
 [IO.File]::WriteAllText("$w\settings-s1.json", '{"hooks":{},"statusLine":{"type":"command","command":"x"}}')
@@ -143,7 +143,7 @@ public static class FakeClaude {
 [IO.File]::WriteAllText("$w\fake.cs", $src)
 & (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -NoProfile -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$w\fake.cs')) -OutputAssembly '$w\real\claude.exe' -OutputType ConsoleApplication" | Out-Null
 [IO.File]::WriteAllText("$w\realcmd\claude.cmd", "@echo --- cmd form>> `"%FAKE_CLAUDE_OUT%`"`r`n@echo args=%*>> `"%FAKE_CLAUDE_OUT%`"`r`n@echo proxied=%HAETTY_PROXIED%>> `"%FAKE_CLAUDE_OUT%`"`r`n@echo FAKE-CLAUDE-CMD-RAN`r`n@exit /b 7`r`n")
-if (-not (Test-Path "$w\real\claude.exe")) { Write-Host "proxy-tab.ps1: the fake claude.exe was not built"; exit ($script:fail + 1) }
+if (-not (Test-Path "$w\real\claude.exe")) { Write-Host "proxy-tab.ps1: the fake claude.exe was not built"; exit ((Get-HaettyFailed) + 1) }
 
 $git = "C:\Program Files\Git"
 $sys = @("$env:SystemRoot\System32", $env:SystemRoot, "$env:SystemRoot\System32\WindowsPowerShell\v1.0", (Split-Path (Get-Command pwsh).Source), "$git\usr\bin", "$git\bin")
@@ -209,7 +209,7 @@ $wkBin = "$wkState\run\bin"
 for ($i = 0; $i -lt 40 -and -not (Test-Path "$wkBin\claude.exe"); $i++) { Start-Sleep -Milliseconds 250 }
 Start-Sleep -Milliseconds 500
 $own = @("$w\tabmark", "$w\real") + $sys
-$norm = { param($p) $p.TrimEnd('\').ToLowerInvariant() }
+$norm = { param($entry) $entry.TrimEnd('\').ToLowerInvariant() }
 $cases = @(
     @{ name = "Path"; spelling = "Path"; own = $own; extra = @{} },
     @{ name = "PATH"; spelling = "PATH"; own = $own; extra = @{} },
@@ -224,8 +224,8 @@ foreach ($c in $cases) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo "$w\envdump.exe"
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     Set-Env $psi $vars $c.spelling ($c.own -join ';')
-    $p = [System.Diagnostics.Process]::Start($psi)
-    if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     $direct = @(if (Test-Path "$dump-direct") { Get-Content "$dump-direct" | Where-Object { $_ -like 'var=*' } })
     $vars.ENV_DUMP_OUT = $dump
     $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
@@ -233,12 +233,12 @@ foreach ($c in $cases) {
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $repo
     $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     Set-Env $psi $vars $c.spelling ($c.own -join ';')
-    $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Close()
-    $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
-    if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Close()
+    $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
     [void]$o.Wait(10000); [void]$e.Wait(10000)
-    $made = "exit $($p.ExitCode): $($o.Result.Trim()) $($e.Result.Trim())"
+    $made = "exit $($proc.ExitCode): $($o.Result.Trim()) $($e.Result.Trim())"
     for ($i = 0; $i -lt 120 -and -not (Test-Path $dump); $i++) { Start-Sleep -Milliseconds 250 }
     $got = @(if (Test-Path $dump) { Get-Content $dump -Encoding utf8 })
     $vs = @($got | Where-Object { $_ -like 'var=*' })
@@ -249,14 +249,14 @@ foreach ($c in $cases) {
     $where = @($got | Where-Object { $_ -like 'where=*' } | ForEach-Object { $_.Substring(6) })
     $real = if (Test-Path $rec) { [IO.File]::ReadAllText($rec, [Text.Encoding]::UTF8) } else { "" }
     Write-Host "INFO worker [$($c.name)]: given as $(($direct | ForEach-Object { $_.Split('=')[1] }) -join ', '); the session's: $(($vs | ForEach-Object { $_.Split('=')[1] }) -join ', ') = $(($entries | Select-Object -First 3) -join ';');..."
-    Ok ($direct.Count -eq 1 -and $direct[0].StartsWith("var=$($c.spelling)=", [StringComparison]::Ordinal)) "worker [$($c.name)] 1: the command line's own search path is spelled $($c.spelling)" ($direct -join ' | ')
-    Ok ($p.ExitCode -eq 0 -and $got.Count -gt 0) "worker [$($c.name)] 2: haetty task new starts a worker whose program is not Claude Code" "$made; dump: $($got.Count) lines"
-    Ok ($vs.Count -eq 1 -and $vs[0].StartsWith("var=PATH=", [StringComparison]::Ordinal)) "worker [$($c.name)] 3: the worker's environment has one search-path variable, PATH" ($vs -join ' | ')
-    Ok $same "worker [$($c.name)] 4: its value is the proxy folder once, then the command line's own entries in their order" "got [$value] want [$($want -join ';')]"
-    Ok ($where.Count -ge 1 -and (& $norm $where[0]) -eq (& $norm "$wkBin\claude.exe") -and $real -match '(?m)^proxied=1\r?$' -and $real -match '(?m)^arg=--settings\r?$' -and $real -match '(?m)^arg=--from-worker\r?$' -and $got -contains 'claude_exit=7') "worker [$($c.name)] 5: claude run by the worker through cmd is the proxy, which starts the real one with --settings (exit 7)" "where: $($where -join ', '); $(($got | Where-Object { $_ -like 'claude_exit=*' }) -join ''); real: $($real -replace "`r?`n", ' ')"
+    Check ($direct.Count -eq 1 -and $direct[0].StartsWith("var=$($c.spelling)=", [StringComparison]::Ordinal)) "worker [$($c.name)] 1: the command line's own search path is spelled $($c.spelling)" ($direct -join ' | ')
+    Check ($proc.ExitCode -eq 0 -and $got.Count -gt 0) "worker [$($c.name)] 2: haetty task new starts a worker whose program is not Claude Code" "$made; dump: $($got.Count) lines"
+    Check ($vs.Count -eq 1 -and $vs[0].StartsWith("var=PATH=", [StringComparison]::Ordinal)) "worker [$($c.name)] 3: the worker's environment has one search-path variable, PATH" ($vs -join ' | ')
+    Check $same "worker [$($c.name)] 4: its value is the proxy folder once, then the command line's own entries in their order" "got [$value] want [$($want -join ';')]"
+    Check ($where.Count -ge 1 -and (& $norm $where[0]) -eq (& $norm "$wkBin\claude.exe") -and $real -match '(?m)^proxied=1\r?$' -and $real -match '(?m)^arg=--settings\r?$' -and $real -match '(?m)^arg=--from-worker\r?$' -and $got -contains 'claude_exit=7') "worker [$($c.name)] 5: claude run by the worker through cmd is the proxy, which starts the real one with --settings (exit 7)" "where: $($where -join ', '); $(($got | Where-Object { $_ -like 'claude_exit=*' }) -join ''); real: $($real -replace "`r?`n", ' ')"
 }
 if (-not $daemon.HasExited) { $daemon.Kill() }
-Ok ($daemon.WaitForExit(10000)) "the workers' daemon (pid $($daemon.Id), started $($daemonStart.ToString('HH:mm:ss.fff'))) has ended"
+Check ($daemon.WaitForExit(10000)) "the workers' daemon (pid $($daemon.Id), started $($daemonStart.ToString('HH:mm:ss.fff'))) has ended"
 $shellDefs = @{
     cmd        = @{ prog = @("cmd.exe"); code = 'echo EXITCODE=%errorlevel%' }
     powershell = @{ prog = @("powershell.exe", "-NoLogo", "-NoProfile"); code = 'Write-Host "EXITCODE=$LASTEXITCODE"' }
@@ -286,76 +286,76 @@ Copy-Item -LiteralPath "$bin\haetty.exe" "$shimOnly\haetty.exe"
 foreach ($shell in ($Shells -split ',')) {
     Write-Host "=== $shell"
     $r = Invoke-Tab $shell 'claude --model haiku "two words"' "$w\real" $true
-    Ok ($r.Rec -match '(?m)^arg=--settings\r?$' -and $r.Rec -match [regex]::Escape("arg=$w\settings-s1.json")) "$shell 1: --settings injected" $r.Rec
-    Ok ($r.Rec -match '(?m)^arg=two words\r?$' -and $r.Rec -match '(?m)^arg=haiku\r?$') "$shell 1: the arguments kept, the quoted one whole" $r.Rec
-    Ok ($r.Rec -match 'stdout_terminal=True' -and $r.Rec -match "attached=\[[^\]]*\b$($shellName[$shell])\b") "$shell 1: the real claude has the tab's console" $r.Rec
-    Ok ($r.Screen -match 'FAKE-CLAUDE-RAN' -and $r.Code -eq 7) "$shell 1: its output on the tab's screen, exit code 7 (got $($r.Code))"
+    Check ($r.Rec -match '(?m)^arg=--settings\r?$' -and $r.Rec -match [regex]::Escape("arg=$w\settings-s1.json")) "$shell 1: --settings injected" $r.Rec
+    Check ($r.Rec -match '(?m)^arg=two words\r?$' -and $r.Rec -match '(?m)^arg=haiku\r?$') "$shell 1: the arguments kept, the quoted one whole" $r.Rec
+    Check ($r.Rec -match 'stdout_terminal=True' -and $r.Rec -match "attached=\[[^\]]*\b$($shellName[$shell])\b") "$shell 1: the real claude has the tab's console" $r.Rec
+    Check ($r.Screen -match 'FAKE-CLAUDE-RAN' -and $r.Code -eq 7) "$shell 1: its output on the tab's screen, exit code 7 (got $($r.Code))"
     $r = Invoke-Tab $shell 'claude --model haiku "한글 두 단어"' "$w\real" $true
-    Ok ($r.Rec -match '(?m)^arg=한글 두 단어\r?$') "$shell 2: a Hangul argument arrives whole" $r.Rec
+    Check ($r.Rec -match '(?m)^arg=한글 두 단어\r?$') "$shell 2: a Hangul argument arrives whole" $r.Rec
     $r = Invoke-Tab $shell 'claude --model haiku "two words"' "$w\real" $false
-    Ok ($r.Rec -match 'FAKE|arg=haiku' -and $r.Rec -notmatch 'arg=--settings' -and $r.Code -eq 7) "$shell 3: claude-integration off: unchanged, exit 7" $r.Rec
+    Check ($r.Rec -match 'FAKE|arg=haiku' -and $r.Rec -notmatch 'arg=--settings' -and $r.Code -eq 7) "$shell 3: claude-integration off: unchanged, exit 7" $r.Rec
     $r = Invoke-Tab $shell 'claude -p hi' "$w\real" $true
-    Ok ($r.Rec -match 'arg=-p' -and $r.Rec -notmatch 'arg=--settings') "$shell 4: -p passes unchanged" $r.Rec
+    Check ($r.Rec -match 'arg=-p' -and $r.Rec -notmatch 'arg=--settings') "$shell 4: -p passes unchanged" $r.Rec
     $r = Invoke-Tab $shell 'claude --inner' "$w\real" $true
     $inner = ($r.Rec -split '--- pid=') | Where-Object { $_ -match 'arg=--from-inner' }
-    Ok ($inner -and $inner -match 'proxied=1' -and $inner -notmatch 'arg=--settings' -and $inner -match 'path_has_proxy_folder=False') "$shell 5: a claude started by claude is not proxied again" $r.Rec
+    Check ($inner -and $inner -match 'proxied=1' -and $inner -notmatch 'arg=--settings' -and $inner -match 'path_has_proxy_folder=False') "$shell 5: a claude started by claude is not proxied again" $r.Rec
     $r = Invoke-Tab $shell 'claude --model haiku "two words"' "$w\realcmd" $true
-    Ok ($r.Rec -match 'cmd form' -and $r.Rec -match '--settings') "$shell 6: the npm form (claude.cmd) gets --settings" $r.Rec
+    Check ($r.Rec -match 'cmd form' -and $r.Rec -match '--settings') "$shell 6: the npm form (claude.cmd) gets --settings" $r.Rec
     $r = Invoke-Tab $shell 'claude --model haiku' "$w\nothing" $true
-    Ok ($r.Screen -match 'claude: command not found' -and $r.Code -eq 127) "$shell 7: no claude: one line, exit 127 (got $($r.Code))"
+    Check ($r.Screen -match 'claude: command not found' -and $r.Code -eq 127) "$shell 7: no claude: one line, exit 127 (got $($r.Code))"
     $r = Invoke-Tab $shell 'haetty --version' "$w\real" $true
-    Ok ($r.Screen -match 'haetty \d+\.\d+\.\d+ \(commit') "$shell 8: haetty in the tab is this build (haetty.cmd)"
+    Check ($r.Screen -match 'haetty \d+\.\d+\.\d+ \(commit') "$shell 8: haetty in the tab is this build (haetty.cmd)"
     $pipe = @{ cmd = 'findstr daemon_pid'; powershell = 'Select-String daemon_pid'; pwsh = 'Select-String daemon_pid'; gitbash = 'grep daemon_pid' }[$shell]
     $r = Invoke-Tab $shell "haetty status --json | $pipe" "$w\real" $true
-    Ok ($r.Screen -match '"daemon_pid":null') "$shell 10: haetty's output through a pipe in the tab (status --json)"
+    Check ($r.Screen -match '"daemon_pid":null') "$shell 10: haetty's output through a pipe in the tab (status --json)"
     $r = Invoke-Tab $shell 'haetty wait pid 4 --timeout 1' "$w\real" $true
-    Ok ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
+    Check ($r.Screen -match 'timed out after 1 s' -and $r.Code -eq 124) "$shell 11: haetty's exit code and error line in the tab (wait: 124, got $($r.Code))"
     $r = Invoke-Tab $shell 'haetty handoff --to x' "$w\real" $true
-    Ok ($r.Screen -match 'usage: haetty handoff \[--to new-tab\|new-window\|worktree\]' -and $r.Code -eq 2) "$shell 15: a destination that cannot be used: the usage line in the tab and exit 2 (got $($r.Code))"
+    Check ($r.Screen -match 'usage: haetty handoff \[--to new-tab\|new-window\|worktree\]' -and $r.Code -eq 2) "$shell 15: a destination that cannot be used: the usage line in the tab and exit 2 (got $($r.Code))"
     $errFile = "$w\err-$shell.txt"; Remove-Item -LiteralPath $errFile -ErrorAction SilentlyContinue
     $to = if ($shell -eq 'gitbash') { $errFile -replace '\\', '/' } else { $errFile -replace '\\', '\\' }
     $r = Invoke-Tab $shell "haetty task 2> `"$to`"" "$w\real" $true
     $kept = if (Test-Path -LiteralPath $errFile) { [IO.File]::ReadAllText($errFile) } else { "" }
-    Ok ($kept -match 'usage: haetty task' -and $r.Code -eq 2 -and $r.Screen -notmatch 'usage: haetty task new') "$shell 15: its error stream sent to a file: the line is in the file, exit 2 (got $($r.Code))" $kept
+    Check ($kept -match 'usage: haetty task' -and $r.Code -eq 2 -and $r.Screen -notmatch 'usage: haetty task new') "$shell 15: its error stream sent to a file: the line is in the file, exit 2 (got $($r.Code))" $kept
     $vals = @{
         cmd = 'claude --p "100%" --v "a&b" --y "a\"b"'; powershell = "claude --p '100%' --v 'a&b'"
         pwsh = "claude --p '100%' --v 'a&b' --y 'a`"b'"; gitbash = "claude --p '100%' --v 'a&b' --y 'a`"b'"
     }[$shell]
     $r = Invoke-Tab $shell $vals "$w\real" $true
     $want = @('arg=100%', 'arg=a&b') + $(if ($shell -ne 'powershell') { @('arg=a"b') } else { @() })
-    Ok (-not ($want | Where-Object { $r.Rec -notmatch "(?m)^$([regex]::Escape($_))\r?$" })) "$shell 12: values with %, & and quotes arrive whole ($($want -join ' '))" $r.Rec
+    Check (-not ($want | Where-Object { $r.Rec -notmatch "(?m)^$([regex]::Escape($_))\r?$" })) "$shell 12: values with %, & and quotes arrive whole ($($want -join ' '))" $r.Rec
     $r = Invoke-Tab $shell 'claude --wait' "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
     $seen = ($r.Screen -split "`r?`n" | Where-Object { $_ -match 'FAKE-CLAUDE|EXITCODE=|Terminate|\^C' } | ForEach-Object { $_.Trim() } | Select-Object -Unique) -join ' ; '
     $fake = "$w\real\claude.exe"
     $direct = @{ cmd = "`"$fake`" --wait"; powershell = "& '$fake' --wait"; pwsh = "& '$fake' --wait"; gitbash = "'$($fake -replace '\\', '/')' --wait" }[$shell] -replace '\\', '\\'
     $b = Invoke-Tab $shell $direct "$w\real" $true @("-e", "wait-text FAKE-CLAUDE-WAITING 15000", "-e", "key ctrl+c", "-e", "wait-idle 1500 8000", "-e", "print")
-    Ok (($null -eq $r.Code) -eq ($null -eq $b.Code) -and $r.Screen -notmatch 'Terminate batch') "$shell 9: after Ctrl+C in the real claude the next line typed fares as without the proxy (proxied: $($null -ne $r.Code), direct: $($null -ne $b.Code); $seen)"
+    Check (($null -eq $r.Code) -eq ($null -eq $b.Code) -and $r.Screen -notmatch 'Terminate batch') "$shell 9: after Ctrl+C in the real claude the next line typed fares as without the proxy (proxied: $($null -ne $r.Code), direct: $($null -ne $b.Code); $seen)"
     $msg = if ($shell -eq 'cmd') { 'send t1 "100%" "a&b" "a\"b" "한글 두 단어" ""' } else { "send t1 '100%' 'a&b' 'a`"b' '한글 두 단어' ''" }
     $typed = { param($program) @{ cmd = "`"$program`" $msg"; powershell = "& '$program' $msg"; pwsh = "& '$program' $msg"; gitbash = "'$($program -replace '\\', '/')' $msg" }[$shell] -replace '\\', '\\' }
     $got = foreach ($program in "$shimOnly\haetty.exe", "$w\real\claude.exe") {
         $r = Invoke-Tab $shell (& $typed $program) "$w\real" $true
         (($r.Rec -split "`r?`n") | Where-Object { $_ -like 'arg=*' }) -join ' | '
     }
-    Ok ($got[0] -match '^arg=send \| arg=t1 \| ' -and $got[0] -ceq $got[1]) "$shell 14: haetty send typed in the tab: the console haetty.exe hands every argument on as a program started directly gets it" "through haetty.exe: [$($got[0])] directly: [$($got[1])]"
+    Check ($got[0] -match '^arg=send \| arg=t1 \| ' -and $got[0] -ceq $got[1]) "$shell 14: haetty send typed in the tab: the console haetty.exe hands every argument on as a program started directly gets it" "through haetty.exe: [$($got[0])] directly: [$($got[1])]"
     if ($got[0] -ceq $got[1]) { Write-Host "INFO $shell 14: $($got[0])" }
 }
 if (($Shells -split ',') -contains 'gitbash') {
     $src = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "..\..\..\crates\haetty-cc\src\shell.rs"))
     $func = [regex]::Match($src, '(?s)const BASH_FUNC: &str = "(.*?)";\r?\n').Groups[1].Value -replace '\\"', '"'
-    $posix = { param($p) '/' + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace '\\', '/') }
+    $posix = { param($winPath) '/' + $winPath.Substring(0, 1).ToLower() + ($winPath.Substring(2) -replace '\\', '/') }
     [IO.File]::WriteAllText("$w\home\.bashrc", "export PATH=`"$(& $posix "$w\real"):`$PATH`"`n")
     $hook = @("--env", "BASH_FUNC__haetty_path_first%%=$func", "--env", "PROMPT_COMMAND=_haetty_path_first", "--env", "HAETTY_PROXY_DIR_POSIX=$(& $posix $bin)")
     $login = @("$git\bin\bash.exe", "-i")
     $r = Invoke-Tab gitbash 'claude --model haiku x' "$w\real" $true @() @() $login
-    Ok ($r.Rec -match 'arg=haiku' -and $r.Rec -notmatch 'arg=--settings') "gitbash 13: without haetty's hook a .bashrc that puts the real claude first wins" $r.Rec
+    Check ($r.Rec -match 'arg=haiku' -and $r.Rec -notmatch 'arg=--settings') "gitbash 13: without haetty's hook a .bashrc that puts the real claude first wins" $r.Rec
     $r = Invoke-Tab gitbash 'claude --model haiku x' "$w\real" $true @() $hook $login
-    Ok ($r.Rec -match 'arg=--settings') "gitbash 13: with haetty's hook the proxy is first again after .bashrc" $r.Rec
+    Check ($r.Rec -match 'arg=--settings') "gitbash 13: with haetty's hook the proxy is first again after .bashrc" $r.Rec
     Remove-Item "$w\home\.bashrc"
 }
 $left = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($w, [StringComparison]::OrdinalIgnoreCase) })
-Ok ($left.Count -eq 0) "no process of this run is left" (($left | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')
-foreach ($p in $left) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
-Write-Host "TOTAL proxy-tab.ps1: $script:pass passed, $script:fail failed"
+Check ($left.Count -eq 0) "no process of this run is left" (($left | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ')
+foreach ($leftover in $left) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }
+Write-Host "TOTAL proxy-tab.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 Exit-HaettyHeavy
-Complete-HaettyRun $script:fail
-exit $script:fail
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

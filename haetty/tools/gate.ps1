@@ -23,7 +23,11 @@
   (the two ways a Linux test breaks on Windows); tools/check-frames.sh (every Linux reference frame has its Windows
   frame or its name in HANDOFF's PW list). The Python steps use the first of `python`, `python3`, `py -3` that runs
   and says "Python 3" (a Store stub does not; without one each prints that it is skipped). Then the test guard's
-  self-test; stripped sizes; the DLLs haetty.exe and haetty-headless.exe import (each must be in System32).
+  self-test; the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under scripts\e2e\windows, and
+  none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and fail, replaces
+  count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its self-test
+  tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and
+  haetty-headless.exe import (each must be in System32).
   Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
   for each of them; exit code: the number of failed steps. The full output of each step:
   $HAETTY_TEST_TMP\gate-win\<step>.log.
@@ -219,6 +223,19 @@ try {
             -not (Select-String -LiteralPath $_.FullName -SimpleMatch "Set-HaettyClaudeGuard" -Quiet) })
     foreach ($u in $unguarded) { Write-Host "  $($u.FullName.Substring($script:HaettyRoot.Length + 1)): Initialize-HaettyGuard without Set-HaettyClaudeGuard" }
     if ($unguarded.Count) { Fail "claude guard" }
+
+    Step "the e2e scripts' pass and fail counts: no script sets or reads them but through count.ps1 (tools\check-e2e-counters.ps1)"
+    $r = Run "e2e-counters.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-e2e-counters.ps1"))
+    $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1:\d+: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "e2e counters" }
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try { $r = Run "selftest-check-e2e-counters.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-check-e2e-counters.ps1")) }
+    finally { $env:HAETTY_TEST_TMP = $savedTmp }
+    $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test-check-e2e-counters" }
 
     Step "PowerShell scripts measure idle time against GetTickCount"
     $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |

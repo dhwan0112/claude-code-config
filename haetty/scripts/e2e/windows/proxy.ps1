@@ -7,6 +7,7 @@
 param([string]$Exe)
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
+. (Join-Path $PSScriptRoot "count.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $w = Join-Path $run "proxy"; Assert-HaettyPath $w
@@ -20,8 +21,7 @@ $env:PATH = "$w\bin;$w\real;$env:SystemRoot\System32;$env:SystemRoot;$env:System
 $env:HAETTY_PROXY_DIR = "$w\bin"; $env:HAETTY_CLAUDE_SETTINGS = "$w\settings-s1.json"
 $env:USERPROFILE = $w; $env:HOME = $w
 Remove-Item Env:HAETTY_PROXIED -ErrorAction SilentlyContinue
-$p = 0; $f = 0
-function Check($name, $ok, $why) { if ($ok) { $script:p++; Write-Host "PASS $name" } else { $script:f++; Write-Host "FAIL ${name}: $why" } }
+function Check($name, $ok, $why) { if ($ok) { Ok $name } else { Bad $name $why } }
 foreach ($shell in @("cmd", "powershell")) {
     Remove-Item "$w\args.txt" -ErrorAction SilentlyContinue
     if ($shell -eq "cmd") { cmd /c "claude --model haiku hello" | Out-Null } else { powershell -NoProfile -Command "claude --model haiku hello; exit `$LASTEXITCODE" | Out-Null }   # (-Command alone answers 0 or 1)
@@ -37,6 +37,6 @@ Remove-Item "$w\real\claude.cmd"
 $out = cmd /c "claude 2>&1"; $code = $LASTEXITCODE
 Check "no real claude: exit 127" ($code -eq 127) "exit $code"
 Check "no real claude: one line" ("$out" -match "haetty: claude: command not found") "$out"
-Write-Host "TOTAL proxy.ps1: $p passed, $f failed"
-Complete-HaettyRun $f
-if ($f -gt 0) { exit 1 }
+Write-Host "TOTAL proxy.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+Complete-HaettyRun (Get-HaettyFailed)
+if ((Get-HaettyFailed) -gt 0) { exit 1 }
