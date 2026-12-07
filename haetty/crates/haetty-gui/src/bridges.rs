@@ -440,16 +440,19 @@ struct Asking {
 struct Held {
     /// Given up or ended: nothing starts on this attempt any more.
     over: bool,
+    /// Where the person's keys are written, from the moment the console is open: its program may ask before the
+    /// attempt holds it as [`Running`], and a key sent then reaches it all the same.
+    keys: Option<std::fs::File>,
     running: Option<Running>,
 }
 
-/// A started `ssh.exe`, its console and where its keys are written. The console's host takes the end of the keys'
-/// pipe for the end of the console, so the three live and go together.
+/// A started `ssh.exe` and its console. The console's host takes the end of the keys' pipe for the end of the
+/// console, so that end is closed with the console, after the program is gone, and never under a program that is
+/// still starting.
 #[cfg(windows)]
 struct Running {
     program: haetty_core::ConsoleProgram,
     console: haetty_core::Console,
-    keys: std::fs::File,
 }
 
 #[cfg(windows)]
@@ -459,11 +462,11 @@ impl Running {
     /// an `ssh.exe` that waits at a question to its console host's five seconds, a console closed under a program
     /// that is still starting fails that program's start, and the close itself may take its time on an older
     /// console host (the PTY layer's note; not measured here).
-    fn end(self) {
+    fn end(self, keys: Option<std::fs::File>) {
         self.program.end(Duration::ZERO);
         let waited = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || {
             self.program.gone_within(GONE);
-            drop((self.console, self.keys));
+            drop((self.console, keys));
         });
         if let Err(e) = waited {
             log::warn!("remote: an ended ssh's console closed without the wait for its end: {e}");
@@ -478,19 +481,20 @@ impl Asking {
     }
 
     fn write(&self, bytes: &[u8]) {
-        if let Some(running) = self.held().running.as_mut() {
-            let _ = std::io::Write::write_all(&mut running.keys, bytes);
+        if let Some(keys) = self.held().keys.as_mut() {
+            let _ = std::io::Write::write_all(keys, bytes);
         }
     }
 
     fn end(&self) {
-        let running = {
+        let ended = {
             let mut held = self.held();
             held.over = true;
-            held.running.take()
+            let running = held.running.take();
+            running.map(|running| (running, held.keys.take()))
         };
-        if let Some(running) = running {
-            running.end();
+        if let Some((running, keys)) = ended {
+            running.end(keys);
         }
     }
 
@@ -527,14 +531,28 @@ impl Asking {
         let mut spec = CommandSpec::new(cmd.get_program()).args(cmd.get_args());
         spec.env.extend(cmd.get_envs().map(|(name, value)| (name.to_os_string(), value.map(|v| v.to_os_string()))));
         spec.cwd = cmd.get_current_dir().map(|dir| dir.to_path_buf());
-        let Piped { program, stdin, stdout, stderr } = console.start(&spec)?;
-        let pid = program.pid();
-        let running = Running { program, console, keys };
         {
             let mut held = self.held();
             if held.over {
+                return Err(given_up());
+            }
+            held.keys = Some(keys);
+        }
+        let Piped { program, stdin, stdout, stderr } = match console.start(&spec) {
+            Ok(piped) => piped,
+            Err(e) => {
+                drop(self.held().keys.take());
+                return Err(e);
+            }
+        };
+        let pid = program.pid();
+        let running = Running { program, console };
+        {
+            let mut held = self.held();
+            if held.over {
+                let keys = held.keys.take();
                 drop(held);
-                running.end();
+                running.end(keys);
                 return Err(given_up());
             }
             held.running = Some(running);
