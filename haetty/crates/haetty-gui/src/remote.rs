@@ -32,8 +32,8 @@ pub fn remote_bridge_in(shell: RemoteShell, observe: bool) -> String {
             "if exist \"{WINDOWS_INSTALL_CMD}\" (\"{WINDOWS_INSTALL_CMD}\" bridge{opt}) else (haetty bridge{opt})"
         ),
         RemoteShell::PowerShell => format!(
-            "$h = Join-Path $env:LOCALAPPDATA '{WINDOWS_INSTALL_UNDER_LOCALAPPDATA}'; if (-not (Test-Path -LiteralPath $h)) \
-             {{ $h = 'haetty' }}; & $h bridge{opt}; exit $LASTEXITCODE"
+            "$h = 'haetty'; if ($env:LOCALAPPDATA) {{ $i = $env:LOCALAPPDATA + '\\{WINDOWS_INSTALL_UNDER_LOCALAPPDATA}'; \
+             if (Test-Path -LiteralPath $i) {{ $h = $i }} }}; & $h bridge{opt}; exit $LASTEXITCODE"
         ),
     }
 }
@@ -165,7 +165,7 @@ mod tests {
             assert_eq!(
                 remote_bridge_in(RemoteShell::PowerShell, observe),
                 format!(
-                    r"$h = Join-Path $env:LOCALAPPDATA 'Programs\haetty\current\haetty.exe'; if (-not (Test-Path -LiteralPath $h)) {{ $h = 'haetty' }}; & $h bridge{opt}; exit $LASTEXITCODE"
+                    r"$h = 'haetty'; if ($env:LOCALAPPDATA) {{ $i = $env:LOCALAPPDATA + '\Programs\haetty\current\haetty.exe'; if (Test-Path -LiteralPath $i) {{ $h = $i }} }}; & $h bridge{opt}; exit $LASTEXITCODE"
                 )
             );
         }
@@ -217,7 +217,9 @@ mod tests {
         }
         let ran = |exe: &Path| haetty_testkit::fake::started(exe).map(|(_, args)| args);
         for (name, program, shell) in &shells {
-            for (place, expected) in [("the install place", &installed), ("PATH", &on_path)] {
+            for (place, expected) in
+                [("the install place", &installed), ("PATH", &on_path), ("PATH, LOCALAPPDATA unset", &on_path)]
+            {
                 for observe in [false, true] {
                     for exe in [&installed, &on_path, &linked] {
                         let _ = std::fs::remove_file(format!("{}.started", exe.display()));
@@ -244,6 +246,9 @@ mod tests {
                         .current_dir(&empty)
                         .stdin(std::process::Stdio::null())
                         .creation_flags(0x0800_0000);
+                    if place == "PATH, LOCALAPPDATA unset" {
+                        c.env_remove("LOCALAPPDATA");
+                    }
                     let out = c.output().unwrap();
                     let said = String::from_utf8_lossy(&out.stderr).into_owned();
                     assert!(out.status.success(), "{name}, {place}: {:?} {said}", out.status);
