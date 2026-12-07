@@ -2029,6 +2029,22 @@ impl Win {
         true
     }
 
+    /// The overlay open over the terminal, the settings panel first (it is drawn over the others).
+    fn overlay(&self) -> crate::mouse_route::Overlay {
+        use crate::mouse_route::Overlay;
+        match () {
+            _ if self.settings_panel.is_some() => Overlay::Settings,
+            _ if self.palette.is_some() => Overlay::Palette,
+            _ if self.diff.is_some() => Overlay::Diff,
+            _ if self.session_view.is_some() => Overlay::Sessions,
+            _ if self.host_view.is_some() => Overlay::Hosts,
+            _ if self.conn_view.is_some() => Overlay::Connections,
+            _ if self.lesson_view.is_some() => Overlay::Lessons,
+            _ if self.agent_view.is_some() => Overlay::Agents,
+            _ => Overlay::None,
+        }
+    }
+
     /// Left release: a button acts when the pointer is still on it. Returns
     /// true for "close the window".
     fn title_release(&mut self) -> bool {
@@ -3279,30 +3295,42 @@ impl ApplicationHandler<UserEvent> for App {
                         MouseAction::Press
                     }
                     ElementState::Released => {
-                        if b == MouseButton::Left && std::mem::take(&mut win.link_press) {
-                            return;
+                        use crate::mouse_route::{release, Armed, Release};
+                        let armed = Armed {
+                            title_button: win.pressed_button.is_some(),
+                            link: win.link_press,
+                            gear: win.gear_press,
+                            sidebar: win.sidebar_press,
+                            dragging: win.sel.as_ref().is_some_and(|s| s.dragging),
+                            middle_selection: win.sel_middle,
+                        };
+                        let route = release(b, armed, win.overlay());
+                        if b == MouseButton::Left {
+                            win.link_press = false;
+                            win.gear_press = false;
+                            win.sidebar_press = false;
                         }
-                        if b == MouseButton::Left && std::mem::take(&mut win.gear_press) {
-                            return;
-                        }
-                        if b == MouseButton::Left && std::mem::take(&mut win.sidebar_press) {
-                            return;
-                        }
-                        if b == MouseButton::Left && win.select_release() {
-                            return;
-                        }
-                        if b == MouseButton::Middle && std::mem::take(&mut win.sel_middle) {
-                            return;
-                        }
-                        if win.settings_panel.is_some() {
-                            win.held.retain(|x| *x != b);
-                            return;
-                        }
-                        if b == MouseButton::Left && win.pressed_button.is_some() {
-                            if win.title_release() {
-                                close_window(win, el);
+                        match route {
+                            Release::TitleButton => {
+                                if win.title_release() {
+                                    close_window(win, el);
+                                }
+                                return;
                             }
-                            return;
+                            Release::Link | Release::Gear | Release::Sidebar => return,
+                            Release::Selection => {
+                                win.select_release();
+                                return;
+                            }
+                            Release::MiddleSelection => {
+                                win.sel_middle = false;
+                                return;
+                            }
+                            Release::SettingsPanel => {
+                                win.held.retain(|x| *x != b);
+                                return;
+                            }
+                            Release::Program => {}
                         }
                         win.held.retain(|x| *x != b);
                         MouseAction::Release
