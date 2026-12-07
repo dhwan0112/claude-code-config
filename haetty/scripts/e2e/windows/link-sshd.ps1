@@ -30,15 +30,13 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "sshd.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
-$script:P = 0; $script:F = 0
-function Ok($what) { $script:P++; Write-Host "PASS $what" }
-function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%'
     foreach ($n in $env:USERNAME, $env:COMPUTERNAME) { if ($n) { $t = $t -replace "(?i)\b$([regex]::Escape($n))\b", '<name>' } }
     $t
 }
-function Finish { Write-Host "TOTAL link-sshd.ps1: $script:P passed, $script:F failed"; Complete-HaettyRun $script:F; exit $script:F }
+function Finish { Write-Host "TOTAL link-sshd.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"; Complete-HaettyRun (Get-HaettyFailed); exit (Get-HaettyFailed) }
 
 $tools = Get-TestSshdTools $GitRoot
 if (-not $tools) { Write-Host "SKIP link-sshd.ps1: no Git for Windows sshd.exe (<Git>\usr\bin\sshd.exe)"; Finish }
