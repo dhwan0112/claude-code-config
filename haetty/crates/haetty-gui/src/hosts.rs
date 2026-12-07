@@ -304,11 +304,16 @@ pub fn parse_tailscale(text: &str) -> Vec<Device> {
 /// command could not reach its daemon.
 pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
     let Some(cmd) = crate::tailnet::command() else { return (vec![], None) };
+    let (devices, tailnet) = status_from(&cmd);
+    (devices, Some(tailnet))
+}
+
+fn status_from(cmd: &Path) -> (Vec<Device>, crate::tailnet::Tailnet) {
     let mut c = Command::new(cmd);
     c.args(["status", "--json"]);
     match output_within(c, ASK_FOR) {
-        Some(t) => (parse_tailscale(&t), Some(crate::tailnet::parse(&t).unwrap_or_default())),
-        None => (vec![], Some(Default::default())),
+        Some(t) => (parse_tailscale(&t), crate::tailnet::parse(&t).unwrap_or_default()),
+        None => (vec![], Default::default()),
     }
 }
 
@@ -582,6 +587,74 @@ mod tests {
         );
         assert!(parse_tailscale("not json").is_empty());
         assert!(parse_tailscale(r#"{"BackendState":"NeedsLogin","Peer":null}"#).is_empty());
+    }
+
+    const SERVICE_GONE: &str = "failed to connect to local tailscaled process; is the Tailscale service running?";
+
+    #[cfg(unix)]
+    fn fake_tailscale(d: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = d.join("bin").join("tailscale");
+        std::fs::create_dir_all(d.join("bin")).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{d}/calls'\nif [ -e '{d}/stopped' ]; then echo '{SERVICE_GONE}' >&2; exit 1; fi\n\
+             cat '{d}/status.json'\n",
+            d = d.display()
+        );
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(windows)]
+    fn fake_tailscale(d: &Path) -> PathBuf {
+        let exe = d.join("bin").join("tailscale.exe");
+        haetty_testkit::fake::named(
+            &exe,
+            &format!(
+                "Add-Content -LiteralPath '{d}\\calls' -Value ($args -join ' ')\n\
+                 if (Test-Path -LiteralPath '{d}\\stopped') {{ [Console]::Error.WriteLine('{SERVICE_GONE}'); exit 1 }}\n\
+                 [Console]::Out.Write([IO.File]::ReadAllText('{d}\\status.json'))\n\
+                 exit 0\n",
+                d = d.display()
+            ),
+        );
+        exe
+    }
+
+    #[test]
+    fn the_state_line_from_the_command_in_each_state_and_with_its_service_stopped() {
+        let d = haetty_testkit::run_dir("hosts-tailscale-states");
+        let exe = fake_tailscale(&d);
+        for (backend, exit, line) in [
+            ("Running", true, "tailscale: Running · exit node far"),
+            ("Running", false, "tailscale: Running · no exit node"),
+            ("Stopped", false, "tailscale: Stopped"),
+            ("NeedsLogin", false, "tailscale: NeedsLogin"),
+        ] {
+            let status = format!(
+                r#"{{"BackendState":"{backend}","Self":{{"HostName":"here"}},"Peer":{{"k1":{{"HostName":"far",
+                "DNSName":"far.t.ts.net.","Online":true,"ExitNodeOption":true,"ExitNode":{exit}}}}}}}"#
+            );
+            std::fs::write(d.join("status.json"), status).unwrap();
+            let (devices, t) = status_from(&exe);
+            assert_eq!(crate::tailnet::state_line(&t), line);
+            assert_eq!(devices.iter().map(|d| d.target()).collect::<Vec<_>>(), ["far.t.ts.net"]);
+        }
+        std::fs::write(d.join("stopped"), b"").unwrap();
+        let (devices, t) = status_from(&exe);
+        assert!(devices.is_empty() && t.backend.is_empty(), "{devices:?} {t:?}");
+        assert_eq!(
+            crate::tailnet::state_line(&t),
+            if cfg!(windows) {
+                "tailscale: Tailscale service not running · start it in an elevated prompt: net start Tailscale"
+            } else {
+                "tailscale: tailscaled not running · start it: sudo systemctl start tailscaled"
+            }
+        );
+        let calls = std::fs::read_to_string(d.join("calls")).unwrap();
+        assert_eq!(calls.lines().collect::<Vec<_>>(), ["status --json"; 5]);
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]
