@@ -349,7 +349,7 @@ impl Lock {
         loop {
             match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
                 Ok(_) => return Ok(Lock(path)),
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                Err(e) if e.kind() == ErrorKind::AlreadyExists || refused_while_the_old_lock_goes(&e) => {
                     let age = fs::metadata(&path)
                         .and_then(|m| m.modified())
                         .ok()
@@ -359,7 +359,11 @@ impl Lock {
                         continue;
                     }
                     if start.elapsed() >= LOCK_WAIT {
-                        return Err(io::Error::new(ErrorKind::TimedOut, "the lessons file stays locked"));
+                        return Err(if e.kind() == ErrorKind::AlreadyExists {
+                            io::Error::new(ErrorKind::TimedOut, "the lessons file stays locked")
+                        } else {
+                            e
+                        });
                     }
                     std::thread::sleep(LOCK_RETRY);
                 }
@@ -367,6 +371,10 @@ impl Lock {
             }
         }
     }
+}
+
+fn refused_while_the_old_lock_goes(e: &io::Error) -> bool {
+    cfg!(windows) && e.kind() == ErrorKind::PermissionDenied
 }
 
 impl Drop for Lock {
@@ -742,6 +750,36 @@ mod tests {
         assert!(!lock.exists());
         fs::create_dir_all(sibling(&p, ".tmp")).unwrap();
         assert!(update(&p, |_| ()).is_err());
+        assert!(!lock.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_lock_file_on_its_way_out_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let (every_sharing, delete_access, delete_on_close) = (7, 0x0001_0000, 0x0400_0000);
+        let t = Tmp::new();
+        let p = t.0.join("lessons.tsv");
+        let lock = sibling(&p, ".lock");
+        fs::write(&lock, "").unwrap();
+        let still_open = fs::OpenOptions::new().read(true).share_mode(every_sharing).open(&lock).unwrap();
+        let remover = fs::OpenOptions::new()
+            .access_mode(delete_access)
+            .share_mode(every_sharing)
+            .custom_flags(delete_on_close)
+            .open(&lock)
+            .unwrap();
+        drop(remover);
+        let refused = fs::OpenOptions::new().write(true).create_new(true).open(&lock).unwrap_err();
+        assert_eq!(refused.kind(), ErrorKind::PermissionDenied, "a name whose file is being removed: {refused}");
+        let waiting = std::thread::spawn({
+            let p = p.clone();
+            move || update(&p, |_| 7)
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!waiting.is_finished(), "the update waits while the old lock file is on its way out");
+        drop(still_open);
+        assert_eq!(waiting.join().unwrap().unwrap(), 7);
         assert!(!lock.exists());
     }
 
