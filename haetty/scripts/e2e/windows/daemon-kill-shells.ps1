@@ -29,7 +29,7 @@ $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Exe) "haetty-headless.exe"))) { Write-Host "daemon-kill-shells.ps1: no haetty-headless.exe beside $Exe (no claude proxy without it)"; exit 2 }
-$git = Join-Path $env:ProgramFiles "Git"
+$git = Join-Path $env:HAETTY_REAL_PROGRAMFILES "Git"
 $bash = Join-Path $git "bin\bash.exe"
 if (-not (Test-Path -LiteralPath $bash)) { Write-Host "daemon-kill-shells.ps1: Git for Windows' bash is needed ($bash)"; exit 2 }
 $w = Join-Path $run "killshells"; Assert-HaettyPath $w

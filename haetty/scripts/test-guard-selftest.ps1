@@ -11,7 +11,14 @@
 # hard links counts once (600000 bytes stay under a limit of 1 MB) and a copy of it, with a link of its own, a
 # second time (over it); a size that cannot be measured (Add-Type builds nothing, no handler on the stack) stops
 # the script, it does not count as empty; Wait-HaettyProcess returns an ended process's exit code and kills one
-# past its limit (137).
+# past its limit (137). The whole environment (Set-HaettyRunEnv, Assert-HaettyRunEnv): ProgramFiles moved alone is
+# refused (a child takes it from ProgramW6432) and Set-HaettyClaudeGuard repairs it, dropping a PATH folder with a
+# tailscale.exe outside the run; from the complete one each half is refused again (ProgramW6432,
+# ProgramFiles(x86), CommonProgramW6432, HOMEDRIVE+HOMEPATH, HOME, LOCALAPPDATA outside; a tailscale.exe or a
+# haetty.exe on PATH outside; no HAETTY_SSH_CONFIG, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM; SSH_AUTH_SOCK set;
+# CLAUDE_CONFIG_DIR outside); NUL and GIT_CONFIG_NOSYSTEM pass; Restore-HaettyEnv removes what was unset; `ssh -G`
+# with Windows' and Git's ssh.exe and the guard's HAETTY_SSH_CONFIG names an identity and known_hosts files inside
+# the run and no agent.
 $ErrorActionPreference = "Stop"
 $guard = Join-Path $PSScriptRoot "test-guard.ps1"
 $ok = Join-Path $env:PUBLIC "haetty-test\haetty-test-$PID-guard-selftest"
@@ -120,6 +127,84 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     if ($found -and $found -ne "?" -and -not (($found -split ',') | Where-Object { $_ -and -not $_.StartsWith($ok, [StringComparison]::OrdinalIgnoreCase) })) {
         Write-Host "PASS $shell only the run directory's claude is found ($found)"
     } else { Write-Host "FAIL $shell claude found outside the run directory: $found"; $fail++; Write-Host $out }
+}
+$halves = @'
+$ErrorActionPreference = 'Stop'
+$env:HAETTY_TEST_TMP = $env:GUARD_SELFTEST_BASE; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue
+. $env:GUARD_SELFTEST_GUARD
+$run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
+$outside = Join-Path $env:GUARD_SELFTEST_BASE 'outside-programs'
+New-Item -ItemType Directory -Force "$outside\ts", "$outside\app", "$outside\pf" | Out-Null
+foreach ($f in "$outside\ts\tailscale.exe", "$outside\app\haetty.exe") { Set-Content -LiteralPath $f 'not a program' }
+$env:ProgramFiles = "$run\pf-only"; New-Item -ItemType Directory -Force $env:ProgramFiles | Out-Null
+$env:PATH = "$outside\ts;$env:PATH"; $env:SSH_AUTH_SOCK = 'x'
+try { Assert-HaettyRunEnv; 'CASE only-programfiles ACCEPT' } catch { "CASE only-programfiles REFUSE $("$_" -match 'PROGRAMW6432')" }
+$saved = Save-HaettyEnv
+$env:H1_SELFTEST_UNSET = 'x'; $s2 = Save-HaettyEnv @('H1_SELFTEST_NEVER'); $env:H1_SELFTEST_NEVER = 'y'; Restore-HaettyEnv $s2
+"CASE restore-removes $(-not (Test-Path env:H1_SELFTEST_NEVER))"
+Set-HaettyClaudeGuard
+"CASE repaired ACCEPT $(-not (($env:PATH -split ';') -contains "$outside\ts"))"
+$cases = [ordered]@{
+    'real-programw6432' = { $env:ProgramW6432 = "$outside\pf" }
+    'real-programfiles-x86' = { [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', "$outside\pf") }
+    'real-commonprogramw6432' = { $env:CommonProgramW6432 = "$outside\pf" }
+    'only-userprofile' = { $env:HOMEDRIVE = 'C:'; $env:HOMEPATH = '\Windows' }
+    'home-outside' = { $env:HOME = "$outside\pf" }
+    'localappdata-outside' = { $env:LOCALAPPDATA = "$outside\pf" }
+    'tailscale-on-path' = { $env:PATH = "$outside\ts;$env:PATH" }
+    'haetty-on-path' = { $env:PATH = "$outside\app;$env:PATH" }
+    'no-ssh-config' = { Remove-Item env:HAETTY_SSH_CONFIG }
+    'no-git-global' = { Remove-Item env:GIT_CONFIG_GLOBAL }
+    'no-git-system' = { Remove-Item env:GIT_CONFIG_SYSTEM }
+    'agent-socket' = { $env:SSH_AUTH_SOCK = 'x' }
+    'claude-config-outside' = { $env:CLAUDE_CONFIG_DIR = "$outside\pf" }
+}
+$complete = Save-HaettyEnv
+foreach ($name in $cases.Keys) {
+    Restore-HaettyEnv $complete
+    & $cases[$name]
+    try { Assert-HaettyRunEnv; "CASE $name ACCEPT" } catch { "CASE $name REFUSE" }
+}
+Restore-HaettyEnv $complete
+try { Assert-HaettyRunEnv; 'CASE complete ACCEPT' } catch { "CASE complete REFUSE $_" }
+$env:GIT_CONFIG_GLOBAL = 'NUL'; $env:GIT_CONFIG_NOSYSTEM = '1'; Remove-Item env:GIT_CONFIG_SYSTEM
+try { Assert-HaettyRunEnv; 'CASE git-nul-nosystem ACCEPT' } catch { "CASE git-nul-nosystem REFUSE $_" }
+Restore-HaettyEnv $complete
+$sys = Join-Path $env:SystemRoot 'System32\OpenSSH\ssh.exe'
+$gitSsh = Join-Path $env:HAETTY_REAL_PROGRAMFILES 'Git\usr\bin\ssh.exe'
+foreach ($ssh in $sys, $gitSsh) {
+    if (-not (Test-Path -LiteralPath $ssh)) { "SSH-G skipped $ssh"; continue }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $ssh
+    $psi.Arguments = "-G -F `"$env:HAETTY_SSH_CONFIG`" guard-selftest-host"
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true; $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi); $p.StandardInput.Close(); $o = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; "SSH-G timeout $ssh"; continue }
+    $g = @($o.Result -split "`r?`n")
+    $inside = foreach ($k in 'identityfile', 'userknownhostsfile', 'globalknownhostsfile') {
+        $v = @($g | Where-Object { $_ -match "^$k " } | ForEach-Object { $_.Substring($k.Length + 1) -split ' ' } | Where-Object { $_ })
+        $v.Count -and -not ($v | Where-Object { -not (Test-HaettyInside ($_ -replace '/', '\') $run) })
+    }
+    $agent = [bool]($g -contains 'identityagent none')
+    "SSH-G $(if ($ssh -eq $sys) { 'windows' } else { 'git' }) $((@($inside) -notcontains $false) -and $agent)"
+}
+Complete-HaettyRun 0
+'@
+foreach ($shell in "powershell.exe", "pwsh.exe") {
+    if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { continue }
+    $env:GUARD_SELFTEST_BASE = $ok
+    $out = Invoke-Child $shell $halves
+    $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
+        @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'home-outside', 'localappdata-outside', 'tailscale-on-path',
+            'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside' | ForEach-Object { "CASE $_ REFUSE" })
+    foreach ($w in $want) {
+        if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
+    }
+    foreach ($kind in "windows", "git") {
+        if ($out -match "(?m)^SSH-G $kind True\s*$") { Write-Host "PASS $shell ssh -G ($kind ssh.exe) with the guard's HAETTY_SSH_CONFIG: identity, known_hosts files inside the run directory, no agent" }
+        elseif ($out -match "(?m)^SSH-G skipped") { Write-Host "SKIP $shell ssh -G ($kind ssh.exe): not installed" }
+        else { Write-Host "FAIL $shell ssh -G ($kind ssh.exe) with the guard's HAETTY_SSH_CONFIG"; $fail++ }
+    }
+    if ($out -notmatch '(?m)^CASE complete ACCEPT\s*$') { Write-Host $out }
 }
 Remove-Item env:GUARD_SELFTEST_BASE, env:GUARD_SELFTEST_GUARD
 if (Test-Path $ok) { Remove-Item -Recurse -Force $ok }

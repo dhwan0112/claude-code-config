@@ -21,6 +21,21 @@
 # extensionless file), removes CLAUDECODE, CLAUDE_CODE_* and CLAUDE_*SESSION*, and throws when a claude outside the
 # run directory is still found. Same rules: scripts/test-guard.sh (haetty_guard_claude, the exit trap).
 #
+# Set-HaettyClaudeGuard then calls Set-HaettyRunEnv: Windows refills one variable from another (a 64-bit child's
+# ProgramFiles from ProgramW6432, CommonProgramFiles from CommonProgramW6432; a 32-bit child's from the (x86) ones),
+# and Git, ssh and PowerShell each take the profile from a different variable, so the whole family moves at once.
+# Every variable of Get-HaettyRunEnvNames that is not already inside the run directory gets a folder of it: the
+# ProgramFiles family (empty folders; HAETTY_REAL_PROGRAMFILES keeps the real one for finding Git), USERPROFILE, HOME,
+# HOMEDRIVE with HOMEPATH (one profile tree, its AppData\Local and AppData\Roaming as LOCALAPPDATA and APPDATA),
+# HAETTY_SSH_CONFIG (a config whose `Host *` names an identity, known_hosts files and no agent in the run directory),
+# GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM (empty files; NUL is taken as well); SSH_AUTH_SOCK, SSH_AGENT_PID,
+# CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME outside it are removed; PATH loses the folders outside the run directory and
+# CARGO_TARGET_DIR that hold a tailscale or a haetty.exe. CARGO_HOME, RUSTUP_HOME, HAETTY_TOOLS and
+# ZIG_GLOBAL_CACHE_DIR are pinned first to the real ones (HAETTY_REAL_*), which the toolchain needs. Then
+# Assert-HaettyRunEnv starts cmd.exe (64-bit, and 32-bit where Windows has it) and throws unless what that child sees
+# passes Get-HaettyRunEnvRefusal. Save-HaettyEnv and Restore-HaettyEnv keep and put back the family (an unset one is
+# removed again, not left empty).
+#
 # Initialize-HaettyGuard throws when the variable is unset, empty or not a
 # fully qualified path (a relative base, or `C:foo`, lands in the current
 # folder), or when
@@ -37,6 +52,7 @@ if (-not $env:HAETTY_REAL_HOME) { $env:HAETTY_REAL_HOME = $env:USERPROFILE }
 if ($null -eq $env:HAETTY_REAL_APPDATA) { $env:HAETTY_REAL_APPDATA = "$env:APPDATA" }
 if ($null -eq $env:HAETTY_REAL_LOCALAPPDATA) { $env:HAETTY_REAL_LOCALAPPDATA = "$env:LOCALAPPDATA" }
 if ($null -eq $env:HAETTY_REAL_HOMEVAR) { $env:HAETTY_REAL_HOMEVAR = "$env:HOME" }
+if (-not $env:HAETTY_REAL_PROGRAMFILES) { $env:HAETTY_REAL_PROGRAMFILES = [Environment]::GetFolderPath("ProgramFiles") }
 
 function Get-HaettyNormPath([string]$p) {
     if (-not $p) { return "" }
@@ -231,6 +247,147 @@ function Set-HaettyClaudeGuard {
     foreach ($c in @(Get-Command claude -All -CommandType Application, ExternalScript -ErrorAction SilentlyContinue)) {
         if (-not (Test-HaettyInside $c.Source $env:HAETTY_RUN)) { throw "test-guard: refusing: a claude outside the run directory is on PATH: $($c.Source)" }
     }
+    Set-HaettyRunEnv
+}
+
+function Get-HaettyRunEnvNames {
+    "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramW6432", "CommonProgramFiles(x86)",
+    "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HAETTY_SSH_CONFIG", "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PATH",
+    "CARGO_HOME", "RUSTUP_HOME", "HAETTY_TOOLS", "ZIG_GLOBAL_CACHE_DIR"
+}
+
+function Save-HaettyEnv([string[]]$Also = @()) {
+    $saved = @{}
+    foreach ($k in @(Get-HaettyRunEnvNames) + $Also) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+    $saved
+}
+
+function Restore-HaettyEnv([hashtable]$Saved) {
+    foreach ($k in $Saved.Keys) {
+        if ($null -eq $Saved[$k]) { Remove-Item -LiteralPath "env:$k" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($k, $Saved[$k]) }
+    }
+}
+
+function Test-HaettyTailscaleIn([string]$Dir) {
+    foreach ($n in "tailscale", "tailscale.exe", "tailscale.cmd", "tailscale.bat", "tailscale.ps1", "tailscale.com") {
+        if (Test-Path -LiteralPath (Join-Path $Dir $n) -PathType Leaf) { return $true }
+    }
+    $false
+}
+
+function Test-HaettyMayHoldHaetty([string]$Dir, [string]$Run) {
+    (Test-HaettyInside $Dir $Run) -or ($env:CARGO_TARGET_DIR -and (Test-HaettyInside $Dir $env:CARGO_TARGET_DIR))
+}
+
+function New-HaettyRunFile([string]$Path, [string]$Text) {
+    Assert-HaettyPath $Path
+    New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+    [IO.File]::WriteAllText($Path, $Text)
+}
+
+function Set-HaettyRunEnv {
+    $run = $env:HAETTY_RUN
+    if (-not $run) { throw "test-guard: refusing: Initialize-HaettyGuard was not called" }
+    $realHome = $env:HAETTY_REAL_HOME
+    if (-not $env:CARGO_HOME) { $env:CARGO_HOME = Join-Path $realHome ".cargo" }
+    if (-not $env:RUSTUP_HOME) { $env:RUSTUP_HOME = Join-Path $realHome ".rustup" }
+    if (-not $env:HAETTY_TOOLS) { $env:HAETTY_TOOLS = Join-Path $realHome "haetty-tools" }
+    if (-not $env:ZIG_GLOBAL_CACHE_DIR -and $env:HAETTY_REAL_LOCALAPPDATA) { $env:ZIG_GLOBAL_CACHE_DIR = Join-Path $env:HAETTY_REAL_LOCALAPPDATA "zig" }
+    $out = { param([string]$k) -not (Test-HaettyInside ([Environment]::GetEnvironmentVariable($k) + "") $run) }
+    $prof = Join-Path $run "profile"
+    $dirs = @{ USERPROFILE = $prof; HOME = $prof; LOCALAPPDATA = (Join-Path $prof "AppData\Local"); APPDATA = (Join-Path $prof "AppData\Roaming")
+        "ProgramFiles(x86)" = (Join-Path $run "programs\x86"); "CommonProgramFiles(x86)" = (Join-Path $run "programs\common-x86") }
+    foreach ($k in "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramFiles(x86)", "CommonProgramFiles(x86)") {
+        if (& $out $k) { [Environment]::SetEnvironmentVariable($k, $dirs[$k]) }
+    }
+    foreach ($pair in @("ProgramFiles", "ProgramW6432", "programs\x64"), @("CommonProgramFiles", "CommonProgramW6432", "programs\common-x64")) {
+        if ((& $out $pair[0]) -or (& $out $pair[1])) {
+            $to = if (& $out $pair[0]) { Join-Path $run $pair[2] } else { [Environment]::GetEnvironmentVariable($pair[0]) }
+            [Environment]::SetEnvironmentVariable($pair[0], $to); [Environment]::SetEnvironmentVariable($pair[1], $to)
+        }
+    }
+    if (-not (Test-HaettyInside "$env:HOMEDRIVE$env:HOMEPATH" $run)) {
+        if ($prof -match '^([A-Za-z]:)(\\.*)$') { $env:HOMEDRIVE = $Matches[1]; $env:HOMEPATH = $Matches[2] }
+        else { Remove-Item env:HOMEDRIVE, env:HOMEPATH -ErrorAction SilentlyContinue }
+    }
+    foreach ($k in "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramFiles(x86)") {
+        $d = [Environment]::GetEnvironmentVariable($k); Assert-HaettyPath $d; New-Item -ItemType Directory -Force $d | Out-Null
+    }
+    if (& $out "HAETTY_SSH_CONFIG") {
+        $ssh = Join-Path $run "ssh"
+        $f = { param([string]$n) '"' + ((Join-Path $ssh $n) -replace '\\', '/') + '"' }
+        New-HaettyRunFile (Join-Path $ssh "config") ((@("Host *", "  IdentityFile $(& $f 'id_none')", "  IdentitiesOnly yes", "  IdentityAgent none",
+            "  UserKnownHostsFile $(& $f 'known_hosts')", "  GlobalKnownHostsFile $(& $f 'known_hosts_global')", "  ControlMaster no", "  ControlPath none") -join "`n") + "`n")
+        $env:HAETTY_SSH_CONFIG = Join-Path $ssh "config"
+    }
+    foreach ($pair in @("GIT_CONFIG_GLOBAL", "global"), @("GIT_CONFIG_SYSTEM", "system")) {
+        if ([Environment]::GetEnvironmentVariable($pair[0]) -ne "NUL" -and (& $out $pair[0])) {
+            $g = Join-Path $run "git\$($pair[1])"; New-HaettyRunFile $g ""; [Environment]::SetEnvironmentVariable($pair[0], $g)
+        }
+    }
+    Remove-Item env:SSH_AUTH_SOCK, env:SSH_AGENT_PID -ErrorAction SilentlyContinue
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") {
+        if ([Environment]::GetEnvironmentVariable($k) -and (& $out $k)) { Remove-Item -LiteralPath "env:$k" }
+    }
+    $env:PATH = @(foreach ($d in ($env:PATH -split ';')) {
+            if (-not $d) { continue }
+            if (-not (Test-HaettyInside $d $run) -and (Test-HaettyTailscaleIn $d)) { continue }
+            if (-not (Test-HaettyMayHoldHaetty $d $run) -and (Test-Path -LiteralPath (Join-Path $d "haetty.exe") -PathType Leaf)) { continue }
+            $d
+        }) -join ';'
+    Assert-HaettyRunEnv
+}
+
+function Get-HaettyChildEnv([string]$Exe) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
+    $psi.Arguments = "/d /c set"
+    $psi.UseShellExecute = $false; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $text = $p.StandardOutput.ReadToEndAsync(); [void]$p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch {}; throw "test-guard: refusing: $Exe /d /c set did not end within 15 s" }
+    $seen = @{}
+    foreach ($l in ($text.Result -split "`r?`n")) { $i = $l.IndexOf('='); if ($i -gt 0) { $seen[$l.Substring(0, $i).ToUpperInvariant()] = $l.Substring($i + 1) } }
+    $seen
+}
+
+function Get-HaettyRunEnvRefusal([hashtable]$Seen, [string]$Run, [switch]$Wow64) {
+    $why = @()
+    $inside = { param([string]$k) $Seen.ContainsKey($k) -and $Seen[$k] -and (Test-HaettyInside $Seen[$k] $Run) }
+    $names = if ($Wow64) { "PROGRAMFILES", "COMMONPROGRAMFILES" } else {
+        "PROGRAMFILES", "PROGRAMW6432", "PROGRAMFILES(X86)", "COMMONPROGRAMFILES", "COMMONPROGRAMW6432", "COMMONPROGRAMFILES(X86)",
+        "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA", "HAETTY_SSH_CONFIG"
+    }
+    foreach ($k in $names) { if (-not (& $inside $k)) { $why += "$k is '$($Seen[$k])', not inside the run directory" } }
+    if ($Wow64) { return $why }
+    if (($Seen["HOMEDRIVE"] -or $Seen["HOMEPATH"]) -and -not (Test-HaettyInside ("" + $Seen["HOMEDRIVE"] + $Seen["HOMEPATH"]) $Run)) {
+        $why += "HOMEDRIVE+HOMEPATH is '$($Seen['HOMEDRIVE'])$($Seen['HOMEPATH'])', not inside the run directory"
+    }
+    foreach ($k in "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM") {
+        if ($k -eq "GIT_CONFIG_SYSTEM" -and $Seen["GIT_CONFIG_NOSYSTEM"] -and $Seen["GIT_CONFIG_NOSYSTEM"] -notin "0", "false", "no") { continue }
+        if ($Seen[$k] -ne "NUL" -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', neither NUL nor inside the run directory" }
+    }
+    foreach ($k in "SSH_AUTH_SOCK", "SSH_AGENT_PID") { if ($Seen.ContainsKey($k)) { $why += "$k is set" } }
+    foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
+    foreach ($d in ("" + $Seen["PATH"]) -split ';') {
+        if (-not $d -or -not (Test-HaettyAbsolute $d) -or (Test-HaettyInside $d $Run)) { continue }
+        if (Test-HaettyTailscaleIn $d) { $why += "PATH holds a tailscale outside the run directory: $d" }
+        if (Test-HaettyClaudeIn $d) { $why += "PATH holds a claude outside the run directory: $d" }
+        if (-not (Test-HaettyMayHoldHaetty $d $Run) -and (Test-Path -LiteralPath (Join-Path $d "haetty.exe") -PathType Leaf)) {
+            $why += "PATH holds a haetty.exe outside the run directory and CARGO_TARGET_DIR: $d"
+        }
+    }
+    $why
+}
+
+function Assert-HaettyRunEnv {
+    $run = $env:HAETTY_RUN
+    if (-not $run) { throw "test-guard: refusing: Initialize-HaettyGuard was not called" }
+    $why = @(Get-HaettyRunEnvRefusal (Get-HaettyChildEnv (Join-Path $env:SystemRoot "System32\cmd.exe")) $run)
+    $wow = Join-Path $env:SystemRoot "SysWOW64\cmd.exe"
+    if (Test-Path -LiteralPath $wow) { $why += @(Get-HaettyRunEnvRefusal (Get-HaettyChildEnv $wow) $run -Wow64 | ForEach-Object { "a 32-bit child's $_" }) }
+    if ($why.Count) { throw "test-guard: refusing: a child started now would reach outside the run directory: $($why -join '; ')" }
 }
 
 function Assert-HaettyPath([string]$Path) {

@@ -8,7 +8,7 @@ $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $F = Join-Path $run "dev-run"; Assert-HaettyPath $F
 $env:LOCALAPPDATA = "$F\local"; $env:APPDATA = "$F\roaming"
-Get-ChildItem env: | Where-Object { $_.Name -match '^HAETTY_' } | ForEach-Object { Remove-Item "env:$($_.Name)" }
+Get-ChildItem env: | Where-Object { $_.Name -match '^HAETTY_' -and $_.Name -notmatch '^HAETTY_(REAL_.*|SSH_CONFIG|RUN)$' } | ForEach-Object { Remove-Item "env:$($_.Name)" }
 New-Item -ItemType Directory -Force "$F\local\haetty-dev\bin", "$F\roaming\haetty-dev" | Out-Null
 Copy-Item $Exe "$F\local\haetty-dev\bin\haetty.exe"
 $D = Join-Path $PSScriptRoot "dev-run.ps1"

@@ -3,7 +3,9 @@
 //! directory, and that directory must not be, or lie inside, the user's real
 //! home or configuration: `HOME` (Windows `USERPROFILE`), `~/.config`,
 //! `~/.local`, `~/.claude`, `XDG_{CONFIG,DATA,STATE}_HOME`, `%APPDATA%`,
-//! `%LOCALAPPDATA%`. Anything else panics before a byte is written.
+//! `%LOCALAPPDATA%`, and the real ones a test guard script kept in
+//! `HAETTY_REAL_*` before it moved those variables into its run folder.
+//! Anything else panics before a byte is written.
 //!
 //! The run directory is `<base>/haetty-test-<pid>-<time>/`, where `<base>` is
 //! `HAETTY_TEST_TMP` when set (empty or not absolute = refused: a relative
@@ -62,12 +64,25 @@ fn inside(p: &Path, dir: &Path) -> bool {
 pub fn protected_dirs() -> Vec<PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let mut v = vec![];
-    for home in [var("HOME"), var("USERPROFILE")].into_iter().flatten() {
+    for home in
+        [var("HOME"), var("USERPROFILE"), var("HAETTY_REAL_HOME"), var("HAETTY_REAL_HOMEVAR")].into_iter().flatten()
+    {
         for sub in ["", ".config", ".local", ".claude"] {
             v.push(if sub.is_empty() { home.clone() } else { home.join(sub) });
         }
     }
-    for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA"] {
+    for k in [
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "HAETTY_REAL_XDG_CONFIG_HOME",
+        "HAETTY_REAL_XDG_DATA_HOME",
+        "HAETTY_REAL_XDG_STATE_HOME",
+        "HAETTY_REAL_APPDATA",
+        "HAETTY_REAL_LOCALAPPDATA",
+    ] {
         v.extend(var(k));
     }
     v

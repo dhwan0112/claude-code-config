@@ -44,8 +44,8 @@ function Get-CrateVersion([string]$Repo, [string]$c) {
     ""
 }
 function Commit([string]$r) { "$(git -C $repoRoot rev-parse "$r^{commit}")".Trim() }
-$realRoot = Join-Path $env:LOCALAPPDATA "Programs\haetty"
-$realLnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\haetty.lnk"
+$realRoot = Join-Path $env:HAETTY_REAL_LOCALAPPDATA "Programs\haetty"
+$realLnk = Join-Path $env:HAETTY_REAL_APPDATA "Microsoft\Windows\Start Menu\Programs\haetty.lnk"
 $realState = { "{0}|{1}|{2}" -f (Test-Path $realRoot), (Test-Path $realLnk), [Environment]::GetEnvironmentVariable("PATH", "User") }
 $before = & $realState
 $savedAppData = $env:APPDATA
@@ -59,7 +59,7 @@ $v1 = (Get-CrateVersion $repoRoot $c1) + "-" + $c1.Substring(0, 12); $v2 = (Get-
 $P = Join-Path $run "local"; $Root = Join-Path $P "Programs\haetty"; $Cur = Join-Path $Root "current"
 try {
     # 1. A real prefix is refused before anything is built or written.
-    $r = Inst @("-Prefix", $env:LOCALAPPDATA, $i1)
+    $r = Inst @("-Prefix", $env:HAETTY_REAL_LOCALAPPDATA, $i1)
     if ($r.rc -ne 0 -and $r.out -match "refusing" -and (& $realState) -eq $before) { Ok "real prefix refused, nothing written" } else { Bad "real prefix" "rc=$($r.rc) $($r.out)" }
 
     $clone = Join-Path $run "tagclone"
