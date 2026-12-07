@@ -36,3 +36,39 @@ pub fn endpoint_path(dir: &Path) -> PathBuf {
         dir.join("rt").join("daemon.sock")
     }
 }
+
+/// The running processes that process `pid` started, as process ids and names; without the PowerShell that reads
+/// them (one `Win32_Process` query, about a second). A process created before `pid` was is none of them: its parent
+/// was an earlier process with the same id.
+#[cfg(windows)]
+pub fn started_by(pid: u32) -> Vec<(u32, String)> {
+    let script = format!(
+        "$p = Get-CimInstance Win32_Process -Filter 'ProcessId={pid}'; if ($p) {{ Get-CimInstance Win32_Process \
+         -Filter 'ParentProcessId={pid}' | Where-Object {{ $_.CreationDate -ge $p.CreationDate -and $_.ProcessId -ne \
+         $PID }} | ForEach-Object {{ \"$($_.ProcessId) $($_.Name)\" }} }}"
+    );
+    powershell(&script)
+        .lines()
+        .filter_map(|l| {
+            let (id, name) = l.trim().split_once(' ')?;
+            Some((id.parse().ok()?, name.to_string()))
+        })
+        .collect()
+}
+
+/// How many threads process `pid` has now (0 when it does not run); one PowerShell call.
+#[cfg(windows)]
+pub fn threads_of(pid: u32) -> usize {
+    powershell(&format!("(Get-Process -Id {pid}).Threads.Count")).trim().parse().unwrap_or(0)
+}
+
+#[cfg(windows)]
+fn powershell(script: &str) -> String {
+    let out = std::process::Command::new(crate::fake::powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .expect("powershell.exe");
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}

@@ -59,8 +59,8 @@ function Test-McpPrint {
 if ($NoWindow) {
     try { Test-McpPrint } catch { Script-Error $_ } finally { Stop-All }
     Total "connections -NoWindow (Windows)"
-    Complete-HaettyRun $script:F
-    exit $script:F
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
 }
 
 try {
@@ -122,5 +122,5 @@ if ($sets.Count -and -not $withMcp.Count) { Ok "no command tab in the saved tab 
 if (Log-Has @("secret-value")) { Bad "values" "in a log" } else { Ok "no server, hook or header value in any log" }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "connections (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

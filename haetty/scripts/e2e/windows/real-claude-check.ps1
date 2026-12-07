@@ -111,8 +111,8 @@ if ($raw.Count -and $raw[0].Contains("--settings")) { Ok "the raw versions\X.Y.Z
 } catch { Script-Error $_ } finally {
     Stop-All
     $linked = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$env:HAETTY_RUN\real-claude-bin\", [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($p in $linked) { Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }
+    foreach ($leftover in $linked) { Stop-Process -Id $leftover.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 Total "real-claude-check (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

@@ -79,12 +79,10 @@ public static class HW {
   }
 }
 "@
-$script:P = 0; $script:F = 0
-function Ok($what) { $script:P++; Write-Host "PASS $what" }
-function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 function Total($name, [switch]$Stopped) {
-    Write-Host "TOTAL ${name}: $script:P passed, $script:F failed"
-    Complete-HaettyRun $(if ($Stopped) { 2 } else { $script:F })
+    Write-Host "TOTAL ${name}: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+    Complete-HaettyRun $(if ($Stopped) { 2 } else { Get-HaettyFailed })
 }
 
 # These scripts type into a haetty window with SendInput, which goes to whatever window is in the foreground.
