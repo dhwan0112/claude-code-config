@@ -43,8 +43,10 @@
   COLORTERM, TERM_PROGRAM, TERM and folder on the tab's screen, a 24-bit colour in the window's frame, Hangul; the
   drop (the tab stays, the log says so, the session's exit code 255), Enter reconnecting and the old session gone;
   `c` with ssh-host.test-b.command; a saved tab set starting ssh again; `haetty ssh test-a` as a window of its
-  own. Not ported: OSC 52 (these scripts never touch the real clipboard) and the frame PNGs. Without the remote
-  (no Git for Windows) -Window adds nothing and says so.
+  own (the first window and its daemon are ended and its tab sets removed before, so the new window reopens no
+  tab of the first and its newest session is that connection). Not ported: OSC 52 (these scripts never touch
+  the real clipboard) and the frame PNGs. Without the remote (no Git for Windows) -Window adds nothing and says
+  so.
 
   A config per client, with the same hosts: Windows' own ssh.exe gets one whose Include is an absolute path with a
   drive letter (a relative one it would look up in the account's .ssh), Git's gets <home>\.ssh\config with a relative
@@ -303,6 +305,7 @@ function Invoke-WindowHalf {
         Palette "Open saved tabs"
         if (Wait-For { @(& $started).Count -ge $n1 + 2 } 30000) { Ok "window: opening the set started ssh once per connection tab" } else { Bad "window: restore" "$n1 -> $(@(& $started).Count); $(& $log 'tab set|palette|action')" }
         Stop-Gui
+        foreach ($set in @(Get-ChildItem -LiteralPath "$W\state\tabs" -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $set.FullName -Force }
 
         $script:Gui = Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru
         [void](Wait-For { $script:Gui.Refresh(); $script:Gui.MainWindowHandle -ne 0 } 15000)
