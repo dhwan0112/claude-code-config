@@ -7,7 +7,9 @@
     try { $env:HAETTY_SSH_CONFIG = $S.Config; <ssh -F $S.Config $S.HostAlias ...> } finally { [void](Stop-TestSshd $S) }
 
   Start-TestSshd -Dir DIR [-HostAlias test-a] [-Passphrase TEXT] [-RemoteEnv @{}] [-AskHostKey] [-GitRoot DIR]
-    makes DIR (it must not exist and must lie in the run folder) with a host key, a user key and, with -Passphrase, a
+    makes DIR (it must not exist, must lie in the run folder and must have no space in its path: the fixture writes
+    paths into sshd_config and ssh_config and reads them from `ssh -G` unquoted, and refuses such a DIR before it
+    makes anything; Hangul in the path is fine) with a host key, a user key and, with -Passphrase, a
     second, passphrase-protected key (host alias test-p, BatchMode no), authorized_keys, sshd_config, the listener's
     log and listener.pid (its Windows PID and start time; sshd's own PidFile holds an MSYS PID, which is no Windows
     PID), the client's ssh_config (the file for HAETTY_SSH_CONFIG) and known_hosts. It starts the listener on
@@ -73,6 +75,8 @@
                     ends). A Windows parent PID is useless here: MSYS replaces a process on exec, so the parent of
                     a connection's sshd.exe is a PID that is gone. The job's PID list is what Stop-TestSshd and
                     Stop-TestSshdConnection walk, and each process is ended by its PID after its start time matched.
+                    The listener's own PID and start time are kept only while that list holds the PID: a listener
+                    that ended at once (a taken port) and whose PID another process got is not taken for it.
   The probe (Start-TestSshd's last step): (a) `ssh -G -F <config> <host>` with Windows' own ssh.exe and with Git's:
   identityfile, userknownhostsfile and globalknownhostsfile inside DIR, hostname 127.0.0.1, the port, identityagent
   none; (b) through a connection, in a `bash -c` shell and in a login shell: pwd, HOME, the SetEnv values letter for
@@ -408,6 +412,7 @@ function Start-TestSshdListener($Sshd) {
     $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
     $start = $null
     try { $start = $p.StartTime } catch {}
+    if (@([HaettyTestJob]::Pids($Sshd.Job)) -notcontains $procId) { $p = $null; $start = $null }
     $end = (Get-Date).AddSeconds(20)
     $up = $false
     while ((Get-Date) -lt $end -and $p -and -not $p.HasExited) {
@@ -473,6 +478,7 @@ function Start-TestSshd {
     Assert-HaettyPath $Dir
     if (Test-Path -LiteralPath $Dir) { throw "sshd.ps1: $Dir exists already: a test folder's name is not used twice" }
     $Dir = [IO.Path]::GetFullPath($Dir)
+    if ($Dir -match '\s') { throw "sshd.ps1: refusing: $Dir has a space in its path: the fixture writes paths into sshd_config and ssh_config and reads them from ``ssh -G`` unquoted, where a space ends one" }
     $rhome = Join-Path $Dir "rhome"; $rtmp = Join-Path $Dir "rtmp"; $keys = Join-Path $Dir "k"
     foreach ($d in $Dir, $keys, $rhome, "$rhome\bin", "$rhome\local", "$rhome\roaming", $rtmp, "$Dir\rstate", "$Dir\rcfg", "$Dir\rclaude", "$Dir\pf", "$Dir\chome") { New-Item -ItemType Directory -Force $d | Out-Null }
     $sys = Join-Path $env:SystemRoot "System32"

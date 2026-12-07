@@ -121,6 +121,11 @@ try {
     $said = ""
     try { [void](Start-TestSshd -Dir $S.Dir) } catch { $said = $_.Exception.Message }
     if ($said -match 'exists already') { Ok "a fixture folder is not used twice" } else { Bad "second use" "not refused: $said" }
+    $spaced = Join-Path $W "with space"
+    $said = ""; $extra = $null
+    try { $extra = Start-TestSshd -Dir (Join-Path $spaced "s") } catch { $said = $_.Exception.Message }
+    if ($extra) { [void](Stop-TestSshd $extra) }
+    if (-not $extra -and $said -match 'refusing: .* has a space in its path' -and -not (Test-Path -LiteralPath $spaced)) { Ok "a fixture folder with a space in its path is refused before anything is made (sshd_config and ssh_config would end the path at the space)" } else { Bad "space" "started: $([bool]$extra); something was made: $(Test-Path -LiteralPath $spaced); $(Plain (($said -split "`r?`n")[0]))" }
 
     if ($Exe) {
         $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
