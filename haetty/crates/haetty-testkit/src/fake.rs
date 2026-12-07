@@ -137,6 +137,9 @@ public static class FakeAsking {
     [DllImport("kernel32.dll")] static extern uint GetFileType(IntPtr h);
     [DllImport("kernel32.dll")] static extern uint GetConsoleProcessList(uint[] list, uint count);
     [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint mode);
+    [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint mode);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     static string Arg(string[] a, string name, string otherwise) {
         for (int i = 0; i + 1 < a.Length; i++) if (a[i] == name) return a[i + 1];
@@ -169,6 +172,9 @@ public static class FakeAsking {
             File.Delete(mine + ".found");
             File.Move(mine + ".tmp", mine + ".found");
         } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        IntPtr keys = CreateFileW("CONIN$", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+        uint mode;
+        if (keys != new IntPtr(-1) && GetConsoleMode(keys, out mode)) SetConsoleMode(keys, mode & ~7u);
         string before = Arg(a, "--before", "");
         if (before.Length > 0) _cputws(before.Replace("\\n", "\n"));
         string secret = Arg(a, "--secret", "");
@@ -287,7 +293,8 @@ pub fn args_recording(exe: &Path) -> PathBuf {
 
 /// Makes `exe` a console program that asks the way Windows' `ssh.exe` asks for a passphrase: it writes the question
 /// on its console and reads the answer from its console key by key, without echo, whatever its standard handles are
-/// (Backspace takes a key back; Ctrl+C ends it with 255). Its arguments: `--prompt TEXT` (`{n}` in it is the
+/// (Backspace takes a key back; Ctrl+C ends it with 255). Its console input is raw from its start, so a key sent
+/// between a question and the read waits for the read (`ssh.exe`'s own console mode there is not known). Its arguments: `--prompt TEXT` (`{n}` in it is the
 /// question's number, so a question asked again reads differently); `--before TEXT` and `--after TEXT`, written on
 /// the console before the first question and after the right answer (`\n` in them is a line break); `--secret TEXT`;
 /// `--tries N` (3; with 0 it asks nothing and goes on as after the right answer); `--pipe NAME`. After the right
