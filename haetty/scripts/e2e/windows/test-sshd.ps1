@@ -5,7 +5,10 @@
     pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
 
   Checks: the listener starts and the fixture's probe passes (its lines are printed); listener.pid; a command's output
-  and exit code and a Windows program's environment through Windows' own ssh.exe and through Git's; the second key
+  and exit code and a Windows program's environment through Windows' own ssh.exe and through Git's; a login with a
+  terminal (-tt: tty, stty, the exit code) through both, and a Windows program in such a login while no process of
+  the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let
+  the check pass blind); the second key
   and its passphrase; with -Exe, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev
   instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays,
   the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays)
@@ -72,7 +75,25 @@ try {
         if ($r.Rc -eq 3 -and $r.Out.Trim() -eq "over-ssh") { Ok "$($c.Name): a command's output and its exit code (3) come back" } else { Bad "$($c.Name) command" "exit $($r.Rc), output '$($r.Out.Trim())', $(Last-Line $r.Err)" }
         $r = Invoke-TestSsh $S $c.Path @($S.HostAlias, "cmd.exe //c set LOCALAPPDATA")
         if ($r.Rc -eq 0 -and $r.Out.Trim() -eq "LOCALAPPDATA=$($S.RemoteEnv.LOCALAPPDATA)") { Ok "$($c.Name): a Windows program started by a login has LOCALAPPDATA in the fixture's folder" } else { Bad "$($c.Name) LOCALAPPDATA" "exit $($r.Rc), '$(Plain $r.Out.Trim())', $(Last-Line $r.Err)" }
+        $r = Invoke-TestSsh $S $c.Path @("-tt", $S.HostAlias, "tty; stty size; exit 5")
+        $o = @($r.Out -split "`r?`n" | Where-Object { $_ })
+        if ($r.Rc -eq 5 -and $o.Count -eq 2 -and $o[0] -match '^/dev/pty\d+$' -and $o[1] -match '^\d+ \d+$') { Ok "$($c.Name): a login with a terminal (-tt): tty says $($o[0]), stty size '$($o[1])' (ssh's own input is no terminal here), the exit code 5 comes back" } else { Bad "$($c.Name) terminal" "exit $($r.Rc), '$(Plain ($o -join ' / '))', $(Last-Line $r.Err)" }
     }
+
+    $onDesktop = @(Get-TestSshdWindows).Count
+    $through = $clients[0]
+    $h = Start-TestSsh $S $through.Path @("-tt", $S.HostAlias, 'cmd.exe //c "echo native-ran & ping -n 3 127.0.0.1 > NUL"')
+    $shown = @{}; $programs = @{}
+    $end = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $end -and -not $h.Process.HasExited) {
+        foreach ($one in @(Get-TestSshdProcesses $S)) { $programs[$one.Name] = 1 }
+        foreach ($one in @(Get-TestSshdWindows $S)) { $shown[($one -replace '^\d+ ', '')] = 1 }
+        Start-Sleep -Milliseconds 50
+    }
+    $r = Complete-TestSshdTool $h 15000
+    if ($r.Rc -eq 0 -and $r.Out -match 'native-ran' -and $programs.ContainsKey("cmd") -and -not $shown.Count -and $onDesktop) {
+        Ok "$($through.Name): a Windows program in a login with a terminal ran, and no process of the fixture showed a window meanwhile (in its job: $(($programs.Keys | Sort-Object) -join ', '); visible windows of all processes on this desktop: $onDesktop)"
+    } else { Bad "window" "exit $($r.Rc); output has native-ran: $($r.Out -match 'native-ran'); in the job: $(($programs.Keys | Sort-Object) -join ', '); windows of the fixture's processes: $(($shown.Keys | Sort-Object) -join ', '); visible windows of all processes: $onDesktop" }
 
     $open = Complete-TestSshdTool (Start-TestSshdTool $tools.Keygen @("-y", "-P", "pass phrase b1", "-f", ($S.LockedKey -replace '\\', '/')) $S.ListenerEnvironment -OnlyEnvironment)
     $shut = Complete-TestSshdTool (Start-TestSshdTool $tools.Keygen @("-y", "-P", "not it", "-f", ($S.LockedKey -replace '\\', '/')) $S.ListenerEnvironment -OnlyEnvironment)

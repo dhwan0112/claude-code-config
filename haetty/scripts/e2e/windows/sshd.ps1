@@ -20,6 +20,9 @@
   Stop-TestSshdListener $S, Start-TestSshdListener $S, Restart-TestSshdListener $S
                                 the listener alone, on the same port; connections that are up stay up
   Get-TestSshdConnection $S, Get-TestSshdProcesses $S
+  Get-TestSshdWindows $S        the visible top-level windows of the fixture's processes, as "<pid> <class>" (none is
+                                the rule); Get-TestSshdWindows without a fixture: those of every process, to see that
+                                the desktop the script runs on lists windows at all
   Invoke-TestSsh $S SSH ARGS [-TimeoutMs N] [-Config FILE]; Start-TestSsh / Complete-TestSshdTool for one that runs
                                 while the test does something else: SSH -F <config> ARGS without a window, the
                                 client's HOME and USERPROFILE in DIR, no agent, no askpass
@@ -52,7 +55,11 @@
                     reads only its first SetEnv line, so they are one line, and a backslash is written twice.
     the client      ssh_config names IdentityFile, IdentitiesOnly yes, IdentityAgent none, UserKnownHostsFile and
                     GlobalKnownHostsFile in DIR; a private key file has one access entry, the user's (icacls), which
-                    Windows' own ssh.exe demands.
+                    Windows' own ssh.exe demands. For Windows' own ssh.exe those lines are the whole isolation: it
+                    takes `~` from the account's profile folder whatever HOME and USERPROFILE say (seen with
+                    `ssh -G`), so a test never starts it without -F and never with a config that lacks them
+                    (Test-TestSshConfigIsolation first). Git's ssh.exe takes `~` from HOME, then
+                    HOMEDRIVE+HOMEPATH, then USERPROFILE, and gets HOME = DIR\chome besides.
     the processes   the listener is started in a job object of this fixture (no breakaway, so MSYS keeps every
                     program of a login in it; the job ends them all when the calling PowerShell ends, however it
                     ends). A Windows parent PID is useless here: MSYS replaces a process on exec, so the parent of
@@ -70,6 +77,10 @@
   /usr/local/bin, /usr/bin and /bin before the PATH above and sets LANG from Windows' language. /tmp is MSYS's
   `usertemp` mount, kept in memory that every MSYS program of the user shares: it is the person's real temp folder
   whenever any Git Bash runs, so nothing on the remote side may name /tmp (TMP, TEMP and TMPDIR are in DIR).
+  A login with a terminal (`ssh -t`; -tt when ssh's own input is no terminal, and the size is then 0 0) has an MSYS
+  pty (/dev/pty0, `stty` works). A Windows program started there gets a pseudo console of MSYS's making: a
+  conhost.exe and a cygwin-console-helper.exe join the fixture's job, and that console's `ESC [ 6 n` (it asks the
+  terminal for the cursor) reaches the client before the program's output. None of it shows a window.
   Started from an elevated PowerShell the listener and every login are elevated.
 #>
 if (-not (Get-Command Assert-HaettyPath -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot "..\..\test-guard.ps1") }
@@ -90,6 +101,20 @@ public static class HaettyTestJob {
   [DllImport("kernel32.dll", SetLastError = true)] static extern uint ResumeThread(IntPtr thread);
   [DllImport("kernel32.dll", SetLastError = true)] static extern bool TerminateProcess(IntPtr process, uint code);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+  public static string[] VisibleWindows(int[] pids) {
+    System.Collections.Generic.List<string> found = new System.Collections.Generic.List<string>();
+    EnumWindows(delegate(IntPtr h, IntPtr l) {
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      if (IsWindowVisible(h) && (pids == null || Array.IndexOf(pids, (int)pid) >= 0)) { StringBuilder c = new StringBuilder(128); GetClassNameW(h, c, 128); found.Add(pid + " " + c); }
+      return true;
+    }, IntPtr.Zero);
+    return found.ToArray();
+  }
   static Exception Last(string what) { int e = Marshal.GetLastWin32Error(); return new System.ComponentModel.Win32Exception(e, what + ": error " + e); }
   public static IntPtr Create() {
     IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
@@ -307,6 +332,12 @@ function Get-TestSshdProcesses($Sshd) {
         if (-not $p) { continue }
         try { [pscustomobject]@{ Id = $id; Start = $p.StartTime; Path = $p.Path; Name = $p.ProcessName } } catch {}
     }
+}
+
+function Get-TestSshdWindows($Sshd = $null) {
+    if (-not $Sshd) { return @([HaettyTestJob]::VisibleWindows($null)) }
+    if ($Sshd.Job -eq [IntPtr]::Zero) { return @() }
+    @([HaettyTestJob]::VisibleWindows([int[]]@([HaettyTestJob]::Pids($Sshd.Job))))
 }
 
 function Get-TestSshdConnection($Sshd) {
