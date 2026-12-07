@@ -16,7 +16,7 @@
 # tailscale.exe outside the run; from the complete one each half is refused again (ProgramW6432,
 # ProgramFiles(x86), CommonProgramW6432, HOMEDRIVE+HOMEPATH, HOME, LOCALAPPDATA outside; a tailscale.exe or a
 # haetty.exe on PATH outside; no HAETTY_SSH_CONFIG, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM; SSH_AUTH_SOCK set;
-# CLAUDE_CONFIG_DIR outside); NUL and GIT_CONFIG_NOSYSTEM pass; Restore-HaettyEnv removes what was unset; `ssh -G`
+# CLAUDE_CONFIG_DIR outside; PSModulePath with a folder of the real profile); NUL and GIT_CONFIG_NOSYSTEM pass; Restore-HaettyEnv removes what was unset; `ssh -G`
 # with Windows' and Git's ssh.exe and the guard's HAETTY_SSH_CONFIG names an identity and known_hosts files inside
 # the run and no agent.
 $ErrorActionPreference = "Stop"
@@ -158,6 +158,7 @@ $cases = [ordered]@{
     'no-git-system' = { Remove-Item env:GIT_CONFIG_SYSTEM }
     'agent-socket' = { $env:SSH_AUTH_SOCK = 'x' }
     'claude-config-outside' = { $env:CLAUDE_CONFIG_DIR = "$outside\pf" }
+    'module-path-in-real-profile' = { $env:PSModulePath = "$env:HAETTY_REAL_HOME\Documents\WindowsPowerShell\Modules;$env:PSModulePath" }
 }
 $complete = Save-HaettyEnv
 foreach ($name in $cases.Keys) {
@@ -195,7 +196,7 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     $out = Invoke-Child $shell $halves
     $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
         @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'home-outside', 'localappdata-outside', 'tailscale-on-path',
-            'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside' | ForEach-Object { "CASE $_ REFUSE" })
+            'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside', 'module-path-in-real-profile' | ForEach-Object { "CASE $_ REFUSE" })
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
     }

@@ -30,7 +30,8 @@
 # HAETTY_SSH_CONFIG (a config whose `Host *` names an identity, known_hosts files and no agent in the run directory),
 # GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM (empty files; NUL is taken as well); SSH_AUTH_SOCK, SSH_AGENT_PID,
 # CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME outside it are removed; PATH loses the folders outside the run directory and
-# CARGO_TARGET_DIR that hold a tailscale or a haetty.exe. CARGO_HOME, RUSTUP_HOME, HAETTY_TOOLS and
+# CARGO_TARGET_DIR that hold a tailscale or a haetty.exe, PSModulePath those in the real profile (Windows
+# PowerShell would load modules from the person's Documents). CARGO_HOME, RUSTUP_HOME, HAETTY_TOOLS and
 # ZIG_GLOBAL_CACHE_DIR are pinned first to the real ones (HAETTY_REAL_*), which the toolchain needs. Then
 # Assert-HaettyRunEnv starts cmd.exe (64-bit, and 32-bit where Windows has it) and throws unless what that child sees
 # passes Get-HaettyRunEnvRefusal. Save-HaettyEnv and Restore-HaettyEnv keep and put back the family (an unset one is
@@ -254,7 +255,7 @@ function Get-HaettyRunEnvNames {
     "ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "CommonProgramFiles", "CommonProgramW6432", "CommonProgramFiles(x86)",
     "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "LOCALAPPDATA", "APPDATA", "HAETTY_SSH_CONFIG", "GIT_CONFIG_GLOBAL",
     "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "SSH_AUTH_SOCK", "SSH_AGENT_PID", "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME", "PATH",
-    "CARGO_HOME", "RUSTUP_HOME", "HAETTY_TOOLS", "ZIG_GLOBAL_CACHE_DIR"
+    "PSModulePath", "CARGO_HOME", "RUSTUP_HOME", "HAETTY_TOOLS", "ZIG_GLOBAL_CACHE_DIR"
 }
 
 function Save-HaettyEnv([string[]]$Also = @()) {
@@ -337,6 +338,7 @@ function Set-HaettyRunEnv {
             if (-not (Test-HaettyMayHoldHaetty $d $run) -and (Test-Path -LiteralPath (Join-Path $d "haetty.exe") -PathType Leaf)) { continue }
             $d
         }) -join ';'
+    if ($env:PSModulePath) { $env:PSModulePath = @(($env:PSModulePath -split ';') | Where-Object { $_ -and -not (Test-HaettyInside $_ $realHome) }) -join ';' }
     Assert-HaettyRunEnv
 }
 
@@ -370,6 +372,9 @@ function Get-HaettyRunEnvRefusal([hashtable]$Seen, [string]$Run, [switch]$Wow64)
     }
     foreach ($k in "SSH_AUTH_SOCK", "SSH_AGENT_PID") { if ($Seen.ContainsKey($k)) { $why += "$k is set" } }
     foreach ($k in "CLAUDE_CONFIG_DIR", "XDG_CONFIG_HOME") { if ($Seen[$k] -and -not (& $inside $k)) { $why += "$k is '$($Seen[$k])', outside the run directory" } }
+    foreach ($d in ("" + $Seen["PSMODULEPATH"]) -split ';') {
+        if ($d -and $env:HAETTY_REAL_HOME -and (Test-HaettyInside $d $env:HAETTY_REAL_HOME)) { $why += "PSModulePath holds a folder of the real profile: $d" }
+    }
     foreach ($d in ("" + $Seen["PATH"]) -split ';') {
         if (-not $d -or -not (Test-HaettyAbsolute $d) -or (Test-HaettyInside $d $Run)) { continue }
         if (Test-HaettyTailscaleIn $d) { $why += "PATH holds a tailscale outside the run directory: $d" }
