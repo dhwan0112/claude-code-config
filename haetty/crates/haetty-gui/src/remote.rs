@@ -46,10 +46,11 @@ pub fn check(host: &str, set: &SshHost) -> (String, i32) {
         return (e, 2);
     }
     let rc = crate::hosts::resolve(host).is_some_and(|r| r.remote_command);
-    let cmd = match bridge_command(host, set, true, rc) {
+    let mut cmd = match bridge_command(host, set, true, rc) {
         Ok(c) => c,
         Err(e) => return (e, 2),
     };
+    crate::hosts::without_console_window(&mut cmd);
     let sp = match Spawned::start(cmd) {
         Ok(s) => s,
         Err(e) => return (format!("{host}: ssh: {e}"), 1),

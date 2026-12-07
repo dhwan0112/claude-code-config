@@ -202,7 +202,29 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
+/// Windows: `c` starts without a console when this process has no console window to show its questions in. A console
+/// program that a windowed program (the release `haetty.exe`) starts gets a console of its own otherwise, and with it
+/// a window on the person's screen; and a console without a window (`CREATE_NO_WINDOW`) keeps a question such as
+/// ssh's passphrase prompt waiting for an answer nobody can give, where without a console ssh ends with its own line.
+pub(crate) fn without_console_window(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetConsoleWindow() -> *mut core::ffi::c_void;
+        }
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        // SAFETY: plain Win32 call without arguments.
+        if unsafe { GetConsoleWindow() }.is_null() {
+            std::os::windows::process::CommandExt::creation_flags(c, DETACHED_PROCESS);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = c;
+}
+
 pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+    without_console_window(&mut c);
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {

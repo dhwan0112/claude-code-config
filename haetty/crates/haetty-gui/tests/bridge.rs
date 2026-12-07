@@ -536,6 +536,87 @@ fn the_daemon_s_endpoint_carries_a_write_beside_a_waiting_read_and_ends_with_eit
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// A stand-in `ssh.exe` that connects nowhere: it notes its console (its window, the processes on it) and its
+/// arguments in `<exe>.notes`, answers `-G` with a host's values and otherwise ends with 255 and a line of its own.
+#[cfg(windows)]
+const CONSOLE_NOTING_SSH: &str = r#"using System; using System.IO; using System.Text; using System.Runtime.InteropServices;
+public static class ConsoleNotingSsh {
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("kernel32.dll")] static extern uint GetConsoleProcessList(uint[] list, uint count);
+    public static int Main(string[] a) {
+        IntPtr w = GetConsoleWindow();
+        uint n = GetConsoleProcessList(new uint[64], 64);
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        string line = "window=" + (w == IntPtr.Zero ? "none" : "0x" + w.ToInt64().ToString("x")) + " consoles=" + n + " args=" + string.Join(" ", a);
+        File.AppendAllText(self + ".notes", line + "\n", new UTF8Encoding(false));
+        if (Array.IndexOf(a, "-G") >= 0) { Console.Out.Write("hostname 127.0.0.1\nuser test\nport 22\n"); return 0; }
+        Console.Error.WriteLine("stand-in ssh: no connection is made");
+        return 255;
+    }
+}
+"#;
+
+#[cfg(windows)]
+#[test]
+fn remote_check_starts_ssh_without_a_console_and_ends_with_ssh_s_line() {
+    let dir = haetty_testkit::run_dir("bridge-console");
+    let bin_dir = dir.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let (cs, ssh) = (dir.join("ssh.cs"), bin_dir.join("ssh.exe"));
+    std::fs::write(&cs, CONSOLE_NOTING_SSH).unwrap();
+    let q = |p: &Path| p.display().to_string().replace('\'', "''");
+    let built = Command::new(haetty_testkit::fake::powershell())
+        .args(["-NoProfile", "-NonInteractive", "-Command"])
+        .arg(format!(
+            "Add-Type -TypeDefinition ([IO.File]::ReadAllText('{}')) -OutputAssembly '{}' -OutputType ConsoleApplication",
+            q(&cs),
+            q(&ssh)
+        ))
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(ssh.exists(), "the stand-in ssh.exe: {}", String::from_utf8_lossy(&built.stderr));
+    let cfg = dir.join("cfg");
+    std::fs::create_dir_all(&cfg).unwrap();
+    std::fs::write(cfg.join("config"), "ssh-host.test-x.daemon = yes\n").unwrap();
+    std::fs::write(dir.join("ssh_config"), "Host test-x\n  HostName 127.0.0.1\n  Port 9\n").unwrap();
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32");
+    let notes = PathBuf::from(format!("{}.notes", ssh.display()));
+
+    for (what, exe) in programs(&dir) {
+        let _ = std::fs::remove_file(&notes);
+        let mut c = Command::new(&exe);
+        c.args(["remote", "check", "test-x"])
+            .env("HAETTY_INSTANCE", "dev")
+            .env("HAETTY_SOCKET", &endpoint(&dir, "bridge-console").0)
+            .env("HAETTY_STATE_DIR", dir.join("state"))
+            .env("HAETTY_CONFIG_DIR", &cfg)
+            .env("HAETTY_SSH_CONFIG", dir.join("ssh_config"))
+            .env("PATH", std::env::join_paths([&bin_dir, &system]).unwrap())
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        std::os::windows::process::CommandExt::creation_flags(&mut c, CREATE_NO_WINDOW);
+        let mut child = Running(c.spawn().unwrap());
+        let mut output = Output::of(child.0.stdout.take().unwrap());
+        let mut errors = Output::of(child.0.stderr.take().unwrap());
+        let code = ended(&mut child.0, SOON);
+        let said = |o: &mut Output| String::from_utf8_lossy(&o.rest(SOON).unwrap_or_default()).trim().to_string();
+        let text = format!("{}{}", said(&mut output), said(&mut errors));
+        assert_eq!(code, Some(1), "{what}: {text}");
+        assert!(text.starts_with("test-x: stand-in ssh: no connection is made ("), "{what}: ssh's own line: {text}");
+        let seen = std::fs::read_to_string(&notes).unwrap_or_default();
+        let lines: Vec<&str> = seen.lines().collect();
+        assert_eq!(lines.len(), 2, "{what}: `ssh -G` and the bridge's ssh: {seen}");
+        assert!(lines[0].contains(" -G -- test-x") && lines[1].contains("bridge --observe"), "{what}: {seen}");
+        for l in &lines {
+            assert!(l.starts_with("window=none consoles=0 "), "{what}: an ssh with a console: {l}");
+        }
+        println!("{what} ({}): {text}; ssh: {}", exe.display(), lines.join(" | "));
+    }
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 #[cfg(unix)]
 struct Sshd {
     pid: u32,
