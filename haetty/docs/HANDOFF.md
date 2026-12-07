@@ -53,8 +53,8 @@ Stages:
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-05-pw4` are merged (last `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
   [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`).
-  - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
-    PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
+  - **In progress, paused 2026-12-07 (not pushed):** PW5 on the PC's local `haetty/pw5`; the resume point and the
+    lanes' state are in [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md). The lines below are not updated yet.
   - **Owed on an empty desk** (PW4's record, "For the person: what to run"): `coordinator`, `real-claude`, `update`
     again; the two ten-minute soaks with the short soak's numbers, and on `8ba1dcc`'s build; `connections` (never
     run); a window that is not elevated; a display scale other than 100 %.
