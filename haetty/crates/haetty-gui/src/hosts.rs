@@ -4,6 +4,7 @@
 //! a connection is the system's `ssh` in a tab. Nothing here writes a file, handles a key or a password, turns on
 //! agent forwarding or forwards a port; `tailscale` is only asked for its status.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,13 +34,44 @@ pub fn on_path(name: &str) -> bool {
     std::env::split_paths(&path).any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
 }
 
-/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`.
+/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`, with the `~` of the `ssh` on `PATH`. On
+/// Windows that is the profile folder (`USERPROFILE`) for Windows' own `ssh.exe`, which takes it from the account
+/// whatever `HOME` says, and `HOME`, then `HOMEDRIVE` with `HOMEPATH`, then `USERPROFILE` for an `ssh.exe` of Git for
+/// Windows, MSYS2 or Cygwin.
 pub fn config_path() -> Option<PathBuf> {
     if let Some(p) = haetty_proto::product::env_os("SSH_CONFIG") {
         return Some(p.into());
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(Path::new(&home).join(".ssh").join("config"))
+    let home = tilde().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))?;
+    Some(home.join(".ssh").join("config"))
+}
+
+fn tilde() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let posix_layer = std::env::var_os("PATH").is_some_and(|path| posix_layer_ssh(&path));
+        return windows_tilde(posix_layer, |name| std::env::var_os(name));
+    }
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+fn windows_tilde(posix_layer: bool, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
+    let home = if posix_layer {
+        let drive_and_path = set("HOMEDRIVE").zip(set("HOMEPATH")).map(|(mut drive, path)| {
+            drive.push(path);
+            drive
+        });
+        set("HOME").or(drive_and_path).or_else(|| set("USERPROFILE"))
+    } else {
+        set("USERPROFILE").or_else(|| set("HOME"))
+    };
+    home.map(PathBuf::from)
+}
+
+fn posix_layer_ssh(path: &OsStr) -> bool {
+    std::env::split_paths(path)
+        .find(|dir| dir.join("ssh.exe").is_file())
+        .is_some_and(|dir| ["msys-2.0.dll", "cygwin1.dll"].iter().any(|dll| dir.join(dll).is_file()))
 }
 
 fn is_pattern(name: &str) -> bool {
@@ -107,7 +139,7 @@ fn include_files(word: &str, base: &Path, home: Option<&Path>) -> Vec<PathBuf> {
 /// `!name`) and `Match` blocks name no host.
 pub fn config_hosts(path: &Path) -> Vec<String> {
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = tilde();
     let mut out = vec![];
     read_hosts(path, &base, home.as_deref(), 0, &mut out);
     out
@@ -481,6 +513,12 @@ pub fn short(host: &str) -> &str {
     host.rsplit_once('@').map_or(host, |(_, h)| h)
 }
 
+/// A tab's program ended as `ssh` does when its connection failed or dropped: it is `ssh` with a host, and its exit
+/// code is [`LOST`].
+pub fn lost(program: &str, args: &[String], exit_code: Option<u32>) -> bool {
+    exit_code == Some(LOST) && host_of(program, args).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -653,5 +691,84 @@ mod tests {
         assert_eq!(host_of("sshd", &v(&["box"])), None);
         assert_eq!(host_of("zsh", &v(&["box"])), None);
         assert_eq!(short("kim@box"), "box");
+    }
+
+    #[test]
+    fn only_an_ssh_tab_that_ended_with_255_lost_its_connection() {
+        let connection = v(&["-F", "c", "-t", "--", "box", "exec env \"$SHELL\" -l"]);
+        assert!(lost("ssh", &connection, Some(LOST)));
+        assert!(lost("C:\\Windows\\System32\\OpenSSH\\ssh.exe", &connection, Some(255)));
+        for code in [Some(0), Some(3), Some(254), Some(256), Some(u32::MAX), None] {
+            assert!(!lost("ssh", &connection, code), "{code:?} is the remote program's own end, or no code at all");
+        }
+        assert!(!lost("cmd.exe", &v(&["/c", "exit 255"]), Some(LOST)), "another program's 255");
+        assert!(!lost("ssh", &v(&["-V"]), Some(LOST)), "ssh without a host");
+    }
+
+    fn made_up(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
+        move |name| vars.iter().find(|(k, _)| *k == name).map(|(_, value)| OsString::from(value))
+    }
+
+    #[test]
+    fn two_made_up_homes_and_the_one_each_ssh_reads_its_config_from() {
+        const A: &str = r"C:\made-up\a";
+        const B: &str = r"D:\made-up\b";
+        let all = &[("USERPROFILE", A), ("HOME", B), ("HOMEDRIVE", "E:"), ("HOMEPATH", r"\made-up\c")];
+        assert_eq!(windows_tilde(false, made_up(all)), Some(A.into()), "Windows' own ssh.exe: the profile folder");
+        assert_eq!(windows_tilde(true, made_up(all)), Some(B.into()), "Git's ssh.exe: HOME first");
+        let no_home = &[("USERPROFILE", A), ("HOME", ""), ("HOMEDRIVE", "E:"), ("HOMEPATH", r"\made-up\c")];
+        assert_eq!(windows_tilde(true, made_up(no_home)), Some(r"E:\made-up\c".into()), "then HOMEDRIVE and HOMEPATH");
+        assert_eq!(windows_tilde(false, made_up(no_home)), Some(A.into()));
+        let half = &[("USERPROFILE", A), ("HOMEDRIVE", "E:")];
+        assert_eq!(windows_tilde(true, made_up(half)), Some(A.into()), "then the profile folder");
+        let only_home = &[("HOME", B)];
+        assert_eq!(windows_tilde(false, made_up(only_home)), Some(B.into()), "without a profile folder, what there is");
+        assert_eq!(windows_tilde(false, made_up(&[])), None);
+        assert_eq!(windows_tilde(true, made_up(&[])), None);
+    }
+
+    #[test]
+    fn the_first_ssh_of_path_is_a_posix_layer_s_when_its_dll_is_beside_it() {
+        let dir = haetty_testkit::run_dir("hosts-ssh-kind");
+        let layout: [(&str, &[&str]); 5] = [
+            ("none", &[]),
+            ("own", &["ssh.exe"]),
+            ("git", &["ssh.exe", "msys-2.0.dll"]),
+            ("cygwin", &["ssh.exe", "cygwin1.dll"]),
+            ("dll-alone", &["msys-2.0.dll"]),
+        ];
+        for (folder, files) in layout {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            for f in files {
+                std::fs::write(dir.join(folder).join(f), "").unwrap();
+            }
+        }
+        let path = |folders: &[&str]| std::env::join_paths(folders.iter().map(|f| dir.join(f))).unwrap();
+        assert!(!posix_layer_ssh(&path(&["none", "own", "git"])), "Windows' own comes first");
+        assert!(posix_layer_ssh(&path(&["none", "git", "own"])), "Git's comes first");
+        assert!(posix_layer_ssh(&path(&["cygwin", "own"])));
+        assert!(
+            !posix_layer_ssh(&path(&["dll-alone", "own", "git"])),
+            "a DLL without an ssh.exe beside it says nothing"
+        );
+        assert!(!posix_layer_ssh(&path(&["none"])), "no ssh.exe at all");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_include_s_tilde_is_the_home_given() {
+        let dir = haetty_testkit::run_dir("hosts-include-home");
+        std::fs::create_dir_all(dir.join("home/.ssh/more")).unwrap();
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::fs::write(dir.join("home/.ssh/more/one.conf"), "Host included\n").unwrap();
+        std::fs::write(dir.join("elsewhere/config"), "Include ~/.ssh/more/*.conf\nHost named\n").unwrap();
+        let (config, base, home) = (dir.join("elsewhere/config"), dir.join("elsewhere"), dir.join("home"));
+        let mut hosts = vec![];
+        read_hosts(&config, &base, Some(home.as_path()), 0, &mut hosts);
+        assert_eq!(hosts, v(&["included", "named"]));
+        let mut without = vec![];
+        read_hosts(&config, &base, None, 0, &mut without);
+        assert_eq!(without, v(&["named"]), "no home: such an Include names no file");
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

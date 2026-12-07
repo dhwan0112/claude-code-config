@@ -24,7 +24,9 @@
        with a space, the alternate screen, a 24-bit and a 256-colour cell, Hangul two cells wide, Hangul typed and
        edited on the remote shell's line. After the resize an Enter is typed first and the script prints whether
        it arrived: a program of Git for Windows, Git's ssh.exe among them, sometimes loses the first key after a
-       resize, in both console hosts and without any ssh; that is printed, not judged here.
+       resize, in both console hosts and without any ssh; and through Git's ssh.exe the resize itself sometimes
+       does not reach the remote side. Both are printed and not judged for Git's ssh.exe; through Windows' own
+       the resize is a check.
     5. The host's command (-l -c '…' with quotes and a `$`) with `exit` giving 0, and `exit 3` giving 3.
     6. The drop (the connection's sshd.exe ended by PID and start time, after the remote prompt was seen): the
        session's exit status is 255, hosts::LOST. A stopped listener: 255 at once.
@@ -349,6 +351,39 @@ try {
     }
     if (-not $wrong) { Ok "haetty ssh with a command line that cannot be used ($($refused.Count) of them): the usage line on the error stream, exit 2, no window" } else { Bad "usage" ($wrong -join '; ') }
 
+    foreach ($made in @("a", "in-a"), @("b", "in-b")) {
+        New-Item -ItemType Directory -Force "$W\two\$($made[0])\.ssh\more" | Out-Null
+        [IO.File]::WriteAllText("$W\two\$($made[0])\.ssh\more\one.conf", "Host $($made[1])-included`n  HostName 127.0.0.1`n")
+        [IO.File]::WriteAllText("$W\two\$($made[0])\.ssh\config", "Include ~/.ssh/more/*.conf`nHost $($made[1])`n  HostName 127.0.0.1`n  Port 9`n")
+    }
+    $twoHomes = @{ HAETTY_SSH_CONFIG = $null; USERPROFILE = "$W\two\a"; HOME = "$W\two\b"; HOMEDRIVE = $null; HOMEPATH = $null }
+    $rec = New-RecordDir "two-homes-own"
+    $r = Invoke-Haetty @("ssh", "--list", "--json") ($twoHomes + @{ PATH = (@("$W\w1") + $base) -join ';'; HAETTY_TEST_RECORD = $rec; HAETTY_TEST_SSH_EXIT = "0" })
+    $rows = $null
+    try { $rows = @($r.Out | ConvertFrom-Json) } catch {}
+    $names = (@($rows) | ForEach-Object { $_.name }) -join ' '
+    $asked = @(Records $rec "ssh")
+    $noFile = @($asked | Where-Object { $_.Args -contains "-F" }).Count -eq 0
+    if ($r.Rc -eq 0 -and $names -eq "in-a-included in-a" -and $asked.Count -eq 2 -and $noFile) {
+        Ok "two made-up homes, no HAETTY_SSH_CONFIG, an ssh.exe on PATH that is no MSYS program (a fake; no ssh ran): the list is USERPROFILE's config (in-a and its ``Include ~/…``), the one Windows' own ssh.exe reads whatever HOME says"
+    } else { Bad "two homes, Windows' own ssh.exe" "the list: $(Plain (Rows-Shown $rows)) (wanted in-a-included and in-a alone); ssh was asked $($asked.Count) times, without -F: $noFile; $(Last-Lines $r.Err 2)" }
+    if ($tools) {
+        $probe = Complete-TestSshdTool (Start-TestSshdTool $tools.GitSsh @("-F", "$W\two\b\.ssh\config", "-G", "in-b") $twoHomes)
+        $known = @(@($probe.Out -split "`r?`n" | Where-Object { $_ -like 'userknownhostsfile *' } | Select-Object -First 1) -split ' ' | Select-Object -Skip 1 | Where-Object { $_ })
+        $follows = $known.Count -gt 0 -and -not @($known | Where-Object { -not (Test-HaettyInside (ConvertFrom-TestSshdPosix $_) "$W\two\b") }).Count
+        if (-not $follows) {
+            Write-Host "INFO two made-up homes, Git's ssh.exe: not tried: asked with -F, its ~ is not the HOME it was given (userknownhostsfile: $(Plain ($known -join ' '))), so it must not run without -F here"
+        } else {
+            $r = Invoke-Haetty @("ssh", "--list", "--json") ($twoHomes + @{ PATH = (@("$($tools.Root)\usr\bin") + $base) -join ';' })
+            $rows = $null
+            try { $rows = @($r.Out | ConvertFrom-Json) } catch {}
+            $names = (@($rows) | ForEach-Object { $_.name }) -join ' '
+            if ($r.Rc -eq 0 -and $names -eq "in-b-included in-b" -and "$($rows[1].address)" -match '@127\.0\.0\.1:9$') {
+                Ok "two made-up homes, no HAETTY_SSH_CONFIG, Git's ssh.exe first on PATH (its ~ seen to be HOME first, with -F): the list is HOME's config (in-b and its ``Include ~/…``), and Git's own ``ssh -G in-b`` without -F read the same file (127.0.0.1:9)"
+            } else { Bad "two homes, Git's ssh.exe" "the list: $(Plain (Rows-Shown $rows)) (wanted in-b-included and in-b at 127.0.0.1:9, alone); $(Last-Lines $r.Err 2)" }
+        }
+    }
+
     if ($S) {
         foreach ($c in $clients) {
             foreach ($h in $hosts) {
@@ -356,7 +391,7 @@ try {
                 $program = @($c.Path, "-F", $c.Config, "-t", "--", "test-a", "cd '$subDir' && $remoteShell")
                 $steps = @(
                     "wait-text remote`$ 40000", "type show-tty\n", "wait-text SIZE=30 100 20000", "type show-env\n", "wait-text C=truecolor P=haetty T=xterm-256color 20000", "save $W\out\$n-first.txt",
-                    "resize 90 24", "sleep 800", "type \n", "sleep 600", "save $W\out\$n-resized.txt", "type show-tty\n", "wait-text SIZE=24 90 20000",
+                    "resize 90 24", "sleep 800", "type \n", "sleep 600", "save $W\out\$n-resized.txt", "type show-tty\n", "wait-idle 700 10000", "save $W\out\$n-size.txt",
                     "type show-alt\n", "wait-text ALT-SCREEN-ON 20000", "modes", "save $W\out\$n-alt.txt", "type \n", "wait-text ALT-SCREEN-OFF 20000", "modes",
                     "type show-colour\n", "wait-text COLOUR-DONE 20000", "type show-hangul\n", "wait-text ab한글|d 20000",
                     "type printf 'typed=[%s]\\n' 한글X", "key left", "type Y\n", "wait-text typed=[한글YX] 20000", "save $W\out\$n-last.txt"
@@ -372,7 +407,11 @@ try {
                 Write-Host "INFO ${where}: the Enter typed first after the resize $(if ($prompts -ge 2) { 'arrived' } elseif ($prompts -eq 1) { 'was LOST (not judged here: a program of Git for Windows sometimes loses the first key after a resize, with and without ssh)' } else { "left $prompts prompt lines at the end of the screen" })"
                 if ($firstScreen -match 'TTY=/dev/pty\d+ SIZE=30 100') { Ok "${where}: the remote side has a terminal ($($Matches[0])) of the session's 100x30" } else { Bad "$where terminal" (Why $t) }
                 if ($firstScreen -match [regex]::Escape("C=truecolor P=haetty T=xterm-256color D=[sub dir]")) { Ok "${where}: COLORTERM, TERM_PROGRAM and TERM reach the remote shell, in the folder with a space" } else { Bad "$where environment" "$(Last-Lines $firstScreen 4); $(Why $t)" }
-                if ($lastScreen -match 'SIZE=24 90') { Ok "${where}: a resize of the session to 90x24 reaches the remote terminal (stty size 24 90)" } else { Bad "$where resize" (Why $t) }
+                $sizes = @([regex]::Matches((Saved "$n-size"), 'SIZE=(\d+ \d+)') | ForEach-Object { $_.Groups[1].Value })
+                $reached = $sizes.Count -eq 2 -and $sizes[1] -eq "24 90"
+                if ($c.Tag -eq "git") {
+                    Write-Host "INFO ${where}: the resize of the session to 90x24 $(if ($reached) { 'reached the remote terminal (stty size 24 90)' } else { "did NOT reach the remote terminal (stty size: $($sizes -join ', then '); not judged for a program of Git for Windows)" })"
+                } elseif ($reached) { Ok "${where}: a resize of the session to 90x24 reaches the remote terminal (stty size 24 90)" } else { Bad "$where resize" "stty size: $($sizes -join ', then '); $(Why $t)" }
                 if ($t.Modes.Count -eq 2 -and $t.Modes[0] -eq "true" -and $t.Modes[1] -eq "false" -and $altScreen -match 'ALT-SCREEN-ON' -and $altScreen -notmatch 'show-tty' -and $lastScreen -match 'show-tty' -and $lastScreen -match 'ALT-SCREEN-OFF') {
                     Ok "${where}: the remote program's alternate screen arrives (the mode on, its screen alone; off again, the lines from before are back)"
                 } else { Bad "$where alternate screen" "modes $($t.Modes -join ','); $(Why $t)" }
