@@ -28,8 +28,11 @@
   run starts a copy of it from the run folder, never the person's file, and the dev window keeps the person's
   USERPROFILE, HOME, APPDATA, LOCALAPPDATA and CLAUDE_CONFIG_DIR, so Claude Code finds its own login; the script
   reads nothing of the real .claude and logs nothing typed or shown. Before each scenario: not started from inside
-  Claude Code (-Real), and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the script's own keys count);
-  else that scenario is NOT-RUN. One claude start per scenario, at most -MaxRuns (4) per run. No permission question
+  Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
+  script's own keys count); else that scenario is NOT-RUN. Before the first start the claude to start must answer
+  --help (read once, hidden: not one of the runs), else nothing starts. The person's own CLAUDE_* variables (not a
+  running Claude Code's markers) stay for the dev window under -Real. One claude start per scenario, at most
+  -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook. No permission question
   is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is
   pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no
   further start.
@@ -53,6 +56,8 @@ param(
 )
 $script:InClaudeCode = [bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)
 $script:GivenPath = $env:PATH
+$script:PersonClaudeVars = [ordered]@{}
+foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -like 'CLAUDE_*' -and $_.Name -notin @('CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CONFIG_DIR') -and $_.Name -notlike 'CLAUDE_*SESSION*' })) { $script:PersonClaudeVars[$v.Name] = $v.Value }
 $script:Person = [ordered]@{
     USERPROFILE       = $(if ($env:HAETTY_REAL_HOME) { $env:HAETTY_REAL_HOME } else { $env:USERPROFILE })
     HOME              = $(if ($null -ne $env:HAETTY_REAL_HOMEVAR) { $env:HAETTY_REAL_HOMEVAR } else { $env:HOME })
@@ -202,14 +207,17 @@ function Gate {
         while (-not $why.Count -and (Get-HaettyIdleSeconds) -lt $script:MinIdle -and (Get-Date) -lt $until) { Start-Sleep -Seconds 5 }
         $idle = Get-HaettyIdleSeconds
         if ($idle -lt $script:MinIdle) { $why += "the desk is in use (last input $idle s ago; needs $script:MinIdle s)" } else { Info "the desk has been idle $idle s" }
+        $desk = [HW]::InputDesktop()
+        if ($desk -ne "Default") { $why += "the screen is locked (the input desktop is $desk)" }
     }
     if ($why.Count) { return ($why -join "; ") }
     Mark-Sent
     $null
 }
-function Count-Start([string]$Scenario) {
+function Count-Start([string]$Scenario, [switch]$Npm) {
     if ($script:StartedIn -contains $Scenario) { throw "a second claude start in scenario $Scenario" }
     if ($script:Runs -ge $MaxRuns) { throw "more than $MaxRuns claude starts" }
+    if (-not $Npm) { [void](Native-Help) }
     $script:Runs++; $script:StartedIn += $Scenario
     Info "claude start $script:Runs of at most $MaxRuns in this run ($Scenario; $(if ($Real) { 'the real Claude Code' } else { 'a fake' }))"
 }
@@ -238,8 +246,17 @@ function Help-Text {
     $script:Reads++
     Info "claude --help read once (hidden, no session: not one of the runs)"
     $r = Run-Program $script:ClaudePath @("--help") 30000
+    $script:HelpRc = $r.rc
     $script:Help = "$($r.out)$($r.err)"
     $script:Help
+}
+function Native-Help {
+    $h = Help-Text
+    if ($script:HelpRc -ne 0 -or $h -notmatch 'Usage') {
+        $script:Halt = "the claude to start did not answer --help (exit $script:HelpRc)"
+        throw "NOTRUN: $script:Halt"
+    }
+    $h
 }
 function Ensure-Daemon {
     $j = Status-Json
@@ -278,6 +295,7 @@ function Watch-Claude([string]$Sid, $Proc, [int]$Seconds, [switch]$Detached) {
             if (-not (Confirm-RealClaudeTrust $Exe $Sid 15)) { return "trust" }
             $answered = $true; $script:TrustAnswers++
         }
+        if ($kind -ne "trust" -and "$((Session-Of $Sid).claude_session)") { Info "Claude Code's SessionStart hook reached the dev daemon before a known prompt text showed"; return "ready" }
         Start-Sleep -Milliseconds 500
     }
     "timeout"
@@ -351,22 +369,23 @@ function Folder-State([string]$Dir) {
     if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return "none" }
     (@(Get-ChildItem -LiteralPath $Dir -Force -Recurse -Depth 1 -ErrorAction SilentlyContinue | ForEach-Object { "$($_.FullName)|$($_.LastWriteTimeUtc.Ticks)" }) | Sort-Object) -join "`n"
 }
-function Npm-Install([string]$Version) {
+function Npm-Install([string]$Version, [string]$Spec, [string]$Prefix, [switch]$Offline) {
     if (-not $script:NpmCmd) { return "no npm.cmd on PATH" }
     $rc = "$W\npm-userconfig"; [IO.File]::WriteAllText($rc, "")
-    $common = @("--userconfig", $rc, "--cache", "$W\npm-cache", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error")
+    $common = @("--userconfig", $rc, "--cache", "$W\npm-cache", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error") + $(if ($Offline) { @("--offline") } else { @() })
     $global = "$((Run-Program $script:NpmCmd (@("prefix", "-g") + $common) 60000).out)".Trim()
+    if (-not $global) { return "npm prefix -g named no folder" }
     $before = Folder-State $global
-    Info "npm: $(Shown $script:NpmCmd); installing @anthropic-ai/claude-code@$Version into the run folder (install scripts not run)"
-    $r = Run-Program $script:NpmCmd (@("install", "--prefix", "$W\npm", "--ignore-scripts") + $common + @("@anthropic-ai/claude-code@$Version")) 600000
+    Info "npm: $(Shown $script:NpmCmd); installing $(if ($Offline) { 'a local package' } else { $Spec }) into $(Shown $Prefix) (install scripts not run)"
+    $r = Run-Program $script:NpmCmd (@("install", "--prefix", $Prefix, "--ignore-scripts") + $common + @($Spec)) 600000
     if ((Folder-State $global) -ne $before) { return "npm changed its global folder $(Shown $global)" }
     Info "npm's global folder $(Shown $global) is unchanged"
     if ($r.rc -ne 0) { return "npm install ended with $($r.rc) (its log: $W\npm-cache\_logs)" }
-    $pj = $null; try { $pj = Get-Content -Raw -LiteralPath "$W\npm\node_modules\@anthropic-ai\claude-code\package.json" | ConvertFrom-Json } catch {}
+    $pj = $null; try { $pj = Get-Content -Raw -LiteralPath "$Prefix\node_modules\@anthropic-ai\claude-code\package.json" | ConvertFrom-Json } catch {}
     if (-not $pj -or "$($pj.version)" -ne $Version) { return "npm installed no @anthropic-ai/claude-code $Version" }
     $scripts = @("preinstall", "install", "postinstall" | Where-Object { $pj.scripts -and $pj.scripts.$_ })
     if ($scripts.Count) { return "the package has install scripts ($($scripts -join ', ')), which this run does not run" }
-    if (-not (Test-Path -LiteralPath "$W\npm\node_modules\.bin\claude.cmd")) { return "npm made no node_modules\.bin\claude.cmd" }
+    if (-not (Test-Path -LiteralPath "$Prefix\node_modules\.bin\claude.cmd")) { return "npm made no node_modules\.bin\claude.cmd" }
     $null
 }
 function Fake-Npm {
@@ -608,7 +627,7 @@ function Scenario-ide {
         if (Wait-Until { [bool](Log-Match $re) -or [bool](Asked-Now $s.id) } 60000) {
             if (Log-Match $re) { Ok "ide: Claude Code connected to the editor server with the lock's token (the daemon's log)" }
         } else { Bad "ide connect" "no 'editor connection' line for session $($s.id) within 60 s" }
-        if (-not $Real) { if (@(Fake-Log | Where-Object { $_ -match '^ide: connected, initialize answered' }).Count) { Ok "ide: the fake's editor connection got its initialize answered" } else { Bad "ide fake" "$((Fake-Log | Where-Object { $_ -match '^ide' }) -join ' / ')" } }
+        if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^ide: connected, initialize answered' }).Count -gt 0 } 10000) { Ok "ide: the fake's editor connection got its initialize answered" } else { Bad "ide fake" "$((Fake-Log | Where-Object { $_ -match '^ide' }) -join ' / ')" } }
     }
     $asked = Asked-Now $s.id
     if ($asked) { [void](End-Claude $proc); Bad "ide permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ide" "FAIL (asked for permission)"; return }
@@ -673,7 +692,7 @@ function Scenario-mcp {
     $byBytes = $cal.InitOk -and $cal.Written -eq ($cal.InitBytes + $cal.ToolsBytes)
     if ($byBytes) { Info "mcp: the process's written-bytes counter ($($cal.Written)) equals the bytes this script received: it stands for the handshake below" } else { Info "mcp: the written-bytes counter ($($cal.Written)) is not the $($cal.InitBytes + $cal.ToolsBytes) bytes received: no handshake evidence from it" }
     if ($NoWindow -and $Real) { Row "mcp" "NOT-RUN (window step: the tab is a dev window's; -NoWindow)"; return }
-    $help = Help-Text
+    $help = Native-Help
     if (-not $help.Contains("--mcp-config")) { Row "mcp" "NOT-RUN (claude --help lists no --mcp-config)"; return }
     $cargs = @("--model", "haiku", "--mcp-config", $cfg)
     if ($help.Contains("--strict-mcp-config")) { $cargs += "--strict-mcp-config"; Info "mcp: claude --help lists --strict-mcp-config: used, so only this server loads" } else { Info "mcp: claude --help lists no --strict-mcp-config: the person's own MCP servers may load too" }
@@ -716,7 +735,7 @@ function Scenario-mcp {
         if ($enough) { Ok "mcp: haetty mcp wrote $script:McpWritten bytes to claude, at least its initialize answer ($($cal.InitBytes)): the handshake (indirect)" } else { Bad "mcp handshake" "haetty mcp wrote $script:McpWritten bytes, less than its initialize answer ($($cal.InitBytes))" }
         if ($script:McpWritten -ge $cal.InitBytes + $cal.ToolsBytes) { Info "mcp: enough bytes for the tools/list answer too ($($cal.InitBytes + $cal.ToolsBytes))" }
     }
-    if (-not $Real) { if (@(Fake-Log | Where-Object { $_ -match '^mcp haetty-dev: .*initialize answered \d+ bytes, tools/list answered \d+ bytes, [1-9]\d* tools' }).Count) { Ok "mcp: the fake's handshake with haetty mcp (initialize and tools/list answered)" } else { Bad "mcp fake" "$((Fake-Log | Where-Object { $_ -match '^mcp' }) -join ' / ')" } }
+    if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^mcp haetty-dev: .*initialize answered \d+ bytes, tools/list answered \d+ bytes, [1-9]\d* tools' }).Count -gt 0 } 10000) { Ok "mcp: the fake's handshake with haetty mcp (initialize and tools/list answered)" } else { Bad "mcp fake" "$((Fake-Log | Where-Object { $_ -match '^mcp' }) -join ' / ')" } }
     Start-Sleep -Seconds 2
     $asked = Asked-Now $s.id
     if ($asked) { [void](End-Claude $proc); Bad "mcp permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "mcp" "FAIL (asked for permission)"; return }
@@ -729,15 +748,23 @@ function Scenario-npm {
     if ($Real) {
         $v = Claude-Version
         if (-not $v) { Row "npm" "NOT-RUN (the native claude's version is not known without starting it: give -ClaudeVersion X.Y.Z)"; return }
-        $why = Npm-Install $v
+        $why = Npm-Install $v "@anthropic-ai/claude-code@$v" "$W\npm"
         if ($why) { Row "npm" "NOT-RUN ($why)"; return }
         Ok "npm: @anthropic-ai/claude-code@$v installed into the run folder by npm (no install script run; nothing global changed)"
-    } else { Fake-Npm }
+    } else {
+        $pkg = "$W\npm-src\package"; New-Item -ItemType Directory -Force $pkg | Out-Null
+        [IO.File]::WriteAllText("$pkg\package.json", '{"name":"@anthropic-ai/claude-code","version":"9.9.9","bin":{"claude":"cli.js"}}')
+        [IO.File]::WriteAllText("$pkg\cli.js", "#!/usr/bin/env node`nprocess.exit(0)`n")
+        & (Join-Path ([Environment]::GetFolderPath("System")) "tar.exe") -czf "$W\npm-src\package.tgz" -C "$W\npm-src" package
+        $why = Npm-Install "9.9.9" "$W\npm-src\package.tgz" "$W\npm-check" -Offline
+        if ($why) { Bad "npm install step" $why } else { Ok "npm: the install step (the same npm command line, offline from a local package) made claude.cmd without an install script and left npm's global folder unchanged" }
+        Fake-Npm
+    }
     $shim = "$W\npm\node_modules\.bin\claude.cmd"
     Write-Config @("worker-command = $shim")
     Make-Repo; Ensure-Daemon
     [IO.File]::WriteAllText("$W\brief-npm.md", "Reply with the single word ready. Use no tool: read no file and run no command.`n")
-    Count-Start "npm"
+    Count-Start "npm" -Npm
     $r = Run-Cli @("task", "new", "--title", "Reply with the word ready", "--brief", "$W\brief-npm.md", "--model", "haiku", "--repo", $Repo, "--json") -Cwd $Repo
     $j = $null; try { $j = $r.out | ConvertFrom-Json } catch {}
     if (-not $j -or -not $j.session) { Bad "npm task" "task new: exit $($r.rc) $($r.err)"; return }
@@ -797,13 +824,19 @@ try {
     }
     $env:PATH = "$(Split-Path $script:ClaudePath);$env:PATH"
     Set-HaettyClaudeGuard
+    if ($Real -and $script:PersonClaudeVars.Count) {
+        foreach ($k in $script:PersonClaudeVars.Keys) { Set-Item "env:$k" $script:PersonClaudeVars[$k] }
+        Info "the person's own Claude Code variables kept for the dev window: $($script:PersonClaudeVars.Keys -join ', ')"
+    }
     foreach ($n in $Selected) {
         $why = Gate
         if ($why) { Row $n "NOT-RUN ($why)"; continue }
         $script:Rows[$n] = $null
         $f0 = $script:F; $script:FailNames = @()
         Write-Host "== $n"
-        try { & "Scenario-$n" } catch { Script-Error $_ } finally { try { Stop-Gui } catch { Script-Error $_ } }
+        try { & "Scenario-$n" } catch {
+            if ("$($_.Exception.Message)".StartsWith("NOTRUN: ")) { Row $n "NOT-RUN ($($_.Exception.Message.Substring(8)))" } else { Script-Error $_ }
+        } finally { try { Stop-Gui } catch { Script-Error $_ } }
         if (-not $script:Rows[$n]) { Row $n $(if ($script:F -eq $f0) { "PASS" } else { "FAIL ($($script:FailNames -join ', '))" }) }
     }
 } catch { Script-Error $_ } finally {
