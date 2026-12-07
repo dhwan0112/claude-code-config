@@ -28,8 +28,13 @@
   PowerShell 5.1 and PowerShell 7); the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under
   scripts\e2e\windows, and none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and
   fail, replaces count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its
-  self-test tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and haetty-headless.exe import
-  (each must be in System32).
+  self-test tools\test-check-e2e-counters.ps1); the test environments (tools\check-test-env.ps1: no script under
+  scripts\ or tools\ moves ProgramFiles, CommonProgramFiles or USERPROFILE without ProgramW6432,
+  CommonProgramW6432 or HOME, or the other way round; its self-test tools\test-check-test-env.ps1); stripped sizes;
+  the DLLs haetty.exe and haetty-headless.exe import (each must be in System32). The native tests run in
+  Enter-HaettyTestEnv, whose Set-HaettyClaudeGuard (scripts\test-guard.ps1) puts the profile, the ProgramFiles
+  family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside
+  it; the test guard's self-test shows a half one refused.
   Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
   for each of them; exit code: the number of failed steps. The full output of each step:
   $HAETTY_TEST_TMP\gate-win\<step>.log.
@@ -243,6 +248,19 @@ try {
     $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
     Write-Host (Tail $r.Text 1)
     if ($r.Rc -ne 0) { Fail "test-check-e2e-counters" }
+
+    Step "test environments move both of a pair Windows refills from each other (tools\check-test-env.ps1)"
+    $r = Run "test-env.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-test-env.ps1"))
+    $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1(:\d+)?: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test env" }
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try { $r = Run "selftest-check-test-env.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-check-test-env.ps1")) }
+    finally { $env:HAETTY_TEST_TMP = $savedTmp }
+    $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test-check-test-env" }
 
     Step "PowerShell scripts measure idle time against GetTickCount"
     $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |
