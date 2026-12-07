@@ -65,4 +65,4 @@ Remove-Item "$WT\new.txt"; Palette "remove a task"; Keys "{ENTER}" 2000
 if (-not (Test-Path $WT) -and -not (Test-Path "$W\state\tasks\t1.task") -and (RepoGit $R rev-parse -q --verify refs/heads/task/t1-fix-the-parser)) { Ok "removed on command; branch kept" } else { Bad "remove" "worktree $(Test-Path $WT)" }
 Stop-Gui
 Total "orchestrator (Windows)"
-exit $script:F
+exit (Get-HaettyFailed)

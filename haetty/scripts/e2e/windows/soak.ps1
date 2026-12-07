@@ -76,8 +76,8 @@ function Op-Task {
     $script:tasks += $made; $script:tried++
 }
 function Op-Theme { if ($script:themes % 2 -eq 0) { Theme "haetty classic" } else { Theme "IBM 5153 CGA" }; Palette "reload config"; $script:themes++ }
-$f = [Math]::Min(1.0, $Dur / 3600)
-$n = { param($c) [Math]::Max(1, [int][Math]::Round($c * $f)) }
+$scale = [Math]::Min(1.0, $Dur / 3600)
+$n = { param($c) [Math]::Max(1, [int][Math]::Round($c * $scale)) }
 $ops = @("tab") * (& $n 200) + @("detach") * (& $n 50) + @("task") * (& $n 20) + @("theme") * (& $n 10)
 $rng = New-Object System.Random 7; $ops = $ops | Sort-Object { $rng.Next() }
 $gap = [Math]::Max(0, ($Dur - 120 - 1100 * $ops.Count / 280) / $ops.Count)

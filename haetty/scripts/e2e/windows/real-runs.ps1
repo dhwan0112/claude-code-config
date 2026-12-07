@@ -123,7 +123,8 @@ $script:LockPath = $null; $script:FailNames = @(); $script:TrustAnswers = 0; $sc
 $script:NpmCmd = $null
 foreach ($d in ($script:GivenPath -split ';')) { if ($d -and (Test-Path -LiteralPath (Join-Path $d "npm.cmd") -PathType Leaf)) { $script:NpmCmd = Join-Path $d "npm.cmd"; break } }
 
-function Bad($what, $why) { $script:F++; $script:FailNames += "$what"; Write-Host "FAIL $what :: $why" }
+function Fail-Check([string]$What, [string]$Why) { $script:FailNames += $What; Bad $What $Why }
+function Scenario-Error($E) { Fail-Check "script error" "$($E.InvocationInfo.ScriptName):$($E.InvocationInfo.ScriptLineNumber): $($E.Exception.Message)" }
 function Info([string]$Text) { Write-Host "INFO $Text" }
 function Row([string]$Name, [string]$Text) { $script:Rows[$Name] = $Text; Write-Host "RESULT ${Name}: $Text" }
 function Shown([string]$P) {
@@ -315,10 +316,10 @@ function Outcome([string]$Kind, $Proc, [string]$Name) {
     [void](End-Claude $Proc)
     switch ($Kind) {
         "login" { $script:Halt = "no login"; Row $Name "NOT-RUN (no login)" }
-        "permission" { Bad "$Name permission" "Claude Code asked for permission ($script:WatchNote): nothing was pressed, claude was ended by its process handle"; Row $Name "FAIL (asked for permission)" }
-        "trust" { $script:Halt = "the folder-trust question was not answered"; Bad "$Name trust" "Confirm-RealClaudeTrust confirmed nothing; claude was ended by its process handle"; Row $Name "FAIL (the folder-trust question)" }
-        "ended" { $script:Halt = "claude ended before its prompt showed"; Bad "$Name start" "claude ended before its prompt showed ($script:WatchNote)"; Row $Name "FAIL (claude ended at once)" }
-        default { $script:Halt = "no prompt in time"; Bad "$Name prompt" "neither Claude Code's prompt nor a question showed in time; claude was ended by its process handle"; Row $Name "FAIL (no prompt)" }
+        "permission" { Fail-Check "$Name permission" "Claude Code asked for permission ($script:WatchNote): nothing was pressed, claude was ended by its process handle"; Row $Name "FAIL (asked for permission)" }
+        "trust" { $script:Halt = "the folder-trust question was not answered"; Fail-Check "$Name trust" "Confirm-RealClaudeTrust confirmed nothing; claude was ended by its process handle"; Row $Name "FAIL (the folder-trust question)" }
+        "ended" { $script:Halt = "claude ended before its prompt showed"; Fail-Check "$Name start" "claude ended before its prompt showed ($script:WatchNote)"; Row $Name "FAIL (claude ended at once)" }
+        default { $script:Halt = "no prompt in time"; Fail-Check "$Name prompt" "neither Claude Code's prompt nor a question showed in time; claude was ended by its process handle"; Row $Name "FAIL (no prompt)" }
     }
     $false
 }
@@ -614,21 +615,21 @@ function Scenario-ide {
     Count-Start "ide"
     Open-Gui 120 32 $script:ClaudePath @("--model", "haiku") $Work
     $s = Wait-NewSession
-    if (-not $s) { Bad "ide session" "the dev window made no session"; return }
+    if (-not $s) { Fail-Check "ide session" "the dev window made no session"; return }
     $proc = Proc-Of ([int]$s.pid) (Created-Of $s)
-    if (-not $proc) { Bad "ide claude" "no claude process for session $($s.id)"; return }
+    if (-not $proc) { Fail-Check "ide claude" "no claude process for session $($s.id)"; return }
     $script:Port = $null
     [void](Wait-Until { $m = Log-Match "session $([regex]::Escape($s.id)): editor server on 127\.0\.0\.1:(\d+)"; if ($m) { $script:Port = $m.Groups[1].Value }; [bool]$script:Port } 15000)
     $port = $script:Port
     if ($port) {
         Ok "ide: the dev daemon's editor server for the tab on 127.0.0.1:$port (its log)"
         $script:LockPath = Join-Path $script:LockDir "$port.lock"
-        if (Test-Path -LiteralPath $script:LockPath -PathType Leaf) { Ok "ide: the lock file $port.lock is in Claude Code's ide folder (looked up by that name)" } else { Bad "ide lock" "no $port.lock in $(Shown $script:LockDir)" }
+        if (Test-Path -LiteralPath $script:LockPath -PathType Leaf) { Ok "ide: the lock file $port.lock is in Claude Code's ide folder (looked up by that name)" } else { Fail-Check "ide lock" "no $port.lock in $(Shown $script:LockDir)" }
         if (-not $Real) {
             $acl = @(& icacls.exe $script:LockPath 2>$null | Where-Object { $_ -match ':\(' })
-            if ($acl.Count -eq 1 -and $acl[0].TrimEnd().EndsWith(":(F)") -and $acl[0] -notmatch '\(I\)') { Ok "ide: the lock file has one access entry, the user's (icacls)" } else { Bad "ide lock access" "$($acl.Count) entries: $($acl -join ' / ')" }
+            if ($acl.Count -eq 1 -and $acl[0].TrimEnd().EndsWith(":(F)") -and $acl[0] -notmatch '\(I\)') { Ok "ide: the lock file has one access entry, the user's (icacls)" } else { Fail-Check "ide lock access" "$($acl.Count) entries: $($acl -join ' / ')" }
         }
-    } else { Bad "ide server" "no 'editor server on 127.0.0.1:PORT' line for session $($s.id) in the daemon's log" }
+    } else { Fail-Check "ide server" "no 'editor server on 127.0.0.1:PORT' line for session $($s.id) in the daemon's log" }
     $kind = Watch-Claude $s.id $proc 120
     if (-not (Outcome $kind $proc "ide")) { return }
     Ok "ide: Claude Code's prompt in the dev window's tab"
@@ -636,21 +637,21 @@ function Scenario-ide {
         $re = "session $([regex]::Escape($s.id)): editor connection \d+\s*$"
         if (Wait-Until { [bool](Log-Match $re) -or [bool](Asked-Now $s.id) } 60000) {
             if (Log-Match $re) { Ok "ide: Claude Code connected to the editor server with the lock's token (the daemon's log)" }
-        } else { Bad "ide connect" "no 'editor connection' line for session $($s.id) within 60 s" }
-        if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^ide: connected, initialize answered' }).Count -gt 0 } 10000) { Ok "ide: the fake's editor connection got its initialize answered" } else { Bad "ide fake" "$((Fake-Log | Where-Object { $_ -match '^ide' }) -join ' / ')" } }
+        } else { Fail-Check "ide connect" "no 'editor connection' line for session $($s.id) within 60 s" }
+        if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^ide: connected, initialize answered' }).Count -gt 0 } 10000) { Ok "ide: the fake's editor connection got its initialize answered" } else { Fail-Check "ide fake" "$((Fake-Log | Where-Object { $_ -match '^ide' }) -join ' / ')" } }
     }
     $asked = Asked-Now $s.id
-    if ($asked) { [void](End-Claude $proc); Bad "ide permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ide" "FAIL (asked for permission)"; return }
-    if (End-Claude $proc) { Ok "ide: claude ended by its process handle" } else { Bad "ide end" "claude still runs 10 s after it was ended" }
+    if ($asked) { [void](End-Claude $proc); Fail-Check "ide permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ide" "FAIL (asked for permission)"; return }
+    if (End-Claude $proc) { Ok "ide: claude ended by its process handle" } else { Fail-Check "ide end" "claude still runs 10 s after it was ended" }
     if ($script:LockPath) {
-        if (Wait-Until { -not (Test-Path -LiteralPath $script:LockPath) } 10000) { Ok "ide: the lock file is gone once claude ended" } else { Bad "ide lock gone" "$port.lock is still there 10 s after claude ended" }
+        if (Wait-Until { -not (Test-Path -LiteralPath $script:LockPath) } 10000) { Ok "ide: the lock file is gone once claude ended" } else { Fail-Check "ide lock gone" "$port.lock is still there 10 s after claude ended" }
     }
     if ($port) {
-        if (Log-Match "session $([regex]::Escape($s.id)): editor connection \d+ closed") { Ok "ide: the editor connection closed (the daemon's log)" } else { Bad "ide closed" "no 'editor connection N closed' line" }
+        if (Log-Match "session $([regex]::Escape($s.id)): editor connection \d+ closed") { Ok "ide: the editor connection closed (the daemon's log)" } else { Fail-Check "ide closed" "no 'editor connection N closed' line" }
     }
     Stop-Gui
     if ($script:LockPath) {
-        if (-not (Test-Path -LiteralPath $script:LockPath)) { Ok "ide: still no lock file after the dev daemon ended" } else { Bad "ide lock after" "the lock file is back after the daemon ended" }
+        if (-not (Test-Path -LiteralPath $script:LockPath)) { Ok "ide: still no lock file after the dev daemon ended" } else { Fail-Check "ide lock after" "the lock file is back after the daemon ended" }
         $script:LockPath = $null
     }
 }
@@ -661,37 +662,37 @@ function Scenario-ctrlc {
     Ensure-Claude
     Open-Gui 120 32 "cmd.exe" @() $Work
     $s = Wait-NewSession
-    if (-not $s) { Bad "ctrlc session" "the dev window made no session"; return }
+    if (-not $s) { Fail-Check "ctrlc session" "the dev window made no session"; return }
     $sh = Proc-Of ([int]$s.pid) (Created-Of $s)
-    if (-not $sh) { Bad "ctrlc shell" "no cmd.exe process for session $($s.id)"; return }
-    if (-not (Wait-Until { (Screen-Text $s.id) -match '>\s*$' } 15000)) { Bad "ctrlc shell" "no cmd prompt in the tab: $(Fake-Tail $s.id)"; return }
+    if (-not $sh) { Fail-Check "ctrlc shell" "no cmd.exe process for session $($s.id)"; return }
+    if (-not (Wait-Until { (Screen-Text $s.id) -match '>\s*$' } 15000)) { Fail-Check "ctrlc shell" "no cmd prompt in the tab: $(Fake-Tail $s.id)"; return }
     $proxy = "$env:HAETTY_STATE_DIR\run\bin\claude.exe"
     Count-Start "ctrlc"
     Keys "claude --model haiku{ENTER}" 1500
     $script:Found = $null
     [void](Wait-Until { $script:Found = @(Tree-Of $sh.Id $sh.StartTime | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $script:ClaudePath }) | Select-Object -First 1; [bool]$script:Found } 20000)
-    if (-not $script:Found) { Bad "ctrlc start" "no claude under the cmd tab within 20 s: $(Fake-Tail $s.id)"; return }
+    if (-not $script:Found) { Fail-Check "ctrlc start" "no claude under the cmd tab within 20 s: $(Fake-Tail $s.id)"; return }
     $cp = Proc-Of ([int]$script:Found.ProcessId) $sh.StartTime
     $chain = @(Tree-Of $sh.Id $sh.StartTime | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $proxy })
-    if ($chain.Count -and [int]$script:Found.ParentProcessId -eq [int]$chain[0].ProcessId) { Ok "ctrlc: the typed claude went through the tab's claude proxy (cmd.exe > the proxy's claude.exe > claude)" } else { Bad "ctrlc proxy" "the claude under the tab is not the proxy's child" }
+    if ($chain.Count -and [int]$script:Found.ParentProcessId -eq [int]$chain[0].ProcessId) { Ok "ctrlc: the typed claude went through the tab's claude proxy (cmd.exe > the proxy's claude.exe > claude)" } else { Fail-Check "ctrlc proxy" "the claude under the tab is not the proxy's child" }
     $cl = "$($script:Found.CommandLine)"
-    if ($cl -match '(^|\s)"?--settings"?\s' -and $cl.IndexOf("$env:HAETTY_STATE_DIR\", [StringComparison]::OrdinalIgnoreCase) -ge 0) { Ok "ctrlc: the claude it started has --settings in the dev run folder on its command line" } else { Bad "ctrlc settings" "no --settings into the dev run folder on claude's command line" }
+    if ($cl -match '(^|\s)"?--settings"?\s' -and $cl.IndexOf("$env:HAETTY_STATE_DIR\", [StringComparison]::OrdinalIgnoreCase) -ge 0) { Ok "ctrlc: the claude it started has --settings in the dev run folder on its command line" } else { Fail-Check "ctrlc settings" "no --settings into the dev run folder on claude's command line" }
     $kind = Watch-Claude $s.id $cp 120
     if (-not (Outcome $kind $cp "ctrlc")) { return }
     Ok "ctrlc: Claude Code's prompt in the cmd tab"
     Start-Sleep -Seconds 3
     $asked = Asked-Now $s.id
-    if ($asked) { [void](End-Claude $cp); Bad "ctrlc permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ctrlc" "FAIL (asked for permission)"; return }
+    if ($asked) { [void](End-Claude $cp); Fail-Check "ctrlc permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ctrlc" "FAIL (asked for permission)"; return }
     $before = Screen-Kind (Screen-Text $s.id)
-    if ($before -in @("trust", "login")) { [void](End-Claude $cp); Bad "ctrlc screen" "a question is on the screen ($before): no Ctrl+C was sent, claude was ended by its process handle"; return }
+    if ($before -in @("trust", "login")) { [void](End-Claude $cp); Fail-Check "ctrlc screen" "a question is on the screen ($before): no Ctrl+C was sent, claude was ended by its process handle"; return }
     Keys "^c" 400
     Keys "^c" 1500
-    if ($cp.WaitForExit(10000)) { Ok "ctrlc: Ctrl+C twice ended Claude Code" } else { Bad "ctrlc exit" "claude still runs 10 s after Ctrl+C twice: $(Fake-Tail $s.id)"; [void](End-Claude $cp); return }
-    if (Wait-Until { @((Screen-Text $s.id) -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -Last 1 | Where-Object { $_ -match '>\s*$' } } 8000) { Ok "ctrlc: the shell's prompt is back" } else { Bad "ctrlc prompt" "no cmd prompt after claude ended: $(Fake-Tail $s.id)" }
+    if ($cp.WaitForExit(10000)) { Ok "ctrlc: Ctrl+C twice ended Claude Code" } else { Fail-Check "ctrlc exit" "claude still runs 10 s after Ctrl+C twice: $(Fake-Tail $s.id)"; [void](End-Claude $cp); return }
+    if (Wait-Until { @((Screen-Text $s.id) -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -Last 1 | Where-Object { $_ -match '>\s*$' } } 8000) { Ok "ctrlc: the shell's prompt is back" } else { Fail-Check "ctrlc prompt" "no cmd prompt after claude ended: $(Fake-Tail $s.id)" }
     Keys "set /a 6*7{ENTER}" 800
-    if (Wait-Until { @((Screen-Text $s.id) -split "`r?`n" | Where-Object { $_.Trim() -eq "42" }).Count -gt 0 } 6000) { Ok "ctrlc: a line typed right after reached the shell (set /a 6*7 printed 42)" } else { Bad "ctrlc typed" "the shell did not answer the line typed after claude ended: $(Fake-Tail $s.id)" }
+    if (Wait-Until { @((Screen-Text $s.id) -split "`r?`n" | Where-Object { $_.Trim() -eq "42" }).Count -gt 0 } 6000) { Ok "ctrlc: a line typed right after reached the shell (set /a 6*7 printed 42)" } else { Fail-Check "ctrlc typed" "the shell did not answer the line typed after claude ended: $(Fake-Tail $s.id)" }
     $left = @(Tree-Of $sh.Id $sh.StartTime | Where-Object { $_.ExecutablePath -and ($_.ExecutablePath -ieq $script:ClaudePath -or $_.ExecutablePath -ieq $proxy) })
-    if (-not $left.Count) { Ok "ctrlc: no claude process of the tab is left" } else { Bad "ctrlc left" "$($left.Count) claude process(es) of the tab still run" }
+    if (-not $left.Count) { Ok "ctrlc: no claude process of the tab is left" } else { Fail-Check "ctrlc left" "$($left.Count) claude process(es) of the tab still run" }
 }
 
 function Scenario-mcp {
@@ -700,7 +701,7 @@ function Scenario-mcp {
     $doc = [ordered]@{ mcpServers = [ordered]@{ "haetty-dev" = [ordered]@{ type = "stdio"; command = $Exe; args = @("mcp"); env = $mcpEnv } } }
     [IO.File]::WriteAllText($cfg, ($doc | ConvertTo-Json -Depth 6), (New-Object Text.UTF8Encoding $false))
     $cal = Measure-Mcp $mcpEnv
-    if ($cal.InitOk -and $cal.ToolCount -gt 0) { Ok "mcp: haetty mcp answers this script's initialize ($($cal.InitBytes) bytes) and tools/list ($($cal.ToolCount) tools, $($cal.ToolsBytes) bytes)" } else { Bad "mcp calibration" "initialize answered: $($cal.InitOk); tools: $($cal.ToolCount)" }
+    if ($cal.InitOk -and $cal.ToolCount -gt 0) { Ok "mcp: haetty mcp answers this script's initialize ($($cal.InitBytes) bytes) and tools/list ($($cal.ToolCount) tools, $($cal.ToolsBytes) bytes)" } else { Fail-Check "mcp calibration" "initialize answered: $($cal.InitOk); tools: $($cal.ToolCount)" }
     $byBytes = $cal.InitOk -and $cal.Written -eq ($cal.InitBytes + $cal.ToolsBytes)
     if ($byBytes) { Info "mcp: the process's written-bytes counter ($($cal.Written)) equals the bytes this script received: it stands for the handshake below" } else { Info "mcp: the written-bytes counter ($($cal.Written)) is not the $($cal.InitBytes + $cal.ToolsBytes) bytes received: no handshake evidence from it" }
     if ($NoWindow -and $Real) { Row "mcp" "NOT-RUN (window step: the tab is a dev window's; -NoWindow)"; return }
@@ -715,7 +716,7 @@ function Scenario-mcp {
         Count-Start "mcp"
         $r = Run-Cli @("task", "new", "--title", "mcp check", "--model", "haiku", "--repo", $Repo, "--json") -Cwd $Repo
         $j = $null; try { $j = $r.out | ConvertFrom-Json } catch {}
-        if (-not $j -or -not $j.session) { Bad "mcp task" "task new: exit $($r.rc) $($r.err)"; return }
+        if (-not $j -or -not $j.session) { Fail-Check "mcp task" "task new: exit $($r.rc) $($r.err)"; return }
         Info "mcp: -NoWindow with the fake: the tab is a detached session made by haetty task new with the same arguments"
         $s = Session-Of $j.session; $script:Seen += $j.session
     } else {
@@ -724,9 +725,9 @@ function Scenario-mcp {
         Open-Gui 120 32 $script:ClaudePath $cargs $Work
         $s = Wait-NewSession
     }
-    if (-not $s) { Bad "mcp session" "no session"; return }
+    if (-not $s) { Fail-Check "mcp session" "no session"; return }
     $proc = Proc-Of ([int]$s.pid) (Created-Of $s)
-    if (-not $proc) { Bad "mcp claude" "no claude process for session $($s.id)"; return }
+    if (-not $proc) { Fail-Check "mcp claude" "no claude process for session $($s.id)"; return }
     $kind = Watch-Claude $s.id $proc 120 -Detached:$NoWindow
     if ($kind -eq "trust-detached") { [void](End-Claude $proc); Row "mcp" "NOT-RUN (the folder-trust question in a detached session needs a window: -NoWindow)"; return }
     if (-not (Outcome $kind $proc "mcp")) { return }
@@ -734,26 +735,26 @@ function Scenario-mcp {
     $script:McpProc = $null
     [void](Wait-Until { $script:McpProc = @(Tree-Of $proc.Id $proc.StartTime | Where-Object { $_.ExecutablePath -ieq $Exe }) | Select-Object -First 1; [bool]$script:McpProc } 30000)
     $mp = $script:McpProc
-    if (-not $mp) { Bad "mcp child" "no $Exe started under claude within 30 s"; [void](End-Claude $proc); return }
+    if (-not $mp) { Fail-Check "mcp child" "no $Exe started under claude within 30 s"; [void](End-Claude $proc); return }
     $mline = "$($mp.CommandLine)".Trim()
     $direct = [int]$mp.ParentProcessId -eq $proc.Id
     $via = if ($direct) { "as claude's child" } else { "under claude, through pid $($mp.ParentProcessId) ($((Get-CimInstance Win32_Process -Filter "ProcessId = $($mp.ParentProcessId)" -ErrorAction SilentlyContinue).Name))" }
     [IO.File]::WriteAllText("$W\mcp-process.txt", "pid $($mp.ProcessId)`nstarted $($mp.CreationDate.ToString('o'))`nparent $($mp.ParentProcessId)$(if ($direct) { ' (claude)' })`nclaude $($proc.Id)`ncommand line $mline`n")
-    if ($mline -match '\s"?mcp"?$') { Ok "mcp: haetty mcp runs $via (pid $($mp.ProcessId), started $($mp.CreationDate.ToString('HH:mm:ss.fff')), command line in mcp-process.txt)" } else { Bad "mcp command line" "the process's command line does not end with mcp (mcp-process.txt)" }
+    if ($mline -match '\s"?mcp"?$') { Ok "mcp: haetty mcp runs $via (pid $($mp.ProcessId), started $($mp.CreationDate.ToString('HH:mm:ss.fff')), command line in mcp-process.txt)" } else { Fail-Check "mcp command line" "the process's command line does not end with mcp (mcp-process.txt)" }
     $mproc = Proc-Of ([int]$mp.ProcessId) $proc.StartTime
     if ($byBytes) {
         $script:McpWritten = 0
         $enough = Wait-Until { $x = Get-CimInstance Win32_Process -Filter "ProcessId = $($mp.ProcessId)" -ErrorAction SilentlyContinue; $script:McpWritten = if ($x) { [int64]$x.WriteTransferCount } else { 0 }; $script:McpWritten -ge $cal.InitBytes } 30000
-        if ($enough) { Ok "mcp: haetty mcp wrote $script:McpWritten bytes to claude, at least its initialize answer ($($cal.InitBytes)): the handshake (indirect)" } else { Bad "mcp handshake" "haetty mcp wrote $script:McpWritten bytes, less than its initialize answer ($($cal.InitBytes))" }
+        if ($enough) { Ok "mcp: haetty mcp wrote $script:McpWritten bytes to claude, at least its initialize answer ($($cal.InitBytes)): the handshake (indirect)" } else { Fail-Check "mcp handshake" "haetty mcp wrote $script:McpWritten bytes, less than its initialize answer ($($cal.InitBytes))" }
         if ($script:McpWritten -ge $cal.InitBytes + $cal.ToolsBytes) { Info "mcp: enough bytes for the tools/list answer too ($($cal.InitBytes + $cal.ToolsBytes))" }
     }
-    if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^mcp haetty-dev: .*initialize answered \d+ bytes, tools/list answered \d+ bytes, [1-9]\d* tools' }).Count -gt 0 } 10000) { Ok "mcp: the fake's handshake with haetty mcp (initialize and tools/list answered)" } else { Bad "mcp fake" "$((Fake-Log | Where-Object { $_ -match '^mcp' }) -join ' / ')" } }
+    if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^mcp haetty-dev: .*initialize answered \d+ bytes, tools/list answered \d+ bytes, [1-9]\d* tools' }).Count -gt 0 } 10000) { Ok "mcp: the fake's handshake with haetty mcp (initialize and tools/list answered)" } else { Fail-Check "mcp fake" "$((Fake-Log | Where-Object { $_ -match '^mcp' }) -join ' / ')" } }
     Start-Sleep -Seconds 2
     $asked = Asked-Now $s.id
-    if ($asked) { [void](End-Claude $proc); Bad "mcp permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "mcp" "FAIL (asked for permission)"; return }
-    if (-not (Log-Match 'client \d+ \(mcp\) connected')) { Ok "mcp: no MCP tool was called (the dev daemon saw no mcp client)" } else { Bad "mcp tool call" "the dev daemon saw an mcp client: a tool was called" }
-    if (End-Claude $proc) { Ok "mcp: claude ended by its process handle" } else { Bad "mcp end" "claude still runs 10 s after it was ended" }
-    if (-not $mproc -or $mproc.WaitForExit(10000)) { Ok "mcp: haetty mcp ended with claude" } else { Bad "mcp left" "haetty mcp still runs 10 s after claude ended"; Stop-ByStart ([int]$mp.ProcessId) $mp.CreationDate }
+    if ($asked) { [void](End-Claude $proc); Fail-Check "mcp permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "mcp" "FAIL (asked for permission)"; return }
+    if (-not (Log-Match 'client \d+ \(mcp\) connected')) { Ok "mcp: no MCP tool was called (the dev daemon saw no mcp client)" } else { Fail-Check "mcp tool call" "the dev daemon saw an mcp client: a tool was called" }
+    if (End-Claude $proc) { Ok "mcp: claude ended by its process handle" } else { Fail-Check "mcp end" "claude still runs 10 s after it was ended" }
+    if (-not $mproc -or $mproc.WaitForExit(10000)) { Ok "mcp: haetty mcp ended with claude" } else { Fail-Check "mcp left" "haetty mcp still runs 10 s after claude ended"; Stop-ByStart ([int]$mp.ProcessId) $mp.CreationDate }
 }
 
 function Scenario-npm {
@@ -769,7 +770,7 @@ function Scenario-npm {
         [IO.File]::WriteAllText("$pkg\cli.js", "#!/usr/bin/env node`nprocess.exit(0)`n")
         & (Join-Path ([Environment]::GetFolderPath("System")) "tar.exe") -czf "$W\npm-src\package.tgz" -C "$W\npm-src" package
         $why = Npm-Install "9.9.9" "$W\npm-src\package.tgz" "$W\npm-check" -Offline
-        if ($why) { Bad "npm install step" $why } else { Ok "npm: the install step (the same npm command line, offline from a local package) made claude.cmd without an install script and left npm's global folder unchanged" }
+        if ($why) { Fail-Check "npm install step" $why } else { Ok "npm: the install step (the same npm command line, offline from a local package) made claude.cmd without an install script and left npm's global folder unchanged" }
         Fake-Npm
     }
     $shim = "$W\npm\node_modules\.bin\claude.cmd"
@@ -783,19 +784,19 @@ function Scenario-npm {
     Count-Start "npm" -Npm
     $r = Run-Cli @("task", "new", "--title", "Reply with the word ready", "--brief", "$W\brief-npm.md", "--model", "haiku", "--repo", $Repo, "--json") -Cwd $Repo
     $j = $null; try { $j = $r.out | ConvertFrom-Json } catch {}
-    if (-not $j -or -not $j.session) { Bad "npm task" "task new: exit $($r.rc) $($r.err)"; return }
+    if (-not $j -or -not $j.session) { Fail-Check "npm task" "task new: exit $($r.rc) $($r.err)"; return }
     $script:Seen += $j.session
     $s = Session-Of $j.session
     $wp = if ($s) { Proc-Of ([int]$s.pid) (Created-Of $s) } else { $null }
-    if (-not $wp) { Bad "npm worker" "no process for the worker session $($j.session)"; return }
+    if (-not $wp) { Fail-Check "npm worker" "no process for the worker session $($j.session)"; return }
     $wc = Get-CimInstance Win32_Process -Filter "ProcessId = $($wp.Id)" -ErrorAction SilentlyContinue
     $line = "$($wc.CommandLine)"
     if ((Split-Path -Leaf "$($wc.ExecutablePath)") -ieq "cmd.exe" -and $line -match '/e:ON /v:OFF /d /s /c "' -and $line.IndexOf($shim, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and $line -match '--settings') {
         Ok "npm: the worker runs as cmd.exe /e:ON /v:OFF /d /s /c `"...claude.cmd`" with --settings (its command line is not printed: it holds the task)"
-    } else { Bad "npm command line" "the worker's program is not cmd.exe /e:ON /v:OFF /d /s /c with npm's claude.cmd and --settings" }
+    } else { Fail-Check "npm command line" "the worker's program is not cmd.exe /e:ON /v:OFF /d /s /c with npm's claude.cmd and --settings" }
     $script:Cp = $null
     [void](Wait-Until { $script:Cp = @(Tree-Of $wp.Id $wp.StartTime | Where-Object { $_.Name -notin @("cmd.exe", "conhost.exe", "OpenConsole.exe") }) | Select-Object -First 1; [bool]$script:Cp } 20000)
-    if (-not $script:Cp) { Bad "npm claude" "no program under the worker's cmd.exe within 20 s"; End-Tree $wp.Id $wp.StartTime; return }
+    if (-not $script:Cp) { Fail-Check "npm claude" "no program under the worker's cmd.exe within 20 s"; End-Tree $wp.Id $wp.StartTime; return }
     $cp = Proc-Of ([int]$script:Cp.ProcessId) $wp.StartTime
     Info "npm: the worker's claude is $($script:Cp.Name) (pid $($script:Cp.ProcessId)) under cmd.exe (pid $($wp.Id))"
     $kind = Watch-Claude $j.session $cp 180 -Detached
@@ -811,17 +812,17 @@ function Scenario-npm {
     $script:Ev = @()
     [void](Wait-Until { $script:Ev = Events-Of $j.session; ($script:Ev -contains "turn_end") -or ($script:Ev -contains "ask") } 180000)
     $asked = Asked-Now $j.session
-    if ($asked) { [void](End-Claude $cp); End-Tree $wp.Id $wp.StartTime; Bad "npm permission" "Claude Code asked for permission ($asked): nothing was pressed, the worker's claude was ended by its process handle"; Row "npm" "FAIL (asked for permission)"; return }
-    if ($script:Ev -contains "turn_end") { Ok "npm: the worker's Stop hook reached the dev daemon (events.log: turn_end)" } else { Bad "npm hooks" "no turn_end for the worker in 180 s (events: $(($script:Ev | Select-Object -Unique) -join ', '))" }
+    if ($asked) { [void](End-Claude $cp); End-Tree $wp.Id $wp.StartTime; Fail-Check "npm permission" "Claude Code asked for permission ($asked): nothing was pressed, the worker's claude was ended by its process handle"; Row "npm" "FAIL (asked for permission)"; return }
+    if ($script:Ev -contains "turn_end") { Ok "npm: the worker's Stop hook reached the dev daemon (events.log: turn_end)" } else { Fail-Check "npm hooks" "no turn_end for the worker in 180 s (events: $(($script:Ev | Select-Object -Unique) -join ', '))" }
     $s = Session-Of $j.session
-    if ($s -and "$($s.claude_session)") { Ok "npm: the worker's SessionStart hook reached the dev daemon (status: claude_session set)" } else { Bad "npm session start" "status shows no claude_session for the worker" }
+    if ($s -and "$($s.claude_session)") { Ok "npm: the worker's SessionStart hook reached the dev daemon (status: claude_session set)" } else { Fail-Check "npm session start" "status shows no claude_session for the worker" }
     $wj = @((Run-Cli @("workers", "--json")).out | ConvertFrom-Json) | Where-Object { $_.id -eq $j.id } | Select-Object -First 1
     $word = "$($wj.state)"
-    if ($script:Ev -contains "turn_end" -and $word -in @("verified", "needs_review", "blocked", "no_report")) { Ok "npm: haetty workers --json: $($j.id) is $word after the turn" } else { Bad "npm state" "haetty workers --json: $($j.id) is '$word'$(if ($script:Ev -notcontains 'turn_end') { ' and no turn ended' })" }
-    if (End-Claude $cp) { Ok "npm: the worker's claude ended by its process handle" } else { Bad "npm end" "the worker's claude still runs 10 s after it was ended" }
-    if (Wait-Until { "$((Session-Of $j.session).state)" -ne "running" } 10000) { Ok "npm: the worker's session ended with it" } else { Bad "npm session" "the worker's session still runs" }
+    if ($script:Ev -contains "turn_end" -and $word -in @("verified", "needs_review", "blocked", "no_report")) { Ok "npm: haetty workers --json: $($j.id) is $word after the turn" } else { Fail-Check "npm state" "haetty workers --json: $($j.id) is '$word'$(if ($script:Ev -notcontains 'turn_end') { ' and no turn ended' })" }
+    if (End-Claude $cp) { Ok "npm: the worker's claude ended by its process handle" } else { Fail-Check "npm end" "the worker's claude still runs 10 s after it was ended" }
+    if (Wait-Until { "$((Session-Of $j.session).state)" -ne "running" } 10000) { Ok "npm: the worker's session ended with it" } else { Fail-Check "npm session" "the worker's session still runs" }
     $left = @(Tree-Of $wp.Id $wp.StartTime)
-    if (-not $left.Count) { Ok "npm: no process of the worker is left" } else { Bad "npm left" "$($left.Count) process(es) under the worker's cmd.exe still run"; End-Tree $wp.Id $wp.StartTime }
+    if (-not $left.Count) { Ok "npm: no process of the worker is left" } else { Fail-Check "npm left" "$($left.Count) process(es) under the worker's cmd.exe still run"; End-Tree $wp.Id $wp.StartTime }
 }
 
 try {
@@ -848,17 +849,17 @@ try {
         $why = Gate
         if ($why) { Row $n "NOT-RUN ($why)"; continue }
         $script:Rows[$n] = $null
-        $f0 = $script:F; $script:FailNames = @()
+        $failedBefore = (Get-HaettyFailed); $script:FailNames = @()
         Write-Host "== $n"
         try { & "Scenario-$n" } catch {
-            if ("$($_.Exception.Message)".StartsWith("NOTRUN: ")) { Row $n "NOT-RUN ($($_.Exception.Message.Substring(8)))" } else { Script-Error $_ }
-        } finally { try { Stop-Gui } catch { Script-Error $_ } }
-        if (-not $script:Rows[$n]) { Row $n $(if ($script:F -eq $f0) { "PASS" } else { "FAIL ($($script:FailNames -join ', '))" }) }
+            if ("$($_.Exception.Message)".StartsWith("NOTRUN: ")) { Row $n "NOT-RUN ($($_.Exception.Message.Substring(8)))" } else { Scenario-Error $_ }
+        } finally { try { Stop-Gui } catch { Scenario-Error $_ } }
+        if (-not $script:Rows[$n]) { Row $n $(if ((Get-HaettyFailed) -eq $failedBefore) { "PASS" } else { "FAIL ($($script:FailNames -join ', '))" }) }
     }
 } catch { Script-Error $_ } finally {
     try { Stop-Gui } catch {}
     $left = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
-    foreach ($p in $left) { Stop-ByStart ([int]$p.ProcessId) $p.CreationDate }
+    foreach ($leftover in $left) { Stop-ByStart ([int]$leftover.ProcessId) $leftover.CreationDate }
     if ($left.Count) { Info "stopped $($left.Count) leftover process(es) of the run folder by PID and start time" }
 }
 Write-Host ""
@@ -866,5 +867,5 @@ Write-Host "real-runs: claude starts $script:Runs of at most $MaxRuns ($(if ($Re
 foreach ($k in $script:Rows.Keys) { Write-Host ("  {0,-6} {1}" -f $k, $script:Rows[$k]) }
 $ran = @($script:Rows.Values | Where-Object { "$_" -notmatch '^NOT-RUN' }).Count
 Total "real-runs"
-if (-not $ran -and -not $script:F) { exit 77 }
-exit $script:F
+if (-not $ran -and -not (Get-HaettyFailed)) { exit 77 }
+exit (Get-HaettyFailed)

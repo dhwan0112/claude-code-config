@@ -453,16 +453,17 @@ type Writer = Mutex<Option<Box<dyn Write + Send>>>;
 struct Pipes {
     r: Reader,
     w: Writer,
-    child: Mutex<Option<std::process::Child>>,
+    /// Ends the program behind the pipes; taken when it ran.
+    ender: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pid: Option<u32>,
 }
 
 impl Pipes {
     fn end(&self) {
         self.w.lock().unwrap_or_else(|p| p.into_inner()).take();
-        if let Some(mut c) = self.child.lock().unwrap_or_else(|p| p.into_inner()).take() {
-            let _ = c.kill();
-            let _ = c.wait();
+        let ender = self.ender.lock().unwrap_or_else(|p| p.into_inner()).take();
+        if let Some(end) = ender {
+            end();
         }
     }
 }
@@ -483,7 +484,7 @@ impl Stream {
     /// Reads from `r` and writes to `w` (an in-process bridge in tests).
     pub fn pipes(r: impl Read + Send + 'static, w: impl Write + Send + 'static) -> Stream {
         let p =
-            Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), child: Mutex::new(None), pid: None };
+            Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), ender: Mutex::new(None), pid: None };
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
@@ -495,9 +496,30 @@ impl Stream {
             let _ = c.wait();
             return Err(io::Error::other("the child has no piped standard input or output"));
         };
-        let pid = Some(c.id());
-        let p = Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), child: Mutex::new(Some(c)), pid };
-        Ok(Stream(Inner::Pipes(Arc::new(p))))
+        let pid = c.id();
+        Ok(Stream::program(r, w, pid, move || {
+            let _ = c.kill();
+            let _ = c.wait();
+        }))
+    }
+
+    /// Speaks over `r` and `w`, the standard output and input of the program `pid` that somebody else started (the
+    /// PTY layer, on a console of its own); [`Stream::shutdown`] (or the last clone's drop) closes `w` and then runs
+    /// `end` once, which ends that program.
+    pub fn program(
+        r: impl Read + Send + 'static,
+        w: impl Write + Send + 'static,
+        pid: u32,
+        end: impl FnOnce() + Send + 'static,
+    ) -> Stream {
+        let ender: Box<dyn FnOnce() + Send> = Box::new(end);
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(Some(ender)),
+            pid: Some(pid),
+        };
+        Stream(Inner::Pipes(Arc::new(p)))
     }
 
     /// The PID of the child this stream speaks over, if it is one.
@@ -560,6 +582,59 @@ impl std::fmt::Debug for Stream {
             Inner::Local(l) => l.fmt(f),
             Inner::Pipes(p) => write!(f, "Stream(pipes, child {:?})", p.pid),
         }
+    }
+}
+
+#[cfg(test)]
+mod programs {
+    use super::*;
+
+    /// A program's standard input that notes when it is closed.
+    struct Input(Arc<Mutex<Vec<&'static str>>>);
+
+    impl Write for Input {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    impl Drop for Input {
+        fn drop(&mut self) {
+            self.0.lock().unwrap().push("input closed");
+        }
+    }
+
+    fn started(seen: &Arc<Mutex<Vec<&'static str>>>) -> Stream {
+        let ended = seen.clone();
+        Stream::program(io::empty(), Input(seen.clone()), 4242, move || ended.lock().unwrap().push("ended"))
+    }
+
+    #[test]
+    fn a_program_is_ended_once_after_its_input_closed_at_the_shutdown_or_with_the_last_clone() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stream = started(&seen);
+        assert_eq!(stream.child_pid(), Some(4242));
+        let mut clone = stream.try_clone().unwrap();
+        assert_eq!(clone.write(b"x").unwrap(), 1);
+        assert!(seen.lock().unwrap().is_empty());
+        stream.shutdown();
+        assert_eq!(*seen.lock().unwrap(), ["input closed", "ended"]);
+        assert_eq!(clone.write(b"x").unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        stream.shutdown();
+        drop(stream);
+        drop(clone);
+        assert_eq!(*seen.lock().unwrap(), ["input closed", "ended"], "once");
+
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stream = started(&seen);
+        let clone = stream.try_clone().unwrap();
+        drop(stream);
+        assert!(seen.lock().unwrap().is_empty(), "a clone is left");
+        drop(clone);
+        assert_eq!(*seen.lock().unwrap(), ["input closed", "ended"]);
     }
 }
 

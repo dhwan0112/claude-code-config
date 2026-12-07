@@ -126,5 +126,5 @@ if ($c -match '^(\d+) Primary$' -and [int]$Matches[1] -gt 130) { Ok "a drag onto
 } catch { Script-Error $_ } finally { Stop-All }
 if ((Clip-Seq) -eq $clip0) { Ok "the clipboard's sequence number is unchanged: nothing of the run wrote it" } else { Bad "clipboard" "sequence $clip0 -> $(Clip-Seq) (something wrote the clipboard during the run)" }
 Total "select (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)
