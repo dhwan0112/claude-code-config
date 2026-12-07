@@ -1,4 +1,5 @@
 # Runs the Windows soak verdict on the synthetic series (scripts/e2e/soak-cases/windows) and compares each with expect.txt.
+# Also: the sessions are judged in the order they first appear in the series, as soak-verdict.py judges them.
 . (Join-Path $PSScriptRoot "soak-verdict.ps1")
 $cases = Join-Path $PSScriptRoot "..\soak-cases"
 $bad = 0
@@ -9,10 +10,16 @@ foreach ($line in Get-Content (Join-Path $cases "expect.txt")) {
     $engine = if ($f.Count -gt 3) { $f[3] } else { "" }
     $limit = if ($f.Count -gt 4) { [long]$f[4] } else { 0 }
     $grid = if ($f.Count -gt 5) { $f[5] } else { "" }
-    $r = Get-SoakVerdict (Read-SoakSeries (Join-Path $cases "windows\$name.csv")) ([int]$dur) "yes" $engine $limit $grid
+    $csv = Join-Path $cases "windows\$name.csv"
+    $series = Read-SoakSeries $csv
+    $r = Get-SoakVerdict $series ([int]$dur) "yes" $engine $limit $grid
     $got = if ($r.Ok) { "PASS" } else { "FAIL" }
-    if ($got -ne $want) { $bad++ }
-    "{0,-9} {1,-22} want {2} got {3}" -f $(if ($got -eq $want) { "ok" } else { "MISMATCH" }), $name, $want, $got
+    $read = @(); foreach ($row in $series.Rows | Where-Object { $null -ne $_.sessions_rows }) { foreach ($k in @($row.sessions_rows.Keys)) { if ($read -notcontains $k) { $read += $k } } }
+    $file = @(); foreach ($m in [regex]::Matches([IO.File]::ReadAllText($csv), '(?m)(?<=[,;])([^,;:\r\n]+):\d+(?=;|\r?$)')) { if ($file -notcontains $m.Groups[1].Value) { $file += $m.Groups[1].Value } }
+    $order = ($read -join ' ') -ceq ($file -join ' ')
+    if ($got -ne $want -or -not $order) { $bad++ }
+    $tail = if ($order) { "" } else { "; sessions read as [$($read -join ' ')], the series has [$($file -join ' ')]" }
+    "{0,-9} {1,-22} want {2} got {3}{4}" -f $(if ($got -eq $want -and $order) { "ok" } else { "MISMATCH" }), $name, $want, $got, $tail
 }
 "mismatches: $bad"
 exit $bad
