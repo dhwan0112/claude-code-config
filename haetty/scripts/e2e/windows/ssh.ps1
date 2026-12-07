@@ -5,9 +5,10 @@
   the environment says, so nothing else keeps it out of the real %USERPROFILE%\.ssh.
 
     $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\ssh.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it> [-GitRoot <Git for Windows>]
+    pwsh -NoProfile -File scripts\e2e\windows\ssh.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it> [-Window] [-GitRoot <Git for Windows>]
 
-  No window, no key, no daemon: it needs no idle desktop (about a minute and a half). In ssh.sh's order:
+  Without -Window: no window, no key, no daemon; it needs no idle desktop (about a minute and a half). In ssh.sh's
+  order:
     1. `haetty ssh --list --json` and the text list over a config with an Include, a wildcard host and a Match, and a
        fake tailscale.exe: the Include followed, the wildcard left out, the Match applied, both aliases of the
        tailscale device merged with it; the arguments haetty gave `ssh -G` (-F first, `--` before the host), and
@@ -34,6 +35,17 @@
   Without Git for Windows' sshd.exe it says so and runs 1 to 3, then what a fake ssh can show: the exit status 255, 3
   and 0 of a session whose program is `ssh`.
 
+  -Window adds, after 1, what needs the haetty window in the foreground (lib.ps1's rules: an idle desktop, else SKIP
+  and exit 77; it stops, exit 2, the moment the window is not in front or somebody uses the computer; about two more
+  minutes). A recording ssh.exe first on PATH hands on to Windows' own (Git's when there is no other): the Hosts
+  screen from the palette (3 rows, both sources), Enter on test-a in a new tab with ssh-host.test-a.dir, the
+  arguments the tab's ssh got (-F, -t, --, the host, the remote command; nothing that forwards), the remote side's
+  COLORTERM, TERM_PROGRAM, TERM and folder on the tab's screen, a 24-bit colour in the window's frame, Hangul; the
+  drop (the tab stays, the log says so, the session's exit code 255), Enter reconnecting and the old session gone;
+  `c` with ssh-host.test-b.command; a saved tab set starting ssh again; `haetty ssh test-a` as a window of its
+  own. Not ported: OSC 52 (these scripts never touch the real clipboard) and the frame PNGs. Without the remote
+  (no Git for Windows) -Window adds nothing and says so.
+
   A config per client, with the same hosts: Windows' own ssh.exe gets one whose Include is an absolute path with a
   drive letter (a relative one it would look up in the account's .ssh), Git's gets <home>\.ssh\config with a relative
   Include (it does not follow one written with a drive letter). The session of 4 is left without a logout: Git's
@@ -45,15 +57,21 @@
   folders. The script stops (exit 3) before anything runs when the tailscale haetty would find, or a claude or an
   ssh.exe on that PATH, lies outside the run folder, and every later call of haetty.exe or haetty-headless.exe is
   refused when, with that call's own PATH, haetty would find a tailscale outside it. Exit code: the number of
-  failed checks (3: refused before running).
+  failed checks (3: refused before running; with -Window also 77 and 2, as lib.ps1 gives them).
 #>
-param([Parameter(Mandatory = $true)][string]$Exe, [string]$GitRoot = "")
+param([Parameter(Mandatory = $true)][string]$Exe, [switch]$Window, [string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
-foreach ($h in (Join-Path $PSScriptRoot "..\..\..\tools\heavy.ps1"), (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
-if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "ssh.ps1: tools\heavy.ps1 not found"; exit 2 }
-Enter-HaettyHeavy "ssh.ps1"
+if ($Window) {
+    . (Join-Path $PSScriptRoot "lib.ps1")
+    . (Join-Path $PSScriptRoot "kit.ps1")
+    Require-Idle
+} else {
+    foreach ($h in (Join-Path $PSScriptRoot "..\..\..\tools\heavy.ps1"), (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
+    if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "ssh.ps1: tools\heavy.ps1 not found"; exit 2 }
+    Enter-HaettyHeavy "ssh.ps1"
+}
 $script:P = 0; $script:F = 0
 function Ok($what) { $script:P++; Write-Host "PASS $what" }
 function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
@@ -81,7 +99,7 @@ $headless = Join-Path (Split-Path $Exe) "haetty-headless.exe"
 if (-not (Test-Path -LiteralPath $headless)) { Write-Host "ssh.ps1: no haetty-headless.exe beside $Exe"; exit 2 }
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
 $elevated = ([Security.Principal.WindowsPrincipal]$me).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-Write-Host "INFO run as: $(if ($elevated) { 'an administrator (elevated)' } else { 'not elevated' }), pwsh $($PSVersionTable.PSVersion)"
+Write-Host "INFO run as: $(if ($elevated) { 'an administrator (elevated)' } else { 'not elevated' }), pwsh $($PSVersionTable.PSVersion)$(if ($Window) { '; with the window half' })"
 $sys = Join-Path $env:SystemRoot "System32"
 $winSsh = Join-Path $sys "OpenSSH\ssh.exe"
 if (-not (Test-Path -LiteralPath $winSsh -PathType Leaf)) { $winSsh = $null }
@@ -227,6 +245,77 @@ function Records([string]$Dir, [string]$Kind) {
     }
 }
 function New-RecordDir([string]$Name) { $made = "$W\rec\$Name"; New-Item -ItemType Directory -Force $made | Out-Null; $made }
+function Invoke-WindowHalf {
+    $client = $clients[0]
+    $rec = New-RecordDir "window"
+    $env:HAETTY_TEST_SSH_REAL = $client.Path; $env:HAETTY_TEST_RECORD = $rec; $env:HAETTY_SSH_CONFIG = $client.Config; $env:HAETTY_DUMP_FRAME = "$W\f.ppm"
+    [IO.File]::WriteAllText("$W\cfg\config", "ssh-host.test-a.dir = `"$subDir`"`nssh-host.test-b.command = echo `"ran on b: `$TERM_PROGRAM`"; exec sh`n")
+    $newest = { @(Sessions | Sort-Object created_ms)[-1].id }
+    $screen = { (Run-Cli @("status", "--screen", (& $newest))).out }
+    $shows = { param([string]$Text, [int]$Ms = 30000) Wait-For { (& $screen) -match [regex]::Escape($Text) } $Ms }
+    $started = { @(Records $rec "ssh" | Where-Object { $_.Args -notcontains "-G" }) }
+    $tail = { Plain ((@((& $screen) -split "`r?`n" | Where-Object { $_.Trim() }) | Select-Object -Last 4) -join ' | ') }
+    $log = { param([string]$Pattern) Plain ((@(Select-String -Path "$W\gui.log" -Pattern $Pattern -ErrorAction SilentlyContinue | Select-Object -Last 2 | ForEach-Object { $_.Line }) -join ' | ')) }
+    try {
+        Assert-RunFolderTailscale @{}
+        Open-Gui 120 30 "cmd.exe" @("/k") $W
+        $n0 = @(Sessions).Count
+        Palette "SSH: connect"
+        if (Wait-For { (Log-Count 'hosts: 3 rows \(tailscale installed\)') -ge 1 } 20000) { Ok "window: the Hosts screen read both sources (3 rows, tailscale installed)" } else { Bad "window: hosts read" (& $log 'hosts:') }
+        Keys "{DOWN}"; Keys "{ENTER}"
+        if (& $shows 'remote$') { Ok "window: Enter on test-a: a remote shell in a new tab" } else { Bad "window: connect" (& $tail) }
+        if (@(Sessions).Count -eq $n0 + 1) { Ok "window: one new tab" } else { Bad "window: tab" "$(@(Sessions).Count) sessions, $n0 before" }
+        $got = @(@(& $started) | Select-Object -Last 1 | ForEach-Object { $_.Args })
+        $want = @("-F", $client.Config, "-t", "--", "test-a", "cd '$subDir' && $remoteShell")
+        if (($got -join "`n") -ceq ($want -join "`n")) { Ok "window: the tab's ssh got -F, -t, --, the host, and the folder and the environment as one argument" } else { Bad "window: arguments" (Plain ($got -join ' | ')) }
+        $options = @($got | Select-Object -First ([Math]::Max(0, [array]::IndexOf($got, "--"))))
+        if ($got.Count -and -not @($options | Where-Object { $_ -cmatch '^-(A|L|R|D|o)' }).Count) { Ok "window: no forwarding and no option of haetty's own" } else { Bad "window: forwarding" (Plain ($options -join ' ')) }
+        Keys "show-env{ENTER}"
+        if (& $shows "C=truecolor P=haetty T=xterm-256color D=[sub dir]") { Ok "window: COLORTERM, TERM_PROGRAM and TERM reach the remote shell, in ssh-host.test-a.dir" } else { Bad "window: environment" (& $tail) }
+        Keys "show-colour{ENTER}"
+        [void](& $shows "COLOUR-DONE")
+        Snap "colour"
+        $frame = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$W\colour.ppm"))
+        if ($frame.Contains(("" + [char]17 + [char]34 + [char]51) * 4)) { Ok "window: a 24-bit colour from the remote shell is drawn as given (17,34,51)" } else { Bad "window: 24-bit" "not in the window's frame" }
+        Keys "show-hangul{ENTER}"
+        if (& $shows "ab한글|d") { Ok "window: Hangul is two cells wide over ssh (ab한글|d)" } else { Bad "window: Hangul" (& $tail) }
+
+        $lost = & $newest
+        [void](Wait-For { @(Get-TestSshdConnection $S).Count -eq 1 } 10000)
+        $dropped = Stop-TestSshdConnection $S
+        if ($dropped -eq 1 -and (Wait-For { (Log-Count 'the connection dropped') -ge 1 } 20000)) { Ok "window: the drop: the tab stays ($(& $log 'the connection dropped'))" } else { Bad "window: drop" "dropped $dropped; $(& $log 'exited')" }
+        $code = @(Sessions | Where-Object { $_.id -eq $lost } | ForEach-Object { $_.exit_code })
+        if ($code.Count -eq 1 -and $code[0] -eq 255) { Ok "window: the session exited 255" } else { Bad "window: 255" "exit code '$($code -join ' ')'" }
+        Keys "{ENTER}"
+        if (Wait-For { (Log-Count 'hosts: tab \d+ reconnected') -ge 1 } 20000) { Ok "window: Enter reconnected" } else { Bad "window: reconnect" (& $log 'hosts:') }
+        if (& $shows 'remote$') { Ok "window: a remote shell again" } else { Bad "window: again" (& $tail) }
+        if (-not @(Sessions | Where-Object { $_.id -eq $lost }).Count) { Ok "window: the dropped session was closed" } else { Bad "window: old session" "still listed" }
+
+        Palette "SSH: connect"
+        [void](Wait-For { (Log-Count 'hosts: 3 rows') -ge 2 } 20000)
+        Keys "c"
+        if (& $shows "ran on b: haetty") { Ok "window: c: ssh-host.test-b.command on the host, with TERM_PROGRAM" } else { Bad "window: c" "$(& $tail); $(Plain ((@(& $started) | Select-Object -Last 1 | ForEach-Object { $_.Args }) -join ' | '))" }
+
+        Palette "Save tabs"
+        $saved = Wait-For { @(Get-ChildItem "$W\state\tabs" -File -Recurse -ErrorAction SilentlyContinue | Where-Object { Select-String -LiteralPath $_.FullName -Pattern "test-b" -SimpleMatch -Quiet }).Count -ge 1 } 10000
+        if ($saved) { Ok "window: the connection is in the saved tab set" } else { Bad "window: saved" ((Get-ChildItem "$W\state\tabs" -File -Recurse -ErrorAction SilentlyContinue | ForEach-Object { $_.Name }) -join ' ') }
+        $n1 = @(& $started).Count
+        Palette "Open saved tabs"
+        if (Wait-For { @(& $started).Count -ge $n1 + 2 } 30000) { Ok "window: opening the set started ssh once per connection tab" } else { Bad "window: restore" "$n1 -> $(@(& $started).Count); $(& $log 'tab set|palette|action')" }
+        Stop-Gui
+
+        $script:Gui = Start-Process -FilePath $Exe -ArgumentList @("ssh", "test-a") -WorkingDirectory $W -PassThru
+        [void](Wait-For { $script:Gui.Refresh(); $script:Gui.MainWindowHandle -ne 0 } 15000)
+        Start-Sleep 2
+        Focus-Diag "window up (haetty ssh test-a)"
+        if (& $shows 'remote$' 40000) { Ok "window: haetty ssh test-a: a window whose tab is the connection" } else { Bad "window: haetty ssh" (& $tail) }
+        if (Log-Has @("PRIVATE KEY")) { Bad "window: log" "key material in a log" } else { Ok "window: no key material in any log" }
+    } catch { Script-Error $_ } finally {
+        Stop-All
+        foreach ($v in "HAETTY_TEST_SSH_REAL", "HAETTY_TEST_RECORD", "HAETTY_DUMP_FRAME") { Remove-Item -LiteralPath "env:$v" -ErrorAction SilentlyContinue }
+        $env:HAETTY_SSH_CONFIG = $clients[0].Config
+    }
+}
 $hosts = @(
     @{ Name = "the ConPTY haetty ships"; Tag = "shipped"; Env = @{}; Want = '^conpty embedded ' },
     @{ Name = "Windows' own console host"; Tag = "inbox"; Env = @{ LOCALAPPDATA = "$W\inbox" }; Want = '^conpty in-box conhost' }
@@ -305,6 +394,10 @@ try {
         if ($r.Rc -eq 0 -and ($text -join ' / ') -eq "test-b online ssh config, tailscale $user@127.0.0.1:$port / test-a online ssh config, tailscale $user@127.0.0.1:$port / far.t.ts.net offline tailscale") {
             Ok "ssh --list ($($c.Name)): the text list, one row per machine"
         } else { Bad "text list ($($c.Name))" "exit $($r.Rc): $(Plain (($text | ForEach-Object { if ($_ -match '^(test-[ab]|far\.t\.ts\.net) ') { $_ } else { '<a row this test did not make>' } }) -join ' / '))" }
+    }
+
+    if ($Window) {
+        if ($S) { Invoke-WindowHalf } else { Write-Host "INFO -Window: nothing added: the window half needs the remote (no Git for Windows sshd.exe)" }
     }
 
     $first = $clients[0]
