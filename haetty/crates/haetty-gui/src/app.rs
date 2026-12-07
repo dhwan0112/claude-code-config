@@ -250,7 +250,11 @@ impl Tab {
 
     /// An SSH tab whose `ssh` ended with its connection error.
     fn dropped(&self) -> bool {
-        self.exited == Some(Some(crate::hosts::LOST)) && self.host_label().is_some()
+        let code = self.exited.flatten();
+        if self.remote.is_some() {
+            return code == Some(crate::hosts::LOST);
+        }
+        crate::hosts::lost(&self.spec.program, &self.spec.args, code)
     }
 
     fn saved_name(&self) -> String {
