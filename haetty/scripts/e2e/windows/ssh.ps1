@@ -31,7 +31,9 @@
     5. The host's command (-l -c '…' with quotes and a `$`) with `exit` giving 0, and `exit 3` giving 3.
     6. The drop (the connection's sshd.exe ended by PID and start time, after the remote prompt was seen): the
        session's exit status is 255, hosts::LOST. A stopped listener: 255 at once.
-    7. No process of the run left, no key material in anything the run wrote.
+    7. No process of the run left (none whose program lies in the run's folder and none whose command line names
+       that folder, which is how a real ssh.exe or a haetty-headless.exe of the run is seen; the remote side's by
+       the fixture's job), no key material in anything the run wrote.
   Without Git for Windows' sshd.exe it says so and runs 1 to 3, then what a fake ssh can show: the exit status 255, 3
   and 0 of a session whose program is `ssh`.
 
@@ -55,7 +57,9 @@
 
   The recording ssh.exe (the fake of 1 and 2, and with -Window the `ssh` of every tab) waits for the ssh it hands on
   to for HAETTY_TEST_SSH_SECONDS at most (900 when that is unset or no number: several times the whole run), then
-  ends it and ends itself with 253, which is none of the codes the checks look for (0, 3, 255).
+  ends it and ends itself with 253, which is none of the codes the checks look for (0, 3, 255). Before it starts
+  the real ssh it puts itself into a job of its own that Windows ends with its last handle, so the real ssh ends
+  with it also when haetty ends the recording one (`ssh -G` that gave no answer in 5 s).
 
   Isolation: test-guard.ps1's run folder; a dev instance with a pipe of its own; USERPROFILE, HOME, LOCALAPPDATA,
   APPDATA and ProgramFiles in the run folder (ProgramW6432 with it: a new 64-bit process takes its ProgramFiles
@@ -157,7 +161,20 @@ function Assert-RunFolderTailscale([hashtable]$Environment) {
 $fakeSource = @'
 using System; using System.IO; using System.Text; using System.Diagnostics; using System.Runtime.InteropServices;
 public static class SshFakes {
+  [StructLayout(LayoutKind.Sequential)] struct IOC { public ulong r, w, o, rb, wb, ob; }
+  [StructLayout(LayoutKind.Sequential)] struct BASIC { public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit; public uint LimitFlags; public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize; public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass; }
+  [StructLayout(LayoutKind.Sequential)] struct EXT { public BASIC Basic; public IOC Io; public UIntPtr ProcessMemoryLimit; public UIntPtr JobMemoryLimit; public UIntPtr PeakProcessMemoryUsed; public UIntPtr PeakJobMemoryUsed; }
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetCommandLineW();
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObjectW(IntPtr sa, string name);
+  [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref EXT info, int len);
+  [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+  static void EndMineWithMe() {
+    IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
+    if (job == IntPtr.Zero) return;
+    EXT x = new EXT(); x.Basic.LimitFlags = 0x2000;
+    if (SetInformationJobObject(job, 9, ref x, Marshal.SizeOf(typeof(EXT)))) AssignProcessToJobObject(job, GetCurrentProcess());
+  }
   static readonly Encoding Utf8 = new UTF8Encoding(false);
   static string Rest(string line) {
     int i = 0;
@@ -189,6 +206,7 @@ public static class SshFakes {
     ProcessStartInfo start = new ProcessStartInfo(real, Rest(Marshal.PtrToStringUni(GetCommandLineW())));
     start.UseShellExecute = false;
     Console.CancelKeyPress += delegate(object sender, ConsoleCancelEventArgs e) { e.Cancel = true; };
+    EndMineWithMe();
     using (Process child = Process.Start(start)) {
       if (child.WaitForExit(seconds * 1000)) return child.ExitCode;
       try { child.Kill(); } catch (Exception) { }
@@ -566,9 +584,17 @@ try {
         if ($left.Count) { Bad "sshd" "left in the fixture's job: $($left -join ' ')" }
     }
 }
-$mine = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase) })
-if (-not $mine.Count) { Ok "no process of this run is left" } else { Bad "leftovers" (($mine | ForEach-Object { "$($_.ProcessId) $($_.Name)" }) -join ', ') }
-foreach ($one in $mine) { Stop-Process -Id $one.ProcessId -Force -ErrorAction SilentlyContinue }
+$named = [regex]::new([regex]::Escape($W) + '(?![\w.-])', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+$mine = @(foreach ($row in @(Get-CimInstance Win32_Process)) {
+        $under = [bool]($row.ExecutablePath -and $row.ExecutablePath.StartsWith("$W\", [StringComparison]::OrdinalIgnoreCase))
+        if ($row.ProcessId -eq $PID -or -not ($under -or ($row.CommandLine -and $named.IsMatch($row.CommandLine)))) { continue }
+        $proc = Get-Process -Id $row.ProcessId -ErrorAction SilentlyContinue
+        $start = $null
+        try { $start = $proc.StartTime } catch {}
+        if ($start) { [pscustomobject]@{ Id = [int]$row.ProcessId; Start = $start; Name = $row.Name; Under = $under } }
+    })
+if (-not $mine.Count) { Ok "no process of this run is left (none whose program lies in the run's folder, none whose command line names that folder)" } else { Bad "leftovers" (($mine | ForEach-Object { "$($_.Id) $($_.Name)$(if (-not $_.Under) { ' (its command line names the folder; not stopped here)' })" }) -join ', ') }
+foreach ($one in $mine) { if ($one.Under) { [void](Stop-TestSshdProcess $one.Id $one.Start) } }
 $secret = @(Get-ChildItem -LiteralPath "$W\out", "$W\state", "$W\rec" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet })
 if (Test-Path -LiteralPath "$W\gui.log") { if (Select-String -LiteralPath "$W\gui.log" -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet) { $secret += Get-Item "$W\gui.log" } }
 if (-not $secret.Count) { Ok "no key material in the screens, traces, records and logs the run wrote" } else { Bad "key material" (($secret | ForEach-Object { $_.Name }) -join ', ') }
