@@ -30,9 +30,10 @@
   reads nothing of the real .claude and logs nothing typed or shown. Before each scenario: not started from inside
   Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
   script's own keys count); else that scenario is NOT-RUN. Before the first start the claude to start must answer
-  --help (read once, hidden: not one of the runs), else nothing starts. The person's own CLAUDE_* variables (not a
-  running Claude Code's markers) stay for the dev window under -Real. One claude start per scenario, at most
-  -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook. No permission question
+  --help (read once, hidden: not one of the runs), else nothing starts. The person's stored (user or machine)
+  CLAUDE_* variables stay for the dev window under -Real; a running session's never do. One claude start per
+  scenario, at most -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook (with no
+  question on the screen). No permission question
   is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is
   pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no
   further start.
@@ -57,7 +58,12 @@ param(
 $script:InClaudeCode = [bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)
 $script:GivenPath = $env:PATH
 $script:PersonClaudeVars = [ordered]@{}
-foreach ($v in @(Get-ChildItem env: | Where-Object { $_.Name -like 'CLAUDE_*' -and $_.Name -notin @('CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CONFIG_DIR') -and $_.Name -notlike 'CLAUDE_*SESSION*' })) { $script:PersonClaudeVars[$v.Name] = $v.Value }
+foreach ($scope in "User", "Machine") {
+    $stored = [Environment]::GetEnvironmentVariables($scope)
+    foreach ($n in @($stored.Keys | Where-Object { $_ -like 'CLAUDE_*' -and $_ -notin @('CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CONFIG_DIR') -and $_ -notlike 'CLAUDE_*SESSION*' })) {
+        if (-not $script:PersonClaudeVars.Contains($n)) { $script:PersonClaudeVars[$n] = [string]$stored[$n] }
+    }
+}
 $script:Person = [ordered]@{
     USERPROFILE       = $(if ($env:HAETTY_REAL_HOME) { $env:HAETTY_REAL_HOME } else { $env:USERPROFILE })
     HOME              = $(if ($null -ne $env:HAETTY_REAL_HOMEVAR) { $env:HAETTY_REAL_HOMEVAR } else { $env:HOME })
@@ -295,7 +301,11 @@ function Watch-Claude([string]$Sid, $Proc, [int]$Seconds, [switch]$Detached) {
             if (-not (Confirm-RealClaudeTrust $Exe $Sid 15)) { return "trust" }
             $answered = $true; $script:TrustAnswers++
         }
-        if ($kind -ne "trust" -and "$((Session-Of $Sid).claude_session)") { Info "Claude Code's SessionStart hook reached the dev daemon before a known prompt text showed"; return "ready" }
+        if ($kind -eq "" -and "$((Session-Of $Sid).claude_session)") {
+            Start-Sleep -Milliseconds 1500
+            if ((Screen-Kind (Screen-Text $Sid)) -eq "") { Info "Claude Code's SessionStart hook reached the dev daemon and no known question is on the screen"; return "ready" }
+            continue
+        }
         Start-Sleep -Milliseconds 500
     }
     "timeout"
@@ -672,6 +682,8 @@ function Scenario-ctrlc {
     Start-Sleep -Seconds 3
     $asked = Asked-Now $s.id
     if ($asked) { [void](End-Claude $cp); Bad "ctrlc permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ctrlc" "FAIL (asked for permission)"; return }
+    $before = Screen-Kind (Screen-Text $s.id)
+    if ($before -in @("trust", "login")) { [void](End-Claude $cp); Bad "ctrlc screen" "a question is on the screen ($before): no Ctrl+C was sent, claude was ended by its process handle"; return }
     Keys "^c" 400
     Keys "^c" 1500
     if ($cp.WaitForExit(10000)) { Ok "ctrlc: Ctrl+C twice ended Claude Code" } else { Bad "ctrlc exit" "claude still runs 10 s after Ctrl+C twice: $(Fake-Tail $s.id)"; [void](End-Claude $cp); return }
@@ -764,6 +776,10 @@ function Scenario-npm {
     Write-Config @("worker-command = $shim")
     Make-Repo; Ensure-Daemon
     [IO.File]::WriteAllText("$W\brief-npm.md", "Reply with the single word ready. Use no tool: read no file and run no command.`n")
+    if ($Real) {
+        $idle = Get-HaettyIdleSeconds; $desk = [HW]::InputDesktop()
+        if ($idle -lt $script:MinIdle -or $desk -ne "Default") { Row "npm" "NOT-RUN (the desk is not idle any more after the install: last input $idle s ago, input desktop $desk)"; return }
+    }
     Count-Start "npm" -Npm
     $r = Run-Cli @("task", "new", "--title", "Reply with the word ready", "--brief", "$W\brief-npm.md", "--model", "haiku", "--repo", $Repo, "--json") -Cwd $Repo
     $j = $null; try { $j = $r.out | ConvertFrom-Json } catch {}
@@ -826,7 +842,7 @@ try {
     Set-HaettyClaudeGuard
     if ($Real -and $script:PersonClaudeVars.Count) {
         foreach ($k in $script:PersonClaudeVars.Keys) { Set-Item "env:$k" $script:PersonClaudeVars[$k] }
-        Info "the person's own Claude Code variables kept for the dev window: $($script:PersonClaudeVars.Keys -join ', ')"
+        Info "the person's stored (user or machine) Claude Code variables kept for the dev window: $($script:PersonClaudeVars.Keys -join ', ')"
     }
     foreach ($n in $Selected) {
         $why = Gate
