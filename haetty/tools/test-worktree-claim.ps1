@@ -108,10 +108,13 @@ foreach ($s in @(@("powershell.exe", "51"), @("pwsh.exe", "7"))) {
     $r = Job $shell $lt $one
     Ok ($c.rc -eq 0 -and $r.refused -and $r.out -match "is claimed since " -and -not (Names $r.out $side)) "$shell the linked worktree's own claim refuses the main checkout's holder, without naming its own (exit $($r.rc))"
     [System.IO.File]::SetAttributes($gitfile, 'Normal')
+    $absolute = [System.IO.File]::ReadAllText($gitfile)
     [System.IO.File]::WriteAllText($gitfile, "gitdir: ../repo/.git/worktrees/$adm`n")
     $rel = "$(Get-Content -LiteralPath $gitfile -TotalCount 1)" -eq "gitdir: ../repo/.git/worktrees/$adm"
     $r = Job $shell $lt $one
+    [System.IO.File]::WriteAllText($gitfile, $absolute)
     Ok ($rel -and $r.refused -and $r.out -match "is claimed since ") "$shell a linked worktree whose .git file names a relative path is found too (exit $($r.rc))"
+    Ok ($absolute -match '^gitdir: [A-Za-z]:' -and [System.IO.File]::ReadAllText($gitfile) -eq $absolute) "$shell ... and its absolute gitdir is put back for the next shell"
     $c = Claim $shell $lt release $side
     $r = Job $shell $lt ""
     Ok ($c.rc -eq 0 -and $r.rc -eq 0 -and $r.ran) "$shell the linked worktree released: a job without a name runs again"
