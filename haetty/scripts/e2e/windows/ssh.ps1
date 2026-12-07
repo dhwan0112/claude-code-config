@@ -137,9 +137,8 @@ $base = @($sys, $env:SystemRoot, "$sys\Wbem", "$sys\WindowsPowerShell\v1.0")
 $env:PATH = (@("$W\bin") + $base) -join ';'
 Set-HaettyClaudeGuard
 
-$asked = Complete-TestSshdTool (Start-TestSshdTool (Join-Path $sys "cmd.exe") @("/d", "/c", "echo %ProgramFiles%"))
-$script:ChildProgramFiles = $asked.Out.Trim()
-if ($asked.Rc -ne 0 -or -not (Test-HaettyInside $script:ChildProgramFiles $W)) {
+$script:ChildProgramFiles = "" + (Get-HaettyChildEnv (Join-Path $sys "cmd.exe"))["PROGRAMFILES"]
+if (-not (Test-HaettyInside $script:ChildProgramFiles $W)) {
     Write-Host "ssh.ps1: refusing: a program started from here has ProgramFiles '$(Plain $script:ChildProgramFiles)', not the run folder's (a new 64-bit process takes it from ProgramW6432)"; exit 3
 }
 function Get-TailscaleAsHaetty([string]$Path = $env:PATH) {
