@@ -9,9 +9,11 @@
 # Initialize-HaettyGuard first sweeps the base (Invoke-HaettySweep): a kept run folder (haetty-run.*) older than
 # HAETTY_KEEP_HOURS (24) goes once its owner ended (the PID in its .owner file; a process that started after the
 # folder was made is another one with a reused PID), a test process's haetty-test-<pid>-* folder an hour after that
-# process ended; then it throws while the base holds HAETTY_TEST_TMP_MAX_MB (4096) or more. Wait-HaettyProcess waits
-# at most -Seconds for each process (a Process object or a PID), kills the ones still running and says so. Same
-# rules: scripts/test-guard.sh (haetty_sweep, haetty_reap; RULES #138, #139).
+# process ended; then it throws while the base holds HAETTY_TEST_TMP_MAX_MB (4096) or more (Get-HaettyTreeBytes: a
+# file with several hard links counts once, by its volume and file id, as `du` counts it; a size that cannot be
+# measured refuses too). Wait-HaettyProcess waits at most -Seconds for each process (a Process object or a PID),
+# kills the ones still running and says so. Same rules: scripts/test-guard.sh (haetty_sweep, haetty_reap; RULES
+# #138, #139).
 #
 # Complete-HaettyRun removes the run directory (read-only files included) when the script ends well and is the one
 # that made it; a failed run keeps it and says where; HAETTY_KEEP_RUN=1 keeps every run. Set-HaettyClaudeGuard
@@ -93,15 +95,56 @@ function Remove-HaettyTree([string]$Dir) {
 }
 
 function Get-HaettyTreeBytes([string]$Dir) {
-    $di = New-Object System.IO.DirectoryInfo $Dir
-    [long]$n = 0
     try {
-        foreach ($f in $di.GetFiles()) { $n += $f.Length }
-        foreach ($d in $di.GetDirectories()) {
-            if (-not ($d.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { $n += Get-HaettyTreeBytes $d.FullName }
+        if (-not ('HaettyTestGuardTree' -as [type])) {
+            Add-Type -ErrorAction Stop -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class HaettyTestGuardTree {
+    const uint ShareAll = 7, OpenExisting = 3, OpenReparsePoint = 0x00200000;
+    [StructLayout(LayoutKind.Sequential)]
+    struct ByHandle { public uint Attributes, CreatedLow, CreatedHigh, AccessedLow, AccessedHigh, WrittenLow, WrittenHigh, Volume, SizeHigh, SizeLow, Links, IndexHigh, IndexLow; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GetFileInformationByHandle(SafeFileHandle file, out ByHandle info);
+    static string Extended(string path) {
+        if (path.StartsWith(@"\\?\") || path.StartsWith(@"\\.\")) return path;
+        return path.StartsWith(@"\\") ? @"\\?\UNC\" + path.Substring(2) : @"\\?\" + path;
+    }
+    static long Uncounted(FileInfo file, HashSet<Tuple<uint, ulong>> counted) {
+        ByHandle i;
+        using (SafeFileHandle h = CreateFileW(Extended(file.FullName), 0, ShareAll, IntPtr.Zero, OpenExisting, OpenReparsePoint, IntPtr.Zero)) {
+            if (h.IsInvalid || !GetFileInformationByHandle(h, out i)) return file.Length;
         }
-    } catch {}
-    $n
+        if (i.Links > 1 && !counted.Add(Tuple.Create(i.Volume, ((ulong)i.IndexHigh << 32) | i.IndexLow))) return 0;
+        return ((long)i.SizeHigh << 32) | i.SizeLow;
+    }
+    public static long Bytes(string dir) {
+        HashSet<Tuple<uint, ulong>> counted = new HashSet<Tuple<uint, ulong>>();
+        Stack<DirectoryInfo> todo = new Stack<DirectoryInfo>();
+        long n = 0;
+        try { todo.Push(new DirectoryInfo(dir)); } catch (Exception) { }
+        while (todo.Count > 0) {
+            try {
+                foreach (FileSystemInfo e in todo.Pop().EnumerateFileSystemInfos()) {
+                    try {
+                        if ((e.Attributes & FileAttributes.Directory) == 0) n += Uncounted((FileInfo)e, counted);
+                        else if ((e.Attributes & FileAttributes.ReparsePoint) == 0) todo.Push((DirectoryInfo)e);
+                    } catch (Exception) { }
+                }
+            } catch (Exception) { }
+        }
+        return n;
+    }
+}
+'@
+        }
+        [HaettyTestGuardTree]::Bytes($Dir)
+    } catch { throw "test-guard: refusing: the size of $Dir cannot be measured: $_" }
 }
 
 function Test-HaettyOwnerAlive([string]$OwnerPid, [datetime]$MadeAt) {
