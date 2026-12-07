@@ -454,13 +454,13 @@ struct Running {
 
 #[cfg(windows)]
 impl Running {
-    /// Ends the program by its process handle, at once. Its console is closed after it is gone, which is waited for
-    /// on a thread of its own: the close alone leaves an `ssh.exe` that waits at a question to its console host's
-    /// five seconds, and a console closed under a program that is still starting fails that program's start.
+    /// Ends the program by its process handle, at once. Its console is closed after it is gone, and both the wait
+    /// for that and the close are a thread's of their own, never the caller's (the window's): the close alone leaves
+    /// an `ssh.exe` that waits at a question to its console host's five seconds, a console closed under a program
+    /// that is still starting fails that program's start, and the close itself may take its time on an older
+    /// console host (the PTY layer's note; not measured here).
     fn end(self) {
-        if self.program.end(Duration::ZERO) {
-            return;
-        }
+        self.program.end(Duration::ZERO);
         let waited = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || {
             self.program.gone_within(GONE);
             drop((self.console, self.keys));
@@ -505,7 +505,7 @@ impl Asking {
             Ok(opened) => opened,
             Err(e) => {
                 log::warn!("remote: no console for ssh's questions: {e}");
-                return Spawned::start_with(cmd, None);
+                return windowless(cmd);
             }
         };
         let said = self.said.lock().unwrap_or_else(|p| p.into_inner()).take();
@@ -522,7 +522,7 @@ impl Asking {
         if let Err(e) = reader {
             log::warn!("remote: no console for ssh's questions: {e}");
             drop(console);
-            return Spawned::start_with(cmd, None);
+            return windowless(cmd);
         }
         let mut spec = CommandSpec::new(cmd.get_program()).args(cmd.get_args());
         spec.env.extend(cmd.get_envs().map(|(name, value)| (name.to_os_string(), value.map(|v| v.to_os_string()))));
@@ -541,6 +541,15 @@ impl Asking {
         }
         Spawned::over(Stream::program(stdout, stdin, pid, move || self.end()), stderr)
     }
+}
+
+/// `cmd` without a console: started from the window (a program without a console of its own), `ssh.exe` would get a
+/// new one, shown on the desktop.
+#[cfg(windows)]
+fn windowless(mut cmd: Command) -> std::io::Result<Spawned> {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    Spawned::start_with(cmd, None)
 }
 
 /// A console's output on a small screen, for the line its program waits on. A pseudoconsole clears the screen, sets a
@@ -784,10 +793,17 @@ mod tests {
         use haetty_core::PtyOptions;
         use haetty_proto::paths::Endpoint;
         use haetty_testkit::fake;
-        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
         use windows_sys::Win32::System::Threading::{
             GetCurrentProcess, GetProcessHandleCount, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
         };
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn EnumWindows(each: unsafe extern "system" fn(HWND, isize) -> i32, told: isize) -> i32;
+            fn GetWindowThreadProcessId(window: HWND, process: *mut u32) -> u32;
+            fn IsWindowVisible(window: HWND) -> i32;
+        }
 
         const ALONE: &str = "HAETTY_TEST_LINKS_ALONE";
         const BEFORE: &str = "The authenticity of host 'fake (10.9.8.7)' can't be established.";
@@ -924,22 +940,49 @@ mod tests {
             count
         }
 
-        /// The window's own logger, every level, writing `<dir>\window.log` for the rest of this process: one test of
-        /// a run sets it.
-        fn logged_in(dir: &Path) -> PathBuf {
-            let log = dir.join("window.log");
-            let file = std::fs::File::create(&log).unwrap();
-            let logger =
-                Box::leak(Box::new(crate::Logger { level: log::LevelFilter::Trace, file: Some(Mutex::new(file)) }));
-            assert!(log::set_logger(logger).is_ok(), "one test of a run sets the process's logger");
-            log::set_max_level(log::LevelFilter::Trace);
-            log
+        /// How many top-level windows the desktop shows now, after a check that none of them is the attempt's
+        /// program's or a console host's or an `ssh.exe`'s that this process started.
+        fn windows_shown_and_none_for(program: &Program) -> usize {
+            unsafe extern "system" fn each(window: HWND, told: isize) -> i32 {
+                let owners = &mut *(told as *mut Vec<u32>);
+                let mut owner = 0u32;
+                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut owner) != 0 {
+                    owners.push(owner);
+                }
+                1
+            }
+            let mut owners: Vec<u32> = Vec::new();
+            unsafe { EnumWindows(each, &mut owners as *mut Vec<u32> as isize) };
+            let mut mine = vec![program.pid];
+            for (pid, name) in haetty_testkit::platform::started_by(std::process::id()) {
+                if ["conhost.exe", "openconsole.exe", "ssh.exe"].contains(&name.to_lowercase().as_str()) {
+                    mine.push(pid);
+                }
+            }
+            let shown: Vec<&u32> = owners.iter().filter(|owner| mine.contains(owner)).collect();
+            assert!(shown.is_empty(), "a window of the attempt's program or of a console host is shown: {shown:?}");
+            owners.len()
         }
 
-        /// What the window's log and the daemon's event log of `dir` hold, after the line the window writes when
-        /// ssh asks was found in the first.
-        fn written_in(dir: &Path, log: &Path, host: &str) -> String {
-            let mut written = std::fs::read_to_string(log).unwrap();
+        /// The file the window's own logger writes, every level, for the rest of this test process: set once, by
+        /// the first test that asks for it.
+        fn window_log() -> &'static Path {
+            static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+            LOG.get_or_init(|| {
+                let log = haetty_testkit::run_dir("link-window-log").join("window.log");
+                let file = std::fs::File::create(&log).unwrap();
+                let logger =
+                    Box::leak(Box::new(crate::Logger { level: log::LevelFilter::Trace, file: Some(Mutex::new(file)) }));
+                assert!(log::set_logger(logger).is_ok(), "no other test sets the process's logger");
+                log::set_max_level(log::LevelFilter::Trace);
+                log
+            })
+        }
+
+        /// What the window's log and the event log of the daemon in `dir` hold, after the line the window writes
+        /// when ssh asks was found in the first.
+        fn written_in(dir: &Path, host: &str) -> String {
+            let mut written = std::fs::read_to_string(window_log()).unwrap();
             assert!(written.contains(&format!("remote {host}: ssh asks a question on the tab's line")), "{written}");
             written.push_str(&std::fs::read_to_string(dir.join("state").join("events.log")).unwrap_or_default());
             written
@@ -950,7 +993,7 @@ mod tests {
             let dir = haetty_testkit::run_dir("link-asks");
             let exe = dir.join("ssh.exe");
             fake::asking(&exe);
-            let log = logged_in(&dir);
+            window_log();
             let endpoint = daemon(&dir);
             let pipe = endpoint.0.to_string_lossy().trim_start_matches(r"\\.\pipe\").to_string();
             for (k, host) in hosts(&dir).into_iter().enumerate() {
@@ -974,6 +1017,10 @@ mod tests {
                     found.starts_with(&format!("std=3,3,3 console={} window=", program.pid))
                         && !found.ends_with("window=visible"),
                     "host {k}: pipes as its standard handles, alone on a console that shows no window: {found}"
+                );
+                println!(
+                    "host {k}: no window of the program or a console host among {} shown",
+                    windows_shown_and_none_for(&program)
                 );
                 typed(&link, MARKER);
                 assert!(told.asked_within(2, 30), "host {k}: a wrong answer shows the next question: {:?}", told.lines);
@@ -1003,13 +1050,101 @@ mod tests {
                 drop(link);
                 assert!(program.gone_within(Duration::from_secs(10)), "host {k}: the link's end ended its program");
             }
-            let written = written_in(&dir, &log, "fake");
-            for kept in [QUESTION, "password for the vault", BEFORE, "authenticity", SECRET, MARKER] {
+            let written = written_in(&dir, "fake");
+            for kept in [QUESTION, "password for the vault", BEFORE, SECRET, MARKER] {
                 assert!(!written.contains(kept), "neither a question nor an answer is written anywhere: {kept:?}");
             }
         }
 
-        const REAL: &str = "HAETTY_TEST_REAL_SSH";
+        /// `scripts\e2e\windows\link-sshd.ps1` as this test's child: a test sshd on 127.0.0.1 whose key the client
+        /// does not know and whose login key is locked by a passphrase. When the test leaves, the end of the script's
+        /// input stops the sshd.
+        struct TestSshd {
+            script: std::process::Child,
+            says: Receiver<String>,
+            named: Vec<(String, String)>,
+        }
+
+        impl TestSshd {
+            /// Starts the script and reads what it names; `None`, with the script's own line printed, where there is
+            /// no PowerShell 7, no Git for Windows `sshd.exe` or no Windows `ssh.exe` to do it with.
+            fn start() -> Option<TestSshd> {
+                use std::io::BufRead;
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\scripts\e2e\windows\link-sshd.ps1");
+                let started = Command::new("pwsh")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                    .arg(&file)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn();
+                let mut script = match started {
+                    Ok(script) => script,
+                    Err(e) => {
+                        println!("SKIP the real ssh.exe: no pwsh to start the test sshd with ({e})");
+                        return None;
+                    }
+                };
+                let (say, says) = channel();
+                let out = std::io::BufReader::new(script.stdout.take().unwrap());
+                std::thread::spawn(move || {
+                    for line in out.lines().map_while(Result::ok) {
+                        if say.send(line).is_err() {
+                            break;
+                        }
+                    }
+                });
+                let mut sshd = TestSshd { script, says, named: vec![] };
+                loop {
+                    let line =
+                        sshd.says.recv_timeout(Duration::from_secs(180)).expect("link-sshd.ps1 says READY or SKIP");
+                    if let Some((name, value)) = line.strip_prefix("NAMED ").and_then(|l| l.split_once(' ')) {
+                        sshd.named.push((name.into(), value.into()));
+                    } else if line == "READY" {
+                        return Some(sshd);
+                    } else if line.starts_with("SKIP ") {
+                        println!("{line}");
+                        return None;
+                    } else {
+                        assert!(!line.starts_with("FAIL ") && !line.starts_with("TOTAL "), "the test sshd: {line}");
+                    }
+                }
+            }
+
+            fn named(&self, name: &str) -> Vec<&str> {
+                self.named.iter().filter(|(n, _)| n == name).map(|(_, value)| value.as_str()).collect()
+            }
+
+            /// Tells the script how many connections and logins the test made; its checks of the sshd's side.
+            fn checked(mut self, connections: usize, logins: usize) -> Vec<String> {
+                use std::io::Write;
+                let mut input = self.script.stdin.take().unwrap();
+                writeln!(input, "{connections} {logins}").unwrap();
+                drop(input);
+                let mut said = vec![];
+                while let Ok(line) = self.says.recv_timeout(Duration::from_secs(120)) {
+                    let last = line.starts_with("TOTAL ");
+                    said.push(line);
+                    if last {
+                        break;
+                    }
+                }
+                said
+            }
+        }
+
+        impl Drop for TestSshd {
+            fn drop(&mut self) {
+                drop(self.script.stdin.take());
+                let end = Instant::now() + Duration::from_secs(60);
+                while matches!(self.script.try_wait(), Ok(None)) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
 
         /// Waits until ssh's open line starts with `question`, told after the first `told_before` lines; with
         /// `or_after`, that long at most, and the wait's end counts (a question asked again in the same words may
@@ -1029,36 +1164,44 @@ mod tests {
             }
         }
 
-        /// Run alone by `scripts\e2e\windows\remote-asks.ps1`. That script starts a test sshd on 127.0.0.1 whose
-        /// key the client does not know yet and whose login key is locked by a passphrase, and names here a file of
-        /// five lines: the `ssh.exe` to start, the client's config, the host's name in it, the passphrase, and the
-        /// client's file of known hosts. The link's command is that `ssh.exe`; what it runs on the other side joins
-        /// its pipes with a daemon of this process.
+        /// Windows' own `ssh.exe` against the test sshd of [`TestSshd`], once on each console host, each time with a
+        /// client config whose known hosts are an empty file of their own. What it runs on the other side joins its
+        /// pipes with a daemon of this process.
         #[test]
         fn the_real_ssh_s_questions_wait_on_the_line() {
-            let Some(named) = std::env::var_os(REAL) else { return };
-            let named = std::fs::read_to_string(named).unwrap();
-            let [ssh, config, host, passphrase, known_hosts] = named.lines().collect::<Vec<_>>()[..] else {
-                panic!("five lines are named")
+            let Some(sshd) = TestSshd::start() else { return };
+            let ([ssh], [host], [passphrase], [first, second]) = (
+                &sshd.named("ssh")[..],
+                &sshd.named("host")[..],
+                &sshd.named("passphrase")[..],
+                &sshd.named("config")[..],
+            ) else {
+                panic!("link-sshd.ps1 names one ssh, host and passphrase and two configs: {:?}", sshd.named)
             };
+            let (ssh, host, passphrase, configs) =
+                (ssh.to_string(), host.to_string(), passphrase.to_string(), [*first, *second].map(String::from));
             let dir = haetty_testkit::run_dir("link-real-ssh");
             let joins = dir.join("joins.exe");
             fake::asking(&joins);
-            let log = logged_in(&dir);
+            window_log();
             let endpoint = daemon(&dir);
             let pipe = endpoint.0.to_string_lossy().trim_start_matches(r"\\.\pipe\").to_string();
             let there = format!("'{}' --tries 0 --pipe {pipe}", joins.to_string_lossy().replace('\\', "/"));
-            let command = || {
-                let mut cmd = Command::new(ssh);
-                cmd.args(["-F", config, "-T", "--", host, &there]);
+            let command = |config: &str| {
+                let mut cmd = Command::new(&ssh);
+                cmd.args(["-F", config, "-T", "--", &host, &there]);
+                for name in ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"] {
+                    cmd.env_remove(name);
+                }
                 cmd
             };
+            let (host, passphrase) = (host.as_str(), passphrase.as_str());
             let again = Some(Duration::from_secs(5));
             for (k, console) in hosts(&dir).into_iter().enumerate() {
-                std::fs::write(known_hosts, "").unwrap();
+                let config = configs[k].as_str();
                 let mut link = Link::new(host);
                 link.console = console.clone();
-                let told = start(&mut link, command());
+                let told = start(&mut link, command(config));
                 assert!(real_question(&told, "Are you sure you want to continue connecting", 0, None), "host {k}");
                 told.shown_on(&mut link);
                 assert!(
@@ -1067,8 +1210,9 @@ mod tests {
                     link.line()
                 );
                 log::info!("remote {}: {} (try {})", crate::hosts::short(&link.host), link.summary(), link.tries);
-                println!("REAL host {k}: the host-key question waits on the line");
                 let program = Program::of(&link);
+                let shown = windows_shown_and_none_for(&program);
+                println!("REAL host {k}: the host-key question waits on the line; no window of ssh.exe or a console host among the {shown} the desktop shows");
                 typed(&link, "yes");
                 assert!(real_question(&told, "Enter passphrase for key", 0, None), "host {k}");
                 told.shown_on(&mut link);
@@ -1093,7 +1237,7 @@ mod tests {
 
                 let mut link = Link::new(host);
                 link.console = console;
-                let told = start(&mut link, command());
+                let told = start(&mut link, command(config));
                 let mut told_before = 0;
                 for wrong in 1..=3 {
                     let asked_again = again.filter(|_| wrong > 1);
@@ -1109,11 +1253,19 @@ mod tests {
                 assert!(matches!(&link.state, State::Stopped(w) if w == "the login was refused"), "host {k}");
                 println!("REAL host {k}: three wrong passphrases: the login was refused, no retry by itself");
             }
-            let written = written_in(&dir, &log, crate::hosts::short(host));
+            let written = written_in(&dir, crate::hosts::short(host));
             for kept in ["passphrase", "continue connecting", "authenticity", "fingerprint", passphrase, MARKER] {
                 assert!(!written.contains(kept), "neither a question nor an answer is written anywhere: {kept:?}");
             }
             println!("REAL the window's log and the daemon's event log hold no question and no answer");
+            let said = sshd.checked(4, 2);
+            for line in &said {
+                println!("REAL link-sshd.ps1: {line}");
+            }
+            assert!(
+                !said.iter().any(|l| l.starts_with("FAIL ")) && said.last().is_some_and(|l| l.ends_with(", 0 failed")),
+                "the test sshd's side: {said:?}"
+            );
         }
 
         #[test]

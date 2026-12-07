@@ -164,8 +164,11 @@ public static class FakeAsking {
         IntPtr w = GetConsoleWindow();
         found.Append(" window=" + (w == IntPtr.Zero ? "none" : IsWindowVisible(w) ? "visible" : "hidden"));
         string mine = self + "." + Process.GetCurrentProcess().Id;
-        File.WriteAllText(mine + ".tmp", found.ToString(), new UTF8Encoding(false));
-        File.Move(mine + ".tmp", mine + ".found");
+        try {
+            File.WriteAllText(mine + ".tmp", found.ToString(), new UTF8Encoding(false));
+            File.Delete(mine + ".found");
+            File.Move(mine + ".tmp", mine + ".found");
+        } catch (IOException) { } catch (UnauthorizedAccessException) { }
         string before = Arg(a, "--before", "");
         if (before.Length > 0) _cputws(before.Replace("\\n", "\n"));
         string secret = Arg(a, "--secret", "");
@@ -301,7 +304,8 @@ pub fn asking(exe: &Path) {
 
 /// What the [`asking`] program `exe` with process id `pid` found when it started, as `std=3,3,3 console=1234
 /// window=hidden`: the kinds of its standard input, output and error (`GetFileType`: 3 is a pipe, 2 a console), the
-/// processes on its console, and whether that console has a window and shows it. `None` until it is written.
+/// processes on its console, and whether that console has a window and shows it. `None` until it is written. Windows
+/// gives an ended program's id to a later one: that one's note then takes the earlier one's place.
 pub fn asking_found(exe: &Path, pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("{}.{pid}.found", exe.display())).ok()
 }
