@@ -350,8 +350,8 @@ function Initialize-WindowSide {
 }
 
 function Invoke-WindowHalf {
-    if (Someone-Active) { Stop-ForInput "before the window half" }
     Initialize-WindowSide
+    if (Someone-Active) { Stop-ForInput "before the window half" }
     $proj = $script:Proj; $tick = $script:Tick; $sid = $script:Sid
     $nWin = { (Log-Count 'remote test-w: connected') }
     try {
