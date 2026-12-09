@@ -23,6 +23,15 @@
   its reason (file, and the variable or property it is assigned to or the command it is passed to), and an entry
   that matches nothing fails too.
 
+  RULES #150 on Windows: haetty's daemon reads Claude Code's folder (CLAUDE_CONFIG_DIR, else %USERPROFILE%\.claude)
+  for the sidebar, the tools and the session browser; Set-HaettyClaudeGuard moves USERPROFILE and HOME into the run
+  folder and drops a CLAUDE_CONFIG_DIR outside it (its self-test, scripts\test-guard-selftest.ps1, checks the folder
+  a child would take). So every .ps1 under scripts\e2e\windows calls Set-HaettyClaudeGuard, New-HaettyRun or
+  Enter-HaettyTestEnv (as a command, not in a comment or a string), and so does every other .ps1 under scripts\ and tools\ that runs haetty
+  (names $Exe or $Headless, a string naming haetty.exe or haetty-headless.exe, or calls Start-Gui, Open-Gui,
+  Run-Haetty, Start-Cli or Run-Cli); a file that need not is listed in $NoGuard below with its reason, and an entry
+  that matches nothing fails too. It does not see the order: a guard called after haetty started passes.
+
     pwsh -NoProfile -File tools\check-test-env.ps1 [-Root <a haetty folder>] [-Extra <more .ps1 files>]
 
   Prints one line per finding (file:line: what :: the statement). Exit code: 0 clean, 1 findings, 2 a file does not
@@ -45,6 +54,25 @@ $Exempt = @(
     @{ File = "scripts\e2e\windows\sessions.ps1"; Unit = "Read-List"; Name = "HOME"
         Why = "a call's change on top of the guarded environment (USERPROFILE already the run's): which of HOME and USERPROFILE haetty takes for ~/.claude is what it checks" }
 )
+$NoGuard = [ordered]@{
+    "scripts\e2e\windows\count.ps1" = "the pass and fail counts; it starts nothing"
+    "scripts\e2e\windows\idle.ps1" = "the desktop's idle time; it starts nothing"
+    "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
+    "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 after New-HaettyRun"
+    "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced by scripts that guard; Test-TestSshdLogin refuses a login whose Claude Code folder is outside the fixture"
+    "scripts\test-guard.ps1" = "defines the guard; Stop-HaettyDaemon runs in scripts that called it"
+    "scripts\test-guard-selftest.ps1" = "the guard's self-test: its haetty.exe is a planted file that is no program, and its children call the guard"
+    "tools\test-heavy.ps1" = "its `$exe is the job's powershell.exe, not haetty"
+    "tools\build.ps1" = "runs the built haetty only with --version, which reads no Claude Code folder"
+    "tools\overnight-soak.ps1" = "runs haetty only with --version; the e2e scripts it starts guard themselves"
+    "tools\windows-catchup.ps1" = "runs haetty only with --version; the e2e scripts it starts guard themselves"
+    "tools\install-stable.ps1" = "the person's install of the stable haetty, not a test"
+    "tools\dev-run.ps1" = "the person's dev instance beside the stable one, with the person's own Claude Code folder, as tools/dev-run.sh"
+}
+$GuardCalls = "Set-HaettyClaudeGuard", "New-HaettyRun", "Enter-HaettyTestEnv"
+$HaettyCalls = "Start-Gui", "Open-Gui", "Run-Haetty", "Start-Cli", "Run-Cli"
 $skip = @("tools\check-test-env.ps1", "tools\test-check-test-env.ps1")
 
 function Is($Node, [string]$Type) { $null -ne $Node -and $Node.GetType().FullName -eq ($Asts + $Type) }
@@ -88,6 +116,18 @@ foreach ($file in $files) {
     $tokens = $null; $errors = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
     if ($errors.Count) { Write-Host "$(Show-Path $file):$($errors[0].Extent.StartLineNumber): does not parse: $($errors[0].Message)"; exit 2 }
+    $rel = Show-Path $file
+    $calls = @($ast.FindAll({ param($n) Is $n "CommandAst" }, $true) | ForEach-Object { "$($_.GetCommandName())" })
+    $guarded = [bool]@($calls | Where-Object { $GuardCalls -contains $_ }).Count
+    $runs = ($rel -like "scripts\e2e\windows\*") -or [bool]@($calls | Where-Object { $HaettyCalls -contains $_ }).Count -or
+        [bool]$ast.Find({ param($n) ((Is $n "VariableExpressionAst") -and $n.VariablePath.UserPath -in "Exe", "Headless") -or ((Get-Const $n) -match 'haetty(-headless)?\.exe') }, $true)
+    if ($NoGuard.Contains($rel) -and -not $NoExempt) {
+        if ($guarded -or -not $runs) { Write-Host "$($rel): the entry in `$NoGuard matches nothing (it $(if ($guarded) { 'calls the guard' } else { 'runs no haetty' })): remove it"; $found++ }
+    } elseif ($runs -and -not $guarded) {
+        $what = if ($rel -like "scripts\e2e\windows\*") { "a Windows e2e script" } else { "runs haetty" }
+        Write-Host "$($rel): $what without Set-HaettyClaudeGuard or New-HaettyRun: haetty would read the real Claude Code folder (RULES #150; or list it in `$NoGuard with its reason)"
+        $found++
+    }
     $process = @{}
     $children = [ordered]@{}
     foreach ($a in $ast.FindAll({ param($n) Is $n "AssignmentStatementAst" }, $true)) {
@@ -121,8 +161,7 @@ foreach ($file in $files) {
             foreach ($side in @(@($p[0], $p[1]), @($p[1], $p[0]))) {
                 if ($names -notcontains $side[0].ToUpperInvariant() -or $names -contains $side[1].ToUpperInvariant()) { continue }
                 $at = $u.Keys[($u.Keys.Keys | Where-Object { $_ -ieq $side[0] } | Select-Object -First 1)]
-                $rel = Show-Path $file
-                $ex = if ($u.Hash -and -not $NoExempt) { $Exempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name -and $_.Name -ieq $side[0] } | Select-Object -First 1 }
+                $ex =if ($u.Hash -and -not $NoExempt) { $Exempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name -and $_.Name -ieq $side[0] } | Select-Object -First 1 }
                 if ($ex) { $used["$($ex.File)|$($ex.Unit)|$($ex.Name)"] = $true; continue }
                 $where = if ($u.Hash) { "a hashtable$(if ($u.Name) { " ($($u.Name))" })" } elseif ($u.Child) { "a child's environment ($($u.Name))" } else { "the environment" }
                 $stmt = ($at.Extent.Text -split "`r?`n")[0]

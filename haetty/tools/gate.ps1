@@ -30,7 +30,9 @@
   fail, replaces count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its
   self-test tools\test-check-e2e-counters.ps1); the test environments (tools\check-test-env.ps1: no script under
   scripts\ or tools\ moves ProgramFiles, CommonProgramFiles or USERPROFILE without ProgramW6432,
-  CommonProgramW6432 or HOME, or the other way round; its self-test tools\test-check-test-env.ps1); stripped sizes;
+  CommonProgramW6432 or HOME, or the other way round, and every one that runs haetty, every script under
+  scripts\e2e\windows above all, calls Set-HaettyClaudeGuard, New-HaettyRun or Enter-HaettyTestEnv, so that haetty
+  reads the run folder's Claude Code folder, RULES #150; its self-test tools\test-check-test-env.ps1); stripped sizes;
   the DLLs haetty.exe and haetty-headless.exe import (each must be in System32). The native tests run in
   Enter-HaettyTestEnv, whose Set-HaettyClaudeGuard (scripts\test-guard.ps1) puts the profile, the ProgramFiles
   family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside
@@ -249,7 +251,7 @@ try {
     Write-Host (Tail $r.Text 1)
     if ($r.Rc -ne 0) { Fail "test-check-e2e-counters" }
 
-    Step "test environments move both of a pair Windows refills from each other (tools\check-test-env.ps1)"
+    Step "test environments move both of a pair Windows refills from each other, and haetty reads a Claude Code folder of its run (tools\check-test-env.ps1, RULES #150)"
     $r = Run "test-env.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-test-env.ps1"))
     $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1(:\d+)?: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
     Write-Host (Tail $r.Text 1)
