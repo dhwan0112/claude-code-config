@@ -8,7 +8,7 @@ Backend and ConPTY:
 - ConPTY flag 0x8 is `PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES` now: never send it to the in-box host.
 - portable-pty hard-codes ConPTY flags and cannot pick the DLL: hence our own Windows backend.
 - The in-box conhost drops mouse modes, APC and kitty keys; the embedded OpenConsole 1.25 passes kitty flags.
-- The in-box conhost answers DA1 itself and drops OSC answers on input (OSC 7501's probe, OSC 4); OSC 7501 records pass.
+- The in-box conhost (Windows build 26300, measured once) answers DA1 itself and drops OSC answers on input (OSC 7501's probe, OSC 4); OSC 7501 records pass.
 - `conpty.dll` silently falls back to the system conhost without `OpenConsole.exe` beside it: ship both.
 - libghostty-vt callbacks run inside `vt_write`: only queue there, never call back into the terminal.
 - OSC 9 / 777 / 99 and OSC 9;4 are not surfaced by libghostty-vt: `haetty-core/src/osc.rs` scans the stream.
