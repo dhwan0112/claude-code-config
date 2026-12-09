@@ -30,8 +30,7 @@
   USERPROFILE, HOME, APPDATA, LOCALAPPDATA and CLAUDE_CONFIG_DIR, so Claude Code finds its own login. They are put
   back after scripts\test-guard.ps1's Set-HaettyClaudeGuard (which moves them into the run folder) and a cmd.exe
   child must see exactly them before any claude starts, else the script refuses: RULES #150's one exception on
-  Windows, as scripts/e2e/real-claude.sh on Linux, so the dev daemon reads the person's Claude Code folder too
-  (reads only). The script reads nothing of the real .claude and logs nothing typed or shown. Before each scenario:
+  Windows, so the dev daemon reads the person's Claude Code folder too (reads only). The script reads nothing of the real .claude and logs nothing typed or shown. Before each scenario:
   not started from inside Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
   script's own keys count); else that scenario is NOT-RUN. Every start of claude counts, and nothing else starts it
   (no --help or version probe): a start whose claude never reaches its prompt (it ended, no claude process was
