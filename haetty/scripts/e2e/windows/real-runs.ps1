@@ -31,8 +31,9 @@
   reads nothing of the real .claude and logs nothing typed or shown. Before each scenario: not started from inside
   Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
   script's own keys count); else that scenario is NOT-RUN. Every start of claude counts, and nothing else starts it
-  (no --help or version probe): a copy that does not run ends the first scenario as FAIL (claude ended at once) and
-  no further start follows. The dev instance gets no ANTHROPIC_* and no CLAUDE_* variable but CLAUDE_CONFIG_DIR
+  (no --help or version probe): a start whose claude never reaches its prompt (it ended, no claude process was
+  found, no prompt showed in time, the trust question went unanswered) fails that scenario, and no further start
+  follows in the run (fakes too). The dev instance gets no ANTHROPIC_* and no CLAUDE_* variable but CLAUDE_CONFIG_DIR
   (their names are printed, never a value), and DISABLE_AUTOUPDATER=1 and DISABLE_UPDATES=1 (Claude Code's
   documented switches), so no claude of the run updates an install. One claude start per
   scenario, at most -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook (with no
@@ -119,6 +120,7 @@ foreach ($d in $Work, $Fake, "$W\fake-bin", "$W\real-claude-bin") { New-Item -It
 $env:HAETTY_SSH_CONFIG = "$W\ssh_config"
 $script:Rows = [ordered]@{}; foreach ($n in $Selected) { $script:Rows[$n] = "NOT-RUN" }
 $script:Runs = 0; $script:StartedIn = @(); $script:Halt = $null; $script:Seen = @(); $script:Daemon = $null
+$script:Unready = $null
 $script:LockPath = $null; $script:FailNames = @(); $script:TrustAnswers = 0; $script:Gui = $null
 $script:NpmCmd = $null
 foreach ($d in ($script:GivenPath -split ';')) { if ($d -and (Test-Path -LiteralPath (Join-Path $d "npm.cmd") -PathType Leaf)) { $script:NpmCmd = Join-Path $d "npm.cmd"; break } }
@@ -144,6 +146,7 @@ function Status-Json {
     $j
 }
 function Session-Of([string]$Id) { $j = Status-Json; if ($j) { @($j.sessions | Where-Object { $_.id -eq $Id }) | Select-Object -First 1 } }
+function Gone-Note([string]$Id) { $x = Session-Of $Id; if ($x) { " (status: the session is $($x.state), $(if ($null -ne $x.exit_code -and "$($x.exit_code)" -ne '') { "exit code $($x.exit_code)" } else { 'no exit code yet' }))" } else { "" } }
 function Screen-Text([string]$Id) { "$((Run-Cli @("screen", $Id) -TimeoutMs 15000).out)" }
 function Created-Of($S) { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$S.created_ms).LocalDateTime }
 function Proc-Start([int]$ProcId) { try { ([System.Diagnostics.Process]::GetProcessById($ProcId)).StartTime } catch { $null } }
@@ -242,7 +245,7 @@ function Gate {
 function Count-Start([string]$Scenario) {
     if ($script:StartedIn -contains $Scenario) { throw "a second claude start in scenario $Scenario" }
     if ($script:Runs -ge $MaxRuns) { throw "more than $MaxRuns claude starts" }
-    $script:Runs++; $script:StartedIn += $Scenario
+    $script:Runs++; $script:StartedIn += $Scenario; $script:Unready = $Scenario
     Info "claude start $script:Runs of at most $MaxRuns in this run ($Scenario; $(if ($Real) { 'the real Claude Code' } else { 'a fake' }))"
 }
 function Ensure-Claude {
@@ -315,6 +318,7 @@ function Watch-Claude([string]$Sid, $Proc, [int]$Seconds, [switch]$Detached) {
     "timeout"
 }
 function Outcome([string]$Kind, $Proc, [string]$Name) {
+    $script:Unready = $null
     if ($Kind -eq "ready") { return $true }
     [void](End-Claude $Proc)
     switch ($Kind) {
@@ -628,7 +632,7 @@ function Scenario-ide {
     $s = Wait-NewSession
     if (-not $s) { Fail-Check "ide session" "the dev window made no session"; return }
     $proc = Proc-Of ([int]$s.pid) (Created-Of $s)
-    if (-not $proc) { Fail-Check "ide claude" "no claude process for session $($s.id)"; return }
+    if (-not $proc) { Fail-Check "ide claude" "no claude process for session $($s.id)$(Gone-Note $s.id)"; return }
     $script:Port = $null
     [void](Wait-Until { $m = Log-Match "session $([regex]::Escape($s.id)): editor server on 127\.0\.0\.1:(\d+)"; if ($m) { $script:Port = $m.Groups[1].Value }; [bool]$script:Port } 15000)
     $port = $script:Port
@@ -686,6 +690,7 @@ function Scenario-ctrlc {
     [void](Wait-Until { $script:Found = @(Tree-Of $sh.Id $sh.StartTime | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $script:ClaudePath }) | Select-Object -First 1; [bool]$script:Found } 20000)
     if (-not $script:Found) { Fail-Check "ctrlc start" "no claude under the cmd tab within 20 s: $(Fake-Tail $s.id)"; return }
     $cp = Proc-Of ([int]$script:Found.ProcessId) $sh.StartTime
+    if (-not $cp) { Fail-Check "ctrlc claude" "the claude under the cmd tab ended before it could be watched"; return }
     $chain = @(Tree-Of $sh.Id $sh.StartTime | Where-Object { $_.ExecutablePath -and $_.ExecutablePath -ieq $proxy })
     if ($chain.Count -and [int]$script:Found.ParentProcessId -eq [int]$chain[0].ProcessId) { Ok "ctrlc: the typed claude went through the tab's claude proxy (cmd.exe > the proxy's claude.exe > claude)" } else { Fail-Check "ctrlc proxy" "the claude under the tab is not the proxy's child" }
     $cl = "$($script:Found.CommandLine)"
@@ -741,9 +746,9 @@ function Scenario-mcp {
     }
     if (-not $s) { Fail-Check "mcp session" "no session"; return }
     $proc = Proc-Of ([int]$s.pid) (Created-Of $s)
-    if (-not $proc) { Fail-Check "mcp claude" "no claude process for session $($s.id)"; return }
+    if (-not $proc) { Fail-Check "mcp claude" "no claude process for session $($s.id)$(Gone-Note $s.id)"; return }
     $kind = Watch-Claude $s.id $proc 120 -Detached:$NoWindow
-    if ($kind -eq "trust-detached") { [void](End-Claude $proc); Row "mcp" "NOT-RUN (the folder-trust question in a detached session needs a window: -NoWindow)"; return }
+    if ($kind -eq "trust-detached") { $script:Unready = $null; [void](End-Claude $proc); Row "mcp" "NOT-RUN (the folder-trust question in a detached session needs a window: -NoWindow)"; return }
     if (-not (Outcome $kind $proc "mcp")) { return }
     Ok "mcp: Claude Code's prompt"
     Check-FakeEnv "mcp"
@@ -812,10 +817,11 @@ function Scenario-npm {
     [void](Wait-Until { $script:Cp = @(Tree-Of $wp.Id $wp.StartTime | Where-Object { $_.Name -notin @("cmd.exe", "conhost.exe", "OpenConsole.exe") }) | Select-Object -First 1; [bool]$script:Cp } 20000)
     if (-not $script:Cp) { Fail-Check "npm claude" "no program under the worker's cmd.exe within 20 s"; End-Tree $wp.Id $wp.StartTime; return }
     $cp = Proc-Of ([int]$script:Cp.ProcessId) $wp.StartTime
+    if (-not $cp) { Fail-Check "npm claude" "the program under the worker's cmd.exe ended before it could be watched"; End-Tree $wp.Id $wp.StartTime; return }
     Info "npm: the worker's claude is $($script:Cp.Name) (pid $($script:Cp.ProcessId)) under cmd.exe (pid $($wp.Id))"
     $kind = Watch-Claude $j.session $cp 180 -Detached
     if ($kind -eq "trust-detached") {
-        if ($NoWindow) { [void](End-Claude $cp); End-Tree $wp.Id $wp.StartTime; Row "npm" "NOT-RUN (the folder-trust question in the detached worker needs a window: -NoWindow)"; return }
+        if ($NoWindow) { $script:Unready = $null; [void](End-Claude $cp); End-Tree $wp.Id $wp.StartTime; Row "npm" "NOT-RUN (the folder-trust question in the detached worker needs a window: -NoWindow)"; return }
         Info "npm: the worker asks the folder-trust question: shown in a window of its own (HAETTY_ATTACH) to answer it"
         $env:HAETTY_ATTACH = $j.session
         try { Open-Gui 120 36 "" @() $Work } finally { Remove-Item env:HAETTY_ATTACH -ErrorAction SilentlyContinue }
@@ -866,11 +872,16 @@ try {
         $why = Gate
         if ($why) { Row $n "NOT-RUN ($why)"; continue }
         $script:Rows[$n] = $null
-        $failedBefore = (Get-HaettyFailed); $script:FailNames = @()
+        $failedBefore = (Get-HaettyFailed); $script:FailNames = @(); $script:Unready = $null
         Write-Host "== $n"
         try { & "Scenario-$n" } catch {
             if ("$($_.Exception.Message)".StartsWith("NOTRUN: ")) { Row $n "NOT-RUN ($($_.Exception.Message.Substring(8)))" } else { Scenario-Error $_ }
         } finally { try { Stop-Gui } catch { Scenario-Error $_ } }
+        if ($script:Unready) {
+            if (-not $script:Halt) { $script:Halt = "the claude started for $n never reached its prompt" }
+            Info "no further claude start in this run: $script:Halt"
+            $script:Unready = $null
+        }
         if (-not $script:Rows[$n]) { Row $n $(if ((Get-HaettyFailed) -eq $failedBefore) { "PASS" } else { "FAIL ($($script:FailNames -join ', '))" }) }
     }
 } catch { Script-Error $_ } finally {
