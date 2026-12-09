@@ -29,6 +29,11 @@
 #                      127.0.0.1; sshd.ps1), through Windows' own ssh.exe and Git's: `haetty ssh --list`, sessions in
 #                      both console hosts, the drop's 255 without a window; then in a window the Hosts screen, Enter,
 #                      the drop and Enter reconnecting, `c`, a saved tab set, `haetty ssh HOST`
+#        remote        remote-daemon tabs against the same kind of test sshd, its remote a second haetty of the run:
+#                      the window's link without a window (a unit test of the build, the drop, a silent drop, the
+#                      refusals, a passphrase), then in a window Enter on a daemon host, the remote tab's sidebar, the
+#                      drop and the reconnect by itself, `c` with a fake claude on the remote, the restart reattaching,
+#                      a passphrase on the tab's line, a plain ssh host (builds the unit tests: tools\windows-env.ps1)
 #        kill-shells   daemon-kill-shells.ps1: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a
 #                      Git Bash tab, also while they start programs (a window, no key sent)
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
@@ -89,6 +94,7 @@ $items = @(
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
     @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
+    @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
