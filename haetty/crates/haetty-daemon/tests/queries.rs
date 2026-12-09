@@ -93,6 +93,8 @@ fn refused(a: Answer) -> String {
 
 #[test]
 fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_observable_ones() {
+    std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
     let dir = haetty_testkit::run_dir("daemon-queries");
     let claude_dir = dir.join("claude");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude_dir);
@@ -308,6 +310,38 @@ fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_ob
             }
         };
         assert_eq!(folder, repo_s, "a session that names no folder: its program's working folder");
+        ctl.close(&no_cwd).unwrap();
+    }
+    #[cfg(windows)]
+    {
+        let mut sp = spec(&repo, "cmd.exe");
+        sp.cwd = None;
+        sp.claude_integration = false;
+        let words =
+            ["/c", "cd", "/d", &repo_s, "&&", "echo", "moved-here", "&&", "ping", "-n", "30", "127.0.0.1", ">NUL"];
+        sp.args = words.iter().map(|w| w.to_string()).collect();
+        let no_cwd = ctl.create(sp).unwrap();
+        let shown = || {
+            let rows = ctl.rows(&no_cwd, 0, 50).unwrap().rows;
+            rows.iter().flat_map(|r| r.cells.iter().map(|c| c.0.as_str())).collect::<String>()
+        };
+        let end = Instant::now() + T;
+        while !shown().contains("moved-here") && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(shown().contains("moved-here"), "the program moved into the repository: {}", shown());
+        let running = || {
+            let state = ctl.list_sessions().unwrap().into_iter().find(|s| s.id == no_cwd).map(|s| s.state);
+            assert_eq!(state, Some(haetty_proto::wire::SessionState::Running), "the program that moved still runs");
+        };
+        running();
+        match ctl.ask(Query::GetToolset { session: no_cwd.clone() }, T).unwrap() {
+            Answer::Toolset { folder, .. } => assert_eq!(folder, "", "a session that names no folder gets none"),
+            other => panic!("{other:?}"),
+        }
+        let summary = Query::GetGitDiff { session: no_cwd.clone(), scope: GitScope::Summary };
+        assert_eq!(refused(ctl.ask(summary, T).unwrap()), "the session's folder is not known");
+        running();
         ctl.close(&no_cwd).unwrap();
     }
 

@@ -74,12 +74,9 @@ impl Win {
     pub(super) fn tailscale_change_ended(&mut self, i: usize, code: Option<u32>) {
         self.tailscale_change = None;
         let text = self.tabs[i].session.handle.snapshot().map(|s| s.text()).unwrap_or_default();
-        self.tailscale_sudo = code != Some(0) && tailnet::denied(&text);
-        log::info!(
-            "hosts: the tailscale change ended (exit {}){}",
-            code.map_or("?".into(), |c| c.to_string()),
-            if self.tailscale_sudo { "; it needs root: the next change is shown with sudo" } else { "" }
-        );
+        let (sudo, note) = tailnet::after_change(code, &text);
+        self.tailscale_sudo = sudo;
+        log::info!("hosts: the tailscale change ended (exit {}){note}", code.map_or("?".into(), |c| c.to_string()));
         if let Some(v) = self.host_view.as_mut() {
             v.sudo = self.tailscale_sudo;
         }
