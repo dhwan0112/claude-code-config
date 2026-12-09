@@ -93,6 +93,8 @@ fn refused(a: Answer) -> String {
 
 #[test]
 fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_observable_ones() {
+    std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+    std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
     let dir = haetty_testkit::run_dir("daemon-queries");
     let claude_dir = dir.join("claude");
     std::env::set_var("CLAUDE_CONFIG_DIR", &claude_dir);
