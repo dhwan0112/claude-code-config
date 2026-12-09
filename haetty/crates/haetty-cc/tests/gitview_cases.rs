@@ -191,5 +191,6 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     while (count("s.") == 0 || count("s.") != count("e.")) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert!(count("s.") > 0 && count("s.") == count("e."), "the fakes ended: {} of {}", count("e."), count("s."));    haetty_testkit::remove_dir_all(&dir);
+    assert!(count("s.") > 0 && count("s.") == count("e."), "the fakes ended: {} of {}", count("e."), count("s."));
+    haetty_testkit::remove_dir_all(&dir);
 }
