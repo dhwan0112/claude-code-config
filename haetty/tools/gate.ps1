@@ -24,12 +24,19 @@
   (the two ways a Linux test breaks on Windows); tools/check-frames.sh (every Linux reference frame has its Windows
   frame or its name in HANDOFF's PW list). The Python steps use the first of `python`, `python3`, `py -3` that runs
   and says "Python 3" (a Store stub does not; without one each prints that it is skipped). Then the test guard's
-  self-test; the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under scripts\e2e\windows, and
-  none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and fail, replaces
-  count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its self-test
-  tools\test-check-e2e-counters.ps1); tools\test-worktree-claim.ps1 (the worktree claim's door in heavy.ps1,
-  RULES #21, under Windows PowerShell 5.1 and PowerShell 7); stripped sizes; the DLLs haetty.exe and
-  haetty-headless.exe import (each must be in System32).
+  self-test; tools\test-worktree-claim.ps1 (the worktree claim's door in heavy.ps1, RULES #21, under Windows
+  PowerShell 5.1 and PowerShell 7); the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under
+  scripts\e2e\windows, and none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and
+  fail, replaces count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its
+  self-test tools\test-check-e2e-counters.ps1); the test environments (tools\check-test-env.ps1: no script under
+  scripts\ or tools\ moves ProgramFiles, CommonProgramFiles or USERPROFILE without ProgramW6432,
+  CommonProgramW6432 or HOME, or the other way round, and every one that runs haetty, every script under
+  scripts\e2e\windows above all, calls Set-HaettyClaudeGuard, New-HaettyRun or Enter-HaettyTestEnv, so that haetty
+  reads the run folder's Claude Code folder, RULES #150; its self-test tools\test-check-test-env.ps1); stripped sizes;
+  the DLLs haetty.exe and haetty-headless.exe import (each must be in System32). The native tests run in
+  Enter-HaettyTestEnv, whose Set-HaettyClaudeGuard (scripts\test-guard.ps1) puts the profile, the ProgramFiles
+  family, the ssh and git configurations and PATH in the run folder and refuses what a child would still see outside
+  it; the test guard's self-test shows a half one refused.
   Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
   for each of them; exit code: the number of failed steps. The full output of each step:
   $HAETTY_TEST_TMP\gate-win\<step>.log.
@@ -130,7 +137,7 @@ try {
         $r = Run "test-build.log" @("cargo", "test", "--target", $T, "--no-run")
         if ($r.Rc -ne 0) { Write-Host (Tail $r.Text 10); Fail "test" }
         else {
-            $saved = @{}; foreach ($k in "PATH", "LOCALAPPDATA", "APPDATA", "HAETTY_RUN", "HAETTY_TEST_TMP") { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
+            $saved = Save-HaettyEnv @("HAETTY_RUN", "HAETTY_TEST_TMP")
             try {
                 $run = Enter-HaettyTestEnv
                 Write-Host "test run directory: $run"
@@ -141,7 +148,7 @@ try {
                 if ($bad -or $r.Rc -ne 0) { Fail "test" }
                 Complete-HaettyRun ([int]$bad)
             } finally {
-                foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+                Restore-HaettyEnv $saved
             }
         }
     }
@@ -243,6 +250,19 @@ try {
     $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
     Write-Host (Tail $r.Text 1)
     if ($r.Rc -ne 0) { Fail "test-check-e2e-counters" }
+
+    Step "test environments move both of a pair Windows refills from each other, and haetty reads a Claude Code folder of its run (tools\check-test-env.ps1, RULES #150)"
+    $r = Run "test-env.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\check-test-env.ps1"))
+    $r.Text -split "`r?`n" | Where-Object { $_ -match '^\S+\.ps1(:\d+)?: ' } | Select-Object -First 30 | ForEach-Object { Write-Host "  $_" }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test env" }
+    $savedTmp = $env:HAETTY_TEST_TMP
+    $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
+    try { $r = Run "selftest-check-test-env.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-check-test-env.ps1")) }
+    finally { $env:HAETTY_TEST_TMP = $savedTmp }
+    $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' } | ForEach-Object { Write-Host $_ }
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { Fail "test-check-test-env" }
 
     Step "PowerShell scripts measure idle time against GetTickCount"
     $tick = @(Get-ChildItem -LiteralPath (Join-Path $script:HaettyRoot "scripts"), (Join-Path $script:HaettyRoot "tools") -Recurse -Filter *.ps1 |

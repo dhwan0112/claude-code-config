@@ -27,8 +27,12 @@ pub fn powershell() -> PathBuf {
 }
 
 /// Git for Windows' bash, `%ProgramFiles%\Git\bin\bash.exe` (what a Git Bash tab runs); `None` when it is not there.
+/// Under the test guard, whose `ProgramFiles` is an empty folder of the run, the real one is
+/// `HAETTY_REAL_PROGRAMFILES`.
 pub fn git_bash() -> Option<PathBuf> {
-    let base = std::env::var_os("ProgramFiles")
+    let base = std::env::var_os("HAETTY_REAL_PROGRAMFILES")
+        .filter(|v| !v.is_empty())
+        .or_else(|| std::env::var_os("ProgramFiles"))
         .filter(|v| !v.is_empty())
         .map_or_else(|| r"C:\Program Files".into(), PathBuf::from);
     let bash = base.join(r"Git\bin\bash.exe");

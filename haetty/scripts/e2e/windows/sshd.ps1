@@ -81,8 +81,9 @@
   identityfile, userknownhostsfile and globalknownhostsfile inside DIR, hostname 127.0.0.1, the port, identityagent
   none; (b) through a connection, in a `bash -c` shell and in a login shell: pwd, HOME, the SetEnv values letter for
   letter, PROGRAMFILES, every PATH folder (in DIR, Git's or Windows' own, none with a claude or a tailscale.exe),
-  `command -v claude`, `command -v haetty`, `command -v tailscale`, no value that names the real profile folder, no
-  Claude Code or haetty tab marker; (c) the listener's socket.
+  `command -v claude`, `command -v haetty`, `command -v tailscale`, the Claude Code folder a haetty there would read
+  (CLAUDE_CONFIG_DIR, else USERPROFILE's or HOME's .claude; RULES #150) inside DIR, no value that names the real
+  profile folder, no Claude Code or haetty tab marker; (c) the listener's socket.
 
   A login's shell is MSYS bash (/usr/bin/bash): POSIX shell words work there, cmd and PowerShell words do not (only
   Windows' own sshd gives those shells). A login shell (`bash -l`) reads Git's /etc/profile, which puts ~/bin,
@@ -318,6 +319,8 @@ function Test-TestSshdLogin($Sshd, [string]$Ssh, [switch]$Login) {
         $same = if ($k -in "TEMP", "TMP", "TMPDIR") { (& $norm $got) -eq (& $norm $want) } else { $got -ceq $want }
         if (-not $same) { $bad += "$k is '$got', not '$want'" }
     }
+    $claude = if ($p.Vars.CLAUDE_CONFIG_DIR) { $p.Vars.CLAUDE_CONFIG_DIR } elseif ($p.Vars.USERPROFILE) { Join-Path $p.Vars.USERPROFILE ".claude" } else { Join-Path "$($p.Facts.winhome)" ".claude" }
+    if (-not (Test-HaettyInside (ConvertFrom-TestSshdPosix $claude) $Sshd.Dir)) { $bad += "the Claude Code folder a haetty there takes (CLAUDE_CONFIG_DIR, else USERPROFILE's or HOME's .claude) is outside the fixture's folder" }
     if ((& $norm $p.Vars.PROGRAMFILES) -ne (& $norm $Sshd.RemoteProgramFiles)) { $bad += "PROGRAMFILES is $($p.Vars.PROGRAMFILES)" }
     if ((& $norm $p.Facts.winprogramfiles) -ne (& $norm $Sshd.RemoteProgramFiles)) { $bad += "a Windows program of a login has ProgramFiles '$($p.Facts.winprogramfiles)'" }
     if ($p.Twice.Count) { $bad += "set twice: $($p.Twice -join ', ')" }
@@ -342,7 +345,7 @@ function Test-TestSshdLogin($Sshd, [string]$Ssh, [switch]$Login) {
     $Sshd.Facts.Shell = $p.Vars.SHELL
     $Sshd.Facts.Tmp = $p.Facts.wintmp
     $found = ("claude", "haetty", "tailscale" | ForEach-Object { "$_ $(if ($p.Facts[$_]) { 'in rhome\bin' } else { 'none' })" }) -join ', '
-    "$kind through ${Ssh}: starts in rhome, HOME there, SHELL $($p.Vars.SHELL); $($Sshd.RemoteEnv.Count) SetEnv values as set ($($Sshd.RemoteEnv.Keys -join ', ')); PROGRAMFILES in the fixture's folder, and a Windows program started there (cmd.exe) has the same ProgramFiles; PATH $($folders.Count) folders, each the fixture's, Git's or Windows' own, none with a claude or a tailscale.exe; $found; no value names the real profile folder"
+    "$kind through ${Ssh}: starts in rhome, HOME there, SHELL $($p.Vars.SHELL); $($Sshd.RemoteEnv.Count) SetEnv values as set ($($Sshd.RemoteEnv.Keys -join ', ')); PROGRAMFILES in the fixture's folder, and a Windows program started there (cmd.exe) has the same ProgramFiles; PATH $($folders.Count) folders, each the fixture's, Git's or Windows' own, none with a claude or a tailscale.exe; $found; haetty's Claude Code folder in the fixture's; no value names the real profile folder"
 }
 
 function Get-TestSshdProcesses($Sshd) {
