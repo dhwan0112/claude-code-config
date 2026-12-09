@@ -29,8 +29,12 @@
   a child would take). So every .ps1 under scripts\e2e\windows calls Set-HaettyClaudeGuard, New-HaettyRun or
   Enter-HaettyTestEnv (as a command, not in a comment or a string), and so does every other .ps1 under scripts\ and tools\ that runs haetty
   (names $Exe or $Headless, a string naming haetty.exe or haetty-headless.exe, or calls Start-Gui, Open-Gui,
-  Run-Haetty, Start-Cli or Run-Cli); a file that need not is listed in $NoGuard below with its reason, and an entry
-  that matches nothing fails too. It does not see the order: a guard called after haetty started passes.
+  Run-Haetty, Start-Cli or Run-Cli; a string counts with its text as written, "$bin\haetty-headless.exe" too); a file
+  that need not is listed in $NoGuard below with its reason, and an entry that matches nothing fails too, as does
+  one whose file is gone when the check reads its own checkout. It does not see the order (a guard called after
+  haetty started passes), a script that puts the profile back after the guard (real-runs.ps1 -Real does, on
+  purpose), or, outside scripts\e2e\windows, a haetty started through another variable (`& $binary daemon`,
+  `Start-Process -FilePath $haettyPath` with the path given from outside).
 
     pwsh -NoProfile -File tools\check-test-env.ps1 [-Root <a haetty folder>] [-Extra <more .ps1 files>]
 
@@ -124,12 +128,13 @@ foreach ($file in $files) {
     $calls = @($ast.FindAll({ param($n) Is $n "CommandAst" }, $true) | ForEach-Object { "$($_.GetCommandName())" })
     $guarded = [bool]@($calls | Where-Object { $GuardCalls -contains $_ }).Count
     $runs = ($rel -like "scripts\e2e\windows\*") -or [bool]@($calls | Where-Object { $HaettyCalls -contains $_ }).Count -or
-        [bool]$ast.Find({ param($n) ((Is $n "VariableExpressionAst") -and $n.VariablePath.UserPath -in "Exe", "Headless") -or ((Get-Const $n) -match 'haetty(-headless)?\.exe') }, $true)
+        [bool]$ast.Find({ param($n) ((Is $n "VariableExpressionAst") -and $n.VariablePath.UserPath -in "Exe", "Headless") -or
+                (((Is $n "StringConstantExpressionAst") -or (Is $n "ExpandableStringExpressionAst")) -and $n.Value -match 'haetty(-headless)?\.exe') }, $true)
     if ($NoGuard.Contains($rel) -and -not $NoExempt) {
         if ($guarded -or -not $runs) { Write-Host "$($rel): the entry in `$NoGuard matches nothing (it $(if ($guarded) { 'calls the guard' } else { 'runs no haetty' })): remove it"; $found++ }
     } elseif ($runs -and -not $guarded) {
         $what = if ($rel -like "scripts\e2e\windows\*") { "a Windows e2e script" } else { "runs haetty" }
-        Write-Host "$($rel): $what without Set-HaettyClaudeGuard or New-HaettyRun: haetty would read the real Claude Code folder (RULES #150; or list it in `$NoGuard with its reason)"
+        Write-Host "$($rel): $what without Set-HaettyClaudeGuard, New-HaettyRun or Enter-HaettyTestEnv: haetty would read the real Claude Code folder (RULES #150; or list it in `$NoGuard with its reason)"
         $found++
     }
     $process = @{}
@@ -165,7 +170,7 @@ foreach ($file in $files) {
             foreach ($side in @(@($p[0], $p[1]), @($p[1], $p[0]))) {
                 if ($names -notcontains $side[0].ToUpperInvariant() -or $names -contains $side[1].ToUpperInvariant()) { continue }
                 $at = $u.Keys[($u.Keys.Keys | Where-Object { $_ -ieq $side[0] } | Select-Object -First 1)]
-                $ex =if ($u.Hash -and -not $NoExempt) { $Exempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name -and $_.Name -ieq $side[0] } | Select-Object -First 1 }
+                $ex = if ($u.Hash -and -not $NoExempt) { $Exempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name -and $_.Name -ieq $side[0] } | Select-Object -First 1 }
                 if ($ex) { $used["$($ex.File)|$($ex.Unit)|$($ex.Name)"] = $true; continue }
                 $where = if ($u.Hash) { "a hashtable$(if ($u.Name) { " ($($u.Name))" })" } elseif ($u.Child) { "a child's environment ($($u.Name))" } else { "the environment" }
                 $stmt = ($at.Extent.Text -split "`r?`n")[0]
@@ -179,6 +184,9 @@ foreach ($file in $files) {
 if (-not $NoExempt) {
     foreach ($ex in $Exempt) {
         if ((Test-Path -LiteralPath (Join-Path $Root $ex.File)) -and -not $used.ContainsKey("$($ex.File)|$($ex.Unit)|$($ex.Name)")) { Write-Host "$($ex.File): the exemption for $($ex.Unit) ($($ex.Name)) matches nothing: remove it"; $found++ }
+    }
+    if ($Root -eq (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).ProviderPath) {
+        foreach ($k in $NoGuard.Keys) { if (-not (Test-Path -LiteralPath (Join-Path $Root $k) -PathType Leaf)) { Write-Host "$($k): the entry in `$NoGuard names no file: remove it"; $found++ } }
     }
 }
 Write-Host "check-test-env: $($files.Count) files, $found finding(s)"
