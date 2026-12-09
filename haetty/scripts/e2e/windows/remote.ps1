@@ -29,7 +29,8 @@
   with exit 77; it stops at any input that is not its own; about eight minutes more). It needs -Exe, a release
   haetty.exe (the window, and the remote's haetty). The window is a dev instance of the run folder whose programs see
   ProgramFiles there and no tailscale.exe; its config: test-w (a login that runs cmd.exe) with daemon = yes, shell =
-  cmd, a folder with a space and a command that starts a fake claude on the remote; test-p with daemon = yes; test-n
+  cmd, a folder with a space and no ssh-host.test-w.command (so `c` runs `claude` there: the remote daemon's claude
+  proxy, which starts the remote's fake claude.cmd); test-p with daemon = yes; test-n
   without. In remote.sh's order: Enter on test-w on the Hosts screen: the bridge connects, a cmd.exe tab of the remote
   daemon (no new session in the local one), the host and the remote session id in the tab set, typed keys there,
   the remote login's environment; the remote tab's sidebar (R3): the remote's task records, tools and git changes,
@@ -39,7 +40,18 @@
   remote's hooks and the window hears it through the bridge; the window started again reattaching the remote
   sessions from the tab set; test-p's passphrase question on the tab's line and the typed answer logging in, the
   answer and the question in no log; test-n: a plain ssh tab, no bridge. Frames: $W\remote-tab.ppm, lost.ppm,
-  passphrase.ppm (the host in the tab name, `connection lost · reconnecting`, the question on the tab's line).
+  passphrase.ppm (the host in the tab name, `connection lost · reconnecting`, the question on the tab's line); the
+  host in the tab name is kept as a frame only, no check reads it. ssh's arguments (-T, no forwarding, no option of
+  haetty's own), which remote.sh reads from its fake ssh, are checked by remote::tests on bridge_command, the function
+  both halves connect with; Windows' own ssh.exe here logs no arguments.
+
+  test-w: a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine
+  has no such server; its stand-in is a key of its own in authorized_keys whose forced command hands the client's
+  command to cmd.exe (written into a .cmd file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own
+  way on a command line, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is what
+  remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path runs. The client config of
+  this script names test-a, test-p, test-w and test-n (a plain host for the window half) and keeps everything in the
+  fixture's folder.
 
   Exit code: the number of failed checks (with -Window also 77 and 2, as lib.ps1 gives them). Without Git for
   Windows' sshd.exe: one SKIP line, exit 0.
@@ -122,13 +134,6 @@ function Build-Tests {
     ""
 }
 
-# test-w: a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine
-# has no such server; its stand-in is a key of its own in authorized_keys whose forced command hands the client's
-# command to cmd.exe (written into a .cmd file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own
-# way on a command line, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is what
-# remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path runs. The client config of
-# this script names test-a, test-p, test-w and test-n (a plain host for the window half) and keeps everything in the
-# fixture's folder.
 function Add-CmdHost {
     $key = "$($S.Dir)\k\win"
     $r = Complete-TestSshdTool (Start-TestSshdTool $tools.Keygen @("-q", "-t", "ed25519", "-N", "", "-C", "test-win", "-f", ($key -replace '\\', '/')) $S.ListenerEnvironment -OnlyEnvironment)

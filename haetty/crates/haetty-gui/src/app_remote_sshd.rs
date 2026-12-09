@@ -12,6 +12,7 @@
 //! host key changed and back, the login key refused and back. Each check the test passes is a `CHECK` line the script
 //! counts. Without the fixture's facts: one SKIP line.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -642,7 +643,8 @@ fn remote_tabs_through_the_test_sshd() {
     for l in written.lines() {
         println!("TABSET {l}");
     }
-    let n = f.remote().list_sessions().unwrap().len();
+    let ids = |c: &Client| c.list_sessions().unwrap().into_iter().map(|s| s.id).collect::<HashSet<String>>();
+    let there = ids(&f.remote());
     drop(w);
     let restored = tabsets::load(&sets, "last").unwrap();
     let mut again = Window::new(&f.host, daemon.clone());
@@ -653,9 +655,14 @@ fn remote_tabs_through_the_test_sshd() {
     again.connect();
     let live = again.up_within(SOON);
     assert_eq!(again.realize(&live), [true, true]);
-    assert_eq!(again.client().list_sessions().unwrap().len(), n);
+    let now = ids(again.client());
+    assert!(now.is_subset(&there), "a session started anew: {now:?} after the reattach, {there:?} before");
+    let running = again.client().list_sessions().unwrap();
+    for t in &again.tabs {
+        assert!(session_of(&running, &t.id).is_some_and(|s| s.state == SessionState::Running), "{}", t.id);
+    }
     wait_screen(again.tabs[0].session.as_ref().unwrap(), "T=haetty");
-    check(&format!("the tab set keeps host and remote session id ({} tabs); a window started again reattaches both by itself, none started anew ({n} sessions there)", restored.len()));
+    check(&format!("the tab set file keeps host and remote session id ({} tabs, rows made by this test); a window started again reattaches both by itself to their running sessions, none started anew (no session id there that was not there before)", restored.len()));
 
     let c0 = f.connections();
     let no = SshHost::default();
