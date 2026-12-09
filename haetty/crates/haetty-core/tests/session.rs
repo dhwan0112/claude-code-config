@@ -146,11 +146,14 @@ fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when
             "-File",
             helper.as_str(),
         ];
-        let mut cfg = config(command(&args));
+        let dir = haetty_testkit::run_dir(&format!("osc7501-{on}"));
+        let temp = dir.join("temp");
+        std::fs::create_dir_all(&temp).unwrap();
+        let mut cfg = config(command(&args).env("TEMP", &temp).env("TMP", &temp));
         cfg.pty.conpty_sideload = false;
         cfg.size = GridSize::new(100, 30);
         cfg.program_status = on;
-        let raw = haetty_testkit::run_dir(&format!("osc7501-{on}")).join("raw.bin");
+        let raw = dir.join("raw.bin");
         cfg.raw_log = Some(raw.clone());
         let s = Session::spawn(cfg).expect("spawn");
         assert!(s.handle.backend().contains("embedded"), "{}", s.handle.backend());
