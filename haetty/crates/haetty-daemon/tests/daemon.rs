@@ -593,14 +593,22 @@ fn a_program_s_osc_7501_record_reaches_the_client_only_with_program_status() {
     let (ep, daemon) = start(&dir, Duration::from_secs(2));
     let c = Client::connect(&ep, Role::Control, "gui").unwrap();
     let script = os(
-        r#"sleep 1; printf '\033]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\007\033]7501;state=done\033\\'; echo sent; sleep 30"#,
-        r#"Start-Sleep 1; $e = [char]27; [Console]::Write("$e]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=$([char]7)$e]7501;state=done$e$([char]92)"); 'sent'; Start-Sleep 30"#,
+        r#"echo ready; read x; printf '\033]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\007\033]7501;state=done\033\\'; echo sent; sleep 30"#,
+        r#"'ready'; $x = [Console]::ReadLine(); $e = [char]27; [Console]::Write("$e]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=$([char]7)$e]7501;state=done$e$([char]92)"); 'sent'; Start-Sleep 30"#,
     );
     for on in [false, true] {
         let mut sp = spec(script);
         sp.program_status = on;
         let id = c.create(sp).unwrap();
         let s = c.attach(&id, None).unwrap();
+        #[cfg(windows)]
+        {
+            let info = c.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+            assert!(info.pty.starts_with("conpty embedded "), "the ConPTY haetty ships: {}", info.pty);
+        }
+        wait_screen(&s, "ready", |sn| (0..sn.rows).any(|y| sn.row_text(y).trim() == "ready"));
+        s.handle.paste(Origin::Human, "go");
+        s.handle.key(Origin::Human, KeyInput::parse("Enter").unwrap());
         let end = Instant::now() + Duration::from_secs(20);
         let mut states = vec![];
         let mut sent = false;
