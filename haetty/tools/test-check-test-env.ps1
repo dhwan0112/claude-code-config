@@ -49,11 +49,22 @@ Test-Refused "-Environment @{ HOME } alone" @('Invoke-Thing -Environment @{ HOME
 Test-Refused "an assigned hashtable with ProgramFiles alone" @('$envs = [ordered]@{', '    PATH = "C:\Windows"', '    ProgramFiles = "C:\run\pf"', '}') 3
 Test-Refused "Set-Item env:CommonProgramW6432 alone" @('Set-Item env:CommonProgramW6432 "C:\run\c"') 1
 Test-Refused "a tools script, USERPROFILE alone" @('$env:USERPROFILE = "C:\run\home"') 1 $toolsDir "other.ps1"
+Test-Refused "a child's EnvironmentVariables[ProgramFiles] alone (.NET Framework, PowerShell 5.1)" @('$psi = New-Object System.Diagnostics.ProcessStartInfo "cmd.exe"', '$psi.EnvironmentVariables["ProgramFiles"] = "C:\run\pf"') 2
+Test-Refused "a child's Environment.Add(ProgramFiles) alone" @('$psi = New-Object System.Diagnostics.ProcessStartInfo "cmd.exe"', '$psi.Environment.Add("ProgramFiles", "C:\run\pf")') 2
+Test-Refused "a child's Environment.Remove(HOME) alone" @('$psi = New-Object System.Diagnostics.ProcessStartInfo "cmd.exe"', '[void]$psi.Environment.Remove("HOME")') 2
+Test-Refused "a child's Environment[ProgramW6432] alone, the process environment naming both" @('function A { $env:ProgramW6432 = "C:\run\pf"; $env:ProgramFiles = "C:\run\pf" }',
+    '$psi = New-Object System.Diagnostics.ProcessStartInfo "cmd.exe"', '$psi.Environment["ProgramW6432"] = $env:HAETTY_REAL_PROGRAMFILES') 3
+Test-Refused "two children in one script, each naming one of a pair" @('function A { $a = New-Object System.Diagnostics.ProcessStartInfo "x"; $a.Environment["USERPROFILE"] = "C:\run\h" }',
+    'function B { $b = New-Object System.Diagnostics.ProcessStartInfo "x"; $b.Environment["HOME"] = "C:\run\h" }') 1
+Test-Refused "one name in two functions' children of the same name" @('function A { $psi = New-Object System.Diagnostics.ProcessStartInfo "x"; $psi.Environment["ProgramFiles"] = "C:\run\pf" }',
+    'function B { $psi = New-Object System.Diagnostics.ProcessStartInfo "x"; $psi.Environment["ProgramW6432"] = "C:\run\pf" }') 2
 
 Test-Passed "both of every pair in the environment" @('$env:ProgramFiles = "C:\run\pf"; $env:ProgramW6432 = "C:\run\pf"',
     '$env:USERPROFILE = "C:\run\h"', '$env:HOME = "C:\run\h"', '[Environment]::SetEnvironmentVariable("CommonProgramFiles", "C:\run\c")', '${env:CommonProgramW6432} = "C:\run\c"')
 Test-Passed "a hashtable naming the other one as removed (`$null)" @('Invoke-Thing -Environment @{ USERPROFILE = "C:\run\h"; HOME = $null }')
-Test-Passed "other variables alone" @('$env:PATH = "C:\Windows"', '$env:LOCALAPPDATA = "C:\run\l"', '$t = @{ HAETTY_LOG = "warn" }')
+Test-Passed "a child naming both of a pair in its three forms" @('$psi = New-Object System.Diagnostics.ProcessStartInfo "x"', '$psi.Environment["ProgramFiles"] = "C:\run\pf"',
+    '$psi.EnvironmentVariables["ProgramW6432"] = "C:\run\pf"', '$psi.Environment.Add("USERPROFILE", "C:\run\h")', '[void]$psi.Environment.Remove("HOME")')
+Test-Passed "other variables alone"@('$env:PATH = "C:\Windows"', '$env:LOCALAPPDATA = "C:\run\l"', '$t = @{ HAETTY_LOG = "warn" }')
 Test-Passed "the names in strings and comments only" @('Write-Host "ProgramFiles = x"', '# $env:ProgramFiles = "x"', '$k = "USERPROFILE"')
 
 New-Item -ItemType Directory -Force $e2e | Out-Null

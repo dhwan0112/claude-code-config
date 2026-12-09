@@ -6,10 +6,18 @@
   tailscale.exe). scripts\test-guard.ps1's Set-HaettyClaudeGuard moves every pair at once; this check reads every
   .ps1 under scripts\ and tools\ with PowerShell's parser and fails where a script names one member of a pair
   without the other:
-    - in the process environment or a child's, anywhere in the file: `$env:NAME = …`, `${env:NAME} = …`,
-      [Environment]::SetEnvironmentVariable("NAME", …), `<x>.Environment["NAME"] = …`, Set-Item env:NAME;
+    - in the process environment, anywhere in the file: `$env:NAME = …`, `${env:NAME} = …`,
+      [Environment]::SetEnvironmentVariable("NAME", …), Set-Item env:NAME;
+    - in one child's environment (a ProcessStartInfo), its own unit apart from the process's and from every other
+      child's: `<x>.Environment["NAME"] = …`, `<x>.EnvironmentVariables["NAME"] = …` (.NET Framework, PowerShell
+      5.1), `<x>.Environment.Add("NAME", …)` and `.Remove("NAME")` (removing counts as naming), the same `<x>` text
+      in one function (or outside every function) being one child: a child that is given ProgramW6432 alone sees
+      that one's ProgramFiles, whatever the process holds;
     - in one hashtable literal (an environment handed to a child, `-Environment @{…}`): its keys, a $null value
       (removing the variable) counting as named.
+  It cannot see a name that is not a constant (`$psi.Environment[$k] = …` in a loop over a table: that table, when
+  a literal, is checked as a hashtable), a child's environment reached through another variable
+  (`$e = $psi.Environment; $e["NAME"] = …`), or two children that one function keeps in one variable.
   The pairs: ProgramFiles and ProgramW6432, CommonProgramFiles and CommonProgramW6432, USERPROFILE and HOME. An
   environment built from nothing may leave a pair half on purpose; such a hashtable is listed in $Exempt below with
   its reason (file, and the variable or property it is assigned to or the command it is passed to), and an entry
@@ -62,6 +70,15 @@ function Get-Unit($Hash) {
     if (Is $p "CommandAst") { return "$($p.GetCommandName())" }
     ""
 }
+function Is-ChildEnv($Node) { (Is $Node "MemberExpressionAst") -and $Node.Member.Extent.Text -in "Environment", "EnvironmentVariables" }
+function Add-ChildName($Children, $EnvAst, [string]$Name, $At) {
+    if (-not $Name) { return }
+    $f = $EnvAst.Parent
+    while ($f -and -not (Is $f "FunctionDefinitionAst")) { $f = $f.Parent }
+    $key = "$(if ($f) { $f.Extent.StartOffset })|$($EnvAst.Expression.Extent.Text)"
+    if (-not $Children.Contains($key)) { $Children[$key] = @{ Name = "$($EnvAst.Expression.Extent.Text)$(if ($f) { " in $($f.Name)" })"; Keys = @{} } }
+    if (-not $Children[$key].Keys.ContainsKey($Name)) { $Children[$key].Keys[$Name] = $At }
+}
 
 $files = @(Get-ChildItem -LiteralPath (Join-Path $Root "scripts"), (Join-Path $Root "tools") -Recurse -Filter *.ps1 -File |
         Where-Object { $skip -notcontains (Show-Path $_.FullName) } | ForEach-Object { $_.FullName }) + @($Extra | ForEach-Object { (Resolve-Path -LiteralPath $_).ProviderPath })
@@ -72,13 +89,17 @@ foreach ($file in $files) {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors)
     if ($errors.Count) { Write-Host "$(Show-Path $file):$($errors[0].Extent.StartLineNumber): does not parse: $($errors[0].Message)"; exit 2 }
     $process = @{}
+    $children = [ordered]@{}
     foreach ($a in $ast.FindAll({ param($n) Is $n "AssignmentStatementAst" }, $true)) {
         $l = $a.Left
         if ((Is $l "VariableExpressionAst") -and $l.VariablePath.DriveName -eq "env") {
             $n = $l.VariablePath.UserPath.Substring(4); if (-not $process.ContainsKey($n)) { $process[$n] = $a }
-        } elseif ((Is $l "IndexExpressionAst") -and $l.Target.Extent.Text -match '\.Environment$') {
-            $n = Get-Const $l.Index; if ($n -and -not $process.ContainsKey($n)) { $process[$n] = $a }
+        } elseif ((Is $l "IndexExpressionAst") -and (Is-ChildEnv $l.Target)) {
+            Add-ChildName $children $l.Target (Get-Const $l.Index) $a
         }
+    }
+    foreach ($m in $ast.FindAll({ param($n) (Is $n "InvokeMemberExpressionAst") -and $n.Member.Extent.Text -in "Add", "Remove" -and (Is-ChildEnv $n.Expression) }, $true)) {
+        if ($m.Arguments.Count) { Add-ChildName $children $m.Expression (Get-Const $m.Arguments[0]) $m }
     }
     foreach ($m in $ast.FindAll({ param($n) (Is $n "InvokeMemberExpressionAst") -and $n.Member.Extent.Text -eq "SetEnvironmentVariable" -and $n.Expression.Extent.Text -match 'Environment\]$' }, $true)) {
         $n = if ($m.Arguments.Count) { Get-Const $m.Arguments[0] } else { $null }
@@ -87,7 +108,8 @@ foreach ($file in $files) {
     foreach ($c in $ast.FindAll({ param($n) (Is $n "CommandAst") -and $n.GetCommandName() -in "Set-Item", "si", "New-Item", "ni" }, $true)) {
         foreach ($e in $c.CommandElements) { $v = Get-Const $e; if ($v -match '^env:(.+)$' -and -not $process.ContainsKey($Matches[1])) { $process[$Matches[1]] = $c } }
     }
-    $units = @(@{ Name = "(the process or a child's environment)"; Keys = $process; Hash = $null })
+    $units = @(@{ Name = ""; Keys = $process; Hash = $null })
+    foreach ($c in $children.Values) { $units += @{ Name = $c.Name; Keys = $c.Keys; Hash = $null; Child = $true } }
     foreach ($h in $ast.FindAll({ param($n) Is $n "HashtableAst" }, $true)) {
         $keys = @{}
         foreach ($kv in $h.KeyValuePairs) { $k = Get-Const $kv.Item1; if ($k -and -not $keys.ContainsKey($k)) { $keys[$k] = $kv.Item1 } }
@@ -102,7 +124,7 @@ foreach ($file in $files) {
                 $rel = Show-Path $file
                 $ex = if ($u.Hash -and -not $NoExempt) { $Exempt | Where-Object { $_.File -ieq $rel -and $_.Unit -ieq $u.Name -and $_.Name -ieq $side[0] } | Select-Object -First 1 }
                 if ($ex) { $used["$($ex.File)|$($ex.Unit)|$($ex.Name)"] = $true; continue }
-                $where = if ($u.Hash) { "a hashtable$(if ($u.Name) { " ($($u.Name))" })" } else { "the environment" }
+                $where = if ($u.Hash) { "a hashtable$(if ($u.Name) { " ($($u.Name))" })" } elseif ($u.Child) { "a child's environment ($($u.Name))" } else { "the environment" }
                 $stmt = ($at.Extent.Text -split "`r?`n")[0]
                 if ($stmt.Length -gt 120) { $stmt = $stmt.Substring(0, 120) + "…" }
                 Write-Host "$($rel):$($at.Extent.StartLineNumber): $where names $($side[0]) without $($side[1]) ($($p[2])) :: $stmt"
