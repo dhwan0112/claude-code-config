@@ -91,6 +91,19 @@ pub enum DiffViewSetting {
     Stacked,
 }
 
+/// The login shell of an SSH host, which runs the command that starts `haetty bridge` there
+/// (`ssh-host.NAME.shell`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RemoteShell {
+    /// sh, bash, zsh and the like: Linux, macOS, an MSYS or Cygwin sshd.
+    #[default]
+    Posix,
+    /// `cmd.exe`: Windows' own OpenSSH server without a `DefaultShell`.
+    Cmd,
+    /// Windows PowerShell or PowerShell 7 as Windows' own OpenSSH server's `DefaultShell`.
+    PowerShell,
+}
+
 /// One SSH host's settings (stage P6); empty: not set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
@@ -98,6 +111,8 @@ pub struct SshHost {
     pub command: String,
     /// `ssh-host.NAME.daemon = yes` (decision 17, default no): haetty may start `haetty bridge` there.
     pub daemon: bool,
+    /// `ssh-host.NAME.shell` (default posix).
+    pub shell: RemoteShell,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -779,6 +794,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host)",
         line: "Whether haetty may run its daemon on an SSH host.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.shell",
+        kind: Kind::Choice(&["posix", "cmd", "powershell"]),
+        default: "posix",
+        default_note: None,
+        doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd) (file only, one line per host)",
+        line: "The login shell of an SSH host that runs haetty's daemon.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1482,7 +1509,10 @@ impl Config {
 
     fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
         let bad = || {
-            format!("unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command or ssh-host.NAME.daemon)")
+            format!(
+                "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon or \
+                 ssh-host.NAME.shell)"
+            )
         };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
         let v = value.trim().to_string();
@@ -1495,6 +1525,14 @@ impl Config {
                 "no" | "false" | "0" => h.daemon = false,
                 _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
             },
+            "shell" => {
+                h.shell = match v.to_lowercase().as_str() {
+                    "posix" => RemoteShell::Posix,
+                    "cmd" => RemoteShell::Cmd,
+                    "powershell" => RemoteShell::PowerShell,
+                    _ => return Err(format!("ssh-host.{name}.shell is posix, cmd or powershell, not {v:?}")),
+                }
+            }
             _ => return Err(bad()),
         }
         Ok(())
@@ -2024,19 +2062,30 @@ mod tests {
         let mut c = Config::default();
         let bad = c.apply_file(
             "ssh-host.pauli.dir = ~/work\nssh-host.pauli.command = \"claude --model haiku\"\nssh-host.a.b.dir = /x\n\
-             ssh-host.pauli.port = 2\nssh-host..dir = y\nssh-host.pauli.daemon = yes\nssh-host.hpc.daemon = maybe\n",
+             ssh-host.pauli.port = 2\nssh-host..dir = y\nssh-host.pauli.daemon = yes\nssh-host.hpc.daemon = maybe\n\
+             ssh-host.win.shell = PowerShell\nssh-host.win2.shell = cmd\nssh-host.win3.shell = fish\n",
             &mut crate::keymap::Keymap::default(),
         );
         assert_eq!(
             c.ssh_host("pauli"),
-            SshHost { dir: "~/work".into(), command: "claude --model haiku".into(), daemon: true }
+            SshHost {
+                dir: "~/work".into(),
+                command: "claude --model haiku".into(),
+                daemon: true,
+                ..SshHost::default()
+            }
         );
-        assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new(), daemon: false });
+        assert_eq!(c.ssh_host("a.b"), SshHost { dir: "/x".into(), command: String::new(), ..SshHost::default() });
+        assert_eq!(c.ssh_host("pauli").shell, RemoteShell::Posix, "posix unless the file says otherwise");
+        assert_eq!(c.ssh_host("win").shell, RemoteShell::PowerShell);
+        assert_eq!(c.ssh_host("win2").shell, RemoteShell::Cmd);
+        assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
-        assert_eq!(bad.len(), 3, "{bad:?}");
+        assert_eq!(bad.len(), 4, "{bad:?}");
         assert!(bad[0].starts_with("line 4: unknown setting") && bad[1].starts_with("line 5:"), "{bad:?}");
         assert!(bad[2].starts_with("line 7:") && bad[2].contains("yes or no"), "{bad:?}");
+        assert!(bad[3].starts_with("line 10:") && bad[3].contains("posix, cmd or powershell"), "{bad:?}");
     }
 
     fn rgb(v: u32) -> haetty_core::Rgb {

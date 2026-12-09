@@ -4,6 +4,7 @@
 # file targets only (HAETTY_LINK_OPENER stands in for the default program), a plain click opens nothing, and the
 # target never reaches the log. usage: links.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 OUT=${1:-}
 W=$HAETTY_RUN/links; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg; chmod 700 $W/rt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug

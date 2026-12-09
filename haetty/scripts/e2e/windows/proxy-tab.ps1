@@ -13,7 +13,10 @@
   recording fake). Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder; and a command
   line that cannot be used gives exit code 2 and its line on the error stream, read through pipes from haetty.exe
   and from the proxy folder's console haetty.exe, typed in each shell's tab, and with the error stream sent to a
-  file (check 15).
+  file (check 15). A worker of `haetty task new` whose program is not Claude Code (a dev daemon of this build that
+  keeps running, the command line started with its search path spelled Path, PATH or path, and once as from a
+  haetty tab): the session has one PATH, the proxy folder once and first, then the command line's own entries in
+  their order (not the daemon's), and claude run there through cmd is the proxy, which starts the real one.
 
     $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
     pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
@@ -147,6 +150,113 @@ $sys = @("$env:SystemRoot\System32", $env:SystemRoot, "$env:SystemRoot\System32\
 foreach ($d in @($sys) + @($bin)) {
     if ((Test-HaettyClaudeIn $d) -and -not (Test-HaettyInside $d $run)) { Write-Host "proxy-tab.ps1: refusing: a claude outside the run directory is in $d"; exit 3 }
 }
+
+$dumpSrc = @'
+using System; using System.IO; using System.Text; using System.Diagnostics; using System.Runtime.InteropServices;
+public static class EnvDump {
+  [DllImport("kernel32.dll")] static extern IntPtr GetEnvironmentStringsW();
+  [DllImport("kernel32.dll")] static extern bool FreeEnvironmentStringsW(IntPtr p);
+  static string Run(string line, bool capture) {
+    ProcessStartInfo i = new ProcessStartInfo(Path.Combine(Environment.GetEnvironmentVariable("SystemRoot"), "System32\\cmd.exe"), "/d /c " + line);
+    i.UseShellExecute = false; i.RedirectStandardOutput = capture;
+    Process p = Process.Start(i); string o = capture ? p.StandardOutput.ReadToEnd() : "";
+    if (!p.WaitForExit(60000)) { p.Kill(); p.WaitForExit(5000); return "timeout"; }
+    return capture ? o : p.ExitCode.ToString();
+  }
+  public static int Main(string[] a) {
+    string rec = Environment.GetEnvironmentVariable("ENV_DUMP_OUT");
+    StringBuilder o = new StringBuilder();
+    IntPtr b = GetEnvironmentStringsW(); long at = b.ToInt64();
+    while (true) {
+      string s = Marshal.PtrToStringUni(new IntPtr(at));
+      if (String.IsNullOrEmpty(s)) break;
+      at += (s.Length + 1) * 2;
+      int eq = s.IndexOf('=', 1); string name = eq > 0 ? s.Substring(0, eq) : s;
+      if (name.Equals("PATH", StringComparison.OrdinalIgnoreCase)) o.AppendLine("var=" + s);
+      if (name == "HAETTY_CLAUDE_SETTINGS") o.AppendLine("has=" + name);
+    }
+    FreeEnvironmentStringsW(b);
+    if (Array.IndexOf(a, "--claude") >= 0) {
+      foreach (string w in Run("where claude", true).Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)) o.AppendLine("where=" + w);
+      o.AppendLine("claude_exit=" + Run("claude --from-worker", false));
+    }
+    File.WriteAllText(rec + ".part", o.ToString(), new UTF8Encoding(false));
+    File.Move(rec + ".part", rec);
+    return 0;
+  }
+}
+'@
+[IO.File]::WriteAllText("$w\envdump.cs", $dumpSrc)
+& (Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe") -NoProfile -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$w\envdump.cs')) -OutputAssembly '$w\envdump.exe' -OutputType ConsoleApplication" | Out-Null
+$gitExe = "$git\cmd\git.exe"
+$env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"
+$repo = "$w\proj"; New-Item -ItemType Directory -Force $repo, "$w\daemonmark", "$w\tabmark", "$w\cfg-wk" | Out-Null
+& $gitExe -C $repo init -q -b main; [IO.File]::WriteAllText("$repo\a.txt", "one"); & $gitExe -C $repo add a.txt; & $gitExe -C $repo -c user.name=t -c user.email=t@example.invalid commit -qm one
+[IO.File]::WriteAllText("$w\cfg-wk\config", "worker-command = `"$w\envdump.exe`" --claude`n")
+function Set-Env($psi, [hashtable]$vars, [string]$pathName, [string]$pathValue) {
+    foreach ($k in @($psi.Environment.Keys)) { if ($k -ieq "PATH" -or $k -eq "HAETTY_SESSION_ID" -or $k -like "HAETTY_PROXI*" -or $k -eq "HAETTY_PROXY_DIR" -or $k -eq "HAETTY_CLAUDE_SETTINGS") { [void]$psi.Environment.Remove($k) } }
+    $psi.Environment.Add($pathName, $pathValue)
+    foreach ($k in $vars.Keys) { $psi.Environment[$k] = $vars[$k] }
+}
+$wkState = "$w\state-wk"
+$wkVars = @{ HAETTY_INSTANCE = "dev"; HAETTY_SOCKET = "\\.\pipe\haetty-test-proxy-$PID-wk"; HAETTY_STATE_DIR = $wkState; HAETTY_CONFIG_DIR = "$w\cfg-wk"
+    USERPROFILE = "$w\home"; HOME = "$w\home"; LOCALAPPDATA = "$wkState\local"; APPDATA = "$w\home\roaming" }
+$psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
+$psi.ArgumentList.Add("daemon"); $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+Set-Env $psi ($wkVars + @{ HAETTY_LOG = "info" }) "Path" ((@("$w\daemonmark") + $sys) -join ';')
+$daemon = [System.Diagnostics.Process]::Start($psi); $daemonStart = $daemon.StartTime
+$wkBin = "$wkState\run\bin"
+for ($i = 0; $i -lt 40 -and -not (Test-Path "$wkBin\claude.exe"); $i++) { Start-Sleep -Milliseconds 250 }
+Start-Sleep -Milliseconds 500
+$own = @("$w\tabmark", "$w\real") + $sys
+$norm = { param($entry) $entry.TrimEnd('\').ToLowerInvariant() }
+$cases = @(
+    @{ name = "Path"; spelling = "Path"; own = $own; extra = @{} },
+    @{ name = "PATH"; spelling = "PATH"; own = $own; extra = @{} },
+    @{ name = "path"; spelling = "path"; own = $own; extra = @{} },
+    @{ name = "Path, from a haetty tab"; spelling = "Path"; own = @($wkBin) + $own; extra = @{ HAETTY_PROXY_DIR = $wkBin } }
+)
+$n = 0
+foreach ($c in $cases) {
+    $n++
+    $dump = "$w\envdump-$n.txt"; $rec = "$w\worker-claude-$n.txt"
+    $vars = $wkVars + @{ ENV_DUMP_OUT = "$dump-direct"; FAKE_CLAUDE_OUT = $rec; GIT_CONFIG_NOSYSTEM = "1"; GIT_CONFIG_GLOBAL = "NUL" } + $c.extra
+    $psi = New-Object System.Diagnostics.ProcessStartInfo "$w\envdump.exe"
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    Set-Env $psi $vars $c.spelling ($c.own -join ';')
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    $direct = @(if (Test-Path "$dump-direct") { Get-Content "$dump-direct" | Where-Object { $_ -like 'var=*' } })
+    $vars.ENV_DUMP_OUT = $dump
+    $psi = New-Object System.Diagnostics.ProcessStartInfo $Exe
+    foreach ($x in "task", "new", "--title", "worker path $n") { $psi.ArgumentList.Add($x) }
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.WorkingDirectory = $repo
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    Set-Env $psi $vars $c.spelling ($c.own -join ';')
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $proc.StandardInput.Close()
+    $o = $proc.StandardOutput.ReadToEndAsync(); $e = $proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit(30000)) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    [void]$o.Wait(10000); [void]$e.Wait(10000)
+    $made = "exit $($proc.ExitCode): $($o.Result.Trim()) $($e.Result.Trim())"
+    for ($i = 0; $i -lt 120 -and -not (Test-Path $dump); $i++) { Start-Sleep -Milliseconds 250 }
+    $got = @(if (Test-Path $dump) { Get-Content $dump -Encoding utf8 })
+    $vs = @($got | Where-Object { $_ -like 'var=*' })
+    $value = if ($vs.Count -eq 1) { $vs[0].Substring($vs[0].IndexOf('=', 5) + 1) } else { "" }
+    $want = @($wkBin) + $own
+    $entries = @($value -split ';' | Where-Object { $_ })
+    $same = ($entries.Count -eq $want.Count) -and -not (@(0..($want.Count - 1)) | Where-Object { (& $norm $entries[$_]) -ne (& $norm $want[$_]) })
+    $where = @($got | Where-Object { $_ -like 'where=*' } | ForEach-Object { $_.Substring(6) })
+    $real = if (Test-Path $rec) { [IO.File]::ReadAllText($rec, [Text.Encoding]::UTF8) } else { "" }
+    Write-Host "INFO worker [$($c.name)]: given as $(($direct | ForEach-Object { $_.Split('=')[1] }) -join ', '); the session's: $(($vs | ForEach-Object { $_.Split('=')[1] }) -join ', ') = $(($entries | Select-Object -First 3) -join ';');..."
+    Check ($direct.Count -eq 1 -and $direct[0].StartsWith("var=$($c.spelling)=", [StringComparison]::Ordinal)) "worker [$($c.name)] 1: the command line's own search path is spelled $($c.spelling)" ($direct -join ' | ')
+    Check ($proc.ExitCode -eq 0 -and $got.Count -gt 0) "worker [$($c.name)] 2: haetty task new starts a worker whose program is not Claude Code" "$made; dump: $($got.Count) lines"
+    Check ($vs.Count -eq 1 -and $vs[0].StartsWith("var=PATH=", [StringComparison]::Ordinal)) "worker [$($c.name)] 3: the worker's environment has one search-path variable, PATH" ($vs -join ' | ')
+    Check $same "worker [$($c.name)] 4: its value is the proxy folder once, then the command line's own entries in their order" "got [$value] want [$($want -join ';')]"
+    Check ($where.Count -ge 1 -and (& $norm $where[0]) -eq (& $norm "$wkBin\claude.exe") -and $real -match '(?m)^proxied=1\r?$' -and $real -match '(?m)^arg=--settings\r?$' -and $real -match '(?m)^arg=--from-worker\r?$' -and $got -contains 'claude_exit=7') "worker [$($c.name)] 5: claude run by the worker through cmd is the proxy, which starts the real one with --settings (exit 7)" "where: $($where -join ', '); $(($got | Where-Object { $_ -like 'claude_exit=*' }) -join ''); real: $($real -replace "`r?`n", ' ')"
+}
+if (-not $daemon.HasExited) { $daemon.Kill() }
+Check ($daemon.WaitForExit(10000)) "the workers' daemon (pid $($daemon.Id), started $($daemonStart.ToString('HH:mm:ss.fff'))) has ended"
 $shellDefs = @{
     cmd        = @{ prog = @("cmd.exe"); code = 'echo EXITCODE=%errorlevel%' }
     powershell = @{ prog = @("powershell.exe", "-NoLogo", "-NoProfile"); code = 'Write-Host "EXITCODE=$LASTEXITCODE"' }
