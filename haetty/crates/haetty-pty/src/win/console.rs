@@ -140,7 +140,8 @@ mod tests {
         }
 
         fn times(&self, text: &str) -> usize {
-            self.0.lock().unwrap().windows(text.len()).filter(|w| *w == text.as_bytes()).count()
+            let (seen, text) = (plain(&self.0.lock().unwrap()), plain(text.as_bytes()));
+            seen.windows(text.len()).filter(|w| *w == text.as_slice()).count()
         }
 
         fn shows(&self, text: &str, times: usize, seconds: u64) -> bool {
@@ -153,6 +154,44 @@ mod tests {
             }
             true
         }
+
+        fn dump(&self) -> String {
+            self.0.lock().unwrap().escape_ascii().to_string()
+        }
+    }
+
+    /// The characters a console painted, without its sequences and without white space: a console paints a line in
+    /// as many pieces as it was written in, with sequences of its own (a title, the cursor shown) between them, and it
+    /// may paint a space as a move of the cursor.
+    fn plain(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            match (bytes[i], bytes.get(i + 1)) {
+                (0x1b, Some(b'[')) => {
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                (0x1b, Some(b']')) => {
+                    i += 2;
+                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
+                    {
+                        i += 1;
+                    }
+                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
+                }
+                (0x1b, _) => i += 2,
+                (b, _) if b <= b' ' || b == 0x7f => i += 1,
+                (b, _) => {
+                    out.push(b);
+                    i += 1;
+                }
+            }
+        }
+        out
     }
 
     /// The next `count` bytes of `from` (fewer at its end), or nothing when they do not come within `seconds`.
@@ -202,11 +241,24 @@ mod tests {
                 console.describe()
             );
             let shown = Shown::of(out);
-            let spec =
-                CommandSpec::new(&exe).args(["--secret", "open sesame", "--before", "A host asks.\\n", "--tries", "2"]);
+            let spec = CommandSpec::new(&exe).args([
+                "--secret",
+                "open sesame",
+                "--before",
+                "A host asks.\\n",
+                "--tries",
+                "2",
+                "--prompt",
+                "Enter passphrase {n} for key: ",
+            ]);
             let Piped { program, mut stdin, stdout, stderr: _stderr } = console.start(&spec).unwrap();
             let host = console.describe().to_string();
-            assert!(shown.shows(QUESTION, 1, 20), "{host}: the question is on the console");
+            assert!(
+                shown.shows("passphrase 1 for key", 1, 20),
+                "{host}: the question is on the console: gone={} shown={}",
+                program.gone_within(Duration::ZERO),
+                shown.dump()
+            );
             let found = fake::asking_found(&exe, program.pid()).expect("the program wrote what it found");
             assert_eq!(
                 found.split(" window=").next(),
@@ -216,7 +268,12 @@ mod tests {
             );
             assert!(!found.ends_with("window=visible"), "{host}: the console shows no window: {found}");
             keys.write_all(b"not it\r").unwrap();
-            assert!(shown.shows(QUESTION, 2, 20), "{host}: a wrong answer is asked for again");
+            assert!(
+                shown.shows("passphrase 2 for key", 1, 20),
+                "{host}: a wrong answer is asked for again: gone={} shown={}",
+                program.gone_within(Duration::ZERO),
+                shown.dump()
+            );
             keys.write_all(b"open sesX\x7fame\r").unwrap();
             assert_eq!(
                 next(&stdout, 10, 20).as_deref(),
@@ -244,11 +301,25 @@ mod tests {
             for wait_for_the_question in [true, false] {
                 let (console, out, _keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
-                let Piped { program, stdin: _stdin, stdout, stderr } =
-                    console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                let Piped { program, stdin: _stdin, stdout, stderr } = console
+                    .start(&CommandSpec::new(&exe).args([
+                        "--secret",
+                        "s",
+                        "--prompt",
+                        "passphrase for key: ",
+                        "--slow",
+                        "30",
+                    ]))
+                    .unwrap();
                 let host = console.describe().to_string();
                 if wait_for_the_question {
-                    assert!(shown.shows(QUESTION, 1, 20), "{host}");
+                    assert!(
+                        shown.shows(QUESTION, 1, 20),
+                        "{host}: gone={} found={:?} shown={}",
+                        program.gone_within(Duration::ZERO),
+                        fake::asking_found(&exe, program.pid()),
+                        shown.dump()
+                    );
                 }
                 let asked = Instant::now();
                 assert!(program.end(Duration::from_secs(10)), "{host}: ended by its handle");
@@ -281,7 +352,13 @@ mod tests {
                 let shown = Shown::of(out);
                 let Piped { program, .. } = console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
                 if round % 3 == 0 {
-                    assert!(shown.shows(QUESTION, 1, 20), "host {k} round {round}");
+                    assert!(
+                        shown.shows(QUESTION, 1, 20),
+                        "host {k} round {round}: gone={} found={:?} shown={}",
+                        program.gone_within(Duration::ZERO),
+                        fake::asking_found(&exe, program.pid()),
+                        shown.dump()
+                    );
                 } else {
                     std::thread::sleep(Duration::from_millis([0u64, 4, 8, 12, 16, 20, 25, 30, 40, 60][round % 10]));
                 }
