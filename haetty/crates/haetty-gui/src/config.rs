@@ -804,7 +804,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["posix", "cmd", "powershell"]),
         default: "posix",
         default_note: None,
-        doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd) (file only, one line per host)",
+        doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host)",
         line: "The login shell of an SSH host that runs haetty's daemon.",
         group: Group::Advanced,
         when: When::NextStart,

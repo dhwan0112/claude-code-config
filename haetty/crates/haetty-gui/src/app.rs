@@ -231,6 +231,12 @@ impl Tab {
         self.place()
     }
 
+    /// The task record of this machine's `tasks` whose worker the new tab is: id and title.
+    fn task_in(&self, tasks: &[Task]) -> Option<(String, String)> {
+        let folder = self.folder().unwrap_or_default();
+        tasks.iter().find(|k| k.owns(&folder, &self.session.id)).map(|k| (k.id.clone(), k.title.clone()))
+    }
+
     /// The folder the tab's program works in, on whatever machine it runs.
     fn place(&self) -> Option<String> {
         let read = if self.remote.is_some() { osc7_remote_folder } else { osc7_path };
@@ -1288,9 +1294,7 @@ impl Win {
             t.session.handle.focus(false);
         }
         let mut tab = Tab::new(session, spec, size, integrated, remote);
-        let folder = tab.spec.cwd.clone().unwrap_or_default();
-        tab.task =
-            self.tasks.iter().find(|k| k.owns(&folder, &tab.session.id)).map(|k| (k.id.clone(), k.title.clone()));
+        tab.task = tab.task_in(&self.tasks);
         tab.refresh_git();
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
@@ -3808,5 +3812,22 @@ mod tests {
         for pwd in ["file://pc/c/Users/u/proj", "file://kramers/w/proj", "file://pc/C:/Users/u/proj"] {
             assert_eq!(place(None, pwd), Some(osc7_path(pwd)), "{pwd} in a tab of this machine");
         }
+    }
+
+    #[test]
+    fn a_remote_tab_is_never_the_worker_of_a_task_record_of_this_machine_by_its_folder() {
+        use super::app_remote::Remote;
+        use super::{Tab, TabSpec, Task};
+        use haetty_core::GridSize;
+        use haetty_proto::RemoteSession;
+        let dir = if cfg!(windows) { r"C:\w\my proj" } else { "/w/my proj" };
+        let tasks = [Task { id: "t1".into(), title: "fix".into(), worktree: dir.into(), ..Task::default() }];
+        let tab = |remote: Option<Remote>| {
+            let spec = TabSpec { program: "cmd.exe".into(), cwd: Some(dir.into()), ..TabSpec::default() };
+            Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
+        };
+        assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true });
+        assert_eq!(tab(far).task_in(&tasks), None);
     }
 }
