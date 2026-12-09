@@ -57,6 +57,7 @@ mod lessonview;
 mod links;
 mod mcp;
 mod migrate;
+mod mouse_route;
 mod msgcli;
 #[cfg(test)]
 mod reftest;

@@ -2,6 +2,7 @@
 # usage (inside xvfb.sh): dump-sample.sh BIN OUTBASE PT — dump one frame of a fixed sample (Linux, X11/Xvfb).
 # Test isolation: everything below writes only in $HAETTY_RUN (scripts/test-guard.sh).
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 BIN=$1 OUT=$2 PT=$3; haetty_guard "$OUT"
 mkdir -p "$(dirname "$OUT")"; rm -f $HAETTY_RUN/dump-$$.ppm "$OUT.log"
 HAETTY_LOG=info HAETTY_LOG_FILE=$OUT.log HAETTY_DUMP_FRAME=$HAETTY_RUN/dump-$$.ppm "$BIN" --restore-tabs false --font-size "$PT" --cols 40 --rows 6 \
