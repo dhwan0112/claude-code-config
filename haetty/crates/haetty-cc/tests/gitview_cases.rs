@@ -161,11 +161,16 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        write(&slow.join("git"), b"#!/bin/sh\n/bin/sleep 6\nexit 0\n");
+        let marks = "': > \"$1/s.$$\"; /bin/sleep 6; : > \"$1/e.$$\"'";
+        let script = format!("#!/bin/sh\n/bin/sh -c {marks} fake '{}'\nexit 0\n", slow.display());
+        write(&slow.join("git"), script.as_bytes());
         std::fs::set_permissions(slow.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     #[cfg(windows)]
-    haetty_testkit::fake::named(&slow.join("git.exe"), "Start-Sleep 6\n");
+    haetty_testkit::fake::named(
+        &slow.join("git.exe"),
+        "[IO.File]::WriteAllText(\"$PSScriptRoot\\s.$PID\", '')\nStart-Sleep 6\n[IO.File]::WriteAllText(\"$PSScriptRoot\\e.$PID\", '')\n",
+    );
     std::env::set_var("PATH", &slow);
     let t0 = Instant::now();
     let e = tree(&top.to_string_lossy(), &Limits { time: Duration::from_secs(1), ..l }).unwrap_err();
@@ -178,5 +183,13 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     assert!(sum.files.is_empty());
     assert!(took < Duration::from_secs(5), "the summary's 3 s: {took:?}");
     std::env::set_var("PATH", path);
-    std::thread::sleep(Duration::from_secs(8).saturating_sub(t0.elapsed()));
+    let count = |p: &str| {
+        let names = std::fs::read_dir(&slow).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>());
+        names.unwrap_or_default().iter().filter(|n| n.to_string_lossy().starts_with(p)).count()
+    };
+    let end = Instant::now() + Duration::from_secs(30);
+    while (count("s.") == 0 || count("s.") != count("e.")) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(count("s.") > 0 && count("s.") == count("e."), "the fakes ended: {} of {}", count("e."), count("s."));    haetty_testkit::remove_dir_all(&dir);
 }
