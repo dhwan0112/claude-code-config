@@ -8,9 +8,10 @@
     pwsh -NoProfile -File scripts\e2e\windows\remote.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
 
   No window, no key (about three minutes, a build included). It builds the debug haetty.exe (the
-  remote's haetty, unless -Exe names one) and haetty-gui's unit tests (tools\windows-env.ps1's toolchain must be on
-  PATH), starts the fixture, checks through a login that the remote side's HAETTY_* are the fixture's letter for letter
-  and no haetty is on its PATH, and runs the unit test app_remote::through_sshd::remote_tabs_through_the_test_sshd
+  remote's haetty, unless -Exe names one; haetty-headless.exe beside it, for the remote daemon's claude proxy) and
+  haetty-gui's unit tests with tools\windows-env.ps1's toolchain (its tools must be installed), starts the fixture,
+  checks through a login that the remote side's HAETTY_* are the fixture's letter for letter and no haetty is on its
+  PATH, and runs the unit test app_remote::through_sshd::remote_tabs_through_the_test_sshd
   with the fixture's facts in HAETTY_TEST_REMOTE_*: the window's own link (bridges::Link, the bridge command the
   window makes, Windows' own ssh.exe on a console without a window) and one loop that plays the window's part. In
   remote.sh's order, as far as it goes without a window: connect; a cmd.exe tab on the remote, typed keys and its
@@ -98,10 +99,8 @@ foreach ($d in $W, "$W\local\state\tabs", "$W\local\cfg", "$W\local\claude", "$W
 function Build-Tests {
     $triple = "x86_64-pc-windows-gnu"
     $script:TestExe = $null
-    if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) {
-        try { . (Join-Path $repo "tools\windows-env.ps1"); [void](Set-HaettyBuildEnv) } catch { return "no cargo on PATH, and tools\windows-env.ps1: $($_.Exception.Message)" }
-        if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { return "no cargo on PATH after tools\windows-env.ps1" }
-    }
+    try { . (Join-Path $repo "tools\windows-env.ps1"); [void](Set-HaettyBuildEnv) } catch { return "tools\windows-env.ps1: $($_.Exception.Message)" }
+    if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContinue)) { return "no cargo on PATH after tools\windows-env.ps1" }
     Push-Location -LiteralPath $repo
     try {
         if (-not $Exe) {
