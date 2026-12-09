@@ -18,15 +18,17 @@
   only Windows' own DLLs, read with MinGW-w64's objdump; both lists live in that script, the Linux gate's too);
   tools/check-docs.py (the size of CLAUDE.md, HANDOFF and what every session reads, and their pointers); the
   self-tests that show the checks failing on their old mistakes (tools/test-check-waits.sh, test-check-docs.sh,
-  test-check-test-portability.sh, test-check-frames.sh in Git Bash, with a test folder of their own under the gate's
-  logs; tools/test-candidate-check.sh stays with the Linux gate: one line says so); tools/check-test-portability.py
+  test-check-test-portability.sh, test-check-frames.sh, and test-worktree-claim.sh: a claimed worktree refuses
+  another name; all in Git Bash, with a test folder of their own under the gate's logs;
+  tools/test-candidate-check.sh stays with the Linux gate: one line says so); tools/check-test-portability.py
   (the two ways a Linux test breaks on Windows); tools/check-frames.sh (every Linux reference frame has its Windows
   frame or its name in HANDOFF's PW list). The Python steps use the first of `python`, `python3`, `py -3` that runs
   and says "Python 3" (a Store stub does not; without one each prints that it is skipped). Then the test guard's
   self-test; the e2e scripts' counts (tools\check-e2e-counters.ps1: no script under scripts\e2e\windows, and
   none that dot-sources lib.ps1 or count.ps1, sets or reads the counter names p, f, pass and fail, replaces
   count.ps1's Ok, Bad and accessors or calls Ok and Bad with more arguments than they take; its self-test
-  tools\test-check-e2e-counters.ps1); stripped sizes; the DLLs haetty.exe and
+  tools\test-check-e2e-counters.ps1); tools\test-worktree-claim.ps1 (the worktree claim's door in heavy.ps1,
+  RULES #21, under Windows PowerShell 5.1 and PowerShell 7); stripped sizes; the DLLs haetty.exe and
   haetty-headless.exe import (each must be in System32).
   Ends with "GATE fail=0" when every step passed, else "GATE fail=N (the steps)" after a "GATE STEP FAILED: …" line
   for each of them; exit code: the number of failed steps. The full output of each step:
@@ -178,12 +180,12 @@ try {
         if ($LASTEXITCODE -ne 0) { Fail "docs" }
     } else { Write-Host "no Python 3 that runs (python, python3, py -3): the docs check is skipped (kramers' gate runs it)" }
 
-    Step "the wait, docs, test portability and frame checks catch their old mistakes"
+    Step "the wait, docs, test portability and frame checks catch their old mistakes; a claimed worktree refuses another name"
     Write-Host "tools/test-candidate-check.sh: not run here (the candidate check is Linux's: tools/heavy.sh holds its slots with flock, which Git Bash lacks); kramers' gate runs it"
     $savedTmp = $env:HAETTY_TEST_TMP
     $env:HAETTY_TEST_TMP = Join-Path $logs "selftest"
     try {
-        foreach ($check in "check-waits", "check-docs", "check-test-portability", "check-frames") {
+        foreach ($check in "check-waits", "check-docs", "check-test-portability", "check-frames", "worktree-claim") {
             if (-not $bash) { Write-Host "no bash (Git Bash): tools/test-$check.sh cannot run"; Fail "test-$check"; continue }
             if (-not $py -and $check -in "check-docs", "check-test-portability") {
                 Write-Host "no Python 3 that runs: tools/test-$check.sh is skipped (kramers' gate runs it)"
@@ -214,6 +216,11 @@ try {
     $r = Run "guard-selftest.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "scripts\test-guard-selftest.ps1"))
     Write-Host (Tail $r.Text 1)
     if ($r.Rc -ne 0) { $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' }; Fail "guard self-test" }
+
+    Step "worktree claim: the door in heavy.ps1 (Windows PowerShell 5.1 and PowerShell 7; RULES #21)"
+    $r = Run "claim-selftest.log" @("pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $script:HaettyRoot "tools\test-worktree-claim.ps1"))
+    Write-Host (Tail $r.Text 1)
+    if ($r.Rc -ne 0) { $r.Text -split "`r?`n" | Where-Object { $_ -cmatch '^FAIL' }; Fail "claim self-test" }
 
     Step "PowerShell test scripts guard against the installed claude"
     $exempt = "scripts\test-guard.ps1", "scripts\test-guard-selftest.ps1", "tools\install-stable.ps1"

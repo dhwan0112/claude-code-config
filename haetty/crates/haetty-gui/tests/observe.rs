@@ -337,16 +337,30 @@ fn a_bridged_observer_sees_hidden_sessions_as_ids_and_a_bridged_session_gets_the
         "Report is never accepted through a bridge: {answer:?}"
     );
 
-    #[cfg(unix)]
     {
         let out = dir.join("env.txt");
-        let (mut b, answer) =
-            bridged(&ep, Role::Control, &[("HAETTY_TEST_BRIDGE_ONLY", "remote"), ("PATH", "/usr/bin:/bin")]);
-        assert!(matches!(answer, DaemonMsg::Welcome { .. }), "{answer:?}");
-        let mut spec = spec(
-            "sh",
-            &["-c", &format!("echo \"L=${{HAETTY_TEST_LOCAL_ONLY:-none}} B=${{HAETTY_TEST_BRIDGE_ONLY:-none}}\" > '{}'; sleep 30", out.display())],
+        #[cfg(unix)]
+        let (path, mut spec) = (
+            "/usr/bin:/bin".to_string(),
+            spec(
+                "sh",
+                &["-c", &format!("echo \"L=${{HAETTY_TEST_LOCAL_ONLY:-none}} B=${{HAETTY_TEST_BRIDGE_ONLY:-none}}\" > '{}'; sleep 30", out.display())],
+            ),
         );
+        #[cfg(windows)]
+        let (path, mut spec) = {
+            assert!(!out.to_string_lossy().contains(' '), "{}", out.display());
+            let line = format!(
+                "set L=none& set B=none& (if defined HAETTY_TEST_LOCAL_ONLY set L=!HAETTY_TEST_LOCAL_ONLY!)& \
+                 (if defined HAETTY_TEST_BRIDGE_ONLY set B=!HAETTY_TEST_BRIDGE_ONLY!)& echo L=!L! B=!B!>{}& \
+                 ping -n 30 127.0.0.1 >nul",
+                out.display()
+            );
+            (std::env::var("PATH").unwrap_or_default(), spec("cmd.exe", &["/d", "/v:on", "/c", &line]))
+        };
+        let (mut b, answer) =
+            bridged(&ep, Role::Control, &[("HAETTY_TEST_BRIDGE_ONLY", "remote"), ("PATH", path.as_str())]);
+        assert!(matches!(answer, DaemonMsg::Welcome { .. }), "{answer:?}");
         spec.env = vec![("HAETTY_TEST_LOCAL_ONLY".into(), "local".into())];
         write_msg(&mut b, &ClientMsg::Create { req: 7, spec }).unwrap();
         let id = next(&mut b, |m| match m {

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Inside xvfb.sh (Xvfb, no window manager): decorations = integrated. The title row, hover, which window
-# calls the clicks make (no WM to carry them out: checked in the log), and the close button.
+# calls the clicks make (no WM to carry them out: checked in the log), and the close button; then, with a listening
+# fake window manager (fake-wm.py), the buttons with the settings panel, the session browser or the palette open.
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
-W=$HAETTY_RUN/titlerun; haetty_guard $W; mkdir -p $W/rt $W/cfg; chmod 700 $W/rt
-export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=info
+W=$HAETTY_RUN/titlerun; haetty_guard $W; mkdir -p $W/rt $W/cfg $W/home $W/claude; chmod 700 $W/rt
+export HOME=$W/home CLAUDE_CONFIG_DIR=$W/claude HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=info
 export HAETTY_DUMP_FRAME=$W/f.ppm HAETTY_LOG_FILE=$W/gui.log HAETTY_TITLE_BUTTONS="appmenu:minimize,maximize,close"
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 logged() { grep -c "$1" $W/gui.log; }
@@ -64,6 +65,31 @@ xdotool mousemove --window $GW $(btn 2) $ty click 1
 for i in $(seq 1 20); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 kill -0 $GP 2>/dev/null && bad "close button" "window still there" || ok "close button: the window closed ($(logged 'title bar: close') close)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
+# An overlay open (the settings panel, the session browser, the palette): the title bar's buttons still act. A
+# listening fake window manager carries out maximize and minimize, so xprop and the map state show them.
+python3 -I "$E2E/fake-wm.py" > $W/wm.log 2>&1 & WMP=$!
+for _ in $(seq 50); do grep -q listening $W/wm.log && break; sleep 0.1; done
+for ov in settings:ctrl+comma sessions:ctrl+shift+o palette:ctrl+shift+p; do
+  name=${ov%%:*}
+  setsid $BIN --cols 60 --rows 10 --restore-tabs false --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+  GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 1.5
+  xdotool windowfocus --sync $GW; sleep 0.3; xdotool key --clearmodifiers ${ov#*:}; sleep 0.8
+  [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-$name-open.png"
+  case $name in settings) seen='settings: opened' ;; sessions) seen='sessions: ' ;; *) seen='' ;; esac
+  [ -z "$seen" ] || { [ "$(logged "$seen")" -ge 1 ] && ok "$name: opened" || bad "$name" "not opened"; }
+  xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.6
+  xprop -id $GW _NET_WM_STATE | grep -q _NET_WM_STATE_MAXIMIZED_HORZ && ok "$name open: maximize button -> _NET_WM_STATE has MAXIMIZED" || bad "$name maximize" "$(xprop -id $GW _NET_WM_STATE; grep 'title bar' $W/gui.log | tail -1)"
+  xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.6
+  xprop -id $GW _NET_WM_STATE | grep -q MAXIMIZED && bad "$name restore" "$(xprop -id $GW _NET_WM_STATE)" || ok "$name open: maximize again -> restored"
+  xdotool mousemove --window $GW $(btn 0) $ty click 1; sleep 0.6
+  xwininfo -id $GW | grep -q IsUnMapped && xprop -id $GW WM_STATE | grep -q Iconic && ok "$name open: minimize button -> the window hides (Iconic)" || bad "$name minimize" "$(xwininfo -id $GW | grep 'Map State')"
+  xdotool windowmap --sync $GW; sleep 0.8
+  xdotool mousemove --window $GW $(btn 2) $ty click 1
+  for i in $(seq 1 25); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
+  kill -0 $GP 2>/dev/null && bad "$name close" "window still there" || ok "$name open: close button -> the window closed"
+  kill $GP 2>/dev/null; haetty_reap 20 $GP
+done
+kill $WMP; haetty_reap 10 $WMP
 haetty_stop_daemon "$BIN"
 echo "TOTAL titlerun: $P passed, $F failed"
 # Buttons on the left (GNOME "close,minimize,maximize:"): a frame dump.

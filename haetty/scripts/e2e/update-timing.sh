@@ -4,6 +4,7 @@
 # accepts and stays silent: the TLS handshake hangs until the 30 s timeout). The check runs on the updater's own
 # thread, so both numbers should not move (stage PU, U2). usage: update-timing.sh
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 W=$HAETTY_RUN/updtiming; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/state $W/cfg; chmod 700 $W/rt $W/xrt
 BIN=${CARGO_TARGET_DIR:-$REPO/target}-updtest/release/haetty
 [ -x "$BIN" ] || { echo "SKIP update-timing.sh: run update.sh first (it builds $BIN)"; exit 0; }
