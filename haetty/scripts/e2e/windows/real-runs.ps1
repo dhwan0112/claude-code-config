@@ -33,15 +33,17 @@
   --help (read once, hidden: not one of the runs), else nothing starts. The person's stored (user or machine)
   CLAUDE_* variables stay for the dev window under -Real; a running session's never do. One claude start per
   scenario, at most -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook (with no
-  question on the screen). No permission question
-  is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is
-  pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no
-  further start.
+  known question on the screen), and ctrlc sends Ctrl+C only while the screen shows Claude Code's prompt (else
+  FAIL, nothing pressed). No permission question
+  is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen, which every
+  check reads), nothing is pressed, claude is ended by its process handle, FAIL (asked for permission). No login:
+  NOT-RUN (no login) and no further start.
     pwsh -NoProfile -File scripts\e2e\windows\real-runs.ps1 -Exe <haetty.exe> [-NoWindow]
     pwsh -NoProfile -File scripts\e2e\windows\real-runs.ps1 -Exe <haetty.exe> -Real [-Claude <claude.exe>]
          [-Only ide,ctrlc,mcp,npm] [-MaxRuns N] [-ClaudeVersion X.Y.Z]
   -FakeTrust: the fake asks the trust question (always in a window run); -PermissionDrill: the fake's worker asks
-  for permission (fake only). Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped.
+  for permission (fake only); -ScreenDrill: once its prompt showed, the fake shows a permission prompt on the screen
+  with no hook (fake only). Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -53,7 +55,8 @@ param(
     [int]$IdleWaitSeconds = 300,
     [switch]$NoWindow,
     [switch]$FakeTrust,
-    [switch]$PermissionDrill
+    [switch]$PermissionDrill,
+    [switch]$ScreenDrill
 )
 $script:InClaudeCode = [bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)
 $script:GivenPath = $env:PATH
@@ -79,7 +82,7 @@ $unknown = @($want | Where-Object { $Scenarios -notcontains $_ })
 if ($unknown.Count) { Refuse "unknown scenario(s) for -Only: $($unknown -join ', ') (known: $($Scenarios -join ', '))" }
 $Selected = if ($want.Count) { @($Scenarios | Where-Object { $want -contains $_ }) } else { $Scenarios }
 if ($MaxRuns -lt 1 -or $MaxRuns -gt 4) { Refuse "-MaxRuns ${MaxRuns}: 1 to 4 (the approved runs; give what is left of them)" }
-if ($Real -and ($FakeTrust -or $PermissionDrill)) { Refuse "-FakeTrust and -PermissionDrill are for the fake" }
+if ($Real -and ($FakeTrust -or $PermissionDrill -or $ScreenDrill)) { Refuse "-FakeTrust, -PermissionDrill and -ScreenDrill are for the fake" }
 if ($ClaudeVersion -and $ClaudeVersion -notmatch '^\d+\.\d+\.\d+$') { Refuse "-ClaudeVersion $ClaudeVersion is not X.Y.Z" }
 if ($IdleWaitSeconds -lt 0) { Refuse "-IdleWaitSeconds $IdleWaitSeconds" }
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { Refuse "no file $Exe" }
@@ -191,13 +194,18 @@ function Screen-Kind([string]$Text) {
     if ($Text.Contains("for shortcuts") -or $Text.Contains("esc to interrupt")) { return "prompt" }
     ""
 }
-function Asked-Now([string]$Sid, [string]$Text = $null) {
+function Asked-Now([string]$Sid, $Text = $null) {
     $s = Session-Of $Sid
     if ($s -and "$($s.attention)" -eq "Ask") { return "status: attention Ask" }
     if ((Events-Of $Sid) -contains "ask") { return "the event log: ask (the PermissionRequest hook)" }
     if ($null -eq $Text) { $Text = Screen-Text $Sid }
     if ((Screen-Kind $Text) -eq "permission") { return "the screen: a permission prompt" }
     $null
+}
+function Drill-Screen([string]$Name) {
+    if (-not $ScreenDrill) { return }
+    [IO.File]::WriteAllText("$Fake\show-permission", "")
+    if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^screen: permission shown' }).Count -gt 0 } 10000) { Info "${Name}: the fake shows a permission prompt on the screen only (no hook)" } else { Fail-Check "$Name screen drill" "the fake showed no permission prompt" }
 }
 function Fake-Tail([string]$Sid) {
     if ($Real) { return "(the screen is not printed in a real run)" }
@@ -473,6 +481,7 @@ public static class RealRunsFake {
         Hook(hooks, "Stop", "\"stop_hook_active\":false,\"last_assistant_message\":\"ready\\n\\nSTATUS: verified\\nARTIFACT: none\\nEVIDENCE: none\\nBLOCKERS: none\\nNEXT_ACTION: none\"");
       }
     }
+    if (Has("screen-drill")) { Thread d = new Thread(ScreenAsk); d.IsBackground = true; d.Start(); }
     Keys();
     return 0;
   }
@@ -482,11 +491,17 @@ public static class RealRunsFake {
       ConsoleKeyInfo k;
       try { k = Console.ReadKey(true); } catch (Exception) { Thread.Sleep(Timeout.Infinite); return; }
       bool ctrlC = k.Key == ConsoleKey.C && (k.Modifiers & ConsoleModifiers.Control) != 0;
-      if (!ctrlC) { Note(Has("permission") ? "key while asked" : "key"); continue; }
+      if (!ctrlC) { Note(Has("permission") || Has("show-permission") ? "key while asked" : "key"); continue; }
+      if (Has("show-permission")) Note("ctrl-c while asked");
       if ((DateTime.Now - last).TotalMilliseconds < 1500) { Note("ctrl-c twice: exit"); Environment.Exit(0); }
       last = DateTime.Now; Note("ctrl-c once");
       Out("\n Press Ctrl-C again to exit\n");
     }
+  }
+  static void ScreenAsk() {
+    while (!Has("show-permission")) Thread.Sleep(100);
+    Out("\n Bash command\n   echo drill\n Do you want to proceed?\n > 1. Yes\n   2. No, and tell Claude what to do differently (esc)\n");
+    Note("screen: permission shown (no hook)");
   }
   static bool Trust() {
     string[] opts = { "No, exit", "Yes, I trust this folder" };
@@ -633,6 +648,7 @@ function Scenario-ide {
     $kind = Watch-Claude $s.id $proc 120
     if (-not (Outcome $kind $proc "ide")) { return }
     Ok "ide: Claude Code's prompt in the dev window's tab"
+    Drill-Screen "ide"
     if ($port) {
         $re = "session $([regex]::Escape($s.id)): editor connection \d+\s*$"
         if (Wait-Until { [bool](Log-Match $re) -or [bool](Asked-Now $s.id) } 60000) {
@@ -680,11 +696,12 @@ function Scenario-ctrlc {
     $kind = Watch-Claude $s.id $cp 120
     if (-not (Outcome $kind $cp "ctrlc")) { return }
     Ok "ctrlc: Claude Code's prompt in the cmd tab"
+    Drill-Screen "ctrlc"
     Start-Sleep -Seconds 3
     $asked = Asked-Now $s.id
     if ($asked) { [void](End-Claude $cp); Fail-Check "ctrlc permission" "Claude Code asked for permission ($asked): nothing was pressed, claude was ended by its process handle"; Row "ctrlc" "FAIL (asked for permission)"; return }
     $before = Screen-Kind (Screen-Text $s.id)
-    if ($before -in @("trust", "login")) { [void](End-Claude $cp); Fail-Check "ctrlc screen" "a question is on the screen ($before): no Ctrl+C was sent, claude was ended by its process handle"; return }
+    if ($before -ne "prompt") { [void](End-Claude $cp); Fail-Check "ctrlc screen" "the screen is not Claude Code's prompt ($(if ($before) { $before } else { 'no known screen' })): no Ctrl+C was sent, claude was ended by its process handle"; Row "ctrlc" "FAIL (not at Claude Code's prompt)"; return }
     Keys "^c" 400
     Keys "^c" 1500
     if ($cp.WaitForExit(10000)) { Ok "ctrlc: Ctrl+C twice ended Claude Code" } else { Fail-Check "ctrlc exit" "claude still runs 10 s after Ctrl+C twice: $(Fake-Tail $s.id)"; [void](End-Claude $cp); return }
@@ -732,6 +749,7 @@ function Scenario-mcp {
     if ($kind -eq "trust-detached") { [void](End-Claude $proc); Row "mcp" "NOT-RUN (the folder-trust question in a detached session needs a window: -NoWindow)"; return }
     if (-not (Outcome $kind $proc "mcp")) { return }
     Ok "mcp: Claude Code's prompt"
+    Drill-Screen "mcp"
     $script:McpProc = $null
     [void](Wait-Until { $script:McpProc = @(Tree-Of $proc.Id $proc.StartTime | Where-Object { $_.ExecutablePath -ieq $Exe }) | Select-Object -First 1; [bool]$script:McpProc } 30000)
     $mp = $script:McpProc
@@ -809,6 +827,7 @@ function Scenario-npm {
     }
     if (-not (Outcome $kind $cp "npm")) { End-Tree $wp.Id $wp.StartTime; return }
     Ok "npm: the worker's Claude Code started (its prompt showed)"
+    Drill-Screen "npm"
     $script:Ev = @()
     [void](Wait-Until { $script:Ev = Events-Of $j.session; ($script:Ev -contains "turn_end") -or ($script:Ev -contains "ask") } 180000)
     $asked = Asked-Now $j.session
@@ -837,6 +856,7 @@ try {
         $script:ClaudePath = if ($Claude) { $Claude } else { "$W\fake-bin\claude.exe" }
         if ($FakeTrust -or -not $NoWindow) { [IO.File]::WriteAllText("$Fake\trust-ask", "") }
         if ($PermissionDrill) { [IO.File]::WriteAllText("$Fake\permission", "") }
+        if ($ScreenDrill) { [IO.File]::WriteAllText("$Fake\screen-drill", "") }
         Info "fake claude: $script:ClaudePath"
     }
     $env:PATH = "$(Split-Path $script:ClaudePath);$env:PATH"
