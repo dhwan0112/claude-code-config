@@ -111,7 +111,7 @@ fn git(top: &Path, args: &[&str], input: Option<Vec<u8>>, deadline: Instant, cap
         let _ = child.kill();
     }
     let status = child.wait().map_err(|e| format!("git: {e}"))?;
-    let why = err_reader.and_then(|t| t.join().ok()).unwrap_or_default();
+    let why = if over { String::new() } else { err_reader.and_then(|t| t.join().ok()).unwrap_or_default() };
     match r {
         Err(_) => Err("time limit".into()),
         Ok(Err(e)) => Err(format!("git: {e}")),
@@ -176,8 +176,15 @@ pub fn run_git(top: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, 
     git(top, args, None, deadline, 1 << 20)
 }
 
-fn has_head(top: &Path, deadline: Instant) -> bool {
-    git(top, &["rev-parse", "--verify", "-q", "HEAD"], None, deadline, 4096).is_ok()
+/// Whether the repository has a `HEAD` commit; `Err` when git could not tell (not found, refused, over its time).
+fn has_head(top: &Path, deadline: Instant) -> Result<bool, String> {
+    match git(top, &["rev-parse", "--verify", "-q", "HEAD"], None, deadline, 4096) {
+        Ok(_) => Ok(true),
+        Err(e) if e.starts_with("git rev-parse") => {
+            git(top, &["rev-parse", "--git-dir"], None, deadline, 4096).map(|_| false)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Paths relative to `top`, `/`-separated.
@@ -206,7 +213,7 @@ pub fn head(file: &str, l: &Limits) -> Result<Collected, String> {
         return Ok(c);
     }
     let after = if path.exists() { read_worktree(&top, &rel, l).map(Some) } else { Ok(Some(String::new())) };
-    let before = if has_head(&top, deadline) {
+    let before = if has_head(&top, deadline)? {
         head_blobs(&top, &[rel.as_str()], l, deadline)?.pop().flatten().unwrap_or(Ok(String::new()))
     } else {
         Ok(String::new())
@@ -247,7 +254,7 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
         c.notes.push(format!("{} changed files: the first {} are shown", entries.len(), l.files));
         entries.truncate(l.files);
     }
-    let head_ok = has_head(&top, deadline);
+    let head_ok = has_head(&top, deadline)?;
     let ask: Vec<&str> = entries
         .iter()
         .filter(|(p, u)| !u && head_ok && !looks_secret(p) && !p.contains('\n'))
@@ -307,8 +314,9 @@ pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
     let Some((top, _)) = find_top(dir) else { return (GitSummary::default(), branch) };
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut sum = GitSummary { top: top.to_string_lossy().into_owned(), ..Default::default() };
-    if let Ok(out) = run_git(&top, &["diff", "--numstat", "HEAD", "--"], deadline) {
-        for line in String::from_utf8_lossy(&out).lines().take(500) {
+    if let Ok(out) = run_git(&top, &["diff", "--numstat", "-z", "--no-renames", "HEAD", "--"], deadline) {
+        for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()).take(500) {
+            let line = String::from_utf8_lossy(rec);
             let mut f = line.splitn(3, '\t');
             let (a, r, p) = (f.next().unwrap_or("-"), f.next().unwrap_or("-"), f.next().unwrap_or(""));
             if !p.is_empty() {
@@ -330,6 +338,8 @@ mod tests {
     /// A repository in a fresh test folder (`git` with no user or system
     /// config); `None` when git is not installed.
     fn repo(name: &str) -> Option<PathBuf> {
+        std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+        std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
         let base = haetty_testkit::run_dir(name).join("repo");
         std::fs::create_dir_all(&base).ok()?;
         let ok = sh(&base, &["init", "-q", "-b", "main"]);

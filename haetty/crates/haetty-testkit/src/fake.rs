@@ -5,7 +5,8 @@
 //! - [`named`]: a program that must carry a given name (haetty treats a program by its file name, e.g. `claude.exe`)
 //!   and runs a PowerShell script; started by that name with any arguments, as the real program would be.
 //! - [`printing_exe`]: the bytes of a console program that prints a given text, whatever its file is called (an
-//!   update's new `haetty.exe`, whose `--version` must name a commit).
+//!   update's new `haetty.exe`, whose `--version` must name a commit); [`failing_exe`]: the same with the text on
+//!   stderr and exit code 1 (a `tailscale.exe` whose service is stopped).
 //! - [`recording`]: a program under a given name that writes the arguments it was started with to a file and ends
 //!   (what `haetty mcp install` hands to `claude`, word for word).
 //! - [`asking`]: a program that asks a question on its console and reads the answer there, as Windows' `ssh.exe`
@@ -87,6 +88,27 @@ public static class FakePrint {
                 o.Write(b, i + m.Length, b.Length - i - m.Length);
                 o.Flush();
                 return 0;
+            }
+        }
+        return 3;
+    }
+}
+"#;
+
+const FAIL_CS: &str = r#"using System;
+using System.IO;
+public static class FakeFail {
+    public static int Main(string[] a) {
+        byte[] b = File.ReadAllBytes(System.Reflection.Assembly.GetEntryAssembly().Location);
+        byte[] m = System.Text.Encoding.ASCII.GetBytes("\n--haetty-fake-text--\n");
+        for (int i = b.Length - m.Length; i >= 0; i--) {
+            bool hit = true;
+            for (int j = 0; j < m.Length && hit; j++) hit = b[i + j] == m[j];
+            if (hit) {
+                Stream o = Console.OpenStandardError();
+                o.Write(b, i + m.Length, b.Length - i - m.Length);
+                o.Flush();
+                return 1;
             }
         }
         return 3;
@@ -331,12 +353,21 @@ pub fn printing_exe(text: &str) -> Vec<u8> {
     v
 }
 
+/// The bytes of a console program that writes `text` to stderr, nothing to stdout, and exits 1, under any file name
+/// (as [`printing_exe`]): a command that fails, such as one that cannot reach its service. It starts no other program.
+pub fn failing_exe(text: &str) -> Vec<u8> {
+    let mut v = compiled("fail", FAIL_CS);
+    v.extend_from_slice(MARK.as_bytes());
+    v.extend_from_slice(text.as_bytes());
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_named_program_runs_its_script_and_a_printing_program_prints_its_text() {
+    fn a_named_program_runs_its_script_a_printing_one_prints_and_a_failing_one_fails() {
         let d = crate::run_dir("fake-self-test");
         let exe = d.join(r"bin\claude.exe");
         let out = d.join("args.txt");
@@ -353,6 +384,11 @@ mod tests {
             assert!(o.status.success(), "{name}: {o:?}");
             assert_eq!(String::from_utf8_lossy(&o.stdout), text, "{name}");
         }
+        let p = d.join("tailscale.exe");
+        std::fs::write(&p, failing_exe("failed to connect\n")).unwrap();
+        let o = Command::new(&p).args(["status", "--json"]).output().unwrap();
+        assert_eq!((o.status.code(), o.stdout.as_slice()), (Some(1), &b""[..]), "{o:?}");
+        assert_eq!(String::from_utf8_lossy(&o.stderr), "failed to connect\n");
         crate::remove_dir_all(&d);
     }
 }
