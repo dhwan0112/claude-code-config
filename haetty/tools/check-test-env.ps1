@@ -52,7 +52,11 @@ $Exempt = @(
     @{ File = "scripts\e2e\windows\sshd.ps1"; Unit = "ListenerEnvironment"; Name = "ProgramFiles"
         Why = "the test sshd's environment, built from nothing (-OnlyEnvironment and the job's own block): without ProgramW6432 the given ProgramFiles stays, and Test-TestSshdLogin checks a login's cmd.exe sees it" },
     @{ File = "scripts\e2e\windows\sessions.ps1"; Unit = "Read-List"; Name = "HOME"
-        Why = "a call's change on top of the guarded environment (USERPROFILE already the run's): which of HOME and USERPROFILE haetty takes for ~/.claude is what it checks" }
+        Why = "a call's change on top of the guarded environment (USERPROFILE already the run's): which of HOME and USERPROFILE haetty takes for ~/.claude is what it checks" },
+    @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "local"; Name = "HOME"
+        Why = "the unit test's changes on top of the guarded environment: USERPROFILE stays the run's (Set-HaettyClaudeGuard ran before), HOME is the fixture's client home" },
+    @{ File = "scripts\e2e\windows\remote.ps1"; Unit = "e"; Name = "HOME"
+        Why = "Remote-Cli: USERPROFILE comes in the loop over the fixture's RemoteEnv right after (sshd.ps1: USERPROFILE = the remote home, the same folder as HOME), a name the check cannot see" }
 )
 $NoGuard = [ordered]@{
     "scripts\e2e\windows\count.ps1" = "the pass and fail counts; it starts nothing"
