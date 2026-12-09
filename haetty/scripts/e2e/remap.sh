@@ -6,6 +6,7 @@
 # not haetty's frame dump: the dump is haetty's canvas, which was right all along) and compared with the pixels
 # before. usage: remap.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 OUT=${1:-}
 W=$HAETTY_RUN/remap; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg; chmod 700 $W/rt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug
