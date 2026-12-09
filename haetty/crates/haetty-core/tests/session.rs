@@ -1,7 +1,7 @@
 //! End-to-end tests: a real child in a real PTY, the real libghostty-vt
 //! engine. The test programs are python3 and sh; on Windows the sh scripts
-//! have Windows PowerShell counterparts that run in a ConPTY, and the two
-//! tests with the python3 probe stay Unix only.
+//! have Windows PowerShell counterparts that run in a ConPTY; of the tests
+//! with the python3 probe, OSC 7501's has one too (`helpers/osc7501.ps1`).
 
 use std::time::{Duration, Instant};
 
@@ -61,13 +61,11 @@ fn wait_text(s: &Session, text: &str, timeout: Duration) -> Vec<SessionEvent> {
     }
 }
 
-#[cfg(unix)]
 fn screen_lines(s: &Session) -> Vec<String> {
     let snap = s.handle.snapshot().unwrap();
     (0..snap.rows).map(|y| snap.row_text(y)).collect()
 }
 
-#[cfg(unix)]
 fn line_with(s: &Session, prefix: &str) -> String {
     screen_lines(s)
         .into_iter()
@@ -93,7 +91,7 @@ fn answers_startup_queries() {
     assert!(line_with(&s, "DA1=").starts_with("DA1=\\e[?62;"));
 }
 
-/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
+/// Unix: the probe is a python3 program on termios; the Windows counterpart follows.
 #[cfg(unix)]
 #[test]
 fn osc_7501_is_answered_and_reported_only_when_turned_on() {
@@ -125,6 +123,65 @@ fn osc_7501_is_answered_and_reported_only_when_turned_on() {
             vec![]
         };
         assert_eq!(states, want);
+    }
+}
+
+/// Windows: the same through the embedded OpenConsole, the console host haetty ships: each record reaches the engine
+/// byte for byte (BEL and ST ends) and the probe's answer reaches the program ahead of DA1's. Windows' own console
+/// host passes the records too but answers DA1 itself and drops the answer (`docs/pitfalls.md`), so the test names
+/// the embedded host.
+#[cfg(windows)]
+#[test]
+fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when_turned_on() {
+    let helper = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/helpers/osc7501.ps1").replace('/', "\\");
+    let powershell = haetty_testkit::fake::powershell().to_string_lossy().into_owned();
+    let blocked = b"\x1b]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\x07";
+    for on in [false, true] {
+        let args = [
+            powershell.as_str(),
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            helper.as_str(),
+        ];
+        let mut cfg = config(command(&args));
+        cfg.pty.conpty_sideload = false;
+        cfg.size = GridSize::new(100, 30);
+        cfg.program_status = on;
+        let raw = haetty_testkit::run_dir(&format!("osc7501-{on}")).join("raw.bin");
+        cfg.raw_log = Some(raw.clone());
+        let s = Session::spawn(cfg).expect("spawn");
+        assert!(s.handle.backend().contains("embedded"), "{}", s.handle.backend());
+        let mut seen = wait_text(&s, "DONE", Duration::from_secs(30));
+        let line = line_with(&s, "STATUS=");
+        assert_eq!(line.starts_with("STATUS=\\e]7501;?\\e\\\\e[?62;"), on, "{line}");
+        assert!(line.contains("\\e[?62;"), "DA1 still answers: {line}");
+        while let Ok(ev) = s.events.recv_timeout(Duration::from_millis(300)) {
+            seen.push(ev);
+        }
+        let states: Vec<ProgramStatus> = seen
+            .iter()
+            .filter_map(|e| match e {
+                SessionEvent::ProgramStatus(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        let want = if on {
+            vec![
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
+                ProgramStatus { state: StatusState::Working, kind: None },
+                ProgramStatus { state: StatusState::Done, kind: None },
+                ProgramStatus { state: StatusState::Clear, kind: None },
+            ]
+        } else {
+            vec![]
+        };
+        assert_eq!(states, want);
+        drop(s);
+        let bytes = std::fs::read(&raw).unwrap();
+        assert!(bytes.windows(blocked.len()).any(|w| w == blocked), "the record as the program wrote it");
     }
 }
 
