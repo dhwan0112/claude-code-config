@@ -943,6 +943,29 @@ mod tests {
     }
 
     #[test]
+    fn a_last_line_without_a_line_break_is_compared_as_text_without_gits_marker() {
+        use crate::gitview::FileDiff;
+        let f = FileDiff {
+            path: "a.txt".into(),
+            before: Some("one\ntwo".into()),
+            after: Some("one\nTWO".into()),
+            why: None,
+        };
+        let c = Collected { top: "/w/proj".into(), files: vec![f], changed: 1, ..Default::default() };
+        let v = DiffView::git(Mode::Head, Ok(c));
+        assert_eq!(v.header, "[vs HEAD] proj/a.txt · +1 -1");
+        let rows: Vec<(Kind, Option<&str>, Option<&str>)> = v
+            .unified
+            .iter()
+            .map(|r| (r.kind, r.old.as_ref().map(|o| o.1.as_str()), r.new.as_ref().map(|n| n.1.as_str())))
+            .collect();
+        assert_eq!(
+            rows,
+            [(Kind::Same, Some("one"), Some("one")), (Kind::Del, Some("two"), None), (Kind::Add, None, Some("TWO"))]
+        );
+    }
+
+    #[test]
     fn git_views_list_files_and_reasons() {
         use crate::gitview::FileDiff;
         let f = |p: &str, b: Option<&str>, a: Option<&str>, why: Option<&str>| FileDiff {
