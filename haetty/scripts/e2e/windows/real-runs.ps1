@@ -47,7 +47,10 @@
          [-Only ide,ctrlc,mcp,npm] [-MaxRuns N] [-ClaudeVersion X.Y.Z]
   -FakeTrust: the fake asks the trust question (always in a window run); -PermissionDrill: the fake's worker asks
   for permission (fake only); -ScreenDrill: once its prompt showed, the fake shows a permission prompt on the screen
-  with no hook (fake only). Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped.
+  with no hook (fake only; each drilled scenario starts without it, so each tests the check after its readiness).
+  Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped. Two or three failed checks
+  also exit 2 or 3: read the output, not the code (a refusal prints "refusing", a stop "TOTAL aborted", a run
+  "TOTAL real-runs: N passed, M failed").
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -120,7 +123,7 @@ foreach ($d in $Work, $Fake, "$W\fake-bin", "$W\real-claude-bin") { New-Item -It
 $env:HAETTY_SSH_CONFIG = "$W\ssh_config"
 $script:Rows = [ordered]@{}; foreach ($n in $Selected) { $script:Rows[$n] = "NOT-RUN" }
 $script:Runs = 0; $script:StartedIn = @(); $script:Halt = $null; $script:Seen = @(); $script:Daemon = $null
-$script:Unready = $null
+$script:Unready = $null; $script:ClaudeVerified = $false
 $script:LockPath = $null; $script:FailNames = @(); $script:TrustAnswers = 0; $script:Gui = $null
 $script:NpmCmd = $null
 foreach ($d in ($script:GivenPath -split ';')) { if ($d -and (Test-Path -LiteralPath (Join-Path $d "npm.cmd") -PathType Leaf)) { $script:NpmCmd = Join-Path $d "npm.cmd"; break } }
@@ -212,13 +215,14 @@ function Asked-Now([string]$Sid, $Text = $null) {
 function Check-FakeEnv([string]$Name) {
     if ($Real) { return }
     $starts = @(Fake-Log | Where-Object { $_ -match '^start pid=' })
-    $off = @($starts | Where-Object { $_ -notmatch ' env: autoupdater-off=True updates-off=True anthropic=0 oauth-token=False$' } | ForEach-Object { ($_ -split ' env: ')[-1] })
-    if ($starts.Count -and -not $off.Count) { Ok "${Name}: every fake start saw DISABLE_AUTOUPDATER=1, DISABLE_UPDATES=1, no ANTHROPIC_* and no CLAUDE_CODE_OAUTH_TOKEN" } else { Fail-Check "$Name environment" "$($off.Count) of $($starts.Count) fake start(s): $($off -join ' / ')" }
+    $off = @($starts | Where-Object { $_ -notmatch ' env: autoupdater-off=True updates-off=True anthropic=0 oauth-token=False claude-other=0$' } | ForEach-Object { ($_ -split ' env: ')[-1] })
+    if ($starts.Count -and -not $off.Count) { Ok "${Name}: every fake start saw DISABLE_AUTOUPDATER=1, DISABLE_UPDATES=1, no ANTHROPIC_* and no CLAUDE_* but CLAUDE_CONFIG_DIR and haetty's CLAUDE_CODE_SSE_PORT" } else { Fail-Check "$Name environment" "$($off.Count) of $($starts.Count) fake start(s): $($off -join ' / ')" }
 }
 function Drill-Screen([string]$Name) {
     if (-not $ScreenDrill) { return }
+    $script:ShownBefore = @(Fake-Log | Where-Object { $_ -match '^screen: permission shown' }).Count
     [IO.File]::WriteAllText("$Fake\show-permission", "")
-    if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^screen: permission shown' }).Count -gt 0 } 10000) { Info "${Name}: the fake shows a permission prompt on the screen only (no hook)" } else { Fail-Check "$Name screen drill" "the fake showed no permission prompt" }
+    if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^screen: permission shown' }).Count -gt $script:ShownBefore } 10000) { Info "${Name}: the fake shows a permission prompt on the screen only (no hook)" } else { Fail-Check "$Name screen drill" "the fake showed no permission prompt" }
 }
 function Fake-Tail([string]$Sid) {
     if ($Real) { return "(the screen is not printed in a real run)" }
@@ -249,14 +253,20 @@ function Count-Start([string]$Scenario) {
     Info "claude start $script:Runs of at most $MaxRuns in this run ($Scenario; $(if ($Real) { 'the real Claude Code' } else { 'a fake' }))"
 }
 function Ensure-Claude {
-    if (-not $Real -or (Test-Path -LiteralPath $script:ClaudePath)) { return }
-    Copy-Item -LiteralPath $Claude -Destination $script:ClaudePath -ErrorAction Stop
-    $a = (Get-Item -LiteralPath $Claude).Length
-    if ((Get-FileHash -LiteralPath $script:ClaudePath).Hash -ne (Get-FileHash -LiteralPath $Claude).Hash) {
-        Remove-Item -LiteralPath $script:ClaudePath -Force
-        $script:Halt = "the copy of the real claude differs from the original (SHA-256)"
-        throw "NOTRUN: $script:Halt"
+    if (-not $Real -or $script:ClaudeVerified) { return }
+    $why = $null; $a = 0
+    try {
+        if (Test-Path -LiteralPath $script:ClaudePath) { Remove-Item -LiteralPath $script:ClaudePath -Force -ErrorAction Stop }
+        Copy-Item -LiteralPath $Claude -Destination $script:ClaudePath -ErrorAction Stop
+        $a = (Get-Item -LiteralPath $Claude -ErrorAction Stop).Length
+        if ((Get-FileHash -LiteralPath $script:ClaudePath -ErrorAction Stop).Hash -ne (Get-FileHash -LiteralPath $Claude -ErrorAction Stop).Hash) { $why = "the copy of the real claude differs from the original (SHA-256)" }
+    } catch { $why = "the real claude could not be copied into the run folder ($($_.Exception.GetType().Name))" }
+    if ($why) {
+        Remove-Item -LiteralPath $script:ClaudePath -Force -ErrorAction SilentlyContinue
+        $script:Halt = $why
+        throw "NOTRUN: $why"
     }
+    $script:ClaudeVerified = $true
     Info "the real claude ($(Shown $Claude), $a bytes) copied into the run folder: every real start of this run is that copy"
 }
 function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
@@ -461,8 +471,14 @@ public static class RealRunsFake {
     string settings = Value(a, "--settings"), mcp = Value(a, "--mcp-config"), prompt = Prompt(a);
     string port = Environment.GetEnvironmentVariable("CLAUDE_CODE_SSE_PORT");
     int anthropic = 0;
-    foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) if (((string)e.Key).StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase)) anthropic++;
-    Note("start pid=" + Process.GetCurrentProcess().Id + " settings=" + (settings != null) + " model=" + Value(a, "--model") + " mcp-config=" + (mcp != null) + " strict=" + (Array.IndexOf(a, "--strict-mcp-config") >= 0) + " prompt=" + (prompt != null) + " sse-port=" + !string.IsNullOrEmpty(port) + " env: autoupdater-off=" + (Environment.GetEnvironmentVariable("DISABLE_AUTOUPDATER") == "1") + " updates-off=" + (Environment.GetEnvironmentVariable("DISABLE_UPDATES") == "1") + " anthropic=" + anthropic + " oauth-token=" + (Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") != null));
+    List<string> other = new List<string>();
+    foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) {
+      string k = (string)e.Key;
+      if (k.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase)) anthropic++;
+      else if (k.StartsWith("CLAUDE_", StringComparison.OrdinalIgnoreCase) && !k.Equals("CLAUDE_CONFIG_DIR", StringComparison.OrdinalIgnoreCase) && !k.Equals("CLAUDE_CODE_SSE_PORT", StringComparison.OrdinalIgnoreCase)) other.Add(k);
+    }
+    other.Sort(StringComparer.OrdinalIgnoreCase);
+    Note("start pid=" + Process.GetCurrentProcess().Id + " settings=" + (settings != null) + " model=" + Value(a, "--model") + " mcp-config=" + (mcp != null) + " strict=" + (Array.IndexOf(a, "--strict-mcp-config") >= 0) + " prompt=" + (prompt != null) + " sse-port=" + !string.IsNullOrEmpty(port) + " env: autoupdater-off=" + (Environment.GetEnvironmentVariable("DISABLE_AUTOUPDATER") == "1") + " updates-off=" + (Environment.GetEnvironmentVariable("DISABLE_UPDATES") == "1") + " anthropic=" + anthropic + " oauth-token=" + (Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") != null) + " claude-other=" + other.Count + (other.Count > 0 ? " (" + string.Join(",", other.ToArray()) + ")" : ""));
     if (Has("trust-ask") && !Has("trusted") && !Trust()) { Note("trust: No, exit"); return 1; }
     Console.TreatControlCAsInput = true;
     Out("\u001b[2J\u001b[H> \n  ? for shortcuts\n");
@@ -873,6 +889,7 @@ try {
         if ($why) { Row $n "NOT-RUN ($why)"; continue }
         $script:Rows[$n] = $null
         $failedBefore = (Get-HaettyFailed); $script:FailNames = @(); $script:Unready = $null
+        if (-not $Real) { Remove-Item -LiteralPath "$Fake\show-permission" -ErrorAction SilentlyContinue }
         Write-Host "== $n"
         try { & "Scenario-$n" } catch {
             if ("$($_.Exception.Message)".StartsWith("NOTRUN: ")) { Row $n "NOT-RUN ($($_.Exception.Message.Substring(8)))" } else { Scenario-Error $_ }
