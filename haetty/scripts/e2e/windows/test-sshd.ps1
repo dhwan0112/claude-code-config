@@ -8,7 +8,7 @@
   and exit code and a Windows program's environment through Windows' own ssh.exe and through Git's; a login with a
   terminal (-tt: tty, stty, the exit code) through both, and a Windows program in such a login while no process of
   the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let
-  the check pass blind); the second key
+  the check pass blind); a fixture whose login would give haetty a Claude Code folder outside it refused; the second key
   and its passphrase; with -Exe, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev
   instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays,
   the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays)
@@ -22,9 +22,7 @@ $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "sshd.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
-$script:P = 0; $script:F = 0
-function Ok($what) { $script:P++; Write-Host "PASS $what" }
-function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%'
     foreach ($n in $env:USERNAME, $env:COMPUTERNAME) { if ($n) { $t = $t -replace "(?i)\b$([regex]::Escape($n))\b", '<name>' } }
@@ -118,9 +116,18 @@ try {
     $said = ""
     try { [void](Test-TestSshdLogin $other $clients[0].Path) } catch { $said = $_.Exception.Message }
     if ($said -match ('refusing: .*' + [regex]::Escape('HAETTY_SOCKET is ''\\.\pipe\'))) { Ok "the probe refuses a login whose HAETTY_SOCKET differs by one backslash from the one set" } else { Bad "login environment" "not refused: $said" }
+    $said = ""; $extra = $null
+    try { $extra = Start-TestSshd -Dir (Join-Path $W "claude-outside") -RemoteEnv @{ CLAUDE_CONFIG_DIR = (Join-Path $W "not-the-fixture\.claude") } } catch { $said = $_.Exception.Message }
+    if ($extra) { [void](Stop-TestSshd $extra) }
+    if (-not $extra -and $said -match 'refusing: .*the Claude Code folder a haetty there takes .* is outside the fixture') { Ok "a fixture whose login would give haetty a Claude Code folder outside it (-RemoteEnv CLAUDE_CONFIG_DIR) is refused (RULES #150)" } else { Bad "remote Claude Code folder" "started: $([bool]$extra); $(Plain (($said -split "`r?`n")[0]))" }
     $said = ""
     try { [void](Start-TestSshd -Dir $S.Dir) } catch { $said = $_.Exception.Message }
     if ($said -match 'exists already') { Ok "a fixture folder is not used twice" } else { Bad "second use" "not refused: $said" }
+    $spaced = Join-Path $W "with space"
+    $said = ""; $extra = $null
+    try { $extra = Start-TestSshd -Dir (Join-Path $spaced "s") } catch { $said = $_.Exception.Message }
+    if ($extra) { [void](Stop-TestSshd $extra) }
+    if (-not $extra -and $said -match 'refusing: .* has a space in its path' -and -not (Test-Path -LiteralPath $spaced)) { Ok "a fixture folder with a space in its path is refused before anything is made (sshd_config and ssh_config would end the path at the space)" } else { Bad "space" "started: $([bool]$extra); something was made: $(Test-Path -LiteralPath $spaced); $(Plain (($said -split "`r?`n")[0]))" }
 
     if ($Exe) {
         $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
@@ -216,6 +223,6 @@ try {
 } finally {
     if ($S) { [void](Stop-TestSshd $S) }
 }
-Write-Host "TOTAL test-sshd.ps1: $script:P passed, $script:F failed"
-Complete-HaettyRun $script:F
-exit $script:F
+Write-Host "TOTAL test-sshd.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

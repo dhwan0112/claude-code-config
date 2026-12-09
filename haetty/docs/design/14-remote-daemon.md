@@ -189,7 +189,7 @@ GUI that holds each read for a set time (no `tc`, no root).
 | R1 | `haetty bridge [--observe]`; the client's transport over a child's stdio (`haetty-proto::transport`); version refusal | in-process bridge over a pipe pair (no ssh); isolated sshd: attach, input, a 2000-row firehose, `--observe` refusing `Control`, `Report` refused, version refusal text | ~500 lines, +20–40 KB |
 | R2 | Remote tabs in the GUI: a host per tab, per-host connection, `connection lost · reconnecting`, back-off, reattach; tab sets with host; Hosts screen `Enter` on a host with haetty = a remote-daemon tab (DESIGN §2 change: the notice, the host mark) | e2e `remote.sh`: a shell and a fake claude in a remote tab; drop by PID → the remote session still runs (its PID alive, its output continues); reconnect → the same rows; a key typed during the drop never arrives; tab set restore reattaches | ~900 lines, reference frames |
 | R3 | The queries of §14.6 (`ListTasks`, `ListConversations`, `GetToolset`, `GetGitDiff`, `GetLessons`, `GetTokens`); the GUI's file reads replaced by them, locally too | per query a daemon test (Observe denied for a hidden session, size caps); the sidebar of a remote fake-claude tab shows the remote's task, tools and diff, not the local ones (different fixtures on both sides) | ~1000 lines |
-| R4 | The session browser across machines (§14.7) | two daemons with different transcripts; rows with hosts; open → `--resume` on the right host; `as of` for a closed host | ~350 lines |
+| R4 | The session browser across machines (§14.7); the last list first, then the answer, here and for R3's sidebar sections (16-fleet §16.6) | two daemons with different transcripts; rows with hosts; open → `--resume` on the right host; `as of` for a closed host | ~350 lines |
 | R5 | `haetty remote install HOST` (§14.8) | against the isolated sshd with a fake `uname`: refusal for another architecture, the copy into the fake remote home, no link over an existing one without `--activate`, no daemon touched | ~350 lines |
 | R6 | Measurements and Windows | keystroke-to-frame latency with `measure.sh` locally, through the bridge on loopback and with 20/80 ms relay delay (target: added latency ≤ the delay + 2 ms); bytes per second of a firehose and of an idle claude tab; Windows remote and Windows client to the PW list | a record |
 
@@ -264,7 +264,7 @@ sidebar's asks line, read through `GetMessages` over the bridge) — decision 13
 | Stage | Content | Tests (no real remote: a second instance behind the isolated sshd, §14.9) | Size |
 |---|---|---|---|
 | R7 | `task new --host`, `handoff --host` (remote CLI over SSH, brief and summary on stdin), Workers with the host, `wait worker --host`, the palette entry; the missing-repository and missing-commit refusals | fake `claude` in the "remote" instance: the worktree and record appear in the remote run folder, none locally; Workers shows `host`; the report reaches the local Workers; drop by PID during the work → the fake keeps writing, the report is there after reconnect; a Program paste to the asking remote worker through the bridge → refused, 0 bytes; no commit → nothing made, the line names the commit; a real claude once without credentials (login screen, no turn) | ~600 lines |
-| R8 | Decision 13 (b), if chosen: asks and messages relayed between daemons through the GUI's bridge | two instances, an ask from the remote worker answered by the local coordinator; the relay stops when the GUI goes | ~400 lines |
+| R8 | Redesigned by P10 as F1 ([16-fleet.md](16-fleet.md) §16.2; decisions 22–24); before it: decision 13 (b), asks and messages relayed between daemons through the GUI's bridge | two instances, an ask from the remote worker answered by the local coordinator; the relay stops when the GUI goes | ~400 lines |
 
 ## 14.11 Tailscale on the Hosts screen (added 2026-12-05, the person's second text)
 
@@ -330,6 +330,9 @@ does not find out by trying a change; decision 14 picks the way.
 | T1 | The Hosts screen's Tailscale line, online / SSH / last seen columns, `p` ping, `x` exit node (a small list), `u` up / down, per decision 14; DESIGN §2 change (the line, the columns, the keys: the person approves) | fake `tailscale` (records its arguments, answers JSON with each `BackendState`, offline peers with `LastSeen`, an "access denied" reply): the right command in the new tab, nothing run without Enter, `status` re-read after the tab ends, no admin-console command anywhere; reference frames; Windows paths to the PW list | ~450 lines |
 
 ## 14.12 What the person decides (P7)
+
+Items 22–28 (P10: messages between machines, the Fleet screen, choosing a machine, processes) are in
+[16-fleet.md](16-fleet.md) §16.7.
 
 Numbered with P8's in [15-delegation.md](15-delegation.md) §15.6 as one list: P7's are 1–6 and 11–17, P8's 7–10.
 

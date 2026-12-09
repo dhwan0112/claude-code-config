@@ -8,6 +8,7 @@
 # keys go through the X server (xdotool, XTest) with its Num Lock state, so winit's own keysym lookup decides.
 # usage: keypad.sh
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 W=$HAETTY_RUN/keypad; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg $W/k; chmod 700 $W/rt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug
 export HAETTY_LOG_FILE=$W/gui.log

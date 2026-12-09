@@ -284,7 +284,7 @@ impl DiffView {
             let (mut fa, mut fd) = (0, 0);
             let title = match (&f.before, &f.after, f.why.as_deref()) {
                 (Some(bf), Some(af), _) => {
-                    diff_rows(bf, af, &mut b);
+                    diff_rows(&lf(bf), &lf(af), &mut b);
                     fa = b.unified[at..].iter().filter(|r| r.kind == Kind::Add).count();
                     fd = b.unified[at..].iter().filter(|r| r.kind == Kind::Del).count();
                     added += fa;
@@ -335,6 +335,7 @@ impl DiffView {
         } else if mode == Mode::Head && b.unified.is_empty() {
             Some(match c.files[0].why.as_deref() {
                 Some(w) => format!("No diff: {w}."),
+                None if c.files[0].before != c.files[0].after => "Only its line ends differ from HEAD.".to_string(),
                 None => "The file is as in HEAD.".to_string(),
             })
         } else {
@@ -443,6 +444,14 @@ pub const DEFAULT_SPLIT_COLS: usize = 100;
 fn push_changes(b: &mut Built, dels: &mut Vec<Row>, adds: &mut Vec<Row>) {
     b.unified.append(dels);
     b.unified.append(adds);
+}
+
+fn lf(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains('\r') {
+        s.replace("\r\n", "\n").into()
+    } else {
+        s.into()
+    }
 }
 
 /// Unified and side-by-side rows of `before` → `after`, 3 lines of context.
@@ -910,6 +919,50 @@ mod tests {
         let mut small = vec![vec![sentinel.clone(); 20]; 4];
         v.draw(&mut small, Rect { x: 10, y: 1, w: 50, h: 20 }, greys(), DiffLayoutPref::Auto, 100);
         assert!(small[0].iter().all(|c| c == &sentinel));
+    }
+
+    #[test]
+    fn a_crlf_working_tree_against_an_lf_blob_shows_only_its_changed_line() {
+        use crate::gitview::FileDiff;
+        let f = |p: &str, b: &str, a: &str| FileDiff {
+            path: p.into(),
+            before: Some(b.into()),
+            after: Some(a.into()),
+            why: None,
+        };
+        let c = |files| Collected { top: "/w/proj".into(), files, changed: 1, ..Default::default() };
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\ntwo\nthree\n", "one\r\nTWO\r\nthree\r\n")])));
+        assert_eq!(v.header, "[vs HEAD] proj/a.txt · +1 -1");
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\ntwo\n", "one\r\ntwo\r\n")])));
+        assert_eq!(v.note.as_deref(), Some("Only its line ends differ from HEAD."));
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\r\n", "one\r\n")])));
+        assert_eq!(v.note.as_deref(), Some("The file is as in HEAD."));
+        let v = DiffView::git(Mode::Tree, Ok(c(vec![f("b.txt", "a\nb\n", "a\r\nb\r\n")])));
+        assert_eq!(v.header, "[working tree] proj · 1 file(s) · +0 -0");
+        assert_eq!(v.unified[0].old.as_ref().map(|o| o.1.as_str()), Some("b.txt · no text change"));
+    }
+
+    #[test]
+    fn a_last_line_without_a_line_break_is_compared_as_text_without_gits_marker() {
+        use crate::gitview::FileDiff;
+        let f = FileDiff {
+            path: "a.txt".into(),
+            before: Some("one\ntwo".into()),
+            after: Some("one\nTWO".into()),
+            why: None,
+        };
+        let c = Collected { top: "/w/proj".into(), files: vec![f], changed: 1, ..Default::default() };
+        let v = DiffView::git(Mode::Head, Ok(c));
+        assert_eq!(v.header, "[vs HEAD] proj/a.txt · +1 -1");
+        let rows: Vec<(Kind, Option<&str>, Option<&str>)> = v
+            .unified
+            .iter()
+            .map(|r| (r.kind, r.old.as_ref().map(|o| o.1.as_str()), r.new.as_ref().map(|n| n.1.as_str())))
+            .collect();
+        assert_eq!(
+            rows,
+            [(Kind::Same, Some("one"), Some("one")), (Kind::Del, Some("two"), None), (Kind::Add, None, Some("TWO"))]
+        );
     }
 
     #[test]

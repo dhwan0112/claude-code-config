@@ -29,15 +29,13 @@ $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Exe) "haetty-headless.exe"))) { Write-Host "daemon-kill-shells.ps1: no haetty-headless.exe beside $Exe (no claude proxy without it)"; exit 2 }
-$git = Join-Path $env:ProgramFiles "Git"
+$git = Join-Path $env:HAETTY_REAL_PROGRAMFILES "Git"
 $bash = Join-Path $git "bin\bash.exe"
 if (-not (Test-Path -LiteralPath $bash)) { Write-Host "daemon-kill-shells.ps1: Git for Windows' bash is needed ($bash)"; exit 2 }
 $w = Join-Path $run "killshells"; Assert-HaettyPath $w
 $homeDir = Join-Path $w "home"
 foreach ($d in $w, "$homeDir\.local\bin", "$homeDir\AppData\Roaming", "$homeDir\AppData\Local") { New-Item -ItemType Directory -Force $d | Out-Null }
-$script:P = 0; $script:F = 0
-function Ok([string]$what) { $script:P++; Write-Host "PASS $what" }
-function Bad([string]$what, [string]$why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 
 $src = @'
 using System; using System.IO; using System.Diagnostics; using System.Threading;
@@ -171,6 +169,6 @@ else {
     Close-Round $r (@($leftJobs) + @($leftTree))
 }
 Start-Sleep 1
-Write-Host "TOTAL daemon-kill-shells: $script:P passed, $script:F failed"
-Complete-HaettyRun $script:F
-exit $script:F
+Write-Host "TOTAL daemon-kill-shells: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

@@ -82,9 +82,7 @@ if ($Window) {
     if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "ssh.ps1: tools\heavy.ps1 not found"; exit 2 }
     Enter-HaettyHeavy "ssh.ps1"
 }
-$script:P = 0; $script:F = 0
-function Ok($what) { $script:P++; Write-Host "PASS $what" }
-function Bad($what, $why) { $script:F++; Write-Host "FAIL $what :: $why" }
+. (Join-Path $PSScriptRoot "count.ps1")
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%' -replace [regex]::Escape(($env:HAETTY_REAL_HOME -replace '\\', '/')), '%USERPROFILE%'
     foreach ($n in $script:RealNames) { if ($n) { $t = $t -replace "(?i)\b$([regex]::Escape($n))\b", '<name>' } }
@@ -139,9 +137,8 @@ $base = @($sys, $env:SystemRoot, "$sys\Wbem", "$sys\WindowsPowerShell\v1.0")
 $env:PATH = (@("$W\bin") + $base) -join ';'
 Set-HaettyClaudeGuard
 
-$asked = Complete-TestSshdTool (Start-TestSshdTool (Join-Path $sys "cmd.exe") @("/d", "/c", "echo %ProgramFiles%"))
-$script:ChildProgramFiles = $asked.Out.Trim()
-if ($asked.Rc -ne 0 -or -not (Test-HaettyInside $script:ChildProgramFiles $W)) {
+$script:ChildProgramFiles = "" + (Get-HaettyChildEnv (Join-Path $sys "cmd.exe"))["PROGRAMFILES"]
+if (-not (Test-HaettyInside $script:ChildProgramFiles $W)) {
     Write-Host "ssh.ps1: refusing: a program started from here has ProgramFiles '$(Plain $script:ChildProgramFiles)', not the run folder's (a new 64-bit process takes it from ProgramW6432)"; exit 3
 }
 function Get-TailscaleAsHaetty([string]$Path = $env:PATH) {
@@ -598,7 +595,7 @@ foreach ($one in $mine) { if ($one.Under) { [void](Stop-TestSshdProcess $one.Id 
 $secret = @(Get-ChildItem -LiteralPath "$W\out", "$W\state", "$W\rec" -Recurse -File -ErrorAction SilentlyContinue | Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet })
 if (Test-Path -LiteralPath "$W\gui.log") { if (Select-String -LiteralPath "$W\gui.log" -Pattern 'PRIVATE KEY' -SimpleMatch -Quiet) { $secret += Get-Item "$W\gui.log" } }
 if (-not $secret.Count) { Ok "no key material in the screens, traces, records and logs the run wrote" } else { Bad "key material" (($secret | ForEach-Object { $_.Name }) -join ', ') }
-Write-Host "TOTAL ssh.ps1: $script:P passed, $script:F failed"
+Write-Host "TOTAL ssh.ps1: $(Get-HaettyPassed) passed, $(Get-HaettyFailed) failed"
 Exit-HaettyHeavy
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

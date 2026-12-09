@@ -29,6 +29,14 @@
 #                      127.0.0.1; sshd.ps1), through Windows' own ssh.exe and Git's: `haetty ssh --list`, sessions in
 #                      both console hosts, the drop's 255 without a window; then in a window the Hosts screen, Enter,
 #                      the drop and Enter reconnecting, `c`, a saved tab set, `haetty ssh HOST`
+#        tailscale     Tailscale on the Hosts screen with a fake tailscale.exe of the run (never the PC's own): the
+#                      lookup and the list without a window; then the state line, u, Enter in a new tab, x, p, a
+#                      refused change shown again without sudo, and OSC 7501 marks with program-status on and off
+#        remote        remote-daemon tabs against the same kind of test sshd, its remote a second haetty of the run:
+#                      the window's link without a window (a unit test of the build, the drop, a silent drop, the
+#                      refusals, a passphrase), then in a window Enter on a daemon host, the remote tab's sidebar, the
+#                      drop and the reconnect by itself, `c` with a fake claude on the remote, the restart reattaching,
+#                      a passphrase on the tab's line, a plain ssh host (builds the unit tests: tools\windows-env.ps1)
 #        kill-shells   daemon-kill-shells.ps1: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a
 #                      Git Bash tab, also while they start programs (a window, no key sent)
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
@@ -89,6 +97,8 @@ $items = @(
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
     @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
+    @{ name = "tailscale"; script = "tailscale.ps1"; args = @("-Exe", $exe, "-Window") },
+    @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
@@ -136,7 +146,7 @@ function Version-Of([string]$File) {
     $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.StandardError.ReadToEnd(); [void]$p.WaitForExit(10000)
     $o
 }
-$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
+$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
 if ($DryRun) {

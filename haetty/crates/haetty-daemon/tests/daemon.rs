@@ -585,6 +585,68 @@ fn a_program_s_exit_code_reaches_its_client_and_the_list() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// P-R1: a program's OSC 7501 record reaches an attached client as its state (the tab mark's input) only when the
+/// session was created with `program_status`; its `msg` never travels.
+#[test]
+fn a_program_s_osc_7501_record_reaches_the_client_only_with_program_status() {
+    let dir = tmp("program-status");
+    let (ep, daemon) = start(&dir, Duration::from_secs(2));
+    let c = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let script = os(
+        r#"echo ready; read x; printf '\033]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\007\033]7501;state=done\033\\'; echo sent; sleep 30"#,
+        r#"'ready'; $x = [Console]::ReadLine(); $e = [char]27; [Console]::Write("$e]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=$([char]7)$e]7501;state=done$e$([char]92)"); 'sent'; Start-Sleep 30"#,
+    );
+    for on in [false, true] {
+        let mut sp = spec(script);
+        sp.program_status = on;
+        let id = c.create(sp).unwrap();
+        let s = c.attach(&id, None).unwrap();
+        #[cfg(windows)]
+        {
+            let info = c.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+            assert!(info.pty.starts_with("conpty embedded "), "the ConPTY haetty ships: {}", info.pty);
+        }
+        wait_screen(&s, "ready", |sn| (0..sn.rows).any(|y| sn.row_text(y).trim() == "ready"));
+        s.handle.paste(Origin::Human, "go");
+        s.handle.key(Origin::Human, KeyInput::parse("Enter").unwrap());
+        let end = Instant::now() + Duration::from_secs(20);
+        let mut states = vec![];
+        let mut sent = false;
+        while !sent {
+            assert!(Instant::now() < end, "the program's records were not sent");
+            match s.events.recv_timeout(Duration::from_millis(100)) {
+                Ok(haetty_core::SessionEvent::ProgramStatus(p)) => states.push(p),
+                Ok(haetty_core::SessionEvent::Wakeup) => {
+                    let snap = s.handle.snapshot().unwrap();
+                    sent = (0..snap.rows).any(|y| snap.row_text(y).trim() == "sent");
+                }
+                _ => {}
+            }
+        }
+        while let Ok(ev) = s.events.recv_timeout(Duration::from_millis(500)) {
+            if let haetty_core::SessionEvent::ProgramStatus(p) = ev {
+                states.push(p);
+            }
+        }
+        use haetty_core::{ProgramStatus, StatusKind, StatusState};
+        let want = if on {
+            vec![
+                ProgramStatus { state: StatusState::Blocked, kind: Some(StatusKind::Permission) },
+                ProgramStatus { state: StatusState::Done, kind: None },
+            ]
+        } else {
+            vec![]
+        };
+        assert_eq!(states, want, "program_status {on}");
+        c.close(&id).unwrap();
+        drop(s);
+    }
+    assert!(c.sync(Duration::from_secs(5)));
+    drop(c);
+    daemon.join().unwrap().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}
+
 /// Stage PW: a session names the PTY backend it runs on (protocol 24).
 #[test]
 fn a_session_names_its_pty_backend() {

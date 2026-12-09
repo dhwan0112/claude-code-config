@@ -202,7 +202,32 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
+/// Windows: `c` starts with a console that has no window (`CREATE_NO_WINDOW`) when this process has no console window;
+/// true then. A console program that a windowed program (the release `haetty.exe`) starts gets a console of its own
+/// otherwise, and with it a window on the person's screen. Not `DETACHED_PROCESS`: a console program that such a child
+/// starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window
+/// again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody
+/// can give: a caller that connects gives up after a time.
+pub(crate) fn without_console_window(c: &mut Command) -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetConsoleWindow() -> *mut core::ffi::c_void;
+        }
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // SAFETY: plain Win32 call without arguments.
+        if unsafe { GetConsoleWindow() }.is_null() {
+            std::os::windows::process::CommandExt::creation_flags(c, CREATE_NO_WINDOW);
+            return true;
+        }
+    }
+    let _ = c;
+    false
+}
+
 pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+    without_console_window(&mut c);
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -304,11 +329,16 @@ pub fn parse_tailscale(text: &str) -> Vec<Device> {
 /// command could not reach its daemon.
 pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
     let Some(cmd) = crate::tailnet::command() else { return (vec![], None) };
+    let (devices, tailnet) = status_from(&cmd);
+    (devices, Some(tailnet))
+}
+
+fn status_from(cmd: &Path) -> (Vec<Device>, crate::tailnet::Tailnet) {
     let mut c = Command::new(cmd);
     c.args(["status", "--json"]);
     match output_within(c, ASK_FOR) {
-        Some(t) => (parse_tailscale(&t), Some(crate::tailnet::parse(&t).unwrap_or_default())),
-        None => (vec![], Some(Default::default())),
+        Some(t) => (parse_tailscale(&t), crate::tailnet::parse(&t).unwrap_or_default()),
+        None => (vec![], Default::default()),
     }
 }
 
@@ -582,6 +612,91 @@ mod tests {
         );
         assert!(parse_tailscale("not json").is_empty());
         assert!(parse_tailscale(r#"{"BackendState":"NeedsLogin","Peer":null}"#).is_empty());
+    }
+
+    const SERVICE_GONE: &str = "failed to connect to local tailscaled process; is the Tailscale service running?";
+
+    #[cfg(unix)]
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale");
+        let script = match status {
+            Some(json) => {
+                std::fs::write(dir.join("status.json"), json).unwrap();
+                format!("#!/bin/sh\ncat '{}'\n", dir.join("status.json").display())
+            }
+            None => format!("#!/bin/sh\necho '{SERVICE_GONE}' >&2\nexit 1\n"),
+        };
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(windows)]
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale.exe");
+        let bytes = match status {
+            Some(json) => haetty_testkit::fake::printing_exe(json),
+            None => haetty_testkit::fake::failing_exe(&format!("{SERVICE_GONE}\n")),
+        };
+        std::fs::write(haetty_testkit::check(&exe), bytes).unwrap();
+        exe
+    }
+
+    #[cfg(unix)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let (exe, args) = (dir.join("tailscale"), dir.join("tailscale.args"));
+        std::fs::write(&exe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (exe, args)
+    }
+
+    #[cfg(windows)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        let exe = dir.join("tailscale.exe");
+        let args = haetty_testkit::fake::args_recording(&exe);
+        (exe, args)
+    }
+
+    #[test]
+    fn the_state_line_from_the_command_in_each_state_and_with_its_service_stopped() {
+        let d = haetty_testkit::run_dir("hosts-tailscale-states");
+        for (i, (backend, exit, line)) in [
+            ("Running", true, "tailscale: Running · exit node far"),
+            ("Running", false, "tailscale: Running · no exit node"),
+            ("Stopped", false, "tailscale: Stopped"),
+            ("NeedsLogin", false, "tailscale: NeedsLogin"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let status = format!(
+                r#"{{"BackendState":"{backend}","Self":{{"HostName":"here"}},"Peer":{{"k1":{{"HostName":"far",
+                "DNSName":"far.t.ts.net.","Online":true,"ExitNodeOption":true,"ExitNode":{exit}}}}}}}"#
+            );
+            let (devices, t) = status_from(&fake_tailscale(&d.join(format!("bin-{i}")), Some(&status)));
+            assert_eq!(crate::tailnet::state_line(&t), line);
+            assert_eq!(devices.iter().map(|d| d.target()).collect::<Vec<_>>(), ["far.t.ts.net"]);
+        }
+        let (devices, t) = status_from(&fake_tailscale(&d.join("bin-stopped"), None));
+        assert!(devices.is_empty() && t.backend.is_empty(), "{devices:?} {t:?}");
+        assert_eq!(
+            crate::tailnet::state_line(&t),
+            if cfg!(windows) {
+                "tailscale: Tailscale service not running · start it in an elevated prompt: net start Tailscale"
+            } else {
+                "tailscale: tailscaled not running · start it: sudo systemctl start tailscaled"
+            }
+        );
+        let (exe, args) = args_tailscale(&d.join("bin-args"));
+        let _ = status_from(&exe);
+        let args = std::fs::read_to_string(&args).unwrap_or_else(|e| panic!("{}: {e}", args.display()));
+        assert_eq!(args.lines().collect::<Vec<_>>(), ["status", "--json"]);
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]

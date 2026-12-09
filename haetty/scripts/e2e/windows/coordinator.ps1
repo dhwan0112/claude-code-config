@@ -91,5 +91,5 @@ if ($j -and $j.id -eq "t2" -and $j.observable -eq $true) { Ok "observe-workers: 
 if ($j -and (Run-Cli @("screen", $j.session)).rc -eq 0) { Ok "haetty screen reads the worker" } else { Bad "screen" "$($j.session)" }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "coordinator (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

@@ -3,6 +3,7 @@
 # own chrome or the cursor) and fake hook / status-line JSON through the real `ccterm hook` / `ccterm statusline`.
 # Test isolation: everything below writes only in $HAETTY_RUN (scripts/test-guard.sh).
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 OUT=$HAETTY_RUN/p5; haetty_guard $OUT; mkdir -p $OUT
 W=$HAETTY_RUN/e2e3-w; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin; chmod 700 $W/rt $W/xrt
 export HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state XDG_RUNTIME_DIR=$W/xrt HAETTY_LOG=debug

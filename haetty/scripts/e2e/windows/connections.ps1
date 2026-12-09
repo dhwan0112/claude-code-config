@@ -8,30 +8,31 @@
 # are never written; no server, header or hook value is in a log; `haetty mcp install --print` names the same command,
 # as a line cmd, PowerShell and Git Bash read alike (`claude`, this haetty.exe in double quotes). Not ported: the
 # frame dumps (PNG files only). Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
-param([Parameter(Mandatory = $true)][string]$Exe)
+#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe [-NoWindow]
+# -NoWindow runs what comes before the window alone (the made-up configuration, `haetty mcp install --print`): no
+# window, no keys, no daemon, so it needs no idle desktop. Without it the haetty window must stay in the foreground.
+# Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped.
+param([Parameter(Mandatory = $true)][string]$Exe, [switch]$NoWindow)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
-$W = New-HaettyRun "conn"
+$W = New-HaettyRun "conn" -NoDesktop:$NoWindow
 if (-not $W) { throw "connections.ps1: no run folder (lib.ps1 failed)" }
 [void](New-Fakes)
 Remove-Item env:HAETTY_PROXY_DIR -ErrorAction SilentlyContinue
 "sidebar = true" | Set-Content "$W\cfg\config" -Encoding ascii
-$P = "$W\p\proj"
-foreach ($d in "$P\.git", "$W\claude\skills\one", "$P\.claude\skills\two", "$W\claude\agents") { New-Item -ItemType Directory -Force $d | Out-Null }
+$Proj = "$W\p\proj"
+foreach ($d in "$Proj\.git", "$W\claude\skills\one", "$Proj\.claude\skills\two", "$W\claude\agents") { New-Item -ItemType Directory -Force $d | Out-Null }
 $noMark = New-Object Text.UTF8Encoding $false
-$key = ($P -replace '\\', '/'); $key = $key.Substring(0, 1).ToLowerInvariant() + $key.Substring(1)
+$key = ($Proj -replace '\\', '/'); $key = $key.Substring(0, 1).ToLowerInvariant() + $key.Substring(1)
 $claudeJson = '{"mcpServers":{"zz-user":{"type":"stdio","command":"C:/none/true.exe","env":{"KEY":"secret-value-1"}}},' + "`n" +
     ' "projects":{"' + $key + '":{"mcpServers":{"aa-local":{"type":"http","url":"https://example.invalid/mcp?k=secret-value-2"}}}}}' + "`n"
 [IO.File]::WriteAllText("$W\claude\.claude.json", $claudeJson, $noMark)
-[IO.File]::WriteAllText("$P\.mcp.json", '{"mcpServers":{"mm-project":{"command":"C:/none/false.exe","args":["secret-value-3"]}}}' + "`n", $noMark)
+[IO.File]::WriteAllText("$Proj\.mcp.json", '{"mcpServers":{"mm-project":{"command":"C:/none/false.exe","args":["secret-value-3"]}}}' + "`n", $noMark)
 [IO.File]::WriteAllText("$W\claude\skills\one\SKILL.md", "x`n", $noMark)
-[IO.File]::WriteAllText("$P\.claude\skills\two\SKILL.md", "x`n", $noMark)
+[IO.File]::WriteAllText("$Proj\.claude\skills\two\SKILL.md", "x`n", $noMark)
 [IO.File]::WriteAllText("$W\claude\agents\rev.md", "---`nname: rev`ndescription: reviews`n---`n", $noMark)
 [IO.File]::WriteAllText("$W\claude\settings.json", '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"secret-value-4"}]}]}}' + "`n", $noMark)
-$watched = "$W\claude\.claude.json", "$P\.mcp.json", "$W\claude\settings.json"
+$watched = "$W\claude\.claude.json", "$Proj\.mcp.json", "$W\claude\settings.json"
 function Sums { (@($watched | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join " ") }
 $sums = Sums
 $exeFull = (Resolve-Path -LiteralPath $Exe).ProviderPath
@@ -47,16 +48,26 @@ function Last-Args([int]$Count) {
     [void](Wait-Until { Test-Path "$W\fake\in\$(Fake-LastPid).args" } 3000)
     @(Fake-Args (Fake-LastPid)) -join " "
 }
+# 1. haetty mcp install --print: the command the screen runs, as one line every shell reads the same way.
+function Test-McpPrint {
+    $res = Run-Cli @("mcp", "install", "--print")
+    $want = "claude mcp add --scope user haetty-dev -e HAETTY_INSTANCE=dev -- `"$exeFull`" mcp"
+    if ($res.rc -eq 0 -and $res.out -ieq $want) { Ok "mcp install --print: $($res.out)" } else { Bad "print" "$($res.rc) $($res.all) (wanted $want)" }
+    if (@(Fake-Starts).Count -eq 0) { Ok "--print runs nothing" } else { Bad "print ran" (@(Fake-Starts) -join ' ; ') }
+}
+
+if ($NoWindow) {
+    try { Test-McpPrint } catch { Script-Error $_ } finally { Stop-All }
+    Total "connections -NoWindow (Windows)"
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
+}
 
 try {
-# 1. haetty mcp install --print: the command the screen runs, as one line every shell reads the same way.
-$res = Run-Cli @("mcp", "install", "--print")
-$want = "claude mcp add --scope user haetty-dev -e HAETTY_INSTANCE=dev -- `"$exeFull`" mcp"
-if ($res.rc -eq 0 -and $res.out -ieq $want) { Ok "mcp install --print: $($res.out)" } else { Bad "print" "$($res.rc) $($res.all) (wanted $want)" }
-if (@(Fake-Starts).Count -eq 0) { Ok "--print runs nothing" } else { Bad "print ran" (@(Fake-Starts) -join ' ; ') }
+Test-McpPrint
 
 # 2. The window: a cmd tab in the project; the sidebar reads the project's tools.
-Open-Gui 150 30 "cmd.exe" @("/k") $P
+Open-Gui 150 30 "cmd.exe" @("/k") $Proj
 $tools = "tools: 3 MCP servers, 2 skills, 0 commands, 1 subagents, 0 plugins, 1 hook events"
 if (Wait-Until { (Log-Count $tools) -ge 1 } 20000) { Ok "the sidebar read the project's tools (the project's key spelled $key): $tools" }
 else { Bad "sidebar read" (@(Select-String -Path "$W\gui.log" -Pattern 'tools: ' -ErrorAction SilentlyContinue | Select-Object -Last 1 | ForEach-Object { $_.Line }) -join '') }
@@ -70,7 +81,7 @@ if ($a -eq "mcp get aa-local") { Ok "Enter on a server: claude $a" } else { Bad 
 if (@(Sessions).Count -eq $n0 + 1) { Ok "in a new tab" } else { Bad "tab" "$(@(Sessions).Count) sessions, $n0 before" }
 if (Select-String -Path "$W\fake\in\*.args" -Pattern "--settings" -SimpleMatch -Quiet) { Bad "integration" "a command tab got haetty's settings" } else { Ok "the command tab got no --settings" }
 $st = @(Fake-Starts)[-1]
-if ($st -and ($st -split '\|')[1].TrimEnd('\') -ieq $P) { Ok "in the project's folder" } else { Bad "folder" "$st" }
+if ($st -and ($st -split '\|')[1].TrimEnd('\') -ieq $Proj) { Ok "in the project's folder" } else { Bad "folder" "$st" }
 if (Log-Has @("secret-value")) { Bad "log" "a server's value in the log" } else { Ok "no server value in the log" }
 
 # 4. Check every server's state: `claude mcp list`.
@@ -111,5 +122,5 @@ if ($sets.Count -and -not $withMcp.Count) { Ok "no command tab in the saved tab 
 if (Log-Has @("secret-value")) { Bad "values" "in a log" } else { Ok "no server, hook or header value in any log" }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "connections (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

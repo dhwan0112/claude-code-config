@@ -495,6 +495,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tokens_takes_the_folder_of_places_on_windows_and_its_own_order_on_unix() {
+        use std::ffi::OsString;
+        use std::path::PathBuf;
+        let value = |i: usize, name: &str| [None, Some(OsString::new()), Some(OsString::from(name))][i].clone();
+        let mut cases = 0;
+        for ci in 0..3 {
+            for hi in 0..3 {
+                for pi in 0..3 {
+                    let (c, h, p) = (value(ci, "C"), value(hi, "H"), value(pi, "P"));
+                    let places = haetty_cc::toolset::Places::of(c.clone(), h.clone(), p.clone(), true);
+                    let want = places.map(|p| p.config_dir.join("projects"));
+                    assert_eq!(projects_of(c.clone(), h.clone(), p.clone(), true), want, "Windows {c:?} {h:?} {p:?}");
+                    let before = p
+                        .clone()
+                        .or_else(|| h.clone())
+                        .map(|home| PathBuf::from(home).join(".claude").join("projects"));
+                    assert_eq!(projects_of(c.clone(), h.clone(), p.clone(), false), before, "Unix {c:?} {h:?} {p:?}");
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 27);
+        let (h, p, c) = (Some(OsString::from("H")), Some(OsString::from("P")), Some(OsString::from("C")));
+        assert_eq!(projects_of(c, h.clone(), p.clone(), true), Some(PathBuf::from("C").join("projects")));
+        assert_eq!(projects_of(None, h, p, true), Some(PathBuf::from("P").join(".claude").join("projects")));
+    }
+
+    #[test]
     fn json_and_dates() {
         assert_eq!(json_str("a\"b\\c\n\u{1}한"), r#""a\"b\\c\n\u0001한""#);
         assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
@@ -625,14 +653,13 @@ pub fn tokens(top: usize, paths: &[std::path::PathBuf]) -> (String, i32) {
 }
 
 /// The transcripts to read: the files given, the `.jsonl` files in the folders given (recursively, sorted), or with
-/// no PATH the newest `.jsonl` under `~/.claude/projects` (`USERPROFILE` on Windows).
+/// no PATH the newest `.jsonl` under Claude Code's `projects` ([`projects_of`]).
 fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>, String> {
     if paths.is_empty() {
-        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
-        let Some(home) = home else {
+        let var = std::env::var_os;
+        let Some(dir) = projects_of(var("CLAUDE_CONFIG_DIR"), var("HOME"), var("USERPROFILE"), cfg!(windows)) else {
             return Err("no home folder (HOME or USERPROFILE)".into());
         };
-        let dir = std::path::PathBuf::from(home).join(".claude").join("projects");
         let mut all = Vec::new();
         collect_jsonl(&dir, 0, &mut all).map_err(|e| format!("{}: {e}", dir.display()))?;
         return Ok(newest(all).into_iter().collect());
@@ -650,6 +677,20 @@ fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathB
         }
     }
     Ok(out)
+}
+
+/// Claude Code's transcript folder: on Windows `projects` in [`haetty_cc::toolset::Places::of`]'s folder; on Unix
+/// `USERPROFILE`'s, else `HOME`'s `.claude/projects` (`CLAUDE_CONFIG_DIR` not read there).
+fn projects_of(
+    config: Option<std::ffi::OsString>,
+    home: Option<std::ffi::OsString>,
+    profile: Option<std::ffi::OsString>,
+    windows: bool,
+) -> Option<std::path::PathBuf> {
+    if windows {
+        return haetty_cc::toolset::Places::of(config, home, profile, true).map(|p| p.config_dir.join("projects"));
+    }
+    Some(std::path::PathBuf::from(profile.or(home)?).join(".claude").join("projects"))
 }
 
 /// The `.jsonl` files under `dir` with their modification times; folders deeper than 8 levels are not searched, and

@@ -164,4 +164,4 @@ Stop-Gui
 
 if ((Real-Stamp) -eq $real0) { Ok "the real config file is untouched" } else { Bad "real config" "$real0 -> $(Real-Stamp)" }
 Total "settings (Windows)"
-exit $script:F
+exit (Get-HaettyFailed)

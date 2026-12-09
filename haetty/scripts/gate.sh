@@ -35,6 +35,7 @@ step "clippy windows"; cout=$(cargo clippy --all-targets --target x86_64-pc-wind
 step "test"; tout=$(cargo test 2>&1); echo "$tout" | grep -E "^test result|FAILED|panicked|^error"; if grep -qE 'FAILED|panicked|^error(\[|:)' <<< "$tout" || ! grep -q "^test result" <<< "$tout"; then fail=1; echo "GATE STEP FAILED: test"; fi
 step "the scripts the person runs are executable"; bash tools/check-exec.sh || { fail=1; echo "GATE STEP FAILED: exec bits"; }
 step "no unbounded wait in scripts"; bash tools/check-waits.sh || { fail=1; echo "GATE STEP FAILED: waits"; }
+step "e2e scripts keep haetty away from the real ~/.claude"; bash tools/check-e2e-home.sh && bash tools/test-check-e2e-home.sh > "$HAETTY_TEST_TMP/gate-e2e-home.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-e2e-home.log" || { fail=1; echo "GATE STEP FAILED: e2e home"; }
 step "the build's shape: no UI framework, system libraries only"; bash tools/check-build-shape.sh "$CARGO_TARGET_DIR" || { fail=1; echo "GATE STEP FAILED: build shape"; }
 step "the text sessions read: sizes and pointers"; python3 -I tools/check-docs.py || { fail=1; echo "GATE STEP FAILED: docs"; }
 step "the wait, candidate and docs checks catch their old mistakes"; for t in check-waits candidate-check check-docs; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
