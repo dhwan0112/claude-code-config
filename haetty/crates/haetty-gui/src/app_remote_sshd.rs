@@ -36,6 +36,7 @@ struct Fixture {
     host: String,
     locked: String,
     cmd_host: String,
+    sid: String,
     passphrase: String,
     socket: Endpoint,
     bin: PathBuf,
@@ -57,6 +58,7 @@ impl Fixture {
             host: s("HOST")?,
             locked: s("LOCKED")?,
             cmd_host: s("CMD_HOST")?,
+            sid: s("SID")?,
             passphrase: s("PASSPHRASE")?,
             socket: Endpoint(p("SOCKET")?),
             bin: p("BIN")?,
@@ -595,7 +597,29 @@ fn remote_tabs_through_the_test_sshd() {
         f.cmd_host, spec.program, spec.args
     ));
     let _ = c.client().close(&cmd_id);
-    drop((tab, c));
+
+    let spec = remote_spec(&on_cmd, true);
+    let claude_id = c.client().create(create_of(&spec)).expect("a remote tab running the host's command");
+    let claude_tab = c.client().attach(&claude_id, None).unwrap();
+    wait_screen(&claude_tab, "fake claude on the remote");
+    let end = Instant::now() + SOON;
+    let heard = loop {
+        let heard = claude_tab.handle.claude().map(|c| c.claude_session.clone()).unwrap_or_default();
+        if heard == f.sid || Instant::now() > end {
+            break heard;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let there = session_of(&f.remote().list_sessions().unwrap(), &claude_id)
+        .map(|s| s.claude_session.clone())
+        .unwrap_or_default();
+    assert_eq!((heard.as_str(), there.as_str()), (f.sid.as_str(), f.sid.as_str()));
+    check(&format!(
+        "`c` on {} ({} {:?}): claude there is the remote daemon's proxy, which starts the remote's claude.cmd (a fake in Windows PowerShell); its `haetty hook` reports reach the remote daemon, which has the conversation, and the link's attached session hears it",
+        f.cmd_host, spec.program, spec.args
+    ));
+    let _ = c.client().close(&claude_id);
+    drop((tab, claude_tab, c));
 
     let saved: Vec<SavedTab> = w
         .tabs
