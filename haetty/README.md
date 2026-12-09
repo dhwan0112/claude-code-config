@@ -981,7 +981,10 @@ never writes it, never handles a key, password or passphrase, never turns on age
   The command that starts the bridge is in POSIX shell words; a Windows host with Windows' own OpenSSH server (whose
   login shell is `cmd.exe` unless its `DefaultShell` names PowerShell) needs `ssh-host.NAME.shell = cmd` or
   `powershell` (not yet verified against a real Windows server); its remote tabs then run `cmd.exe` or
-  `powershell.exe` (`/c` or `-Command` with the host's command for `c`), started in `ssh-host.NAME.dir`. A Windows host
+  `powershell.exe` (`/c` or `-Command` with the host's command for `c`), started in `ssh-host.NAME.dir`. On a `cmd`
+  host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
+  in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
+  `powershell`. A Windows host
   behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
   remote command starts the login shell again through `env` (`exec env COLORTERM=… TERM_PROGRAM=haetty "$SHELL" -l`;
