@@ -13,8 +13,10 @@
 # the script, it does not count as empty; Wait-HaettyProcess returns an ended process's exit code and kills one
 # past its limit (137). The whole environment (Set-HaettyRunEnv, Assert-HaettyRunEnv): ProgramFiles moved alone is
 # refused (a child takes it from ProgramW6432) and Set-HaettyClaudeGuard repairs it, dropping a PATH folder with a
-# tailscale.exe outside the run; from the complete one each half is refused again (ProgramW6432,
-# ProgramFiles(x86), CommonProgramW6432, HOMEDRIVE+HOMEPATH, HOME, LOCALAPPDATA outside; a tailscale.exe or a
+# tailscale.exe outside the run; USERPROFILE, HOME and CLAUDE_CONFIG_DIR outside before it, the Claude Code folder a
+# child takes after it (CLAUDE_CONFIG_DIR, else USERPROFILE's, else HOME's .claude: haetty's order; RULES #150) is
+# inside the run; from the complete one each half is refused again (ProgramW6432,
+# ProgramFiles(x86), CommonProgramW6432, HOMEDRIVE+HOMEPATH, USERPROFILE, HOME, LOCALAPPDATA outside; a tailscale.exe or a
 # haetty.exe on PATH outside; no HAETTY_SSH_CONFIG, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM; SSH_AUTH_SOCK set;
 # CLAUDE_CONFIG_DIR outside; PSModulePath with a folder of the real profile); NUL and GIT_CONFIG_NOSYSTEM pass; Restore-HaettyEnv removes what was unset; `ssh -G`
 # with Windows' and Git's ssh.exe and the guard's HAETTY_SSH_CONFIG names an identity and known_hosts files inside
@@ -142,13 +144,18 @@ try { Assert-HaettyRunEnv; 'CASE only-programfiles ACCEPT' } catch { "CASE only-
 $saved = Save-HaettyEnv
 $env:H1_SELFTEST_UNSET = 'x'; $s2 = Save-HaettyEnv @('H1_SELFTEST_NEVER'); $env:H1_SELFTEST_NEVER = 'y'; Restore-HaettyEnv $s2
 "CASE restore-removes $(-not (Test-Path env:H1_SELFTEST_NEVER))"
+$env:USERPROFILE = "$outside\home"; $env:HOME = "$outside\home"; $env:CLAUDE_CONFIG_DIR = "$outside\claude"
 Set-HaettyClaudeGuard
 "CASE repaired ACCEPT $(-not (($env:PATH -split ';') -contains "$outside\ts"))"
+$c = Get-HaettyChildEnv (Join-Path $env:SystemRoot 'System32\cmd.exe')
+$cf = if ($c['CLAUDE_CONFIG_DIR']) { $c['CLAUDE_CONFIG_DIR'] } elseif ($c['USERPROFILE']) { Join-Path $c['USERPROFILE'] '.claude' } elseif ($c['HOME']) { Join-Path $c['HOME'] '.claude' } else { '' }
+"CASE claude-folder-in-run $([bool]$cf -and (Test-HaettyInside $cf $run))"
 $cases = [ordered]@{
     'real-programw6432' = { $env:ProgramW6432 = "$outside\pf" }
     'real-programfiles-x86' = { [Environment]::SetEnvironmentVariable('ProgramFiles(x86)', "$outside\pf") }
     'real-commonprogramw6432' = { $env:CommonProgramW6432 = "$outside\pf" }
     'only-userprofile' = { $env:HOMEDRIVE = 'C:'; $env:HOMEPATH = '\Windows' }
+    'userprofile-outside' = { $env:USERPROFILE = "$outside\pf" }
     'home-outside' = { $env:HOME = "$outside\pf" }
     'localappdata-outside' = { $env:LOCALAPPDATA = "$outside\pf" }
     'tailscale-on-path' = { $env:PATH = "$outside\ts;$env:PATH" }
@@ -194,8 +201,8 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
     if (-not (Get-Command $shell -ErrorAction SilentlyContinue)) { continue }
     $env:GUARD_SELFTEST_BASE = $ok
     $out = Invoke-Child $shell $halves
-    $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
-        @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'home-outside', 'localappdata-outside', 'tailscale-on-path',
+    $want = @('CASE only-programfiles REFUSE True', 'CASE restore-removes True', 'CASE repaired ACCEPT True', 'CASE claude-folder-in-run True', 'CASE complete ACCEPT', 'CASE git-nul-nosystem ACCEPT') +
+        @('real-programw6432', 'real-programfiles-x86', 'real-commonprogramw6432', 'only-userprofile', 'userprofile-outside', 'home-outside', 'localappdata-outside', 'tailscale-on-path',
             'haetty-on-path', 'no-ssh-config', 'no-git-global', 'no-git-system', 'agent-socket', 'claude-config-outside', 'module-path-in-real-profile' | ForEach-Object { "CASE $_ REFUSE" })
     foreach ($w in $want) {
         if ($out -match "(?m)^$([regex]::Escape($w))\s*$") { Write-Host "PASS $shell $w" } else { Write-Host "FAIL $shell $w"; $fail++ }
