@@ -645,6 +645,23 @@ mod tests {
         exe
     }
 
+    #[cfg(unix)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let (exe, args) = (dir.join("tailscale"), dir.join("tailscale.args"));
+        std::fs::write(&exe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (exe, args)
+    }
+
+    #[cfg(windows)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        let exe = dir.join("tailscale.exe");
+        let args = haetty_testkit::fake::args_recording(&exe);
+        (exe, args)
+    }
+
     #[test]
     fn the_state_line_from_the_command_in_each_state_and_with_its_service_stopped() {
         let d = haetty_testkit::run_dir("hosts-tailscale-states");
@@ -675,6 +692,10 @@ mod tests {
                 "tailscale: tailscaled not running · start it: sudo systemctl start tailscaled"
             }
         );
+        let (exe, args) = args_tailscale(&d.join("bin-args"));
+        let _ = status_from(&exe);
+        let args = std::fs::read_to_string(&args).unwrap_or_else(|e| panic!("{}: {e}", args.display()));
+        assert_eq!(args.lines().collect::<Vec<_>>(), ["status", "--json"]);
         haetty_testkit::remove_dir_all(&d);
     }
 

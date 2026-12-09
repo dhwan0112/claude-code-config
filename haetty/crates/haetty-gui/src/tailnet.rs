@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn the_command_is_found_on_path_then_in_program_files() {
-        let (_, on_path, empty, pf) = lookup_dirs("tailnet-lookup");
+        let (d, on_path, empty, pf) = lookup_dirs("tailnet-lookup");
         let exe = if cfg!(windows) { "tailscale.exe" } else { "tailscale" };
         let pf_os = Some(pf.clone().into_os_string());
         assert_eq!(command_in(joined(&[&empty, &on_path]), pf_os.clone()), Some(on_path.join(exe)));
@@ -279,11 +279,12 @@ mod tests {
         assert_eq!(command_in(joined(&[&empty]), Some(empty.clone().into_os_string())), None);
         assert_eq!(command_in(joined(&[&empty]), None), None);
         assert_eq!(command_in(None, None), None);
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]
     fn a_relative_path_entry_is_skipped() {
-        let (_, on_path, empty, _) = lookup_dirs("tailnet-relative");
+        let (d, on_path, empty, _) = lookup_dirs("tailnet-relative");
         let exe = if cfg!(windows) { "tailscale.exe" } else { "tailscale" };
         let here = std::env::current_dir().unwrap();
         let up = here.components().filter(|c| matches!(c, std::path::Component::Normal(_))).count();
@@ -292,5 +293,6 @@ mod tests {
         assert!(relative.is_relative() && relative.join(exe).is_file(), "{}", relative.display());
         assert_eq!(command_in(joined(&[&relative]), None), None, "{}", relative.display());
         assert_eq!(command_in(joined(&[&relative, &empty, &on_path]), None), Some(on_path.join(exe)));
+        haetty_testkit::remove_dir_all(&d);
     }
 }
