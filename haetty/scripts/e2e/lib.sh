@@ -7,6 +7,7 @@ REPO=$(cd "$E2E/../.." && pwd)
 . "$REPO/scripts/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
 haetty_guard_claude
+haetty_claude_isolated() { export CLAUDE_CONFIG_DIR=$HAETTY_RUN/claude-config; mkdir -p "$CLAUDE_CONFIG_DIR"; }
 _t=${CARGO_TARGET_DIR:-$REPO/target}
 BIN=${HAETTY_BIN:-$_t/release/haetty}
 HL=${HAETTY_HEADLESS_BIN:-$_t/release/haetty-headless}

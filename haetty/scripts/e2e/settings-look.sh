@@ -3,6 +3,7 @@
 # Claude Code tab (no status line yet, then with one), a shell tab before and with the pointer at the corner, the
 # panel in each group, a narrow window, and the three built-in themes. usage: settings-look.sh OUTDIR
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 OUT=${1:?settings-look.sh OUTDIR}; mkdir -p "$OUT"
 W=$HAETTY_RUN/settings-look; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/fb $W/state $W/cfg; chmod 700 $W/rt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug

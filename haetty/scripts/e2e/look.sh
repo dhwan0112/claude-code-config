@@ -3,6 +3,7 @@
 # x11 (inside xvfb.sh): dumps of both tabs, the Claude Code tab before and after its first status line, then 20 tab
 # switches with the sessions' sizes compared. wayland (WSLg, no input injection): start and status-line dumps only.
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 TAG=$1 OUT=$2 MODE=${3:-x11}
 W=$HAETTY_RUN/look-$TAG; haetty_guard $W; mkdir -p $W/rt $W/fb $W/state/tabs $W/cfg; chmod 700 $W/rt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=debug

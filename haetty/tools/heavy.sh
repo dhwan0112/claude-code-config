@@ -13,6 +13,9 @@
 # Every start and end goes to $HAETTY_HEAVY_DIR/heavy.log (default /tmp/haetty-heavy): time, slot, seconds
 # waited for it, label; a job that has to wait says so on stderr. The command does not inherit the lock: a
 # daemon it leaves behind cannot keep a slot. If heavy.sh itself is killed, its slot is free again at once.
+# In a worktree someone claimed (tools/worktree-claim.sh) a job runs only under the holder's name, HAETTY_CLAIM=NAME:
+# under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at
+# its outer one; --hold and --status are not asked. A worktree without a claim: nothing changes.
 set -u
 dir=${HAETTY_HEAVY_DIR:-/tmp/haetty-heavy} slots=${HAETTY_HEAVY_SLOTS:-2}
 mode=run label=
@@ -22,7 +25,7 @@ while [ $# -gt 0 ]; do
     --hold) mode=hold label=$2; shift 2 ;;
     --status) mode=status; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) break ;;
   esac
 done
@@ -46,6 +49,8 @@ fi
 if [ $mode = run ]; then
   [ $# -gt 0 ] || { echo "usage: heavy.sh [--label TEXT] [--] CMD [ARGS] | --hold TEXT | --status" >&2; exit 2; }
   [ -z "${HAETTY_HEAVY_SLOT:-}" ] || exec "$@"
+  claim=$(dirname "$0")/worktree-claim.sh
+  if [ -f "$claim" ]; then bash "$claim" check; [ $? != 1 ] || exit 3; fi
 fi
 t0=$(date +%s) said=0 got=
 while :; do

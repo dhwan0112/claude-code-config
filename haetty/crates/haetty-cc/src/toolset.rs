@@ -4,6 +4,7 @@
 //! header or environment value, which can hold keys. Whether a server connects cannot be known without starting it,
 //! so its state is left to `claude mcp list` (Claude Code 2.1.334 starts every approved server to check it).
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
@@ -12,7 +13,7 @@ use crate::winpath::same_folder_with_or_without_prefix;
 pub use haetty_proto::query::{Scope, Server, Toolset};
 
 /// Claude Code's configuration folder and its `.claude.json`: `CLAUDE_CONFIG_DIR` when set, else `~/.claude` and
-/// `~/.claude.json`.
+/// `~/.claude.json` ([`Places::of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub config_dir: PathBuf,
@@ -21,12 +22,27 @@ pub struct Places {
 
 impl Places {
     pub fn from_env() -> Option<Places> {
-        if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        let var = std::env::var_os;
+        Places::of(var("CLAUDE_CONFIG_DIR"), var("HOME"), var("USERPROFILE"), cfg!(windows))
+    }
+
+    /// From the values of `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE`: `CLAUDE_CONFIG_DIR` itself, with
+    /// `.claude.json` inside it; else the home folder's `.claude` and `.claude.json`. The home folder on Windows is
+    /// `USERPROFILE` (Claude Code's documented `~`), `HOME` only without one, an empty value counting as missing; on
+    /// Unix `HOME`, else `USERPROFILE`, and none when the one taken is empty.
+    pub fn of(
+        config: Option<OsString>,
+        home: Option<OsString>,
+        profile: Option<OsString>,
+        windows: bool,
+    ) -> Option<Places> {
+        let set = |v: Option<OsString>| v.filter(|v| !v.is_empty());
+        if let Some(d) = set(config) {
             let d = PathBuf::from(d);
             return Some(Places { claude_json: d.join(".claude.json"), config_dir: d });
         }
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).filter(|h| !h.is_empty())?;
-        let home = PathBuf::from(home);
+        let home = if windows { set(profile).or(set(home)) } else { set(home.or(profile)) };
+        let home = PathBuf::from(home?);
         Some(Places { config_dir: home.join(".claude"), claude_json: home.join(".claude.json") })
     }
 }
@@ -341,5 +357,50 @@ mod tests {
             Some(d) => assert_eq!(p.unwrap().claude_json, PathBuf::from(d).join(".claude.json")),
             None => assert!(p.is_none_or(|p| p.claude_json.ends_with(".claude.json"))),
         }
+    }
+
+    #[test]
+    fn the_home_folder_is_userprofile_on_windows_and_home_on_unix_in_every_combination() {
+        let value = |i: usize, name: &str| [None, Some(OsString::new()), Some(OsString::from(name))][i].clone();
+        let in_home = |h: OsString| {
+            let h = PathBuf::from(h);
+            Places { config_dir: h.join(".claude"), claude_json: h.join(".claude.json") }
+        };
+        let in_config =
+            |d: OsString| Places { claude_json: PathBuf::from(&d).join(".claude.json"), config_dir: d.into() };
+        let mut cases = 0;
+        for ci in 0..3 {
+            for hi in 0..3 {
+                for pi in 0..3 {
+                    let (c, h, p) = (value(ci, "C"), value(hi, "H"), value(pi, "P"));
+                    let first_set = [(&c, true), (&p, false), (&h, false)]
+                        .into_iter()
+                        .find(|(v, _)| v.as_ref().is_some_and(|v| !v.is_empty()));
+                    let windows = first_set.map(|(v, config)| {
+                        let v = v.clone().unwrap();
+                        if config {
+                            in_config(v)
+                        } else {
+                            in_home(v)
+                        }
+                    });
+                    assert_eq!(Places::of(c.clone(), h.clone(), p.clone(), true), windows, "Windows {c:?} {h:?} {p:?}");
+                    let unix = match c.clone().filter(|d| !d.is_empty()) {
+                        Some(d) => Some(in_config(d)),
+                        None => h.clone().or_else(|| p.clone()).filter(|h| !h.is_empty()).map(in_home),
+                    };
+                    assert_eq!(Places::of(c.clone(), h.clone(), p.clone(), false), unix, "Unix {c:?} {h:?} {p:?}");
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 27);
+        let (h, p) = (Some(OsString::from("H")), Some(OsString::from("P")));
+        assert_eq!(Places::of(None, h.clone(), p.clone(), true), Some(in_home("P".into())), "Windows: not HOME");
+        assert_eq!(Places::of(None, h.clone(), p.clone(), false), Some(in_home("H".into())), "Unix: HOME");
+        assert_eq!(Places::of(None, h.clone(), None, true), Some(in_home("H".into())), "Windows: HOME without one");
+        assert_eq!(Places::of(None, None, p.clone(), false), Some(in_home("P".into())));
+        assert_eq!(Places::of(None, Some(OsString::new()), p, false), None, "Unix: an empty HOME, as before");
+        assert_eq!(Places::of(None, None, None, true), None);
     }
 }

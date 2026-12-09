@@ -170,7 +170,18 @@ impl Drop for TestDaemon {
 
 /// `haetty daemon` as a dev instance on `ep`, its state in `dir/state`.
 pub fn daemon(dir: &Path, ep: &Endpoint) -> TestDaemon {
+    daemon_env(dir, ep, &[], &[])
+}
+
+/// [`daemon`] without the variables `remove` and with `set`.
+pub fn daemon_env(dir: &Path, ep: &Endpoint, remove: &[&str], set: &[(&str, &std::ffi::OsStr)]) -> TestDaemon {
     let mut c = Command::new(bin());
+    for k in remove {
+        c.env_remove(k);
+    }
+    for (k, v) in set {
+        c.env(k, v);
+    }
     c.arg("daemon")
         .env("HAETTY_INSTANCE", "dev")
         .env("HAETTY_SOCKET", &ep.0)

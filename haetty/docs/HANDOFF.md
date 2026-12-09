@@ -40,7 +40,8 @@ Stages:
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3 (done) →
-     **R4·R5** (next; one session, candidate; items 3–4 approved) → **R6** → **R7** → **D1**. Content, tests,
+     **R4·R5** (next; one session, candidate; items 3–4 approved; R4 shows the last list first, design/16 §16.6) →
+     **R6** → **R7** → **TM** → **FL** → **R8** → **AD** (P10, design/16; TM after the person's items 22–28 and TM-1·2) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: R8, D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
@@ -53,8 +54,8 @@ Stages:
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-05-pw4` are merged (last `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
   [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`).
-  - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
-    PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
+  - **In progress, paused 2026-12-07 (not pushed):** PW5 on the PC's local `haetty/pw5`; the resume point and the
+    lanes' state are in [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md). The lines below are not updated yet.
   - **Owed on an empty desk** (PW4's record, "For the person: what to run"): `coordinator`, `real-claude`, `update`
     again; the two ten-minute soaks with the short soak's numbers, and on `8ba1dcc`'s build; `connections` (never
     run); a window that is not elevated; a display scale other than 100 %.

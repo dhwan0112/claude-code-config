@@ -1241,7 +1241,9 @@ The person decided items 1–17 of design/14 §14.12 and design/15 §15.6 (each 
 there) and set the order. The person's original (Korean) is in
 [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "The person's decisions and order".
 
-**Order** (HANDOFF "Next session"; T1·P-R1 since decision 21): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW.
+**Order** (HANDOFF "Next session"; T1·P-R1 since decision 21; TM, FL, R8, AD since P10, 2026-12-07): PA → R0·R1 → R2 → T1·P-R1 → R3 →
+R4·R5 → R6 → R7 → TM → FL → R8 → AD → D1 → P9 → PW. TM, FL, R8 (redesigned) and AD: [design/16](design/16-fleet.md); TM
+only after the person's decisions 22–28 and approvals TM-1, TM-2. R4 also shows the last list first (§16.6).
 - Each stage's content, tests and size are its line in design/14 §14.9–§14.11 and design/15 §15.5; they are not
   copied here.
   - R0, R1, R2, R3, R4, R5, R6: [design/14](design/14-remote-daemon.md) §14.9's table.
@@ -1250,7 +1252,7 @@ there) and set the order. The person's original (Korean) is in
   - P-R1: [upstream/rex-program-status.md](upstream/rex-program-status.md) §4 and the conditions below (decision 21).
   - D1: [design/15](design/15-delegation.md) §15.5 (decisions 7, 8, 10).
 - R0·R1 are one session. R2 is one session and ends with a release candidate (0.8.0). T1 and P-R1 are one session (T1·P-R1). R4·R5 are one
-  session and end with a candidate. R6 may go with R3. R8, D2 and the J stages are not in the order.
+  session and end with a candidate. R6 may go with R3. D2 and the J stages are not in the order.
 - When R2 ends, its record's "For the person" lists, numbered, the protected-area approvals R3 and the stages after it
   and D1 need. The person gives them then. Without them the session does not go on to R3 (after R2, "next stage" is
   T1·P-R1).
