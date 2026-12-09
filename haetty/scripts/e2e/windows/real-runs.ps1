@@ -249,7 +249,11 @@ function Ensure-Claude {
     if (-not $Real -or (Test-Path -LiteralPath $script:ClaudePath)) { return }
     Copy-Item -LiteralPath $Claude -Destination $script:ClaudePath -ErrorAction Stop
     $a = (Get-Item -LiteralPath $Claude).Length
-    if ((Get-FileHash -LiteralPath $script:ClaudePath).Hash -ne (Get-FileHash -LiteralPath $Claude).Hash) { throw "the copy of the real claude differs from the original (SHA-256)" }
+    if ((Get-FileHash -LiteralPath $script:ClaudePath).Hash -ne (Get-FileHash -LiteralPath $Claude).Hash) {
+        Remove-Item -LiteralPath $script:ClaudePath -Force
+        $script:Halt = "the copy of the real claude differs from the original (SHA-256)"
+        throw "NOTRUN: $script:Halt"
+    }
     Info "the real claude ($(Shown $Claude), $a bytes) copied into the run folder: every real start of this run is that copy"
 }
 function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
