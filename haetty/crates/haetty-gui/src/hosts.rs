@@ -795,6 +795,76 @@ mod tests {
         );
     }
 
+    fn fn_name(line: &str) -> Option<&str> {
+        let mut l = line.trim_start();
+        for p in ["pub(crate) ", "pub(super) ", "pub ", "const ", "unsafe "] {
+            l = l.strip_prefix(p).unwrap_or(l);
+        }
+        let rest = l.strip_prefix("fn ")?;
+        rest.split(['(', '<']).next()
+    }
+
+    #[test]
+    fn a_program_this_crate_starts_gets_no_console_window_or_has_a_reason_here() {
+        let not_hidden = [
+            ("app.rs", "notify", "notify-send, Linux only"),
+            ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
+            ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
+            ("links.rs", "open_default", "xdg-open, not on Windows"),
+            ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
+            ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
+            ("titlebar.rs", "run", "Linux only"),
+            ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
+            ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
+            ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),
+        ];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![];
+        for dir in [src.clone(), src.join("render")] {
+            for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                if e.path().extension().is_some_and(|x| x == "rs") {
+                    let name = e.path().strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+                    files.push((name, std::fs::read_to_string(e.path()).unwrap()));
+                }
+            }
+        }
+        let (mut named, mut shown) = (vec![], vec![]);
+        for (file, text) in &files {
+            let text = text.replace("\r\n", "\n");
+            let production = ["\n#[cfg(test)]\nmod ", "\n#[cfg(test)]\npub(crate) mod "]
+                .iter()
+                .filter_map(|m| text.find(m))
+                .min()
+                .map_or(text.as_str(), |i| &text[..i]);
+            let lines: Vec<&str> = production.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if !line.contains("Command::new(") || line.trim_start().starts_with("//") {
+                    continue;
+                }
+                let start = (0..=i).rev().find(|&j| fn_name(lines[j]).is_some()).expect("a function around it");
+                let name = fn_name(lines[start]).unwrap();
+                let end = (i + 1..lines.len()).find(|&j| fn_name(lines[j]).is_some()).unwrap_or(lines.len());
+                let body = lines[start..end].join("\n");
+                if body.contains("without_console_window(") || body.contains("output_within(") {
+                    continue;
+                }
+                match not_hidden.iter().find(|(f, n, _)| f == file && *n == name) {
+                    Some(known) => named.push(*known),
+                    None => shown.push(format!("{file}: fn {name}: {}", line.trim())),
+                }
+            }
+        }
+        assert!(
+            shown.is_empty(),
+            "a console program that the windowed haetty.exe starts without without_console_window gets a console \
+             window of its own on the person's screen; go through it, or name the function in not_hidden with the \
+             reason: {shown:#?}"
+        );
+        for known in &not_hidden {
+            assert!(named.contains(known), "not_hidden names a function that starts no program now: {known:?}");
+        }
+    }
+
     #[test]
     fn the_host_of_an_ssh_tab() {
         assert_eq!(host_of("ssh", &v(&["-t", "--", "box", "cmd"])), Some("box".into()));
