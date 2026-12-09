@@ -51,6 +51,19 @@ fn remote_spec(set: &SshHost, claude: bool) -> TabSpec {
     TabSpec { program: program.into(), args, cwd: dir.map(str::to_string), ..TabSpec::default() }
 }
 
+/// What a saved remote tab `t` of a host with the settings `set` runs there when its session is gone: its own program
+/// and arguments again (a POSIX host's `cd DIR` is in them), and a Windows host's tab in `ssh-host.NAME.dir`.
+fn saved_spec(t: &SavedTab, set: &SshHost) -> TabSpec {
+    TabSpec {
+        program: t.program.clone(),
+        args: t.args.clone(),
+        name: Some(t.name.clone()).filter(|n| !n.is_empty()),
+        custom: t.custom,
+        cwd: Some(set.dir.clone()).filter(|d| !d.is_empty() && set.shell != RemoteShell::Posix),
+        ..TabSpec::default()
+    }
+}
+
 /// Whether a remote tab's own session `id` is one of the host daemon's running sessions `live`, to be attached again;
 /// else the tab starts anew.
 fn still_running(known: bool, id: &str, live: &[SessionInfo]) -> bool {
@@ -348,13 +361,7 @@ impl Win {
         if open {
             return false;
         }
-        let spec = TabSpec {
-            program: t.program.clone(),
-            args: t.args.clone(),
-            name: Some(t.name.clone()).filter(|n| !n.is_empty()),
-            custom: t.custom,
-            ..TabSpec::default()
-        };
+        let spec = saved_spec(t, &self.cfg.ssh_host(&t.host));
         match self.placeholder(&t.host, spec, id) {
             Ok(()) => {
                 self.realize_or_connect(&t.host);
@@ -399,6 +406,36 @@ mod tests {
             ("powershell.exe", vec!["-NoLogo".into(), "-Command".into(), "claude".into()], None)
         );
         assert_eq!(remote_spec(&ps, false).args, ["-NoLogo"]);
+    }
+
+    #[test]
+    fn a_saved_tab_whose_session_is_gone_starts_again_where_a_new_tab_of_its_host_would() {
+        let posix = SshHost { daemon: true, dir: "/w/my proj".into(), ..SshHost::default() };
+        let made = remote_spec(&posix, false);
+        let t = SavedTab {
+            name: "build".into(),
+            cwd: "/w/elsewhere".into(),
+            program: made.program.clone(),
+            args: made.args.clone(),
+            host: "kramers".into(),
+            remote_id: "s9".into(),
+            ..SavedTab::default()
+        };
+        let s = saved_spec(&t, &posix);
+        assert_eq!((&s.program, &s.args, s.cwd, s.name.as_deref()), (&made.program, &made.args, None, Some("build")));
+        for shell in [RemoteShell::Cmd, RemoteShell::PowerShell] {
+            let set = SshHost { shell, dir: r"C:\w\my proj".into(), ..posix.clone() };
+            let made = remote_spec(&set, false);
+            let t = SavedTab {
+                cwd: "C:/w/elsewhere".into(),
+                program: made.program.clone(),
+                args: made.args.clone(),
+                ..t.clone()
+            };
+            let s = saved_spec(&t, &set);
+            assert_eq!((&s.program, &s.args, s.cwd), (&made.program, &made.args, made.cwd), "{shell:?}");
+            assert_eq!(saved_spec(&t, &SshHost { dir: String::new(), ..set }).cwd, None, "{shell:?}");
+        }
     }
 }
 
