@@ -284,7 +284,7 @@ impl DiffView {
             let (mut fa, mut fd) = (0, 0);
             let title = match (&f.before, &f.after, f.why.as_deref()) {
                 (Some(bf), Some(af), _) => {
-                    diff_rows(bf, af, &mut b);
+                    diff_rows(&lf(bf), &lf(af), &mut b);
                     fa = b.unified[at..].iter().filter(|r| r.kind == Kind::Add).count();
                     fd = b.unified[at..].iter().filter(|r| r.kind == Kind::Del).count();
                     added += fa;
@@ -335,6 +335,7 @@ impl DiffView {
         } else if mode == Mode::Head && b.unified.is_empty() {
             Some(match c.files[0].why.as_deref() {
                 Some(w) => format!("No diff: {w}."),
+                None if c.files[0].before != c.files[0].after => "Only its line ends differ from HEAD.".to_string(),
                 None => "The file is as in HEAD.".to_string(),
             })
         } else {
@@ -455,9 +456,8 @@ fn lf(s: &str) -> std::borrow::Cow<'_, str> {
 
 /// Unified and side-by-side rows of `before` → `after`, 3 lines of context.
 fn diff_rows(before: &str, after: &str, b: &mut Built) {
-    let (before, after) = (lf(before), lf(after));
     // Pathological inputs give up on the exact diff after this long.
-    let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(&before, &after);
+    let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(before, after);
     for (gi, group) in diff.grouped_ops(3).iter().enumerate() {
         b.hunks_u.push(b.unified.len());
         b.hunks_s.push(b.split.len());
@@ -933,6 +933,10 @@ mod tests {
         let c = |files| Collected { top: "/w/proj".into(), files, changed: 1, ..Default::default() };
         let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\ntwo\nthree\n", "one\r\nTWO\r\nthree\r\n")])));
         assert_eq!(v.header, "[vs HEAD] proj/a.txt · +1 -1");
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\ntwo\n", "one\r\ntwo\r\n")])));
+        assert_eq!(v.note.as_deref(), Some("Only its line ends differ from HEAD."));
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\r\n", "one\r\n")])));
+        assert_eq!(v.note.as_deref(), Some("The file is as in HEAD."));
         let v = DiffView::git(Mode::Tree, Ok(c(vec![f("b.txt", "a\nb\n", "a\r\nb\r\n")])));
         assert_eq!(v.header, "[working tree] proj · 1 file(s) · +0 -0");
         assert_eq!(v.unified[0].old.as_ref().map(|o| o.1.as_str()), Some("b.txt · no text change"));

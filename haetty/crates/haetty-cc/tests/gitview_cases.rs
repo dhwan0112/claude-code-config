@@ -154,11 +154,11 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        write(&slow.join("git"), b"#!/bin/sh\nsleep 8\n");
+        write(&slow.join("git"), b"#!/bin/sh\n/bin/sleep 6\nexit 0\n");
         std::fs::set_permissions(slow.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     #[cfg(windows)]
-    haetty_testkit::fake::named(&slow.join("git.exe"), "Start-Sleep 8\n");
+    haetty_testkit::fake::named(&slow.join("git.exe"), "Start-Sleep 6\n");
     std::env::set_var("PATH", &slow);
     let t0 = Instant::now();
     let e = tree(&top.to_string_lossy(), &Limits { time: Duration::from_secs(1), ..l }).unwrap_err();
@@ -169,6 +169,7 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     let (sum, _) = summary(&top);
     let took = t0.elapsed();
     assert!(sum.files.is_empty());
-    assert!(took < Duration::from_secs(6), "the summary's 3 s: {took:?}");
+    assert!(took < Duration::from_secs(5), "the summary's 3 s: {took:?}");
     std::env::set_var("PATH", path);
+    std::thread::sleep(Duration::from_secs(8).saturating_sub(t0.elapsed()));
 }

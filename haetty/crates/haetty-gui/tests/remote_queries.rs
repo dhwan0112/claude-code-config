@@ -45,7 +45,7 @@ struct Side {
 }
 
 fn side(base: &Path, name: &'static str, tasks: &[&str]) -> Side {
-    let dir = base.join(name);
+    let dir = base.join(&name[..1]);
     let repo = dir.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     git(&repo, &["init", "-q", "-b", name]);
@@ -169,7 +169,7 @@ fn check(c: &Client, s: &Side, other: &Side, tasks: &[&str], how: &str) {
 
 #[test]
 fn a_remote_tabs_queries_are_answered_by_the_remote_daemon() {
-    let base = haetty_testkit::run_dir("remote-queries");
+    let base = haetty_testkit::run_dir("rq");
     let here = side(&base, "here", &["here-1", "here-2"]);
     let there = side(&base, "there", &["there-1"]);
     let _d_here = start(&here);

@@ -76,7 +76,9 @@ fn other_spelling(p: &str) -> String {
             p.replace('/', "\\")
         }
     } else {
-        format!("{}/", p.trim_end_matches('/'))
+        let p = p.trim_end_matches('/');
+        let i = p.rfind('/').unwrap_or(0);
+        format!("{}/.{}", &p[..i], &p[i..])
     }
 }
 
@@ -84,7 +86,7 @@ fn other_spelling(p: &str) -> String {
 fn git_queries_answer_for_every_spelling_of_a_sessions_folder() {
     std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
     std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });
-    let dir = haetty_testkit::run_dir("daemon-query-paths");
+    let dir = haetty_testkit::run_dir("daemon-qpaths");
     std::env::set_var("CLAUDE_CONFIG_DIR", dir.join("claude"));
     let repo = dir.join("저장소 repo");
     std::fs::create_dir_all(repo.join("sub")).unwrap();
