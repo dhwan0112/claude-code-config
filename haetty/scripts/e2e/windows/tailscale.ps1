@@ -54,9 +54,9 @@
   PATH made here of the run folder's bin and Windows' own folders; HAETTY_SSH_CONFIG an empty file of the run.
   Every haetty call is refused unless every tailscale.exe it could find (each PATH entry, a relative one taken from
   the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run
-  folder. -WithoutIsolation inherit|remove is the refusal's own check: no fake is built, and ProgramFiles,
-  ProgramW6432 and ProgramFiles(x86) are not set by the script (inherit) or removed (remove); the script must stop
-  with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with
+  folder; a PATH with an entry in quotes is refused too. -WithoutIsolation inherit|remove is the refusal's own
+  check: no fake is built, and ProgramFiles, ProgramW6432 and ProgramFiles(x86) are not set by the script
+  (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with
   -Window also 77 and 2).
 #>
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$Window, [ValidateSet("", "inherit", "remove")][string]$WithoutIsolation = "")
@@ -143,7 +143,7 @@ function Invoke-Tool([string]$File, [string[]]$Arguments, [hashtable]$Environmen
 function Files-Env([string]$Dir) { @{ ProgramFiles = $Dir; ProgramW6432 = $Dir; "ProgramFiles(x86)" = $Dir } }
 $script:SeenFiles = @{}
 function Get-ChildProgramFiles([hashtable]$Environment, [string]$Cwd) {
-    $key = (@("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)") | ForEach-Object { if ($Environment.ContainsKey($_)) { "$($Environment[$_])" } else { "<inherited>" } }) -join '|' 
+    $key = (@("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)") | ForEach-Object { if ($Environment.ContainsKey($_)) { "$($Environment[$_])" } else { "<inherited>" } }) -join '|'
     if (-not $script:SeenFiles.ContainsKey($key)) {
         $asked = Invoke-Tool (Join-Path $sys "cmd.exe") @("/d", "/c", "echo %ProgramFiles%") $Environment $Cwd 20000
         $script:SeenFiles[$key] = $(if ($asked.Rc -eq 0) { $asked.Out.Trim() } else { "" })
@@ -152,6 +152,7 @@ function Get-ChildProgramFiles([hashtable]$Environment, [string]$Cwd) {
 }
 function Get-TailscaleCandidates([hashtable]$Environment, [string]$Cwd) {
     $pathValue = if ($Environment.ContainsKey("PATH")) { $Environment["PATH"] } else { $env:PATH }
+    if ("$pathValue".Contains('"')) { "<a PATH entry in quotes: haetty takes the quotes off, this check does not>"; return }
     foreach ($d in ($pathValue -split ';')) {
         if (-not $d) { continue }
         $full = [IO.Path]::GetFullPath((Join-Path $d "tailscale.exe"), $Cwd)
