@@ -8,11 +8,12 @@
     ctrlc  `claude --model haiku` typed in a dev window's cmd tab goes through the tab's claude proxy (the claude it
            starts has --settings in the dev run folder on its command line); Ctrl+C twice ends it, the shell's prompt
            is back, a line typed right after reaches the shell, no claude process of the tab is left.
-    mcp    claude with --mcp-config naming `<Exe> mcp` (and --strict-mcp-config when claude --help lists it, so the
-           person's own servers stay out and nothing is added to their configuration): `haetty mcp` runs as claude's
-           child (PID, start time and command line in mcp-process.txt), the handshake (haetty mcp's written bytes
-           against this script's own handshake with it: indirect, nothing logs it), no MCP tool call (the daemon sees
-           no `mcp` client), and it ends with claude.
+    mcp    claude with --mcp-config naming `<Exe> mcp` and --strict-mcp-config (Claude Code's CLI reference: only the
+           servers given load, so the person's own stay out and nothing is added to their configuration): `haetty
+           mcp` runs as claude's child (PID, start time and command line in mcp-process.txt), the handshake (haetty
+           mcp's written bytes against this script's own handshake with it: indirect, nothing logs it; when that
+           counter does not match, FAIL before claude starts), no MCP tool call (the daemon sees no `mcp` client),
+           and it ends with claude.
     npm    a worker made by `haetty task new` whose worker-command is npm's claude.cmd (-Real: installed into the run
            folder from the npm registry, the native claude's version, install scripts not run, npm's global folder
            unchanged), started as cmd.exe /e:ON /v:OFF /d /s /c "...claude.cmd" with --settings, its hooks reporting
@@ -29,9 +30,11 @@
   USERPROFILE, HOME, APPDATA, LOCALAPPDATA and CLAUDE_CONFIG_DIR, so Claude Code finds its own login; the script
   reads nothing of the real .claude and logs nothing typed or shown. Before each scenario: not started from inside
   Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
-  script's own keys count); else that scenario is NOT-RUN. Before the first start the claude to start must answer
-  --help (read once, hidden: not one of the runs), else nothing starts. The person's stored (user or machine)
-  CLAUDE_* variables stay for the dev window under -Real; a running session's never do. One claude start per
+  script's own keys count); else that scenario is NOT-RUN. Every start of claude counts, and nothing else starts it
+  (no --help or version probe): a copy that does not run ends the first scenario as FAIL (claude ended at once) and
+  no further start follows. The dev instance gets no ANTHROPIC_* and no CLAUDE_* variable but CLAUDE_CONFIG_DIR
+  (their names are printed, never a value), and DISABLE_AUTOUPDATER=1 and DISABLE_UPDATES=1 (Claude Code's
+  documented switches), so no claude of the run updates an install. One claude start per
   scenario, at most -MaxRuns (4) per run; readiness is the prompt on the screen or the SessionStart hook (with no
   known question on the screen), and ctrlc sends Ctrl+C only while the screen shows Claude Code's prompt (else
   FAIL, nothing pressed). No permission question
@@ -60,13 +63,7 @@ param(
 )
 $script:InClaudeCode = [bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)
 $script:GivenPath = $env:PATH
-$script:PersonClaudeVars = [ordered]@{}
-foreach ($scope in "User", "Machine") {
-    $stored = [Environment]::GetEnvironmentVariables($scope)
-    foreach ($n in @($stored.Keys | Where-Object { $_ -like 'CLAUDE_*' -and $_ -notin @('CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SSE_PORT', 'CLAUDE_CONFIG_DIR') -and $_ -notlike 'CLAUDE_*SESSION*' })) {
-        if (-not $script:PersonClaudeVars.Contains($n)) { $script:PersonClaudeVars[$n] = [string]$stored[$n] }
-    }
-}
+$script:ScriptStart = Get-Date
 $script:Person = [ordered]@{
     USERPROFILE       = $(if ($env:HAETTY_REAL_HOME) { $env:HAETTY_REAL_HOME } else { $env:USERPROFILE })
     HOME              = $(if ($null -ne $env:HAETTY_REAL_HOMEVAR) { $env:HAETTY_REAL_HOMEVAR } else { $env:HOME })
@@ -121,8 +118,8 @@ foreach ($d in $Work, $Fake, "$W\fake-bin", "$W\real-claude-bin") { New-Item -It
 [IO.File]::WriteAllText("$W\ssh_config", "")
 $env:HAETTY_SSH_CONFIG = "$W\ssh_config"
 $script:Rows = [ordered]@{}; foreach ($n in $Selected) { $script:Rows[$n] = "NOT-RUN" }
-$script:Runs = 0; $script:Reads = 0; $script:StartedIn = @(); $script:Halt = $null; $script:Seen = @()
-$script:LockPath = $null; $script:FailNames = @(); $script:TrustAnswers = 0; $script:Help = $null; $script:Gui = $null
+$script:Runs = 0; $script:StartedIn = @(); $script:Halt = $null; $script:Seen = @(); $script:Daemon = $null
+$script:LockPath = $null; $script:FailNames = @(); $script:TrustAnswers = 0; $script:Gui = $null
 $script:NpmCmd = $null
 foreach ($d in ($script:GivenPath -split ';')) { if ($d -and (Test-Path -LiteralPath (Join-Path $d "npm.cmd") -PathType Leaf)) { $script:NpmCmd = Join-Path $d "npm.cmd"; break } }
 
@@ -138,7 +135,14 @@ function Write-Config([string[]]$Lines) {
     $all = @("restore-tabs = false", "observe-new-tabs = true", "observe-workers = true") + $Lines
     [IO.File]::WriteAllText("$W\cfg\config", ($all -join "`n") + "`n")
 }
-function Status-Json { try { (Run-Cli @("status", "--json") -TimeoutMs 20000).out | ConvertFrom-Json } catch { $null } }
+function Status-Json {
+    $j = $null; try { $j = (Run-Cli @("status", "--json") -TimeoutMs 20000).out | ConvertFrom-Json } catch {}
+    if ($j -and $j.daemon_pid -and -not ($script:Daemon -and $script:Daemon.Id -eq [int]$j.daemon_pid)) {
+        $st = Proc-Start ([int]$j.daemon_pid)
+        if ($st -and $st -ge $script:ScriptStart.AddSeconds(-1)) { $script:Daemon = [pscustomobject]@{ Id = [int]$j.daemon_pid; Start = $st } }
+    }
+    $j
+}
 function Session-Of([string]$Id) { $j = Status-Json; if ($j) { @($j.sessions | Where-Object { $_.id -eq $Id }) | Select-Object -First 1 } }
 function Screen-Text([string]$Id) { "$((Run-Cli @("screen", $Id) -TimeoutMs 15000).out)" }
 function Created-Of($S) { [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$S.created_ms).LocalDateTime }
@@ -202,6 +206,12 @@ function Asked-Now([string]$Sid, $Text = $null) {
     if ((Screen-Kind $Text) -eq "permission") { return "the screen: a permission prompt" }
     $null
 }
+function Check-FakeEnv([string]$Name) {
+    if ($Real) { return }
+    $starts = @(Fake-Log | Where-Object { $_ -match '^start pid=' })
+    $off = @($starts | Where-Object { $_ -notmatch ' env: autoupdater-off=True updates-off=True anthropic=0 oauth-token=False$' } | ForEach-Object { ($_ -split ' env: ')[-1] })
+    if ($starts.Count -and -not $off.Count) { Ok "${Name}: every fake start saw DISABLE_AUTOUPDATER=1, DISABLE_UPDATES=1, no ANTHROPIC_* and no CLAUDE_CODE_OAUTH_TOKEN" } else { Fail-Check "$Name environment" "$($off.Count) of $($starts.Count) fake start(s): $($off -join ' / ')" }
+}
 function Drill-Screen([string]$Name) {
     if (-not $ScreenDrill) { return }
     [IO.File]::WriteAllText("$Fake\show-permission", "")
@@ -229,18 +239,17 @@ function Gate {
     Mark-Sent
     $null
 }
-function Count-Start([string]$Scenario, [switch]$Npm) {
+function Count-Start([string]$Scenario) {
     if ($script:StartedIn -contains $Scenario) { throw "a second claude start in scenario $Scenario" }
     if ($script:Runs -ge $MaxRuns) { throw "more than $MaxRuns claude starts" }
-    if (-not $Npm) { [void](Native-Help) }
     $script:Runs++; $script:StartedIn += $Scenario
     Info "claude start $script:Runs of at most $MaxRuns in this run ($Scenario; $(if ($Real) { 'the real Claude Code' } else { 'a fake' }))"
 }
 function Ensure-Claude {
     if (-not $Real -or (Test-Path -LiteralPath $script:ClaudePath)) { return }
     Copy-Item -LiteralPath $Claude -Destination $script:ClaudePath -ErrorAction Stop
-    $a = (Get-Item -LiteralPath $Claude).Length; $b = (Get-Item -LiteralPath $script:ClaudePath).Length
-    if ($a -ne $b) { throw "the copy of the real claude has $b bytes, the original $a" }
+    $a = (Get-Item -LiteralPath $Claude).Length
+    if ((Get-FileHash -LiteralPath $script:ClaudePath).Hash -ne (Get-FileHash -LiteralPath $Claude).Hash) { throw "the copy of the real claude differs from the original (SHA-256)" }
     Info "the real claude ($(Shown $Claude), $a bytes) copied into the run folder: every real start of this run is that copy"
 }
 function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
@@ -254,24 +263,6 @@ function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
     if (-not $p.WaitForExit($TimeoutMs)) { try { $p.Kill($true) } catch {}; [void]$p.WaitForExit(5000) }
     [void][System.Threading.Tasks.Task]::WaitAll(@($o, $e), 5000)
     [pscustomobject]@{ rc = $(if ($p.HasExited) { $p.ExitCode } else { $null }); out = "$($o.Result)"; err = "$($e.Result)" }
-}
-function Help-Text {
-    if ($null -ne $script:Help) { return $script:Help }
-    Ensure-Claude
-    $script:Reads++
-    Info "claude --help read once (hidden, no session: not one of the runs)"
-    $r = Run-Program $script:ClaudePath @("--help") 30000
-    $script:HelpRc = $r.rc
-    $script:Help = "$($r.out)$($r.err)"
-    $script:Help
-}
-function Native-Help {
-    $h = Help-Text
-    if ($script:HelpRc -ne 0 -or $h -notmatch 'Usage') {
-        $script:Halt = "the claude to start did not answer --help (exit $script:HelpRc)"
-        throw "NOTRUN: $script:Halt"
-    }
-    $h
 }
 function Ensure-Daemon {
     $j = Status-Json
@@ -333,6 +324,7 @@ function Outcome([string]$Kind, $Proc, [string]$Name) {
 }
 function Stop-Gui {
     $j = Status-Json
+    $d = $script:Daemon
     if ($j -and $j.sessions) {
         foreach ($s in @($j.sessions | Where-Object { $_.state -eq "running" -and $_.pid })) {
             $st = Proc-Start ([int]$s.pid)
@@ -345,7 +337,11 @@ function Stop-Gui {
     }
     if ($script:Gui) { try { if (-not $script:Gui.HasExited) { $script:Gui.Kill() } } catch {}; [void]$script:Gui.WaitForExit(5000) }
     $script:Gui = $null
-    if ($j -and $j.daemon_pid) { $ds = Proc-Start ([int]$j.daemon_pid); if ($ds) { Stop-ByStart ([int]$j.daemon_pid) $ds } }
+    if ($d) {
+        Stop-ByStart $d.Id $d.Start; $script:Daemon = $null
+        $still = Proc-Start $d.Id
+        Info "the dev daemon (pid $($d.Id), started $($d.Start.ToString('HH:mm:ss.fff')), recorded when status first named it) $(if ($still -and [Math]::Abs(($still - $d.Start).TotalSeconds) -le 1) { 'still runs' } else { 'has ended' })"
+    }
 }
 
 function Measure-Mcp([System.Collections.IDictionary]$McpEnv) {
@@ -454,15 +450,11 @@ public static class RealRunsFake {
     Console.OutputEncoding = Utf8;
     try { Console.InputEncoding = Utf8; } catch (Exception) { }
     IntPtr o = GetStdHandle(-11); uint m; if (GetConsoleMode(o, out m)) SetConsoleMode(o, m | 0x0004);
-    if (Array.IndexOf(a, "--help") >= 0) {
-      Console.WriteLine("Usage: claude [options] [command] [prompt]");
-      Console.WriteLine("  --mcp-config <configs...>  Load MCP servers from JSON files or strings (space-separated)");
-      Console.WriteLine("  --strict-mcp-config        Only use MCP servers from --mcp-config, ignoring all other MCP configurations");
-      return 0;
-    }
     string settings = Value(a, "--settings"), mcp = Value(a, "--mcp-config"), prompt = Prompt(a);
     string port = Environment.GetEnvironmentVariable("CLAUDE_CODE_SSE_PORT");
-    Note("start pid=" + Process.GetCurrentProcess().Id + " settings=" + (settings != null) + " model=" + Value(a, "--model") + " mcp-config=" + (mcp != null) + " strict=" + (Array.IndexOf(a, "--strict-mcp-config") >= 0) + " prompt=" + (prompt != null) + " sse-port=" + !string.IsNullOrEmpty(port));
+    int anthropic = 0;
+    foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) if (((string)e.Key).StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase)) anthropic++;
+    Note("start pid=" + Process.GetCurrentProcess().Id + " settings=" + (settings != null) + " model=" + Value(a, "--model") + " mcp-config=" + (mcp != null) + " strict=" + (Array.IndexOf(a, "--strict-mcp-config") >= 0) + " prompt=" + (prompt != null) + " sse-port=" + !string.IsNullOrEmpty(port) + " env: autoupdater-off=" + (Environment.GetEnvironmentVariable("DISABLE_AUTOUPDATER") == "1") + " updates-off=" + (Environment.GetEnvironmentVariable("DISABLE_UPDATES") == "1") + " anthropic=" + anthropic + " oauth-token=" + (Environment.GetEnvironmentVariable("CLAUDE_CODE_OAUTH_TOKEN") != null));
     if (Has("trust-ask") && !Has("trusted") && !Trust()) { Note("trust: No, exit"); return 1; }
     Console.TreatControlCAsInput = true;
     Out("\u001b[2J\u001b[H> \n  ? for shortcuts\n");
@@ -648,6 +640,7 @@ function Scenario-ide {
     $kind = Watch-Claude $s.id $proc 120
     if (-not (Outcome $kind $proc "ide")) { return }
     Ok "ide: Claude Code's prompt in the dev window's tab"
+    Check-FakeEnv "ide"
     Drill-Screen "ide"
     if ($port) {
         $re = "session $([regex]::Escape($s.id)): editor connection \d+\s*$"
@@ -696,6 +689,7 @@ function Scenario-ctrlc {
     $kind = Watch-Claude $s.id $cp 120
     if (-not (Outcome $kind $cp "ctrlc")) { return }
     Ok "ctrlc: Claude Code's prompt in the cmd tab"
+    Check-FakeEnv "ctrlc"
     Drill-Screen "ctrlc"
     Start-Sleep -Seconds 3
     $asked = Asked-Now $s.id
@@ -720,12 +714,11 @@ function Scenario-mcp {
     $cal = Measure-Mcp $mcpEnv
     if ($cal.InitOk -and $cal.ToolCount -gt 0) { Ok "mcp: haetty mcp answers this script's initialize ($($cal.InitBytes) bytes) and tools/list ($($cal.ToolCount) tools, $($cal.ToolsBytes) bytes)" } else { Fail-Check "mcp calibration" "initialize answered: $($cal.InitOk); tools: $($cal.ToolCount)" }
     $byBytes = $cal.InitOk -and $cal.Written -eq ($cal.InitBytes + $cal.ToolsBytes)
-    if ($byBytes) { Info "mcp: the process's written-bytes counter ($($cal.Written)) equals the bytes this script received: it stands for the handshake below" } else { Info "mcp: the written-bytes counter ($($cal.Written)) is not the $($cal.InitBytes + $cal.ToolsBytes) bytes received: no handshake evidence from it" }
+    if (-not $byBytes) { Fail-Check "mcp handshake" "the written-bytes counter ($($cal.Written)) is not the $($cal.InitBytes + $cal.ToolsBytes) bytes received: the handshake could not be shown, so no claude was started"; return }
+    Info "mcp: the process's written-bytes counter ($($cal.Written)) equals the bytes this script received: it stands for the handshake below"
     if ($NoWindow -and $Real) { Row "mcp" "NOT-RUN (window step: the tab is a dev window's; -NoWindow)"; return }
-    $help = Native-Help
-    if (-not $help.Contains("--mcp-config")) { Row "mcp" "NOT-RUN (claude --help lists no --mcp-config)"; return }
-    $cargs = @("--model", "haiku", "--mcp-config", $cfg)
-    if ($help.Contains("--strict-mcp-config")) { $cargs += "--strict-mcp-config"; Info "mcp: claude --help lists --strict-mcp-config: used, so only this server loads" } else { Info "mcp: claude --help lists no --strict-mcp-config: the person's own MCP servers may load too" }
+    $cargs = @("--model", "haiku", "--mcp-config", $cfg, "--strict-mcp-config")
+    Info "mcp: --strict-mcp-config (Claude Code's CLI reference: only the servers given by --mcp-config load)"
     Ensure-Claude
     if ($NoWindow) {
         Write-Config @("worker-command = $script:ClaudePath $(($cargs | Where-Object { $_ -ne '--model' -and $_ -ne 'haiku' }) -join ' ')")
@@ -749,6 +742,7 @@ function Scenario-mcp {
     if ($kind -eq "trust-detached") { [void](End-Claude $proc); Row "mcp" "NOT-RUN (the folder-trust question in a detached session needs a window: -NoWindow)"; return }
     if (-not (Outcome $kind $proc "mcp")) { return }
     Ok "mcp: Claude Code's prompt"
+    Check-FakeEnv "mcp"
     Drill-Screen "mcp"
     $script:McpProc = $null
     [void](Wait-Until { $script:McpProc = @(Tree-Of $proc.Id $proc.StartTime | Where-Object { $_.ExecutablePath -ieq $Exe }) | Select-Object -First 1; [bool]$script:McpProc } 30000)
@@ -760,12 +754,10 @@ function Scenario-mcp {
     [IO.File]::WriteAllText("$W\mcp-process.txt", "pid $($mp.ProcessId)`nstarted $($mp.CreationDate.ToString('o'))`nparent $($mp.ParentProcessId)$(if ($direct) { ' (claude)' })`nclaude $($proc.Id)`ncommand line $mline`n")
     if ($mline -match '\s"?mcp"?$') { Ok "mcp: haetty mcp runs $via (pid $($mp.ProcessId), started $($mp.CreationDate.ToString('HH:mm:ss.fff')), command line in mcp-process.txt)" } else { Fail-Check "mcp command line" "the process's command line does not end with mcp (mcp-process.txt)" }
     $mproc = Proc-Of ([int]$mp.ProcessId) $proc.StartTime
-    if ($byBytes) {
-        $script:McpWritten = 0
-        $enough = Wait-Until { $x = Get-CimInstance Win32_Process -Filter "ProcessId = $($mp.ProcessId)" -ErrorAction SilentlyContinue; $script:McpWritten = if ($x) { [int64]$x.WriteTransferCount } else { 0 }; $script:McpWritten -ge $cal.InitBytes } 30000
-        if ($enough) { Ok "mcp: haetty mcp wrote $script:McpWritten bytes to claude, at least its initialize answer ($($cal.InitBytes)): the handshake (indirect)" } else { Fail-Check "mcp handshake" "haetty mcp wrote $script:McpWritten bytes, less than its initialize answer ($($cal.InitBytes))" }
-        if ($script:McpWritten -ge $cal.InitBytes + $cal.ToolsBytes) { Info "mcp: enough bytes for the tools/list answer too ($($cal.InitBytes + $cal.ToolsBytes))" }
-    }
+    $script:McpWritten = 0
+    $enough = Wait-Until { $x = Get-CimInstance Win32_Process -Filter "ProcessId = $($mp.ProcessId)" -ErrorAction SilentlyContinue; $script:McpWritten = if ($x) { [int64]$x.WriteTransferCount } else { 0 }; $script:McpWritten -ge $cal.InitBytes } 30000
+    if ($enough) { Ok "mcp: haetty mcp wrote $script:McpWritten bytes to claude, at least its initialize answer ($($cal.InitBytes)): the handshake (indirect)" } else { Fail-Check "mcp handshake" "haetty mcp wrote $script:McpWritten bytes, less than its initialize answer ($($cal.InitBytes))" }
+    if ($script:McpWritten -ge $cal.InitBytes + $cal.ToolsBytes) { Info "mcp: enough bytes for the tools/list answer too ($($cal.InitBytes + $cal.ToolsBytes))" }
     if (-not $Real) { if (Wait-Until { @(Fake-Log | Where-Object { $_ -match '^mcp haetty-dev: .*initialize answered \d+ bytes, tools/list answered \d+ bytes, [1-9]\d* tools' }).Count -gt 0 } 10000) { Ok "mcp: the fake's handshake with haetty mcp (initialize and tools/list answered)" } else { Fail-Check "mcp fake" "$((Fake-Log | Where-Object { $_ -match '^mcp' }) -join ' / ')" } }
     Start-Sleep -Seconds 2
     $asked = Asked-Now $s.id
@@ -799,7 +791,7 @@ function Scenario-npm {
         $idle = Get-HaettyIdleSeconds; $desk = [HW]::InputDesktop()
         if ($idle -lt $script:MinIdle -or $desk -ne "Default") { Row "npm" "NOT-RUN (the desk is not idle any more after the install: last input $idle s ago, input desktop $desk)"; return }
     }
-    Count-Start "npm" -Npm
+    Count-Start "npm"
     $r = Run-Cli @("task", "new", "--title", "Reply with the word ready", "--brief", "$W\brief-npm.md", "--model", "haiku", "--repo", $Repo, "--json") -Cwd $Repo
     $j = $null; try { $j = $r.out | ConvertFrom-Json } catch {}
     if (-not $j -or -not $j.session) { Fail-Check "npm task" "task new: exit $($r.rc) $($r.err)"; return }
@@ -827,6 +819,7 @@ function Scenario-npm {
     }
     if (-not (Outcome $kind $cp "npm")) { End-Tree $wp.Id $wp.StartTime; return }
     Ok "npm: the worker's Claude Code started (its prompt showed)"
+    Check-FakeEnv "npm"
     Drill-Screen "npm"
     $script:Ev = @()
     [void](Wait-Until { $script:Ev = Events-Of $j.session; ($script:Ev -contains "turn_end") -or ($script:Ev -contains "ask") } 180000)
@@ -861,10 +854,10 @@ try {
     }
     $env:PATH = "$(Split-Path $script:ClaudePath);$env:PATH"
     Set-HaettyClaudeGuard
-    if ($Real -and $script:PersonClaudeVars.Count) {
-        foreach ($k in $script:PersonClaudeVars.Keys) { Set-Item "env:$k" $script:PersonClaudeVars[$k] }
-        Info "the person's stored (user or machine) Claude Code variables kept for the dev window: $($script:PersonClaudeVars.Keys -join ', ')"
-    }
+    $dropped = @(Get-ChildItem env: | Where-Object { ($_.Name -like 'ANTHROPIC_*' -or $_.Name -like 'CLAUDE_*') -and $_.Name -ne 'CLAUDE_CONFIG_DIR' } | ForEach-Object { $_.Name } | Sort-Object)
+    foreach ($n in $dropped) { Remove-Item -LiteralPath "env:$n" }
+    if ($dropped.Count) { Info "not passed to the dev instance (names only): $($dropped -join ', ')" }
+    $env:DISABLE_AUTOUPDATER = "1"; $env:DISABLE_UPDATES = "1"
     foreach ($n in $Selected) {
         $why = Gate
         if ($why) { Row $n "NOT-RUN ($why)"; continue }
@@ -883,7 +876,7 @@ try {
     if ($left.Count) { Info "stopped $($left.Count) leftover process(es) of the run folder by PID and start time" }
 }
 Write-Host ""
-Write-Host "real-runs: claude starts $script:Runs of at most $MaxRuns ($(if ($Real) { 'the real Claude Code' } else { 'fakes' })); claude --help reads $script:Reads; folder-trust questions answered $script:TrustAnswers"
+Write-Host "real-runs: claude starts $script:Runs of at most $MaxRuns ($(if ($Real) { 'the real Claude Code' } else { 'fakes' })); nothing else started claude; folder-trust questions answered $script:TrustAnswers"
 foreach ($k in $script:Rows.Keys) { Write-Host ("  {0,-6} {1}" -f $k, $script:Rows[$k]) }
 $ran = @($script:Rows.Values | Where-Object { "$_" -notmatch '^NOT-RUN' }).Count
 Total "real-runs"
