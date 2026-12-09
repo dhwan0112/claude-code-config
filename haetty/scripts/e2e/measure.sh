@@ -11,6 +11,7 @@
 # ENGINE=native: the sessions run on haetty's own engine (DESIGN.md §10); NOGHOSTTY=1 also builds without
 # libghostty (--no-default-features).
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 PROF=${1:-dist}
 cd "$REPO" || exit 2
 . "$HOME/.cargo/env" 2>/dev/null
