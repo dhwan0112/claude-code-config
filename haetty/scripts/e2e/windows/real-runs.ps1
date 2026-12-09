@@ -27,9 +27,12 @@
   connection with the lock's token, the MCP handshake, the injected hooks); -Claude, when given, must be a file
   inside this run's folder. With -Real, -Claude is the person's claude.exe (default: the first claude on PATH): the
   run starts a copy of it from the run folder, never the person's file, and the dev window keeps the person's
-  USERPROFILE, HOME, APPDATA, LOCALAPPDATA and CLAUDE_CONFIG_DIR, so Claude Code finds its own login; the script
-  reads nothing of the real .claude and logs nothing typed or shown. Before each scenario: not started from inside
-  Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
+  USERPROFILE, HOME, APPDATA, LOCALAPPDATA and CLAUDE_CONFIG_DIR, so Claude Code finds its own login. They are put
+  back after scripts\test-guard.ps1's Set-HaettyClaudeGuard (which moves them into the run folder) and a cmd.exe
+  child must see exactly them before any claude starts, else the script refuses: RULES #150's one exception on
+  Windows, as scripts/e2e/real-claude.sh on Linux, so the dev daemon reads the person's Claude Code folder too
+  (reads only). The script reads nothing of the real .claude and logs nothing typed or shown. Before each scenario:
+  not started from inside Claude Code (-Real), the screen not locked, and the desk idle for 120 s (waiting at most -IdleWaitSeconds; the
   script's own keys count); else that scenario is NOT-RUN. Every start of claude counts, and nothing else starts it
   (no --help or version probe): a start whose claude never reaches its prompt (it ended, no claude process was
   found, no prompt showed in time, the trust question went unanswered) fails that scenario, and no further start
@@ -268,6 +271,13 @@ function Ensure-Claude {
     }
     $script:ClaudeVerified = $true
     Info "the real claude ($(Shown $Claude), $a bytes) copied into the run folder: every real start of this run is that copy"
+}
+function Use-PersonProfile {
+    foreach ($k in $script:Person.Keys) { if ($script:Person[$k]) { Set-Item "env:$k" $script:Person[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
+    $seen = Get-HaettyChildEnv (Join-Path $env:SystemRoot "System32\cmd.exe")
+    $off = @($script:Person.Keys | Where-Object { "$($seen[$_.ToUpperInvariant()])" -ne "$($script:Person[$_])" })
+    if ($off.Count) { Refuse "-Real: a child would not see the person's $($off -join ', ') (Claude Code would find no login): no claude was started" }
+    Info "a child sees the person's $($script:Person.Keys -join ', ') (RULES #150's exception for -Real: Claude Code's own login)"
 }
 function Run-Program([string]$File, [string[]]$Arguments, [int]$TimeoutMs) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo $File
@@ -865,7 +875,6 @@ function Scenario-npm {
 
 try {
     if ($Real) {
-        foreach ($k in $script:Person.Keys) { if ($script:Person[$k]) { Set-Item "env:$k" $script:Person[$k] } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
         $script:LockDir = if ($script:Person.CLAUDE_CONFIG_DIR) { Join-Path $script:Person.CLAUDE_CONFIG_DIR "ide" } else { Join-Path $script:Person.USERPROFILE ".claude\ide" }
         $script:ClaudePath = "$W\real-claude-bin\claude.exe"
         Info "real Claude Code: $(Shown $Claude) (started only as its copy in the run folder); the dev window keeps the person's profile variables"
@@ -880,6 +889,7 @@ try {
     }
     $env:PATH = "$(Split-Path $script:ClaudePath);$env:PATH"
     Set-HaettyClaudeGuard
+    if ($Real) { Use-PersonProfile }
     $dropped = @(Get-ChildItem env: | Where-Object { ($_.Name -like 'ANTHROPIC_*' -or $_.Name -like 'CLAUDE_*') -and $_.Name -ne 'CLAUDE_CONFIG_DIR' } | ForEach-Object { $_.Name } | Sort-Object)
     foreach ($n in $dropped) { Remove-Item -LiteralPath "env:$n" }
     if ($dropped.Count) { Info "not passed to the dev instance (names only): $($dropped -join ', ')" }
