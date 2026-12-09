@@ -93,6 +93,31 @@ function Build-Tests {
     ""
 }
 
+# test-w: a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine
+# has no such server; its stand-in is a key of its own in authorized_keys whose forced command hands the client's
+# command to cmd.exe (written into a .cmd file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own
+# way on a command line, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is what
+# remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path runs. The client config of
+# this script names test-a, test-p and test-w and keeps everything in the fixture's folder.
+function Add-CmdHost {
+    $key = "$($S.Dir)\k\win"
+    $r = Complete-TestSshdTool (Start-TestSshdTool $tools.Keygen @("-q", "-t", "ed25519", "-N", "", "-C", "test-win", "-f", ($key -replace '\\', '/')) $S.ListenerEnvironment -OnlyEnvironment)
+    if ($r.Rc -ne 0) { throw "ssh-keygen: $($r.Err.Trim())" }
+    Protect-TestSshFile $key
+    $login = "$($S.Dir)\cmdlogin.sh"
+    $text = 'f="$HOME/cmdlogin-$$.cmd"' + "`n" + 'printf ''@%s\r\n'' "$SSH_ORIGINAL_COMMAND" > "$f"' + "`n" + 'exec cmd.exe //d //c "$(cygpath -w "$f")"' + "`n"
+    [IO.File]::WriteAllText($login, $text)
+    $pub = (Get-Content -LiteralPath "$key.pub" -Raw).Trim()
+    [IO.File]::AppendAllText($S.AuthorizedKeys, "command=""sh $(ConvertTo-TestSshdPosix $login)"",no-pty,no-port-forwarding $pub`n")
+    $block = { param($alias, $k, $batch) "Host $alias`n  HostName 127.0.0.1`n  Port $($S.Port)`n  User $($S.User)`n  IdentityFile $($k -replace '\\', '/')`n  BatchMode $batch`n" }
+    $script:Config = "$W\ssh_config"
+    Write-TestSshConfig $S $script:Config ((& $block "test-a" $S.UserKey "yes") + (& $block "test-p" $S.LockedKey "no") + (& $block "test-w" $key "yes")) -NoDefaultIdentity
+    foreach ($h in "test-a", "test-p", "test-w") { foreach ($l in (Test-TestSshConfigIsolation $S $h -Config $script:Config)) { Write-Host "INFO $(Plain $l)" } }
+    $r = Invoke-TestSsh $S $ssh @("-T", "test-w", "echo cmd-login=%COMSPEC% ver=%CMDEXTVERSION%") -Config $script:Config
+    if ($r.Rc -ne 0 -or $r.Out -notmatch 'cmd-login=\S*cmd\.exe ver=\d') { throw "test-w's login does not run cmd.exe: exit $($r.Rc): $(Plain $r.Out.Trim()) $(Plain $r.Err.Trim())" }
+    Ok "test-w: a login whose command cmd.exe runs ($(Plain $r.Out.Trim()))"
+}
+
 function Invoke-Fixture([string]$What) {
     switch ($What) {
         "drop" { Stop-TestSshdListener $S; $n = Stop-TestSshdConnection $S; return "$n connection process(es) of sshd.exe ended by PID and start time, the listener stopped" }
@@ -166,9 +191,9 @@ function Invoke-WindowlessHalf {
     foreach ($k in "SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY", "HAETTY_SESSION_ID", "HAETTY_PROXY_DIR", "HAETTY_PROXIED") { [void]$psi.Environment.Remove($k) }
     $local = @{
         HAETTY_INSTANCE = "dev"; HAETTY_SOCKET = "\\.\pipe\haetty-test-remote-local-$PID"; HAETTY_STATE_DIR = "$W\local\state"; HAETTY_CONFIG_DIR = "$W\local\cfg"
-        HAETTY_SSH_CONFIG = $S.Config; HOME = $S.ClientHome; ProgramFiles = "$W\local\pf"; ProgramW6432 = "$W\local\pf"; "ProgramFiles(x86)" = "$W\local\pf"
+        HAETTY_SSH_CONFIG = $script:Config; HOME = $S.ClientHome; ProgramFiles = "$W\local\pf"; ProgramW6432 = "$W\local\pf"; "ProgramFiles(x86)" = "$W\local\pf"
         PATH = "$(Split-Path $ssh);$env:PATH"; HAETTY_TEST_REMOTE_LOCAL_ONLY = "local"
-        HAETTY_TEST_REMOTE_DIR = $S.Dir; HAETTY_TEST_REMOTE_HOST = $S.HostAlias; HAETTY_TEST_REMOTE_LOCKED = "test-p"; HAETTY_TEST_REMOTE_PASSPHRASE = $script:Passphrase
+        HAETTY_TEST_REMOTE_DIR = $S.Dir; HAETTY_TEST_REMOTE_HOST = $S.HostAlias; HAETTY_TEST_REMOTE_LOCKED = "test-p"; HAETTY_TEST_REMOTE_CMD_HOST = "test-w"; HAETTY_TEST_REMOTE_PASSPHRASE = $script:Passphrase
         HAETTY_TEST_REMOTE_SOCKET = $S.RemoteEnv["HAETTY_SOCKET"]; HAETTY_TEST_REMOTE_BIN = $S.RemoteBin; HAETTY_TEST_REMOTE_HOME = $S.RemoteHome
         HAETTY_TEST_REMOTE_EXE = $Exe; HAETTY_TEST_REMOTE_LOG = $S.Log; HAETTY_TEST_REMOTE_SSH = $ssh
     }
@@ -205,6 +230,7 @@ try {
     $S = Start-TestSshd -Dir "$W\s" -Passphrase $script:Passphrase -GitRoot $GitRoot
     foreach ($l in $S.Evidence) { Write-Host "INFO $(Plain $l)" }
     Ok "the test sshd on 127.0.0.1:$($S.Port), its probe passed; the link's ssh: $ssh"
+    Add-CmdHost
     Invoke-WindowlessHalf
     $shown = @(Get-TestSshdWindows $S)
     if ($shown.Count -eq 0) { Ok "no process of the fixture showed a window" } else { Bad "windows" ($shown -join '; ') }

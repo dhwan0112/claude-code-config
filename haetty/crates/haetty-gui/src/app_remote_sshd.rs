@@ -35,6 +35,7 @@ struct Fixture {
     dir: PathBuf,
     host: String,
     locked: String,
+    cmd_host: String,
     passphrase: String,
     socket: Endpoint,
     bin: PathBuf,
@@ -55,6 +56,7 @@ impl Fixture {
             dir: p("DIR")?,
             host: s("HOST")?,
             locked: s("LOCKED")?,
+            cmd_host: s("CMD_HOST")?,
             passphrase: s("PASSPHRASE")?,
             socket: Endpoint(p("SOCKET")?),
             bin: p("BIN")?,
@@ -497,13 +499,23 @@ fn remote_tabs_through_the_test_sshd() {
 
     let frozen = f.ask("freeze");
     let since = Instant::now();
-    let silent =
-        w.until(SILENT + PING_EVERY + Duration::from_secs(10), |w, _| matches!(w.link.state, State::Lost { .. }));
-    let took = since.elapsed();
-    assert!(silent && took >= SILENT && took < SILENT + PING_EVERY + Duration::from_secs(5), "{silent} {took:?}");
+    let mut heard = since;
+    let silent = w.until(SILENT + PING_EVERY + Duration::from_secs(10), |w, _| {
+        if let Some(c) = w.link.up() {
+            heard = c.heard();
+        }
+        matches!(w.link.state, State::Lost { .. })
+    });
+    let (took, quiet) = (since.elapsed(), heard.elapsed());
+    assert!(
+        silent && quiet >= SILENT && took < SILENT + PING_EVERY + Duration::from_secs(5),
+        "{silent} {took:?} {quiet:?}"
+    );
     check(&format!(
-        "a silent drop (the connection's sshd suspended, not closed: {frozen}): seen as lost after {} s by the ping",
-        took.as_secs()
+        "a silent drop (the connection's sshd suspended, not closed: {frozen}): seen as lost {} s after the freeze, {} s after the last frame heard (the limit: {} s)",
+        took.as_secs_f32().round(),
+        quiet.as_secs_f32().round(),
+        SILENT.as_secs()
     ));
     let ended = f.ask("thaw-end");
     let live = w.up_within(SOON);
@@ -563,6 +575,27 @@ fn remote_tabs_through_the_test_sshd() {
     assert_eq!(p.client().daemon_pid, remote_pid);
     check(&format!("{}: ssh's passphrase question waits on the tab's line ({}), the typed answer logs in to the same remote daemon", f.locked, asked.replace(&f.dir.display().to_string(), "<fixture>")));
     drop(p);
+
+    let on_cmd = SshHost { shell: RemoteShell::Cmd, dir: place.display().to_string(), ..daemon.clone() };
+    let mut c = Window::new(&f.cmd_host, on_cmd.clone());
+    c.tabs.push(Tab { id: String::new(), known: false, session: None, before: None });
+    c.connect();
+    c.up_within(SOON);
+    assert_eq!(c.client().daemon_pid, remote_pid);
+    let spec = remote_spec(&on_cmd, false);
+    let cmd_id = c.client().create(create_of(&spec)).expect("a remote tab of a cmd host");
+    let tab = c.client().attach(&cmd_id, None).unwrap();
+    wait_screen(&tab, &format!("{}>", place.display()));
+    typed(&tab, "echo W=%TERM_PROGRAM%");
+    wait_screen(&tab, "W=haetty");
+    let words = crate::remote::bridge_command(&f.cmd_host, &on_cmd, false, false).unwrap();
+    let words = words.get_args().last().unwrap().to_string_lossy().into_owned();
+    check(&format!(
+        "{} (ssh-host.NAME.shell = cmd; its login runs the command with cmd.exe): the bridge's cmd words ({words}) start haetty bridge there, the same remote daemon answers, and its remote tab ({} {:?}) starts in ssh-host.NAME.dir",
+        f.cmd_host, spec.program, spec.args
+    ));
+    let _ = c.client().close(&cmd_id);
+    drop((tab, c));
 
     let saved: Vec<SavedTab> = w
         .tabs
