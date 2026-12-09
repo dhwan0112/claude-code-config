@@ -180,7 +180,9 @@ pub fn run_git(top: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, 
 fn has_head(top: &Path, deadline: Instant) -> Result<bool, String> {
     match git(top, &["rev-parse", "--verify", "-q", "HEAD"], None, deadline, 4096) {
         Ok(_) => Ok(true),
-        Err(e) if e.starts_with("git rev-parse failed") => Ok(false),
+        Err(e) if e.starts_with("git rev-parse") => {
+            git(top, &["rev-parse", "--git-dir"], None, deadline, 4096).map(|_| false)
+        }
         Err(e) => Err(e),
     }
 }

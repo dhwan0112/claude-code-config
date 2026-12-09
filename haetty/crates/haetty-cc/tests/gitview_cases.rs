@@ -123,6 +123,13 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     let h = head(&full(&unborn, "new.txt"), &l).unwrap();
     assert_eq!((h.files[0].before.as_deref(), h.files[0].after.as_deref()), (Some(""), Some("n\n")), "no HEAD yet");
     assert_eq!(tree(&unborn.to_string_lossy(), &l).unwrap().changed, 1);
+    std::env::set_var("GIT_TRACE", "1");
+    let h = head(&full(&unborn, "new.txt"), &l);
+    let t = tree(&unborn.to_string_lossy(), &l).map(|t| t.changed);
+    std::env::remove_var("GIT_TRACE");
+    let h = h.unwrap();
+    assert_eq!((h.files[0].before.as_deref(), h.files[0].after.as_deref()), (Some(""), Some("n\n")), "git says more");
+    assert_eq!(t, Ok(1), "no HEAD yet, while git writes to its error output");
 
     std::env::set_var("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1");
     if git(&top, &["status"]) {
