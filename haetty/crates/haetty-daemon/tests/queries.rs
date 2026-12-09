@@ -312,6 +312,22 @@ fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_ob
         assert_eq!(folder, repo_s, "a session that names no folder: its program's working folder");
         ctl.close(&no_cwd).unwrap();
     }
+    #[cfg(windows)]
+    {
+        let mut sp = spec(&repo, "cmd.exe");
+        sp.cwd = None;
+        sp.claude_integration = false;
+        sp.args = vec!["/c".into(), format!("cd /d \"{repo_s}\" && ping -n 30 127.0.0.1 >NUL")];
+        let no_cwd = ctl.create(sp).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        match ctl.ask(Query::GetToolset { session: no_cwd.clone() }, T).unwrap() {
+            Answer::Toolset { folder, .. } => assert_eq!(folder, "", "a session that names no folder gets none"),
+            other => panic!("{other:?}"),
+        }
+        let summary = Query::GetGitDiff { session: no_cwd.clone(), scope: GitScope::Summary };
+        assert_eq!(refused(ctl.ask(summary, T).unwrap()), "the session's folder is not known");
+        ctl.close(&no_cwd).unwrap();
+    }
 
     ctl.close(&id).unwrap();
     haetty_testkit::remove_dir_all(&dir);
