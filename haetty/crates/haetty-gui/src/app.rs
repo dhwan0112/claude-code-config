@@ -1574,7 +1574,7 @@ impl Win {
     }
 
     fn full_path(&self, path: &str) -> String {
-        if std::path::Path::new(path).is_absolute() {
+        if absolute_anywhere(path) {
             return path.to_string();
         }
         let folder = self.tab().place().unwrap_or_default();
@@ -1697,7 +1697,7 @@ impl Win {
                 // The repository of the last edit, else of the tab's folder.
                 let dir = edit
                     .as_deref()
-                    .and_then(|e| std::path::Path::new(&e.meta.path).parent().map(|p| p.to_string_lossy().into_owned()))
+                    .and_then(|e| parent_anywhere(&e.meta.path).map(str::to_string))
                     .or_else(|| self.tab().place());
                 match dir {
                     Some(d) => {
@@ -3478,12 +3478,34 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
 
 /// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
 fn same_file(a: &str, b: &str) -> bool {
+    let fold = windows_shaped(a) || windows_shaped(b);
     let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
-    if cfg!(windows) {
+    if fold {
         a.to_lowercase() == b.to_lowercase()
     } else {
         a == b
     }
+}
+
+/// A path of a Windows machine by its shape (`C:` or `\\` first), whichever machine reads it: a remote tab's files
+/// are named by the machine that holds them.
+fn windows_shaped(p: &str) -> bool {
+    let b = p.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || p.starts_with(r"\\")
+}
+
+/// Absolute on Windows or on Unix, by its shape: `/x`, `\\x`, `C:\x` or `C:/x`.
+fn absolute_anywhere(p: &str) -> bool {
+    let b = p.as_bytes();
+    p.starts_with(['/', '\\']) || (windows_shaped(p) && matches!(b.get(2), Some(b'/' | b'\\')))
+}
+
+/// The folder of a file of either machine, by its shape: up to its last `/` (or `\` in a Windows path); a root keeps
+/// its separator.
+fn parent_anywhere(p: &str) -> Option<&str> {
+    let i = if windows_shaped(p) { p.rfind(['/', '\\']) } else { p.rfind('/') }?;
+    let root = p[..i].is_empty() || (i == 2 && windows_shaped(p));
+    Some(if root { &p[..=i] } else { &p[..i] })
 }
 
 /// The list of files with the shown view's own file in it, and its index: the view's file is put first when the list
@@ -3601,7 +3623,10 @@ mod tests {
         }
     }
 
-    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, status_mark, step_index};
+    use super::{
+        absolute_anywhere, after_edit_allowed, diff_key, edit_arrived, merged_list, parent_anywhere, same_file,
+        status_mark, step_index,
+    };
     use crate::diffview::{DiffFile, DiffLayoutPref, DiffView, Key as DKey, Layout as DLayout};
     use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, Secret, SnapStatus};
 
@@ -3689,10 +3714,25 @@ mod tests {
         assert_eq!(step_index(0, 0, false), None);
         assert!(same_file("/r/a.rs", "/r/a.rs"));
         assert!(same_file("C:\\r\\a.rs", "C:/r/a.rs"));
-        assert_eq!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), cfg!(windows), "case counts only off Windows");
+        assert!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), "a Windows path's case never counts");
+        assert!(!same_file("/r/A.rs", "/r/a.rs"), "a Unix path's case counts, on a Windows window too");
         assert!(!same_file("/r/src/a.rs", "src/a.rs"), "full paths only");
         assert!(!same_file("/wt1/src/a.rs", "/wt2/src/a.rs"), "the same tail in another worktree is another file");
         assert!(!same_file("/r/xa.rs", "a.rs"));
+        for p in ["/w/a.rs", r"C:\w\a.rs", "C:/w/a.rs", r"c:\w", r"\\host\share\a.rs"] {
+            assert!(absolute_anywhere(p), "{p}");
+        }
+        for p in ["a.rs", r"src\a.rs", "C:a.rs", "", "C:"] {
+            assert!(!absolute_anywhere(p), "{p}");
+        }
+        assert_eq!(parent_anywhere(r"C:\proj\src\a.rs"), Some(r"C:\proj\src"));
+        assert_eq!(parent_anywhere("C:/proj/a.rs"), Some("C:/proj"));
+        assert_eq!(parent_anywhere(r"C:\proj\sub/a.rs"), Some(r"C:\proj\sub"));
+        assert_eq!(parent_anywhere("/w/proj/a.rs"), Some("/w/proj"));
+        assert_eq!(parent_anywhere(r"C:\a.rs"), Some(r"C:\"));
+        assert_eq!(parent_anywhere("/a.rs"), Some("/"));
+        assert_eq!(parent_anywhere("a.rs"), None);
+        assert_eq!(parent_anywhere(r"/w/back\slash.rs"), Some("/w"), "a Unix name may hold a backslash");
         let list = vec![file("/r/b.rs"), file("/r/src/a.rs")];
         let (l, at) = merged_list(&[file("/r/src/a.rs")], list.clone());
         assert_eq!((l.len(), at), (2, 1));

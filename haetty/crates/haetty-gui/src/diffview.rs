@@ -445,10 +445,19 @@ fn push_changes(b: &mut Built, dels: &mut Vec<Row>, adds: &mut Vec<Row>) {
     b.unified.append(adds);
 }
 
+fn lf(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.contains('\r') {
+        s.replace("\r\n", "\n").into()
+    } else {
+        s.into()
+    }
+}
+
 /// Unified and side-by-side rows of `before` → `after`, 3 lines of context.
 fn diff_rows(before: &str, after: &str, b: &mut Built) {
+    let (before, after) = (lf(before), lf(after));
     // Pathological inputs give up on the exact diff after this long.
-    let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(before, after);
+    let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(&before, &after);
     for (gi, group) in diff.grouped_ops(3).iter().enumerate() {
         b.hunks_u.push(b.unified.len());
         b.hunks_s.push(b.split.len());
@@ -910,6 +919,23 @@ mod tests {
         let mut small = vec![vec![sentinel.clone(); 20]; 4];
         v.draw(&mut small, Rect { x: 10, y: 1, w: 50, h: 20 }, greys(), DiffLayoutPref::Auto, 100);
         assert!(small[0].iter().all(|c| c == &sentinel));
+    }
+
+    #[test]
+    fn a_crlf_working_tree_against_an_lf_blob_shows_only_its_changed_line() {
+        use crate::gitview::FileDiff;
+        let f = |p: &str, b: &str, a: &str| FileDiff {
+            path: p.into(),
+            before: Some(b.into()),
+            after: Some(a.into()),
+            why: None,
+        };
+        let c = |files| Collected { top: "/w/proj".into(), files, changed: 1, ..Default::default() };
+        let v = DiffView::git(Mode::Head, Ok(c(vec![f("a.txt", "one\ntwo\nthree\n", "one\r\nTWO\r\nthree\r\n")])));
+        assert_eq!(v.header, "[vs HEAD] proj/a.txt · +1 -1");
+        let v = DiffView::git(Mode::Tree, Ok(c(vec![f("b.txt", "a\nb\n", "a\r\nb\r\n")])));
+        assert_eq!(v.header, "[working tree] proj · 1 file(s) · +0 -0");
+        assert_eq!(v.unified[0].old.as_ref().map(|o| o.1.as_str()), Some("b.txt · no text change"));
     }
 
     #[test]
