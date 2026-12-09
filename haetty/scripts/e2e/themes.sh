@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Inside xvfb.sh: theme change while running — open tabs (palette reload, focus reload) and reattached tabs.
 . "$(dirname "$0")/lib.sh"
+haetty_claude_isolated
 W=$HAETTY_RUN/themerun; haetty_guard $W; mkdir -p $W/rt $W/rt2 $W/cfg $W/cfg2; chmod 700 $W/rt $W/rt2
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=info
 export HAETTY_DUMP_FRAME=$W/f.ppm

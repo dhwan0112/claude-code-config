@@ -280,7 +280,7 @@ Uses (`crates/haetty-gui/src/icon.rs`, `build.rs`):
   buttons for drawing and for hit tests. Mouse: a press on empty title
   space starts `drag_window` (move), two within 400 ms and 4 px toggle
   maximize, a press on a tab selects it, a button acts on release over the
-  same button; within 6 logical px (× scale) of a window edge or corner the
+  same button, whatever overlay is open (`mouse_route.rs`; since 2026-12-07); within 6 logical px (× scale) of a window edge or corner the
   cursor becomes a resize cursor and a press starts `drag_resize_window` —
   not while maximized; a right click does nothing (no window menu yet).
   Button layout: `HAETTY_TITLE_BUTTONS` (GNOME syntax) if set, else on
