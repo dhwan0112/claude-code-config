@@ -35,7 +35,11 @@
 # ZIG_GLOBAL_CACHE_DIR are pinned first to the real ones (HAETTY_REAL_*), which the toolchain needs. Then
 # Assert-HaettyRunEnv starts cmd.exe (64-bit, and 32-bit where Windows has it) and throws unless what that child sees
 # passes Get-HaettyRunEnvRefusal. Save-HaettyEnv and Restore-HaettyEnv keep and put back the family (an unset one is
-# removed again, not left empty).
+# removed again, not left empty). TEMP and TMP stay the real ones on purpose: nothing the guard keeps tests away from
+# (the ssh configuration and keys, ~\.claude, Tailscale, git's configuration) is read through them; what lands there
+# is the toolchain's scratch, unit tests' own files named with their PID, and haetty's state and config folders when
+# a test removes LOCALAPPDATA or APPDATA without HAETTY_STATE_DIR or HAETTY_CONFIG_DIR (%TEMP%\haetty-dev and the
+# like, not the installed haetty's %LOCALAPPDATA%\haetty).
 #
 # Initialize-HaettyGuard throws when the variable is unset, empty or not a
 # fully qualified path (a relative base, or `C:foo`, lands in the current
