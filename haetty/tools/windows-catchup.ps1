@@ -29,6 +29,9 @@
 #                      127.0.0.1; sshd.ps1), through Windows' own ssh.exe and Git's: `haetty ssh --list`, sessions in
 #                      both console hosts, the drop's 255 without a window; then in a window the Hosts screen, Enter,
 #                      the drop and Enter reconnecting, `c`, a saved tab set, `haetty ssh HOST`
+#        tailscale     Tailscale on the Hosts screen with a fake tailscale.exe of the run (never the PC's own): the
+#                      lookup and the list without a window; then the state line, u, Enter in a new tab, x, p, a
+#                      refused change shown again without sudo, and OSC 7501 marks with program-status on and off
 #        kill-shells   daemon-kill-shells.ps1: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a
 #                      Git Bash tab, also while they start programs (a window, no key sent)
 #        update        the in-app update against the TEST-ONLY release server (tools\build.ps1 -UpdateTest builds it and
@@ -89,6 +92,7 @@ $items = @(
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
     @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
+    @{ name = "tailscale"; script = "tailscale.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "kill-shells"; script = "daemon-kill-shells.ps1"; args = @("-Exe", $exe) },
     @{ name = "update"; script = "update.ps1"; args = @("-From", $updTest) },
     @{ name = "soak-ghostty"; script = "soak.ps1"; args = @("-Exe", $exe, "-Out", (Join-Path $logs "soak-ghostty.csv"), "-Dur", "$($SoakMinutes * 60)"); engine = "" },
