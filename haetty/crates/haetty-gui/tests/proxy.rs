@@ -105,13 +105,21 @@ impl Setup {
             c.args(["-c", &line]);
             c
         };
+        haetty_testkit::isolated(&mut c, &self.dir);
         for (k, v) in env {
             match v {
                 Some(v) => c.env(k, v),
                 None => c.env_remove(k),
             };
         }
-        c.current_dir(&self.dir).output().unwrap().status.code().unwrap_or(-1)
+        let child = c
+            .current_dir(&self.dir)
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let out = haetty_testkit::output_within(child, std::time::Duration::from_secs(60), &line);
+        out.status.code().unwrap_or(-1)
     }
 
     /// The proxy folder's `claude.exe` with `ARGS`: in a ConPTY session of its own when `tty`, else with a pipe on
@@ -203,7 +211,7 @@ fn merges_the_users_settings_and_execs_the_real_claude() {
         assert_eq!(std::fs::metadata(merged).unwrap().permissions().mode() & 0o777, 0o600);
     }
     let _ = std::fs::remove_file(&s.out);
-    let mut child = Command::new(s.proxy.join(CLAUDE))
+    let mut child = haetty_testkit::isolated(&mut Command::new(s.proxy.join(CLAUDE)), &s.dir)
         .args(["-p", "x"])
         .env("PATH", s.path())
         .env("HAETTY_PROXY_DIR", &s.proxy)

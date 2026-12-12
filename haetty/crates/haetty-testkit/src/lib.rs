@@ -174,6 +174,47 @@ pub fn remove_dir_all(path: &Path) {
     let _ = std::fs::remove_dir_all(check(path));
 }
 
+/// Makes `c` start its shell with nothing of the person's: `HOME` (and `ZDOTDIR`, `XDG_CONFIG_HOME`, `USERPROFILE`) in
+/// `dir`, `SHELL` the plain `/bin/sh`, `CLAUDE_CONFIG_DIR` in `dir`, and no `ENV` or `BASH_ENV`. A shell started by
+/// `script`, `bash` or `zsh` reads its start files from `HOME` (`.zshenv` always): the person's can put the folder of
+/// the installed claude first on `PATH`, and a test would then start the real Claude Code (pauli, 2026-12-12).
+pub fn isolated<'a>(c: &'a mut std::process::Command, dir: &Path) -> &'a mut std::process::Command {
+    let home = check(&dir.join("home")).to_path_buf();
+    std::fs::create_dir_all(&home).expect("test isolation: creating the isolated home");
+    c.env("HOME", &home)
+        .env("ZDOTDIR", &home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("CLAUDE_CONFIG_DIR", dir.join("claude-config"))
+        .env_remove("ENV")
+        .env_remove("BASH_ENV");
+    if cfg!(windows) {
+        c.env("USERPROFILE", &home);
+    } else {
+        c.env("SHELL", "/bin/sh");
+    }
+    c
+}
+
+/// Waits for `child` at most `limit`; past it the child is killed and the test fails with `what`. A test that starts
+/// a program that may wait for input (a real Claude Code started by mistake) ends instead of hanging the gate.
+pub fn output_within(child: std::process::Child, limit: std::time::Duration, what: &str) -> std::process::Output {
+    let id = child.id();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    match rx.recv_timeout(limit) {
+        Ok(out) => out.expect("waiting for a test's program"),
+        Err(_) => {
+            #[cfg(unix)]
+            let _ = std::process::Command::new("kill").args(["-9", &id.to_string()]).status();
+            #[cfg(windows)]
+            let _ = std::process::Command::new("taskkill").args(["/F", "/T", "/PID", &id.to_string()]).status();
+            panic!("{what}: still running after {limit:?} (pid {id}, killed); did a real program start in place of the test's fake?");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

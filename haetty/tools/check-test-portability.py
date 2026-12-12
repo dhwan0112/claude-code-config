@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two ways a test written on Linux breaks on Windows (PW2, RULES #140, #141), found in the Rust sources.
+"""Ways a test breaks where it was not written (PW2, RULES #140, #141, #151), found in the Rust sources.
 
 json-path: a path from `to_str()`, `display()` or `to_string_lossy()` put between quotes into JSON made with format!:
   a Windows path's backslashes are no JSON. Write it with `{name:?}` or build the JSON with serde_json.
@@ -7,6 +7,9 @@ shell-claude: `claude_integration` on a session whose program is a shell, with a
   `common::proxy_layout`'s (`haetty-headless.exe` beside it): a Windows daemon gives such a tab Claude Code's state
   only with that file beside its executable. Use a program named claude (a fake), the daemon of `proxy_layout`, or
   `#[cfg(unix)]`.
+shell-home: a test that starts `script`, bash, zsh or fish without `haetty_testkit::isolated` in the same function:
+  that shell reads the person's start files from the real `HOME` (`.zshenv` always; `script` runs `$SHELL`), which can
+  put the installed claude first on `PATH`, so the test starts the real Claude Code (pauli, 2026-12-12; RULES #151).
 
 usage: tools/check-test-portability.py [ROOT]   (ROOT: the haetty folder; default this script's parent)
 """
@@ -145,6 +148,36 @@ def shell_claude(path, lines, file_unix):
     return found
 
 
+LOGIN_SHELL = re.compile(r'Command::new\(\s*"(script|bash|zsh|fish|/bin/bash|/usr/bin/bash|/bin/zsh|/usr/bin/zsh|/usr/bin/fish)"\s*\)')
+
+
+def fn_end(lines, start):
+    depth, seen = 0, False
+    for j in range(start, len(lines)):
+        depth += lines[j].count("{") - lines[j].count("}")
+        seen = seen or "{" in lines[j]
+        if seen and depth <= 0:
+            return j
+    return len(lines) - 1
+
+
+def shell_home(path, lines):
+    found = []
+    in_test = "/tests/" in path
+    for i, line in enumerate(lines):
+        if not LOGIN_SHELL.search(line):
+            continue
+        if not in_test and "#[cfg(test)]" not in "\n".join(lines[:i]):
+            continue
+        start = fn_start(lines, i)
+        body = "\n".join(lines[start : fn_end(lines, start) + 1])
+        if "isolated(" in body:
+            continue
+        name = FN.match(lines[start]).group(3) if FN.match(lines[start]) else "?"
+        found.append(f"{path}:{i + 1}: shell-home: a shell started without haetty_testkit::isolated ({name})")
+    return found
+
+
 def main():
     found = []
     for path in rust_files():
@@ -155,6 +188,8 @@ def main():
             found += json_paths(rel, lines, file_unix)
         if "/tests/" in rel:
             found += shell_claude(rel, lines, file_unix)
+        if "/tests/" in rel or "#[cfg(test)]" in "\n".join(lines):
+            found += shell_home(rel, lines)
     for f in found:
         print(f)
     print(f"test portability: {len(found)} found")

@@ -27,11 +27,11 @@ const CASES: &[(&str, &str)] = &[
 #[cfg(unix)]
 #[test]
 fn bash_completes() {
-    if Command::new("bash").arg("-c").arg("true").status().is_err() {
+    let dir = haetty_testkit::run_dir("completions");
+    if haetty_testkit::isolated(&mut Command::new("bash"), &dir).arg("-c").arg("true").status().is_err() {
         eprintln!("SKIP: no bash");
         return;
     }
-    let dir = haetty_testkit::run_dir("completions");
     let f = dir.join("haetty.bash");
     std::fs::write(&f, script("bash")).unwrap();
     for (line, want) in CASES {
@@ -47,7 +47,7 @@ fn bash_completes() {
             arr.join(" "),
             words.len() - 1
         );
-        let out = Command::new("bash").arg("-c").arg(&prog).output().unwrap();
+        let out = haetty_testkit::isolated(&mut Command::new("bash"), &dir).arg("-c").arg(&prog).output().unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), *want, "{line:?}: {out:?}");
     }
     haetty_testkit::remove_dir_all(&dir);

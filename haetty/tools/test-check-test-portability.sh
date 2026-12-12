@@ -2,7 +2,7 @@
 # Self-test of tools/check-test-portability.py on sources written into the test run: the mistakes of 2026-12-02 that
 # b1939be fixed are found (RULES #140, #141) — a path between quotes in a format! string holding JSON, in a
 # #[cfg(test)] module and in a tests/ file, and claude_integration on a shell session in a tests/ file — and their
-# corrected forms are not. The two tests/ cases are the ones a Windows path's backslashes hid from the check itself.
+# corrected forms are not; and a shell started from a test without haetty_testkit::isolated (RULES #151). The two tests/ cases are the ones a Windows path's backslashes hid from the check itself.
 #   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-test-portability.sh
 #   HAETTY_PYTHON: the Python 3 to run the check with (default python3; tools\gate.ps1 passes the one it found)
 here=$(cd "$(dirname "$0")" && pwd)
@@ -65,6 +65,42 @@ fn corrections_reach_the_claude_state() {
     let mut sp = spec("sleep 30");
     sp.claude_integration = true;
     let id = ctl.create(sp).unwrap();
+}
+EOF
+judge 1 'tests/proxy.rs:4: shell-home: a shell started without haetty_testkit::isolated (claude)' "script runs \$SHELL with the real HOME (pauli, 2026-12-12)" crates/haetty-gui/tests/proxy.rs <<'EOF'
+impl Setup {
+    fn claude(&self, line: &str) -> i32 {
+        let mut c = if tty {
+            let mut c = Command::new("script");
+            c.args(["-qec", line, "/dev/null"]);
+            c
+        };
+        c.output().unwrap().status.code().unwrap_or(-1)
+    }
+}
+EOF
+judge 1 'src/cli.rs:5: shell-home: a shell started without haetty_testkit::isolated (completes)' "bash in a #[cfg(test)] module" crates/haetty-gui/src/cli.rs <<'EOF'
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn completes() {
+        let out = Command::new("bash").arg("-c").arg("true").output().unwrap();
+    }
+}
+EOF
+judge 0 'test portability: 0 found' "script with haetty_testkit::isolated" crates/haetty-gui/tests/proxy.rs <<'EOF'
+impl Setup {
+    fn claude(&self, line: &str) -> i32 {
+        let mut c = Command::new("script");
+        c.args(["-qec", line, "/dev/null"]);
+        haetty_testkit::isolated(&mut c, &self.dir);
+        c.output().unwrap().status.code().unwrap_or(-1)
+    }
+}
+EOF
+judge 0 'test portability: 0 found' "the program's own shell code outside tests" crates/haetty-gui/src/main.rs <<'EOF'
+fn login_shell() {
+    let c = Command::new("bash");
 }
 EOF
 echo "TOTAL check-test-portability: $pass passed, $fail failed"

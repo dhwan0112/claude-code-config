@@ -97,3 +97,4 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   found a window passing them on, 0.7.1 too; fixed in `199ab35`). Do not scrub them in the scripts: that would hide
   the case again.
 - A soak's binary rebuilt under it (a cargo build into the shared target) changes the protocol mid-run: soak.sh now runs a copy (RULES #149).
+- A test that starts `script`, bash or zsh reads the real start files unless it uses `haetty_testkit::isolated`: on pauli `~/.zshenv` put the installed claude first and the gate hung on two real Claude Code (RULES #151).
