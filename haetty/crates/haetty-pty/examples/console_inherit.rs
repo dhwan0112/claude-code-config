@@ -12,7 +12,9 @@
 //! when that output has not ended one second after the program was gone. With `lock` every start of either kind
 //! takes one mutex, so none happens inside another. The last line names the mode, the rounds, the threads' starts,
 //! the late rounds, the rounds whose output had not ended 16 s after, and the latest end; the exit code is 1 when a
-//! round was late. It writes no file, and what it started has ended when it returns.
+//! round was late. It writes no file. After the last round, what it started has ended when it returns. An error
+//! (exit code 3: no console, a program not started, or one not gone 10 s after its end) returns at once: the threads'
+//! `PING.EXE`s (about a second each) and a program that was not gone (up to 30 s) are left to end by themselves.
 
 #[cfg(not(windows))]
 fn main() {
