@@ -569,7 +569,35 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let panel = side(Some(&info), &rows, area, None);
     out.push((
         "workers",
-        Compose { tab_bar: Some(bar), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        Compose { tab_bar: Some(bar.clone()), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
+    let rows = [
+        crate::sidebar::WorkerRow {
+            text: format!("{} t1 Fix the parser · running", W::Running.glyph()),
+            session: "s1".into(),
+            ..Default::default()
+        },
+        crate::sidebar::WorkerRow {
+            text: format!("{} t2 Port the tests · verified", W::Verified.glyph()),
+            session: "s2".into(),
+            host: Some("pauli".into()),
+            blockers: Some("none".into()),
+            ..Default::default()
+        },
+        crate::sidebar::WorkerRow {
+            text: format!("{} t3 Update docs · running · host unreachable", W::Running.glyph()),
+            host: Some("dirac".into()),
+            agents: 1,
+            ..Default::default()
+        },
+    ];
+    let panel = side(Some(&info), &rows, area, None);
+    out.push((
+        "workers-host",
+        Compose { tab_bar: Some(bar.clone()), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
         None,
         None,
     ));
@@ -1830,6 +1858,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         tokens: None,
         question: None,
         summary: None,
+        host: None,
     }];
     let tools = haetty_cc::toolset::Toolset {
         root: "/home/kim/src/parser".into(),

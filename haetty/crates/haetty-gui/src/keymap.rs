@@ -49,6 +49,8 @@ pub enum Action {
     ReceiveMessages,
     /// Orchestrator (DESIGN.md §8): a task → a worker tab in a worktree.
     NewTask,
+    /// A task on another machine (stage R7): its host, then its title; the tab that opens runs `haetty task new --host`.
+    NewTaskOnHost,
     /// Send a message to the active worker (as a program, when it is ready).
     MessageWorker,
     /// `git worktree remove` for a task whose worker is closed.
@@ -109,6 +111,7 @@ impl Action {
             Action::Lessons => "lessons".into(),
             Action::ReceiveMessages => "receive_messages".into(),
             Action::NewTask => "new_task".into(),
+            Action::NewTaskOnHost => "new_task_on_host".into(),
             Action::MessageWorker => "message_worker".into(),
             Action::RemoveTaskWorktree => "remove_task_worktree".into(),
             Action::ToggleObserve => "toggle_observe".into(),
@@ -152,6 +155,7 @@ impl Action {
             Action::Lessons => "Lessons".into(),
             Action::ReceiveMessages => "Receive messages in this tab".into(),
             Action::NewTask => "New task (a worker in a git worktree)".into(),
+            Action::NewTaskOnHost => "New task on host…".into(),
             Action::MessageWorker => "Message the worker".into(),
             Action::RemoveTaskWorktree => "Remove a task's worktree".into(),
             Action::ToggleObserve => "Observing: allow or stop for this tab (haetty screen, haetty events)".into(),
@@ -193,6 +197,7 @@ impl Action {
             "lessons" => Action::Lessons,
             "receive_messages" => Action::ReceiveMessages,
             "new_task" => Action::NewTask,
+            "new_task_on_host" => Action::NewTaskOnHost,
             "message_worker" => Action::MessageWorker,
             "remove_task_worktree" => Action::RemoveTaskWorktree,
             "toggle_observe" => Action::ToggleObserve,
@@ -239,6 +244,7 @@ impl Action {
             Action::StatusPanelNarrower,
             Action::AttachDetached,
             Action::NewTask,
+            Action::NewTaskOnHost,
             Action::MessageWorker,
             Action::StopMessages,
             Action::ReceiveMessages,

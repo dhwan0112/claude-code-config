@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use crate::agentview::{self, AgentView};
 use crate::keymap::Chord;
 use haetty_proto::query::{GitScope, Query};
-use haetty_proto::wire::MessageState;
+use haetty_proto::wire::{Attention, MessageState};
 
 use crate::sidebar::{self, Hit, Section, WorkerRow};
 use crate::ui::Greys;
@@ -77,8 +77,12 @@ impl Win {
             .and_then(|n| n.split_once(':').map(|x| x.1.to_string()))
             .or_else(|| tab.git_branch.clone());
         let workers = match &tab.remote {
-            Some(r) => self.host_worker_rows(&r.host),
-            None => self.worker_rows(),
+            Some(r) => self.host_worker_rows(&r.host, false),
+            None => {
+                let mut rows = self.worker_rows();
+                rows.extend(self.other_host_rows());
+                rows
+            }
         };
         let hidden: Vec<Section> = [
             (Section::Agents, self.cfg.sidebar_agents),
@@ -131,18 +135,23 @@ impl Win {
         (rows, hits)
     }
 
-    /// A remote tab's Workers: the task records of its machine, each with the tab of that machine showing its worker
-    /// (when this window has one).
-    fn host_worker_rows(&self, host: &str) -> Vec<WorkerRow> {
+    /// The task records of a machine as Workers rows, with the state its daemon's sessions give (the last read: a
+    /// host that cannot be reached keeps it, marked), each with the tab of that machine showing its worker (when this
+    /// window has one). `named` puts the machine's name at the row's end (rows on another machine's tab need none).
+    fn host_worker_rows(&self, host: &str, named: bool) -> Vec<WorkerRow> {
         let Some(list) = self.host_tasks.get(host) else { return vec![] };
+        let live = self.host_sessions.get(host).map(Vec::as_slice).unwrap_or(&[]);
+        let up = self.link_of(host).is_some_and(|l| l.up().is_some());
         list.iter()
             .map(|t| {
                 let tab = self.tabs.iter().find(|x| {
                     x.remote.as_ref().is_some_and(|r| r.host == host)
                         && t.owns(&x.place().map(|p| super::osc7_path(&p)).unwrap_or_default(), &x.session.id)
                 });
+                let (glyph, name) = host_task_word(live, t);
+                let gone = if up { "" } else { " · host unreachable" };
                 WorkerRow {
-                    text: format!("{} {}", t.id, t.title),
+                    text: format!("{glyph} {} {} · {name}{gone}", t.id, t.title),
                     agents: tab
                         .and_then(|x| x.claude.as_ref())
                         .map_or(0, |c| c.workers.iter().filter(|a| a.ended_ms.is_none()).count()),
@@ -152,9 +161,68 @@ impl Win {
                     tokens: tab.and_then(|x| self.token_line_of(x)),
                     question: None,
                     summary: None,
+                    host: named.then(|| crate::hosts::short(host).to_string()),
                 }
             })
             .collect()
+    }
+
+    /// The Workers of every machine this window has task records of, after this machine's own.
+    fn other_host_rows(&self) -> Vec<WorkerRow> {
+        let mut hosts: Vec<&String> = self.host_tasks.keys().collect();
+        hosts.sort();
+        hosts.into_iter().flat_map(|h| self.host_worker_rows(h, true)).collect()
+    }
+
+    /// Asks every machine whose bridge is up for its task records, and reads its sessions off the UI thread.
+    fn ask_hosts(&mut self) {
+        let hosts: Vec<String> = self.links.iter().filter(|l| l.up().is_some()).map(|l| l.host.clone()).collect();
+        for h in hosts {
+            let Some(link) = self.link_of(&h) else { continue };
+            if let Some(c) = link.up() {
+                let _ = c.query(Query::ListTasks);
+            }
+            if self.host_reading.contains(&h) {
+                continue;
+            }
+            let Some(c) = link.shared() else { continue };
+            self.host_reading.insert(h.clone());
+            let proxy = self.proxy.clone();
+            let name = h.clone();
+            let spawned = std::thread::Builder::new().name("haetty-host-read".into()).spawn(move || {
+                let _ = proxy.send_event(UserEvent::HostSessions(name, c.list_sessions().ok()));
+            });
+            if spawned.is_err() {
+                self.host_reading.remove(&h);
+            }
+        }
+    }
+
+    /// A host's session list arrived (`None`: it did not answer; the last one stays). Ids and state words are logged
+    /// when a task's state changes, never titles.
+    pub(super) fn host_sessions_got(&mut self, host: String, list: Option<Vec<haetty_proto::SessionInfo>>) {
+        self.host_reading.remove(&host);
+        if let Some(v) = list {
+            if self.host_sessions.get(&host) != Some(&v) {
+                self.host_sessions.insert(host.clone(), v);
+                self.note_host_states(&host);
+                self.recompose();
+            }
+        }
+    }
+
+    /// Logs a worker's state word on a machine when it changes (ids and words only, never titles).
+    pub(super) fn note_host_states(&mut self, host: &str) {
+        let tasks = self.host_tasks.get(host).cloned().unwrap_or_default();
+        let live = self.host_sessions.get(host).cloned().unwrap_or_default();
+        for t in &tasks {
+            let now = host_task_word(&live, t).1;
+            let key = (host.to_string(), t.id.clone());
+            if self.host_seen.get(&key) != Some(&now) {
+                log::info!("remote {}: worker {} is {now}", crate::hosts::short(host), t.id);
+                self.host_seen.insert(key, now);
+            }
+        }
     }
 
     /// The Workers section: the orchestrator's tasks, each with the agents running in its worker tab.
@@ -184,6 +252,7 @@ impl Win {
                     summary: (!t.parent.is_empty() || !t.lesson.is_empty())
                         .then(|| t.briefing.clone())
                         .filter(|b| !b.is_empty()),
+                    host: None,
                 }
             })
             .collect()
@@ -461,9 +530,7 @@ impl Win {
     /// The task records again (a coordinator may have made one with `haetty task new`) and the worker sessions no
     /// window shows; true when either changed.
     pub(super) fn refresh_workers(&mut self) -> bool {
-        if self.tabs.get(self.active).is_some_and(|t| t.remote.is_some()) {
-            self.ask_tab(self.active, haetty_proto::query::Query::ListTasks);
-        }
+        self.ask_hosts();
         let tasks = self.local_tasks();
         let live = if tasks.is_empty() { vec![] } else { self.client.list_sessions().unwrap_or_default() };
         let detached: Vec<haetty_proto::SessionInfo> = live
@@ -597,6 +664,18 @@ fn proxy_missing() -> bool {
         cfg!(windows)
             && !haetty_proto::product::exe_path().with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE).is_file()
     })
+}
+
+/// The glyph and the word of a task of another machine, from that machine's sessions as last read.
+fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) -> (&'static str, &'static str) {
+    let s = crate::coord::task_session(t, live);
+    let asks = s.is_some_and(|s| s.state == haetty_proto::SessionState::Running && s.attention == Attention::Ask);
+    let st = crate::coord::task_state(s);
+    if asks {
+        ("?", "asks")
+    } else {
+        (st.glyph(), st.name())
+    }
 }
 
 #[cfg(test)]

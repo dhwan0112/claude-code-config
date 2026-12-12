@@ -99,7 +99,8 @@ impl Win {
                 if let Some(h) = host {
                     if self.host_tasks.get(&h) != Some(&v) {
                         log::info!("remote {}: {} task record(s)", crate::hosts::short(&h), v.len());
-                        self.host_tasks.insert(h, v);
+                        self.host_tasks.insert(h.clone(), v);
+                        self.note_host_states(&h);
                         self.recompose();
                     }
                 }

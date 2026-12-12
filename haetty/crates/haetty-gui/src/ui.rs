@@ -283,6 +283,8 @@ pub enum PaletteMode {
     /// New task, seven questions: title, description, scope, related files, model, effort (the optional ones may be
     /// blank), then repository and base (`prefill` is the start of the last one; `answers` are the first six).
     NewTask { step: u8, answers: Vec<String>, prefill: String },
+    /// A task on another machine (stage R7): step one picks a host with `daemon = yes`, step two takes the title.
+    HostTask { hosts: Vec<String>, host: Option<String> },
     /// A message for the active worker.
     Message,
     /// The person's answer to a session's `haetty ask` (stage PT): the asking session and the question's first line.
@@ -309,6 +311,8 @@ pub enum Pick {
     Rename(String),
     /// The new task's answers, and "repository base".
     NewTask(crate::tasks::Draft, String),
+    /// The host and the title of a task to make there.
+    HostTask(String, String),
     Message(String),
     /// The asking session and the answer.
     Answer(String, String),
@@ -358,6 +362,29 @@ impl Palette {
     pub fn new_task(prefill: String) -> Palette {
         let mode = PaletteMode::NewTask { step: 0, answers: Vec::new(), prefill };
         Palette { query: String::new(), selected: 0, mode }
+    }
+
+    pub fn host_task(hosts: Vec<String>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None } }
+    }
+
+    /// The hosts the typed words match.
+    fn host_matches(&self) -> Vec<String> {
+        let PaletteMode::HostTask { hosts, host: None } = &self.mode else { return vec![] };
+        hosts.iter().filter(|h| words_match(&self.query, h)).cloned().collect()
+    }
+
+    /// Host task, first Enter: the selected host is kept and the title is asked (true).
+    pub fn host_step(&mut self) -> bool {
+        let PaletteMode::HostTask { host: None, .. } = &self.mode else { return false };
+        if let Some(h) = self.host_matches().get(self.selected).cloned() {
+            if let PaletteMode::HostTask { host, .. } = &mut self.mode {
+                *host = Some(h);
+            }
+            self.query.clear();
+            self.selected = 0;
+        }
+        true
     }
 
     pub fn message() -> Palette {
@@ -461,6 +488,10 @@ impl Palette {
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
+            PaletteMode::HostTask { host: Some(h), .. } if !self.query.trim().is_empty() => {
+                Some(Pick::HostTask(h.clone(), self.query.trim().to_string()))
+            }
+            PaletteMode::HostTask { .. } => None,
             PaletteMode::Message => Some(Pick::Message(self.query.clone())),
             PaletteMode::Note { step: 0, .. } => None,
             PaletteMode::Note { note, incident, .. } => {
@@ -479,9 +510,11 @@ impl Palette {
             PaletteMode::Rename { .. }
             | PaletteMode::NameConversation { .. }
             | PaletteMode::NewTask { .. }
+            | PaletteMode::HostTask { host: Some(_), .. }
             | PaletteMode::Message
             | PaletteMode::Answer { .. } => 0,
             PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) => self.closed_matches().len(),
+            PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
             PaletteMode::Note { step: 0, .. } => 0,
             PaletteMode::Note { .. } | PaletteMode::Group { .. } => self.group_items().len(),
         };
@@ -543,6 +576,19 @@ impl Palette {
                 String::new(),
                 false,
             )],
+            PaletteMode::HostTask { host: None, hosts } if hosts.is_empty() => vec![(
+                "No host with `ssh-host.NAME.daemon = yes` in the config file.".to_string(),
+                String::new(),
+                false,
+            )],
+            PaletteMode::HostTask { host: None, .. } => {
+                self.host_matches().into_iter().map(|h| (h, "daemon".to_string(), true)).collect()
+            }
+            PaletteMode::HostTask { host: Some(h), .. } => vec![(
+                format!("Enter: a tab runs `haetty task new --host {h}` here (its repository there: ~/projects/NAME) · Esc: cancel"),
+                String::new(),
+                false,
+            )],
             PaletteMode::Message => {
                 vec![("Enter sends it as a program, only when the worker is ready".to_string(), String::new(), false)]
             }
@@ -579,6 +625,8 @@ impl Palette {
             PaletteMode::NewTask { step: 4, .. } => "Model (optional, blank: Claude Code's default): ",
             PaletteMode::NewTask { step: 5, .. } => "Effort (optional, blank: Claude Code's default): ",
             PaletteMode::NewTask { .. } => "Repository and base: ",
+            PaletteMode::HostTask { host: None, .. } => "Host: ",
+            PaletteMode::HostTask { .. } => "Task title: ",
             PaletteMode::Message => "To the worker: ",
             PaletteMode::Answer { .. } => "Answer: ",
             PaletteMode::Note { step: 0, .. } => "Correction: ",

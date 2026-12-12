@@ -75,7 +75,7 @@ pub enum State {
 
 pub struct Link {
     pub host: String,
-    pub client: Option<Client>,
+    pub client: Option<Arc<Client>>,
     pub state: State,
     pub tries: u32,
     /// ssh's last line on its terminal while connecting; shown, never logged.
@@ -117,10 +117,15 @@ impl Link {
 
     pub fn up(&self) -> Option<&Client> {
         if matches!(self.state, State::Up) {
-            self.client.as_ref()
+            self.client.as_deref()
         } else {
             None
         }
+    }
+
+    /// The client of a link that is up, for a thread of its own (the sidebar's reads of the host's sessions).
+    pub fn shared(&self) -> Option<Arc<Client>> {
+        self.up().and_then(|_| self.client.clone())
     }
 
     /// The line a tab of this host shows while it has no session.
@@ -189,7 +194,7 @@ impl Link {
     }
 
     pub fn connected(&mut self, client: Client) {
-        self.client = Some(client);
+        self.client = Some(Arc::new(client));
         self.state = State::Up;
         self.tries = 0;
         self.was_up = true;

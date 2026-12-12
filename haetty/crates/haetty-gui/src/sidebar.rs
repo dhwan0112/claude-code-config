@@ -88,6 +88,8 @@ pub struct WorkerRow {
     pub question: Option<String>,
     /// The summary a hand-over or an encode started from (its file).
     pub summary: Option<String>,
+    /// The machine of a worker made elsewhere (stage R7), shown dim at the row's end.
+    pub host: Option<String>,
 }
 
 /// The Lessons section (stage PL): counts read from the files, the groups waiting to be encoded, the reasons of their
@@ -268,7 +270,12 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         section_title(&mut o, Section::Workers, &format!("{} task(s)", m.workers.len()), folded(Section::Workers));
         if !folded(Section::Workers) {
             for wr in m.workers {
-                let n = if wr.agents > 0 { format!("{} agents", wr.agents) } else { String::new() };
+                let n = match (&wr.host, wr.agents) {
+                    (Some(h), 0) => h.clone(),
+                    (Some(h), a) => format!("{h} · {a} agents"),
+                    (None, 0) => String::new(),
+                    (None, a) => format!("{a} agents"),
+                };
                 o.line(0, &[(&wr.text, g.normal, false)], Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
                 if let Some(q) = &wr.question {
                     let hit = Some(Hit::Answer(wr.session.clone()));

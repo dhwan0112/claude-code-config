@@ -59,6 +59,8 @@ Stages:
   - The session browser's empty first open (R3; `sessions.ps1`'s `open`): fixed by R4 (0.9.0); run `-Only sessions` again.
   - R4·R5 (2026-12-12): reference frame `sessions-hosts-overlay` (new); `haetty remote install` from a Windows window
     (its ssh now without a console window, as `remote check`'s: no passphrase question there).
+  - R7 (2026-12-12): reference frame `workers-host` (new); `task new --host`, `handoff --host`, `wait worker --host`
+    and "New task on host…" use `ssh.exe` and a POSIX shell on the remote only: check them against a Linux remote.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

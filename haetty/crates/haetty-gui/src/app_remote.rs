@@ -292,6 +292,13 @@ impl Win {
         if let Some(k) = self.links.iter().position(|l| l.host == host) {
             if matches!(self.links[k].state, State::Up) {
                 self.links[k].lost(Instant::now());
+                let kept = self.host_tasks.get(host).map_or(0, Vec::len);
+                if kept > 0 {
+                    log::info!(
+                        "remote {}: {kept} worker(s) keep their last state (host unreachable)",
+                        crate::hosts::short(host)
+                    );
+                }
                 log::info!(
                     "remote {}: connection lost, the next try in {} s",
                     crate::hosts::short(host),
@@ -320,6 +327,10 @@ impl Win {
         self.links.retain(|l| used.contains(&l.host));
         if self.links.len() != before {
             log::info!("remote: {} bridge(s) without a tab closed", before - self.links.len());
+            let kept: Vec<String> = self.links.iter().map(|l| l.host.clone()).collect();
+            self.host_tasks.retain(|h, _| kept.contains(h));
+            self.host_sessions.retain(|h, _| kept.contains(h));
+            self.host_seen.retain(|(h, _), _| kept.contains(h));
         }
         let wanted: Vec<String> =
             self.tabs.iter().filter_map(|t| t.remote.as_ref()).filter(|r| !r.live).map(|r| r.host.clone()).collect();

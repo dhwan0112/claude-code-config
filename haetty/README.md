@@ -186,6 +186,7 @@ settings); plain Ctrl+letter keys go to the program.
 | Detach tab (keeps running) | — (palette) | `detach_tab` |
 | Attach detached sessions | — (palette) | `attach_detached` |
 | New task (a worker in a git worktree) | — (palette) | `new_task` |
+| New task on host… | — (palette) | `new_task_on_host` |
 | Message the worker | — (palette) | `message_worker` |
 | Remove a task's worktree | — (palette) | `remove_task_worktree` |
 | Sidebar: show or hide (narrow window: over the terminal) | Ctrl+Shift+S | `status_panel` |

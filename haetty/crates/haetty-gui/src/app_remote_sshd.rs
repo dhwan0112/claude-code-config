@@ -280,7 +280,7 @@ impl Window {
                 }
             }
         }
-        let gone = self.link.client.as_ref().is_none_or(Client::is_lost);
+        let gone = self.link.client.as_ref().is_none_or(|c| c.is_lost());
         if (ended && gone) || self.link.tick(now) {
             if matches!(self.link.state, State::Up) {
                 self.link.lost(now);

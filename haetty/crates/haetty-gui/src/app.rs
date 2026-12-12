@@ -90,6 +90,8 @@ pub enum UserEvent {
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     /// A daemon's answer about its machine's files (stage R3): the host (`None`: this machine), the answer.
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
+    /// A host's session list read off the UI thread (stage R7): the host, the list (`None`: not answered).
+    HostSessions(String, Option<Vec<SessionInfo>>),
 }
 
 #[derive(Debug)]
@@ -468,6 +470,11 @@ struct Win {
     tokens_at: Option<Instant>,
     /// The task records of other machines, for a remote tab's Workers (stage R3).
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
+    /// The sessions of other machines' daemons as last read, for their tasks' states (stage R7), and the hosts with a
+    /// read under way.
+    host_sessions: std::collections::HashMap<String, Vec<SessionInfo>>,
+    host_reading: std::collections::HashSet<String>,
+    host_seen: std::collections::HashMap<(String, String), &'static str>,
     last: app_last::Last,
     /// `token-status` (the config's), read when the window is made.
     token_status: bool,
@@ -677,6 +684,9 @@ impl App {
             token_totals: std::collections::HashMap::new(),
             tokens_at: None,
             host_tasks: std::collections::HashMap::new(),
+            host_sessions: std::collections::HashMap::new(),
+            host_reading: std::collections::HashSet::new(),
+            host_seen: std::collections::HashMap::new(),
             last: app_last::Last::default(),
             token_status: self.opts.config.token_status,
             clear_hint: self.opts.config.clear_hint,
@@ -1877,6 +1887,12 @@ impl Win {
                 self.palette = Some(Palette::new_task(prefill));
                 self.recompose();
             }
+            Action::NewTaskOnHost => {
+                let hosts: Vec<String> =
+                    self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
+                self.palette = Some(Palette::host_task(hosts));
+                self.recompose();
+            }
             Action::MessageWorker => {
                 if self.tab().task.is_none() {
                     self.show_hint("not a worker tab (palette: New task)".into());
@@ -2650,7 +2666,7 @@ impl Win {
         let plain = !chord.ctrl && !chord.alt && !chord.sup;
         match chord.key.as_str() {
             "escape" => self.palette = None,
-            "enter" if p.task_step() || p.note_step() => {}
+            "enter" if p.task_step() || p.note_step() || p.host_step() => {}
             "tab" if p.toggle_incident() => {}
             "enter" => {
                 let pick = p.current();
@@ -2710,6 +2726,23 @@ impl Win {
                         };
                         self.recompose();
                         self.show_hint(note);
+                        return;
+                    }
+                    Some(Pick::HostTask(host, title)) => {
+                        self.recompose();
+                        let me = std::env::current_exe()
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| "haetty".into());
+                        let args = ["task", "new", "--host", host.as_str(), "--title", title.as_str()];
+                        let spec = TabSpec {
+                            program: me,
+                            args: args.iter().map(|a| a.to_string()).collect(),
+                            ..TabSpec::default()
+                        };
+                        log::info!("remote {}: task new offered in a new tab", crate::hosts::short(&host));
+                        if let Err(e) = self.open_spec(spec) {
+                            self.show_hint(format!("not started: {e}"));
+                        }
                         return;
                     }
                     Some(Pick::NewTask(draft, place)) => {
@@ -3124,6 +3157,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Answer(host, a) => {
                 win.answered(host, *a);
+                return;
+            }
+            UserEvent::HostSessions(host, list) => {
+                win.host_sessions_got(host, list);
                 return;
             }
         };
