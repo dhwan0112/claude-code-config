@@ -75,6 +75,9 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   programs: the MSYS runtime starts every program outside such a job (PW3).
 - Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
   a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
+- Windows: a `std::process::Command` started while `Console::start` starts its program inherits that program's
+  pipe ends and keeps its output open after it ended (PW5 F1, 12 % of rounds in `examples/console_inherit.rs`):
+  tests start programs through `haetty_testkit::platform::starting`; the product's case is open.
 - Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
   script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).

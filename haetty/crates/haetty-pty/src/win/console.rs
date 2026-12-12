@@ -221,6 +221,12 @@ mod tests {
         [own, shipped]
     }
 
+    /// Starts `spec` on `console` as no program of this test process starts: a program started in that moment would
+    /// keep the new program's pipes open ([`haetty_testkit::platform::starting`]).
+    fn start(console: &Console, spec: &CommandSpec) -> Piped {
+        haetty_testkit::platform::starting(|| console.start(spec)).unwrap()
+    }
+
     fn handles() -> u32 {
         let mut count = 0u32;
         assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0, "GetProcessHandleCount");
@@ -251,7 +257,7 @@ mod tests {
                 "--prompt",
                 "Enter passphrase {n} for key: ",
             ]);
-            let Piped { program, mut stdin, stdout, stderr: _stderr } = console.start(&spec).unwrap();
+            let Piped { program, mut stdin, stdout, stderr: _stderr } = start(&console, &spec);
             let host = console.describe().to_string();
             assert!(
                 shown.shows("passphrase 1 for key", 1, 20),
@@ -301,16 +307,10 @@ mod tests {
             for wait_for_the_question in [true, false] {
                 let (console, out, _keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
-                let Piped { program, stdin: _stdin, stdout, stderr } = console
-                    .start(&CommandSpec::new(&exe).args([
-                        "--secret",
-                        "s",
-                        "--prompt",
-                        "passphrase for key: ",
-                        "--slow",
-                        "30",
-                    ]))
-                    .unwrap();
+                let Piped { program, stdin: _stdin, stdout, stderr } = start(
+                    &console,
+                    &CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]),
+                );
                 let host = console.describe().to_string();
                 if wait_for_the_question {
                     assert!(
@@ -350,7 +350,7 @@ mod tests {
                 }
                 let (console, out, keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
-                let Piped { program, .. } = console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                let Piped { program, .. } = start(&console, &CommandSpec::new(&exe).args(["--secret", "s"]));
                 if round % 3 == 0 {
                     assert!(
                         shown.shows(QUESTION, 1, 20),
@@ -385,12 +385,14 @@ mod tests {
     fn consoles_opened_and_closed_in_a_row_leave_nothing() {
         let dir = haetty_testkit::run_dir("console-row");
         fake::asking(&dir.join("asking.exe"));
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut alone = std::process::Command::new(std::env::current_exe().unwrap());
+        alone
             .args(["--exact", "win::console::tests::opens_and_closes_consoles_in_a_row", "--nocapture"])
             .env(ALONE, &dir)
             .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let out = haetty_testkit::platform::starting(|| alone.spawn()).and_then(|c| c.wait_with_output()).unwrap();
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success(), "{said}");
         let rows: Vec<&str> = said.lines().filter(|l| l.contains("30 consoles")).collect();

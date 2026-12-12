@@ -255,7 +255,8 @@ fn compiled(name: &str, source: &str) -> Vec<u8> {
     let (cs, exe) = (dir.join(format!("{name}.cs")), dir.join(format!("{name}.exe")));
     std::fs::write(crate::check(&cs), source).unwrap();
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
-    let out = Command::new(powershell())
+    let mut compile = Command::new(powershell());
+    compile
         .args(["-NoProfile", "-NonInteractive", "-Command"])
         .arg(format!(
             "Add-Type -TypeDefinition ([IO.File]::ReadAllText('{}')) -OutputAssembly '{}' -OutputType ConsoleApplication",
@@ -263,8 +264,9 @@ fn compiled(name: &str, source: &str) -> Vec<u8> {
             q(crate::check(&exe))
         ))
         .stdin(Stdio::null())
-        .output()
-        .expect("powershell.exe");
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = crate::platform::starting(|| compile.spawn()).and_then(|c| c.wait_with_output()).expect("powershell.exe");
     let bytes = std::fs::read(&exe).unwrap_or_else(|e| {
         panic!(
             "the fake program {name} was not built ({e}): {}{}",
