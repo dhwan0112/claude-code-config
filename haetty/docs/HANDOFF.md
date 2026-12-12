@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress (resume point 2026-12-12 ~20:00):** R4·R5 merged (`1860f69`, 0.9.0 candidate `4abb43c` passed). Branches not on `main` yet: `haetty/pw5-merge` (`cb75157` the PW5 merge, `16fcf47` two Linux test fixes; run-all passed but leftovers caught R6's daemon; soaks and `check-range origin/main..16fcf47` running; pushed PW5 commits red on Linux are recorded, not listed), `haetty/proxy-shell` (`5edb969`, RULES #151: tests' shells isolated; on pw5-merge), `haetty/r6-agent` (`4414ae5`, R6 record), `haetty/r7-agent` (`06c2155`, `35daa30`; its PW line `workers-host` to add). Next: push pw5-merge then proxy-shell to `main`, merge R6 and R7 (rebased), PW5 merge record; stop after R7.
+
 ## 1. Current state
 
 - **0.9.0 candidate = `4abb43c`** (R3, R4·R5, protocol 27; `CANDIDATE 4abb43c: PASS` 2026-12-12; record
