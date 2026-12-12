@@ -162,6 +162,7 @@ struct Answer {
 fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
     let mut c = Command::new("ssh");
     c.args(crate::hosts::config_args()).args(["-T", "--", host]).arg(cmd);
+    crate::hosts::without_console_window(&mut c);
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("{host}: ssh: {e}"))?;
     if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {

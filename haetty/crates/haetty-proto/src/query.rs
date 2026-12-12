@@ -366,6 +366,6 @@ pub fn load_tasks(dir: &Path) -> Vec<Task> {
         .filter(|e| e.path().extension().is_some_and(|x| x == "task"))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok().and_then(|s| parse_task(&s)))
         .collect();
-    v.sort_by_key(|t| task_number(&t.id));
+    v.sort_by(|a, b| task_number(&a.id).cmp(&task_number(&b.id)).then_with(|| a.id.cmp(&b.id)));
     v
 }
