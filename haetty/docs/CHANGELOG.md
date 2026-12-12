@@ -1,5 +1,57 @@
 # Changelog
 
+## After 0.8.0: Windows work (branch `windows/2026-12-06-pw5`, not merged yet)
+
+The Windows PC's fifth session (`docs/history/2026-12-06-pw5.md`), on `main` at `6682981` with `8503d51` merged;
+kramers merges it and gives it a version. Checked on Windows 11 (build 26300) with haetty built natively there.
+Protocol 27, unchanged.
+
+**New on Windows:** `haetty bridge` runs on Windows (over the daemon's named pipe), so a Windows machine can be a
+remote of another window; `ssh-host.NAME.shell = posix | cmd | powershell` says which shell a host's login runs
+(Windows' own OpenSSH server runs `cmd.exe` unless its `DefaultShell` says otherwise; default `posix`). Remote-daemon
+tabs open from a Windows window. A remote tab's `ssh.exe` gets a console of its own without a window: its questions
+(a password, a key's passphrase, a host key) appear on the tab's line and are answered there, and a given-up attempt
+is ended by its handle. `tailscale.exe` is found on `PATH` or in `%ProgramFiles%\Tailscale`, and a stopped service
+says "Tailscale service not running"; a change runs without `sudo`.
+
+**Fixes (Linux and Windows; found on Windows, not run on Linux):** haetty takes Claude Code's folder from
+`CLAUDE_CONFIG_DIR`, else `USERPROFILE`, and `HOME` only without one (on Windows it read `HOME` first, so a `HOME`
+set for Git or MSYS pointed it at another folder than Claude Code's). The Hosts list reads the configuration of the
+ssh that will be started. A lessons lock whose old file Windows is still deleting is no longer taken for a stale
+lock.
+
+**Fixes (Windows):** a release `haetty.exe` no longer opens a console window for `ssh -G`, `tailscale` and `haetty
+remote check`'s ssh (the remote check gives up after 30 s and says so). The git views of a tab (R3's queries) work
+with Windows paths. A Git Bash tab's `/c/...` folder (OSC 7) is read as `C:\...`; a remote tab keeps its spelling.
+The lessons view's `git show` and `haetty run` open no console window either.
+
+**Windows, verified:** the gate (fail=0 as an administrator and not, 595 tests each); without a
+window: SSH tabs against a test sshd through Windows' own `ssh.exe` and Git's (`ssh.ps1` 50 of 50), Tailscale with
+a fake `tailscale.exe` (`tailscale.ps1` 26 of 26), remote-daemon tabs (`remote.ps1` 23 of 23), the bridge
+(`bridge.ps1` 4 of 4, a megabyte each way), ssh's questions (100 attempts per host leave nothing), OSC 7501 records
+through both console hosts (20 of 20, as an administrator and not), the claude proxy's `PATH` (`proxy-tab.ps1` 104 of
+104); in a window that is not elevated, on the branch's base: `focus-probe`, `tabs`, `orchestrator`, `settings`,
+`diff`, `sidebar`, `coordinator`, `select`, `inline-diff`, `messages`, `title-save`, `real-claude`, `lessons`,
+`kill-shells`, `update`, the two ten-minute soaks; elevated: `connections` (18 of 18, its first run).
+
+**Windows, unverified:** every window half added here (the Hosts screen with SSH tabs, Tailscale and OSC 7501 marks
+through ConPTY, remote-daemon tabs); the four real Claude Code runs (the editor server, Ctrl+C in a proxied tab,
+`haetty mcp`, an npm `claude.cmd` worker); the one-hour soak (the session job object, the install lock, the
+batch-file command line, a remote tab's `ssh.exe` console); a real night's soak; a display scale other than 100 %;
+real devices: a Linux remote from a Windows window, Windows' own OpenSSH server as a remote, a host that asks a
+password or OTP, the real Tailscale, a real Claude Code with `HOME` and `USERPROFILE` apart.
+
+**Windows, known problems:** a tab closed as soon as it opens, or while its shell is starting a program (a Git Bash
+tab in its first half second, a window closed right after it restored its tabs), can leave a program and its console
+host behind without a window, or show a system "Application Error (0xc0000142)" dialog (measured, not fixed). The
+session browser's first open in a window is empty until the daemon answers (since R3, every platform; kramers fixes
+it). Under Windows' own console host OSC 7501's probe goes unanswered (OSC 7501 records pass; haetty's own console
+host answers). Git's MSYS `ssh.exe` first on `PATH` cannot show its questions on a remote tab's line. A release
+`haetty remote check` cannot ask a passphrase, password or host-key question. A Windows host behind a POSIX sshd
+(MSYS, Cygwin) gets no remote tabs. A hook or statusline payload with a byte order mark (Windows PowerShell 5.1) is
+refused. A program that the window starts at the instant a remote tab's `ssh.exe` starts can keep that tab's
+link from ending until the program ends (measured with `examples/console_inherit.rs`, not fixed).
+
 ## 0.8.0 (2026-12-05, candidate)
 
 **Protocol 25** (R0): a 0.8.0 daemon and 0.7.x windows and commands refuse each other with both versions (checked
