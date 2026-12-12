@@ -245,9 +245,10 @@ reconnecting until its `--until` time ends (exit 124 as today), never reporting 
 **Claude not logged in on the remote.** haetty moves no credentials (NORTH-STAR conditions; CLAUDE.md). A remote claude
 without a login shows its own login screen in the worker's tab; the worker never finishes a turn, so its Workers line
 stays at the start-up state (today's `no_report`, "open the tab") — the person opens the tab and logs in there, as with
-the folder-trust question. Whether Claude Code sends any hook before login is not known (unverified; R7 checks it once
-with a real claude in an isolated HOME without credentials: no turn, no tokens). The line could then say "not logged
-in" where the hooks or the screen allow knowing it; haetty does not guess.
+the folder-trust question. R7 ran one real claude (2.1.346) in an isolated HOME without credentials: it starts with its
+first-run theme picker ("Let's get started", before any login screen), no hook arrived, the Workers line stayed
+`no_report`, no turn, no tokens (`scripts/e2e/real-claude-login.sh`, not in run-all). The line therefore cannot say "not
+logged in" from hooks; haetty does not guess from the screen either.
 
 **Hidden tabs and the observe rule.** The local GUI's bridge is Control (the person; §14.5), so it sees every remote
 worker, as `haetty workers` sees every local one. A tool on `bridge --observe` or `haetty mcp` sees remote workers only

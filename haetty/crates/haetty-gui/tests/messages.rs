@@ -255,6 +255,11 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
         ("haetty-cc/src/msg.rs", include_str!("../../haetty-cc/src/msg.rs")),
         ("haetty-daemon/src/messages.rs", include_str!("../../haetty-daemon/src/messages.rs")),
         ("haetty-gui/src/msgcli.rs", include_str!("../src/msgcli.rs")),
+        ("haetty-gui/src/hostrun.rs", include_str!("../src/hostrun.rs")),
+        ("haetty-gui/src/coord.rs", include_str!("../src/coord.rs")),
+        ("haetty-gui/src/wait.rs", include_str!("../src/wait.rs")),
+        ("haetty-gui/src/remote.rs", include_str!("../src/remote.rs")),
+        ("haetty-gui/src/remote_install.rs", include_str!("../src/remote_install.rs")),
     ] {
         assert!(!src.contains("Origin::Human"), "{name} must not send Human input");
     }

@@ -153,13 +153,13 @@ pub fn parse_sums(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-struct Answer {
-    code: i32,
-    out: String,
-    err: String,
+pub(crate) struct Answer {
+    pub(crate) code: i32,
+    pub(crate) out: String,
+    pub(crate) err: String,
 }
 
-fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
+pub(crate) fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
     let mut c = Command::new("ssh");
     c.args(crate::hosts::config_args()).args(["-T", "--", host]).arg(cmd);
     crate::hosts::without_console_window(&mut c);

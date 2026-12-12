@@ -137,6 +137,8 @@ pub struct WorkerWait {
     /// `None`: any task.
     pub task: Option<String>,
     pub until: Vec<String>,
+    /// `--host HOST`: the wait runs on that machine (stage R7).
+    pub host: Option<String>,
 }
 
 impl WorkerWait {
@@ -146,12 +148,16 @@ impl WorkerWait {
             [t, rest @ ..] if !t.starts_with('-') => (Some(t.to_string()), rest),
             _ => return None,
         };
-        let until = match rest {
-            [] => vec![],
-            ["--until", list] => list.split(',').map(str::to_string).collect(),
-            _ => return None,
-        };
-        until.iter().all(|w| WORDS.contains(&w.as_str())).then_some(WorkerWait { task, until })
+        let (mut until, mut host) = (vec![], None);
+        let mut it = rest.iter();
+        while let Some(flag) = it.next() {
+            match (*flag, it.next()) {
+                ("--until", Some(list)) if until.is_empty() => until = list.split(',').map(str::to_string).collect(),
+                ("--host", Some(h)) if host.is_none() && crate::hostrun::host_ok(h) => host = Some(h.to_string()),
+                _ => return None,
+            }
+        }
+        until.iter().all(|w| WORDS.contains(&w.as_str())).then_some(WorkerWait { task, until, host })
     }
 
     pub fn describe(&self) -> String {
@@ -187,6 +193,9 @@ impl WorkerWait {
 
 /// Waits for `w`, looking once a second; the line to print and the exit code (0, 124 on timeout, 1 on an error).
 pub fn wait_worker(w: &WorkerWait, timeout: Duration) -> (String, i32) {
+    if let Some(h) = &w.host {
+        return crate::hostrun::wait_worker(w, h, timeout);
+    }
     let t0 = Instant::now();
     let mut seen = vec![];
     loop {
@@ -217,10 +226,12 @@ pub struct NewTask {
     pub json: bool,
     /// The session that made the task (`haetty handoff --to worktree`); else this process's tab, when it has one.
     pub parent: Option<String>,
+    /// `--host HOST`: made on that machine by its own haetty (stage R7).
+    pub host: Option<String>,
 }
 
 pub const TASK_USAGE: &str = "usage: haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] \
-     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--json]";
+     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST] [--json]";
 
 pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
     let Some((first, rest)) = args.split_first() else { return Err(TASK_USAGE.into()) };
@@ -244,6 +255,7 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
             "--effort" => n.draft.effort = v,
             "--repo" => n.repo = Some(v),
             "--base" => n.base = Some(v),
+            "--host" if crate::hostrun::host_ok(&v) => n.host = Some(v),
             _ => return Err(TASK_USAGE.into()),
         }
     }
@@ -255,7 +267,7 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
 
 const MAX_BRIEF: u64 = 64 << 10;
 
-fn read_brief(path: &str) -> Result<String, String> {
+pub(crate) fn read_brief(path: &str) -> Result<String, String> {
     use std::io::Read as _;
     let mut s = String::new();
     let r = if path == "-" {
@@ -297,6 +309,9 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
 /// them, but detached: no window changes; the person opens it from the sidebar's Workers or "Attach detached sessions".
 /// Never starts a daemon.
 pub fn task_new(n: &NewTask) -> (String, i32) {
+    if let Some(h) = &n.host {
+        return crate::hostrun::task_new(n, h);
+    }
     match make(n) {
         Ok((t, sid, observable)) => {
             if n.json {

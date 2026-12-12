@@ -45,6 +45,7 @@ mod font;
 mod geom;
 mod gitview;
 mod help;
+mod hostrun;
 mod hosts;
 mod hostview;
 mod icon;

@@ -24,7 +24,7 @@ pub const ASK_TIMEOUT: u64 = 110;
 
 pub const ASK_USAGE: &str = "usage: haetty ask [--to SESSION|TASK] [--timeout SECONDS] QUESTION";
 pub const HANDOFF_USAGE: &str =
-    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE]";
+    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST] [--repo DIR]";
 
 #[derive(Debug, PartialEq)]
 pub enum Send {
@@ -113,10 +113,14 @@ pub struct Handoff {
     pub to: Where,
     pub model: String,
     pub summary: Option<String>,
+    /// `--host HOST`: the new session is made on that machine (stage R7).
+    pub host: Option<String>,
+    /// The folder the new session or worktree starts from, when this session has none (a summary sent from another machine).
+    pub repo: Option<String>,
 }
 
 pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
-    let mut h = Handoff { to: Where::NewTab, model: String::new(), summary: None };
+    let mut h = Handoff { to: Where::NewTab, model: String::new(), summary: None, host: None, repo: None };
     let mut it = args.iter();
     while let Some(x) = it.next() {
         let v = it.next().ok_or(HANDOFF_USAGE)?;
@@ -131,6 +135,8 @@ pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
             }
             "--model" => h.model = tasks::flag_value(v).map_err(|e| format!("--model: {e}"))?,
             "--summary" => h.summary = Some(v.clone()),
+            "--host" if crate::hostrun::host_ok(v) => h.host = Some(v.clone()),
+            "--repo" if !v.is_empty() => h.repo = Some(v.clone()),
             _ => return Err(HANDOFF_USAGE.into()),
         }
     }
@@ -342,7 +348,7 @@ pub fn handoff(h: &Handoff) -> (String, i32) {
     }
 }
 
-fn where_word(w: Where) -> &'static str {
+pub(crate) fn where_word(w: Where) -> &'static str {
     match w {
         Where::NewTab => "new-tab",
         Where::NewWindow => "new-window",
@@ -363,42 +369,63 @@ fn command_word(path: &str) -> String {
 }
 
 fn handoff_inner(h: &Handoff) -> Result<String, String> {
+    if let (Some(host), Some(summary)) = (&h.host, &h.summary) {
+        let text = read_text(summary)?;
+        if text.trim().is_empty() {
+            return Err(format!("{summary} is empty"));
+        }
+        let (out, code) = crate::hostrun::handoff(h, host, &text);
+        return if code == 0 { Ok(out) } else { Err(out) };
+    }
     let c = connect("handoff")?;
     let list = c.list_sessions().map_err(|e| e.to_string())?;
-    let me = own_session(&list).ok_or("run it in a haetty tab")?;
+    let me = own_session(&list);
     let dir = haetty_proto::paths::state_dir().join("handoffs");
     let Some(summary) = &h.summary else {
+        let me = me.ok_or("run it in a haetty tab")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{me}-{}.md", now_ms()));
-        let model = if h.model.is_empty() { String::new() } else { format!(" --model {}", h.model) };
-        let text = msg::handoff_request(&command_word(&path.to_string_lossy()), where_word(h.to), &model);
+        let mut flags = if h.model.is_empty() { String::new() } else { format!(" --model {}", h.model) };
+        if let Some(host) = &h.host {
+            flags.push_str(&format!(" --host {host}"));
+        }
+        if let Some(repo) = &h.repo {
+            flags.push_str(&format!(" --repo {}", command_word(repo)));
+        }
+        let text = msg::handoff_request(&command_word(&path.to_string_lossy()), where_word(h.to), &flags);
         let id = c.send_message(Some(&me), "", Some(&me), false, &text).map_err(|e| e.to_string())??;
         return Ok(format!(
             "message {id}: this session writes the hand-over summary to {} when its turn ends, then starts the new session",
             path.display()
         ));
     };
+    if me.is_none() && summary != "-" {
+        return Err("run it in a haetty tab".into());
+    }
     let text = read_text(summary)?;
     if text.trim().is_empty() {
         return Err(format!("{summary} is empty"));
     }
     let tasks_dir = tasks::dir();
-    let mine = list.iter().find(|s| s.id == me).cloned().ok_or("this session is gone")?;
-    let folder = {
-        let f = crate::app::osc7_path(&mine.cwd);
-        if f.is_empty() {
-            std::env::current_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned()
-        } else {
-            f
+    let folder = match (&h.repo, me.as_ref().and_then(|m| list.iter().find(|s| &s.id == m))) {
+        (Some(r), _) => r.clone(),
+        (None, mine) => {
+            let f = mine.map(|s| crate::app::osc7_path(&s.cwd)).unwrap_or_default();
+            if f.is_empty() {
+                std::env::current_dir().map_err(|e| e.to_string())?.to_string_lossy().into_owned()
+            } else {
+                f
+            }
         }
     };
     let first = msg::first_line(text.trim_start().trim_start_matches(['#', ' ']));
     let title = format!("handoff: {first}");
+    let parent = me.clone().unwrap_or_default();
     if h.to == Where::Worktree {
         let n = crate::coord::NewTask {
             draft: tasks::Draft { title, description: text, model: h.model.clone(), ..Default::default() },
             repo: Some(folder),
-            parent: Some(me.clone()),
+            parent: me.clone(),
             ..Default::default()
         };
         let (t, sid, _) = crate::coord::make(&n)?;
@@ -406,6 +433,9 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
             "{} on {} in {}: session {sid}, detached (open it from the sidebar's Workers); wait: haetty wait worker {}",
             t.id, t.branch, t.worktree, t.id
         ));
+    }
+    if h.to == Where::NewWindow && me.is_none() {
+        return Err("--to new-window needs a haetty tab here".into());
     }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let id = tasks::next_id(&tasks_dir);
@@ -419,7 +449,7 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
         repo: folder.clone(),
         briefing: file.to_string_lossy().into_owned(),
         created_ms: now_ms(),
-        parent: me.clone(),
+        parent: parent.clone(),
         ..Default::default()
     };
     let (cfg, _) = crate::config::reread(&[]);
@@ -429,15 +459,15 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
         eprintln!("haetty: {note}");
     }
     let mut args = tasks::worker_args(base_args, &t);
-    args.push(msg::handoff_prompt(&id, &me, &file.to_string_lossy(), &text));
-    let (spec, observe) = crate::coord::spec(&cfg, program, args, &folder, Some(&me));
+    args.push(msg::handoff_prompt(&id, &parent, &file.to_string_lossy(), &text));
+    let (spec, observe) = crate::coord::spec(&cfg, program, args, &folder, me.as_deref());
     let sid = c.create(spec).map_err(|e| format!("the new session did not start: {e}"))?;
     if observe {
         let _ = c.set_observable(&sid, true);
     }
     t.session = sid.clone();
     tasks::save(&tasks_dir, &t).map_err(|e| e.to_string())?;
-    log::info!("handoff: task {id}, session {sid}, parent {me}");
+    log::info!("handoff: task {id}, session {sid}, parent {parent}");
     let shown = if h.to == Where::NewWindow {
         crate::coord::open_window(&sid).map(|_| "in a new window".to_string())?
     } else {
@@ -488,7 +518,7 @@ mod tests {
         assert!(parse_ask(&v(&["--to", "t1"])).is_err(), "a question is needed");
         assert_eq!(
             parse_handoff(&v(&["--to", "worktree", "--model", "haiku"])),
-            Ok(Handoff { to: Where::Worktree, model: "haiku".into(), summary: None })
+            Ok(Handoff { to: Where::Worktree, model: "haiku".into(), summary: None, host: None, repo: None })
         );
         assert!(parse_handoff(&v(&["--to", "elsewhere"])).is_err());
         assert!(parse_handoff(&v(&["--model", "-x"])).is_err());
@@ -498,12 +528,18 @@ mod tests {
     fn a_hand_over_to_a_new_window_on_the_command_line() {
         assert_eq!(
             parse_handoff(&v(&["--to", "new-window"])),
-            Ok(Handoff { to: Where::NewWindow, model: String::new(), summary: None })
+            Ok(Handoff { to: Where::NewWindow, model: String::new(), summary: None, host: None, repo: None })
         );
         let file = r"C:\Users\someone\새 폴더 a\요약.md";
         assert_eq!(
             parse_handoff(&v(&["--summary", file, "--model", "haiku", "--to", "new-window"])),
-            Ok(Handoff { to: Where::NewWindow, model: "haiku".into(), summary: Some(file.into()) })
+            Ok(Handoff {
+                to: Where::NewWindow,
+                model: "haiku".into(),
+                summary: Some(file.into()),
+                host: None,
+                repo: None
+            })
         );
         assert_eq!(where_word(Where::NewWindow), "new-window");
         for bad in [

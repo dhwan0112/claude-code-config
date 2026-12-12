@@ -68,7 +68,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "wait",
-        usage: "haetty wait pid PID | file PATH (--contains TEXT | --changed) | screen SESSION --contains TEXT | event SESSION (--stop | --permission) | worker (ID | any) [--until STATE,...] [--timeout SECONDS]",
+        usage: "haetty wait pid PID | file PATH (--contains TEXT | --changed) | screen SESSION --contains TEXT | event SESSION (--stop | --permission) | worker (ID | any) [--until STATE,...] [--host HOST] [--timeout SECONDS]",
         about: "wait for one thing and print one line: a process ends, a file has text or changes, an observable tab shows text, its turn ends or waits for a permission answer, or a worker's state changes (exit 124 on timeout, 3 when not observable)",
         options: &[
             ("--contains TEXT", "the text to wait for (files and screens)"),
@@ -76,6 +76,7 @@ pub const SUBS: &[Sub] = &[
             ("--stop", "the tab's turn ends after the wait starts (Stop or StopFailure)"),
             ("--permission", "the tab asks for a permission answer (at once when it is asking now)"),
             ("--until STATE,...", "worker: one of these states (now or later) instead of any change; the words of haetty workers"),
+            ("--host HOST", "worker: wait on that machine (ssh, again after a drop until the time ends)"),
             ("--timeout SECONDS", "give up after this long (default 600)"),
         ],
     },
@@ -126,7 +127,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "task",
-        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--json]",
+        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST] [--json]",
         about: "make an orchestrator task and its worker, as the palette's New task does; the worker session stays detached until the person opens it in the window",
         options: &[
             ("--title TEXT", "the task's title (needed)"),
@@ -135,7 +136,8 @@ pub const SUBS: &[Sub] = &[
             ("--related TEXT", "files to start from"),
             ("--model MODEL", "Claude Code's --model for the worker"),
             ("--effort LEVEL", "Claude Code's --effort for the worker"),
-            ("--repo DIR", "the repository (default: the current folder)"),
+            ("--repo DIR", "the repository (default: the current folder; with --host a path on that machine)"),
+            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME"),
             ("--base BRANCH", "the base branch (default: the repository's current branch)"),
             ("--json", "print the task as JSON"),
         ],
@@ -164,12 +166,14 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "handoff",
-        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE]",
+        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST] [--repo DIR]",
         about: "hand this session's work to a new one: it writes a summary (what was done, what is left, the files, the end condition), and a new session starts with it; its report: haetty wait worker ID",
         options: &[
             ("--to WHERE", "new-tab (default; detached until opened from the sidebar), new-window, or worktree (a task on a new branch)"),
             ("--model MODEL", "Claude Code's --model for the new session"),
             ("--summary FILE", "the summary is written: start the new session now"),
+            ("--host HOST", "start it on that machine: the summary is sent on standard input to its haetty (new-tab or worktree)"),
+            ("--repo DIR", "the folder to start from (with --host a path on that machine; default ~/projects/NAME)"),
         ],
     },
     Sub {
