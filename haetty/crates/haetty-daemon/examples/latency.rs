@@ -1,9 +1,10 @@
 //! Key → frame latency through the daemon (DESIGN.md §3.4).
 //!
 //! ```text
-//! cargo run --release -p haetty-daemon --example latency -- [N]
+//! cargo run --release -p haetty-daemon --example latency -- [N] [--socket PATH]
 //! ```
-//! Starts a daemon on a temporary socket, runs `cat` (the PTY echoes) in a
+//! Starts a daemon on a temporary socket (with `--socket PATH`, connects to the daemon or relay already listening
+//! there instead, e.g. a relay in front of `haetty bridge`), runs `cat` (the PTY echoes) in a
 //! 120x36 session, then N times: send a key from a control client and wait
 //! for the frame in which the echoed character appears. Prints median, p95
 //! and max. Does not include the GUI's drawing (logged separately at trace
@@ -20,19 +21,30 @@ use haetty_proto::Origin;
 use haetty_proto::{Client, Role};
 
 fn main() {
-    let n: usize = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(200);
+    let mut n = 200usize;
+    let mut socket = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--socket" => socket = args.next(),
+            v => n = v.parse().unwrap_or(n),
+        }
+    }
     // Writes only inside haetty_testkit's run directory (never the real home).
     let dir = haetty_testkit::run_dir("latency");
     #[cfg(unix)]
-    let ep = Endpoint(dir.join("rt").join("daemon.sock"));
+    let own = Endpoint(dir.join("rt").join("daemon.sock"));
     #[cfg(windows)]
-    let ep = Endpoint(format!(r"\\.\pipe\haetty-latency-{}", std::process::id()).into());
-    let _d = haetty_daemon::spawn(Config {
-        endpoint: ep.clone(),
-        state_dir: dir.join("state"),
-        run_dir: dir.join("run"),
-        idle_exit: None,
-        health_every: haetty_daemon::HEALTH_EVERY,
+    let own = Endpoint(format!(r"\\.\pipe\haetty-latency-{}", std::process::id()).into());
+    let ep = socket.as_ref().map(|p| Endpoint(p.into())).unwrap_or_else(|| own.clone());
+    let _d = socket.is_none().then(|| {
+        haetty_daemon::spawn(Config {
+            endpoint: own,
+            state_dir: dir.join("state"),
+            run_dir: dir.join("run"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        })
     });
     let c = loop {
         match Client::connect(&ep, Role::Control, "latency") {
@@ -90,7 +102,7 @@ fn main() {
         if i % 100 == 99 {
             s.handle.key(Origin::Human, KeyInput::parse("Enter").unwrap());
             std::thread::sleep(Duration::from_millis(50));
-            while let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(50)) {
+            while let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(500)) {
                 s.handle.snapshot();
             }
         }
@@ -99,7 +111,8 @@ fn main() {
     times.sort();
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
     println!(
-        "key -> frame through the daemon, 120x36, {n} keys: median {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+        "key -> frame through the daemon{}, 120x36, {n} keys: median {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+        if socket.is_some() { " (own socket)" } else { "" },
         ms(times[n / 2]),
         ms(times[n * 95 / 100]),
         ms(times[n - 1])
