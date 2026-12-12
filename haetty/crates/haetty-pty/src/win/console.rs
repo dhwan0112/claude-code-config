@@ -114,7 +114,7 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use std::time::{Instant, SystemTime};
 
     use haetty_testkit::fake;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
@@ -227,6 +227,31 @@ mod tests {
         haetty_testkit::platform::starting(|| console.start(spec)).unwrap()
     }
 
+    /// What became of a question `shown` did not show within 20 s, for the failure's message: whether it came within
+    /// a minute more, the program's state, and its note with the note's age against `started` (a note written before
+    /// the start is an earlier program's, whose process id Windows gave to this one).
+    fn not_asked(shown: &Shown, exe: &Path, program: &ConsoleProgram, started: SystemTime) -> String {
+        let waited = Instant::now();
+        let came = if shown.shows(QUESTION, 1, 60) {
+            format!("came {:?} after the 20 s", waited.elapsed())
+        } else {
+            "did not come within 80 s".to_string()
+        };
+        let note = PathBuf::from(format!("{}.{}.found", exe.display(), program.pid()));
+        let written =
+            std::fs::metadata(&note).and_then(|m| m.modified()).ok().map(|t| match t.duration_since(started) {
+                Ok(after) => format!("{after:?} after the start"),
+                Err(before) => format!("{:?} before the start", before.duration()),
+            });
+        format!(
+            "{came}: gone={} exit={:?} found={:?} written {written:?} shown={}",
+            program.gone_within(Duration::ZERO),
+            program.exit_code(),
+            fake::asking_found(exe, program.pid()),
+            shown.dump()
+        )
+    }
+
     fn handles() -> u32 {
         let mut count = 0u32;
         assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0, "GetProcessHandleCount");
@@ -307,19 +332,14 @@ mod tests {
             for wait_for_the_question in [true, false] {
                 let (console, out, _keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
+                let started = SystemTime::now();
                 let Piped { program, stdin: _stdin, stdout, stderr } = start(
                     &console,
                     &CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]),
                 );
                 let host = console.describe().to_string();
-                if wait_for_the_question {
-                    assert!(
-                        shown.shows(QUESTION, 1, 20),
-                        "{host}: gone={} found={:?} shown={}",
-                        program.gone_within(Duration::ZERO),
-                        fake::asking_found(&exe, program.pid()),
-                        shown.dump()
-                    );
+                if wait_for_the_question && !shown.shows(QUESTION, 1, 20) {
+                    panic!("{host}: the question {}", not_asked(&shown, &exe, &program, started));
                 }
                 let asked = Instant::now();
                 assert!(program.end(Duration::from_secs(10)), "{host}: ended by its handle");
@@ -350,15 +370,12 @@ mod tests {
                 }
                 let (console, out, keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
+                let started = SystemTime::now();
                 let Piped { program, .. } = start(&console, &CommandSpec::new(&exe).args(["--secret", "s"]));
                 if round % 3 == 0 {
-                    assert!(
-                        shown.shows(QUESTION, 1, 20),
-                        "host {k} round {round}: gone={} found={:?} shown={}",
-                        program.gone_within(Duration::ZERO),
-                        fake::asking_found(&exe, program.pid()),
-                        shown.dump()
-                    );
+                    if !shown.shows(QUESTION, 1, 20) {
+                        panic!("host {k} round {round}: the question {}", not_asked(&shown, &exe, &program, started));
+                    }
                 } else {
                     std::thread::sleep(Duration::from_millis([0u64, 4, 8, 12, 16, 20, 25, 30, 40, 60][round % 10]));
                 }
