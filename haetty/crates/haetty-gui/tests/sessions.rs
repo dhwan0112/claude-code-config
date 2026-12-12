@@ -2,16 +2,20 @@
 //! PW3 merge's `daf2d50`, never run on Windows). A transcript that names no folder is listed in the project of its
 //! transcript folder's newest conversation, with a drive path, a Hangul folder and a UNC path; alone in its folder
 //! it keeps the folder's name. And which `.claude` haetty reads when `HOME` (Git Bash sets it, and Claude Code's own
-//! shell on Windows is Git Bash) and `USERPROFILE` name different folders: today `haetty sessions` takes `HOME`'s
-//! and `haetty tokens` takes `USERPROFILE`'s. Which one Claude Code itself uses is not known from a run here.
+//! shell on Windows is Git Bash) and `USERPROFILE` name different folders: `haetty sessions`, `haetty tokens` and
+//! the daemon's Connections and conversation list all take `CLAUDE_CONFIG_DIR`, else `USERPROFILE`'s (the
+//! documented `~` of Claude Code on Windows), and `HOME`'s only without a `USERPROFILE`. Which one Claude Code
+//! itself uses when the two differ is not known from a run here.
 #![cfg(windows)]
 
 mod common;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use haetty_cc::json::{obj, s, Json};
+use haetty_proto::query::{Answer, Query};
 
 const A1: &str = "0b8e7a52-1111-4222-8333-444455556666";
 const A2: &str = "1c9f8b63-1111-4222-8333-444455556666";
@@ -111,38 +115,114 @@ fn a_transcript_without_a_folder_is_listed_in_its_project_with_windows_paths() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
+/// What one Claude Code folder holds: a transcript of the project `C:\w\p` and a user MCP server in its
+/// `.claude.json` (inside the folder for `CLAUDE_CONFIG_DIR`, beside its `.claude` for a home folder).
+fn claude_folder(at: &Path, config: bool, id: &str, server: &str) {
+    let (projects, json) = if config {
+        (at.join("projects"), at.join(".claude.json"))
+    } else {
+        (at.join(".claude").join("projects"), at.join(".claude.json"))
+    };
+    let folder = projects.join("C--w-p");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join(format!("{id}.jsonl")), with_folder(r"C:\w\p", "2026-12-01T10:00:00Z")).unwrap();
+    std::fs::write(json, format!(r#"{{"mcpServers":{{"{server}":{{"command":"x"}}}}}}"#)).unwrap();
+}
+
+/// What each reader saw with only `env` of the three variables: `haetty sessions`' projects folder and ids, the
+/// transcript `haetty tokens` took, and a daemon's Connections (its user MCP servers) and conversation list.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    sessions: (PathBuf, Vec<String>),
+    tokens: String,
+    connections: Vec<String>,
+    conversations: Vec<String>,
+}
+
+fn seen_with(dir: &Path, tag: &str, env: &[(&str, &std::ffi::OsStr)]) -> Seen {
+    let with = |c: &mut Command| {
+        for (k, v) in env {
+            c.env(k, v);
+        }
+    };
+    let mut c = cli(dir, &format!("state-{tag}"));
+    with(&mut c);
+    let (projects, rows) = listed(&mut c);
+    let mut c = cli(dir, &format!("state-{tag}"));
+    with(&mut c);
+    let (code, text, err) = ran(c.arg("tokens"));
+    assert_eq!(code, Some(0), "{tag}: {text} {err}");
+    let tokens = text.split(".jsonl:").next().unwrap_or_default().to_string();
+
+    let at = dir.join(format!("daemon-{tag}"));
+    let project = dir.join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    let ep = common::endpoint(&at, &format!("sessions-{tag}"));
+    let _daemon = common::daemon_env(&at, &ep, &["CLAUDE_CONFIG_DIR", "HOME", "USERPROFILE"], env);
+    let client = common::connect(&ep, "sessions-test");
+    let mut spec = common::spec("cmd.exe", &["/c", "ping -n 300 127.0.0.1 > nul"]);
+    spec.cwd = Some(project.to_string_lossy().into_owned());
+    let id = client.create(spec).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    let started = loop {
+        let pid = client.list_sessions().unwrap().into_iter().find(|s| s.id == id).and_then(|s| s.pid);
+        if pid.is_some_and(|p| !common::children(p).is_empty()) {
+            break true;
+        }
+        if Instant::now() > end {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(started, "{tag}: the session's ping started before its console is closed");
+    let connections = match client.ask(Query::GetToolset { session: id }, Duration::from_secs(20)).unwrap() {
+        Answer::Toolset { toolset, .. } => toolset.servers.iter().map(|s| s.name.clone()).collect(),
+        other => panic!("{tag}: {other:?}"),
+    };
+    let conversations = match client.ask(Query::ListConversations { since: 0 }, Duration::from_secs(20)).unwrap() {
+        Answer::Conversations { index, .. } => {
+            [A1, A2, A3].iter().filter(|a| index.0.contains(*a)).map(|a| a.to_string()).collect()
+        }
+        other => panic!("{tag}: {other:?}"),
+    };
+    common::close_sessions(&client);
+    Seen { sessions: (projects, rows.into_iter().map(|r| r.0).collect()), tokens, connections, conversations }
+}
+
 #[test]
-fn with_home_and_userprofile_apart_sessions_reads_home_s_claude_folder_and_tokens_userprofile_s() {
+fn with_home_and_userprofile_apart_every_reader_takes_claude_config_dir_else_userprofile_s_claude_folder() {
     let dir = haetty_testkit::run_dir("sessions-homes");
     let (home, profile, config) = (dir.join("git bash home"), dir.join("profile 홈"), dir.join("claude config"));
-    transcript(&home, "C--w-p", A1, &with_folder(r"C:\w\p", "2026-12-01T10:00:00Z"));
-    transcript(&profile, "C--w-p", A2, &with_folder(r"C:\w\p", "2026-12-01T10:00:00Z"));
-    let in_config = config.join("projects").join("C--w-p");
-    std::fs::create_dir_all(&in_config).unwrap();
-    std::fs::write(in_config.join(format!("{A3}.jsonl")), with_folder(r"C:\w\p", "2026-12-01T10:00:00Z")).unwrap();
-    let ids = |rows: Vec<(String, String)>| rows.into_iter().map(|r| r.0).collect::<Vec<_>>();
+    claude_folder(&home, false, A1, "from-home");
+    claude_folder(&profile, false, A2, "from-profile");
+    claude_folder(&config, true, A3, "from-config");
+    let want = |projects: PathBuf, id: &str, server: &str| Seen {
+        sessions: (projects, vec![id.to_string()]),
+        tokens: id.to_string(),
+        connections: vec![server.to_string()],
+        conversations: vec![id.to_string()],
+    };
+    let (h, p, c, empty) = (home.as_os_str(), profile.as_os_str(), config.as_os_str(), std::ffi::OsStr::new(""));
 
-    let (projects, rows) = listed(cli(&dir, "state-both").env("HOME", &home).env("USERPROFILE", &profile));
-    assert_eq!((projects, ids(rows)), (home.join(".claude").join("projects"), vec![A1.to_string()]), "HOME first");
-    let (projects, rows) = listed(cli(&dir, "state-profile").env("USERPROFILE", &profile));
     assert_eq!(
-        (projects, ids(rows)),
-        (profile.join(".claude").join("projects"), vec![A2.to_string()]),
-        "USERPROFILE without HOME"
+        seen_with(&dir, "apart", &[("HOME", h), ("USERPROFILE", p)]),
+        want(profile.join(".claude").join("projects"), A2, "from-profile"),
+        "HOME and USERPROFILE apart: USERPROFILE's"
     );
-    let (projects, rows) = listed(
-        cli(&dir, "state-config").env("HOME", &home).env("USERPROFILE", &profile).env("CLAUDE_CONFIG_DIR", &config),
+    assert_eq!(
+        seen_with(&dir, "config", &[("HOME", h), ("USERPROFILE", p), ("CLAUDE_CONFIG_DIR", c)]),
+        want(config.join("projects"), A3, "from-config"),
+        "CLAUDE_CONFIG_DIR before both"
     );
-    assert_eq!((projects, ids(rows)), (config.join("projects"), vec![A3.to_string()]), "CLAUDE_CONFIG_DIR before both");
-
-    let (code, text, err) = ran(cli(&dir, "state-both").env("HOME", &home).env("USERPROFILE", &profile).arg("tokens"));
-    assert_eq!(code, Some(0), "{text} {err}");
-    assert!(text.starts_with(&format!("{A2}.jsonl:")), "haetty tokens takes USERPROFILE first: {text}");
-    let (_, text, _) = ran(cli(&dir, "state-both")
-        .env("HOME", &home)
-        .env("USERPROFILE", &profile)
-        .env("CLAUDE_CONFIG_DIR", &config)
-        .arg("tokens"));
-    assert!(text.starts_with(&format!("{A2}.jsonl:")), "and does not read CLAUDE_CONFIG_DIR: {text}");
+    assert_eq!(
+        seen_with(&dir, "home", &[("HOME", h)]),
+        want(home.join(".claude").join("projects"), A1, "from-home"),
+        "HOME without USERPROFILE"
+    );
+    assert_eq!(
+        seen_with(&dir, "empty", &[("HOME", h), ("USERPROFILE", empty), ("CLAUDE_CONFIG_DIR", empty)]),
+        want(home.join(".claude").join("projects"), A1, "from-home"),
+        "an empty USERPROFILE or CLAUDE_CONFIG_DIR counts as missing"
+    );
     haetty_testkit::remove_dir_all(&dir);
 }

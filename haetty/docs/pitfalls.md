@@ -8,6 +8,7 @@ Backend and ConPTY:
 - ConPTY flag 0x8 is `PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES` now: never send it to the in-box host.
 - portable-pty hard-codes ConPTY flags and cannot pick the DLL: hence our own Windows backend.
 - The in-box conhost drops mouse modes, APC and kitty keys; the embedded OpenConsole 1.25 passes kitty flags.
+- The in-box conhost (Windows build 26300, measured once) answers DA1 itself and drops OSC answers on input (OSC 7501's probe, OSC 4); OSC 7501 records pass.
 - `conpty.dll` silently falls back to the system conhost without `OpenConsole.exe` beside it: ship both.
 - libghostty-vt callbacks run inside `vt_write`: only queue there, never call back into the terminal.
 - OSC 9 / 777 / 99 and OSC 9;4 are not surfaced by libghostty-vt: `haetty-core/src/osc.rs` scans the stream.
@@ -74,6 +75,10 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
   programs: the MSYS runtime starts every program outside such a job (PW3).
 - Windows tests: a process tree read by parent PID alone lists strangers (a reused PID) and misses a Git Bash job;
   a process is PID plus start time, a child started after its parent (PW3, `tests/common/mod.rs`).
+- Windows: a `std::process::Command` started while `Console::start` starts its program inherits that program's
+  pipe ends and keeps its output open after it ended (PW5 F1, 12 % of rounds in `examples/console_inherit.rs`):
+  haetty-pty's console tests and the testkit start programs through `haetty_testkit::platform::starting`; tests
+  that reach it through product code (haetty-gui's bridges) and the product itself are open.
 - Windows names the search path `Path` unless Git Bash started the process: compare the name without case; and a
   script's `SendKeys` `{DOWN}` is the keypad's Down (PW4: a run from PowerShell found what runs from Git Bash hid).
 - `ps -o lstart` follows the wall clock (a timezone or clock change moves it): compare `/proc/PID/stat` field 22 (PK).

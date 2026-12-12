@@ -123,5 +123,5 @@ $leak = Log-Has @("add_numbers", "# add two numbers")
 if ($leak) { Bad "logs" "file text in a log: $leak" } else { Ok "no file text in the logs" }
 } catch { Script-Error $_ } finally { Stop-All }
 Total "inline-diff (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

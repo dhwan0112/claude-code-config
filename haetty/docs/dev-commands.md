@@ -99,6 +99,27 @@ run the result. Only the Windows PC can do these:
 - the installer and dev-run self-tests (`tools/test-install-stable.ps1`, `tools/test-dev-run.ps1`,
   `tools/test-heavy.ps1`), ConPTY, the IME, DWM and HiDPI checks of `docs/person-checks.md` C.
 
+The close race of a session's first moments (PW5, C4) has a measurement the gates build and never run:
+`crates/haetty-pty/examples/close_race.rs`, run as `cargo run --release -p haetty-pty --example close_race --target
+x86_64-pc-windows-gnu -- [RUNS] [DELAYS_MS] [WAIT_MS] [each]` with `tools\windows-env.ps1` loaded and
+`HAETTY_TEST_TMP` set (no window, no keys; the defaults, 10 runs of 12 delays on two hosts, take about 2 min). It
+starts `cmd.exe /c "ping -n 60 127.0.0.1 > nul"` on Windows' own console host and on the embedded one and closes the
+session's console that long after `haetty_pty::spawn` returned, the way haetty closes a session. One row per host
+and delay: `latest ms` (the latest a close came), `took ms` (the longest close call), then the closes by what they
+left: `ended` (0xC000013A, nothing stays), `not started` (0xC0000142, nothing stays), `close lost` (the program
+still runs), `child left` (the program ended; a program it was starting or the console host stays), `other`.
+`each` adds a line per close naming every process by PID and start time. It ends what a close left through handles
+it holds before the next session, says so in its last lines, and exits 1 if anything it started still runs. It
+sets SEM_FAILCRITICALERRORS for itself and the session's programs, so a program that fails to start ends with
+0xC0000142 instead of waiting behind a system dialog: that dialog's case is not measured, and neither is a close
+that haetty-core or the daemon holds back (the PW5 record has those, measured through a daemon).
+
+What a `std::process::Command` started in the same moment takes from `Console::start` (PW5, F1) has one too:
+`cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-windows-gnu -- [race|lock|none]
+[ROUNDS]` with `tools\windows-env.ps1` loaded (no window, no keys, no file; 2000 rounds take about 5 min in `race`,
+30 s otherwise). The last line counts the rounds whose program's output had not ended a second after it was gone;
+the exit code is 1 when there was one. `race` found 235 of 2000, `lock` and `none` 0.
+
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
 Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
 `checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). Code it changes (stage PW, the person,

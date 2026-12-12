@@ -319,14 +319,19 @@ mod tests {
 
     #[test]
     fn a_path_must_be_absolute_inside_a_root_and_without_parent_steps() {
-        let roots = [PathBuf::from("/w/repo"), PathBuf::from("/w/other")];
-        assert!(inside("/w/repo/src/a.rs", &roots));
-        assert!(inside("/w/other", &roots));
-        assert!(!inside("/w/repo/../secret", &roots));
-        assert!(!inside("/w/repository/a", &roots));
+        let abs = |p: &str| if cfg!(windows) { format!("C:{}", p.replace('/', "\\")) } else { p.to_string() };
+        let roots = [PathBuf::from(abs("/w/repo")), PathBuf::from(abs("/w/other"))];
+        assert!(inside(&abs("/w/repo/src/a.rs"), &roots));
+        assert!(inside(&abs("/w/other"), &roots));
+        assert!(!inside(&abs("/w/repo/../secret"), &roots));
+        assert!(!inside(&abs("/w/repository/a"), &roots));
         assert!(!inside("src/a.rs", &roots));
-        assert!(!inside("/etc/passwd", &roots));
-        assert!(!inside("/w/repo/a", &[PathBuf::new()]));
+        assert!(!inside(&abs("/etc/passwd"), &roots));
+        assert!(!inside(&abs("/w/repo/a"), &[PathBuf::new()]));
+        if cfg!(windows) {
+            assert!(!inside("/w/repo/src/a.rs", &roots), "a path without a drive is not absolute on Windows");
+            assert!(inside("C:/w/repo/src/a.rs", &roots), "either separator");
+        }
     }
 
     #[test]

@@ -82,7 +82,7 @@ function Read-SoakSeries([string]$Path) {
         $o = @{}
         foreach ($p in $r.PSObject.Properties) {
             if ($p.Name -eq "sessions_rows") {
-                $m = @{}
+                $m = [ordered]@{}
                 foreach ($part in @($p.Value -split ';' | Where-Object { $_ })) {
                     $i = $part.LastIndexOf(':')
                     $m[$part.Substring(0, $i)] = [int]$part.Substring($i + 1)
@@ -115,7 +115,7 @@ function Get-SoakBaseline($Rows, [string]$Engine = "", [long]$Limit = 0, [string
     $anyFull = $false
     foreach ($sid in $ids) {
         $idx = @()
-        for ($i = 0; $i -lt $Rows.Count; $i++) { if ($Rows[$i].sessions_rows.ContainsKey($sid)) { $idx += $i } }
+        for ($i = 0; $i -lt $Rows.Count; $i++) { if ($Rows[$i].sessions_rows.Contains($sid)) { $idx += $i } }
         $vals = @($idx | ForEach-Object { [int]$Rows[$_].sessions_rows[$sid] })
         $grew = ($vals | Measure-Object -Maximum).Maximum - $vals[0]
         if ($grew -le $script:SoakTolRows) { continue }

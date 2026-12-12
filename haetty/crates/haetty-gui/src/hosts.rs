@@ -4,6 +4,7 @@
 //! a connection is the system's `ssh` in a tab. Nothing here writes a file, handles a key or a password, turns on
 //! agent forwarding or forwards a port; `tailscale` is only asked for its status.
 
+use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -33,13 +34,44 @@ pub fn on_path(name: &str) -> bool {
     std::env::split_paths(&path).any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
 }
 
-/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`.
+/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`, with the `~` of the `ssh` on `PATH`. On
+/// Windows that is the profile folder (`USERPROFILE`) for Windows' own `ssh.exe`, which takes it from the account
+/// whatever `HOME` says, and `HOME`, then `HOMEDRIVE` with `HOMEPATH`, then `USERPROFILE` for an `ssh.exe` of Git for
+/// Windows, MSYS2 or Cygwin.
 pub fn config_path() -> Option<PathBuf> {
     if let Some(p) = haetty_proto::product::env_os("SSH_CONFIG") {
         return Some(p.into());
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(Path::new(&home).join(".ssh").join("config"))
+    let home = tilde().or_else(|| std::env::var_os("USERPROFILE").map(PathBuf::from))?;
+    Some(home.join(".ssh").join("config"))
+}
+
+fn tilde() -> Option<PathBuf> {
+    if cfg!(windows) {
+        let posix_layer = std::env::var_os("PATH").is_some_and(|path| posix_layer_ssh(&path));
+        return windows_tilde(posix_layer, |name| std::env::var_os(name));
+    }
+    std::env::var_os("HOME").map(PathBuf::from)
+}
+
+fn windows_tilde(posix_layer: bool, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |name: &str| var(name).filter(|value| !value.is_empty());
+    let home = if posix_layer {
+        let drive_and_path = set("HOMEDRIVE").zip(set("HOMEPATH")).map(|(mut drive, path)| {
+            drive.push(path);
+            drive
+        });
+        set("HOME").or(drive_and_path).or_else(|| set("USERPROFILE"))
+    } else {
+        set("USERPROFILE").or_else(|| set("HOME"))
+    };
+    home.map(PathBuf::from)
+}
+
+fn posix_layer_ssh(path: &OsStr) -> bool {
+    std::env::split_paths(path)
+        .find(|dir| dir.join("ssh.exe").is_file())
+        .is_some_and(|dir| ["msys-2.0.dll", "cygwin1.dll"].iter().any(|dll| dir.join(dll).is_file()))
 }
 
 fn is_pattern(name: &str) -> bool {
@@ -107,7 +139,7 @@ fn include_files(word: &str, base: &Path, home: Option<&Path>) -> Vec<PathBuf> {
 /// `!name`) and `Match` blocks name no host.
 pub fn config_hosts(path: &Path) -> Vec<String> {
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = tilde();
     let mut out = vec![];
     read_hosts(path, &base, home.as_deref(), 0, &mut out);
     out
@@ -170,7 +202,32 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
+/// Windows: `c` starts with a console that has no window (`CREATE_NO_WINDOW`) when this process has no console window;
+/// true then. A console program that a windowed program (the release `haetty.exe`) starts gets a console of its own
+/// otherwise, and with it a window on the person's screen. Not `DETACHED_PROCESS`: a console program that such a child
+/// starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window
+/// again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody
+/// can give: a caller that connects gives up after a time.
+pub(crate) fn without_console_window(c: &mut Command) -> bool {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetConsoleWindow() -> *mut core::ffi::c_void;
+        }
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // SAFETY: plain Win32 call without arguments.
+        if unsafe { GetConsoleWindow() }.is_null() {
+            std::os::windows::process::CommandExt::creation_flags(c, CREATE_NO_WINDOW);
+            return true;
+        }
+    }
+    let _ = c;
+    false
+}
+
 pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+    without_console_window(&mut c);
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
@@ -272,11 +329,16 @@ pub fn parse_tailscale(text: &str) -> Vec<Device> {
 /// command could not reach its daemon.
 pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
     let Some(cmd) = crate::tailnet::command() else { return (vec![], None) };
+    let (devices, tailnet) = status_from(&cmd);
+    (devices, Some(tailnet))
+}
+
+fn status_from(cmd: &Path) -> (Vec<Device>, crate::tailnet::Tailnet) {
     let mut c = Command::new(cmd);
     c.args(["status", "--json"]);
     match output_within(c, ASK_FOR) {
-        Some(t) => (parse_tailscale(&t), Some(crate::tailnet::parse(&t).unwrap_or_default())),
-        None => (vec![], Some(Default::default())),
+        Some(t) => (parse_tailscale(&t), crate::tailnet::parse(&t).unwrap_or_default()),
+        None => (vec![], Default::default()),
     }
 }
 
@@ -481,6 +543,12 @@ pub fn short(host: &str) -> &str {
     host.rsplit_once('@').map_or(host, |(_, h)| h)
 }
 
+/// A tab's program ended as `ssh` does when its connection failed or dropped: it is `ssh` with a host, and its exit
+/// code is [`LOST`].
+pub fn lost(program: &str, args: &[String], exit_code: Option<u32>) -> bool {
+    exit_code == Some(LOST) && host_of(program, args).is_some()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -544,6 +612,91 @@ mod tests {
         );
         assert!(parse_tailscale("not json").is_empty());
         assert!(parse_tailscale(r#"{"BackendState":"NeedsLogin","Peer":null}"#).is_empty());
+    }
+
+    const SERVICE_GONE: &str = "failed to connect to local tailscaled process; is the Tailscale service running?";
+
+    #[cfg(unix)]
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale");
+        let script = match status {
+            Some(json) => {
+                std::fs::write(dir.join("status.json"), json).unwrap();
+                format!("#!/bin/sh\ncat '{}'\n", dir.join("status.json").display())
+            }
+            None => format!("#!/bin/sh\necho '{SERVICE_GONE}' >&2\nexit 1\n"),
+        };
+        std::fs::write(&exe, script).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(windows)]
+    fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        std::fs::create_dir_all(dir).unwrap();
+        let exe = dir.join("tailscale.exe");
+        let bytes = match status {
+            Some(json) => haetty_testkit::fake::printing_exe(json),
+            None => haetty_testkit::fake::failing_exe(&format!("{SERVICE_GONE}\n")),
+        };
+        std::fs::write(haetty_testkit::check(&exe), bytes).unwrap();
+        exe
+    }
+
+    #[cfg(unix)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let (exe, args) = (dir.join("tailscale"), dir.join("tailscale.args"));
+        std::fs::write(&exe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display())).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (exe, args)
+    }
+
+    #[cfg(windows)]
+    fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
+        let exe = dir.join("tailscale.exe");
+        let args = haetty_testkit::fake::args_recording(&exe);
+        (exe, args)
+    }
+
+    #[test]
+    fn the_state_line_from_the_command_in_each_state_and_with_its_service_stopped() {
+        let d = haetty_testkit::run_dir("hosts-tailscale-states");
+        for (i, (backend, exit, line)) in [
+            ("Running", true, "tailscale: Running · exit node far"),
+            ("Running", false, "tailscale: Running · no exit node"),
+            ("Stopped", false, "tailscale: Stopped"),
+            ("NeedsLogin", false, "tailscale: NeedsLogin"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let status = format!(
+                r#"{{"BackendState":"{backend}","Self":{{"HostName":"here"}},"Peer":{{"k1":{{"HostName":"far",
+                "DNSName":"far.t.ts.net.","Online":true,"ExitNodeOption":true,"ExitNode":{exit}}}}}}}"#
+            );
+            let (devices, t) = status_from(&fake_tailscale(&d.join(format!("bin-{i}")), Some(&status)));
+            assert_eq!(crate::tailnet::state_line(&t), line);
+            assert_eq!(devices.iter().map(|d| d.target()).collect::<Vec<_>>(), ["far.t.ts.net"]);
+        }
+        let (devices, t) = status_from(&fake_tailscale(&d.join("bin-stopped"), None));
+        assert!(devices.is_empty() && t.backend.is_empty(), "{devices:?} {t:?}");
+        assert_eq!(
+            crate::tailnet::state_line(&t),
+            if cfg!(windows) {
+                "tailscale: Tailscale service not running · start it in an elevated prompt: net start Tailscale"
+            } else {
+                "tailscale: tailscaled not running · start it: sudo systemctl start tailscaled"
+            }
+        );
+        let (exe, args) = args_tailscale(&d.join("bin-args"));
+        let _ = status_from(&exe);
+        let args = std::fs::read_to_string(&args).unwrap_or_else(|e| panic!("{}: {e}", args.display()));
+        assert_eq!(args.lines().collect::<Vec<_>>(), ["status", "--json"]);
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]
@@ -642,6 +795,76 @@ mod tests {
         );
     }
 
+    fn fn_name(line: &str) -> Option<&str> {
+        let mut l = line.trim_start();
+        for p in ["pub(crate) ", "pub(super) ", "pub ", "const ", "unsafe "] {
+            l = l.strip_prefix(p).unwrap_or(l);
+        }
+        let rest = l.strip_prefix("fn ")?;
+        rest.split(['(', '<']).next()
+    }
+
+    #[test]
+    fn a_program_this_crate_starts_gets_no_console_window_or_has_a_reason_here() {
+        let not_hidden = [
+            ("app.rs", "notify", "notify-send, Linux only"),
+            ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
+            ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
+            ("links.rs", "open_default", "xdg-open, not on Windows"),
+            ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
+            ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
+            ("titlebar.rs", "run", "Linux only"),
+            ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
+            ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
+            ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),
+        ];
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = vec![];
+        for dir in [src.clone(), src.join("render")] {
+            for e in std::fs::read_dir(&dir).unwrap().flatten() {
+                if e.path().extension().is_some_and(|x| x == "rs") {
+                    let name = e.path().strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
+                    files.push((name, std::fs::read_to_string(e.path()).unwrap()));
+                }
+            }
+        }
+        let (mut named, mut shown) = (vec![], vec![]);
+        for (file, text) in &files {
+            let text = text.replace("\r\n", "\n");
+            let production = ["\n#[cfg(test)]\nmod ", "\n#[cfg(test)]\npub(crate) mod "]
+                .iter()
+                .filter_map(|m| text.find(m))
+                .min()
+                .map_or(text.as_str(), |i| &text[..i]);
+            let lines: Vec<&str> = production.lines().collect();
+            for (i, line) in lines.iter().enumerate() {
+                if !line.contains("Command::new(") || line.trim_start().starts_with("//") {
+                    continue;
+                }
+                let start = (0..=i).rev().find(|&j| fn_name(lines[j]).is_some()).expect("a function around it");
+                let name = fn_name(lines[start]).unwrap();
+                let end = (i + 1..lines.len()).find(|&j| fn_name(lines[j]).is_some()).unwrap_or(lines.len());
+                let body = lines[start..end].join("\n");
+                if body.contains("without_console_window(") || body.contains("output_within(") {
+                    continue;
+                }
+                match not_hidden.iter().find(|(f, n, _)| f == file && *n == name) {
+                    Some(known) => named.push(*known),
+                    None => shown.push(format!("{file}: fn {name}: {}", line.trim())),
+                }
+            }
+        }
+        assert!(
+            shown.is_empty(),
+            "a console program that the windowed haetty.exe starts without without_console_window gets a console \
+             window of its own on the person's screen; go through it, or name the function in not_hidden with the \
+             reason: {shown:#?}"
+        );
+        for known in &not_hidden {
+            assert!(named.contains(known), "not_hidden names a function that starts no program now: {known:?}");
+        }
+    }
+
     #[test]
     fn the_host_of_an_ssh_tab() {
         assert_eq!(host_of("ssh", &v(&["-t", "--", "box", "cmd"])), Some("box".into()));
@@ -653,5 +876,84 @@ mod tests {
         assert_eq!(host_of("sshd", &v(&["box"])), None);
         assert_eq!(host_of("zsh", &v(&["box"])), None);
         assert_eq!(short("kim@box"), "box");
+    }
+
+    #[test]
+    fn only_an_ssh_tab_that_ended_with_255_lost_its_connection() {
+        let connection = v(&["-F", "c", "-t", "--", "box", "exec env \"$SHELL\" -l"]);
+        assert!(lost("ssh", &connection, Some(LOST)));
+        assert!(lost("C:\\Windows\\System32\\OpenSSH\\ssh.exe", &connection, Some(255)));
+        for code in [Some(0), Some(3), Some(254), Some(256), Some(u32::MAX), None] {
+            assert!(!lost("ssh", &connection, code), "{code:?} is the remote program's own end, or no code at all");
+        }
+        assert!(!lost("cmd.exe", &v(&["/c", "exit 255"]), Some(LOST)), "another program's 255");
+        assert!(!lost("ssh", &v(&["-V"]), Some(LOST)), "ssh without a host");
+    }
+
+    fn made_up(vars: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<OsString> {
+        move |name| vars.iter().find(|(k, _)| *k == name).map(|(_, value)| OsString::from(value))
+    }
+
+    #[test]
+    fn two_made_up_homes_and_the_one_each_ssh_reads_its_config_from() {
+        const A: &str = r"C:\made-up\a";
+        const B: &str = r"D:\made-up\b";
+        let all = &[("USERPROFILE", A), ("HOME", B), ("HOMEDRIVE", "E:"), ("HOMEPATH", r"\made-up\c")];
+        assert_eq!(windows_tilde(false, made_up(all)), Some(A.into()), "Windows' own ssh.exe: the profile folder");
+        assert_eq!(windows_tilde(true, made_up(all)), Some(B.into()), "Git's ssh.exe: HOME first");
+        let no_home = &[("USERPROFILE", A), ("HOME", ""), ("HOMEDRIVE", "E:"), ("HOMEPATH", r"\made-up\c")];
+        assert_eq!(windows_tilde(true, made_up(no_home)), Some(r"E:\made-up\c".into()), "then HOMEDRIVE and HOMEPATH");
+        assert_eq!(windows_tilde(false, made_up(no_home)), Some(A.into()));
+        let half = &[("USERPROFILE", A), ("HOMEDRIVE", "E:")];
+        assert_eq!(windows_tilde(true, made_up(half)), Some(A.into()), "then the profile folder");
+        let only_home = &[("HOME", B)];
+        assert_eq!(windows_tilde(false, made_up(only_home)), Some(B.into()), "without a profile folder, what there is");
+        assert_eq!(windows_tilde(false, made_up(&[])), None);
+        assert_eq!(windows_tilde(true, made_up(&[])), None);
+    }
+
+    #[test]
+    fn the_first_ssh_of_path_is_a_posix_layer_s_when_its_dll_is_beside_it() {
+        let dir = haetty_testkit::run_dir("hosts-ssh-kind");
+        let layout: [(&str, &[&str]); 5] = [
+            ("none", &[]),
+            ("own", &["ssh.exe"]),
+            ("git", &["ssh.exe", "msys-2.0.dll"]),
+            ("cygwin", &["ssh.exe", "cygwin1.dll"]),
+            ("dll-alone", &["msys-2.0.dll"]),
+        ];
+        for (folder, files) in layout {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            for f in files {
+                std::fs::write(dir.join(folder).join(f), "").unwrap();
+            }
+        }
+        let path = |folders: &[&str]| std::env::join_paths(folders.iter().map(|f| dir.join(f))).unwrap();
+        assert!(!posix_layer_ssh(&path(&["none", "own", "git"])), "Windows' own comes first");
+        assert!(posix_layer_ssh(&path(&["none", "git", "own"])), "Git's comes first");
+        assert!(posix_layer_ssh(&path(&["cygwin", "own"])));
+        assert!(
+            !posix_layer_ssh(&path(&["dll-alone", "own", "git"])),
+            "a DLL without an ssh.exe beside it says nothing"
+        );
+        assert!(!posix_layer_ssh(&path(&["none"])), "no ssh.exe at all");
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_include_s_tilde_is_the_home_given() {
+        let dir = haetty_testkit::run_dir("hosts-include-home");
+        std::fs::create_dir_all(dir.join("home/.ssh/more")).unwrap();
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::fs::write(dir.join("home/.ssh/more/one.conf"), "Host included\n").unwrap();
+        std::fs::write(dir.join("elsewhere/config"), "Include ~/.ssh/more/*.conf\nHost named\n").unwrap();
+        let (config, base, home) = (dir.join("elsewhere/config"), dir.join("elsewhere"), dir.join("home"));
+        let mut hosts = vec![];
+        read_hosts(&config, &base, Some(home.as_path()), 0, &mut hosts);
+        assert_eq!(hosts, v(&["included", "named"]));
+        let mut without = vec![];
+        read_hosts(&config, &base, None, 0, &mut without);
+        assert_eq!(without, v(&["named"]), "no home: such an Include names no file");
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

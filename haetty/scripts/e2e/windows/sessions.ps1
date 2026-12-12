@@ -88,13 +88,16 @@ function Conversation-Lines([int]$I, [string]$Cwd, [bool]$Title = $true, [bool]$
     if ($Title) { $lines.Add((Title-Line "ai-title" "aiTitle" "Conversation $I" $I)) }
     , $lines
 }
-# One transcript in the project folder Claude Code names after $KeyFolder; $Cwd is what its records say ("": nothing).
-function Write-Transcript([int]$I, [string]$KeyFolder, [string]$Cwd, $Lines, [string]$Tail = "") {
+# One transcript in the project folder Claude Code names after $KeyFolder; $Cwd is what its records say ("": nothing;
+# its project is then $FolderCwd, what the other transcripts of that folder say, or without any the folder's name).
+function Write-Transcript([int]$I, [string]$KeyFolder, [string]$Cwd, $Lines, [string]$Tail = "", [string]$FolderCwd = "") {
     $dir = Join-Path $script:Projects (Project-Key $KeyFolder)
     if (-not (Test-Path -LiteralPath $dir)) { Assert-HaettyPath $dir; New-Item -ItemType Directory -Force $dir | Out-Null }
     $file = Join-Path $dir "$(Cid $I).jsonl"
     [IO.File]::WriteAllText($file, (($Lines -join "`n") + "`n" + $Tail), $Utf8)
-    $script:Want[(Cid $I)] = @{ project = $(if ($Cwd) { $Cwd } else { Project-Key $KeyFolder }); transcript = $file }
+    $project = if ($Cwd) { $Cwd } elseif ($FolderCwd) { $FolderCwd } else { Project-Key $KeyFolder }
+    $script:Want[(Cid $I)] = @{ project = $project; transcript = $file }
+    $script:PerFolder[$project] = 1 + [int]$script:PerFolder[$project]
     $file
 }
 function New-Transcripts {
@@ -107,7 +110,6 @@ function New-Transcripts {
     $script:PerFolder = New-Object System.Collections.Hashtable ([StringComparer]::Ordinal)
     for ($i = 0; $i -lt $Count; $i++) {
         $cwd = $script:Folders[$i % 5]
-        $script:PerFolder[$cwd] = 1 + [int]$script:PerFolder[$cwd]
         $lines = Conversation-Lines $i $cwd
         $tail = ""
         if ($i -eq 1) { $lines.Insert(2, '{broken'); $lines.Insert(4, '{"type":"user", "message":') }
@@ -147,7 +149,7 @@ function New-Transcripts {
     [void](Write-Transcript ($Count + 6) $script:Hangul $script:Hangul $lines)
     $bare = New-Object System.Collections.Generic.List[string]
     $bare.Add('{"type":"mode","mode":"normal","sessionId":"' + (Cid ($Count + 7)) + '"}'); $bare.Add((Title-Line "ai-title" "aiTitle" "No folder in it" ($Count + 7)))
-    [void](Write-Transcript ($Count + 7) ($script:Folders[0]) "" $bare)
+    [void](Write-Transcript ($Count + 7) ($script:Folders[0]) "" $bare -FolderCwd ($script:Folders[0]))
     $mb = [Math]::Round((Get-HaettyTreeBytes $script:Projects) / 1MB, 1)
     Write-Host "INFO transcripts: $Total files, $mb MB under <run>\home\.claude\projects (the big one $BigMB MB, $pairs record pairs)"
 }
@@ -235,8 +237,7 @@ function Test-SessionsCli {
     Check ($asWritten -eq 4 -and $folders.Count -eq 1) "one project folder, its path spelled four ways (drive letter in either case, \ or /, a separator at the end): four conversations, each `"project`" as its transcript says, all in <projects>\$(Project-Key $script:Spell)" "$asWritten of 4 as written, $($folders.Count) folders: $(($spelled | ForEach-Object { JV $_ 'project' }) -join ' | ')"
     Write-Host "INFO the browser's one group for these four spellings is a unit test (sessionview: one_group_for_a_windows_folder_in_any_spelling); `"project`" stays the path as written"
     $bare = $cold.by[(Cid ($Count + 7))]
-    Check ((JV $bare "name") -ceq "No folder in it" -and (JV $bare "project") -ceq (Project-Key ($script:Folders[0])) -and (Split-Path -Leaf (Split-Path (JV $bare "transcript"))) -ceq (Project-Key "$W\p\alpha")) "a transcript without a folder in it is listed, its project its folder's name" "name '$(JV $bare 'name')', project '$(JV $bare 'project')'"
-    Write-Host "INFO that transcript is in the project folder of ...\p\alpha but is not listed under that path (reported: it gets a group of its own, on Linux too)"
+    Check ((JV $bare "name") -ceq "No folder in it" -and (JV $bare "project") -ceq $script:Folders[0] -and (Split-Path -Leaf (Split-Path (JV $bare "transcript"))) -ceq (Project-Key "$W\p\alpha")) "a transcript without a folder in it is listed, in the project its folder's other transcripts name (...\p\alpha)" "name '$(JV $bare 'name')', project '$(JV $bare 'project')'"
     $before = [long]::MaxValue; $unsorted = 0
     foreach ($el in $cold.order) { $ms = JV $el "last_ms"; if ($ms -gt $before) { $unsorted++ }; $before = $ms }
     Check ($unsorted -eq 0) "listed newest first" "$unsorted out of order"
@@ -268,7 +269,7 @@ function Test-SessionsCli {
     Check ($viaProfile.order.Count -eq $Total -and (JV $viaProfile.root "projects") -ceq $script:Projects -and (JV $viaProfile.root "files_read") -eq 0) "without CLAUDE_CONFIG_DIR and HOME: %USERPROFILE%\.claude\projects, the same saved index" "listed $($viaProfile.order.Count), projects '$(JV $viaProfile.root 'projects')', read again $(JV $viaProfile.root 'files_read'); $($viaProfile.why)"
     $otherHome = "$W\home2"; Assert-HaettyPath $otherHome; New-Item -ItemType Directory -Force $otherHome | Out-Null
     $viaHome = Read-List @{ CLAUDE_CONFIG_DIR = $null; HOME = $otherHome; HAETTY_STATE_DIR = "$W\state-home2" }
-    Write-Host "INFO HOME set to another folder than USERPROFILE (both in the run folder), no CLAUDE_CONFIG_DIR: haetty reads $((JV $viaHome.root 'projects') -replace [regex]::Escape($W), '<run>') and lists $($viaHome.order.Count) conversations (the transcripts are under <run>\home, the USERPROFILE)"
+    Check ($viaHome.order.Count -eq $Total -and (JV $viaHome.root "projects") -ceq $script:Projects) "HOME set to another folder than USERPROFILE (both in the run folder), no CLAUDE_CONFIG_DIR: %USERPROFILE%\.claude\projects, not HOME's" "listed $($viaHome.order.Count), projects '$((JV $viaHome.root 'projects') -replace [regex]::Escape($W), '<run>')'; $($viaHome.why)"
     $alt = (Other-Drive $script:ClaudeDir).Replace('\', '/')
     $viaAlt = Read-List @{ CLAUDE_CONFIG_DIR = $alt }
     Check ($viaAlt.order.Count -eq $Total -and (JV $viaAlt.by[(Cid 4)] "name") -ceq "Renamed by /rename" -and (JV $viaAlt.root "files_read") -eq 0) "CLAUDE_CONFIG_DIR in another spelling (the other drive-letter case, forward slashes): the same $Total conversations from the same saved index" "listed $($viaAlt.order.Count), $(JV $viaAlt.root 'files_read') transcripts read again; $($viaAlt.why)"
@@ -301,15 +302,15 @@ if ($NoWindow) {
     $W = New-WindowlessRun "sessions"
     try { Set-SessionsProfile; New-Transcripts; Test-SessionsCli } catch { Script-Error $_ }
     Total "sessions -NoWindow (Windows)"
-    Complete-HaettyRun $script:F
-    exit $script:F
+    Complete-HaettyRun (Get-HaettyFailed)
+    exit (Get-HaettyFailed)
 }
 
 $W = New-HaettyRun "sessrun"
 if (-not $W) { throw "sessions.ps1: no run folder (lib.ps1 failed)" }
 function Log-Lines([string]$Text) { @(Select-String -LiteralPath "$W\gui.log" -Pattern $Text -SimpleMatch -CaseSensitive -ErrorAction SilentlyContinue).Count }
 function Wait-Log([string]$Text, [int]$Times = 1) { Wait-Until { (Log-Lines $Text) -ge $Times } 20000 }
-function Log-Tail([string]$Text) { (@(Select-String -LiteralPath "$W\gui.log" -Pattern $Text -SimpleMatch -CaseSensitive -ErrorAction SilentlyContinue | ForEach-Object { $_.Line -replace '^.*?(sessions: )', '$1' }) | Select-Object -Last 2) -join ' / ' }
+function Log-Tail([string]$Text) { (@(Select-String -LiteralPath "$W\gui.log" -Pattern $Text -SimpleMatch -CaseSensitive -ErrorAction SilentlyContinue | ForEach-Object { $_.Line -replace '^.*(sessions: )', '$1' }) | Select-Object -Last 2) -join ' / ' }
 function Running-Count { @(Sessions | Where-Object { $_.state -eq "running" }).Count }
 function Args-Files { @(Get-ChildItem -LiteralPath "$W\fake\in" -Filter *.args -ErrorAction SilentlyContinue) }
 function Args-With([string[]]$Words) {
@@ -372,5 +373,5 @@ if ((Log-Lines "sessions:") -gt 0 -and -not $leak) { Ok "no names or prompts in 
 Write-Host "SKIP the four frame PNGs of sessions.sh (p4-e2e-*): pictures for a person, no check; the Windows reference frame sessions-overlay (reftest) covers the look"
 } catch { Script-Error $_ } finally { Stop-All }
 Total "sessions (Windows)"
-Complete-HaettyRun $script:F
-exit $script:F
+Complete-HaettyRun (Get-HaettyFailed)
+exit (Get-HaettyFailed)

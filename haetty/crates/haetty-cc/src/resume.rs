@@ -2,15 +2,30 @@
 //! when Claude Code still has its transcript (after ccx's savetabs.sh). Only
 //! the file's existence is checked; it is never read.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// Claude Code's config directory: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
 pub fn claude_dir() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
+    let var = std::env::var_os;
+    dir_of(var("CLAUDE_CONFIG_DIR"), var("HOME"), var("USERPROFILE"), cfg!(windows))
+}
+
+/// On Windows [`crate::toolset::Places::of`]'s folder; on Unix `CLAUDE_CONFIG_DIR`, else `HOME`'s (or without one
+/// `USERPROFILE`'s) `.claude`, an empty home value taken as given.
+fn dir_of(
+    config: Option<OsString>,
+    home: Option<OsString>,
+    profile: Option<OsString>,
+    windows: bool,
+) -> Option<PathBuf> {
+    if windows {
+        return crate::toolset::Places::of(config, home, profile, true).map(|p| p.config_dir);
+    }
+    if let Some(d) = config.filter(|v| !v.is_empty()) {
         return Some(d.into());
     }
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
-    Some(PathBuf::from(home).join(".claude"))
+    Some(PathBuf::from(home.or(profile)?).join(".claude"))
 }
 
 /// Claude Code's project folder name: every character that is not ASCII
@@ -71,6 +86,31 @@ pub fn without_resume(args: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_config_directory_is_the_one_of_places_on_windows_and_unchanged_on_unix() {
+        let value = |i: usize, name: &str| [None, Some(OsString::new()), Some(OsString::from(name))][i].clone();
+        let mut cases = 0;
+        for ci in 0..3 {
+            for hi in 0..3 {
+                for pi in 0..3 {
+                    let (c, h, p) = (value(ci, "C"), value(hi, "H"), value(pi, "P"));
+                    let places = crate::toolset::Places::of(c.clone(), h.clone(), p.clone(), true);
+                    assert_eq!(dir_of(c.clone(), h.clone(), p.clone(), true), places.map(|p| p.config_dir));
+                    let before = match c.clone().filter(|v| !v.is_empty()) {
+                        Some(d) => Some(PathBuf::from(d)),
+                        None => h.clone().or_else(|| p.clone()).map(|home| PathBuf::from(home).join(".claude")),
+                    };
+                    assert_eq!(dir_of(c.clone(), h.clone(), p.clone(), false), before, "Unix {c:?} {h:?} {p:?}");
+                    cases += 1;
+                }
+            }
+        }
+        assert_eq!(cases, 27);
+        let (h, p) = (Some(OsString::from("H")), Some(OsString::from("P")));
+        assert_eq!(dir_of(None, h.clone(), p.clone(), true), Some(PathBuf::from("P").join(".claude")));
+        assert_eq!(dir_of(None, h, p, false), Some(PathBuf::from("H").join(".claude")));
+    }
 
     #[test]
     fn resume_arguments_and_project_keys() {

@@ -32,4 +32,4 @@ if (Get-Process -Id $gui.Id -ErrorAction SilentlyContinue) { Write-Host "PASS th
 if ((Get-Content "$w\state\tabs\last.tsv" -Raw) -eq $before) { Write-Host "PASS tab set last unchanged" } else { Write-Host "FAIL last changed" }
 if (Select-String -Path "$w\gui.log" -Pattern "the daemon \(pid $dp\) is gone" -Quiet) { Write-Host "PASS logged" } else { Write-Host "FAIL not logged" }
 Stop-Process -Id $gui.Id -ErrorAction SilentlyContinue
-foreach ($p in $left) { Stop-Process -Id $p -ErrorAction SilentlyContinue }
+foreach ($leftPid in $left) { Stop-Process -Id $leftPid -ErrorAction SilentlyContinue }

@@ -8,7 +8,7 @@ else to read and when).
 
 - **0.9.0 candidate = `4abb43c`** (R3, R4·R5, protocol 27; `CANDIDATE 4abb43c: PASS` 2026-12-12; record
   [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md), its tag and install commands); not tagged: the person
-  tags and runs `release.sh`. It needs glibc 2.43: not pauli (design/16 item 29).
+  tags and runs `release.sh`. It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge.
 - **Version** **`haetty-v0.8.0` = `e47b335`** (protocol 25, published 2026-12-06); older ones: the R4·R5 record.
 - **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
   `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary). This line changes only when the user
@@ -46,44 +46,24 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` to `-05-pw4` are merged (last `e4f074e`); the next branch is **`windows/2026-12-06-pw5`** on the new `main` (its brief: "For the Windows PC" in
-  [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md); first `proxy_env`'s `PATH`, then the frames).
-  - **Open first:** haetty-pty's `a_session_s_program_starts_in_its_job_and_the_closed_console_ends_it` fails on the
-    PC from a new console window, `main`'s code too (PW4's record); it stays in the gate.
-  - **Owed on an empty desk** (PW4's record, "For the person: what to run"): `coordinator`, `real-claude`, `update`
-    again; the two ten-minute soaks with the short soak's numbers, and on `8ba1dcc`'s build; `connections` (never
-    run); a window that is not elevated; a display scale other than 100 %.
+  `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12); the next branch is `windows/<date>-pw6`.
+  Details, commands and decisions: [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md).
   - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
-    object (`28f3108`), `3cf5291` and the batch-file command line (`1d46e12`).
-  - PW4 merge (2026-12-04): `proxy_env`'s `PATH` on Windows (`3fc42a0`); which `.claude` — one order for haetty,
-    `CLAUDE_CONFIG_DIR` then `USERPROFILE` as documented (`fa69d0f` on the PC); `test-guard.ps1` counts a hard link
-    once; the `TestDaemon` end, OSC 7 from PowerShell, the worker note there.
-  - Left from earlier stages: the second window of `handoff --to new-window` and `messages.ps1` (PT); a real Claude
-    Code with the editor server, with Ctrl+C in a proxied tab, starting `haetty mcp`, as an npm `claude.cmd` worker;
-    the night-run items from P9 (`tools/overnight-soak.ps1` needs no WSL: its dry run passed, no real night yet);
-    `integration off` on Windows (a proposal). Decided 2026-12-03: the session job's rows 9 and 10 stay.
-  - P7·P8 (2026-12-05, design): `haetty bridge` with Windows' OpenSSH and the named pipe; a Windows GUI to a Linux
-    remote (R6); `tailscale.exe`'s path and the "Tailscale" service (T1); R7 to a Windows remote; J1–J3 by ssh.exe.
-  - R0·R1 (2026-12-05): `haetty bridge` on a Windows remote (the named pipe through `Stream`, `haetty.exe`'s standard
-    handles under Windows' OpenSSH, a remote command for PowerShell/cmd: today's is POSIX shell words);
-    `tests/bridge.rs` is unix-only (an in-process part with `cmd /c`, the sshd part with Windows' `sshd`); `haetty
-    remote check` through `ssh.exe`.
-  - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
-    `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
-  - R4 (2026-12-12): reference frame `sessions-hosts-overlay` (new).
-  - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
-    line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
-  - T1·P-R1 (2026-12-06): reference frames `hosts-overlay` (now with the Tailscale line), `hosts-exit-node`,
-    `ssh-tab-status` (new); `tailscale.exe` found on `PATH` or in `%ProgramFiles%\Tailscale` and the "Tailscale
-    service not running" line; a change runs without `sudo` there and a UAC prompt is the person's (nothing elevated
-    by haetty); `tailscale.sh`'s counterpart; OSC 7501 in an SSH tab through `ssh.exe` and ConPTY.
-  - R3: reference frame `remote-tab-sidebar` (new).
-  - The soak verdict's libghostty band (2026-12-06, before T1·P-R1; DESIGN §10.11): `soak-verdict.ps1`'s band and
-    `soak.ps1` passing engine, limit and grid were written on kramers and never run (no `pwsh`): run
-    `pwsh -File scripts/e2e/windows/test-soak-verdict.ps1` (want `mismatches: 0`, 22 cases), then a short soak and
-    check that its verdict prints `band: libghostty-vt 0.2.2 …` with the grid `status --json` gives there.
-  - P6 (2026-12-03): reference frames `hosts-overlay`, `ssh-tab-lost` (new); SSH tabs with Windows' own `ssh.exe`
-    (`-t` through ConPTY, its exit code 255 on a drop, `haetty ssh`), `ssh.sh`'s counterpart.
+    object (`28f3108`), `3cf5291`, the batch-file command line (`1d46e12`) and a remote tab's `ssh.exe` console
+    (`19e1141`).
+  - Never run in a window: the `-Window` halves of `ssh.ps1`, `tailscale.ps1` (OSC 7501 through ConPTY) and
+    `remote.ps1`; `real-runs.ps1` (the editor server, Ctrl+C in a proxied tab, `haetty mcp`, an npm `claude.cmd`
+    worker; `-Real` is the person's decision); the catch-up on a build of the final tip; a display scale other than
+    100 %; `handoff --to new-window`'s own flag; a real night of `tools/overnight-soak.ps1`; a soak's `band:`
+    grid against `status --json`'s.
+  - The session browser's empty first open (R3; `sessions.ps1`'s `open`): fixed by R4 (0.9.0); run `-Only sessions` again.
+  - R4·R5 (2026-12-12): reference frame `sessions-hosts-overlay` (new); `haetty remote install` from a Windows window.
+  - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
+    (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
+    `USERPROFILE`.
+  - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
+    console (and the bridges tests' 1 of 20 loaded) waits for a decision.
+  - Open: `integration off` on Windows (a proposal); R7 to a Windows remote; J1–J3 by `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

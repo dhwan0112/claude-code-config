@@ -5,7 +5,9 @@
 #   Set-HaettyBuildEnv           # PATH, toolchain and caches for cargo; throws with the install command when a tool is missing
 #   Get-HaettyMingwTool strip    # the full path of a MinGW-w64 tool (strip, objdump), or $null
 #   Enter-HaettyTestEnv          # isolation for native tests: a run directory that becomes HAETTY_TEST_TMP (the
-#                                tests' own folders go inside it), profile folders in it, PATH without claude
+#                                tests' own folders go inside it), and Set-HaettyClaudeGuard's whole environment in it
+#                                (test-guard.ps1: profile, ProgramFiles family, ssh and git configs, PATH without
+#                                claude, tailscale or another haetty.exe)
 #   $s = Enter-HaettyLinuxCheckEnv; … ; Exit-HaettyLinuxCheckEnv $s
 #                                # for `cargo check|clippy --target x86_64-unknown-linux-gnu --no-default-features
 #                                # -p <Get-HaettyLinuxCheckPackages>`: Linux code is type-checked on Windows (nothing
@@ -140,7 +142,7 @@ function Enter-HaettyLinuxCheckEnv {
 }
 
 function Exit-HaettyLinuxCheckEnv([hashtable]$Saved) {
-    foreach ($k in $Saved.Keys) { [Environment]::SetEnvironmentVariable($k, $Saved[$k]) }
+    Restore-HaettyEnv $Saved
 }
 
 function Get-HaettyNativeOnlyPath {
@@ -150,10 +152,6 @@ function Get-HaettyNativeOnlyPath {
 function Enter-HaettyTestEnv {
     if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
-    $local = Join-Path $run "profile\local"; $roaming = Join-Path $run "profile\roaming"
-    Assert-HaettyPath $local; Assert-HaettyPath $roaming
-    New-Item -ItemType Directory -Force $local, $roaming | Out-Null
-    $env:LOCALAPPDATA = $local; $env:APPDATA = $roaming
     $env:HAETTY_TEST_TMP = $run
     Set-HaettyClaudeGuard
     $run

@@ -40,7 +40,10 @@ pub(super) struct LessonsState {
 }
 
 fn git_text(root: &Path, spec: &str) -> Option<String> {
-    let out = std::process::Command::new("git").arg("-C").arg(root).args(["show", spec]).output().ok()?;
+    let mut c = std::process::Command::new("git");
+    c.arg("-C").arg(root).args(["show", spec]);
+    crate::hosts::without_console_window(&mut c);
+    let out = c.output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 

@@ -65,4 +65,4 @@ Palette "attach detached"; Start-Sleep 1.5
 if ((Last).Count -eq 2 -and @(Running | Where-Object { $_.attached -eq 0 }).Count -eq 0) { Ok "Attach detached sessions brings it back" } else { Bad "attach" (LastNames) }
 Stop-Gui
 Total "tabs (Windows)"
-exit $script:F
+exit (Get-HaettyFailed)

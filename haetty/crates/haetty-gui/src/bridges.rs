@@ -1,15 +1,20 @@
 //! Remote-daemon tabs' connections (design/14 §14.8, stage R2): one `ssh HOST haetty bridge` per host, shared by the
 //! host's tabs; back-off while the window is open; refusals that will not change stop the retries; a silent drop is
 //! seen by a query every 15 s that is not answered within 45 s (decision 4). On Unix ssh gets a terminal of its own as
-//! its controlling terminal: a password, OTP or host-key question waits on the tab's line, and only the keys the
-//! person types there reach it (decision 20). haetty neither keeps nor logs what goes through that terminal.
+//! its controlling terminal, on Windows a console of its own without a window: a password, OTP or host-key question
+//! waits on the tab's line, and only the keys the person types there reach it (decision 20). haetty neither keeps nor
+//! logs what goes through that terminal.
 
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use haetty_proto::client::Spawned;
+#[cfg(windows)]
+use haetty_proto::transport::Stream;
 use haetty_proto::wire::SessionInfo;
 use haetty_proto::{Client, Role};
 
@@ -83,6 +88,9 @@ pub struct Link {
     pub was_up: bool,
     tty: Option<Tty>,
     pid: Arc<AtomicU32>,
+    /// The console host of ssh's console, chosen as the daemon chooses a session's.
+    #[cfg(windows)]
+    console: haetty_core::PtyOptions,
 }
 
 impl Link {
@@ -99,6 +107,11 @@ impl Link {
             was_up: false,
             tty: None,
             pid: Arc::new(AtomicU32::new(0)),
+            #[cfg(windows)]
+            console: haetty_core::PtyOptions {
+                conpty_dir: Some(haetty_proto::paths::state_dir().join("conpty")),
+                ..haetty_core::PtyOptions::default()
+            },
         }
     }
 
@@ -193,11 +206,16 @@ impl Link {
         self.state = State::Lost { next: Instant::now() };
     }
 
-    /// Ends an attempt that has not connected (its ssh, by its PID) and forgets its terminal.
+    /// Ends an attempt that has not connected (its ssh, by its PID; on Windows by its process handle) and forgets
+    /// its terminal.
     fn drop_attempt(&mut self) {
         self.gen += 1;
         self.prompt.clear();
         self.open = false;
+        #[cfg(windows)]
+        if let (Some(tty), None) = (&self.tty, &self.client) {
+            tty.0.end();
+        }
         self.tty = None;
         let pid = self.pid.swap(0, Ordering::SeqCst);
         if pid != 0 && self.client.is_none() {
@@ -228,12 +246,15 @@ impl Link {
         self.drop_attempt();
         self.state = State::Connecting;
         let gen = self.gen;
-        let Prepared { cmd, stderr, tty } = with_tty(cmd, gen, said);
-        self.tty = tty;
+        #[cfg(unix)]
+        let mut prepared = with_tty(cmd, gen, said);
+        #[cfg(windows)]
+        let mut prepared = with_tty(cmd, gen, said, &self.console);
+        self.tty = prepared.tty.take();
         self.pid = Arc::new(AtomicU32::new(0));
         let pid = self.pid.clone();
         let spawned = std::thread::Builder::new().name("haetty-link".into()).spawn(move || {
-            let r = connect(cmd, stderr, &pid);
+            let r = connect(prepared, &pid);
             done(gen, Connected(r));
         });
         if let Err(e) = spawned {
@@ -263,8 +284,8 @@ impl Drop for Link {
     }
 }
 
-fn connect(cmd: Command, stderr: Option<Stdio>, pid: &AtomicU32) -> Result<(Client, Vec<SessionInfo>), String> {
-    let sp = Spawned::start_with(cmd, stderr).map_err(|e| format!("ssh: {e}"))?;
+fn connect(prepared: Prepared, pid: &AtomicU32) -> Result<(Client, Vec<SessionInfo>), String> {
+    let sp = prepared.start().map_err(|e| format!("ssh: {e}"))?;
     pid.store(sp.stream.child_pid().unwrap_or(0), Ordering::SeqCst);
     let stream = sp.stream.try_clone().map_err(|e| e.to_string())?;
     let client = Client::over(stream, Role::Control, "gui").map_err(|e| sp.why(e).to_string())?;
@@ -281,7 +302,9 @@ fn end_pid(pid: u32) {
     }
 }
 
-#[cfg(not(unix))]
+/// Windows ends an attempt by the process handle it was started with ([`Asking::end`]), never by a PID: the process
+/// of that number may be another one by now.
+#[cfg(windows)]
 fn end_pid(_pid: u32) {}
 
 #[cfg(unix)]
@@ -300,6 +323,24 @@ struct Prepared {
     cmd: Command,
     stderr: Option<Stdio>,
     tty: Option<Tty>,
+    /// The console ssh is started on.
+    #[cfg(windows)]
+    console: Option<Arc<Asking>>,
+}
+
+impl Prepared {
+    #[cfg(unix)]
+    fn start(self) -> std::io::Result<Spawned> {
+        Spawned::start_with(self.cmd, self.stderr)
+    }
+
+    #[cfg(windows)]
+    fn start(self) -> std::io::Result<Spawned> {
+        match self.console {
+            Some(console) => console.start(self.cmd),
+            None => Spawned::start_with(self.cmd, self.stderr),
+        }
+    }
 }
 
 /// `cmd` with a new terminal as its controlling terminal and standard error, without a display (ssh would ask
@@ -349,22 +390,243 @@ fn with_tty(mut cmd: Command, gen: u64, said: impl Fn(u64, String, bool) + Send 
     Prepared { cmd, stderr: Some(Stdio::from(slave)), tty: Some(Tty(std::fs::File::from(master))) }
 }
 
-#[cfg(not(unix))]
-struct Tty;
+/// The link's hold on an attempt's console: the person's keys go to it.
+#[cfg(windows)]
+struct Tty(Arc<Asking>);
 
-#[cfg(not(unix))]
+#[cfg(windows)]
 impl Tty {
-    fn write(&self, _bytes: &[u8]) {}
+    fn write(&self, bytes: &[u8]) {
+        self.0.write(bytes);
+    }
 }
 
-#[cfg(not(unix))]
-fn with_tty(cmd: Command, _gen: u64, _said: impl Fn(u64, String, bool) + Send + 'static) -> Prepared {
-    Prepared { cmd, stderr: None, tty: None }
+/// `cmd` to be started on a console of its own, on the host `host` chooses: Windows' `ssh.exe` asks on its console
+/// and never on its standard handles, which stay the protocol's pipes and a pipe for its last words. The console has
+/// no window; it is opened where the command is started, off this thread.
+#[cfg(windows)]
+fn with_tty(
+    cmd: Command,
+    gen: u64,
+    said: impl Fn(u64, String, bool) + Send + 'static,
+    host: &haetty_core::PtyOptions,
+) -> Prepared {
+    let asking = Arc::new(Asking {
+        gen,
+        host: host.clone(),
+        said: Mutex::new(Some(Box::new(said))),
+        held: Mutex::new(Held::default()),
+    });
+    Prepared { cmd, stderr: None, tty: Some(Tty(asking.clone())), console: Some(asking) }
+}
+
+/// The size of ssh's console: as wide as a [`Line`] is long, so a question is one row.
+#[cfg(any(windows, test))]
+const COLUMNS: u16 = 200;
+#[cfg(any(windows, test))]
+const ROWS: u16 = 30;
+
+/// How long an ended `ssh.exe` is waited for before its console is closed anyway.
+#[cfg(windows)]
+const GONE: Duration = Duration::from_secs(10);
+
+#[cfg(windows)]
+type Said = Box<dyn Fn(u64, String, bool) + Send>;
+
+/// One attempt's `ssh.exe` and the console it asks on. The stream the protocol goes over ends both when it is shut
+/// down; an attempt given up before that ends them itself, and nothing starts on it afterwards.
+#[cfg(windows)]
+struct Asking {
+    gen: u64,
+    host: haetty_core::PtyOptions,
+    said: Mutex<Option<Said>>,
+    held: Mutex<Held>,
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+struct Held {
+    /// Given up or ended: nothing starts on this attempt any more.
+    over: bool,
+    /// Where the person's keys are written, from the moment the console is open: its program may ask before the
+    /// attempt holds it as [`Running`], and a key sent then reaches it all the same.
+    keys: Option<std::fs::File>,
+    running: Option<Running>,
+}
+
+/// A started `ssh.exe` and its console. The console's host takes the end of the keys' pipe for the end of the
+/// console, so that end is closed with the console, after the program is gone, and never under a program that is
+/// still starting.
+#[cfg(windows)]
+struct Running {
+    program: haetty_core::ConsoleProgram,
+    console: haetty_core::Console,
+}
+
+#[cfg(windows)]
+impl Running {
+    /// Ends the program by its process handle, at once. Its console is closed after it is gone, and both the wait
+    /// for that and the close are a thread's of their own, never the caller's (the window's): the close alone leaves
+    /// an `ssh.exe` that waits at a question to its console host's five seconds, a console closed under a program
+    /// that is still starting fails that program's start, and the close itself may take its time on an older
+    /// console host (the PTY layer's note; not measured here).
+    fn end(self, keys: Option<std::fs::File>) {
+        self.program.end(Duration::ZERO);
+        let waited = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || {
+            self.program.gone_within(GONE);
+            drop((self.console, keys));
+        });
+        if let Err(e) = waited {
+            log::warn!("remote: an ended ssh's console closed without the wait for its end: {e}");
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Asking {
+    fn held(&self) -> std::sync::MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    fn write(&self, bytes: &[u8]) {
+        if let Some(keys) = self.held().keys.as_mut() {
+            let _ = std::io::Write::write_all(keys, bytes);
+        }
+    }
+
+    fn end(&self) {
+        let ended = {
+            let mut held = self.held();
+            held.over = true;
+            let running = held.running.take();
+            running.map(|running| (running, held.keys.take()))
+        };
+        if let Some((running, keys)) = ended {
+            running.end(keys);
+        }
+    }
+
+    /// Opens the console, reads it on a thread of its own and starts `cmd` on it. Without a console, `cmd` as it is.
+    fn start(self: Arc<Self>, cmd: Command) -> std::io::Result<Spawned> {
+        use haetty_core::{CommandSpec, Console, Piped, PtySize};
+        let given_up = || std::io::Error::other("the attempt was given up");
+        if self.held().over {
+            return Err(given_up());
+        }
+        let (console, mut shown, keys) = match Console::open(PtySize::cells(COLUMNS, ROWS), &self.host) {
+            Ok(opened) => opened,
+            Err(e) => {
+                log::warn!("remote: no console for ssh's questions: {e}");
+                return windowless(cmd);
+            }
+        };
+        let said = self.said.lock().unwrap_or_else(|p| p.into_inner()).take();
+        let gen = self.gen;
+        let reader = std::thread::Builder::new().name("haetty-link-tty".into()).spawn(move || {
+            let mut screen = Screen::new();
+            let mut buf = [0u8; 512];
+            while let Ok(n @ 1..) = std::io::Read::read(&mut shown, &mut buf) {
+                if let (Some((line, open)), Some(said)) = (screen.feed(&buf[..n]), &said) {
+                    said(gen, line, open);
+                }
+            }
+        });
+        if let Err(e) = reader {
+            log::warn!("remote: no console for ssh's questions: {e}");
+            drop(console);
+            return windowless(cmd);
+        }
+        let mut spec = CommandSpec::new(cmd.get_program()).args(cmd.get_args());
+        spec.env.extend(cmd.get_envs().map(|(name, value)| (name.to_os_string(), value.map(|v| v.to_os_string()))));
+        spec.cwd = cmd.get_current_dir().map(|dir| dir.to_path_buf());
+        {
+            let mut held = self.held();
+            if held.over {
+                return Err(given_up());
+            }
+            held.keys = Some(keys);
+        }
+        let Piped { program, stdin, stdout, stderr } = match console.start(&spec) {
+            Ok(piped) => piped,
+            Err(e) => {
+                drop(self.held().keys.take());
+                return Err(e);
+            }
+        };
+        let pid = program.pid();
+        let running = Running { program, console };
+        {
+            let mut held = self.held();
+            if held.over {
+                let keys = held.keys.take();
+                drop(held);
+                running.end(keys);
+                return Err(given_up());
+            }
+            held.running = Some(running);
+        }
+        Spawned::over(Stream::program(stdout, stdin, pid, move || self.end()), stderr)
+    }
+}
+
+/// `cmd` without a console: started from the window (a program without a console of its own), `ssh.exe` would get a
+/// new one, shown on the desktop.
+#[cfg(windows)]
+fn windowless(mut cmd: Command) -> std::io::Result<Spawned> {
+    use std::os::windows::process::CommandExt;
+    cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    Spawned::start_with(cmd, None)
+}
+
+/// A console's output on a small screen, for the line its program waits on. A pseudoconsole clears the screen, sets a
+/// title (Windows' own host in the middle of the first line) and moves the cursor where a space was written, all of
+/// which a [`Line`] alone would take for text or lose.
+#[cfg(any(windows, test))]
+struct Screen {
+    engine: haetty_core::native::NativeEngine,
+    last: (String, bool),
+}
+
+#[cfg(any(windows, test))]
+impl Screen {
+    fn new() -> Screen {
+        let black = haetty_core::Rgb { r: 0, g: 0, b: 0 };
+        let init = haetty_core::vt::VtInit {
+            size: haetty_core::GridSize::new(COLUMNS, ROWS),
+            scrollback_limit: 0,
+            colors: haetty_core::TermColors { default_fg: black, default_bg: black, palette: None, cursor_color: None },
+            color_scheme: haetty_core::ColorSchemePref::Unknown,
+            xtversion: String::new(),
+        };
+        Screen { engine: haetty_core::native::NativeEngine::new(&init), last: (String::new(), false) }
+    }
+
+    /// Takes more of the console's output. The rows down to the cursor's are read as a [`Line`] reads a terminal:
+    /// the line and whether it is open, when either changed. What the screen would answer the console is dropped:
+    /// nothing but the person's keys is written to it.
+    fn feed(&mut self, bytes: &[u8]) -> Option<(String, bool)> {
+        use haetty_core::vt::VtEngine;
+        self.engine.feed(bytes);
+        drop((self.engine.take_replies(), self.engine.take_events()));
+        let snap = self.engine.snapshot();
+        let cursor = snap.cursor?;
+        let mut line = Line::default();
+        for y in 0..=cursor.y {
+            line.feed(snap.row_text(y).as_bytes());
+            if y < cursor.y && !snap.is_wrapped(y) {
+                line.feed(b"\n");
+            }
+        }
+        let now = (line.shown(), line.is_open());
+        (now != self.last).then(|| {
+            self.last = now.clone();
+            now
+        })
+    }
 }
 
 /// The last line of a terminal's output as plain text (escape sequences and control characters left out): the open
 /// line while it has text (a question waits there), else the last finished one.
-#[cfg(unix)]
 #[derive(Default)]
 pub struct Line {
     done: String,
@@ -372,7 +634,6 @@ pub struct Line {
     esc: u8,
 }
 
-#[cfg(unix)]
 impl Line {
     /// Takes more output; true when the line shown changed.
     pub fn feed(&mut self, bytes: &[u8]) -> bool {
@@ -415,12 +676,15 @@ impl Line {
     }
 }
 
-/// What a key sends to ssh's terminal while it asks: text, Enter, Backspace, Ctrl+C, Ctrl+D and Ctrl+U.
+/// What a key sends to ssh's terminal while it asks: text, Enter, Backspace, Ctrl+C and, to a Unix terminal, Ctrl+D
+/// and Ctrl+U (the end of the input and the line taken back are the terminal's doing there; Windows' `ssh.exe` reads
+/// its console key by key and would take both for characters of the answer).
 pub fn key_bytes(key: &str, text: Option<&str>, ctrl: bool) -> Option<Vec<u8>> {
     match key {
         "enter" if !ctrl => Some(b"\r".to_vec()),
         "backspace" if !ctrl => Some(vec![0x7f]),
-        "c" | "d" | "u" if ctrl => Some(vec![key.as_bytes()[0] - b'a' + 1]),
+        "c" if ctrl => Some(vec![3]),
+        "d" | "u" if ctrl && cfg!(unix) => Some(vec![key.as_bytes()[0] - b'a' + 1]),
         _ if ctrl => None,
         _ => text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)).map(|t| t.as_bytes().to_vec()),
     }
@@ -465,7 +729,6 @@ mod tests {
         );
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_line_shows_the_open_question_else_the_last_line() {
         let mut l = Line::default();
@@ -480,13 +743,60 @@ mod tests {
         assert!(!l.feed(b"\x07"));
     }
 
+    const HOST_KEY: &str = "Are you sure you want to continue connecting (yes/no/[fingerprint])?";
+
+    #[test]
+    fn a_console_s_output_is_read_as_the_line_its_program_waits_on() {
+        let mut windows_own = Screen::new();
+        assert_eq!(windows_own.feed(b"\x1b[?9001h\x1b[?1004h"), None);
+        let first = "\x1b[?25l\x1b[2J\x1b[m\x1b[HThe authenticity of host '[10.0.0.7]:22 ([10.0.0.7]:22)' can't be \
+                     established.\r\nED25519 key fingerprint is SHA256:made+up/fingerprint.\r\nThis key is not known \
+                     by any other names.\r\nAre you sure you want to continue connecting \
+                     (yes/no/[fingerprint])?\x1b[1C\x1b]0;C:\\WINDOWS\\System32\\OpenSSH\\ssh.exe\x07\x1b[?25h";
+        assert_eq!(windows_own.feed(first.as_bytes()), Some((HOST_KEY.into(), true)));
+        assert_eq!(windows_own.feed(b"\r\n"), Some((HOST_KEY.into(), false)), "answered: the line is not open");
+        let asks = Some(("Enter passphrase for key 'C:/Users/me/.ssh/id_ed25519':".to_string(), true));
+        assert_eq!(windows_own.feed(b"Enter passphrase for key 'C:/Users/me/.ssh/id_ed25519': "), asks);
+        assert_eq!(windows_own.feed(b"\r\n").map(|(_, open)| open), Some(false));
+        assert_eq!(windows_own.feed(b"Enter passphrase for key 'C:/Users/me/.ssh/id_ed25519': "), asks, "again");
+
+        let mut title_inside = Screen::new();
+        let start = b"\x1b[?25l\x1b[2J\x1b[m\x1b[HE\x1b]0;C:\\Program Files\\x\\asking.exe\x07\x1b[?25h";
+        assert_eq!(title_inside.feed(start), Some(("E".into(), true)));
+        assert_eq!(
+            title_inside.feed(b"nter passphrase for key 'k': "),
+            Some(("Enter passphrase for key 'k':".into(), true)),
+            "the title Windows' own host sets after the first character is no part of the line"
+        );
+
+        let mut shipped = Screen::new();
+        assert_eq!(shipped.feed(b"\x1b[1t"), None);
+        assert_eq!(shipped.feed(b"\x1b[c\x1b[?1004h\x1b[?9001h"), None);
+        let mut last = None;
+        for key in "(me@pauli) Verification code: ".bytes() {
+            last = shipped.feed(&[key]).or(last);
+        }
+        assert_eq!(last, Some(("(me@pauli) Verification code:".into(), true)));
+
+        let mut mid_frame = Screen::new();
+        assert_eq!(
+            mid_frame.feed(b"\x1b[?25l\x1b[2J\x1b[m\x1b[HPass"),
+            None,
+            "the cursor is hidden while a frame is drawn"
+        );
+        assert_eq!(mid_frame.feed(b"word: \x1b[?25h"), Some(("Password:".into(), true)));
+    }
+
     #[test]
     fn keys_for_ssh_s_question() {
         assert_eq!(key_bytes("enter", None, false), Some(b"\r".to_vec()));
+        assert_eq!(key_bytes("backspace", None, false), Some(vec![0x7f]));
         assert_eq!(key_bytes("c", Some("c"), true), Some(vec![3]));
         assert_eq!(key_bytes("a", Some("a"), false), Some(b"a".to_vec()));
         assert_eq!(key_bytes("v", Some("v"), true), None);
         assert_eq!(key_bytes("f1", None, false), None);
+        assert_eq!(key_bytes("d", Some("d"), true), cfg!(unix).then(|| vec![4]));
+        assert_eq!(key_bytes("u", Some("u"), true), cfg!(unix).then(|| vec![0x15]));
     }
 
     #[test]
@@ -510,5 +820,639 @@ mod tests {
         assert_eq!(l.tries, 1);
         assert!(!l.due(Instant::now()));
         assert!(l.due(Instant::now() + Duration::from_secs(2)));
+    }
+
+    /// Windows: a link whose command asks on its console as `ssh.exe` does (`haetty_testkit::fake::asking`), on
+    /// Windows' own console host and on the one haetty ships.
+    #[cfg(windows)]
+    mod on_a_console {
+        use super::super::*;
+        use std::path::{Path, PathBuf};
+        use std::sync::mpsc::{channel, Receiver};
+
+        use haetty_core::PtyOptions;
+        use haetty_proto::paths::Endpoint;
+        use haetty_testkit::fake;
+        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, WAIT_OBJECT_0};
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentProcess, GetProcessHandleCount, OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+        };
+
+        #[link(name = "user32")]
+        extern "system" {
+            fn EnumWindows(each: unsafe extern "system" fn(HWND, isize) -> i32, told: isize) -> i32;
+            fn GetWindowThreadProcessId(window: HWND, process: *mut u32) -> u32;
+            fn IsWindowVisible(window: HWND) -> i32;
+        }
+
+        const ALONE: &str = "HAETTY_TEST_LINKS_ALONE";
+        const BEFORE: &str = "The authenticity of host 'fake (10.9.8.7)' can't be established.";
+        const QUESTION: &str = "me@fake's password for the vault";
+        const SECRET: &str = "correct horse battery";
+        const MARKER: &str = "typed-marker-7f3a91";
+
+        /// The line of the fake's question number `n` (a second identical line would read as the first one still
+        /// waiting, as it does with the real `ssh.exe`).
+        fn question(n: usize) -> String {
+            format!("{QUESTION} ({n}):")
+        }
+
+        /// What a link's two callbacks were told: ssh's line each time it changed, and the attempt's outcome.
+        struct Told {
+            lines: Arc<Mutex<Vec<(u64, String, bool)>>>,
+            outcome: Receiver<(u64, Connected)>,
+        }
+
+        impl Told {
+            /// Whether question `n` was told as the open line, waiting at most `seconds` for it.
+            fn asked_within(&self, n: usize, seconds: u64) -> bool {
+                let end = Instant::now() + Duration::from_secs(seconds);
+                let asked =
+                    || self.lines.lock().unwrap().iter().any(|(_, text, open)| *open && text.trim() == question(n));
+                while !asked() {
+                    if Instant::now() >= end {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                true
+            }
+
+            /// Hands the link the last line told, as the window does when the line's event arrives.
+            fn shown_on(&self, link: &mut Link) {
+                if let Some((gen, text, open)) = self.lines.lock().unwrap().last().cloned() {
+                    if gen == link.gen {
+                        link.prompt = text;
+                        link.open = open;
+                    }
+                }
+            }
+        }
+
+        fn start(link: &mut Link, cmd: Command) -> Told {
+            let lines = Arc::new(Mutex::new(Vec::new()));
+            let (done, outcome) = channel();
+            let told = lines.clone();
+            link.start(
+                cmd,
+                move |gen, connected| {
+                    let _ = done.send((gen, connected));
+                },
+                move |gen, text, open| told.lock().unwrap().push((gen, text, open)),
+            );
+            Told { lines, outcome }
+        }
+
+        fn hosts(dir: &Path) -> [PtyOptions; 2] {
+            let own = PtyOptions { conpty_sideload: false, conpty_embedded: false, ..PtyOptions::default() };
+            let shipped =
+                PtyOptions { conpty_sideload: false, conpty_dir: Some(dir.join("conpty")), ..PtyOptions::default() };
+            [own, shipped]
+        }
+
+        fn asking(exe: &Path, more: &[&str]) -> Command {
+            let mut cmd = Command::new(exe);
+            cmd.args(["--prompt", &format!("{QUESTION} ({{n}}): "), "--secret", SECRET]).args(more);
+            cmd
+        }
+
+        fn typed(link: &Link, text: &str) {
+            for key in text.chars() {
+                let key = key.to_string();
+                link.answer(&key_bytes(&key, Some(&key), false).expect("a key of text"));
+            }
+            link.answer(&key_bytes("enter", None, false).unwrap());
+        }
+
+        /// The attempt's program, once it is started: its process id and a handle on that very process.
+        struct Program {
+            pid: u32,
+            process: HANDLE,
+        }
+
+        impl Program {
+            fn of(link: &Link) -> Program {
+                let end = Instant::now() + Duration::from_secs(20);
+                loop {
+                    let pid = link.pid.load(Ordering::SeqCst);
+                    if pid != 0 {
+                        let process = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+                        assert!(!process.is_null(), "the attempt's program {pid} runs");
+                        return Program { pid, process };
+                    }
+                    assert!(Instant::now() < end, "the attempt started no program");
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+
+            fn gone_within(&self, wait: Duration) -> bool {
+                unsafe { WaitForSingleObject(self.process, wait.as_millis() as u32) == WAIT_OBJECT_0 }
+            }
+        }
+
+        impl Drop for Program {
+            fn drop(&mut self) {
+                unsafe { CloseHandle(self.process) };
+            }
+        }
+
+        /// A daemon in this process, for a link to reach through its command's pipes.
+        fn daemon(dir: &Path) -> Endpoint {
+            let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(dir));
+            drop(haetty_daemon::spawn(haetty_daemon::Config {
+                endpoint: endpoint.clone(),
+                state_dir: dir.join("state"),
+                run_dir: dir.join("rt"),
+                idle_exit: None,
+                health_every: haetty_daemon::HEALTH_EVERY,
+            }));
+            let end = Instant::now() + Duration::from_secs(10);
+            while Client::connect(&endpoint, Role::Observe, "test").is_err() {
+                assert!(Instant::now() < end, "the daemon did not start");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            endpoint
+        }
+
+        fn handles() -> u32 {
+            let mut count = 0u32;
+            assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0, "GetProcessHandleCount");
+            count
+        }
+
+        /// How many top-level windows the desktop shows now, after a check that none of them is the attempt's
+        /// program's or a console host's or an `ssh.exe`'s that this process started.
+        fn windows_shown_and_none_for(program: &Program) -> usize {
+            unsafe extern "system" fn each(window: HWND, told: isize) -> i32 {
+                let owners = &mut *(told as *mut Vec<u32>);
+                let mut owner = 0u32;
+                if IsWindowVisible(window) != 0 && GetWindowThreadProcessId(window, &mut owner) != 0 {
+                    owners.push(owner);
+                }
+                1
+            }
+            let mut owners: Vec<u32> = Vec::new();
+            unsafe { EnumWindows(each, &mut owners as *mut Vec<u32> as isize) };
+            let mut mine = vec![program.pid];
+            for (pid, name) in haetty_testkit::platform::started_by(std::process::id()) {
+                if ["conhost.exe", "openconsole.exe", "ssh.exe"].contains(&name.to_lowercase().as_str()) {
+                    mine.push(pid);
+                }
+            }
+            let shown: Vec<&u32> = owners.iter().filter(|owner| mine.contains(owner)).collect();
+            assert!(shown.is_empty(), "a window of the attempt's program or of a console host is shown: {shown:?}");
+            owners.len()
+        }
+
+        /// The file the window's own logger writes, every level, for the rest of this test process: set once, by
+        /// the first test that asks for it.
+        fn window_log() -> &'static Path {
+            static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+            LOG.get_or_init(|| {
+                let log = haetty_testkit::run_dir("link-window-log").join("window.log");
+                let file = std::fs::File::create(&log).unwrap();
+                let logger =
+                    Box::leak(Box::new(crate::Logger { level: log::LevelFilter::Trace, file: Some(Mutex::new(file)) }));
+                assert!(log::set_logger(logger).is_ok(), "no other test sets the process's logger");
+                log::set_max_level(log::LevelFilter::Trace);
+                log
+            })
+        }
+
+        /// What the window's log and the event log of the daemon in `dir` hold, after the line the window writes
+        /// when ssh asks was found in the first.
+        fn written_in(dir: &Path, host: &str) -> String {
+            let mut written = std::fs::read_to_string(window_log()).unwrap();
+            assert!(written.contains(&format!("remote {host}: ssh asks a question on the tab's line")), "{written}");
+            written.push_str(&std::fs::read_to_string(dir.join("state").join("events.log")).unwrap_or_default());
+            written
+        }
+
+        #[test]
+        fn a_question_waits_on_the_line_and_the_typed_answer_logs_in() {
+            let dir = haetty_testkit::run_dir("link-asks");
+            let exe = dir.join("ssh.exe");
+            fake::asking(&exe);
+            window_log();
+            let endpoint = daemon(&dir);
+            let pipe = endpoint.0.to_string_lossy().trim_start_matches(r"\\.\pipe\").to_string();
+            for (k, host) in hosts(&dir).into_iter().enumerate() {
+                let mut link = Link::new("me@fake");
+                link.console = host;
+                let before = format!("{BEFORE}\\n");
+                let told = start(
+                    &mut link,
+                    asking(&exe, &["--before", &before, "--pipe", &pipe, "--after", "Last login: never\\n"]),
+                );
+                assert_eq!(link.summary(), "connecting");
+                assert!(told.asked_within(1, 30), "host {k}: the question reached the link: {:?}", told.lines);
+                told.shown_on(&mut link);
+                assert!(link.asks(), "host {k}");
+                assert_eq!(link.line(), Some(format!("fake: {}", question(1))), "host {k}");
+                assert_eq!(link.summary(), "ssh asks a question on the tab's line");
+                log::info!("remote {}: {} (try {})", crate::hosts::short(&link.host), link.summary(), link.tries);
+                let program = Program::of(&link);
+                let found = fake::asking_found(&exe, program.pid).expect("the program wrote what it found");
+                assert!(
+                    found.starts_with(&format!("std=3,3,3 console={} window=", program.pid))
+                        && !found.ends_with("window=visible"),
+                    "host {k}: pipes as its standard handles, alone on a console that shows no window: {found}"
+                );
+                println!(
+                    "host {k}: no window of the program or a console host among {} shown",
+                    windows_shown_and_none_for(&program)
+                );
+                typed(&link, MARKER);
+                assert!(told.asked_within(2, 30), "host {k}: a wrong answer shows the next question: {:?}", told.lines);
+                told.shown_on(&mut link);
+                assert!(link.asks() && link.line() == Some(format!("fake: {}", question(2))), "host {k}");
+                assert!(told.outcome.try_recv().is_err(), "host {k}: and the attempt goes on");
+                typed(&link, SECRET);
+                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                assert_eq!(gen, link.gen);
+                let (client, sessions) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
+                assert!(sessions.is_empty());
+                link.connected(client);
+                assert!(matches!(link.state, State::Up) && link.up().is_some() && link.line().is_none());
+                let end = Instant::now() + Duration::from_secs(20);
+                while !told.lines.lock().unwrap().iter().any(|(_, text, _)| text.contains("Last login")) {
+                    assert!(Instant::now() < end, "host {k}: the console's later line was not told");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                told.shown_on(&mut link);
+                assert!(!link.asks() && link.line().is_none(), "host {k}: what the console says later changes nothing");
+                assert_eq!(link.summary(), "connected");
+                assert!(link.up().unwrap().list_sessions().is_ok(), "host {k}: the connection works on");
+                assert!(
+                    !program.gone_within(Duration::from_millis(300)),
+                    "host {k}: the program runs while the link is up"
+                );
+                drop(link);
+                assert!(program.gone_within(Duration::from_secs(10)), "host {k}: the link's end ended its program");
+            }
+            let written = written_in(&dir, "fake");
+            for kept in [QUESTION, "password for the vault", BEFORE, SECRET, MARKER] {
+                assert!(!written.contains(kept), "neither a question nor an answer is written anywhere: {kept:?}");
+            }
+        }
+
+        /// `scripts\e2e\windows\link-sshd.ps1` as this test's child: a test sshd on 127.0.0.1 whose key the client
+        /// does not know and whose login key is locked by a passphrase. When the test leaves, the end of the script's
+        /// input stops the sshd.
+        struct TestSshd {
+            script: std::process::Child,
+            says: Receiver<String>,
+            named: Vec<(String, String)>,
+        }
+
+        impl TestSshd {
+            /// Starts the script and reads what it names; `None`, with the script's own line printed, where there is
+            /// no PowerShell 7, no Git for Windows `sshd.exe` or no Windows `ssh.exe` to do it with.
+            fn start() -> Option<TestSshd> {
+                use std::io::BufRead;
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\scripts\e2e\windows\link-sshd.ps1");
+                let started = Command::new("pwsh")
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                    .arg(&file)
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .spawn();
+                let mut script = match started {
+                    Ok(script) => script,
+                    Err(e) => {
+                        println!("SKIP the real ssh.exe: no pwsh to start the test sshd with ({e})");
+                        return None;
+                    }
+                };
+                let (say, says) = channel();
+                let out = std::io::BufReader::new(script.stdout.take().unwrap());
+                std::thread::spawn(move || {
+                    for line in out.lines().map_while(Result::ok) {
+                        if say.send(line).is_err() {
+                            break;
+                        }
+                    }
+                });
+                let mut sshd = TestSshd { script, says, named: vec![] };
+                loop {
+                    let line =
+                        sshd.says.recv_timeout(Duration::from_secs(180)).expect("link-sshd.ps1 says READY or SKIP");
+                    if let Some((name, value)) = line.strip_prefix("NAMED ").and_then(|l| l.split_once(' ')) {
+                        sshd.named.push((name.into(), value.into()));
+                    } else if line == "READY" {
+                        return Some(sshd);
+                    } else if line.starts_with("SKIP ") {
+                        println!("{line}");
+                        return None;
+                    } else {
+                        assert!(!line.starts_with("FAIL ") && !line.starts_with("TOTAL "), "the test sshd: {line}");
+                    }
+                }
+            }
+
+            fn named(&self, name: &str) -> Vec<&str> {
+                self.named.iter().filter(|(n, _)| n == name).map(|(_, value)| value.as_str()).collect()
+            }
+
+            /// Tells the script how many connections and logins the test made; its checks of the sshd's side.
+            fn checked(mut self, connections: usize, logins: usize) -> Vec<String> {
+                use std::io::Write;
+                let mut input = self.script.stdin.take().unwrap();
+                writeln!(input, "{connections} {logins}").unwrap();
+                drop(input);
+                let mut said = vec![];
+                while let Ok(line) = self.says.recv_timeout(Duration::from_secs(120)) {
+                    let last = line.starts_with("TOTAL ");
+                    said.push(line);
+                    if last {
+                        break;
+                    }
+                }
+                said
+            }
+        }
+
+        impl Drop for TestSshd {
+            fn drop(&mut self) {
+                drop(self.script.stdin.take());
+                let end = Instant::now() + Duration::from_secs(60);
+                while matches!(self.script.try_wait(), Ok(None)) && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+
+        /// Waits until ssh's open line starts with `question`, told after the first `told_before` lines; with
+        /// `or_after`, that long at most, and the wait's end counts (a question asked again in the same words may
+        /// arrive as the line that was there already).
+        fn real_question(told: &Told, question: &str, told_before: usize, or_after: Option<Duration>) -> bool {
+            let end = Instant::now() + or_after.unwrap_or(Duration::from_secs(60));
+            loop {
+                let lines = told.lines.lock().unwrap();
+                if lines.iter().skip(told_before).any(|(_, text, open)| *open && text.starts_with(question)) {
+                    return true;
+                }
+                drop(lines);
+                if Instant::now() >= end {
+                    return or_after.is_some();
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        /// Windows' own `ssh.exe` against the test sshd of [`TestSshd`], once on each console host, each time with a
+        /// client config whose known hosts are an empty file of their own. What it runs on the other side joins its
+        /// pipes with a daemon of this process.
+        #[test]
+        fn the_real_ssh_s_questions_wait_on_the_line() {
+            let Some(sshd) = TestSshd::start() else { return };
+            let ([ssh], [host], [passphrase], [first, second]) = (
+                &sshd.named("ssh")[..],
+                &sshd.named("host")[..],
+                &sshd.named("passphrase")[..],
+                &sshd.named("config")[..],
+            ) else {
+                panic!("link-sshd.ps1 names one ssh, host and passphrase and two configs: {:?}", sshd.named)
+            };
+            let (ssh, host, passphrase, configs) =
+                (ssh.to_string(), host.to_string(), passphrase.to_string(), [*first, *second].map(String::from));
+            let dir = haetty_testkit::run_dir("link-real-ssh");
+            let joins = dir.join("joins.exe");
+            fake::asking(&joins);
+            window_log();
+            let endpoint = daemon(&dir);
+            let pipe = endpoint.0.to_string_lossy().trim_start_matches(r"\\.\pipe\").to_string();
+            let there = format!("'{}' --tries 0 --pipe {pipe}", joins.to_string_lossy().replace('\\', "/"));
+            let command = |config: &str| {
+                let mut cmd = Command::new(&ssh);
+                cmd.args(["-F", config, "-T", "--", &host, &there]);
+                for name in ["SSH_AUTH_SOCK", "SSH_AGENT_PID", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "DISPLAY"] {
+                    cmd.env_remove(name);
+                }
+                cmd
+            };
+            let (host, passphrase) = (host.as_str(), passphrase.as_str());
+            let again = Some(Duration::from_secs(5));
+            for (k, console) in hosts(&dir).into_iter().enumerate() {
+                let config = configs[k].as_str();
+                let mut link = Link::new(host);
+                link.console = console.clone();
+                let told = start(&mut link, command(config));
+                assert!(real_question(&told, "Are you sure you want to continue connecting", 0, None), "host {k}");
+                told.shown_on(&mut link);
+                assert!(
+                    link.asks() && link.line().is_some_and(|l| l.contains("(yes/no")),
+                    "host {k}: {:?}",
+                    link.line()
+                );
+                log::info!("remote {}: {} (try {})", crate::hosts::short(&link.host), link.summary(), link.tries);
+                let program = Program::of(&link);
+                let shown = windows_shown_and_none_for(&program);
+                println!("REAL host {k}: the host-key question waits on the line; no window of ssh.exe or a console host among the {shown} the desktop shows");
+                typed(&link, "yes");
+                assert!(real_question(&told, "Enter passphrase for key", 0, None), "host {k}");
+                told.shown_on(&mut link);
+                assert!(link.asks() && link.line().is_some_and(|l| l.contains("Enter passphrase for key")));
+                println!("REAL host {k}: yes was taken, the passphrase question waits on the line");
+                let told_before = told.lines.lock().unwrap().len();
+                typed(&link, MARKER);
+                assert!(real_question(&told, "Enter passphrase for key", told_before, again));
+                assert!(told.outcome.try_recv().is_err(), "host {k}: a wrong passphrase ended the attempt");
+                told.shown_on(&mut link);
+                assert!(link.line().is_some_and(|l| l.contains("Enter passphrase for key")), "host {k}");
+                println!("REAL host {k}: a wrong passphrase: the question waits again");
+                typed(&link, passphrase);
+                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let (client, _) = connected.0.unwrap_or_else(|e| panic!("host {k}: no login: {e}"));
+                link.connected(client);
+                assert!(link.up().is_some_and(|c| c.list_sessions().is_ok()), "host {k}");
+                println!("REAL host {k}: the typed passphrase logged in; the daemon behind the connection answers");
+                drop(link);
+                assert!(program.gone_within(Duration::from_secs(10)), "host {k}: the link's end ended ssh.exe");
+                println!("REAL host {k}: the link's end ended ssh.exe");
+
+                let mut link = Link::new(host);
+                link.console = console;
+                let told = start(&mut link, command(config));
+                let mut told_before = 0;
+                for wrong in 1..=3 {
+                    let asked_again = again.filter(|_| wrong > 1);
+                    assert!(real_question(&told, "Enter passphrase for key", told_before, asked_again), "host {k}");
+                    told.shown_on(&mut link);
+                    told_before = told.lines.lock().unwrap().len();
+                    typed(&link, "not the passphrase");
+                }
+                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(60)).expect("an outcome");
+                let why = connected.0.err().expect("three wrong passphrases log in nowhere");
+                assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept");
+                link.failed(&why, Instant::now());
+                assert!(matches!(&link.state, State::Stopped(w) if w == "the login was refused"), "host {k}");
+                println!("REAL host {k}: three wrong passphrases: the login was refused, no retry by itself");
+            }
+            let written = written_in(&dir, crate::hosts::short(host));
+            for kept in ["passphrase", "continue connecting", "authenticity", "fingerprint", passphrase, MARKER] {
+                assert!(!written.contains(kept), "neither a question nor an answer is written anywhere: {kept:?}");
+            }
+            println!("REAL the window's log and the daemon's event log hold no question and no answer");
+            let said = sshd.checked(4, 2);
+            for line in &said {
+                println!("REAL link-sshd.ps1: {line}");
+            }
+            assert!(
+                !said.iter().any(|l| l.starts_with("FAIL ")) && said.last().is_some_and(|l| l.ends_with(", 0 failed")),
+                "the test sshd's side: {said:?}"
+            );
+        }
+
+        #[test]
+        fn ctrl_c_ends_the_attempt_and_a_refused_login_stops_the_retries() {
+            let dir = haetty_testkit::run_dir("link-refused");
+            let exe = dir.join("ssh.exe");
+            fake::asking(&exe);
+            for (k, host) in hosts(&dir).into_iter().enumerate() {
+                let mut link = Link::new("me@fake");
+                link.console = host.clone();
+                let told = start(&mut link, asking(&exe, &[]));
+                assert!(told.asked_within(1, 30), "host {k}");
+                told.shown_on(&mut link);
+                let program = Program::of(&link);
+                link.answer(&key_bytes("c", Some("c"), true).unwrap());
+                assert!(program.gone_within(Duration::from_secs(10)), "host {k}: Ctrl+C ended the program");
+                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                link.failed(&connected.0.err().expect("no login"), Instant::now());
+                assert!(matches!(link.state, State::Lost { .. }), "host {k}: {:?}", link.state);
+                assert_eq!(link.tries, 1, "host {k}: the next try comes by itself");
+
+                let mut link = Link::new("me@fake");
+                link.console = host;
+                let told = start(&mut link, asking(&exe, &["--tries", "2"]));
+                for asked in 1..=2 {
+                    assert!(told.asked_within(asked, 30), "host {k}: question {asked}");
+                    told.shown_on(&mut link);
+                    typed(&link, "not it");
+                }
+                let (_, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                let why = connected.0.err().expect("no login");
+                assert!(why.contains("Permission denied"), "host {k}: ssh's last words are kept: {why}");
+                told.shown_on(&mut link);
+                link.failed(&why, Instant::now());
+                assert_eq!(link.line().as_deref(), Some("fake: the login was refused · Enter to retry"), "host {k}");
+            }
+            haetty_testkit::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn an_attempt_given_up_while_it_asks_is_ended_at_once() {
+            let dir = haetty_testkit::run_dir("link-given-up");
+            let exe = dir.join("ssh.exe");
+            fake::asking(&exe);
+            for (k, host) in hosts(&dir).into_iter().enumerate() {
+                let mut link = Link::new("me@fake");
+                link.console = host;
+                let told = start(&mut link, asking(&exe, &[]));
+                assert!(told.asked_within(1, 30), "host {k}");
+                let program = Program::of(&link);
+                let given_up = Instant::now();
+                link.retry_now();
+                let returned = given_up.elapsed();
+                assert!(program.gone_within(Duration::from_secs(10)), "host {k}: its program was ended");
+                println!("host {k}: given up in {returned:?}, its program gone {:?} after that", given_up.elapsed());
+                assert!(returned < Duration::from_millis(500), "host {k}: giving up does not wait: {returned:?}");
+                assert!(matches!(link.state, State::Lost { .. }) && link.line().as_deref() == Some("fake: connecting"));
+                let (gen, connected) = told.outcome.recv_timeout(Duration::from_secs(30)).expect("an outcome");
+                assert!(
+                    gen != link.gen && connected.0.is_err(),
+                    "host {k}: the old attempt's outcome is not this one's"
+                );
+            }
+            haetty_testkit::remove_dir_all(&dir);
+        }
+
+        /// Run alone by `a_hundred_attempts_started_and_given_up_leave_nothing`, in a process of its own: the
+        /// processes it starts, its handles and its threads are then this test's and no other's.
+        #[test]
+        fn starts_and_gives_up_a_hundred_attempts() {
+            let Some(dir) = std::env::var_os(ALONE).map(PathBuf::from) else { return };
+            let exe = dir.join("ssh.exe");
+            let me = std::process::id();
+            let settled = |what: &str| {
+                let end = Instant::now() + Duration::from_secs(60);
+                loop {
+                    let left = haetty_testkit::platform::started_by(me);
+                    if left.is_empty() {
+                        return;
+                    }
+                    assert!(Instant::now() < end, "{what}: left behind: {left:?}");
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            };
+            for (k, host) in hosts(&dir).into_iter().enumerate() {
+                let attempt = |round: usize| {
+                    let mut link = Link::new("me@fake");
+                    link.console = host.clone();
+                    let told = start(&mut link, asking(&exe, &[]));
+                    match round % 4 {
+                        0 => assert!(told.asked_within(1, 30), "host {k} round {round}"),
+                        1 => {}
+                        _ => std::thread::sleep(Duration::from_millis([1u64, 3, 6, 10, 15, 22, 30, 45, 70][round % 9])),
+                    }
+                    if round.is_multiple_of(2) {
+                        link.retry_now();
+                    }
+                    drop(link);
+                    told
+                };
+                drop(attempt(0));
+                settled("the first attempt");
+                let (handles_before, threads_before) = (handles(), haetty_testkit::platform::threads_of(me));
+                let told: Vec<Told> = (0..100).map(attempt).collect();
+                for t in &told {
+                    assert!(
+                        t.outcome.recv_timeout(Duration::from_secs(60)).is_ok_and(|(_, c)| c.0.is_err()),
+                        "host {k}"
+                    );
+                }
+                drop(told);
+                settled("a hundred attempts");
+                let end = Instant::now() + Duration::from_secs(30);
+                let mut threads = haetty_testkit::platform::threads_of(me);
+                while threads > threads_before && Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(200));
+                    threads = haetty_testkit::platform::threads_of(me);
+                }
+                let handles_after = handles();
+                println!(
+                    "host {k}: 100 attempts; handles {handles_before} before, {handles_after} after; threads \
+                     {threads_before} before, {threads} after; no program and no console host left"
+                );
+                assert!(threads <= threads_before, "host {k}: threads {threads_before} before, {threads} after");
+                assert!(handles_after <= handles_before + 8, "host {k}: handles {handles_before}, {handles_after}");
+            }
+        }
+
+        #[test]
+        fn a_hundred_attempts_started_and_given_up_leave_nothing() {
+            let dir = haetty_testkit::run_dir("link-hundred");
+            fake::asking(&dir.join("ssh.exe"));
+            let name = "bridges::tests::on_a_console::starts_and_gives_up_a_hundred_attempts";
+            let out = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(ALONE, &dir)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(out.status.success(), "{said}");
+            let rows: Vec<&str> = said.lines().filter(|l| l.contains("100 attempts")).collect();
+            for row in &rows {
+                println!("{row}");
+            }
+            assert_eq!(rows.len(), 2, "{said}");
+            haetty_testkit::remove_dir_all(&dir);
+        }
     }
 }

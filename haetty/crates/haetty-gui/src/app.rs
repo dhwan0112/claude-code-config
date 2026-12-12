@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use haetty_core::theme::Theme;
 use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
-use haetty_proto::paths::Endpoint;
+use haetty_proto::paths::{osc7_remote_folder, Endpoint};
 use haetty_proto::query::GitScope;
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
 use haetty_proto::{Client, Origin, RemoteHandle, RemoteSession, Role};
@@ -182,6 +182,49 @@ struct Tab {
 }
 
 impl Tab {
+    fn new(
+        session: RemoteSession,
+        spec: TabSpec,
+        size: GridSize,
+        integrated: bool,
+        remote: Option<app_remote::Remote>,
+    ) -> Tab {
+        let program = spec.program.clone();
+        let custom_name = spec.name.clone().filter(|_| spec.custom);
+        Tab {
+            session,
+            snap: None,
+            spec,
+            program,
+            exited: None,
+            size,
+            integrated,
+            claude: None,
+            custom_name,
+            git_name: None,
+            git_read: None,
+            task: None,
+            observable: false,
+            console_host: false,
+            git_sum: None,
+            git_sum_at: None,
+            git_sum_busy: false,
+            tools: None,
+            tools_at: None,
+            tools_busy: false,
+            git_branch: None,
+            log: vec![],
+            log_at: None,
+            ide_seen: None,
+            unintegrated: false,
+            fg_at: None,
+            waiting_since: None,
+            patches: Default::default(),
+            remote,
+            program_status: None,
+        }
+    }
+
     /// The folder the tab's program works in on this machine; none for a remote tab (its files are not here).
     fn folder(&self) -> Option<String> {
         if self.remote.is_some() {
@@ -190,9 +233,16 @@ impl Tab {
         self.place()
     }
 
+    /// The task record of this machine's `tasks` whose worker the new tab is: id and title.
+    fn task_in(&self, tasks: &[Task]) -> Option<(String, String)> {
+        let folder = self.folder().unwrap_or_default();
+        tasks.iter().find(|k| k.owns(&folder, &self.session.id)).map(|k| (k.id.clone(), k.title.clone()))
+    }
+
     /// The folder the tab's program works in, on whatever machine it runs.
     fn place(&self) -> Option<String> {
-        let pwd = self.snap.as_ref().map(|s| osc7_path(&s.pwd)).filter(|p| !p.is_empty());
+        let read = if self.remote.is_some() { osc7_remote_folder } else { osc7_path };
+        let pwd = self.snap.as_ref().map(|s| read(&s.pwd)).filter(|p| !p.is_empty());
         pwd.or_else(|| self.spec.cwd.clone())
     }
 
@@ -252,7 +302,11 @@ impl Tab {
 
     /// An SSH tab whose `ssh` ended with its connection error.
     fn dropped(&self) -> bool {
-        self.exited == Some(Some(crate::hosts::LOST)) && self.host_label().is_some()
+        let code = self.exited.flatten();
+        if self.remote.is_some() {
+            return code == Some(crate::hosts::LOST);
+        }
+        crate::hosts::lost(&self.spec.program, &self.spec.args, code)
     }
 
     fn saved_name(&self) -> String {
@@ -1243,43 +1297,8 @@ impl Win {
         if let Some(t) = self.tabs.get(self.active) {
             t.session.handle.focus(false);
         }
-        let program = spec.program.clone();
-        let custom_name = spec.name.clone().filter(|_| spec.custom);
-        let mut tab = Tab {
-            session,
-            snap: None,
-            spec,
-            program,
-            exited: None,
-            size,
-            integrated,
-            claude: None,
-            custom_name,
-            git_name: None,
-            git_read: None,
-            task: None,
-            observable: false,
-            console_host: false,
-            git_sum: None,
-            git_sum_at: None,
-            git_sum_busy: false,
-            tools: None,
-            tools_at: None,
-            tools_busy: false,
-            git_branch: None,
-            log: vec![],
-            log_at: None,
-            ide_seen: None,
-            unintegrated: false,
-            fg_at: None,
-            waiting_since: None,
-            patches: Default::default(),
-            remote,
-            program_status: None,
-        };
-        let folder = tab.spec.cwd.clone().unwrap_or_default();
-        tab.task =
-            self.tasks.iter().find(|k| k.owns(&folder, &tab.session.id)).map(|k| (k.id.clone(), k.title.clone()));
+        let mut tab = Tab::new(session, spec, size, integrated, remote);
+        tab.task = tab.task_in(&self.tasks);
         tab.refresh_git();
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
@@ -1563,7 +1582,7 @@ impl Win {
     }
 
     fn full_path(&self, path: &str) -> String {
-        if std::path::Path::new(path).is_absolute() {
+        if absolute_anywhere(path) {
             return path.to_string();
         }
         let folder = self.tab().place().unwrap_or_default();
@@ -1686,7 +1705,7 @@ impl Win {
                 // The repository of the last edit, else of the tab's folder.
                 let dir = edit
                     .as_deref()
-                    .and_then(|e| std::path::Path::new(&e.meta.path).parent().map(|p| p.to_string_lossy().into_owned()))
+                    .and_then(|e| parent_anywhere(&e.meta.path).map(str::to_string))
                     .or_else(|| self.tab().place());
                 match dir {
                     Some(d) => {
@@ -3467,12 +3486,34 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
 
 /// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
 fn same_file(a: &str, b: &str) -> bool {
+    let fold = windows_shaped(a) || windows_shaped(b);
     let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
-    if cfg!(windows) {
+    if fold {
         a.to_lowercase() == b.to_lowercase()
     } else {
         a == b
     }
+}
+
+/// A path of a Windows machine by its shape (`C:` or `\\` first), whichever machine reads it: a remote tab's files
+/// are named by the machine that holds them.
+fn windows_shaped(p: &str) -> bool {
+    let b = p.as_bytes();
+    (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || p.starts_with(r"\\")
+}
+
+/// Absolute on Windows or on Unix, by its shape: `/x`, `\\x`, `C:\x` or `C:/x`.
+fn absolute_anywhere(p: &str) -> bool {
+    let b = p.as_bytes();
+    p.starts_with(['/', '\\']) || (windows_shaped(p) && matches!(b.get(2), Some(b'/' | b'\\')))
+}
+
+/// The folder of a file of either machine, by its shape: up to its last `/` (or `\` in a Windows path); a root keeps
+/// its separator.
+fn parent_anywhere(p: &str) -> Option<&str> {
+    let i = if windows_shaped(p) { p.rfind(['/', '\\']) } else { p.rfind('/') }?;
+    let root = p[..i].is_empty() || (i == 2 && windows_shaped(p));
+    Some(if root { &p[..=i] } else { &p[..i] })
 }
 
 /// The list of files with the shown view's own file in it, and its index: the view's file is put first when the list
@@ -3590,7 +3631,10 @@ mod tests {
         }
     }
 
-    use super::{after_edit_allowed, diff_key, edit_arrived, merged_list, same_file, status_mark, step_index};
+    use super::{
+        absolute_anywhere, after_edit_allowed, diff_key, edit_arrived, merged_list, parent_anywhere, same_file,
+        status_mark, step_index,
+    };
     use crate::diffview::{DiffFile, DiffLayoutPref, DiffView, Key as DKey, Layout as DLayout};
     use haetty_proto::wire::{Attention, ClaudeInfo, EditMeta, EditView, Secret, SnapStatus};
 
@@ -3678,10 +3722,25 @@ mod tests {
         assert_eq!(step_index(0, 0, false), None);
         assert!(same_file("/r/a.rs", "/r/a.rs"));
         assert!(same_file("C:\\r\\a.rs", "C:/r/a.rs"));
-        assert_eq!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), cfg!(windows), "case counts only off Windows");
+        assert!(same_file(r"c:\Users\x\A.rs", "C:/Users/x/a.rs"), "a Windows path's case never counts");
+        assert!(!same_file("/r/A.rs", "/r/a.rs"), "a Unix path's case counts, on a Windows window too");
         assert!(!same_file("/r/src/a.rs", "src/a.rs"), "full paths only");
         assert!(!same_file("/wt1/src/a.rs", "/wt2/src/a.rs"), "the same tail in another worktree is another file");
         assert!(!same_file("/r/xa.rs", "a.rs"));
+        for p in ["/w/a.rs", r"C:\w\a.rs", "C:/w/a.rs", r"c:\w", r"\\host\share\a.rs"] {
+            assert!(absolute_anywhere(p), "{p}");
+        }
+        for p in ["a.rs", r"src\a.rs", "C:a.rs", "", "C:"] {
+            assert!(!absolute_anywhere(p), "{p}");
+        }
+        assert_eq!(parent_anywhere(r"C:\proj\src\a.rs"), Some(r"C:\proj\src"));
+        assert_eq!(parent_anywhere("C:/proj/a.rs"), Some("C:/proj"));
+        assert_eq!(parent_anywhere(r"C:\proj\sub/a.rs"), Some(r"C:\proj\sub"));
+        assert_eq!(parent_anywhere("/w/proj/a.rs"), Some("/w/proj"));
+        assert_eq!(parent_anywhere(r"C:\a.rs"), Some(r"C:\"));
+        assert_eq!(parent_anywhere("/a.rs"), Some("/"));
+        assert_eq!(parent_anywhere("a.rs"), None);
+        assert_eq!(parent_anywhere(r"/w/back\slash.rs"), Some("/w"), "a Unix name may hold a backslash");
         let list = vec![file("/r/b.rs"), file("/r/src/a.rs")];
         let (l, at) = merged_list(&[file("/r/src/a.rs")], list.clone());
         assert_eq!((l.len(), at), (2, 1));
@@ -3734,5 +3793,45 @@ mod tests {
         } else {
             assert_eq!(zero, Some((0, 0)));
         }
+    }
+
+    #[test]
+    fn a_remote_tab_keeps_its_machines_spelling_of_a_one_letter_folder() {
+        use super::app_remote::Remote;
+        use super::{osc7_path, Tab, TabSpec};
+        use haetty_core::{GridSize, Snapshot};
+        use haetty_proto::RemoteSession;
+        let place = |remote: Option<Remote>, pwd: &str| {
+            let session = RemoteSession::unreachable("s1");
+            let mut t = Tab::new(session, TabSpec::default(), GridSize::new(80, 24), false, remote);
+            t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
+            t.place()
+        };
+        let far = || Some(Remote { host: "kramers".into(), live: true, known: true });
+        assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
+        assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
+        assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
+        let drive = if cfg!(windows) { "C:/Users/u/proj" } else { "/C:/Users/u/proj" };
+        assert_eq!(place(far(), "file://pc/C:/Users/u/proj").as_deref(), Some(drive));
+        for pwd in ["file://pc/c/Users/u/proj", "file://kramers/w/proj", "file://pc/C:/Users/u/proj"] {
+            assert_eq!(place(None, pwd), Some(osc7_path(pwd)), "{pwd} in a tab of this machine");
+        }
+    }
+
+    #[test]
+    fn a_remote_tab_is_never_the_worker_of_a_task_record_of_this_machine_by_its_folder() {
+        use super::app_remote::Remote;
+        use super::{Tab, TabSpec, Task};
+        use haetty_core::GridSize;
+        use haetty_proto::RemoteSession;
+        let dir = if cfg!(windows) { r"C:\w\my proj" } else { "/w/my proj" };
+        let tasks = [Task { id: "t1".into(), title: "fix".into(), worktree: dir.into(), ..Task::default() }];
+        let tab = |remote: Option<Remote>| {
+            let spec = TabSpec { program: "cmd.exe".into(), cwd: Some(dir.into()), ..TabSpec::default() };
+            Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
+        };
+        assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true });
+        assert_eq!(tab(far).task_in(&tasks), None);
     }
 }
