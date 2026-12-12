@@ -4,7 +4,7 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`). Remaining: R4 (session browser across hosts; last list first, also R3's sidebar sections), R5 (haetty remote install), candidate
+> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`; resume point 2026-12-12, context over 40 %). Done on the branch, not on `main` yet: R4 `e14574d`, R5 `cbccbb2`; next: the release commit 0.9.0 (version + CHANGELOG, gate running), its candidate check (`tools/candidate-check.sh haetty-v0.8.0 HASH`, 0.8.0 was published 2026-12-06), the record `docs/history/2026-12-12-r4r5.md`, then `main` (a merge, keeping the candidate's hash). R6 and R7 run on `haetty/r6-agent` and `haetty/r7-agent` (from `haetty/r4r5`); after them stop (decisions 22–28, TM-1·2).
 
 ## 1. Current state
 
