@@ -263,8 +263,9 @@ no new dependency is needed (PW checks it).
 
 ## 16.6 Order and the protected approvals each stage needs
 
-**Order** (the person, 2026-12-07): R4·R5 → R6 → R7 → **TM** → **FL** (F2) → **R8** (F1) → **AD** (F3) → D1 → P9 → PW.
-TM starts only after the person has read this document and given its approvals.
+**Order** (the person, 2026-12-07; **TS** added 2026-12-12 from the person's decision of 2026-12-08): R4·R5 → R6 →
+R7 → **TS** (design/14 §14.14) → **TM** → **FL** (F2) → **R8** (F1) → **AD** (F3) → D1 → P9 → PW. TS and TM each start
+only after the person has read their design and given their approvals (TS-1…TS-4 in design/14 §14.14.9).
 
 | Stage | Approval needed (numbered for the person) |
 |---|---|
@@ -332,3 +333,63 @@ Numbered after design/14 §14.12's 21.
     - (b) `SIGKILL` at once.
 
     **Recommendation: (a).** Stage TM.
+
+Added 2026-12-12 (the person's decisions of 2026-12-08, given to this session on 2026-12-12). These are design items
+only: nothing is decided or built yet. Each becomes a stage only when the person says so.
+
+29. **Version compatibility (decision 18 looked at again).**
+    - **Today:** decision 18 keeps the exact protocol match. Every protocol change refuses the other version, so
+      kramers, pauli and the Windows PC must move together (R5's `haetty remote install` and the update).
+    - **The item:** a `Hello` that carries a list of features (named capabilities, e.g. `query`, `bridge-env`,
+      `lessons-stamp`) next to the protocol number. A client and a daemon of nearby versions then work with what
+      both have, and a missing feature is greyed out in place of a refusal.
+    - **Decisions for it:** the oldest version still accepted (a range or N back), which messages may never change
+      shape, and the tests (an old and a new build against each other in the gate).
+    - **The binary's glibc** (found 2026-12-08 on pauli: Ubuntu 24.04, glibc 2.39). The published 0.8.0 does not run
+      there: `GLIBC_2.43` not found.
+      - The release is built on kramers (Ubuntu 26.04, glibc 2.43).
+      - The 0.9.0 candidate's own build needs `GLIBC_2.43` for one symbol only: `acosf@GLIBC_2.43` (libm; `objdump -T
+        target/release/haetty`, 2026-12-12). All other symbols are at 2.39 or older.
+      - The ways:
+        - (a) a build against an older glibc (a container or a sysroot of Ubuntu 22.04/24.04, or
+          `cargo-zigbuild`'s `x86_64-unknown-linux-gnu.2.35` with the Zig already used for libghostty);
+        - (b) a static musl build;
+        - (c) find and avoid the one `acosf` call so the floor drops to 2.39 (fragile: the next new symbol
+          raises it again).
+      - Whatever is chosen, a gate check that prints the binary's highest `GLIBC_` version and fails above the
+        floor (`tools/check-build-shape.sh` already checks the PE imports on Windows).
+      - `haetty remote install` should then read the host's `ldd --version` and refuse a host below the floor before
+        copying (R5 does not check it today).
+30. **`haetty skill install`.**
+    - **What it does:** a command that writes a Claude Code skill (`SKILL.md` plus its references) teaching Claude
+      haetty's own commands: `task new`, `handoff`, `wait`, `workers`, `ask`, `send`, `events`, `screen`,
+      `tokens`.
+    - **Where:** into the person's `~/.claude/skills/haetty/` or a project's `.claude/skills/haetty/`.
+    - **The conditions it meets:**
+      - CLAUDE.md's rule on the user's Claude Code files: it shows what it writes and asks for Enter, with a backup
+        of an older copy.
+      - The skill's text is generated from `help.rs`, so it never drifts from the commands.
+      - It is versioned, and `haetty update` says when the installed skill is older.
+      - It is the same on Windows.
+    - **Decisions for it:** user or project scope by default; whether `haetty mcp` (P5) makes it unneeded for tools
+      that speak MCP.
+31. **`haetty events --json` and F2.**
+    - **Today:** `haetty events [--follow] [--json] [--since CURSOR]` prints the event log of observable tabs, one
+      JSON object per line.
+    - **The item:** make that JSON a documented, versioned format for other tools, with its fields listed and
+      tested, and new fields only added. Then decide whether the Fleet screen (F2, design/16 §16.3, decision 26)
+      reads its live rows from the same stream of each host (`events --follow --json` through the bridge or the
+      remote's CLI) or from a query of its own.
+    - **The trade-off:** one stream for haetty and for other tools, against a query shaped for the screen.
+    - **Decisions for it:** the format's stability promise, and F2's source.
+32. **Splitting the screen.**
+    - **The item:** two (or more) tabs shown side by side or one above the other in one window. For example, a
+      coordinator and its worker, or a local and a remote tab.
+    - **What it touches:** DESIGN §2 (the outer design: "events never change the layout"; a split is the person's
+      own act, never opened by an event), the sidebar (whose tab it follows), keys (moving between panes; Claude Code
+      keeps its keys), the reference frames, resizing (each pane its own PTY size), and selection and copy across
+      panes.
+    - **Decisions for it:**
+      - the shapes allowed (two panes only, or a tree);
+      - whether a split is saved in tab sets;
+      - the narrow-window rule: below which width a split shows one pane.

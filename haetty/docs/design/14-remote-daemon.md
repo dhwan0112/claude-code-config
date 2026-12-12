@@ -629,3 +629,270 @@ an OTP prompt, and for `plain` the real `systemd-run --user` of the test's user 
 | J5 | (c) | jobs in the remote daemon, `daemon = yes` hosts only (after R2) | two instances; a `plain` job as a session survives a drop and reattaches; refused on a `daemon = no` host; the one-hour soak | ~1 500 |
 
 Windows: J1–J3 with `ssh.exe` to the Linux sshd of the PW machine, and whether its OpenSSH multiplexes — PW list.
+
+## 14.14 TS: the daemon on the tailnet (added 2026-12-12, the person's decision of 2026-12-08; decision 33)
+
+The person (2026-12-08): "Tailscale은 포함하는게 좋을 것으로 보임. 결국 많은 기기들을 tailscale로 접속하고 있기 때문에"
+("Including Tailscale looks good, since in the end many machines are reached through Tailscale").
+
+Stage **TS**. Order: R4·R5 → R6 → R7 → **TS** → TM → FL → R8 → AD. TS starts only after the person has read this
+section and given TS-1…TS-4 (§14.14.9).
+
+### 14.14.1 What changes
+
+Today a window reaches a remote daemon only through `ssh HOST haetty bridge` (§14.4). With TS, a remote daemon can
+also accept the window's connection **directly on that machine's tailnet address**. It asks the installed `tailscaled`
+who the peer is (the LocalAPI `whois`) and accepts only the person's own devices. Nothing of Tailscale is built into
+haetty: no Go runtime, no auth key, no login. haetty uses `tailscaled` as installed, as T1 uses the `tailscale` command
+(§14.11).
+
+What it gives:
+- A Windows remote without an OpenSSH server. The Tailscale SSH *server* does not exist on Windows (§14.14.2), so
+  today a Windows remote needs OpenSSH server for the bridge.
+- No ssh login per host for machines already on the tailnet: no password or OTP prompt, no `ControlMaster`.
+- ssh stays as it is: the fallback, and the only way for hosts without TS (HPC login nodes, hosts off the tailnet).
+
+### 14.14.2 Research (sources; nothing was connected to; no `tailscale` or `tailscaled` command was run)
+
+Source code: github.com/tailscale/tailscale at tag `v1.106.5` (published 2026-12-11; files read through
+raw.githubusercontent.com). Docs: tailscale.com, with each page's "Last validated" date.
+
+| Topic | Fact | Source |
+|---|---|---|
+| whois endpoint | `GET /localapi/v0/whois?addr=IP:PORT` (also a bare IP, or `nodekey:…`); 404 "no match for IP:port" when the address is unknown. Host header must be empty or `local-tailscaled.sock`; a request with `Referer` or `Origin` is refused | `ipn/localapi/localapi.go` (`serveWhoIsWithBackend`, `ServeHTTP`, `validHost`); `client/tailscale/apitype` (`LocalAPIHost`) |
+| API stability | `Client.WhoIs` and `Client.Status`: "API maturity: this is considered a stable API". Other LocalAPI methods are unstable unless marked | `client/local/local.go` |
+| whois permission | whois and status need only `PermitRead` | `localapi.go` (`serveWhoIsWithBackend`, `serveStatus`) |
+| Linux: who gets `PermitRead` | `actor.Permissions`: any Unix-socket connection gets read = true; write only for root, the uid tailscaled runs as, or the operator (`IsReadonlyConn`) | `ipn/ipnserver/server.go`, `ipn/ipnauth/ipnauth.go` |
+| Linux socket | Mode `0666` on platforms with peer credentials (Linux, macOS, FreeBSD, …); else `0600`. Default path `/var/run/tailscale/tailscaled.sock`; the packaged systemd unit passes `--socket=/run/tailscale/tailscaled.sock`, `RuntimeDirectoryMode=0755` | `safesocket/unixsocket.go` (`socketPermissionsForOS`); `paths/paths.go` (`DefaultTailscaledSocket`); `cmd/tailscaled/tailscaled.service` |
+| Result for Linux | Any local user may query whois and status without root or operator rights | the three rows above |
+| Windows pipe | `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled`. SDDL `D:P(A;;GWGR;;;BU)(A;;GWGR;;;SY)`: read and write for Built-in Users and SYSTEM | `paths/paths.go` (`WindowsProtectedPipePrefix`); `safesocket/pipe_windows.go` (`windowsSDDL`) |
+| Windows: who may use it | `Permissions` gives read and write to every client that may connect. A client is refused ("Tailscale already in use by …", or "running in server mode") when its Windows user differs from the user currently using tailscaled. SYSTEM is always allowed | `server.go` (`Permissions`, `checkConnIdentityLocked`); `ipn/ipnlocal/local.go` (`CheckIPNConnectionAllowed`) |
+| macOS | Standalone tailscaled: the Linux rules. The App Store and standalone GUI variants use a `sameuserproof-` token file instead. Not a haetty target | `safesocket/safesocket_darwin.go`; `server.go` |
+| Response fields | `apitype.WhoIsResponse{Node *tailcfg.Node, UserProfile *tailcfg.UserProfile, CapMap}`; Node and UserProfile "never nil" on success. `Node`: `ID`, `StableID`, `Name` (FQDN with trailing dot), `User`, `Sharer`, `Addresses`, `Tags`, … `UserProfile`: `ID`, `LoginName` ("for display purposes only"), `DisplayName`, `ProfilePicURL`, `Groups` | `client/tailscale/apitype/apitype.go`; `tailcfg/tailcfg.go` |
+| Which profile whois returns | The profile of `Node.User` (`cn.UserByID(n.User())`) | `ipn/ipnlocal/local.go` (`WhoIs`) |
+| `Node.User` | "the user who created the node. If ACL tags are in use for the node then it doesn't reflect the ACL identity that the node is running as" | `tailcfg.go` |
+| `Node.Sharer` | "if non-zero, is the user who shared this node, if different than User" | `tailcfg.go` |
+| Tagged node | `Node.IsTagged()` = `len(Tags) > 0`. Docs: "Adding a tag to a device removes the associated user"; "Devices can have tags or a user account, not both"; a tagged device's identity is its tags | `tailcfg.go`; tailscale.com/kb/1068/tags (validated 2025-12-04); tailscale.com/docs/concepts/tailscale-identity (validated 2026-02-11) |
+| What `User` a tagged node carries on the wire (a "tagged-devices" user or the creator) | **Not documented.** The code comment says `User` may still be the creator. So `User` alone cannot rule out a tagged node: `Tags` must be checked | `tailcfg.go` |
+| My own user | `/localapi/v0/status`: `Self` (`PeerStatus`) with `UserID`, `Tags`, `TailscaleIPs`; `Status.TailscaleIPs`; `Status.User` map. Peers owned by a sharee carry `ShareeNode` | `ipn/ipnstate/ipnstate.go` |
+| Kernel or userspace mode | `Status.TUN`: "whether /dev/net/tun (or equivalent kernel interface) is being used. If false, it's running in userspace mode" | `ipnstate.go` |
+| Userspace mode, inbound | netstack rewrites a TCP connection to this node's Tailscale IP to `127.0.0.1:PORT` and registers the backend address with the proxy mapper, so whois of that loopback address finds the peer. The KB page says nothing about inbound connections or binding | `wgengine/netstack/netstack.go` (`acceptTCP`, `forwardTCP`); `local.go` (`WhoIs`, ProxyMapper); tailscale.com/kb/1112/userspace-networking (validated 2025-11-12) |
+| Address ranges | `100.64.0.0/10` (`CGNATRange`), `fd7a:115c:a1e0::/48` (`TailscaleULARange`). "Tailscale IP addresses remain constant regardless of the device's physical location" | `net/tsaddr/tsaddr.go`; tailscale.com/kb/1015/100.x-addresses (validated 2026-01-12; IPv6 range not on that page) |
+| Tailscale SSH server platforms | "only available on" Linux and "macOS open source `tailscale` + `tailscaled` CLI devices". Windows not listed | tailscale.com/kb/1193/tailscale-ssh (validated 2026-01-05) |
+| …in source | `ssh/tailssh/tailssh.go`: `//go:build (linux && !android) \|\| (darwin && !ios) \|\| freebsd \|\| openbsd \|\| plan9`. No Windows | tag v1.106.5 |
+| …in progress | PR #21312 "ssh/tailssh: support Tailscale SSH on Windows" (opened 2026-09-16): **open, not merged** on 2026-12-12. Issue #4697 "ssh: Windows support" (2020): open | github.com/tailscale/tailscale/pull/21312, /issues/4697 (GitHub API, 2026-12-12) |
+| `serve --tcp` | "Sets up a raw TCP forwarder"; `--tls-terminated-tcp` the same with TLS ended by tailscaled; `--proxy-protocol` 1 or 2 passes the source IP and port. "Forwarding a port does not require root" | tailscale.com/kb/1242/tailscale-serve (validated 2026-01-26) |
+| `serve --tcp` and identity | Docs: not documented. Source: for a loopback backend, tailscaled registers the backend connection's local address with the proxy mapper ("so a loopback backend can WhoIs it"; never for Funnel). So whois works behind `serve --tcp` too | `ipn/ipnlocal/serve.go` (TCP forwarding handler) |
+| Identity headers | `Tailscale-User-Login`, `-Name`, `-Profile-Pic` are added to requests that Serve proxies to a local service. "not populated for traffic originating from tagged devices"; not for Funnel. In code: HTTP reverse proxy only; tagged nodes skipped ("2023-06-14: Not setting identity headers for tagged nodes") | tailscale.com/kb/1312/serve (validated 2026-01-20); `ipn/ipnlocal/serve.go` |
+| Encryption and authentication | "When two nodes try to connect, WireGuard uses the node keys to cryptographically authenticate the nodes." Tailscale SSH: "Tailscale will authenticate and encrypt the connection over WireGuard, using Tailscale node keys" | tailscale-identity page; kb/1193 |
+| Linux firewall rule | In netfilter "drop" mode, tailscaled drops traffic from `100.64.0.0/10` that does not arrive on the Tailscale interface. Depends on tailscaled's netfilter mode; haetty does not rely on it | `util/linuxfw/iptables_runner.go` (`buildExternalCGNATRules`) |
+| Shields up | With "Allow incoming connections" off, the device "won't *accept* any connections over Tailscale"; `tailscale set --shields-up` | tailscale.com/docs/features/client/manage-preferences (validated 2026-01-05) |
+
+Not documented anywhere read: the `User` of a tagged node on the wire; whether a Windows process can bind the Wintun
+adapter's Tailscale IP with no firewall rule (the blog post tailscale.com/blog/windows-firewall says tailscaled adds
+filtering rules for its interface, but not what reaches a user process); LocalAPI on Windows for a second Windows user
+while the first is signed in, beyond the code above.
+
+### 14.14.3 The options (decision 33)
+
+| | (a) SSH only (today) | (b) Direct listen on the tailnet address, whois through the LocalAPI | (c) Embedded tsnet |
+|---|---|---|---|
+| What runs | `ssh HOST haetty bridge`, OpenSSH or Tailscale SSH | the remote daemon listens on its 100.x / fd7a: address; `tailscaled` as installed | haetty is its own tailnet node (tsnet library) |
+| Windows remote | needs OpenSSH server (Tailscale SSH server: not on Windows) | no SSH server needed | no SSH server |
+| Login per host | ssh's (password/OTP hosts ask) | none | none |
+| Who is the peer | the ssh login | whois: node, Tailscale user, tags, sharer | tsnet's own whois |
+| New boundary | none | a TCP listener reachable from the tailnet (TS-3) | a listener and a second node identity |
+| Build | nothing new | ~250 lines of a LocalAPI client (HTTP over a Unix socket / named pipe) | a Go runtime in haetty (cgo or a sidecar), an auth key to keep (NORTH-STAR: haetty handles no credentials), one more device per machine in the admin console |
+| Hosts without Tailscale, HPC | yes | no (ssh stays) | no |
+
+**Recommendation: (b)**, with (a) kept as the fallback. (c) is out for the reasons in its column.
+
+**Why not `tailscale serve --tcp` in front of the daemon.** It would work: the daemon would listen on `127.0.0.1` and
+whois of the loopback peer address still names the tailnet peer (§14.14.2). But it adds a serve config in tailscaled's
+state that haetty would have to write (`tailscale serve --bg`, a change of the person's tailscaled), it leaves a port
+on `127.0.0.1` that every local user can also reach, and it gains nothing over a direct listen: the protocol is binary,
+so the HTTP identity headers do not apply, and TLS termination is not needed (§14.14.4). Not proposed.
+
+### 14.14.4 Conditions
+
+**Defaults and binding.**
+- Config key `tailnet-listen = off | on` (default **off**), in the remote's config. `tailnet-port` (default: decision
+  33a).
+- The daemon binds only to its own tailnet addresses: the `Self.TailscaleIPs` of `/localapi/v0/status` that lie in
+  `100.64.0.0/10` or `fd7a:115c:a1e0::/48`. Never `0.0.0.0`, `::`, `127.0.0.1` or another interface. A test fixes it.
+- It listens only when status says `BackendState = Running`, `TUN = true` and `Self.Tags` empty. Userspace networking
+  (`TUN = false`) is refused with a log line: there the connection arrives on `127.0.0.1`, which every local user also
+  reaches. A tagged node has no user to match, so it never listens.
+- Not ready (tailscaled stopped, not logged in): no listener; status is read again every 30 s. The addresses are read
+  again then too, and the listener moves if they changed.
+
+**Who is accepted** (in this order; the first failure refuses):
+1. The accepted socket's local address is one of the bound tailnet addresses. The peer address is in the tailnet
+   ranges and is **not** one of this node's own addresses: a local process uses the Unix socket or pipe. Without
+   this rule, any local OS user could connect to 100.x and whois would name this node's own Tailscale user.
+2. `whois?addr=PEER_IP:PEER_PORT` answers 200 within 2 s with JSON that parses. Anything else is refused: socket
+   missing, 403, 404, timeout, bad JSON.
+3. `Node.Tags` is empty (a tagged node is refused even if `Node.User` equals mine, see §14.14.2).
+4. `Node.Sharer` is zero (a node shared into the tailnet is refused).
+5. `Node.User` and `UserProfile.ID` both equal `Self.UserID` from status (another user of the tailnet is refused).
+6. If `tailnet-allow` is set (decision 33c), `Node.Name` without the tailnet suffix is in it.
+7. Then the usual `Hello` within 5 s, with the exact version (decision 18; decision 29, §14.12).
+
+At most 4 connections may wait in steps 1–7 at a time; more are closed at once.
+
+**Logs.** One line per refusal: the peer's node name from whois (or `unknown` when whois failed) and the reason
+(`tagged`, `shared`, `other user`, `not allowed`, `whois failed`, `own address`, `version`). Never the IP, the
+login name, the display name or the CapMap. Accepted: `client N (name) connected as Control through the tailnet
+(node)`, the bridge's line with another word.
+
+**What "same user" means, plainly.** The boundary moves from "an ssh login as this OS user" to "any process on any
+device signed in to Tailscale as the person". A device the person signed in that other people also use (a lab
+workstation) lets its other OS users connect. Decision 33c addresses this.
+
+**TLS.** Not added. WireGuard encrypts the connection end to end and authenticates the node by its node key
+(§14.14.2). TLS would need a certificate to keep and adds nothing to that. What haetty adds instead: bind only to the
+tailnet address, refuse its own addresses, refuse when whois fails. A residual case: with tailscaled's netfilter mode
+off, a packet with a forged 100.x source could arrive on another interface. TCP still needs the reply, which goes to
+the real node over WireGuard, so a connection cannot be made blind. Written down; not handled further.
+
+**Role.**
+- `Via` gets a third value, `Tailnet { node }`, set by the daemon's listener, never by the client (protocol version
+  +1). Every rule that today matches `Via::Bridge` matches "remote" (`Bridge` or `Tailnet`) through one function, so
+  no rule can miss the new value:
+  - Control and Observe accepted; Report refused ("only processes on this machine report");
+  - decision 1's Observe reduction of `ListSessions`;
+  - the environment rule of §14.5: `Create` from a tailnet connection gets the **daemon's** environment (there is no
+    ssh login), plus `COLORTERM`, `TERM_PROGRAM`; the client's environment is ignored.
+- An `--observe` form: `tailnet-listen = observe` accepts Observe only (for a remote that should only be watched).
+  Not needed by the person's case; cheap to add with the same rule. Included.
+- `Origin::Human` is the window's mark, as through the bridge. It is not proof: any accepted client could set it.
+  The admission above is the boundary, as SSH authentication is for the bridge.
+
+**Permission questions.** Unchanged: only `Origin::Human` input from the GUI's input path reaches a session that
+waits for a permission answer; `Program` input (a paste haetty makes, a message, a tool) is refused there. No input is
+queued across a drop.
+
+**Reconnects, versions, drops.** As §14.8 for the bridge, with the transport a TCP stream:
+- back-off 1, 2, 4 … 30 s while the window is open; reattach with `Attach` for each tab; decision 20 (reconnect by
+  itself on reopen);
+- the version rule of decisions 18 and 29: `Refused` with the remote's versions. When the host has no ssh, the line
+  says `update haetty on HOST` instead of offering `haetty remote install` (it needs ssh);
+- drops: TCP end or reset, or the 15 s `ListSessions` ping unanswered for 45 s (decision 4). TCP keepalive is not
+  relied on. Refusals that will not change (tagged, shared, other user, not allowed, version) stop the retries.
+
+**Who starts the remote daemon.** The bridge starts it; a direct connection cannot. And the daemon exits after 10 s
+without sessions or clients (§3.1). So with `tailnet-listen` on, the daemon does not exit when idle, and something must
+start it: decision 33d.
+
+### 14.14.5 The Hosts screen
+
+- A device row of T1 (`tailscale status --json` peers, `Online`) whose name matches an ssh host or that has no ssh
+  host: Enter tries TS first (decision 33b): a TCP connect to its first Tailscale IPv4 on the port, 2 s, then `Hello`.
+  `Welcome` → a remote tab over TS. Refused or no answer → the ssh bridge as today, when the host has one.
+- No probing in the background: the window connects only when the person presses Enter (or a tab set reopens, decision
+  20). A port probe of every peer would be noise in other people's logs.
+- The tab's host mark gets a dim `ts` after the host name. The Hosts row shows `ts` when the last connection went
+  that way.
+- The refusal text is shown on the tab's line (`refused by pauli: not allowed`), from the daemon's `Refused` reason.
+- ssh rows, `ssh-host.NAME.daemon` (decision 17) and `haetty remote install` stay as they are.
+
+### 14.14.6 Windows
+
+- With TS a Windows remote works with **no OpenSSH server**: the Windows daemon binds the Wintun adapter's Tailscale
+  IP and asks whois over `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled` (same HTTP).
+- The pipe admits Built-in Users. tailscaled refuses a client whose Windows user differs from the user currently
+  using Tailscale (§14.14.2). So the haetty daemon must run as the Windows user who uses Tailscale there. A refusal
+  is logged as `whois failed (tailscaled: in use by another user)`, and nothing is listened on.
+- The daemon runs while the person is signed in to Windows (started by the GUI, or by decision 33d's start at logon).
+  Before sign-in there is no daemon.
+- Install and update of a Windows remote without ssh: the person's in-app update on that PC (no remote install).
+- Only the Windows PC can check: binding the Tailscale IP; the Windows Defender Firewall prompt or rule for
+  `haetty.exe` on the Tailscale adapter (not documented, §14.14.2); the pipe from a non-elevated user; whois of a
+  Linux peer; reconnect after sleep. These go to the PW list.
+
+### 14.14.7 Tests
+
+Base: no tailscaled. A **fake LocalAPI**: a Unix socket (Windows: a named pipe of the test's own name) that answers
+`GET /localapi/v0/status` and `/localapi/v0/whois?addr=…` with fixture JSON chosen by the source IP, and 404 for an
+unknown one. The socket path and the "tailnet addresses" list come from test-only variables (`HAETTY_TEST_LOCALAPI`,
+`HAETTY_TEST_TAILNET_ADDRS=127.0.0.2`), read only when `HAETTY_TEST_TMP` is set. Clients bind source addresses
+`127.0.0.3`… so each fixture is one kind of peer. A second haetty instance (`HAETTY_INSTANCE=remote`) is the remote.
+
+| Case | Expected |
+|---|---|
+| same user (`127.0.0.3`) | `Welcome`; input reaches the shell; the tab mark `ts` (reference frame) |
+| shared node (`Sharer` set) | refused, `shared`; the log line has the node name and nothing else |
+| other user | refused, `other user` |
+| tag-only node, with `User` equal to mine | refused, `tagged` |
+| whois 404, 403, timeout, bad JSON, socket missing | refused, `whois failed` |
+| peer is one of the node's own addresses | refused, `own address` |
+| `tailnet-allow` set, node not in it | refused, `not allowed` |
+| status `TUN = false`, or `Self.Tags` set, or not `Running` | no listener; a log line |
+| listener not on other addresses | connects to `127.0.0.1:PORT` and to every non-loopback address of the machine fail; a unit test rejects `0.0.0.0`, `::` and addresses outside the two ranges in the bind list |
+| `Report` over the tailnet | refused |
+| `tailnet-listen = observe` | `Control` refused, `Observe` accepted |
+| a `Program` paste to a session waiting for permission | refused, as through the bridge |
+| `Create`'s environment | a variable set only in the client is absent in the new session |
+| version | `Refused` with both versions; no retry |
+| drop | the connection's TCP stream closed by the test, then the ping timeout with a relay that stops forwarding: `connection lost · reconnecting`, reattach, keys typed meanwhile never arrive |
+| decision 33b | TS refused → the ssh bridge (P6's isolated sshd) is used |
+
+**Real devices (the person only).** pauli, dirac and the Windows PC on the tailnet; kramers is the window.
+1. On each remote: check in the Hosts screen that the device is not tagged and that tailscaled is in TUN mode
+   (shown by haetty from status). Set `tailnet-listen = on` in the dev instance's config there; start the dev daemon.
+2. From kramers: Enter on pauli → a tab with `ts`; type; run `claude` in it, see the sidebar; answer one permission
+   question with a key.
+3. Drop: turn kramers' Wi-Fi off for 60 s → `connection lost · reconnecting`; on → the same rows; the remote session
+   ran on.
+4. dirac: the same; then set `tailnet-allow` without kramers → refused, `not allowed`, on the tab and in dirac's log.
+5. Windows PC: stop the OpenSSH server service if one runs. Steps 1–3. Then the firewall question of §14.14.6, and
+   sleep and wake of the Windows PC with the tab open.
+6. If the person has a tagged or a shared device: connect from it → refused. Otherwise this stays a fixture test.
+
+### 14.14.8 Size (estimate)
+
+| Part | Lines |
+|---|---|
+| LocalAPI client: HTTP/1.1 GET over a Unix socket and a named pipe, `status` and `whois` parsing (with `haetty_cc::json`) | ~250 |
+| Admission rule (a pure function of status + whois + config) and its unit tests | ~200 |
+| The daemon's tailnet listener: bind list, readiness, re-read every 30 s, accept limits, `Hello` timeout, refusal logs, no idle exit while listening | ~300 |
+| `Via::Tailnet`, the "remote" function, protocol version (protected, TS-1/TS-2) | ~80 |
+| GUI: TCP transport beside the ssh child, the Hosts screen's TS-first Enter, the `ts` mark, refusal lines | ~350 |
+| Config keys, `haetty status` line for the listener | ~60 |
+| Tests: fake LocalAPI, e2e cases above, reference frames | ~500 |
+| Total | ~1700, one session; the one-hour soak (a new per-client thread kind in the daemon) |
+
+### 14.14.9 Protected approvals (in the §16.6 format)
+
+| Stage | Approval needed (numbered for the person) |
+|---|---|
+| TS | **TS-1** IPC role checks (protected: `Daemon::message`, `Daemon::input`): a new connection kind `Via::Tailnet`, set only by the daemon's listener; Control and Observe, Report never; decision 1's Observe rule and §14.5's environment rule applied to it through one "remote" function. **TS-2** The permission-prompt path (protected): input from a tailnet connection is held to `Origin::Human` during a permission wait, as for the bridge; no input queued across a drop. **TS-3** A new network listener, the first haetty port reachable from another machine (a new boundary): off by default; bound only to this node's tailnet addresses; the admission order of §14.14.4; a refused whois refuses; refusal logs with node name and reason only; the daemon stays running while it listens. **TS-4** DESIGN §2: the `ts` tab mark, the Hosts row mark, the refusal and `update haetty on HOST` lines, with reference frames. |
+
+### 14.14.10 What the person decides
+
+33. **The way to the remote daemon over Tailscale:**
+    - (a) SSH only (today's bridge, OpenSSH or Tailscale SSH); a Windows remote keeps needing OpenSSH server;
+    - (b) the daemon listens on its tailnet address and accepts only the person's own untagged, unshared devices,
+      checked by whois through the installed tailscaled;
+    - (c) tsnet embedded in haetty.
+
+    **Recommendation: (b)**, ssh kept as fallback. It gives Windows remotes without an SSH server and needs no
+    credential; (c) brings a Go runtime and an auth key. Stage TS (~1700 lines).
+
+    33a. **The port:** a fixed default, configurable with `tailnet-port`. Proposed `47501` (not checked against IANA's
+    port registry; the person may pick another). **Recommendation:** fixed default, so the window needs no
+    discovery.
+
+    33b. **TS or ssh first when both work:** (i) TS first, ssh on refusal or no answer; (ii) ssh first, TS only for
+    hosts without ssh; (iii) per host (`ssh-host.NAME.via = tailnet | ssh`). **Recommendation: (i)** — no login, and
+    the fallback costs one 2 s connect at most.
+
+    33c. **Which of the person's devices may connect:** (i) every device of the same Tailscale user; (ii) only the
+    node names in `tailnet-allow` on the listening machine (empty = none). **Recommendation: (ii)** — (i) also admits
+    every OS user of any shared machine signed in as the person; (ii) costs one line per remote.
+
+    33d. **How the remote daemon is started and kept:** (i) the person starts it (the GUI there, or `haetty daemon`
+    by hand); while `tailnet-listen` is on it does not exit when idle; (ii) as (i), plus a start at login the person
+    installs (a systemd user unit with `loginctl enable-linger` on Linux; a Task Scheduler entry at logon on Windows),
+    shown by `haetty remote tailnet-setup` and run only by Enter. **Recommendation: (ii)** — pauli and dirac have no
+    window open, so (i) would mean an ssh login to start the daemon, which TS is meant to save.

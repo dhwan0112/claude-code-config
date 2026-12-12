@@ -39,8 +39,9 @@ Stages:
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3 (done) →
-     **R4·R5** (next; one session, candidate; items 3–4 approved; R4 shows the last list first, design/16 §16.6) →
-     **R6** → **R7** → **TM** → **FL** → **R8** → **AD** (P10, design/16; TM after the person's items 22–28 and TM-1·2) → **D1**. Content, tests,
+     **R4·R5** (next; candidate; items 3–4 approved; R4 shows the last list first) →
+     **R6** → **R7** → **TS** (design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
+     design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
