@@ -1,5 +1,26 @@
 # Changelog
 
+## After 0.9.0: R6, R7 and test shells (2026-12-12)
+
+Not in the 0.9.0 candidate (`4abb43c`). Protocol 27, unchanged.
+
+**New:** `haetty task new --host HOST`, `haetty handoff --host HOST` and `haetty wait worker ID --host HOST` run the
+remote's own `haetty` over the person's ssh (refused before anything runs when the host has no daemon entry, another
+version, or no repository or base commit there). The local sidebar's Workers lists the tasks of every connected
+machine after this machine's own; the palette has "New task on host…" (DESIGN §2 change, approved; frame
+`workers-host`). R7: `docs/history/2026-12-12-r7.md`.
+
+**Measured (R6):** key to frame through `haetty bridge` adds the link's delay and under 2 ms (median, loopback and an
+isolated sshd); an idle tab needs 2–4 KB/s. No compression in the protocol: ssh's `Compression yes` covers a slow link
+(decision 19's recommendation, the person's to decide). `docs/history/2026-12-12-r6.md`.
+
+**Tests:** a test that starts `script`, bash, zsh or fish gives it a home of its run and `SHELL=/bin/sh`, and
+`tests/proxy.rs` ends its run after 60 s: on a machine whose `.zshenv` put the installed claude first, two tests had
+started the real Claude Code (RULES #151, `docs/history/2026-12-12-test-shells.md`).
+
+**Windows:** verified: nothing of R6 or R7 on Windows (Linux only). Unverified: `--host` and "New task on host…"
+from a Windows window, R6's figures there (PW lines). Known problems: none.
+
 ## After 0.9.0: Windows work (branch `windows/2026-12-06-pw5`, merged 2026-12-12)
 
 The Windows PC's fifth session (`docs/history/2026-12-06-pw5.md`), on `main` at `6682981` with `8503d51` merged;

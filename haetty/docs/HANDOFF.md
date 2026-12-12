@@ -4,13 +4,11 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress (resume point 2026-12-12 ~20:00):** R4·R5 merged (`1860f69`, 0.9.0 candidate `4abb43c` passed). Branches not on `main` yet: `haetty/pw5-merge` (`cb75157` the PW5 merge, `16fcf47` two Linux test fixes; run-all passed but leftovers caught R6's daemon; soaks and `check-range origin/main..16fcf47` running; pushed PW5 commits red on Linux are recorded, not listed), `haetty/proxy-shell` (`5edb969`, RULES #151: tests' shells isolated; on pw5-merge), `haetty/r6-agent` (`4414ae5`, R6 record), `haetty/r7-agent` (`06c2155`, `35daa30`; its PW line `workers-host` to add). Next: push pw5-merge then proxy-shell to `main`, merge R6 and R7 (rebased), PW5 merge record; stop after R7.
-
 ## 1. Current state
 
 - **0.9.0 candidate = `4abb43c`** (R3, R4·R5, protocol 27; `CANDIDATE 4abb43c: PASS` 2026-12-12; record
   [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md), its tag and install commands); not tagged: the person
-  tags and runs `release.sh`. It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge.
+  tags and runs `release.sh`. It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Version** **`haetty-v0.8.0` = `e47b335`** (protocol 25, published 2026-12-06); older ones: the R4·R5 record.
 - **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
   `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary). This line changes only when the user
@@ -30,13 +28,13 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to R4·R5 (2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+- **Done:** every stage up to R7 (R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5 (done) →
-     **R6** (next) → **R7** → **TS** (design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7 (done) →
+     **TS** (next; design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
      design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
@@ -61,6 +59,8 @@ Stages:
   - The session browser's empty first open (R3; `sessions.ps1`'s `open`): fixed by R4 (0.9.0); run `-Only sessions` again.
   - R4·R5 (2026-12-12): reference frame `sessions-hosts-overlay` (new); `haetty remote install` from a Windows window
     (its ssh now without a console window, as `remote check`'s: no passphrase question there).
+  - R6 (2026-12-12): `scripts/e2e/bridge-measure.sh`'s figures from Windows (a Windows remote, a Windows client) into
+    its record; its relay and `attach` example need a named-pipe endpoint there.
   - R7 (2026-12-12): reference frame `workers-host` (new); `task new --host`, `handoff --host`, `wait worker --host`
     and "New task on host…" use `ssh.exe` and a POSIX shell on the remote only: check them against a Linux remote.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
