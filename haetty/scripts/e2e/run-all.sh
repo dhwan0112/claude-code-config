@@ -59,6 +59,7 @@ run bash "$here/sessions.sh"
 run bash "$here/connections.sh"
 run bash "$here/ssh.sh"
 run bash "$here/remote.sh"
+run bash "$here/remote-install.sh"
 run bash "$here/tailscale.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"

@@ -62,6 +62,7 @@ mod msgcli;
 #[cfg(test)]
 mod reftest;
 mod remote;
+mod remote_install;
 mod render;
 mod run;
 mod selection;
@@ -191,6 +192,11 @@ pub enum Command {
     /// `remote check HOST` (stage R1): through the bridge as an observer.
     RemoteCheck {
         host: String,
+    },
+    /// `remote install HOST [--activate]` (stage R5): this haetty's release copied to a host, on Enter.
+    RemoteInstall {
+        host: String,
+        activate: bool,
     },
     SshList {
         json: bool,
@@ -436,7 +442,16 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         },
         Some("remote") => match &args[1..] {
             [c, h] if c == "check" && !h.starts_with('-') => Ok(Command::RemoteCheck { host: h.clone() }),
-            _ => Err("usage: haetty remote check HOST".into()),
+            [c, h] if c == "install" && !h.starts_with('-') => {
+                Ok(Command::RemoteInstall { host: h.clone(), activate: false })
+            }
+            [c, h, a] if c == "install" && !h.starts_with('-') && a == "--activate" => {
+                Ok(Command::RemoteInstall { host: h.clone(), activate: true })
+            }
+            [c, a, h] if c == "install" && a == "--activate" && !h.starts_with('-') => {
+                Ok(Command::RemoteInstall { host: h.clone(), activate: true })
+            }
+            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate]".into()),
         },
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
@@ -930,6 +945,24 @@ fn main() {
             }
             let (text, code) = remote::check(&host, &c.ssh_host(&host));
             exit_with(&text, code)
+        }
+        Command::RemoteInstall { host, activate } => {
+            init_log(None);
+            let path = haetty_proto::paths::config_dir().join("config");
+            let mut c = config::Config::default();
+            if let Ok(text) = std::fs::read_to_string(&path) {
+                c.apply_file(&text, &mut keymap::Keymap::default());
+            }
+            let stdin = std::io::stdin();
+            let code = remote_install::run(
+                &host,
+                &c.ssh_host(&host),
+                &c.update_url,
+                activate,
+                &mut stdin.lock(),
+                &mut std::io::stdout(),
+            );
+            std::process::exit(code)
         }
         Command::SshList { json } => {
             init_log(None);

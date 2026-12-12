@@ -109,9 +109,9 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "remote",
-        usage: "haetty remote check HOST",
-        about: "through `ssh HOST haetty bridge --observe`: the remote daemon's protocol and how many sessions it has; only for a host with `ssh-host.HOST.daemon = yes` in the config file",
-        options: &[],
+        usage: "haetty remote check HOST | haetty remote install HOST [--activate]",
+        about: "check: through `ssh HOST haetty bridge --observe`, the remote daemon's protocol and how many sessions it has. install: after you press Enter, copies this haetty's own release (version and commit; signature checked here) to `~/.local/opt/haetty/` on a Linux x86_64 host and links `~/.local/bin/haetty` there when none is linked yet; no sudo, no daemon stopped. Both only for a host with `ssh-host.HOST.daemon = yes` in the config file",
+        options: &[("--activate", "install: move `~/.local/bin/haetty` to the copied version even when a haetty is linked")],
     },
     Sub {
         name: "mcp",

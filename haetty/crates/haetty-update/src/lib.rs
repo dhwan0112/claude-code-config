@@ -3,6 +3,7 @@
 //! signature check are `net` and `sign`.
 
 pub mod archive;
+pub mod exact;
 pub mod flow;
 pub mod hash;
 pub mod layout;
