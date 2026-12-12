@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`). Remaining: R4 (session browser across hosts; last list first, also R3's sidebar sections), R5 (haetty remote install), candidate
+
 ## 1. Current state
 
 - **0.8.0 candidate = `e47b335`** (R0·R1 and R2, protocol 25; candidate check passed 2026-12-06; the one-hour soak's
@@ -11,9 +13,8 @@ else to read and when).
   then set the band rule (`441fa0d`), under which both series pass as `soak-cases`; record
   [history/2026-12-05-r2.md](history/2026-12-05-r2.md)); not tagged: the person tags and runs `release.sh`. `main`
   after it: T1·P-R1 (protocol 26), R3 (protocol 27).
-- **Version** **`haetty-v0.7.1` = `2077427`** (the PW4 merge, protocol 24; tagged and published by the person
-  2026-12-04 17:33Z, Latest; seen with `gh release list` at P7·P8's start). `haetty-v0.7.0` = `58298cf` (P6).
-  0.6.1 = `b8b2d40`, 0.6.0 = `f5cb1c3` (protocol 23); older ones: the PW4 merge record, "Moved from HANDOFF".
+- **Version** **`haetty-v0.7.1` = `2077427`** (protocol 24, published 2026-12-04); older ones: the R4·R5 record,
+  "Moved from HANDOFF".
 - **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
   2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
   for rollback. This line changes only when the user installs another.
@@ -32,10 +33,8 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to R3 (2026-12-06: the remote daemon's read-only queries, protocol 27, a remote tab's
-  Workers, Tools, Lessons, git lines and diff; record [history/2026-12-06-r3.md](history/2026-12-06-r3.md)); R2 (2026-12-05, 0.8.0 candidate `e47b335`); each
-  has its record in [history/](history/) ([history/2026-12-05-r2.md](history/2026-12-05-r2.md)'s "For the person"
-  numbers the approvals R3 on and D1 need: **1–6 approved 2026-12-06**, 1–2 used by R3; R0·R1's items 18–21 decided 2026-12-05; PA's three points in [history/2026-12-05-pa.md](history/2026-12-05-pa.md)).
+- **Done:** every stage up to P10 (2026-12-07, design only: [design/16](design/16-fleet.md)); each has its record in
+  [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -43,7 +42,7 @@ Stages:
      **R4·R5** (next; one session, candidate; items 3–4 approved; R4 shows the last list first, design/16 §16.6) →
      **R6** → **R7** → **TM** → **FL** → **R8** → **AD** (P10, design/16; TM after the person's items 22–28 and TM-1·2) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
-     the order: R8, D2, J1–J5.
+     the order: D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
      the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
