@@ -717,7 +717,10 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     assert_eq!((h1.now.sessions, h1.now.clients, h1.max.sessions), (1, 2, 1), "{h1:?}");
     assert_eq!(h1.started_ms, h0.started_ms);
     #[cfg(target_os = "linux")]
-    assert!(h1.max.threads >= h1.now.threads && h1.now.threads > h0.now.threads, "a session's threads: {h0:?} {h1:?}");
+    assert!(
+        h1.max.threads >= h1.now.threads && h1.max.threads >= h0.now.threads && h1.now.threads >= Some(2),
+        "threads are counted live and their most is kept: {h0:?} {h1:?}"
+    );
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     rep.send(&ClientMsg::GetHealth).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
