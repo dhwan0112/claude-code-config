@@ -24,6 +24,7 @@ export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state 
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm HOME=$W/home
 export HAETTY_SSH_CONFIG=$W/ssh_config PATH=$W/bin:$PATH SHELL=/bin/sh ENV=
 unset SSH_AUTH_SOCK SSH_AGENT_PID SSH_ASKPASS SSH_ASKPASS_REQUIRE
+unset CLAUDE_CONFIG_DIR
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 REMOTE_ENV="HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rrt/d.sock HAETTY_STATE_DIR=$W/rstate HAETTY_CONFIG_DIR=$W/rcfg XDG_RUNTIME_DIR=$W/rrt"
 
@@ -85,6 +86,7 @@ SID=6c1a7f3e-2b40-4e0f-9d55-0a2f1c3e4b5d
 cat > $W/rbin/claude <<EOF
 #!/bin/sh
 h() { printf '%s' "\$2" | $W/rhome/.local/bin/haetty hook \$1 > /dev/null 2>&1; }
+printf '%s\n' "\$*" >> $W/rhome/claude.args
 base='"session_id":"$SID","transcript_path":"$W/rhome/t.jsonl","cwd":"$W/rhome"'
 h SessionStart "{\$base,\"source\":\"startup\",\"model\":\"claude-haiku-5-5\"}"
 h UserPromptSubmit "{\$base}"
@@ -204,6 +206,35 @@ host_tab 4 test-n
 sleep 2
 A=$(tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)")
 echo "$A" | grep -q bridge && bad "bridge" "$A" || ok "test-n (no daemon line): a plain ssh tab, no bridge ($A)"
+
+# 7. Stage R4: the session browser across machines. Each side has its own transcript; the browser shows this
+#    machine's rows and the connected host's (its list kept for later); Enter on the host's row continues it there
+#    with --resume; a window not connected to the host shows its last list as of the time it came, with no ssh run.
+LID=11111111-2222-4333-8444-555555555555 RID=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
+for side in "home $LID local-only-talk" "rhome $RID remote-only-talk"; do
+  set -- $side; mkdir -p $W/$1/.claude/projects/-t
+  printf '{"type":"user","cwd":"%s","timestamp":"2026-12-12T10:00:00.000Z","gitBranch":"main","message":{"role":"user","content":"x"}}\n{"type":"ai-title","aiTitle":"%s"}\n' "$W/$1" "$3" > $W/$1/.claude/projects/-t/$2.jsonl
+done
+key ctrl+shift+o
+waitlog "sessions: 1 conversation(s) on test-p" 1 60 && ok "R4: the connected host's list came through its bridge" || bad "host list" "$(grep 'sessions:' $W/gui.log | tail -3)"
+grep -q $RID $W/state/conversations-on-test-p.idx 2>/dev/null && ! grep -q $LID $W/state/conversations-on-test-p.idx && ok "R4: test-p's list has the remote transcript only, kept for later" || bad "host idx" "$(ls $W/state)"
+sleep 1; grep -q $LID $W/state/conversations.idx && ! grep -q $RID $W/state/conversations.idx && ok "R4: this machine's list has the local transcript only" || bad "local idx" "$(cat $W/state/conversations.idx 2>&1 | head -3)"
+shot r4-e2e-1-sessions-hosts
+RN=$(rcount) L0=$(lcount)
+key slash; typ remote-only; key Return; key Return
+n=0; until [ "$(rcount)" -gt "$RN" ] || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
+n=0; until grep -q -- "--resume $RID" $W/rhome/claude.args 2>/dev/null || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
+RA=$(tail -1 $W/rhome/claude.args 2>/dev/null)
+echo "$RA" | grep -q -- "--resume $RID" && [ "$(lcount)" = "$L0" ] && ok "R4: Enter on the host's row: claude --resume on test-p's daemon, nothing here" || bad "resume" "$RN -> $(rcount), $RA"
+shot r4-e2e-2-resumed
+kill $GP; haetty_reap 20 $GP
+NA=$(ls $W/in/*.args | wc -l)
+start --restore-tabs false
+key ctrl+shift+o
+waitlog "sessions: [0-9]* shown from the last answer, 1 of them from a list not refreshed" 1 40 && ok "R4: a window not connected to test-p shows its last list (as of), the local list first" || bad "as of" "$(grep 'sessions:' $W/gui.log | tail -3)"
+grep "shown from the last answer" $W/gui.log | tail -1 | grep -qv "sessions: 0 shown" && ok "R4: the first screen is the last list, not empty" || bad "empty" "$(grep 'shown from' $W/gui.log | tail -1)"
+shot r4-e2e-3-as-of
+sleep 1; [ "$(ls $W/in/*.args | wc -l)" = "$NA" ] && ok "R4: no ssh was run to list a host" || bad "ssh" "$NA -> $(ls $W/in/*.args | wc -l)"
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 ( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )

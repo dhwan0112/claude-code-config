@@ -22,7 +22,7 @@ const MAX_VIEW: u64 = 1 << 20;
 
 /// The active tab's lessons: its file, the repository and `docs/RULES.md`'s counts, asked again each second and
 /// answered in full when a file changed.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct LessonsState {
     /// The tab they belong to (`Tab::key`).
     key: String,
@@ -61,8 +61,10 @@ impl Win {
         let key = self.tabs[i].key();
         let mut changed = false;
         if key != self.lessons.key {
-            changed = self.lessons.book != Book::default() || self.lessons.rules.is_some();
-            self.lessons = LessonsState { key, ..LessonsState::default() };
+            let last = self.last_lessons(i);
+            changed = last.as_ref().map_or(Book::default(), |l| l.book.clone()) != self.lessons.book
+                || last.as_ref().and_then(|l| l.rules) != self.lessons.rules;
+            self.lessons = LessonsState { key, ..last.unwrap_or_default() };
         }
         self.lessons.dir = self.tabs[i].place().unwrap_or_default();
         self.lessons.host = self.host_of(i);

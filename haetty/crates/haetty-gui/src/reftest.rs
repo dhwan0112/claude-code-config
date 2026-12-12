@@ -650,6 +650,14 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let view = sessions_hosts_sample();
+    out.push((
+        "sessions-hosts-overlay",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
     let view = connections_sample();
     out.push((
         "connections-overlay",
@@ -1421,7 +1429,7 @@ fn update_selection_dumps() {
 }
 
 /// `docs/look/p4-sessions-*.png` (stage P4): the session browser, wide and narrow, in the three built-in themes, and
-/// the filter being typed.
+/// the filter being typed; `r4-sessions-hosts-*.png` (stage R4): rows of other machines.
 /// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_sessions_dumps -- --ignored`
 #[test]
 #[ignore]
@@ -1448,6 +1456,10 @@ fn update_sessions_dumps() {
                     view.key(ch, false, Some(ch), 10);
                 }
                 shots.push(("p4-sessions-filter".into(), view.draw(cols as usize, rows_n as usize, g)));
+            }
+            if slug == "haetty-classic" {
+                let hosts = sessions_hosts_sample();
+                shots.push((format!("r4-sessions-hosts-{size}"), hosts.draw(cols as usize, rows_n as usize, g)));
             }
             for (name, rows) in shots {
                 let c = Compose { cols, rows: rows_n, settings: Some((rows, None)), ..compose(&s, &t.palette) };
@@ -1955,7 +1967,14 @@ fn sessions_sample() -> crate::sessionview::SessionView {
             ..Conversation::default()
         }
     };
-    let it = |conv: Conversation, place: Place| Item { conv, mark: Mark::default(), place, parent: None };
+    let it = |conv: Conversation, place: Place| Item {
+        conv,
+        mark: Mark::default(),
+        place,
+        parent: None,
+        host: None,
+        as_of: None,
+    };
     let mut items = vec![
         it(c("a1", "/w/haetty", "main", "Fix the parser", 40, "claude-opus-5-5", 1_250_000, 2), Place::Open(Some(0))),
         it(
@@ -1975,6 +1994,46 @@ fn sessions_sample() -> crate::sessionview::SessionView {
     items[1].parent = Some("a1".into());
     items[2].mark = Mark { name: "release 0.4.5".into(), pinned: true, hidden: false };
     let mut v = SessionView::new(items, NOW_MS, "read in 6 ms".into());
+    v.key("down", false, None, 10);
+    v
+}
+
+/// The session browser across machines (stage R4, design/14 §14.7): this machine's rows, a host with an open link
+/// and a host whose last list is shown `as of` the time it came.
+fn sessions_hosts_sample() -> crate::sessionview::SessionView {
+    use crate::sessionview::{Item, Place, SessionView};
+    use haetty_cc::convo::{Conversation, Mark};
+    let c = |id: &str, cwd: &str, title: &str, ago_s: u64, tokens: u64| Conversation {
+        id: id.into(),
+        cwd: cwd.into(),
+        branch: "main".into(),
+        ai_title: title.into(),
+        last_ms: NOW_MS - ago_s * 1000,
+        model: "claude-opus-5-5".into(),
+        tokens,
+        ..Conversation::default()
+    };
+    let it = |conv: Conversation, place: Place, host: Option<&str>, as_of: Option<u64>| Item {
+        conv,
+        mark: Mark::default(),
+        place,
+        parent: None,
+        host: host.map(str::to_string),
+        as_of,
+    };
+    let items = vec![
+        it(c("a1", "/w/haetty", "Fix the parser", 40, 1_250_000), Place::Open(Some(0)), None, None),
+        it(c("a3", "/w/haetty", "Release notes", 7_200, 2_400_000), Place::Closed, None, None),
+        it(c("p1", "/w/runs", "Equilibrate the box", 300, 410_000), Place::Detached("s2".into()), Some("pauli"), None),
+        it(c("p2", "/w/runs", "Plot the RDF", 5_400, 88_000), Place::Closed, Some("pauli"), None),
+        it(
+            c("d1", "/w/fit", "Fit the spectra", 86_400, 150_000),
+            Place::Closed,
+            Some("kim@dirac"),
+            Some(NOW_MS - 3 * 3_600_000),
+        ),
+    ];
+    let mut v = SessionView::new(items, NOW_MS, String::new());
     v.key("down", false, None, 10);
     v
 }

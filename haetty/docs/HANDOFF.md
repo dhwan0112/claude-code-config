@@ -75,6 +75,7 @@ Stages:
     remote check` through `ssh.exe`.
   - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
+  - R4 (2026-12-12): reference frame `sessions-hosts-overlay` (new).
   - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
     line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
   - T1·P-R1 (2026-12-06): reference frames `hosts-overlay` (now with the Tailscale line), `hosts-exit-node`,

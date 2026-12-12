@@ -10,38 +10,63 @@ use haetty_proto::wire::{EditMeta, EditView, Secret, SnapStatus};
 use std::time::Duration;
 
 impl Win {
-    fn tab_looks(&self, live: &[haetty_proto::SessionInfo]) -> Vec<TabLook> {
+    fn tab_looks(&self, live: &[haetty_proto::SessionInfo], host: Option<&str>) -> Vec<TabLook> {
         self.tabs
             .iter()
-            .map(|t| TabLook {
-                session: t.session.id.clone(),
-                claude_session: t
-                    .claude
-                    .as_ref()
-                    .filter(|_| t.exited.is_none())
-                    .map(|c| c.claude_session.clone())
-                    .unwrap_or_default(),
-                cwd: t.folder().unwrap_or_default(),
-                unintegrated: t.exited.is_none()
-                    && t.claude.is_none()
-                    && !haetty_cc::settings::is_claude(&t.spec.program)
-                    && live
-                        .iter()
-                        .find(|s| s.id == t.session.id)
-                        .and_then(|s| s.pid)
-                        .is_some_and(crate::fgproc::claude_in_foreground),
+            .map(|t| {
+                if t.remote.as_ref().map(|r| r.host.as_str()) != host {
+                    return TabLook::default();
+                }
+                TabLook {
+                    session: t.session.id.clone(),
+                    claude_session: t
+                        .claude
+                        .as_ref()
+                        .filter(|_| t.exited.is_none())
+                        .map(|c| c.claude_session.clone())
+                        .unwrap_or_default(),
+                    cwd: t.folder().unwrap_or_default(),
+                    unintegrated: t.exited.is_none()
+                        && t.claude.is_none()
+                        && !haetty_cc::settings::is_claude(&t.spec.program)
+                        && live
+                            .iter()
+                            .find(|s| s.id == t.session.id)
+                            .and_then(|s| s.pid)
+                            .is_some_and(crate::fgproc::claude_in_foreground),
+                }
             })
             .collect()
     }
 
-    fn session_items(&self, idx: &Index) -> Vec<Item> {
+    /// This machine's conversations and, after them, each host's last list (stage R4, design/14 §14.7): live for a
+    /// host whose link is up, `as of` the time it came for the others.
+    fn session_items(&mut self, idx: &Index) -> Vec<Item> {
         let live = self.client.list_sessions().unwrap_or_default();
-        convos::items(idx, &Marks::load(&convos::marks_file()), &live, &self.tab_looks(&live), &self.tasks)
+        let marks = Marks::load(&convos::marks_file());
+        let mut out = convos::items(idx, &marks, &live, &self.tab_looks(&live, None), &self.tasks);
+        for (h, hidx, at) in self.host_convos() {
+            let up = self.link_of(&h).and_then(|l| l.up());
+            let live = up.and_then(|c| c.list_sessions().ok()).unwrap_or_default();
+            let as_of = up.is_none().then_some(at);
+            let tasks = self.host_tasks.get(&h).cloned().unwrap_or_default();
+            let mut items = convos::items(&hidx, &marks, &live, &self.tab_looks(&live, Some(&h)), &tasks);
+            for it in &mut items {
+                it.host = Some(h.clone());
+                it.as_of = as_of;
+            }
+            out.extend(items);
+        }
+        out
     }
 
     pub(super) fn open_sessions(&mut self) {
-        let items = self.session_items(&self.sessions_index);
-        log::info!("sessions: {} shown from the last answer", items.len());
+        if self.sessions_index.items.is_empty() {
+            self.sessions_index = Index::load(&convos::index_file());
+        }
+        let items = self.session_items(&self.sessions_index.clone());
+        let old = items.iter().filter(|i| i.as_of.is_some()).count();
+        log::info!("sessions: {} shown from the last answer, {old} of them from a list not refreshed", items.len());
         self.session_view = Some(SessionView::new(items, now_ms(), "reading the transcripts…".into()));
         self.lesson_view = None;
         self.agent_view = None;
@@ -57,6 +82,11 @@ impl Win {
     fn read_sessions(&mut self) {
         if self.sessions_reading {
             return;
+        }
+        for l in &self.links {
+            if let Some(c) = l.up() {
+                let _ = c.query(haetty_proto::query::Query::ListConversations { since: 0 });
+            }
         }
         self.sessions_reading = self.client.query(haetty_proto::query::Query::ListConversations { since: 0 }).is_ok();
         if !self.sessions_reading {
@@ -87,8 +117,19 @@ impl Win {
         }
     }
 
+    /// A host's list came: kept, and shown when the browser is open.
+    pub(super) fn host_sessions_read(&mut self, host: &str, idx: Index) {
+        log::info!("sessions: {} conversation(s) on {}", idx.items.len(), crate::hosts::short(host));
+        self.keep_host_convos(host, idx);
+        if self.session_view.is_some() {
+            self.sessions_again();
+            self.full = true;
+            self.recompose();
+        }
+    }
+
     fn sessions_again(&mut self) {
-        let items = self.session_items(&self.sessions_index);
+        let items = self.session_items(&self.sessions_index.clone());
         if let Some(v) = self.session_view.as_mut() {
             v.set_items(items);
         }
@@ -142,12 +183,55 @@ impl Win {
         self.recompose();
     }
 
+    fn picked(&self, id: &str) -> Option<Item> {
+        let v = self.session_view.as_ref()?;
+        v.current().filter(|i| i.conv.id == id).or_else(|| v.items().iter().find(|i| i.conv.id == id)).cloned()
+    }
+
+    /// Enter on another machine's row: its tab, its detached session attached, or `--resume` there.
+    fn open_host_conversation(&mut self, host: &str, item: &Item) {
+        let r = match &item.place {
+            Place::Open(Some(i)) | Place::Unintegrated(Some(i)) if *i < self.tabs.len() => {
+                self.select(*i);
+                Ok(())
+            }
+            Place::Open(_) | Place::Unintegrated(_) => Err("open in another window".to_string()),
+            Place::Detached(sid) => {
+                let t = SavedTab {
+                    name: item.mark.name.clone(),
+                    custom: !item.mark.name.is_empty(),
+                    cwd: item.conv.cwd.clone(),
+                    program: "claude".into(),
+                    args: vec![],
+                    claude_session: item.conv.id.clone(),
+                    active: false,
+                    claude_args: vec![],
+                    host: host.to_string(),
+                    remote_id: sid.clone(),
+                };
+                if self.open_saved_remote(&t) {
+                    Ok(())
+                } else {
+                    Err("not attached (log)".into())
+                }
+            }
+            Place::Closed => self.resume_remote(host, &item.conv.cwd, &item.conv.id, false),
+        };
+        match r {
+            Ok(()) => self.session_view = None,
+            Err(e) => self.sessions_note(format!("not continued on {}: {e}", crate::hosts::short(host))),
+        }
+    }
+
     /// Enter: the conversation's tab, or the conversation continued in a new tab (never a second tab for it).
     fn open_conversation(&mut self, id: &str) {
-        let Some(item) = self.session_view.as_ref().and_then(|v| v.items().iter().find(|i| i.conv.id == id).cloned())
-        else {
+        let Some(item) = self.picked(id) else {
             return;
         };
+        if let Some(h) = item.host.clone() {
+            self.open_host_conversation(&h, &item);
+            return;
+        }
         match item.place {
             Place::Open(Some(i)) | Place::Unintegrated(Some(i)) if i < self.tabs.len() => {
                 self.session_view = None;
@@ -214,10 +298,13 @@ impl Win {
 
     /// `d`: the conversation's last file change (Claude Code's own record of it in the transcript) in the diff screen.
     fn conversation_change(&mut self, id: &str) {
-        let Some(item) = self.session_view.as_ref().and_then(|v| v.items().iter().find(|i| i.conv.id == id).cloned())
-        else {
+        let Some(item) = self.picked(id) else {
             return;
         };
+        if let Some(h) = &item.host {
+            self.sessions_note(format!("its transcript is on {}: not read from here", crate::hosts::short(h)));
+            return;
+        }
         let change = haetty_cc::convo::last_change(&item.conv.path);
         let Some(c) = change else {
             self.sessions_note("no file change in its transcript".into());
@@ -244,10 +331,16 @@ impl Win {
     /// `f`: Claude Code's own fork (`--resume ID --fork-session`, documented in `claude --help`): a new conversation
     /// with the old one's history, in a new tab; the old one is left as it is.
     fn fork_conversation(&mut self, id: &str) {
-        let Some(item) = self.session_view.as_ref().and_then(|v| v.items().iter().find(|i| i.conv.id == id).cloned())
-        else {
+        let Some(item) = self.picked(id) else {
             return;
         };
+        if let Some(h) = item.host.clone() {
+            match self.resume_remote(&h, &item.conv.cwd, id, true) {
+                Ok(()) => self.session_view = None,
+                Err(e) => self.sessions_note(format!("not forked on {}: {e}", crate::hosts::short(&h))),
+            }
+            return;
+        }
         if !std::path::Path::new(&item.conv.cwd).is_dir() {
             self.sessions_note(format!("not forked: the folder {} is gone", item.conv.cwd));
             return;

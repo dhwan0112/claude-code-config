@@ -17,6 +17,7 @@ pub(super) const TOOLS_EVERY: Duration = Duration::from_secs(15);
 impl Win {
     /// Asks the daemon of tab `i` for its toolset; the answer comes as `Answer::Toolset`.
     pub(super) fn read_tools(&mut self, i: usize) {
+        self.fill_from_last(i);
         let q = haetty_proto::query::Query::GetToolset { session: self.tabs[i].session.id.clone() };
         self.tabs[i].tools_busy = self.ask_tab(i, q);
     }
@@ -49,9 +50,10 @@ impl Win {
         if let Some(v) = self.conn_view.as_mut().filter(|v| v.folder == dir) {
             v.set_tools(t.clone());
         }
-        if let Some(tab) = self.tabs.iter_mut().find(|x| x.session.id == sid) {
-            tab.tools_busy = false;
-            tab.tools = Some(Arc::new(t));
+        if let Some(i) = self.tabs.iter().position(|x| x.session.id == sid) {
+            self.tabs[i].tools_busy = false;
+            self.tabs[i].tools = Some(Arc::new(t));
+            self.keep_last_tools(i);
         }
     }
 

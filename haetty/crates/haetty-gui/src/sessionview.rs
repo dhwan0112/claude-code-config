@@ -7,6 +7,12 @@ use haetty_core::Cell;
 
 use crate::ui::{blank, fit, put, Greys};
 
+/// A group of rows: the host (none for this machine) and the project's folder key.
+type GroupKey = (Option<String>, String);
+
+/// A row as text, dim, strong, selected, and the dim host column's start and width in characters.
+pub type Line = (String, bool, bool, bool, Option<(usize, usize)>);
+
 /// Where a conversation is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
@@ -38,9 +44,26 @@ pub struct Item {
     pub place: Place,
     /// The conversation that made this one (a worker's coordinator), when it is in the list.
     pub parent: Option<String>,
+    /// Another machine's conversation (stage R4): its host, as `ssh-host.NAME` names it.
+    pub host: Option<String>,
+    /// When that host's list was received (Unix ms), for a host without an open link: shown as `as of HH:MM`.
+    pub as_of: Option<u64>,
 }
 
 impl Item {
+    /// The dim host column: the host's short name, and `as of HH:MM UTC` for a list that is not refreshed.
+    pub fn host_label(&self) -> String {
+        let Some(h) = &self.host else { return String::new() };
+        let h = crate::hosts::short(h);
+        match self.as_of {
+            Some(ms) => {
+                let s = (ms / 1000) % 86_400;
+                format!("{h} as of {:02}:{:02} UTC", s / 3600, s % 3600 / 60)
+            }
+            None => h.to_string(),
+        }
+    }
+
     pub fn name(&self) -> String {
         let n = if self.mark.name.is_empty() { self.conv.name() } else { &self.mark.name };
         if n.is_empty() {
@@ -194,12 +217,12 @@ impl SessionView {
 
     /// New items (a finished read, a changed mark); the selection stays on its conversation.
     pub fn set_items(&mut self, items: Vec<Item>) {
-        let keep = self.current_id();
+        let keep = self.current().map(|c| (c.host.clone(), c.conv.id.clone()));
         self.items = items;
         self.fill();
-        if let Some(id) = keep {
-            if let Some(i) = self.rows.iter().position(|r| matches!(r, Row::Conv(i, _) if self.items[*i].conv.id == id))
-            {
+        if let Some((host, id)) = keep {
+            let same = |i: &Item| i.conv.id == id && i.host == host;
+            if let Some(i) = self.rows.iter().position(|r| matches!(r, Row::Conv(i, _) if same(&self.items[*i]))) {
                 self.selected = i;
             }
         }
@@ -245,17 +268,21 @@ impl SessionView {
                 }
             }
         }
-        let mut groups: Vec<(String, String, Vec<usize>)> = vec![];
+        let mut groups: Vec<(GroupKey, String, Vec<usize>)> = vec![];
         for &i in shown.iter().filter(|&&i| !pinned.contains(&i) && !is_child(i)) {
-            let key = self.items[i].conv.group_key();
+            let it = &self.items[i];
+            let key = (it.host.clone(), it.conv.group_key());
             match groups.iter_mut().find(|(k, _, _)| *k == key) {
                 Some((_, _, v)) => v.push(i),
-                None => groups.push((key, self.items[i].conv.project(), vec![i])),
+                None => {
+                    let on = if it.host.is_some() { format!(" · {}", it.host_label()) } else { String::new() };
+                    groups.push((key, format!("{}{on}", home_short(&it.conv.project())), vec![i]))
+                }
             }
         }
         for (_, g, members) in groups {
             rows.push(Row::Gap);
-            rows.push(Row::Group(home_short(&g)));
+            rows.push(Row::Group(g));
             for i in members {
                 push(&mut rows, i, 0, &self.unfolded, self.now_ms);
                 for c in children(&self.items[i].conv.id) {
@@ -317,10 +344,19 @@ impl SessionView {
     }
 
     /// One conversation's row text for a width of `w` cells.
-    fn conv_line(&self, it: &Item, depth: usize, w: usize) -> String {
+    fn host_width(&self) -> usize {
+        self.items.iter().map(|i| i.host_label().chars().count()).max().unwrap_or(0).min(28)
+    }
+
+    fn conv_line(&self, it: &Item, depth: usize, w: usize) -> (String, Option<(usize, usize)>) {
         let c = &it.conv;
         let wide = w >= WIDE;
-        let mut right = format!("{:>4}  {:<15}", ago(self.now_ms, c.last_ms), it.place.name());
+        let hw = if wide { self.host_width() } else { 0 };
+        let mut right = String::new();
+        if hw > 0 {
+            right.push_str(&format!("{}  ", fit_pad(&it.host_label(), hw)));
+        }
+        right.push_str(&format!("{:>4}  {:<15}", ago(self.now_ms, c.last_ms), it.place.name()));
         if wide {
             right.push_str(&format!("  {:<10}", fit(short_model(&c.model), 10)));
         }
@@ -355,11 +391,12 @@ impl SessionView {
             left.push_str(&format!("  {}", c.branch));
         }
         let room = w.saturating_sub(right.chars().count() + 2);
-        format!("{}  {right}", fit_pad(&left, room))
+        let span = (hw > 0 && it.host.is_some()).then_some((room + 2, hw));
+        (format!("{}  {right}", fit_pad(&left, room)), span)
     }
 
     /// The rows as (text, dim, strong, selected) for a width of `w` cells.
-    pub fn lines(&self, w: usize) -> Vec<(String, bool, bool, bool)> {
+    pub fn lines(&self, w: usize) -> Vec<Line> {
         let (h1, h2) = self.head();
         self.rows
             .iter()
@@ -367,16 +404,17 @@ impl SessionView {
             .map(|(i, r)| {
                 let sel = i == self.selected;
                 match r {
-                    Row::Head(t) if i == 0 => (h1.clone(), false, true, false),
-                    Row::Head(t) if i == 1 && t.is_empty() => (h2.clone(), true, false, false),
-                    Row::Head(t) => (t.clone(), true, false, false),
-                    Row::Group(g) => (g.clone(), false, true, false),
+                    Row::Head(t) if i == 0 => (h1.clone(), false, true, false, None),
+                    Row::Head(t) if i == 1 && t.is_empty() => (h2.clone(), true, false, false, None),
+                    Row::Head(t) => (t.clone(), true, false, false, None),
+                    Row::Group(g) => (g.clone(), false, true, false, None),
                     Row::Conv(k, d) => {
                         let it = &self.items[*k];
-                        (self.conv_line(it, *d, w), it.mark.hidden, false, sel)
+                        let (t, span) = self.conv_line(it, *d, w);
+                        (t, it.mark.hidden, false, sel, span)
                     }
-                    Row::Agent(a) => (format!("      {a}"), true, false, false),
-                    Row::Gap => (String::new(), false, false, false),
+                    Row::Agent(a) => (format!("      {a}"), true, false, false, None),
+                    Row::Gap => (String::new(), false, false, false, None),
                 }
             })
             .collect()
@@ -502,11 +540,11 @@ impl SessionView {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         let mut lines = self.lines(w.saturating_sub(4));
         if let Some(n) = &self.note {
-            lines.insert(1, (n.clone(), true, false, false));
+            lines.insert(1, (n.clone(), true, false, false, None));
         }
         let top: Vec<_> = lines.iter().take(2).cloned().collect();
         let body = lines.iter().skip(2 + self.scroll);
-        for (row, (t, dim, strong, sel)) in rows.iter_mut().zip(top.iter().chain(body)) {
+        for (row, (t, dim, strong, sel, span)) in rows.iter_mut().zip(top.iter().chain(body)) {
             let fg = if *strong || *sel {
                 g.strong
             } else if *dim {
@@ -518,6 +556,12 @@ impl SessionView {
                 put(row, 0, "›", g.normal, g.bg, false);
             }
             put(row, 2, &fit(t, w.saturating_sub(4)), fg, g.bg, *strong);
+            if let Some((at, n)) = span {
+                let host: String = t.chars().skip(*at).take(*n).collect();
+                if 2 + at < w.saturating_sub(2) {
+                    put(row, 2 + at, &fit(&host, w.saturating_sub(4 + at)), g.dim, g.bg, false);
+                }
+            }
         }
         rows
     }
@@ -550,6 +594,8 @@ mod tests {
             mark: Mark::default(),
             place,
             parent: None,
+            host: None,
+            as_of: None,
         }
     }
 
@@ -687,5 +733,32 @@ mod tests {
         assert_eq!(count(950), "950");
         assert_eq!(count(4_500_000), "4.5M");
         assert_eq!(ago(NOW, NOW - 3 * 86_400_000), "3d");
+    }
+
+    #[test]
+    fn another_machine_s_rows_carry_their_host_and_a_list_not_refreshed_its_time() {
+        let mut p = item("p1", "/w/runs", "Equilibrate", 60_000, Place::Closed);
+        p.host = Some("kim@pauli".into());
+        let mut d = item("d1", "/w/runs", "Fit", 60_000, Place::Closed);
+        d.host = Some("dirac".into());
+        d.as_of = Some(NOW - 3 * 3_600_000 + 5 * 60_000);
+        let same_id = Item { host: None, ..item("p1", "/w/runs", "Equilibrate here", 60_000, Place::Closed) };
+        let mut v = SessionView::new(vec![same_id, p, d], NOW, String::new());
+        assert_eq!(v.items()[1].host_label(), "pauli");
+        assert_eq!(v.items()[2].host_label(), "dirac as of 21:05 UTC");
+        let t = texts(&v);
+        assert!(t.contains(&"/w/runs".to_string()), "{t:?}");
+        assert!(t.contains(&"/w/runs · pauli".to_string()), "{t:?}");
+        assert!(t.contains(&"/w/runs · dirac as of 21:05 UTC".to_string()), "{t:?}");
+        let lines = v.lines(100);
+        let (row, span) = lines.iter().find(|l| l.0.contains("Fit")).map(|l| (l.0.clone(), l.4)).unwrap();
+        let (at, n) = span.unwrap();
+        assert_eq!(row.chars().skip(at).take(n).collect::<String>().trim_end(), "dirac as of 21:05 UTC");
+        assert!(v.lines(60).iter().all(|l| l.4.is_none()));
+        v.key("down", false, None, 20);
+        assert_eq!(v.current().and_then(|c| c.host.clone()).as_deref(), Some("kim@pauli"));
+        let items = v.items().to_vec();
+        v.set_items(items.into_iter().rev().collect());
+        assert_eq!(v.current().and_then(|c| c.host.clone()).as_deref(), Some("kim@pauli"));
     }
 }

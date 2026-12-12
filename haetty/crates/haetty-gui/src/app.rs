@@ -52,6 +52,8 @@ mod app_conn;
 mod app_hosts;
 #[path = "app_inline.rs"]
 mod app_inline;
+#[path = "app_last.rs"]
+mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
 #[path = "app_query.rs"]
@@ -412,6 +414,7 @@ struct Win {
     tokens_at: Option<Instant>,
     /// The task records of other machines, for a remote tab's Workers (stage R3).
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
+    last: app_last::Last,
     /// `token-status` (the config's), read when the window is made.
     token_status: bool,
     /// `clear-hint` (percent, 0 off) and `context-window` (tokens): the dim `/clear` mark of worker tabs.
@@ -620,6 +623,7 @@ impl App {
             token_totals: std::collections::HashMap::new(),
             tokens_at: None,
             host_tasks: std::collections::HashMap::new(),
+            last: app_last::Last::default(),
             token_status: self.opts.config.token_status,
             clear_hint: self.opts.config.clear_hint,
             saving_mode: self.opts.config.saving_mode,
