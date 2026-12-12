@@ -434,7 +434,7 @@ fn friction_reaches_the_event_log() {
     // No echo: the first screen change after the key is the late answer.
     let id = gui
         .create(spec(os(
-            "stty -echo; echo ready; read x; sleep 0.08; echo answered; sleep 30",
+            "stty -echo; printf ready; read x; sleep 0.08; echo answered; sleep 30",
             "'ready'; do { $k = [Console]::ReadKey($true) } until ($k.Key -eq 'Enter' -or $k.KeyChar -eq [char]10); \
              Start-Sleep -Milliseconds 80; 'answered'; Start-Sleep 30",
         )))
