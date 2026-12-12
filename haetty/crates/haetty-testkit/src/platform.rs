@@ -25,6 +25,17 @@ pub fn shell(script: &str) -> (String, Vec<String>) {
     }
 }
 
+/// Runs `start`, which starts a program, while no other `start` of this test process runs. On Windows a program
+/// started with inherited handles (every `std::process::Command`) gets each handle of this process that is
+/// inheritable in that moment, and `haetty_pty::Console::start` holds its program's three pipe ends inheritable while
+/// it starts that program: a program started then keeps those pipes open after their program has ended, as long as
+/// it lives itself. Tests start both kinds of program through here, so one never starts inside the other's moment.
+pub fn starting<T>(start: impl FnOnce() -> T) -> T {
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    start()
+}
+
 /// Where the daemon of the test whose run directory is `dir` listens: the socket `<dir>/rt/daemon.sock` on Unix
 /// (nothing is created here), on Windows a pipe named after `dir`'s last component and this process, so no two tests
 /// and no two test runs share one.
@@ -64,11 +75,14 @@ pub fn threads_of(pid: u32) -> usize {
 
 #[cfg(windows)]
 fn powershell(script: &str) -> String {
-    let out = std::process::Command::new(crate::fake::powershell())
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .expect("powershell.exe");
+    let child = starting(|| {
+        std::process::Command::new(crate::fake::powershell())
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+    });
+    let out = child.and_then(|c| c.wait_with_output()).expect("powershell.exe");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }

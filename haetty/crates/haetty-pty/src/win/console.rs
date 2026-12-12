@@ -113,8 +113,9 @@ impl ConsoleProgram {
 mod tests {
     use super::*;
     use std::io::{Read, Write};
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
+    use std::time::{Instant, SystemTime};
 
     use haetty_testkit::fake;
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessHandleCount};
@@ -122,25 +123,27 @@ mod tests {
     const ALONE: &str = "HAETTY_TEST_CONSOLES_ALONE";
     const QUESTION: &str = "passphrase for key";
 
-    /// What a console wrote so far, read to its end by a thread of its own.
+    /// What a console wrote so far, read to its end by a thread of its own, and whether its output has ended.
     #[derive(Clone)]
-    struct Shown(Arc<Mutex<Vec<u8>>>);
+    struct Shown(Arc<Mutex<Vec<u8>>>, Arc<AtomicBool>);
 
     impl Shown {
         fn of(mut console: File) -> Shown {
-            let shown = Shown(Arc::new(Mutex::new(Vec::new())));
-            let seen = shown.0.clone();
+            let shown = Shown(Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
+            let (seen, ended) = (shown.0.clone(), shown.1.clone());
             std::thread::spawn(move || {
                 let mut buf = [0u8; 4096];
                 while let Ok(n @ 1..) = console.read(&mut buf) {
                     seen.lock().unwrap().extend_from_slice(&buf[..n]);
                 }
+                ended.store(true, Ordering::SeqCst);
             });
             shown
         }
 
         fn times(&self, text: &str) -> usize {
-            self.0.lock().unwrap().windows(text.len()).filter(|w| *w == text.as_bytes()).count()
+            let (seen, text) = (plain(&self.0.lock().unwrap()), plain(text.as_bytes()));
+            seen.windows(text.len()).filter(|w| *w == text.as_slice()).count()
         }
 
         fn shows(&self, text: &str, times: usize, seconds: u64) -> bool {
@@ -153,6 +156,44 @@ mod tests {
             }
             true
         }
+
+        fn dump(&self) -> String {
+            self.0.lock().unwrap().escape_ascii().to_string()
+        }
+    }
+
+    /// The characters a console painted, without its sequences and without white space: a console paints a line in
+    /// as many pieces as it was written in, with sequences of its own (a title, the cursor shown) between them, and it
+    /// may paint a space as a move of the cursor.
+    fn plain(bytes: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(bytes.len());
+        let mut i = 0;
+        while i < bytes.len() {
+            match (bytes[i], bytes.get(i + 1)) {
+                (0x1b, Some(b'[')) => {
+                    i += 2;
+                    while i < bytes.len() && !(0x40..=0x7e).contains(&bytes[i]) {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                (0x1b, Some(b']')) => {
+                    i += 2;
+                    while i < bytes.len() && bytes[i] != 0x07 && !(bytes[i] == 0x1b && bytes.get(i + 1) == Some(&b'\\'))
+                    {
+                        i += 1;
+                    }
+                    i += if bytes.get(i) == Some(&0x1b) { 2 } else { 1 };
+                }
+                (0x1b, _) => i += 2,
+                (b, _) if b <= b' ' || b == 0x7f => i += 1,
+                (b, _) => {
+                    out.push(b);
+                    i += 1;
+                }
+            }
+        }
+        out
     }
 
     /// The next `count` bytes of `from` (fewer at its end), or nothing when they do not come within `seconds`.
@@ -182,6 +223,68 @@ mod tests {
         [own, shipped]
     }
 
+    /// A program on a console that is ended by its handle when the test lets go of it, a failed test too: the
+    /// console's close does not end a program whose host is gone.
+    struct Ending(ConsoleProgram);
+
+    impl std::ops::Deref for Ending {
+        type Target = ConsoleProgram;
+
+        fn deref(&self) -> &ConsoleProgram {
+            &self.0
+        }
+    }
+
+    impl Drop for Ending {
+        fn drop(&mut self) {
+            self.0.end(Duration::from_secs(10));
+        }
+    }
+
+    /// [`Piped`] with its program held as [`Ending`].
+    struct Started {
+        program: Ending,
+        stdin: File,
+        stdout: File,
+        stderr: File,
+    }
+
+    /// Starts `spec` on `console` as no program of this test process starts: a program started in that moment would
+    /// keep the new program's pipes open ([`haetty_testkit::platform::starting`]).
+    fn start(console: &Console, spec: &CommandSpec) -> Started {
+        let Piped { program, stdin, stdout, stderr } =
+            haetty_testkit::platform::starting(|| console.start(spec)).unwrap();
+        Started { program: Ending(program), stdin, stdout, stderr }
+    }
+
+    /// What became of a question `shown` did not show within 20 s, for the failure's message: whether it came within
+    /// a minute more, the program's state, its note with the note's age against `started` (a note written before
+    /// the start is an earlier program's, whose process id Windows gave to this one), whether the console's output
+    /// has ended, and the programs this process started that still run (a console's host among them while it lives).
+    fn not_asked(shown: &Shown, exe: &Path, program: &ConsoleProgram, started: SystemTime) -> String {
+        let waited = Instant::now();
+        let came = if shown.shows(QUESTION, 1, 60) {
+            format!("came {:?} after the 20 s", waited.elapsed())
+        } else {
+            "did not come within 80 s".to_string()
+        };
+        let note = PathBuf::from(format!("{}.{}.found", exe.display(), program.pid()));
+        let written =
+            std::fs::metadata(&note).and_then(|m| m.modified()).ok().map(|t| match t.duration_since(started) {
+                Ok(after) => format!("{after:?} after the start"),
+                Err(before) => format!("{:?} before the start", before.duration()),
+            });
+        format!(
+            "{came}: gone={} exit={:?} found={:?} written {written:?} output ended={} running here={:?} shown={}",
+            program.gone_within(Duration::ZERO),
+            program.exit_code(),
+            fake::asking_found(exe, program.pid()),
+            shown.1.load(Ordering::SeqCst),
+            haetty_testkit::platform::started_by(std::process::id()),
+            shown.dump()
+        )
+    }
+
     fn handles() -> u32 {
         let mut count = 0u32;
         assert_ne!(unsafe { GetProcessHandleCount(GetCurrentProcess(), &mut count) }, 0, "GetProcessHandleCount");
@@ -202,11 +305,24 @@ mod tests {
                 console.describe()
             );
             let shown = Shown::of(out);
-            let spec =
-                CommandSpec::new(&exe).args(["--secret", "open sesame", "--before", "A host asks.\\n", "--tries", "2"]);
-            let Piped { program, mut stdin, stdout, stderr: _stderr } = console.start(&spec).unwrap();
+            let spec = CommandSpec::new(&exe).args([
+                "--secret",
+                "open sesame",
+                "--before",
+                "A host asks.\\n",
+                "--tries",
+                "2",
+                "--prompt",
+                "Enter passphrase {n} for key: ",
+            ]);
+            let Started { program, mut stdin, stdout, stderr: _stderr } = start(&console, &spec);
             let host = console.describe().to_string();
-            assert!(shown.shows(QUESTION, 1, 20), "{host}: the question is on the console");
+            assert!(
+                shown.shows("passphrase 1 for key", 1, 20),
+                "{host}: the question is on the console: gone={} shown={}",
+                program.gone_within(Duration::ZERO),
+                shown.dump()
+            );
             let found = fake::asking_found(&exe, program.pid()).expect("the program wrote what it found");
             assert_eq!(
                 found.split(" window=").next(),
@@ -216,7 +332,12 @@ mod tests {
             );
             assert!(!found.ends_with("window=visible"), "{host}: the console shows no window: {found}");
             keys.write_all(b"not it\r").unwrap();
-            assert!(shown.shows(QUESTION, 2, 20), "{host}: a wrong answer is asked for again");
+            assert!(
+                shown.shows("passphrase 2 for key", 1, 20),
+                "{host}: a wrong answer is asked for again: gone={} shown={}",
+                program.gone_within(Duration::ZERO),
+                shown.dump()
+            );
             keys.write_all(b"open sesX\x7fame\r").unwrap();
             assert_eq!(
                 next(&stdout, 10, 20).as_deref(),
@@ -244,11 +365,14 @@ mod tests {
             for wait_for_the_question in [true, false] {
                 let (console, out, _keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
-                let Piped { program, stdin: _stdin, stdout, stderr } =
-                    console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                let started = SystemTime::now();
+                let Started { program, stdin: _stdin, stdout, stderr } = start(
+                    &console,
+                    &CommandSpec::new(&exe).args(["--secret", "s", "--prompt", "passphrase for key: ", "--slow", "30"]),
+                );
                 let host = console.describe().to_string();
-                if wait_for_the_question {
-                    assert!(shown.shows(QUESTION, 1, 20), "{host}");
+                if wait_for_the_question && !shown.shows(QUESTION, 1, 20) {
+                    panic!("{host}: the question {}", not_asked(&shown, &exe, &program, started));
                 }
                 let asked = Instant::now();
                 assert!(program.end(Duration::from_secs(10)), "{host}: ended by its handle");
@@ -279,9 +403,12 @@ mod tests {
                 }
                 let (console, out, keys) = Console::open(PtySize::cells(200, 30), opts).unwrap();
                 let shown = Shown::of(out);
-                let Piped { program, .. } = console.start(&CommandSpec::new(&exe).args(["--secret", "s"])).unwrap();
+                let started = SystemTime::now();
+                let Started { program, .. } = start(&console, &CommandSpec::new(&exe).args(["--secret", "s"]));
                 if round % 3 == 0 {
-                    assert!(shown.shows(QUESTION, 1, 20), "host {k} round {round}");
+                    if !shown.shows(QUESTION, 1, 20) {
+                        panic!("host {k} round {round}: the question {}", not_asked(&shown, &exe, &program, started));
+                    }
                 } else {
                     std::thread::sleep(Duration::from_millis([0u64, 4, 8, 12, 16, 20, 25, 30, 40, 60][round % 10]));
                 }
@@ -308,12 +435,14 @@ mod tests {
     fn consoles_opened_and_closed_in_a_row_leave_nothing() {
         let dir = haetty_testkit::run_dir("console-row");
         fake::asking(&dir.join("asking.exe"));
-        let out = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut alone = std::process::Command::new(std::env::current_exe().unwrap());
+        alone
             .args(["--exact", "win::console::tests::opens_and_closes_consoles_in_a_row", "--nocapture"])
             .env(ALONE, &dir)
             .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped());
+        let out = haetty_testkit::platform::starting(|| alone.spawn()).and_then(|c| c.wait_with_output()).unwrap();
         let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success(), "{said}");
         let rows: Vec<&str> = said.lines().filter(|l| l.contains("30 consoles")).collect();

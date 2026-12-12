@@ -205,10 +205,13 @@ public static class FakeAsking {
         if (before.Length > 0) _cputws(before.Replace("\\n", "\n"));
         string secret = Arg(a, "--secret", "");
         int tries = Int32.Parse(Arg(a, "--tries", "3"));
+        int slow = Int32.Parse(Arg(a, "--slow", "0"));
         bool right = tries == 0;
         for (int t = 1; t <= tries && !right; t++) {
             while (_kbhit() != 0) _getch();
-            _cputws(Arg(a, "--prompt", "Enter passphrase for key 'k': ").Replace("{n}", t.ToString()));
+            string question = Arg(a, "--prompt", "Enter passphrase for key 'k': ").Replace("{n}", t.ToString());
+            if (slow == 0) _cputws(question);
+            else foreach (char c in question) { _cputws(c.ToString()); Thread.Sleep(slow); }
             StringBuilder got = new StringBuilder();
             while (true) {
                 int ch = _getch();
@@ -252,7 +255,8 @@ fn compiled(name: &str, source: &str) -> Vec<u8> {
     let (cs, exe) = (dir.join(format!("{name}.cs")), dir.join(format!("{name}.exe")));
     std::fs::write(crate::check(&cs), source).unwrap();
     let q = |p: &Path| p.display().to_string().replace('\'', "''");
-    let out = Command::new(powershell())
+    let mut compile = Command::new(powershell());
+    compile
         .args(["-NoProfile", "-NonInteractive", "-Command"])
         .arg(format!(
             "Add-Type -TypeDefinition ([IO.File]::ReadAllText('{}')) -OutputAssembly '{}' -OutputType ConsoleApplication",
@@ -260,8 +264,9 @@ fn compiled(name: &str, source: &str) -> Vec<u8> {
             q(crate::check(&exe))
         ))
         .stdin(Stdio::null())
-        .output()
-        .expect("powershell.exe");
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let out = crate::platform::starting(|| compile.spawn()).and_then(|c| c.wait_with_output()).expect("powershell.exe");
     let bytes = std::fs::read(&exe).unwrap_or_else(|e| {
         panic!(
             "the fake program {name} was not built ({e}): {}{}",
@@ -321,8 +326,10 @@ pub fn args_recording(exe: &Path) -> PathBuf {
 /// on its console and reads the answer from its console key by key, without echo, whatever its standard handles are
 /// (Backspace takes a key back; Ctrl+C ends it with 255). Its console input is raw from its start, so a key sent
 /// between a question and the read waits for the read (`ssh.exe`'s own console mode there is not known). Its arguments: `--prompt TEXT` (`{n}` in it is the
-/// question's number, so a question asked again reads differently); `--before TEXT` and `--after TEXT`, written on
-/// the console before the first question and after the right answer (`\n` in them is a line break); `--secret TEXT`;
+/// question's number, so a question asked again reads differently); `--slow MS`, a pause after each character of a
+/// question, so that its console paints it in pieces (Windows' own host sends the window's title after its first
+/// piece); `--before TEXT` and `--after TEXT`, written on the console before the first question and after the right
+/// answer (`\n` in them is a line break); `--secret TEXT`;
 /// `--tries N` (3; with 0 it asks nothing and goes on as after the right answer); `--pipe NAME`. After the right
 /// answer it joins its standard input and output with the named pipe `\\.\pipe\NAME` (a daemon's); without `--pipe`
 /// it writes `LOGGED-IN` on its standard output and copies its standard input there. After `--tries` wrong answers it

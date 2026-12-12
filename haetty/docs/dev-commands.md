@@ -114,6 +114,12 @@ sets SEM_FAILCRITICALERRORS for itself and the session's programs, so a program 
 0xC0000142 instead of waiting behind a system dialog: that dialog's case is not measured, and neither is a close
 that haetty-core or the daemon holds back (the PW5 record has those, measured through a daemon).
 
+What a `std::process::Command` started in the same moment takes from `Console::start` (PW5, F1) has one too:
+`cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-windows-gnu -- [race|lock|none]
+[ROUNDS]` with `tools\windows-env.ps1` loaded (no window, no keys, no file; 2000 rounds take about 5 min in `race`,
+30 s otherwise). The last line counts the rounds whose program's output had not ended a second after it was gone;
+the exit code is 1 when there was one. `race` found 235 of 2000, `lock` and `none` 0.
+
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
 Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
 `checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). Code it changes (stage PW, the person,

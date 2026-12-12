@@ -196,13 +196,10 @@ pub fn run_in(dir: &Path, summary_lines: usize, argv: &[String]) -> (String, i32
     let mut log = BufWriter::new(file);
     let _ = writeln!(log, "# command: {}", argv.join(" "));
     let t0 = Instant::now();
-    let mut child = match Command::new(&argv[0])
-        .args(&argv[1..])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
+    let mut command = Command::new(&argv[0]);
+    command.args(&argv[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::hosts::without_console_window(&mut command);
+    let mut child = match command.spawn() {
         Ok(c) => c,
         Err(e) => {
             let _ = writeln!(log, "# could not start: {e}");
