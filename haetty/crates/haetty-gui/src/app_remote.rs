@@ -76,6 +76,30 @@ impl Win {
         Ok(())
     }
 
+    /// The session browser's Enter (or `f`) on a closed conversation of `host` (stage R4, design/14 §14.7): a new tab
+    /// on that host's daemon running `claude --resume ID` (with `--fork-session` for `f`) in the conversation's folder.
+    pub(super) fn resume_remote(&mut self, host: &str, cwd: &str, id: &str, fork: bool) -> Result<(), String> {
+        let set = self.cfg.ssh_host(host);
+        if !set.daemon {
+            return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
+        }
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+            return Err("not a conversation id".into());
+        }
+        let program = if set.command.is_empty() { "claude" } else { set.command.as_str() };
+        let fork = if fork { " --fork-session" } else { "" };
+        let command = format!("{program} --resume {id}{fork}");
+        let spec = TabSpec {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), crate::hosts::remote_command(Some(cwd), Some(&command))],
+            ..TabSpec::default()
+        };
+        log::info!("remote {}: a conversation continued in a new tab", crate::hosts::short(host));
+        self.placeholder(host, spec, None)?;
+        self.realize_or_connect(host);
+        Ok(())
+    }
+
     /// A remote tab without its session yet, selected.
     fn placeholder(&mut self, host: &str, spec: TabSpec, id: Option<String>) -> Result<(), String> {
         self.remote_seq += 1;
@@ -297,6 +321,10 @@ impl Win {
             }
             return true;
         }
+        if key == "enter" && !ctrl && self.links[k].versions_differ() {
+            self.offer_install(&host);
+            return true;
+        }
         if key == "enter" && !ctrl && matches!(self.links[k].state, State::Stopped(_) | State::Lost { .. }) {
             log::info!("remote {}: retry at once (Enter)", crate::hosts::short(&host));
             self.links[k].retry_now();
@@ -309,6 +337,23 @@ impl Win {
             self.show_hint(format!("not sent: {} is not connected", crate::hosts::short(&host)));
         }
         true
+    }
+
+    /// Enter on a tab whose host runs another haetty version: a local tab running `haetty remote install HOST`,
+    /// which shows its plan and waits for the person's own Enter there; the next Enter here retries.
+    fn offer_install(&mut self, host: &str) {
+        let me = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "haetty".into());
+        let spec = TabSpec {
+            program: me,
+            args: vec!["remote".into(), "install".into(), host.to_string()],
+            ..TabSpec::default()
+        };
+        log::info!("remote {}: haetty remote install offered in a new tab", crate::hosts::short(host));
+        let k = self.link_at(host);
+        self.links[k].state = State::Stopped("haetty remote install runs in a new tab".into());
+        if let Err(e) = self.open_spec(spec) {
+            self.show_hint(format!("not started: {e}"));
+        }
     }
 
     /// A saved remote tab of a tab set: a tab now, its session when its host's link is up (decision 20: without

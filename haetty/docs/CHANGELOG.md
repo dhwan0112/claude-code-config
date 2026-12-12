@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.9.0 (2026-12-12, candidate)
+
+**Protocol 27** (T1·P-R1 raised it to 26, R3 to 27): a 0.8.x daemon and 0.9.0 windows and commands refuse each
+other with both versions. Stages T1·P-R1 (`docs/history/2026-12-06-t1-pr1.md`), R3
+(`docs/history/2026-12-06-r3.md`) and R4·R5 (`docs/history/2026-12-12-r4r5.md`).
+
+**New in T1·P-R1:** Tailscale on the Hosts screen (devices online, Tailscale SSH, last seen, this machine's state,
+up and down, the exit node, `tailscale ping`; each run in a new tab on the person's Enter); OSC 7501 marks for SSH
+tabs of hosts without the remote daemon. The soak's `scrollback_full` is judged by a band on libghostty.
+
+**New in R3:** the remote daemon answers read-only queries (task records, conversations, tools, git views, lessons,
+tokens) on two worker threads; a remote tab's Workers, Tools, Lessons, git lines and the diff's git views are the
+remote machine's.
+
+**New in R4:** the session browser lists the conversations of every host with `ssh-host.NAME.daemon = yes` that
+answered once, beside this machine's: grouped by host and folder, the host dim; a host whose link is not up shows its
+last list `as of HH:MM UTC` and no ssh is run to list it. Enter on a host's row selects its tab, attaches its detached
+session or continues it there with `claude --resume ID` (`f` forks there). The first screen of the browser is the
+last list received, replaced by the daemon's answer (R3 had made it empty until then); a tab's Tools, git line and
+Lessons show the last answer for the same machine and folder until its own comes. A tab whose host runs another
+haetty version says so with `Enter: haetty remote install HOST`; Enter opens a local tab running that command.
+
+**New in R5:** `haetty remote install HOST [--activate]`: this haetty's own release (exact version and commit; the
+signed manifest checked with the update's keys; the `x86_64-linux` asset's size and sha256) copied over ssh into the
+host's `~/.local/opt/haetty/<version>-<commit>/` after the person's Enter, sha256 checked there; `~/.local/bin/haetty`
+linked only when none is there or with `--activate`. Only hosts with `daemon = yes` and `uname -sm` = `Linux x86_64`;
+no sudo; no daemon stopped (the person restarts it).
+
+**Windows, unverified:** the browser's host rows and the install offer in a Windows window (reference frame
+`sessions-hosts-overlay` not made there yet); `haetty remote install` from a Windows window (it installs the Linux
+asset on a Linux host; not run); a Windows remote is refused (`a Windows remote: not yet (PW)`).
+
 ## 0.8.0 (2026-12-05, candidate)
 
 **Protocol 25** (R0): a 0.8.0 daemon and 0.7.x windows and commands refuse each other with both versions (checked

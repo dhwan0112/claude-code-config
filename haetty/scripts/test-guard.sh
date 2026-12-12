@@ -152,10 +152,12 @@ haetty_reap() {
 }
 
 # A test never starts the installed claude: every PATH folder outside the run directory that holds a `claude` is
-# dropped, then checked (a script that needs a claude puts a fake one in its run directory).
+# dropped, then checked (a script that needs a claude puts a fake one in its run directory); a `zig` only in a dropped
+# folder stays reachable through a link in the run directory (a test build of libghostty needs it).
 haetty_guard_claude() {
-  local d keep=()
+  local d keep=() zig
   [ -n "${HAETTY_RUN:-}" ] || _haetty_refuse "haetty_guard_init was not called"
+  zig=$(command -v zig 2>/dev/null || true)
   local IFS=:
   for d in $PATH; do
     if [ -n "$d" ] && { [ -x "$d/claude" ] || [ -x "$d/claude.cmd" ]; } && ! _haetty_inside "$d" "$HAETTY_RUN"; then
@@ -166,6 +168,9 @@ haetty_guard_claude() {
   PATH="${keep[*]}"
   export PATH
   unset IFS
+  if [ -n "$zig" ] && ! command -v zig > /dev/null 2>&1; then
+    mkdir -p "$HAETTY_RUN/.zig" && ln -sf "$(readlink -f "$zig")" "$HAETTY_RUN/.zig/zig" && PATH=$PATH:$HAETTY_RUN/.zig
+  fi
   local c
   c=$(command -v claude 2>/dev/null || true)
   [ -z "$c" ] || _haetty_inside "$c" "$HAETTY_RUN" || _haetty_refuse "a claude outside the run directory is on PATH: $c"

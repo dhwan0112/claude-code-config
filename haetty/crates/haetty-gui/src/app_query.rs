@@ -105,7 +105,9 @@ impl Win {
                 }
             }
             Answer::Conversations { index, read, .. } => {
-                if host.is_none() {
+                if let Some(h) = &host {
+                    self.host_sessions_read(h, haetty_cc::convo::Index::from_text(&index.0));
+                } else {
                     let idx = haetty_cc::convo::Index::from_text(&index.0);
                     let st = haetty_cc::convo::Refresh {
                         files: read.files as usize,
@@ -141,13 +143,18 @@ impl Win {
                         log::info!("git{on}: {} changed, {} new", summary.files.len(), summary.untracked);
                         t.git_sum = Some(summary);
                         t.git_branch = branch;
+                        self.keep_last_git(i);
                         self.recompose();
                     }
                 }
             }
             Answer::Lessons { session, lessons } => {
-                if self.tab_at(&host, &session) == Some(self.active) && self.lessons_answered(&session, lessons) {
-                    self.recompose();
+                if self.tab_at(&host, &session) == Some(self.active) {
+                    let changed = self.lessons_answered(&session, lessons);
+                    self.keep_last_lessons(self.active);
+                    if changed {
+                        self.recompose();
+                    }
                 }
             }
             Answer::Tokens { session, tokens } => {

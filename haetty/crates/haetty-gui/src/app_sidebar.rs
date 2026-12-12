@@ -521,6 +521,7 @@ impl Win {
             let due = self.tabs[i].git_sum_at.is_none_or(|t| now.duration_since(t) >= GIT_EVERY);
             if due && !self.tabs[i].git_sum_busy {
                 self.tabs[i].git_sum_at = Some(now);
+                self.fill_from_last(i);
                 let q = Query::GetGitDiff { session: self.tabs[i].session.id.clone(), scope: GitScope::Summary };
                 self.tabs[i].git_sum_busy = self.ask_tab(i, q);
             }

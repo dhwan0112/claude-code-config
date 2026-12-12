@@ -13,7 +13,7 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use crate::layout::{self, Form, Installed};
-use crate::manifest::Manifest;
+use crate::manifest::{Asset, Manifest};
 use crate::version::Version;
 
 /// GitHub: the repository's latest release.
@@ -91,16 +91,16 @@ pub enum Found {
     Newer(Box<Release>),
 }
 
-/// Step 1: the latest release, its signature checked (`keys`), compared with `current`.
-pub fn check(f: &dyn Fetch, origin: &Origin, current: &Version, keys: &[String]) -> Result<Found, String> {
-    let (mtext, sig, base) = match origin {
+/// The manifest, its signature file and the folder of the assets, from `origin`; GitHub's release list at `api`.
+pub fn fetch_signed(f: &dyn Fetch, origin: &Origin, api: &str) -> Result<(Vec<u8>, Vec<u8>, String), String> {
+    Ok(match origin {
         Origin::Url(u) => {
             let m = f.get(&format!("{u}/manifest.json"), 64 * 1024)?;
             let s = f.get(&format!("{u}/manifest.json.minisig"), 4096)?;
             (m, s, format!("{u}/"))
         }
         Origin::GitHub => {
-            let api = f.get(GITHUB_API, 1024 * 1024)?;
+            let api = f.get(api, 1024 * 1024)?;
             let j = haetty_cc::json::Json::parse(&String::from_utf8_lossy(&api))
                 .map_err(|e| format!("release list: {e}"))?;
             let tag = j.get("tag_name").and_then(|t| t.str()).ok_or("release list: no tag")?.to_string();
@@ -116,7 +116,12 @@ pub fn check(f: &dyn Fetch, origin: &Origin, current: &Version, keys: &[String])
             let base = m.strip_suffix("manifest.json").unwrap_or(&m).to_string();
             (f.get(&m, 64 * 1024)?, f.get(&s, 4096)?, base)
         }
-    };
+    })
+}
+
+/// Step 1: the latest release, its signature checked (`keys`), compared with `current`.
+pub fn check(f: &dyn Fetch, origin: &Origin, current: &Version, keys: &[String]) -> Result<Found, String> {
+    let (mtext, sig, base) = fetch_signed(f, origin, GITHUB_API)?;
     let sig = String::from_utf8(sig).map_err(|_| "signature unreadable".to_string())?;
     crate::sign::verify(&mtext, &sig, keys)?;
     let text = String::from_utf8(mtext).map_err(|_| "manifest is not UTF-8".to_string())?;
@@ -149,6 +154,17 @@ pub fn download(
         return Err(b.clone());
     }
     let a = rel.manifest.asset().ok_or("no asset for this platform")?;
+    download_asset(f, &rel.base, a, dir, progress)
+}
+
+/// The steps of [`download`] for one named asset of the folder `base`.
+pub fn download_asset(
+    f: &dyn Fetch,
+    base: &str,
+    a: &Asset,
+    dir: &Path,
+    progress: &mut dyn FnMut(u64, u64),
+) -> Result<Vec<(String, Vec<u8>)>, String> {
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let part = dir.join(format!("{}.part", a.file));
     let have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
@@ -161,7 +177,7 @@ pub fn download(
         .open(&part)
         .map_err(|e| format!("{}: {e}", part.display()))?;
     if have < a.size {
-        if let Err(e) = f.get_to(&format!("{}{}", rel.base, a.file), have, &mut out, progress) {
+        if let Err(e) = f.get_to(&format!("{base}{}", a.file), have, &mut out, progress) {
             // Kept for a resume only when something came and the server was not refused.
             drop(out);
             if e.contains("refused") || std::fs::metadata(&part).map_or(true, |m| m.len() == 0) {

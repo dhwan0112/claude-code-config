@@ -118,8 +118,16 @@ impl Link {
             State::Connecting if !self.prompt.trim().is_empty() => Some(format!("{h}: {}", self.prompt.trim())),
             State::Lost { .. } | State::Connecting if self.was_up => Some(LOST_LINE.into()),
             State::Lost { .. } | State::Connecting => Some(format!("{h}: connecting")),
+            State::Stopped(why) if self.versions_differ() => {
+                Some(format!("{h}: {why} · Enter: haetty remote install {}", self.host))
+            }
             State::Stopped(why) => Some(format!("{h}: {why} · Enter to retry")),
         }
+    }
+
+    /// Stopped because the remote haetty is another version (design/14 §14.8): Enter offers `haetty remote install`.
+    pub fn versions_differ(&self) -> bool {
+        matches!(&self.state, State::Stopped(w) if w.starts_with("remote haetty "))
     }
 
     /// The state for the log: never the question's words.
@@ -426,6 +434,20 @@ mod tests {
     fn back_off_doubles_to_thirty_seconds() {
         let s: Vec<u64> = (0..8).map(|t| backoff(t).as_secs()).collect();
         assert_eq!(s, [1, 2, 4, 8, 16, 30, 30, 30]);
+    }
+
+    #[test]
+    fn another_version_offers_the_install_and_other_stops_a_retry() {
+        let mut l = Link::new("kim@pauli");
+        l.state = State::Stopped("remote haetty 0.7.1 (protocol 24), here 0.8.0 (protocol 25)".into());
+        assert!(l.versions_differ());
+        assert_eq!(
+            l.line().unwrap(),
+            "pauli: remote haetty 0.7.1 (protocol 24), here 0.8.0 (protocol 25) · Enter: haetty remote install kim@pauli"
+        );
+        l.state = State::Stopped("the login was refused".into());
+        assert!(!l.versions_differ());
+        assert_eq!(l.line().unwrap(), "pauli: the login was refused · Enter to retry");
     }
 
     #[test]

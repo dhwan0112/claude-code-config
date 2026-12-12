@@ -4,20 +4,15 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`; resume point 2026-12-12 after the 16:10 disconnect). On the branch: R4 `e14574d`, R5 `cbccbb2`, release 0.9.0 `2224662`, then a test-guard fix (run-all failed once: the guard dropped `~/.local/bin`, so zig was gone for remote-install.sh's test build). Next: `tools/candidate-check.sh haetty-v0.8.0 HEAD`, the record `docs/history/2026-12-12-r4r5.md`, a merge into `main`; merge `windows/2026-12-06-pw5` (`fb0cdd4`); docs only: R7 → TS → TM, TS design (decision 33), items 29–32; then R6 (`haetty/r6-agent`) and R7 (`haetty/r7-agent`), both uncommitted work; stop after R7.
-
 ## 1. Current state
 
-- **0.8.0 candidate = `e47b335`** (R0·R1 and R2, protocol 25; candidate check passed 2026-12-06; the one-hour soak's
-  verdict FAIL twice on `scrollback_full` alone — the end sample on libghostty's sawtooth, memory flat; the person
-  then set the band rule (`441fa0d`), under which both series pass as `soak-cases`; record
-  [history/2026-12-05-r2.md](history/2026-12-05-r2.md)); not tagged: the person tags and runs `release.sh`. `main`
-  after it: T1·P-R1 (protocol 26), R3 (protocol 27).
-- **Version** **`haetty-v0.7.1` = `2077427`** (protocol 24, published 2026-12-04); older ones: the R4·R5 record,
-  "Moved from HANDOFF".
-- **Stable (installed by the user):** kramers has **v0.6.0 (`f5cb1c3`)**, installed and running (seen read-only
-  2026-12-03 at P6's start: `~/.local/bin/haetty` → `0.6.0-f5cb1c39499f`, the daemon is that binary). Older versions stay
-  for rollback. This line changes only when the user installs another.
+- **0.9.0 candidate = `4abb43c`** (R3, R4·R5, protocol 27; `CANDIDATE 4abb43c: PASS` 2026-12-12; record
+  [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md), its tag and install commands); not tagged: the person
+  tags and runs `release.sh`. It needs glibc 2.43: not pauli (design/16 item 29).
+- **Version** **`haetty-v0.8.0` = `e47b335`** (protocol 25, published 2026-12-06); older ones: the R4·R5 record.
+- **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
+  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary). This line changes only when the user
+  installs another.
 - **Pushed commits that fail the gate:** P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
   Windows" (`toolset.rs`; fixed `84572a0`); check-range did not run that step then (RULES #143 since `3d03df0`).
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
@@ -33,14 +28,13 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to P10 (2026-12-07, design only: [design/16](design/16-fleet.md)); each has its record in
-  [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
+- **Done:** every stage up to R4·R5 (2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+  [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3 (done) →
-     **R4·R5** (next; candidate; items 3–4 approved; R4 shows the last list first) →
-     **R6** → **R7** → **TS** (design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5 (done) →
+     **R6** (next) → **R7** → **TS** (design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
      design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
@@ -76,6 +70,7 @@ Stages:
     remote check` through `ssh.exe`.
   - PA (2026-12-05): `tools/gate.ps1` has no counterpart of the gate's two new steps (`tools/check-docs.py`,
     `tools/check-build-shape.sh`: PE imports against Windows' own DLLs, `Cargo.lock` deny list).
+  - R4 (2026-12-12): reference frame `sessions-hosts-overlay` (new).
   - R2 (2026-12-05): reference frames `remote-tab-lost`, `remote-tab-asks` (new); ssh's questions on a remote tab's
     line (a terminal for `ssh.exe` there: today none, so a password host cannot log in from a Windows window).
   - T1·P-R1 (2026-12-06): reference frames `hosts-overlay` (now with the Tailscale line), `hosts-exit-node`,

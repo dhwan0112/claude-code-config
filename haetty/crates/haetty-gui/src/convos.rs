@@ -32,6 +32,7 @@ pub fn read_index() -> (Index, Refresh, Duration) {
 }
 
 /// A tab of this window as the browser needs it.
+#[derive(Default)]
 pub struct TabLook {
     pub session: String,
     pub claude_session: String,
@@ -76,7 +77,7 @@ pub fn items(
                 .and_then(|t| live.iter().find(|s| s.id == t.parent))
                 .map(|s| s.claude_session.clone())
                 .filter(|p| !p.is_empty() && *p != c.id);
-            Item { conv: c.clone(), mark: marks.get(&c.id), place, parent }
+            Item { conv: c.clone(), mark: marks.get(&c.id), place, parent, host: None, as_of: None }
         })
         .collect();
     for (ti, t) in tabs.iter().enumerate().filter(|(_, t)| t.unintegrated) {

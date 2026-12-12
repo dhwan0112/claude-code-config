@@ -173,6 +173,19 @@ pub fn remove_version(opt: &Path, name: &str) -> std::io::Result<()> {
     std::fs::remove_dir_all(&dir)
 }
 
+/// The text of a version folder's `INSTALLED` file, stamped now.
+pub fn installed_text(info: &Installed) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    format!(
+        "version={}\nref={}\ncommit={}\ninstalled={}\nsource={}\n",
+        info.version,
+        info.reference,
+        info.commit,
+        crate::rfc3339_s(now),
+        info.source
+    )
+}
+
 /// Writes `files` (plain names) as the version folder `opt/name`: into `opt/.name.partial` first, `INSTALLED`
 /// beside them, everything read-only, then renamed into place. An existing folder of that name is kept (an error).
 pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &Installed) -> Result<PathBuf, String> {
@@ -197,18 +210,7 @@ pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &I
             let p = stage.join(n);
             std::fs::write(&p, data)?;
         }
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-        std::fs::write(
-            stage.join("INSTALLED"),
-            format!(
-                "version={}\nref={}\ncommit={}\ninstalled={}\nsource={}\n",
-                info.version,
-                info.reference,
-                info.commit,
-                crate::rfc3339_s(now),
-                info.source
-            ),
-        )?;
+        std::fs::write(stage.join("INSTALLED"), installed_text(info))?;
         for e in std::fs::read_dir(&stage)? {
             set_read_only(&e?.path(), true)?;
         }
