@@ -4,7 +4,7 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`; resume point 2026-12-12, context over 40 %). Done on the branch, not on `main` yet: R4 `e14574d`, R5 `cbccbb2`; next: the release commit 0.9.0 (version + CHANGELOG, gate running), its candidate check (`tools/candidate-check.sh haetty-v0.8.0 HASH`, 0.8.0 was published 2026-12-06), the record `docs/history/2026-12-12-r4r5.md`, then `main` (a merge, keeping the candidate's hash). R6 and R7 run on `haetty/r6-agent` and `haetty/r7-agent` (from `haetty/r4r5`); after them stop (decisions 22–28, TM-1·2).
+> **In progress:** stage r4r5 (branch `haetty/r4r5`, worktree `~/projects/claude-code-config-wt/r4r5`; resume point 2026-12-12 after the 16:10 disconnect). On the branch: R4 `e14574d`, R5 `cbccbb2`, release 0.9.0 `2224662`, then a test-guard fix (run-all failed once: the guard dropped `~/.local/bin`, so zig was gone for remote-install.sh's test build). Next: `tools/candidate-check.sh haetty-v0.8.0 HEAD`, the record `docs/history/2026-12-12-r4r5.md`, a merge into `main`; merge `windows/2026-12-06-pw5` (`fb0cdd4`); docs only: R7 → TS → TM, TS design (decision 33), items 29–32; then R6 (`haetty/r6-agent`) and R7 (`haetty/r7-agent`), both uncommitted work; stop after R7.
 
 ## 1. Current state
 
