@@ -4,8 +4,6 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage TM (branch `haetty/TM`, worktree `~/projects/claude-code-config-wt/TM`). Remaining: design/16 section 16.5 (decisions 27a, 28a; TM-1, TM-2 approved 2026-12-13): ListProcesses and EndProcess (protected TM-1), the process tree plus the HAETTY_SESSION_ID marker, the Processes overlay and sidebar line (DESIGN section 2, TM-2, reference frames), haetty ps, the read-only MCP tool; stop at its end (FL, R8, AD not approved)
-
 ## 1. Current state
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
