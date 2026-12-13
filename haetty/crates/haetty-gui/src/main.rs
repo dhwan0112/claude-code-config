@@ -60,6 +60,7 @@ mod mcp;
 mod migrate;
 mod mouse_route;
 mod msgcli;
+mod procview;
 mod ps;
 #[cfg(test)]
 mod reftest;

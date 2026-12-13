@@ -74,6 +74,11 @@ Stages:
     ssh bridge after a refusal, a reopened tab set, sleep and wake). The remote side's listener, its LocalAPI named
     pipe, the Wintun address, the firewall prompt and the Task Scheduler entry are the daemon side's PW items
     ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+  - TM (2026-12-14): reference frames `processes-list`, `processes-term`, `processes-refused`, `processes-sidebar`
+    (new). In a cmd tab, Ctrl+Shift+K lists the session's job processes. `x` on a child shows `NAME (PID) ended at
+    once (TerminateProcess)` and it is gone at the next read; `x` on the `top` row sends nothing. The last line says
+    every process in the job is listed. Esc closes, and nothing is read afterwards. Also: `procs.rs`'s job-object reader,
+    `haetty ps`, a Windows twin of `scripts/e2e/processes.sh`.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

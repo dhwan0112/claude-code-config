@@ -63,6 +63,7 @@ run bash "$here/remote-task.sh"
 run bash "$here/remote-install.sh"
 run bash "$here/tailscale.sh"
 run bash "$here/tailnet.sh"
+run bash "$here/processes.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"
 echo "E2E scripts with a failure: $bad"

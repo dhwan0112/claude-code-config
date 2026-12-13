@@ -30,6 +30,7 @@ impl Win {
         self.host_view = Some(view);
         log::info!("hosts: opened");
         self.conn_view = None;
+        self.proc_view = None;
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;

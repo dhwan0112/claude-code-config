@@ -97,6 +97,7 @@ impl Win {
         let tokens = self.token_line_of(tab);
         let host = tab.host_label();
         let lessons = self.lessons_model();
+        let procs = self.procs_line();
         let m = sidebar::Model {
             claude: tab.claude.as_deref(),
             root: tab.place().unwrap_or_default(),
@@ -119,6 +120,7 @@ impl Win {
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
+            processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
         if let Some(shown) = self.diff_shown() {
@@ -360,6 +362,7 @@ impl Win {
                 self.open_agent(&id);
             }
             Hit::Sessions => self.open_sessions(),
+            Hit::Processes => self.open_processes(),
             Hit::Connections => {
                 self.sidebar_focus = false;
                 self.open_connections();
@@ -459,6 +462,7 @@ impl Win {
         self.agent_view = Some(AgentView { agent, record: None, note, scroll: 0 });
         self.sidebar_overlay = false;
         self.conn_view = None;
+        self.proc_view = None;
         self.host_view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);

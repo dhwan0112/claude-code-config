@@ -162,6 +162,22 @@ away. Functions stay; what changes is when they are visible.
   `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
   (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
   Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
+- Processes (stage TM, DESIGN §2 change, approved TM-2 by the person 2026-12-13; design/16 §16.5): the palette's
+  `Processes`, Ctrl+Shift+K or a click on the sidebar's `processes` line opens an overlay over the terminal, like the
+  Connections screen, grey only: a head line (the tab, the count), a keys line, one reserved line for what `x` did, a
+  column head (`name pid cpu mem`, `command` for the machine you control), the tree of the session's processes (the
+  program's children indented, the ones found by the session's marker last, marked `left`; the session's own program
+  marked `top`), and a last line that says processes that cleared their environment and left the session are not
+  listed (Windows: every process of the session's job is listed). The daemon of the tab's machine reads the list once
+  a second while the overlay is open and never otherwise; the command line is shown only to Control and is in no log.
+  `x` on a row ends it as the person's own key: the line says `TERM sent to NAME (PID) · x again within 5 s: KILL`; a
+  second `x` within 5 s says `KILL sent to NAME (PID)`; on Windows `NAME (PID) ended at once (TerminateProcess)`; a
+  refusal is `not ended: REASON` (the line stays until the next key, no pop-up, no sound). On the `top` row `x` only
+  says to close the tab. The sidebar gets one dim line, `processes  N` with `AGO ago` at its end, only for a tab whose
+  overlay was opened and read since the window started: it shows the count of the last read while the overlay is open
+  and the age of that read after it closes; nothing is read for it. No accent colour; a tab never shown the overlay
+  has no such line, so existing frames are unchanged. Reference frames `processes-list`, `processes-term`,
+  `processes-refused`, `processes-sidebar`.
 - Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
   `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
   (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start

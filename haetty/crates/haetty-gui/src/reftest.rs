@@ -471,6 +471,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             host: None,
             bridged: false,
             status_only: false,
+            processes: None,
         };
         crate::sidebar::draw(&m, PANEL_COLS, h, g).0
     };
@@ -636,6 +637,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        processes: None,
     };
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
     let s = screen(COLS - PANEL_COLS as u16, area as u16, &["> rename it back", ""], Some((2, 0)));
@@ -718,6 +720,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         host: None,
         bridged: false,
         status_only: false,
+        processes: None,
     };
     let area = ROWS as usize;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -826,6 +829,48 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push((
         "remote-tab-sidebar",
         Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s6) }.build(),
+        None,
+        None,
+    ));
+    let sample = procs_sample();
+    let area = ROWS as usize - 1;
+    let draw = |v: &crate::procview::ProcView, cols: usize| v.draw(cols, area, g);
+    let s8 = screen(COLS, ROWS, &["$ npm run dev", "", "$ "], Some((2, 2)));
+    let (bar, panel, s9) = processes_sidebar_parts(&theme(), g, COLS, ROWS, ("4", None));
+    out.push((
+        "processes-list",
+        Compose {
+            tab_bar: Some(bar),
+            panel: Some(panel),
+            settings: Some((draw(&sample, COLS as usize - PANEL_COLS), None)),
+            ..compose(&s9)
+        }
+        .build(),
+        None,
+        None,
+    ));
+    let mut termed = procs_sample();
+    termed.key("x", 20);
+    termed.ended(Ok(haetty_proto::wire::EndSignal::Term), 2000);
+    out.push((
+        "processes-term",
+        Compose { settings: Some((draw(&termed, COLS as usize), None)), ..compose(&s8) }.build(),
+        None,
+        None,
+    ));
+    let mut refused = procs_sample();
+    refused.key("x", 20);
+    refused.ended(Err("not in the session's tree or its marker".into()), 2000);
+    out.push((
+        "processes-refused",
+        Compose { settings: Some((draw(&refused, COLS as usize), None)), ..compose(&s8) }.build(),
+        None,
+        None,
+    ));
+    let (bar, panel, s9) = processes_sidebar_parts(&theme(), g, COLS, ROWS, ("4", Some("2m05 ago")));
+    out.push((
+        "processes-sidebar",
+        Compose { tab_bar: Some(bar), panel: Some(panel), ..compose(&s9) }.build(),
         None,
         None,
     ));
@@ -1596,6 +1641,7 @@ fn update_connections_dumps() {
             host: None,
             bridged: false,
             status_only: false,
+            processes: None,
         };
         let (cols, rows_n) = (90u16, 20u16);
         let panel = crate::sidebar::draw(&m, 32, rows_n as usize, g).0;
@@ -1746,6 +1792,99 @@ fn hosts_ts_sample() -> crate::hostview::HostView {
     v
 }
 
+fn procs_sample() -> crate::procview::ProcView {
+    use haetty_proto::query::ProcessRow;
+    use haetty_proto::wire::Secret;
+    let row = |pid: u32, ppid: u32, name: &str, cmd: &str, cpu_ms: u64, rss_kb: u64, left: bool| ProcessRow {
+        pid,
+        ppid,
+        start: u64::from(pid) * 10,
+        name: name.into(),
+        command: Some(Secret(cmd.into())),
+        cpu_ms,
+        rss_kb,
+        left,
+    };
+    let mut v = crate::procview::ProcView::new("s1".into(), "s1".into(), None, "~/src/app".into(), false);
+    let rows = |cpu: u64| {
+        vec![
+            row(4100, 1, "bash", "-bash", 80, 5200, false),
+            row(4211, 4100, "npm", "npm run dev", 400, 96_000, false),
+            row(
+                4230,
+                4211,
+                "node",
+                "node /home/kim/src/app/node_modules/.bin/vite --port 5173 --host",
+                2000 + cpu,
+                310_000,
+                false,
+            ),
+            row(
+                4262,
+                4230,
+                "esbuild",
+                "/home/kim/src/app/node_modules/esbuild/bin/esbuild --service=0.21.5 --ping",
+                300,
+                42_000,
+                false,
+            ),
+            row(4390, 1, "sleep", "sleep 600", 0, 900, true),
+        ]
+    };
+    v.set_rows(4100, rows(0), 1000);
+    v.set_rows(4100, rows(180), 2000);
+    v.key("down", 20);
+    v
+}
+
+fn processes_sidebar_parts(
+    t: &Theme,
+    g: Greys,
+    cols: u16,
+    rows: u16,
+    processes: (&str, Option<&str>),
+) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    let tab = TabView {
+        name: "app",
+        exited: false,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: None,
+    };
+    let bar = ui::tab_bar(&[tab], 0, cols as usize, g);
+    let m = crate::sidebar::Model {
+        claude: None,
+        folder: "~/src/app".into(),
+        root: "/home/kim/src/app".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: Some(processes),
+    };
+    let area = rows as usize - 1;
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let s = screen_in(t, cols - PANEL_COLS as u16, area as u16, &["$ npm run dev", "", "$ "], Some((2, 2)));
+    (bar, panel, s)
+}
+
 /// The line a remote tab of `pauli` shows in `state` (a host with ssh when `ssh`).
 fn link_line(state: crate::bridges::State, ssh: bool) -> String {
     let mut l = crate::bridges::Link::new("pauli");
@@ -1825,6 +1964,7 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         host: Some("atlas"),
         bridged: false,
         status_only: true,
+        processes: None,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -1874,6 +2014,7 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
         host: Some("pauli"),
         bridged: true,
         status_only: false,
+        processes: None,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -1954,6 +2095,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         host: Some("pauli"),
         bridged: true,
         status_only: false,
+        processes: None,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -2000,6 +2142,7 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
         host: Some("pauli"),
         bridged: false,
         status_only: false,
+        processes: None,
     };
     let area = rows as usize - 1;
     let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
@@ -2226,6 +2369,7 @@ fn update_lessons_dumps() {
                 host: None,
                 bridged: false,
                 status_only: false,
+                processes: None,
             };
             let panel = crate::sidebar::draw(&m, panel_cols, area, g).0;
             let s = screen_in(&t, cols - panel_cols as u16, area as u16, &["> rename it back", ""], Some((2, 0)));

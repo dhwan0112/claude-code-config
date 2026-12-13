@@ -194,6 +194,7 @@ settings); plain Ctrl+letter keys go to the program.
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
+| Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -589,6 +590,15 @@ haetty's state folder (`conversation-marks.tsv`), never in Claude Code's files; 
 index of them (`conversations.idx`) lets the list open at once. No message is shown: a conversation without a title
 is named by the start of its first prompt. `haetty sessions [--json]` prints the same list; a conversation open in a
 tab that does not allow observing shows only its id and state.
+
+**Processes (Ctrl+Shift+K, the palette's "Processes", or the sidebar's `processes` line).** The processes of the active
+tab's session: its program's tree and, on Linux, the user's own processes that carry the session's
+`HAETTY_SESSION_ID` and left the tree (marked `left`), each with its pid, cpu, memory and, for the window of the machine
+you control, its command line cut to the width. The session's own program is marked `top` and is never ended here. The
+daemon of the tab's machine reads them once a second while the screen is open and never otherwise; command lines go
+into no log. `x` ends the selected process as your own key: TERM first, the line says so, and `x` again within 5 s sends
+KILL (Windows ends it at once with TerminateProcess); the daemon's refusal is shown on the same line. The last line says
+that processes that cleared their environment and left the session are not listed. `haetty ps` prints the same list.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of

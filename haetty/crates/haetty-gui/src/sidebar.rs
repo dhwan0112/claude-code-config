@@ -73,6 +73,8 @@ pub enum Hit {
     Sessions,
     /// The Connections screen (stage P5).
     Connections,
+    /// The Processes overlay (stage TM).
+    Processes,
 }
 
 /// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
@@ -137,6 +139,8 @@ pub struct Model<'a> {
     pub bridged: bool,
     /// An SSH tab's program reported its state with OSC 7501 (stage T1·P-R1): its marks come from that.
     pub status_only: bool,
+    /// The tab's process count the Processes overlay last read (stage TM), and how long ago when it is closed.
+    pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
 /// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
@@ -321,6 +325,15 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             }
             o.line(0, &[("connections", g.dim, false)], None, Some(Hit::Connections));
         }
+    }
+    if let Some((count, ago)) = m.processes {
+        o.gap();
+        o.line(
+            0,
+            &[("processes", g.dim, false), ("  ", g.dim, false), (count, g.normal, false)],
+            ago.map(|a| (a, g.dim)),
+            Some(Hit::Processes),
+        );
     }
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
     if on(Section::Log) && !lines.is_empty() && o.y + 3 < body {
@@ -704,6 +717,7 @@ mod tests {
             host: None,
             bridged: false,
             status_only: false,
+            processes: None,
         }
     }
 

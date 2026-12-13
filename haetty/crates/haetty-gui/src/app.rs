@@ -56,6 +56,8 @@ mod app_inline;
 mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_procs.rs"]
+mod app_procs;
 #[path = "app_query.rs"]
 mod app_query;
 #[path = "app_remote.rs"]
@@ -514,6 +516,10 @@ struct Win {
     session_view: Option<crate::sessionview::SessionView>,
     /// The Connections screen (stage P5).
     conn_view: Option<crate::connview::ConnView>,
+    /// The Processes overlay (stage TM): read only while it is open.
+    proc_view: Option<crate::procview::ProcView>,
+    /// Each tab's process count at the overlay's last answer (tab key: count, ms): the sidebar's line.
+    procs_last: std::collections::HashMap<String, (usize, u64)>,
     /// The Hosts screen (stage P6).
     host_view: Option<crate::hostview::HostView>,
     /// Stage T1: the tab running the last Tailscale change, and whether one said it needs root.
@@ -773,6 +779,8 @@ impl App {
             lesson_view: None,
             session_view: None,
             conn_view: None,
+            proc_view: None,
+            procs_last: std::collections::HashMap::new(),
             host_view: None,
             tailscale_change: None,
             tailscale_sudo: false,
@@ -1970,6 +1978,7 @@ impl Win {
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::Processes => self.open_processes(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2098,6 +2107,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() => Overlay::Diff,
+            _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
             _ if self.host_view.is_some() => Overlay::Hosts,
             _ if self.conn_view.is_some() => Overlay::Connections,
@@ -2320,6 +2330,10 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.proc_view.is_some() => self
+                .proc_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.conn_view.is_some() => self
                 .conn_view
                 .as_ref()
@@ -2528,7 +2542,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.conn_view.is_some() {
+                let taken = if self.proc_view.is_some() {
+                    self.proc_key(&chord)
+                } else if self.conn_view.is_some() {
                     self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
                 } else if self.host_view.is_some() {
                     self.host_key(&chord, input::palette_text(ev.text.as_deref()))
@@ -2984,10 +3000,11 @@ impl Win {
         let relayout = self.settle_relayout(now);
         let update = self.update_tick(now);
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
+        let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, select, links].into_iter().flatten().min()
+        [hint, relayout, update, sidebar, procs, select, links].into_iter().flatten().min()
     }
 }
 

@@ -70,6 +70,7 @@ impl Win {
         self.host_view = None;
         log::info!("connections: opened");
         self.session_view = None;
+        self.proc_view = None;
         self.lesson_view = None;
         self.agent_view = None;
         self.sidebar_overlay = false;

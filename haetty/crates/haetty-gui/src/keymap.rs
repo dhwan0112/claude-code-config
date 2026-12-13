@@ -76,6 +76,8 @@ pub enum Action {
     Connections,
     /// The Hosts screen (stage P6): the hosts of `~/.ssh/config` and the Tailscale devices; Enter connects in a new tab.
     Hosts,
+    /// The Processes overlay (stage TM): the active tab's session's processes, `x` ends the selected one.
+    Processes,
     /// The docked sidebar takes the keyboard (↑/↓, ←/→, Enter, Esc); over a narrow window it opens over the terminal
     /// (stage PI, I2).
     FocusSidebar,
@@ -122,6 +124,7 @@ impl Action {
             Action::Sessions => "sessions".into(),
             Action::Connections => "connections".into(),
             Action::Hosts => "hosts".into(),
+            Action::Processes => "processes".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
         }
     }
@@ -166,6 +169,7 @@ impl Action {
             Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
             Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
+            Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
         }
     }
@@ -208,6 +212,7 @@ impl Action {
             "sessions" => Action::Sessions,
             "connections" => Action::Connections,
             "hosts" => Action::Hosts,
+            "processes" => Action::Processes,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
                 let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
@@ -262,6 +267,7 @@ impl Action {
             Action::CommandPalette,
             Action::Connections,
             Action::Hosts,
+            Action::Processes,
         ]);
         v
     }
@@ -354,6 +360,7 @@ impl Default for Keymap {
         b("ctrl+shift+a", Action::AllAgents);
         // Claude Code binds Ctrl+O (transcript view), not this.
         b("ctrl+shift+o", Action::Sessions);
+        b("ctrl+shift+k", Action::Processes);
         // Claude Code binds Ctrl+E (line end), not this.
         b("ctrl+shift+e", Action::FocusSidebar);
         // Claude Code binds Ctrl+R (history search), not this.

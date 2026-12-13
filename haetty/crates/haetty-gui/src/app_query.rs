@@ -170,9 +170,13 @@ impl Win {
                     self.recompose();
                 }
             }
-            Answer::Processes { .. } => {}
+            Answer::Processes { session, top, rows } => self.procs_answered(host, session, top, rows),
             Answer::Refused { query, why } => {
                 log::info!("query {}: refused ({why})", query.name());
+                if let Query::ListProcesses { session } = &query {
+                    self.procs_refused(&host, session, &why);
+                    return;
+                }
                 let Some(i) = query.session().and_then(|s| self.tab_at(&host, s)) else { return };
                 match query {
                     Query::GetToolset { .. } => self.tabs[i].tools_busy = false,
