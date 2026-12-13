@@ -1,5 +1,18 @@
 # Changelog
 
+## After D29: B29, Linux builds for glibc 2.35 (2026-12-13)
+
+- **The Linux binaries need glibc 2.35 at most** (was 2.43), so they start on Ubuntu 22.04 and 24.04, pauli
+  included.
+  - They are linked with Zig's cc for `x86_64-linux-gnu.2.35` (`tools/zig-cc-glibc.sh`, `.cargo/config.toml`).
+  - `acosf` now binds to its old version.
+  - Rust's `pidfd_*` stay weak and unversioned.
+  - `libgcc_s` is no longer needed.
+- The gate and `release.sh` fail a Linux binary that needs more than 2.35.
+- `haetty remote install` (D29) still checks each host against what the binary needs.
+
+**Windows:** not affected (the Windows build is unchanged). Known problems: none.
+
 ## After TS: D29, fixes (2026-12-13)
 
 - **`haetty remote install HOST`** now checks the host's glibc before the plan's Enter.

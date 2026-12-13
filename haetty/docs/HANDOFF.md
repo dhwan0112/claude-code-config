@@ -10,7 +10,7 @@ else to read and when).
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
   this session at the person's request, the signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
-  It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
+  It needs glibc 2.43: not pauli. Builds after B29 (2026-12-13) need 2.35 at most (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
   2026-12-13 after the strict check and the person's confirmation (rollback: `tools/install-stable.sh --activate
   0.8.0-e47b335eb44c`). The windows open then, and their daemon, stay 0.8.0 until all are closed
@@ -32,14 +32,15 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Done:** every stage up to TS, then D29 (fixes after TS: remote install checks glibc, `wait worker --host`
-  checks the version, the tailnet test flake; 2026-12-13) (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+  checks the version, the tailnet test flake; 2026-12-13), B29 (Linux builds for glibc 2.35, 2026-12-13) (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7, TS (done) →
      **TM** (next) → **FL** → **R8** → **AD** (P10,
-     design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
+     design/16; 22–28, TM-1·2 and item 29's build decided 2026-12-13; FL needs FL-1·2, R8 R8-1…3, AD AD-1; 30–32
+     design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
