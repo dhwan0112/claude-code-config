@@ -212,7 +212,7 @@ fn a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain
     }
     assert!(flag.exists(), "the child has set its trap");
     let (top, rows) = rows_until(&c, &stubborn, |r| r.iter().filter(|r| r.name == "sh").count() >= 2);
-    let inner = rows.iter().find(|r| r.pid != top && r.name == "sh").expect("the inner shell").clone();
+    let inner = rows.iter().find(|r| r.ppid == top && r.name == "sh").expect("the inner shell").clone();
 
     assert_eq!(c.end_process(&stubborn, Origin::Human, inner.pid, inner.start).unwrap(), Ok(EndSignal::Term));
     std::thread::sleep(Duration::from_millis(500));
