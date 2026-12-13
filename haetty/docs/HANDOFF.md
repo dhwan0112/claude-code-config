@@ -12,7 +12,8 @@ else to read and when).
   this session at the person's request, the signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
   It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
-  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary). This line changes only when the user
+  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary; the person decided 2026-12-13 to install 0.9.0).
+  This line changes only when the user
   installs another.
 - **Pushed commits that fail the gate:** PW5's branch, 34 commits on Linux (merged 2026-12-12; fixed by `16fcf47`,
   `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
@@ -36,7 +37,7 @@ Stages:
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7 (done) →
-     **TS** (next; design/14 §14.14, decision 33) → **TM** → **FL** → **R8** → **AD** (P10,
+     **TS** (next; design/14 §14.14, decision 33 and TS-1…4 decided 2026-12-13) → **TM** → **FL** → **R8** → **AD** (P10,
      design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.

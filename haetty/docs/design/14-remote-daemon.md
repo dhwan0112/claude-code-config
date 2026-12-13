@@ -736,7 +736,7 @@ so the HTTP identity headers do not apply, and TLS termination is not needed (§
 3. `Node.Tags` is empty (a tagged node is refused even if `Node.User` equals mine, see §14.14.2).
 4. `Node.Sharer` is zero (a node shared into the tailnet is refused).
 5. `Node.User` and `UserProfile.ID` both equal `Self.UserID` from status (another user of the tailnet is refused).
-6. If `tailnet-allow` is set (decision 33c), `Node.Name` without the tailnet suffix is in it.
+6. `Node.Name` without the tailnet suffix is in `tailnet-allow` (decision 33c: empty = nobody).
 7. Then the usual `Hello` within 5 s, with the exact version (decision 18; decision 29, §14.12).
 
 At most 4 connections may wait in steps 1–7 at a time; more are closed at once.
@@ -870,6 +870,21 @@ unknown one. The socket path and the "tailnet addresses" list come from test-onl
 | TS | **TS-1** IPC role checks (protected: `Daemon::message`, `Daemon::input`): a new connection kind `Via::Tailnet`, set only by the daemon's listener; Control and Observe, Report never; decision 1's Observe rule and §14.5's environment rule applied to it through one "remote" function. **TS-2** The permission-prompt path (protected): input from a tailnet connection is held to `Origin::Human` during a permission wait, as for the bridge; no input queued across a drop. **TS-3** A new network listener, the first haetty port reachable from another machine (a new boundary): off by default; bound only to this node's tailnet addresses; the admission order of §14.14.4; a refused whois refuses; refusal logs with node name and reason only; the daemon stays running while it listens. **TS-4** DESIGN §2: the `ts` tab mark, the Hosts row mark, the refusal and `update haetty on HOST` lines, with reference frames. |
 
 ### 14.14.10 What the person decides
+
+**Decided (the person, 2026-12-13): every recommendation, and TS-1…TS-4 approved.**
+- 33: (b). The daemon accepts connections on its own tailnet address; ssh stays the fallback.
+- 33a: a fixed default port `47501`, changed with `tailnet-port`.
+- 33b: (i). TS first. A refusal, or no answer within 2 s, goes to ssh.
+- 33c: (ii). Only the node names in the listening machine's `tailnet-allow`. **Empty means none**: §14.14.4 step 6
+  always applies, so a listener with an empty `tailnet-allow` accepts nobody (and says so in `haetty status` and its
+  log).
+- 33d: (ii). Started by hand, plus a start at login. `haetty remote tailnet-setup` shows the commands and runs only on
+  Enter, and only what belongs to the person's own user: the systemd user unit file and `systemctl --user enable`,
+  or on Windows the Task Scheduler entry at logon. Machine settings, such as `loginctl enable-linger`, are printed as
+  a step the person runs on each machine; haetty never runs them.
+- TS-1, TS-2, TS-3, TS-4: approved as written in §14.14.9.
+- Also decided: kramers' stable to 0.9.0 (the person installs it; a session never does), and the local branches
+  `haetty/r5-agent`, `r6-agent`, `r7-agent` and `proxy-shell-old` deleted after their content was found on `main`.
 
 33. **The way to the remote daemon over Tailscale:**
     - (a) SSH only (today's bridge, OpenSSH or Tailscale SSH); a Windows remote keeps needing OpenSSH server;
