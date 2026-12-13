@@ -74,7 +74,7 @@ fn test_addrs() -> Option<Vec<IpAddr>> {
 }
 
 fn addrs_of(v: String) -> Option<Vec<IpAddr>> {
-    Some(v.split([',', ' ']).filter_map(|a| a.trim().parse().ok()).collect())
+    Some(v.split([',', ' ']).filter_map(|a| a.trim().parse().ok()).filter(|a: &IpAddr| !a.is_unspecified()).collect())
 }
 
 /// The addresses a listener may bind: this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`,
@@ -270,7 +270,7 @@ mod tests {
         let vars = |with_tmp: bool| {
             move |k: &str| match k {
                 "HAETTY_TEST_TMP" if with_tmp => Some("/x".to_string()),
-                "HAETTY_TEST_TAILNET_ADDRS" => Some("127.0.0.2, 127.0.0.9".to_string()),
+                "HAETTY_TEST_TAILNET_ADDRS" => Some("127.0.0.2, 127.0.0.9, 0.0.0.0, ::".to_string()),
                 "HAETTY_TEST_EMPTY" => Some(String::new()),
                 _ => None,
             }
