@@ -34,7 +34,7 @@ TB=$T/release/haetty
 ( cd "$REPO" && cargo build -q --example fake_release_server -p haetty-update 2>&1 | tail -3 )
 SRVBIN=${CARGO_TARGET_DIR:-$REPO/target}/debug/examples/fake_release_server
 
-printf '#!/bin/sh\necho "fake remote program"\n' > $W/pack/haetty
+cp /bin/true $W/pack/haetty
 printf '#!/bin/sh\necho "fake headless"\n' > $W/pack/haetty-headless
 echo MIT > $W/pack/LICENSE
 ( cd $W/pack && tar --format=ustar -czf $W/srv/haetty-$VER-x86_64-linux.tar.gz haetty haetty-headless LICENSE )
@@ -97,6 +97,8 @@ REAL_SSH=$(command -v ssh)
 printf '#!/bin/sh\nprintf "%%s\\n" "$@" > %s/in/$$.args\nexec %s "$@"\n' "$W" "$REAL_SSH" > $W/bin/ssh; chmod +x $W/bin/ssh
 printf '#!/bin/sh\ncat %s/uname-answer\n' "$W" > $W/rbin/uname; chmod +x $W/rbin/uname
 echo "Linux x86_64" > $W/uname-answer
+printf '#!/bin/sh\ncat %s/getconf-answer\n' "$W" > $W/rbin/getconf; chmod +x $W/rbin/getconf
+echo "glibc 99.0" > $W/getconf-answer
 
 OPTD=$W/rhome/.local/opt/haetty NAME=$VER-bbbbbbbbbbbb LINK=$W/rhome/.local/bin/haetty
 inst() { "$TB" remote install "$@" 2>&1; }
@@ -106,6 +108,7 @@ rsock() { find $W/rrt $W/rstate -mindepth 1 | wc -l; }
 
 # 1. Linux x86_64, Enter: the copy, the sha256, INSTALLED, the link.
 OUT=$(printf '\n' | inst test-r)
+echo "$OUT" | grep -qE "glibc:   host 99\.0, needs [0-9.]+" && ok "the plan shows the host's and the needed glibc" || bad "glibc line" "$OUT"
 echo "$OUT" | grep -q "release: $NAME" && echo "$OUT" | grep -q "into:    ~/.local/opt/haetty/$NAME/" && ok "the plan names the release and the folder before Enter" || bad "plan" "$OUT"
 [ -d $OPTD/$NAME ] && ok "the folder $NAME is in the fake remote home" || bad "folder" "$OUT"
 S1=$(cd $W/pack && sha256sum haetty haetty-headless LICENSE)
@@ -140,6 +143,18 @@ echo "MINGW64_NT-10.0 x86_64" > $W/uname-answer
 OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -q "a Windows remote: not yet (PW)" && [ -z "$(copied)" ] && ok "a Windows answer is refused as not yet (PW)" || bad "windows" "$OUT"
 echo "Linux x86_64" > $W/uname-answer
+
+# 3b. A host whose glibc is older than the binary needs: refused before the plan's Enter, nothing copied.
+echo "glibc 2.1" > $W/getconf-answer
+OUT=$(printf '\n' | inst test-r)
+echo "$OUT" | grep -qE "^test-r: glibc 2\.1 on the host, this haetty needs [0-9.]+: nothing is installed$" && ! echo "$OUT" | grep -q "Enter installs" && [ -z "$(copied)" ] && [ ! -e $LINK ] && ok "an old glibc is refused before the plan; nothing copied" || bad "old glibc" "$OUT / $(copied)"
+printf '#!/bin/sh\nexit 1\n' > $W/rbin/getconf
+printf '#!/bin/sh\necho "musl libc (x86_64)" >&2\nexit 1\n' > $W/rbin/ldd; chmod +x $W/rbin/ldd
+OUT=$(printf '\n' | inst test-r)
+echo "$OUT" | grep -q "no glibc found on the host" && [ -z "$(copied)" ] && ok "a musl answer is refused; nothing copied" || bad "musl" "$OUT / $(copied)"
+rm -f $W/rbin/ldd
+printf '#!/bin/sh\ncat %s/getconf-answer\n' "$W" > $W/rbin/getconf
+echo "glibc 99.0" > $W/getconf-answer
 
 # 4. Not Enter: nothing copied. End of input, a letter, a space.
 OUT=$(inst test-r < /dev/null)

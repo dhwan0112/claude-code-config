@@ -360,6 +360,9 @@ only: nothing is decided or built yet. Each becomes a stage only when the person
         floor (`tools/check-build-shape.sh` already checks the PE imports on Windows).
       - `haetty remote install` should then read the host's `ldd --version` and refuse a host below the floor before
         copying (R5 does not check it today).
+      - Done in D29 (2026-12-13) without a floor: `remote install` reads the release binary's highest `GLIBC_`
+        need from its ELF version table and the host's `getconf GNU_LIBC_VERSION` (or `ldd --version`), and refuses a
+        host below that need before the plan's Enter. The build way (a)–(c) and the gate's floor wait for the person.
 30. **`haetty skill install`.**
     - **What it does:** a command that writes a Claude Code skill (`SKILL.md` plus its references) teaching Claude
       haetty's own commands: `task new`, `handoff`, `wait`, `workers`, `ask`, `send`, `events`, `screen`,

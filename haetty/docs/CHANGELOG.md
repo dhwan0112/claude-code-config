@@ -1,20 +1,24 @@
 # Changelog
 
-## After 0.9.0: TS, the daemon on the tailnet (2026-12-13)
+## After TS: D29, fixes (2026-12-13)
 
-Protocol 28 (a new `Via::Tailnet` in `Hello`): a window and a daemon of 0.9.0 refuse each other's `Hello`.
+- **`haetty remote install HOST`** now checks the host's glibc before the plan's Enter.
+  - It reads the highest `GLIBC_` version the release's `haetty` needs from the ELF file itself, and asks the host
+    (`getconf GNU_LIBC_VERSION`, or `ldd --version`) in the same ssh round as `uname -sm`.
+  - The plan has a `glibc:` line.
+  - A host below what the binary needs, or one without glibc, is refused with both versions and exit 1, and nothing
+    is copied. 0.9.0 needs 2.43, so pauli (2.39) is now refused, not given a binary that cannot start.
+  - The release is downloaded before the plan, since its bytes are read first. Nothing goes to the host before Enter.
+- **`haetty wait worker ID --host HOST`** checks the remote's version first, as `task new --host` and
+  `handoff --host` do.
+- **Tests and tools:**
+  - The tailnet refusals test no longer fails when the tests run in parallel: its socket was inherited by the
+    children of parallel tests.
+  - `push.sh` mirrors a clean copy of `HEAD` when the main checkout has uncommitted files.
+  - `stage.sh start` stops when its gate fails.
 
-**New:** a daemon can accept window connections on this machine's own Tailscale address (`tailnet-listen = on`,
-`observe`; off by default; `tailnet-port` 47501; `tailnet-allow` names the nodes, empty accepts nobody). It asks the
-installed tailscaled who the peer is and accepts only an untagged, unshared node of your own Tailscale user that the
-list names; a refusal says why (`tagged`, `shared`, `other user`, `not allowed`, `whois failed`, `own address`,
-`version`) and the log line has the node name and the reason only. `haetty status` has a line for the listener.
-`haetty remote tailnet-setup` shows a systemd user unit that starts the daemon at login and installs it on Enter; it
-prints `loginctl enable-linger` as your step and never runs it. This part is the daemon's; the window's side (the
-Hosts screen's connect, the `ts` mark) is the next part of TS. `docs/history/2026-12-13-ts.md`.
-
-**Windows:** unverified: nothing of TS is on Windows yet (the LocalAPI named pipe and the Task Scheduler entry are PW
-lines). Known problems: none.
+**Windows:** unverified. The glibc reader is plain byte parsing and builds for Windows (clippy, `x86_64-pc-windows-gnu`),
+but `remote install` from a Windows window was not run. Known problems: none.
 
 ## After 0.9.0: TS, the daemon on the tailnet (2026-12-13)
 

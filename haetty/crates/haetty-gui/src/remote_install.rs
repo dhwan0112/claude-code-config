@@ -51,13 +51,148 @@ pub fn refusal(host: &str, u: &Uname) -> Option<String> {
     }
 }
 
+pub type Ver = [u32; 3];
+
+/// `2.39` or `2.2.5` as numbers; anything else (`PRIVATE`, `2.x`) is none.
+pub fn parse_ver(s: &str) -> Option<Ver> {
+    let mut v = [0; 3];
+    for (n, part) in s.trim().split('.').enumerate() {
+        if n == 3 || part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        v[n] = part.parse().ok()?;
+    }
+    Some(v)
+}
+
+pub fn ver_text(v: &Ver) -> String {
+    if v[2] == 0 {
+        format!("{}.{}", v[0], v[1])
+    } else {
+        format!("{}.{}.{}", v[0], v[1], v[2])
+    }
+}
+
+/// The glibc the host's answer names: the line after `uname -sm`'s, `glibc 2.39` (getconf) or the first line of
+/// `ldd --version`. None for musl or anything else.
+pub fn parse_glibc(out: &str) -> Option<Ver> {
+    let line = out.lines().map(str::trim).filter(|l| !l.is_empty()).nth(1)?;
+    if let Some(v) = line.strip_prefix("glibc ") {
+        return parse_ver(v);
+    }
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("musl") || !(lower.contains("glibc") || lower.contains("gnu libc")) {
+        return None;
+    }
+    line.split_whitespace().last().and_then(parse_ver)
+}
+
+fn le(b: &[u8], at: u64, n: usize) -> Option<u64> {
+    let at = usize::try_from(at).ok()?;
+    let s = b.get(at..at.checked_add(n)?)?;
+    Some(s.iter().rev().fold(0, |v, x| (v << 8) | u64::from(*x)))
+}
+
+fn glibc_name(b: &[u8], start: u64, size: u64, name: u64) -> Option<Ver> {
+    let from = usize::try_from(start.checked_add(name)?).ok()?;
+    let to = usize::try_from(start.checked_add(size)?).ok()?.min(b.len());
+    let s = b.get(from..to)?;
+    let s = &s[..s.iter().position(|c| *c == 0)?];
+    parse_ver(std::str::from_utf8(s).ok()?.strip_prefix("GLIBC_")?)
+}
+
+fn scan_verneed(b: &[u8]) -> Option<Option<Ver>> {
+    let (shoff, shent, shnum) = (le(b, 0x28, 8)?, le(b, 0x3a, 2)?, le(b, 0x3c, 2)?);
+    if shent < 64 || shoff > b.len() as u64 {
+        return None;
+    }
+    let mut budget = b.len() / 16;
+    let mut best: Option<Ver> = None;
+    for i in 0..shnum {
+        let h = shoff + i * shent;
+        if le(b, h + 4, 4)? != 0x6fff_fffe {
+            continue;
+        }
+        let (off, link, count) = (le(b, h + 24, 8)?, le(b, h + 40, 4)?, le(b, h + 44, 4)?);
+        if link >= shnum {
+            return None;
+        }
+        let st = shoff + link * shent;
+        let (stroff, strsize) = (le(b, st + 24, 8)?, le(b, st + 32, 8)?);
+        let mut vn = off;
+        for _ in 0..count {
+            let (cnt, aux, next) =
+                (le(b, vn.saturating_add(2), 2)?, le(b, vn.saturating_add(8), 4)?, le(b, vn.saturating_add(12), 4)?);
+            let mut va = vn.saturating_add(aux);
+            for _ in 0..cnt {
+                budget = budget.checked_sub(1)?;
+                let (name, vnext) = (le(b, va.saturating_add(8), 4)?, le(b, va.saturating_add(12), 4)?);
+                if let Some(v) = glibc_name(b, stroff, strsize, name) {
+                    best = best.max(Some(v));
+                }
+                va = va.saturating_add(vnext);
+            }
+            vn = vn.saturating_add(next);
+        }
+    }
+    Some(best)
+}
+
+/// The highest `GLIBC_x.y` an ELF64 little-endian file needs (its `.gnu.version_r`), none when it needs no glibc.
+pub fn glibc_needed(bytes: &[u8]) -> Result<Option<Ver>, String> {
+    if bytes.get(..4) != Some(b"\x7fELF") || bytes.get(4) != Some(&2) || bytes.get(5) != Some(&1) {
+        return Err("not an ELF64 little-endian file".into());
+    }
+    scan_verneed(bytes).ok_or_else(|| "the version table of the ELF file cannot be read".into())
+}
+
+/// The glibc the release's binaries need: the highest over its ELF files, which must include `haetty`.
+pub fn release_glibc(files: &[(String, Vec<u8>)]) -> Result<Option<Ver>, String> {
+    let mut best = None;
+    let mut main = false;
+    for (n, bytes) in files {
+        if n == "haetty" || bytes.starts_with(b"\x7fELF") {
+            best = best.max(glibc_needed(bytes).map_err(|e| format!("{n}: {e}"))?);
+            main |= n == "haetty";
+        }
+    }
+    if main {
+        Ok(best)
+    } else {
+        Err("the release has no haetty file".into())
+    }
+}
+
+/// The plan's glibc line.
+pub fn glibc_line(host: Option<Ver>, needs: Option<Ver>) -> String {
+    let t = |v: Option<Ver>, none: &str| v.map_or(none.to_string(), |v| ver_text(&v));
+    format!("host {}, needs {}", t(host, "unknown"), t(needs, "none"))
+}
+
+/// Why a host whose glibc is `host` cannot run a binary that needs `needs`.
+pub fn glibc_refusal(host_name: &str, host: Option<Ver>, needs: Option<Ver>) -> Option<String> {
+    let needs = needs?;
+    match host {
+        Some(h) if h >= needs => None,
+        Some(h) => Some(format!(
+            "{host_name}: glibc {} on the host, this haetty needs {}: nothing is installed",
+            ver_text(&h),
+            ver_text(&needs)
+        )),
+        None => Some(format!(
+            "{host_name}: no glibc found on the host (musl or unknown), this haetty needs glibc {}: nothing is installed",
+            ver_text(&needs)
+        )),
+    }
+}
+
 /// `0.8.0-1a2b3c4d5e6f`, the remote's folder.
 pub fn folder_name(e: &Exact) -> String {
     layout::version_name(&e.manifest.version.to_string(), &e.manifest.commit)
 }
 
 /// What will be done, shown before Enter.
-pub fn plan_text(host: &str, e: &Exact, activate: bool) -> String {
+pub fn plan_text(host: &str, e: &Exact, activate: bool, glibc: &str) -> String {
     let name = folder_name(e);
     let files = e.asset.files.join(", ");
     let link = if activate {
@@ -66,10 +201,12 @@ pub fn plan_text(host: &str, e: &Exact, activate: bool) -> String {
         "~/.local/bin/haetty is set only if no haetty is there yet (--activate moves it)"
     };
     format!(
-        "haetty remote install {host}\n  host:    {host} (Linux x86_64)\n  release: {name} (this haetty's own, signature checked here)\n  copies:  {files} ({} bytes, sha256 checked on {host})\n  into:    ~/.local/opt/haetty/{name}/\n  link:    {link}\n  No sudo; no daemon on {host} is stopped.\n",
+        "haetty remote install {host}\n  host:    {host} (Linux x86_64)\n  release: {name} (this haetty's own, signature checked here)\n  glibc:   {glibc}\n  copies:  {files} ({} bytes, sha256 checked on {host})\n  into:    ~/.local/opt/haetty/{name}/\n  link:    {link}\n  No sudo; no daemon on {host} is stopped.\n",
         e.asset.size
     )
 }
+
+const SYSTEM: &str = "uname -sm && { getconf GNU_LIBC_VERSION 2>/dev/null || ldd --version 2>&1 | head -n 1; }";
 
 const OPT: &str = "$HOME/.local/opt/haetty";
 const LINK: &str = "$HOME/.local/bin/haetty";
@@ -272,8 +409,8 @@ pub fn run(
     if crate::hosts::resolve(host).is_some_and(|r| r.remote_command) {
         return fail(out, 2, format!("{host}: its ssh config sets a RemoteCommand, so ssh cannot run commands there"));
     }
-    let u = match ssh(host, "uname -sm", None) {
-        Ok(a) if a.code == 0 => parse_uname(&a.out),
+    let (u, host_glibc) = match ssh(host, SYSTEM, None) {
+        Ok(a) if a.code == 0 => (parse_uname(&a.out), parse_glibc(&a.out)),
         Ok(a) => return fail(out, 1, failed(host, "uname -sm", &a)),
         Err(e) => return fail(out, 1, e),
     };
@@ -288,14 +425,6 @@ pub fn run(
         Ok(e) => e,
         Err(m) => return fail(out, 1, format!("{host}: no release to install: {}", haetty_update::flow::loggable(&m))),
     };
-    let _ = write!(out, "{}", plan_text(host, &e, activate));
-    let _ = write!(out, "Enter installs; anything else cancels: ");
-    let _ = out.flush();
-    let mut line = String::new();
-    let n = input.read_line(&mut line).unwrap_or(0);
-    if !is_enter(&line, n) {
-        return fail(out, 1, format!("\n{host}: cancelled; nothing was run on the host beyond `uname -sm`"));
-    }
     let dir = haetty_update::flow::dir(&haetty_proto::paths::state_dir());
     let files = match exact::download(&https, &e, &dir, &mut |_, _| {}) {
         Ok(f) => f,
@@ -303,8 +432,24 @@ pub fn run(
             return fail(out, 1, format!("{host}: the release did not download: {}", haetty_update::flow::loggable(&m)))
         }
     };
-    if !files.iter().any(|(n, _)| n == "haetty") {
-        return fail(out, 1, format!("{host}: the release has no haetty file"));
+    let needs = match release_glibc(&files) {
+        Ok(v) => v,
+        Err(m) => return fail(out, 1, format!("{host}: {m}")),
+    };
+    if let Some(r) = glibc_refusal(host, host_glibc, needs) {
+        return fail(out, 1, r);
+    }
+    let _ = write!(out, "{}", plan_text(host, &e, activate, &glibc_line(host_glibc, needs)));
+    let _ = write!(out, "Enter installs; anything else cancels: ");
+    let _ = out.flush();
+    let mut line = String::new();
+    let n = input.read_line(&mut line).unwrap_or(0);
+    if !is_enter(&line, n) {
+        return fail(
+            out,
+            1,
+            format!("\n{host}: cancelled; nothing was run on the host beyond reading its system and glibc"),
+        );
     }
     if let Err(m) = copy(host, &e, &files, out).and_then(|_| link(host, &e, activate, out)) {
         return fail(out, 1, m);
@@ -372,7 +517,7 @@ mod tests {
 
     #[test]
     fn the_plan_names_host_release_folder_and_link() {
-        let p = plan_text("pauli", &exact(), false);
+        let p = plan_text("pauli", &exact(), false, "host 2.43, needs 2.43");
         for want in [
             "haetty remote install pauli",
             "Linux x86_64",
@@ -381,10 +526,11 @@ mod tests {
             "haetty, haetty-headless, LICENSE",
             "only if no haetty is there yet",
             "No sudo",
+            "glibc:   host 2.43, needs 2.43",
         ] {
             assert!(p.contains(want), "{want}: {p}");
         }
-        let a = plan_text("pauli", &exact(), true);
+        let a = plan_text("pauli", &exact(), true, "host 2.43, needs 2.43");
         assert!(a.contains("will point there (--activate)") && !a.contains("only if no haetty"), "{a}");
     }
 
@@ -441,5 +587,137 @@ mod tests {
         assert!(!safe_word("0.8.0; rm -rf ~"));
         assert!(!safe_word("-x"));
         assert!(!safe_word(""));
+    }
+
+    fn elf(entries: &[&[&str]]) -> Vec<u8> {
+        let mut strtab = vec![0u8];
+        let mut at = |s: &str| {
+            let o = strtab.len() as u32;
+            strtab.extend(s.as_bytes());
+            strtab.push(0);
+            o
+        };
+        let file = at("libc.so.6");
+        let mut need = vec![];
+        for (i, auxes) in entries.iter().enumerate() {
+            let last = i + 1 == entries.len();
+            need.extend(1u16.to_le_bytes());
+            need.extend((auxes.len() as u16).to_le_bytes());
+            need.extend(file.to_le_bytes());
+            need.extend(16u32.to_le_bytes());
+            let size = 16 + 16 * auxes.len() as u32;
+            need.extend(if last { 0 } else { size }.to_le_bytes());
+            for (j, a) in auxes.iter().enumerate() {
+                need.extend([0u8; 4]);
+                need.extend([0u8; 4]);
+                need.extend(at(a).to_le_bytes());
+                need.extend(if j + 1 == auxes.len() { 0u32 } else { 16 }.to_le_bytes());
+            }
+        }
+        let (need_off, str_off) = (64u64, 64 + need.len() as u64);
+        let sh_off = str_off + strtab.len() as u64;
+        let mut b = vec![0u8; 64];
+        b[..6].copy_from_slice(b"\x7fELF\x02\x01");
+        b[0x28..0x30].copy_from_slice(&sh_off.to_le_bytes());
+        b[0x3a..0x3c].copy_from_slice(&64u16.to_le_bytes());
+        b[0x3c..0x3e].copy_from_slice(&3u16.to_le_bytes());
+        b.extend(&need);
+        b.extend(&strtab);
+        b.extend([0u8; 64]);
+        for (ty, off, size, link, info) in [
+            (0x6fff_fffeu32, need_off, need.len() as u64, 2u32, entries.len() as u32),
+            (3, str_off, strtab.len() as u64, 0, 0),
+        ] {
+            let mut h = [0u8; 64];
+            h[4..8].copy_from_slice(&ty.to_le_bytes());
+            h[24..32].copy_from_slice(&off.to_le_bytes());
+            h[32..40].copy_from_slice(&size.to_le_bytes());
+            h[40..44].copy_from_slice(&link.to_le_bytes());
+            h[44..48].copy_from_slice(&info.to_le_bytes());
+            b.extend(h);
+        }
+        b
+    }
+
+    #[test]
+    fn versions_compare_as_numbers_and_private_is_not_one() {
+        assert_eq!(parse_ver("2.39"), Some([2, 39, 0]));
+        assert_eq!(parse_ver("2.2.5"), Some([2, 2, 5]));
+        for bad in ["", "PRIVATE", "2.", ".2", "2.x", "1.2.3.4", "-1"] {
+            assert_eq!(parse_ver(bad), None, "{bad}");
+        }
+        assert!(parse_ver("2.9") < parse_ver("2.39") && parse_ver("2.2.5") < parse_ver("2.34"));
+        assert_eq!(ver_text(&[2, 43, 0]), "2.43");
+        assert_eq!(ver_text(&[2, 2, 5]), "2.2.5");
+    }
+
+    #[test]
+    fn the_host_s_libc_is_read_from_getconf_or_ldd() {
+        assert_eq!(parse_glibc("Linux x86_64\nglibc 2.39\n"), Some([2, 39, 0]));
+        assert_eq!(parse_glibc("Linux x86_64\nldd (Ubuntu GLIBC 2.35-0ubuntu3.8) 2.35\n"), Some([2, 35, 0]));
+        assert_eq!(parse_glibc("Linux x86_64\nldd (GNU libc) 2.17\n"), Some([2, 17, 0]));
+        assert_eq!(parse_glibc("Linux x86_64\nmusl libc (x86_64)\n"), None);
+        assert_eq!(parse_glibc("Linux x86_64\n"), None);
+        assert_eq!(parse_glibc("Linux x86_64\nsh: ldd: not found\n"), None);
+        assert_eq!(parse_glibc(""), None);
+    }
+
+    #[test]
+    fn a_host_below_what_the_binary_needs_is_refused_with_both_numbers() {
+        let need = Some([2, 43, 0]);
+        assert_eq!(
+            glibc_refusal("pauli", Some([2, 39, 0]), need).unwrap(),
+            "pauli: glibc 2.39 on the host, this haetty needs 2.43: nothing is installed"
+        );
+        assert_eq!(glibc_refusal("pauli", Some([2, 43, 0]), need), None);
+        assert_eq!(glibc_refusal("pauli", Some([2, 44, 0]), need), None);
+        assert!(glibc_refusal("alpine", None, need).unwrap().contains("musl or unknown"));
+        assert_eq!(glibc_refusal("alpine", None, None), None);
+        assert_eq!(glibc_line(Some([2, 43, 0]), need), "host 2.43, needs 2.43");
+        assert_eq!(glibc_line(None, None), "host unknown, needs none");
+    }
+
+    #[test]
+    fn the_elf_reader_takes_the_highest_glibc_and_ignores_private() {
+        let b = elf(&[&["GLIBC_2.2.5", "GLIBC_PRIVATE"], &["GLIBC_2.34", "GLIBC_2.9"]]);
+        assert_eq!(glibc_needed(&b), Ok(Some([2, 34, 0])));
+        assert_eq!(glibc_needed(&elf(&[&["GLIBC_PRIVATE"]])), Ok(None));
+        assert_eq!(glibc_needed(&elf(&[&["GLIBC_2.43"]])), Ok(Some([2, 43, 0])));
+        let files = vec![("haetty".to_string(), b), ("LICENSE".to_string(), b"MIT".to_vec())];
+        assert_eq!(release_glibc(&files), Ok(Some([2, 34, 0])));
+        assert!(release_glibc(&files[1..]).is_err());
+        assert!(release_glibc(&[("haetty".to_string(), b"#!/bin/sh".to_vec())]).is_err());
+    }
+
+    #[test]
+    fn malformed_elf_bytes_are_errors_and_never_panic() {
+        for b in [&b""[..], b"\x7fELF", b"MZ\x90\0", b"\x7fELF\x01\x01", b"\x7fELF\x02\x02"] {
+            assert!(glibc_needed(b).is_err());
+        }
+        let good = elf(&[&["GLIBC_2.2.5"], &["GLIBC_2.34"]]);
+        for n in 0..good.len() {
+            let _ = glibc_needed(&good[..n]);
+        }
+        for i in 0..good.len() {
+            for v in [0xffu8, 0, 1] {
+                let mut b = good.clone();
+                b[i] = v;
+                let _ = glibc_needed(&b);
+            }
+        }
+        let mut loops = good.clone();
+        let sh = loops.len() - 128;
+        loops[sh + 44..sh + 48].copy_from_slice(&u32::MAX.to_le_bytes());
+        let aux = 64 + 12;
+        loops[aux..aux + 4].copy_from_slice(&0u32.to_le_bytes());
+        assert!(glibc_needed(&loops).is_err());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_test_binary_itself_needs_some_glibc() {
+        let b = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let v = glibc_needed(&b).unwrap().expect("a glibc version");
+        assert!(v >= [2, 2, 5], "{v:?}");
     }
 }

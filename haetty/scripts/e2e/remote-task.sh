@@ -127,6 +127,10 @@ printf '#!/bin/sh\n[ "$1" = --version ] && { echo "haetty 0.0.1 (commit abcdef0,
 out=$(T --host test-r --title x)
 HERE=$($BIN --version | sed -n 's/^haetty \([^ ]*\) (commit \([^,]*\),.*/\1 (commit \2)/p')
 echo "$out" | grep -qF "test-r: remote haetty 0.0.1 (commit abcdef0), here $HERE · haetty remote install test-r" && ok "another version: both numbers and the install hint" || bad "version" "$out"
+out=$(HAETTY_LOG=warn $BIN wait worker t1 --host test-r --until verified --timeout 5 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -qF "test-r: remote haetty 0.0.1 (commit abcdef0), here $HERE · haetty remote install test-r" && ok "wait worker --host: another version is refused the same way, exit 1" || bad "wait version" "$rc $out"
+out=$(HAETTY_LOG=warn $BIN handoff --host test-r --summary $W/sum.md --to new-tab 2>&1); rc=$?
+[ $rc = 1 ] && echo "$out" | grep -qF "test-r: remote haetty 0.0.1 (commit abcdef0), here $HERE · haetty remote install test-r" && [ ! -e $W/rstate/handoffs ] && ok "handoff --host: another version is refused the same way, nothing kept there" || bad "handoff version" "$rc $out"
 rm $RH; mv $RH.real $RH
 out=$(T --host test-r --title x --brief)
 echo "$out" | grep -q "needs a value" && ok "--host with a bad command line: usage before anything" || bad "usage" "$out"

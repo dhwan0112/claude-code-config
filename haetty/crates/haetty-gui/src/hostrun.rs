@@ -94,15 +94,21 @@ pub enum Found {
     NoCommit,
 }
 
+/// The remote command that prints that haetty's `--version` (first line, when there is one).
+pub fn version_command() -> String {
+    format!("{RUN}env -u DISPLAY -u WAYLAND_DISPLAY \"$h\" --version 2>/dev/null | head -n 1")
+}
+
 /// One remote command: this haetty's `--version` there (first line, when there is one), then whether `repo` is a
 /// repository with `base`'s commit (`OK`, `NOGIT`, `NOREPO` or `NOCOMMIT`).
 pub fn preflight_command(repo: &str, base: &str) -> String {
     let rev = quote(&format!("{base}^{{commit}}"));
     format!(
-        "{RUN}env -u DISPLAY -u WAYLAND_DISPLAY \"$h\" --version 2>/dev/null | head -n 1; d={}; \
+        "{}; d={}; \
          if ! command -v git > /dev/null 2>&1; then echo NOGIT; \
          elif ! git -C \"$d\" rev-parse --git-dir > /dev/null 2>&1; then echo NOREPO; \
          elif git -C \"$d\" cat-file -e {rev} 2> /dev/null; then echo OK; else echo NOCOMMIT; fi",
+        version_command(),
         path_word(repo)
     )
 }
@@ -236,17 +242,21 @@ fn task_new_inner(n: &NewTask, host: &str) -> Result<Answer, String> {
     run_ssh(host, &cmd, Some(brief.unwrap_or_default().as_bytes()))
 }
 
-fn preflight(host: &str, repo: &str, base: &str) -> Result<(), String> {
-    let a = run_ssh(host, &preflight_command(repo, base), None)?;
+fn check_version(host: &str, a: &Answer) -> Result<Option<Found>, String> {
     if a.code != 0 && a.out.trim().is_empty() {
-        return Err(ssh_text(host, &a));
+        return Err(ssh_text(host, a));
     }
     let (version, found) = read_preflight(&a.out);
     let here = this_version();
     if version.as_ref() != Some(&here) {
         return Err(version_refusal(host, version.as_ref(), &here));
     }
-    match found {
+    Ok(found)
+}
+
+fn preflight(host: &str, repo: &str, base: &str) -> Result<(), String> {
+    let a = run_ssh(host, &preflight_command(repo, base), None)?;
+    match check_version(host, &a)? {
         Some(f) => missing_text(host, &f, repo, base).map_or(Ok(()), Err),
         None => Err(format!("{host}: the repository check gave no answer")),
     }
@@ -295,10 +305,22 @@ pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i3
         return (e, 1);
     }
     let t0 = Instant::now();
+    let mut checked = false;
     loop {
         let left = timeout.saturating_sub(t0.elapsed());
-        let cmd = remote_haetty(&wait_words(w, left.as_secs() + u64::from(left.subsec_nanos() > 0)));
+        let cmd = if checked {
+            remote_haetty(&wait_words(w, left.as_secs() + u64::from(left.subsec_nanos() > 0)))
+        } else {
+            version_command()
+        };
         match run_ssh(host, &cmd, None) {
+            Ok(a) if a.code != 255 && !checked => match check_version(host, &a) {
+                Ok(_) => {
+                    checked = true;
+                    continue;
+                }
+                Err(e) => return (e, 1),
+            },
             Ok(a) if a.code != 255 => return relay(host, &a),
             Ok(a) => {
                 if let crate::bridges::Verdict::Stop(why) = crate::bridges::verdict(&a.err) {
@@ -425,6 +447,21 @@ mod tests {
         let same_number = version_refusal("pauli", Some(&("0.9.0".to_string(), "aaaa".to_string())), &here);
         assert!(same_number.contains("commit aaaa") && same_number.contains("commit bbbb"), "{same_number}");
         assert!(version_refusal("pauli", None, &here).ends_with("· haetty remote install pauli"));
+    }
+
+    #[test]
+    fn the_version_check_alone_refuses_another_haetty_before_anything_else_runs() {
+        let a = |code, out: &str| Answer { code, out: out.into(), err: String::new() };
+        let here = this_version();
+        let same = format!("haetty {} (commit {}, built x)\n", here.0, here.1);
+        assert_eq!(check_version("p", &a(0, &same)), Ok(None));
+        let other = check_version("p", &a(0, "haetty 0.0.1 (commit abcdef0, built x)\n")).unwrap_err();
+        assert!(other.starts_with("p: remote haetty 0.0.1 (commit abcdef0), here "), "{other}");
+        assert!(other.ends_with("· haetty remote install p"), "{other}");
+        assert!(check_version("p", &a(0, "")).unwrap_err().contains("no haetty answered"));
+        assert!(check_version("p", &a(127, "")).unwrap_err().contains("ssh failed (exit 127)"));
+        assert!(version_command().ends_with("--version 2>/dev/null | head -n 1"));
+        assert!(preflight_command("~/r", "main").starts_with(&version_command()));
     }
 
     #[test]

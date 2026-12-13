@@ -82,9 +82,6 @@ since PH (2026-11-17) the terminal itself — engine, soaks, look polish, releas
 
 ## Open defects
 
-- **R7: `wait worker --host` and `handoff --host` run on the remote without the version check** that `task new
-  --host` makes (found 2026-12-13 against a 0.8.0 remote: [history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
-- **pauli and `haetty remote install`:** the offer does not check glibc; 0.9.0 needs 2.43, pauli has 2.39 (item 29).
 - **A7 (kramers 2026-11-06): on Wayland at a fractional scale the first window was about 1/scale of the requested
   grid** (`--cols 80 --rows 24` gave 64x19 at 125 %). Fix in V7 (DESIGN §3.10), passing on X11 (`scale.sh`).
   **Open risk:** the Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; [person-checks.md](person-checks.md) item 32).
