@@ -25,6 +25,15 @@ pub(super) struct Remote {
     pub live: bool,
     /// The tab's session id is the remote daemon's (made or found there once).
     pub known: bool,
+    /// The host's link connected through the tailnet: the tab bar's dim `ts` after the host.
+    pub ts: bool,
+}
+
+/// How the tailnet attempt of Enter on a Hosts row ended, for the tab that follows.
+pub(super) enum TsStart {
+    Up(Client, Vec<SessionInfo>),
+    ThenSsh(String),
+    Failed(String),
 }
 
 /// The key a remote tab's events carry: the host with the session id (two daemons may use the same id).
@@ -140,8 +149,50 @@ impl Win {
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
         let size = self.term_grid_for(false, self.tabs.len() + 1);
-        let remote = Remote { host: host.to_string(), live: false, known };
+        let remote = Remote { host: host.to_string(), live: false, known, ts: false };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
+    }
+
+    /// The tab of a device row's Enter that tried the tailnet first (stage TS): the link carries the device's address,
+    /// so a drop and a reopened tab set try that way again; what `how` says is the first attempt's outcome.
+    pub(super) fn open_remote_ts(
+        &mut self,
+        host: &str,
+        claude: bool,
+        target: Target,
+        how: TsStart,
+    ) -> Result<(), String> {
+        let set = self.cfg.ssh_host(host);
+        let spec = remote_spec(&set, claude);
+        log::info!(
+            "remote {}: a new tab ({}) after the tailnet way",
+            crate::hosts::short(host),
+            if claude { "claude" } else { "shell" }
+        );
+        self.placeholder(host, spec, None)?;
+        let k = self.link_at(host);
+        self.links[k].ts = Some(target);
+        self.links[k].ssh = set.daemon;
+        match how {
+            TsStart::Up(client, live) => {
+                self.links[k].trying_ts = true;
+                self.link_up(k, client, live);
+            }
+            TsStart::ThenSsh(said) => {
+                log::info!("remote {}: the tailnet way gave no connection, trying ssh", crate::hosts::short(host));
+                self.links[k].said = said;
+                self.links[k].skip_ts = true;
+                self.realize_or_connect(host);
+            }
+            TsStart::Failed(text) => {
+                self.links[k].trying_ts = true;
+                self.links[k].failed(&text, Instant::now());
+                self.log_link(k);
+            }
+        }
+        self.full = true;
+        self.recompose();
+        Ok(())
     }
 
     fn realize_or_connect(&mut self, host: &str) {
@@ -199,24 +250,14 @@ impl Win {
 
     fn log_link(&self, k: usize) {
         let l = &self.links[k];
-        log::info!("remote {}: {} (try {})", crate::hosts::short(&l.host), l.summary(), l.tries);
+        let said = if l.said.is_empty() { String::new() } else { format!(": {}", l.said) };
+        log::info!("remote {}: {} (try {}){said}", crate::hosts::short(&l.host), l.summary(), l.tries);
     }
 
     pub(super) fn link_done(&mut self, host: &str, gen: u64, r: Connected) {
         let Some(k) = self.links.iter().position(|l| l.host == host && l.gen == gen) else { return };
         match r.0 {
-            Ok((client, live)) => {
-                let pid = client.daemon_pid;
-                super::app_query::answers_to(&client, &self.proxy, Some(host.to_string()));
-                self.links[k].connected(client);
-                log::info!(
-                    "remote {}: connected{}, daemon pid {pid}, {} sessions",
-                    crate::hosts::short(host),
-                    if self.links[k].by_ts() { " over the tailnet" } else { "" },
-                    live.len()
-                );
-                self.realize(host, &live);
-            }
+            Ok((client, live)) => self.link_up(k, client, live),
             Err(e) if self.links[k].trying_ts && self.links[k].ssh => {
                 log::info!("remote {}: the tailnet way gave no connection, trying ssh", crate::hosts::short(host));
                 self.links[k].said = e;
@@ -229,6 +270,25 @@ impl Win {
         }
         self.full = true;
         self.recompose();
+    }
+
+    fn link_up(&mut self, k: usize, client: Client, live: Vec<SessionInfo>) {
+        let host = self.links[k].host.clone();
+        let pid = client.daemon_pid;
+        super::app_query::answers_to(&client, &self.proxy, Some(host.clone()));
+        self.links[k].connected(client);
+        let ts = self.links[k].by_ts();
+        self.ts_last.retain(|h| h != &host);
+        if ts {
+            self.ts_last.push(host.clone());
+        }
+        log::info!(
+            "remote {}: connected{}, daemon pid {pid}, {} sessions",
+            crate::hosts::short(&host),
+            if ts { " over the tailnet" } else { "" },
+            live.len()
+        );
+        self.realize(&host, &live);
     }
 
     pub(super) fn link_said(&mut self, host: &str, gen: u64, text: String, open: bool) {
@@ -254,6 +314,7 @@ impl Win {
             if r.host != host || r.live {
                 continue;
             }
+            let ts = self.link_of(host).is_some_and(Link::by_ts);
             let old = self.tabs[i].session.id.clone();
             let running = still_running(r.known, &old, live);
             if r.known && !running {
@@ -269,7 +330,7 @@ impl Win {
                     log::info!("remote {short}: tab {} = session {} there", i + 1, session.id);
                     let t = &mut self.tabs[i];
                     t.session = session;
-                    t.remote = Some(Remote { live: true, known: true, ..r });
+                    t.remote = Some(Remote { live: true, known: true, ts, ..r });
                     t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
                     t.exited = None;
                 }

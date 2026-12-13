@@ -104,6 +104,8 @@ pub enum SidebarEvent {
     Ping(String, String),
     /// `tailscale status` read again after a change's tab ended (stage T1).
     Tailnet(Option<crate::tailnet::Tailnet>),
+    /// The tailnet way tried first by Enter on a device row ended (stage TS): the row, `c`, the answer.
+    TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
 }
 
 pub struct App {
@@ -294,6 +296,13 @@ impl Tab {
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
+    /// The tab bar's host mark: the host, and a dim `ts` after it when the tab's host was reached through the tailnet
+    /// (stage TS).
+    fn bar_host(&self) -> Option<String> {
+        let h = self.host_label()?;
+        Some(crate::tsway::host_mark(&h, self.remote.as_ref().is_some_and(|r| r.ts)))
+    }
+
     /// An SSH tab's host as the tab bar and the sidebar show it (stage P6).
     fn host_label(&self) -> Option<String> {
         if let Some(r) = &self.remote {
@@ -372,6 +381,10 @@ struct Win {
     client: Client,
     /// The bridges to other machines' daemons, one per host (stage R2).
     links: Vec<crate::bridges::Link>,
+    /// Hosts whose last connection in this window went through the tailnet (stage TS): the Hosts rows' `ts`.
+    ts_last: Vec<String>,
+    /// The device an Enter is trying on the tailnet right now.
+    ts_trying: Option<String>,
     remote_seq: u64,
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
@@ -721,6 +734,8 @@ impl App {
             link_note: None,
             daemon_lost: false,
             links: vec![],
+            ts_last: vec![],
+            ts_trying: None,
             remote_seq: 0,
             pending_close: None,
             swallowed: HashSet::new(),
@@ -1211,7 +1226,7 @@ impl Win {
                 .remote
                 .as_ref()
                 .and_then(|r| self.link_of(&r.host))
-                .filter(|l| l.by_ts())
+                .filter(|l| l.by_ts() || !l.was_up)
                 .and_then(|l| l.ts.as_ref())
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
@@ -2278,7 +2293,7 @@ impl Win {
                     clear: self.clear_mark(t),
                     mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
                     console_host: t.console_host,
-                    host: t.host_label(),
+                    host: t.bar_host(),
                 })
                 .collect();
             if self.integrated {
@@ -3852,7 +3867,7 @@ mod tests {
             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
             t.place()
         };
-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true });
+        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false });
         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
@@ -3876,7 +3891,7 @@ mod tests {
             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
         };
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
-        let far = Some(Remote { host: "pauli".into(), live: true, known: true });
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
         assert_eq!(tab(far).task_in(&tasks), None);
     }
 }

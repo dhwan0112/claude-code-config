@@ -377,6 +377,8 @@ pub struct Host {
     pub last_seen: Option<String>,
     /// From Tailscale: the name `tailscale ping` is given (its MagicDNS name or address).
     pub device: Option<String>,
+    /// From Tailscale: the device's first IPv4 address, where the daemon's tailnet listener would be (stage TS).
+    pub ts_ip: Option<String>,
 }
 
 fn address(r: &Resolved) -> String {
@@ -405,6 +407,7 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             tailscale_ssh: d.map(|i| devices[i].ssh),
             last_seen: d.and_then(|i| devices[i].last_seen.clone()),
             device: d.map(|i| devices[i].target()),
+            ts_ip: d.and_then(|i| crate::tsway::first_ipv4(&devices[i].ips)).map(|a| a.to_string()),
         });
     }
     for d in devices.iter().zip(&used).filter(|(_, u)| !**u).map(|(d, _)| d) {
@@ -417,6 +420,7 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
             tailscale_ssh: Some(d.ssh),
             last_seen: d.last_seen.clone(),
             device: Some(d.target()),
+            ts_ip: crate::tsway::first_ipv4(&d.ips).map(|a| a.to_string()),
         });
     }
     out

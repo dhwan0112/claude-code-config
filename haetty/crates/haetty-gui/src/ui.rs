@@ -1111,6 +1111,32 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_reached_through_the_tailnet_has_a_dim_ts_after_its_host() {
+        let g = Greys::from(FG, BG);
+        let tab = |ts| TabView {
+            name: "kim@pauli: ~/src",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some(crate::tsway::host_mark("pauli", ts)),
+        };
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        let plain = tab_bar(&[tab(false)], 0, 50, g);
+        let marked = tab_bar(&[tab(true)], 0, 50, g);
+        assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
+        assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
+        let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
+        let ts: Vec<&Cell> = marked.iter().skip(at).take(2).collect();
+        assert_eq!(ts.iter().map(|c| c.text.as_str()).collect::<String>(), "ts");
+        assert!(ts.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+    }
+
+    #[test]
     fn a_tab_in_windows_own_console_host_has_one_dim_mark_and_other_tabs_none() {
         let g = Greys::from(FG, BG);
         let tab = |name, console_host| TabView {

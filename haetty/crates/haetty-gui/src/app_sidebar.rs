@@ -520,6 +520,7 @@ impl Win {
             }
             SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
+            SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
         }
         self.recompose();

@@ -784,6 +784,44 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
+    let (bar, panel, s7) = remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true));
+    out.push((
+        "remote-tab-ts",
+        Compose { tab_bar: Some(bar.clone()), panel: Some(panel.clone()), ..compose(&s7) }.build(),
+        None,
+        None,
+    ));
+    let refused = link_line(
+        crate::bridges::State::Stopped(crate::tsway::failure_text(
+            "pauli",
+            &crate::tsway::Failure::Refused("not allowed".into()),
+        )),
+        true,
+    );
+    out.push((
+        "remote-tab-refused",
+        Compose { tab_bar: Some(bar.clone()), panel: Some(panel.clone()), hint: Some(&refused), ..compose(&s7) }
+            .build(),
+        None,
+        None,
+    ));
+    let update = link_line(
+        crate::bridges::State::Stopped("remote haetty 0.8.0 (protocol 27), here haetty 0.9.0 (protocol 28)".into()),
+        false,
+    );
+    out.push((
+        "remote-tab-update",
+        Compose { tab_bar: Some(bar), panel: Some(panel), hint: Some(&update), ..compose(&s7) }.build(),
+        None,
+        None,
+    ));
+    let view = hosts_ts_sample();
+    out.push((
+        "hosts-ts-row",
+        Compose { settings: Some((view.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
     let (bar, panel, s6) = remote_sidebar_parts(&theme(), g, COLS, ROWS);
     out.push((
         "remote-tab-sidebar",
@@ -1699,6 +1737,23 @@ fn update_hosts_dumps() {
 }
 
 /// The Hosts screen's sample (stage P6): a machine in both sources, one from the config, one offline device.
+fn hosts_ts_sample() -> crate::hostview::HostView {
+    let mut v = hosts_sample();
+    let mut hosts = v.hosts().to_vec();
+    hosts[0].ts_ip = Some("100.64.0.2".into());
+    v.set_hosts(hosts, true);
+    v.ts_hosts = vec!["pauli".into()];
+    v
+}
+
+/// The line a remote tab of `pauli` shows in `state` (a host with ssh when `ssh`).
+fn link_line(state: crate::bridges::State, ssh: bool) -> String {
+    let mut l = crate::bridges::Link::new("pauli");
+    l.ssh = ssh;
+    l.state = state;
+    l.line().unwrap_or_default()
+}
+
 fn hosts_sample() -> crate::hostview::HostView {
     use crate::hosts::{Host, Source};
     let h = |name: &str, address: &str, source, online, ts: Option<bool>| Host {
@@ -1710,6 +1765,7 @@ fn hosts_sample() -> crate::hostview::HostView {
         tailscale_ssh: ts,
         last_seen: (online == Some(false)).then(|| "2026-12-01".into()),
         device: ts.map(|_| name.into()),
+        ts_ip: None,
     };
     let mut v = crate::hostview::HostView::new("~/.ssh/config".into(), true);
     v.set_hosts(
@@ -1779,6 +1835,11 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
 
 /// Stage R2: a tab of pauli's haetty daemon, its host after the name and as the sidebar's lead.
 fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
+    remote_tab_marked(t, g, cols, rows, "pauli")
+}
+
+/// [`remote_tab_parts`] with the tab bar's host mark `mark` (`pauli ts` for a tab reached through the tailnet).
+fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     let tab = |name, host: Option<&str>| TabView {
         name,
         exited: false,
@@ -1789,7 +1850,7 @@ fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
         console_host: false,
         host: host.map(String::from),
     };
-    let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some("pauli"))];
+    let tabs = [tab("bash", None), tab("kim@pauli: ~/src", Some(mark))];
     let bar = ui::tab_bar(&tabs, 1, cols as usize, g);
     let m = crate::sidebar::Model {
         claude: None,

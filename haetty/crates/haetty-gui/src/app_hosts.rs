@@ -4,11 +4,19 @@
 //! Tailscale's state on the screen; a change (`tailscale up`, `down`, `set --exit-node=…`) runs only by Enter, in a
 //! new tab where a `sudo` password is the person's to type, and `status` is read again when that tab's command ends.
 
+use super::app_remote::TsStart;
 use super::{SidebarEvent, TabSpec, UserEvent, Win};
 use crate::hosts::{self, Host};
 use crate::hostview::{self, HostView};
 use crate::keymap::Chord;
 use crate::tailnet::{self, Change};
+use crate::tsway::{self, First, Then};
+
+/// What Enter on a row started.
+enum Started {
+    Tab,
+    Trying,
+}
 
 impl Win {
     pub(super) fn open_hosts(&mut self) {
@@ -18,6 +26,7 @@ impl Win {
         let mut view = HostView::new(config, false);
         view.daemon_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
         view.sudo = self.tailscale_sudo;
+        view.ts_hosts = self.ts_last.clone();
         self.host_view = Some(view);
         log::info!("hosts: opened");
         self.conn_view = None;
@@ -135,7 +144,12 @@ impl Win {
             },
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {
-                Ok(()) => self.host_view = None,
+                Ok(Started::Tab) => self.host_view = None,
+                Ok(Started::Trying) => {
+                    if let Some(v) = self.host_view.as_mut() {
+                        v.note = Some(format!("trying {} on the tailnet…", hosts::short(&host.name)));
+                    }
+                }
                 Err(e) => {
                     if let Some(v) = self.host_view.as_mut() {
                         v.note = Some(format!("not connected: {e}"));
@@ -148,13 +162,69 @@ impl Win {
         true
     }
 
-    fn connect(&mut self, host: &Host, claude: bool) -> Result<(), String> {
-        if self.cfg.ssh_host(&host.name).daemon {
-            return self.open_remote(&host.name, claude);
+    fn connect(&mut self, host: &Host, claude: bool) -> Result<Started, String> {
+        let daemon = self.cfg.ssh_host(&host.name).daemon;
+        let addr = host.ts_ip.as_deref().and_then(|a| a.parse().ok());
+        match tsway::first(host.online, addr, self.cfg.tailnet.port, daemon) {
+            First::Ts(target) => {
+                if self.ts_trying.is_some() {
+                    return Err("a device is being tried on the tailnet".into());
+                }
+                self.ts_trying = Some(host.name.clone());
+                log::info!("hosts: {}: the tailnet first (port {})", hosts::short(&host.name), target.port);
+                let (proxy, row) = (self.proxy.clone(), host.clone());
+                let spawned = std::thread::Builder::new().name("haetty-ts-try".into()).spawn(move || {
+                    let tried = tsway::Tried(tsway::dial(&target));
+                    let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::TsTried(row, claude, target, tried)));
+                });
+                if let Err(e) = spawned {
+                    self.ts_trying = None;
+                    return Err(e.to_string());
+                }
+                Ok(Started::Trying)
+            }
+            First::Ssh => self.open_remote(&host.name, claude).map(|()| Started::Tab),
+            First::Plain => self.plain_ssh(host, claude).map(|()| Started::Tab),
         }
+    }
+
+    fn plain_ssh(&mut self, host: &Host, claude: bool) -> Result<(), String> {
         let args = hosts::connect_args(&host.name, &self.cfg.ssh_host(&host.name), claude, host.remote_command);
         log::info!("hosts: a connection in a new tab ({})", if claude { "claude" } else { "shell" });
         self.open_spec(TabSpec { program: "ssh".into(), args, ..TabSpec::default() })
+    }
+
+    /// The tailnet way of Enter ended (stage TS, decision 33b): a tab of that daemon over the tailnet when it
+    /// welcomed us; else the ssh bridge when the host has one, else the plain ssh tab of before when nothing
+    /// answered, else the daemon's refusal on a tab's line.
+    pub(super) fn ts_tried(&mut self, host: Host, claude: bool, target: tsway::Target, tried: tsway::Tried) {
+        self.ts_trying = None;
+        let daemon = self.cfg.ssh_host(&host.name).daemon;
+        let short = hosts::short(&host.name).to_string();
+        let opened = match tried.0 {
+            Ok((client, live)) => self.open_remote_ts(&host.name, claude, target, TsStart::Up(client, live)),
+            Err(f) => {
+                log::info!("hosts: {short}: {}", tsway::failure_text(&host.name, &f));
+                match tsway::then(&host.name, &f, daemon) {
+                    Then::Ssh => {
+                        let said = tsway::failure_text(&host.name, &f);
+                        self.open_remote_ts(&host.name, claude, target, TsStart::ThenSsh(said))
+                    }
+                    Then::Plain => self.plain_ssh(&host, claude),
+                    Then::Line(text) => self.open_remote_ts(&host.name, claude, target, TsStart::Failed(text)),
+                }
+            }
+        };
+        match opened {
+            Ok(()) => self.host_view = None,
+            Err(e) => {
+                if let Some(v) = self.host_view.as_mut() {
+                    v.note = Some(format!("not connected: {e}"));
+                }
+            }
+        }
+        self.full = true;
+        self.recompose();
     }
 
     /// The active tab's connection dropped: start the same `ssh` again in its place.

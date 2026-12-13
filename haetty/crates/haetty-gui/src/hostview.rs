@@ -52,6 +52,8 @@ pub struct HostView {
     pub note: Option<String>,
     /// Hosts with `ssh-host.NAME.daemon = yes`: Enter opens a tab of their haetty (stage R2).
     pub daemon_hosts: Vec<String>,
+    /// Hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
+    pub ts_hosts: Vec<String>,
     tailnet: Option<Tailnet>,
     /// The last change said it needs root: the next one is shown and run with `sudo` (Linux).
     pub sudo: bool,
@@ -81,6 +83,7 @@ impl HostView {
             typing: false,
             note: None,
             daemon_hosts: vec![],
+            ts_hosts: vec![],
             tailnet: None,
             sudo: false,
             armed: None,
@@ -134,6 +137,12 @@ impl HostView {
         let mut rows = vec![Row::Exit(None)];
         rows.extend(t.map(|t| t.exit_options.clone()).unwrap_or_default().into_iter().map(|n| Row::Exit(Some(n))));
         rows
+    }
+
+    /// The rows' hosts.
+    #[cfg(test)]
+    pub fn hosts(&self) -> &[Host] {
+        self.list()
     }
 
     fn list(&self) -> &[Host] {
@@ -208,7 +217,8 @@ impl HostView {
         };
         let seen = h.last_seen.as_ref().filter(|_| h.online == Some(false)).map(|d| format!("last seen {d}"));
         let ssh = if h.tailscale_ssh == Some(true) { "tailscale ssh" } else { "" };
-        [online, seen.as_deref().unwrap_or(""), ssh, h.source.name()]
+        let ts = if self.ts_hosts.contains(&h.name) { "ts" } else { "" };
+        [online, ts, seen.as_deref().unwrap_or(""), ssh, h.source.name()]
             .iter()
             .filter(|s| !s.is_empty())
             .cloned()
@@ -274,6 +284,12 @@ impl HostView {
             return format!("Enter runs: {c} (in a new tab)");
         }
         match self.host() {
+            Some(h) if h.online == Some(true) && h.ts_ip.is_some() && self.daemon_hosts.contains(&h.name) => {
+                format!("Enter opens: a tab of {0}'s haetty (the tailnet first, then ssh {0} haetty bridge)", h.name)
+            }
+            Some(h) if h.online == Some(true) && h.ts_ip.is_some() => {
+                format!("Enter tries: {0}'s haetty on the tailnet first, then ssh {0}", h.name)
+            }
             Some(h) if h.source == Source::Tailscale && h.tailscale_ssh != Some(true) => {
                 format!("Enter runs: ssh {} (not in the SSH config; it does not run Tailscale SSH)", h.name)
             }
@@ -469,6 +485,7 @@ mod tests {
             tailscale_ssh: ts,
             last_seen: None,
             device: ts.map(|_| name.into()),
+            ts_ip: None,
         }
     }
 
@@ -531,6 +548,26 @@ mod tests {
         assert!(t.iter().any(|l| l.starts_with("  work")) && !t.iter().any(|l| l.starts_with("  pauli")), "{t:?}");
         assert_eq!(v.key("escape", None, 20), Key::Stay, "Esc clears the filter first");
         assert_eq!(v.key("escape", None, 20), Key::Close);
+    }
+
+    #[test]
+    fn an_online_device_with_an_address_says_the_tailnet_comes_first_and_a_ts_host_shows_ts() {
+        let mut v = view();
+        let mut hosts = v.list().to_vec();
+        hosts[0].ts_ip = Some("100.64.0.2".into());
+        v.set_hosts(hosts, true);
+        assert_eq!(v.command_line(), "Enter tries: pauli's haetty on the tailnet first, then ssh pauli");
+        v.daemon_hosts = vec!["pauli".into()];
+        assert_eq!(
+            v.command_line(),
+            "Enter opens: a tab of pauli's haetty (the tailnet first, then ssh pauli haetty bridge)"
+        );
+        assert!(!texts(&v)[3].contains(" ts "), "{:?}", texts(&v));
+        v.ts_hosts = vec!["pauli".into()];
+        v.set_tailnet(None);
+        assert!(texts(&v)[3].ends_with("online · ts · tailscale ssh · ssh config, tailscale"), "{:?}", texts(&v));
+        v.key("down", None, 20);
+        assert_eq!(v.command_line(), "Enter runs: ssh work");
     }
 
     #[test]

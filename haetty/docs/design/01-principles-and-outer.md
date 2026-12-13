@@ -152,6 +152,16 @@ away. Functions stay; what changes is when they are visible.
   types goes to ssh only, never shown or kept); `HOST: <why> · Enter to retry` after a refusal that will not change.
   A key typed meanwhile is not sent and the hint says `not sent: HOST is not connected`. Reference frames
   `remote-tab-lost`, `remote-tab-asks`; dumps `docs/look/r2-*` (three themes).
+- The tailnet way (stage TS, DESIGN §2 change, approved TS-4 by the person 2026-12-13; design/14 §14.14.5): Enter on an
+  online Tailscale device row first connects to the daemon on that machine's tailnet address (the last row says
+  `Enter tries: HOST's haetty on the tailnet first, then ssh HOST`; the Hosts screen's note says `trying HOST on the
+  tailnet…` for the few seconds that takes). A tab reached that way shows a dim `ts` after the host in the tab bar
+  (`pauli ts`, no accent), and the host's Hosts row shows a dim `ts` after `online` while the window's last connection
+  to it went that way. The daemon's refusal is the tab's line, dim, in the hint place: `refused by HOST: REASON`
+  with `· retrying` while it may change (`whois failed`) and `· Enter to retry` when it will not (`not allowed`,
+  `tagged`, `shared`, `other user`); on a host without an ssh bridge another version says `HOST: remote haetty X
+  (protocol N), here haetty Y (protocol M) · update haetty on HOST` instead of offering `haetty remote install`.
+  Reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`.
 - Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
   `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
   (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start

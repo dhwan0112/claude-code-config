@@ -66,6 +66,12 @@ Stages:
     its record; its relay and `attach` example need a named-pipe endpoint there.
   - R7 (2026-12-12): reference frame `workers-host` (new); `task new --host`, `handoff --host`, `wait worker --host`
     and "New task on host…" use `ssh.exe` and a POSIX shell on the remote only: check them against a Linux remote.
+  - TS (2026-12-13, window side): reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`,
+    `hosts-ts-row` (new). The window's tailnet way is plain TCP and builds here; check it from a Windows window to a
+    Linux remote with `tailnet-listen = on` (Enter on a device row: the tab, its `ts` mark, the refusal line, the
+    ssh bridge after a refusal, a reopened tab set, sleep and wake). The remote side's listener, its LocalAPI named
+    pipe, the Wintun address, the firewall prompt and the Task Scheduler entry are the daemon side's PW items
+    ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

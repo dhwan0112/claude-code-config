@@ -18,7 +18,7 @@ use haetty_proto::transport::Stream;
 use haetty_proto::wire::SessionInfo;
 use haetty_proto::{Client, Role};
 
-use crate::tsway::{self, Failure, Target, Way};
+use crate::tsway::{self, Target, Way};
 
 pub const LOST_LINE: &str = "connection lost · reconnecting";
 pub const PING_EVERY: Duration = Duration::from_secs(15);
@@ -317,9 +317,8 @@ impl Link {
         let host = self.host.clone();
         let gen = self.gen;
         let spawned = std::thread::Builder::new().name("haetty-link-ts".into()).spawn(move || {
-            let r = tsway::connect(&target)
-                .and_then(|c| c.list_sessions().map(|l| (c, l)).map_err(|e| Failure::NoAnswer(e.to_string())));
-            done(gen, Connected(r.map_err(|f| tsway::failure_text(&host, &f))));
+            let r = tsway::dial(&target).map_err(|f| tsway::failure_text(&host, &f));
+            done(gen, Connected(r));
         });
         if let Err(e) = spawned {
             self.failed(&e.to_string(), Instant::now());
