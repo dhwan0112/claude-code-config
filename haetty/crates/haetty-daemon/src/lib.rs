@@ -12,6 +12,7 @@ mod ide;
 mod log_file;
 mod messages;
 mod queries;
+pub mod tailnet;
 
 use std::collections::HashMap;
 use std::io;

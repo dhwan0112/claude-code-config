@@ -200,6 +200,8 @@ pub struct Config {
     pub inline_split: bool,
     /// The program area's width from which the inline diff is drawn (`inline-diff-min-cols`).
     pub inline_min_cols: u16,
+    /// `tailnet-listen`, `tailnet-port` and `tailnet-allow` (stage TS): this machine's daemon on the tailnet.
+    pub tailnet: haetty_daemon::tailnet::Settings,
 }
 
 impl Default for Config {
@@ -252,6 +254,7 @@ impl Default for Config {
             diff_after_edit: false,
             inline_split: true,
             inline_min_cols: 110,
+            tailnet: haetty_daemon::tailnet::Settings::default(),
         }
     }
 }
@@ -812,6 +815,42 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "tailnet-listen",
+        kind: Kind::Choice(&["off", "on", "observe"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only)",
+        line: "Whether this daemon accepts connections on the tailnet.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "tailnet-port",
+        kind: num(1.0, 65535.0, 1.0, true, false),
+        default: "47501",
+        default_note: None,
+        doc: "the TCP port of the tailnet listener (file only)",
+        line: "The port of the tailnet listener.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "tailnet-allow",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: nobody"),
+        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only)",
+        line: "The Tailscale nodes that may connect to this daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1341,6 +1380,15 @@ impl Config {
             "selection-clear-on-typing" => self.selection_clear_on_typing = flag(),
             "selection-word-chars" => self.selection_word_chars = text(),
             "worker-command" => self.worker_command = text(),
+            "tailnet-listen" => {
+                self.tailnet.mode = match text().as_str() {
+                    "on" => haetty_daemon::tailnet::Mode::On,
+                    "observe" => haetty_daemon::tailnet::Mode::Observe,
+                    _ => haetty_daemon::tailnet::Mode::Off,
+                }
+            }
+            "tailnet-port" => self.tailnet.port = int() as u16,
+            "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
             "notifications" => self.notifications = flag(),
             "window-padding-balance" => self.padding_balance = flag(),
             "window-padding-color" => {
@@ -1462,6 +1510,14 @@ impl Config {
             "selection-clear-on-typing" => b(self.selection_clear_on_typing),
             "selection-word-chars" => self.selection_word_chars.clone(),
             "worker-command" => self.worker_command.clone(),
+            "tailnet-listen" => match self.tailnet.mode {
+                haetty_daemon::tailnet::Mode::Off => "off",
+                haetty_daemon::tailnet::Mode::On => "on",
+                haetty_daemon::tailnet::Mode::Observe => "observe",
+            }
+            .into(),
+            "tailnet-port" => self.tailnet.port.to_string(),
+            "tailnet-allow" => self.tailnet.allow.join(", "),
             "notifications" => b(self.notifications),
             "observe-new-tabs" => b(self.observe_new_tabs),
             "observe-workers" => b(self.observe_workers),
@@ -1854,6 +1910,7 @@ mod tests {
             diff_after_edit: false,
             inline_split: true,
             inline_min_cols: 110,
+            tailnet: haetty_daemon::tailnet::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
         let read = |text: &str| {
@@ -2050,11 +2107,41 @@ mod tests {
             assert_eq!(back.worker_words(), words, "written by the settings writer and read again: {written}");
         }
         for k in super::keys()
-            .filter(|k| !matches!(*k, "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars"))
+            .filter(|k| {
+                !matches!(
+                    *k,
+                    "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars" | "tailnet-allow"
+                )
+            })
             .filter(|k| !k.starts_with("ssh-host."))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
+    }
+
+    #[test]
+    fn the_tailnet_keys_default_to_off_and_nobody_and_read_back_as_written() {
+        use haetty_daemon::tailnet::Mode;
+        let c = Config::default();
+        assert_eq!((c.tailnet.mode, c.tailnet.port, c.tailnet.allow.is_empty()), (Mode::Off, 47501, true));
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "tailnet-listen = observe\ntailnet-port = 47600\ntailnet-allow = Pauli, dirac\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!((c.tailnet.mode, c.tailnet.port), (Mode::Observe, 47600));
+        assert_eq!(c.tailnet.allow, ["dirac", "pauli"]);
+        assert_eq!(c.value("tailnet-listen").unwrap(), "observe");
+        assert_eq!(c.value("tailnet-port").unwrap(), "47600");
+        assert_eq!(c.value("tailnet-allow").unwrap(), "dirac, pauli");
+        for bad in ["tailnet-listen = yes", "tailnet-port = 0", "tailnet-port = 70000", "tailnet-port = x"] {
+            let mut c = Config::default();
+            let msgs = c.apply_file(bad, &mut crate::keymap::Keymap::default());
+            assert_eq!(msgs.len(), 1, "{bad}");
+            assert_eq!(c.tailnet, haetty_daemon::tailnet::Settings::default(), "{bad}");
+        }
+        assert!(!is_cli_key("tailnet-listen") && !is_cli_key("tailnet-allow"), "file only");
     }
 
     #[test]

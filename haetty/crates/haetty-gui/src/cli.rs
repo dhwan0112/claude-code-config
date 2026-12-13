@@ -56,11 +56,19 @@ pub fn status(json: bool) -> (String, i32) {
             let w = workers_json(&crate::tasks::load_all(&crate::tasks::dir()), &list);
             let h = client.health().map_or_else(|_| "null".to_string(), |h| health_json(&h));
             s.truncate(s.len() - 1);
-            (format!("{s},\"workers\":{w},\"health\":{h}}}"), 0)
+            let t = json_str(&tailnet_line());
+            (format!("{s},\"workers\":{w},\"health\":{h},\"tailnet\":{t}}}"), 0)
         }
-        Ok(list) => (status_text(client.daemon_pid, &list), 0),
+        Ok(list) => (format!("{}\n{}", status_text(client.daemon_pid, &list), tailnet_line()), 0),
         Err(e) => (format!("haetty status: {e}"), 1),
     }
+}
+
+/// `haetty status`' line for the tailnet listener: what this machine's settings and tailscaled allow now (the daemon
+/// re-reads both every 30 s).
+fn tailnet_line() -> String {
+    let settings = crate::config::reread(&[]).0.tailnet;
+    haetty_daemon::tailnet::status_line(&settings, &haetty_daemon::tailnet::readiness(&settings))
 }
 
 /// `haetty status --screen ID`: the session's screen as plain text, read
