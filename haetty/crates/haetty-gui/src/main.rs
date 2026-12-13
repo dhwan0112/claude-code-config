@@ -60,6 +60,7 @@ mod mcp;
 mod migrate;
 mod mouse_route;
 mod msgcli;
+mod ps;
 #[cfg(test)]
 mod reftest;
 mod remote;
@@ -148,6 +149,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "handoff",
     "lesson",
     "sessions",
+    "ps",
     "mcp",
     "ssh",
     "bridge",
@@ -178,6 +180,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "handoff",
     "lesson",
     "sessions",
+    "ps",
     "mcp",
     "ssh",
     "bridge",
@@ -279,6 +282,11 @@ pub enum Command {
     /// `sessions [--json]` (stage P4, `convos.rs`).
     Sessions {
         json: bool,
+    },
+    /// `ps [--json] [SESSION]` (stage TM, `ps.rs`).
+    Ps {
+        json: bool,
+        session: Option<String>,
     },
     /// `mcp` (stage P5, `mcp.rs`): the MCP server on standard input and output.
     Mcp,
@@ -433,6 +441,18 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [j] if j == "--json" => Ok(Command::Sessions { json: true }),
             _ => Err("usage: haetty sessions [--json]".into()),
         },
+        Some("ps") => {
+            let mut json = false;
+            let mut session = None;
+            for a in &args[1..] {
+                match a.as_str() {
+                    "--json" if !json => json = true,
+                    s if !s.starts_with('-') && session.is_none() => session = Some(s.to_string()),
+                    _ => return Err("usage: haetty ps [--json] [SESSION]".into()),
+                }
+            }
+            Ok(Command::Ps { json, session })
+        }
         Some("ssh") => match &args[1..] {
             [l] if l == "--list" => Ok(Command::SshList { json: false }),
             [l, j] if l == "--list" && j == "--json" => Ok(Command::SshList { json: true }),
@@ -985,6 +1005,11 @@ fn main() {
             let (text, code) = convos::cli(json);
             exit_with(&text, code)
         }
+        Command::Ps { json, session } => {
+            init_log(None);
+            let (text, code) = ps::cli(json, session.as_deref());
+            exit_with(&text, code)
+        }
         Command::Mcp => {
             init_log(None);
             std::process::exit(mcp::main())
@@ -1221,6 +1246,9 @@ mod tests {
             &["task", "new"],
             &["status", "--bogus"],
             &["sessions", "x"],
+            &["ps", "--json", "--json"],
+            &["ps", "a", "b"],
+            &["ps", "--bogus"],
             &["lesson"],
             &["daemon", "x"],
             &["--cols", "x"],

@@ -93,6 +93,12 @@ pub const SUBS: &[Sub] = &[
         options: &[("--json", "one JSON object with every conversation, hidden ones included")],
     },
     Sub {
+        name: "ps",
+        usage: "haetty ps [--json] [SESSION]",
+        about: "the processes of the running sessions: pid, parent, cpu time, memory and the command line; a process that left the session's tree is marked * (found by the session's HAETTY_SESSION_ID in its environment; one that cleared its environment is not listed); read only when the command runs, command lines are printed and never logged",
+        options: &[("--json", "one JSON object with every process of every session, command lines included"), ("SESSION", "a session id or its start; without it every running session")],
+    },
+    Sub {
         name: "ssh",
         usage: "haetty ssh [--claude] HOST | haetty ssh --list [--json]",
         about: "a window whose tab is the system's ssh to HOST (a name of ~/.ssh/config or a Tailscale device), with COLORTERM and TERM_PROGRAM passed through the remote command; --claude runs ssh-host.HOST.command (default claude) there; --list prints the Hosts screen's rows",

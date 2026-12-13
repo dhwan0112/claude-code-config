@@ -30,6 +30,7 @@ The instance is chosen by `HAETTY_INSTANCE` (stable when unset); `--help` after 
 | `haetty wait …` | one line when a condition holds: `screen SESSION --contains TEXT`, `event SESSION --stop \| --permission`, `worker ID\|any [--until STATES]`, `pid`, `file`; exit 124 on timeout, 3 when not observable |
 | `haetty workers [--json]` | the orchestrator's tasks and their workers' states |
 | `haetty agents [--json] [SESSION]` | the subagents of observable Claude Code tabs |
+| `haetty ps [--json] [SESSION]` | the processes of the running sessions (pid, parent, cpu, memory, command line; `*` marks a process that left the session's tree); asks the daemon as Control, read only when run |
 | `haetty sessions [--json]` | Claude Code's conversations from their transcripts (open, detached, closed) |
 | `haetty log [FILE] [--grep T] [--lines A:B] [--tail N]` | the logs `haetty run` saved |
 
@@ -54,6 +55,7 @@ an unknown id (`no observable session ID`).
 | `wait` | `for` (`screen`, `turn_end`, `permission`, `worker`), `session`, `text`, `worker`, `until`, `timeout` (≤ 600, 60) | `{"met":true\|false,"line":…}` |
 | `workers` | — | the worker table (a task whose session is not observable is left out) |
 | `agents` | `session` | the subagent tables of observable Claude Code tabs |
+| `processes` | `session` (optional) | pid, parent, name, cpu, memory and the `left` flag of the observable tabs' processes; names only, never a command line |
 | `run_log` | `name`, `grep`, `lines` (`A:B`), `tail` | without `name` the saved runs; with it the selected lines (a file name from the list, never a path) |
 
 Every tool is marked `readOnlyHint`. Calls run in parallel (at most 16; a ping is answered during a wait), a cancelled

@@ -26,6 +26,7 @@ enum Request {
     GetScreen { session: String },
     ListSessions,
     GetClaude { session: String },
+    ListProcesses { session: String },
 }
 
 impl From<Request> for ClientMsg {
@@ -35,6 +36,9 @@ impl From<Request> for ClientMsg {
             Request::GetScreen { session } => ClientMsg::GetScreen { session },
             Request::ListSessions => ClientMsg::ListSessions,
             Request::GetClaude { session } => ClientMsg::GetClaude { session },
+            Request::ListProcesses { session } => {
+                ClientMsg::Query { req: 1, query: crate::query::Query::ListProcesses { session } }
+            }
         }
     }
 }
@@ -157,6 +161,23 @@ impl ObserverClient {
         Ok(self.sessions()?.into_iter().filter(|s| s.observable).collect())
     }
 
+    /// An observable session's processes (stage TM): its first program's id and the rows, without command lines;
+    /// `PermissionDenied` when observing it is off.
+    pub fn processes(&mut self, session: &str) -> io::Result<(u32, Vec<crate::query::ProcessRow>)> {
+        use crate::query::Answer;
+        self.send(Request::ListProcesses { session: session.to_owned() })?;
+        let want = session.to_owned();
+        self.answer(|m| match m {
+            DaemonMsg::Answer { answer: Answer::Processes { session, top, rows }, .. } if session == want => {
+                Some(Ok((top, rows)))
+            }
+            DaemonMsg::Answer { answer: Answer::Refused { why, .. }, .. } => {
+                Some(Err(io::Error::new(io::ErrorKind::PermissionDenied, why)))
+            }
+            _ => None,
+        })?
+    }
+
     /// An observable session's Claude Code state with its agent table; `PermissionDenied` when observing it is off.
     pub fn claude(&mut self, session: &str) -> io::Result<ClaudeInfo> {
         self.send(Request::GetClaude { session: session.to_owned() })?;
@@ -170,7 +191,7 @@ impl ObserverClient {
 
 #[cfg(test)]
 mod tests {
-    /// The observer's source names no message beyond its four requests and
+    /// The observer's source names no message beyond its five requests and
     /// `Hello`: no input, create, close or settings message can be built here.
     #[test]
     fn observer_cannot_build_other_messages() {
@@ -184,7 +205,7 @@ mod tests {
             })
             .collect();
         let allowed: std::collections::BTreeSet<&str> =
-            ["Hello", "ReadEvents", "GetScreen", "ListSessions", "GetClaude"].into_iter().collect();
+            ["Hello", "ReadEvents", "GetScreen", "ListSessions", "GetClaude", "Query"].into_iter().collect();
         assert_eq!(used, allowed);
         assert!(!code.contains("RemoteHandle") && !code.contains("Origin"), "no input types");
     }

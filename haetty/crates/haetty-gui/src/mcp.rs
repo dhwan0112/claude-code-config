@@ -74,6 +74,11 @@ pub const TOOLS: &[Tool] = &[
         schema: r#"{"type":"object","properties":{"session":{"type":"string","description":"tab id or its start"}}}"#,
     },
     Tool {
+        name: "processes",
+        about: "Processes of observable tabs (or one): pid, parent, name, cpu, memory, left the tree. No command lines.",
+        schema: r#"{"type":"object","properties":{"session":{"type":"string","description":"tab id or its start"}}}"#,
+    },
+    Tool {
         name: "run_log",
         about: "Logs saved by `haetty run`: without name the list, with name the selected lines.",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"},"grep":{"type":"string"},"lines":{"type":"string","description":"A:B"},"tail":{"type":"integer"}}}"#,
@@ -335,6 +340,7 @@ pub fn run(name: &str, a: &Json) -> Result<String, String> {
         "wait" => wait(a),
         "workers" => workers(),
         "agents" => agents(opt_str(a, "session")?.as_deref()),
+        "processes" => processes(opt_str(a, "session")?.as_deref()),
         "run_log" => run_log(a),
         _ => Err(format!("unknown tool: {name}")),
     }
@@ -383,6 +389,21 @@ fn resolve(want: &str) -> Result<(ObserverClient, String), String> {
     let list = visible(&mut o)?;
     let id = pick(&list, want)?;
     Ok((o, id))
+}
+
+fn processes(want: Option<&str>) -> Result<String, String> {
+    let mut o = observer()?;
+    let mut list = visible(&mut o)?;
+    if let Some(w) = want {
+        let id = pick(&list, w)?;
+        list.retain(|s| s.id == id);
+    }
+    let mut listed = Vec::new();
+    for s in list.iter().filter(|s| s.state == SessionState::Running) {
+        let (top, rows) = o.processes(&s.id).map_err(|e| format!("haetty mcp: {e}"))?;
+        listed.push(crate::ps::Listed { id: s.id.clone(), title: s.title.clone(), top, rows });
+    }
+    Ok(crate::ps::json_text(&listed, false))
 }
 
 fn sessions() -> Result<String, String> {

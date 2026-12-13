@@ -130,7 +130,7 @@ fn every_tool_reads_only_observable_sessions() {
     let list = s.ask(3, "tools/list", "{}");
     let tools = list.at(&["result", "tools"]).and_then(Json::arr).expect("tools");
     let names: Vec<&str> = tools.iter().filter_map(|t| t.get("name").and_then(Json::str)).collect();
-    assert_eq!(names, ["sessions", "screen", "events", "wait", "workers", "agents", "run_log"]);
+    assert_eq!(names, ["sessions", "screen", "events", "wait", "workers", "agents", "processes", "run_log"]);
     for t in tools {
         assert_eq!(t.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(true), "{t}");
         assert_eq!(t.at(&["inputSchema", "type"]).and_then(Json::str), Some("object"), "{t}");
@@ -139,6 +139,15 @@ fn every_tool_reads_only_observable_sessions() {
     let (text, failed) = s.tool(10, "sessions", "{}");
     assert!(!failed && text.contains(&format!(r#""id":"{b}""#)), "{text}");
     assert!(!text.contains(&a), "a session whose observing is off is not listed: {text}");
+
+    let (ps, failed) = s.tool(15, "processes", "{}");
+    assert!(!failed && ps.contains(&format!(r#""id":"{b}""#)) && !ps.contains(&a), "{ps}");
+    #[cfg(unix)]
+    assert!(ps.contains(r#""name":"sh""#) && !ps.contains("printf") && !ps.contains("cat >"), "names only: {ps}");
+    assert_eq!(
+        s.tool(16, "processes", &format!(r#"{{"session":"{a}"}}"#)),
+        (format!("no observable session {a}"), true)
+    );
 
     let end = Instant::now() + Duration::from_secs(10);
     let screen = loop {

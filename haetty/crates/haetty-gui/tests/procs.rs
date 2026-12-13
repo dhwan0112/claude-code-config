@@ -231,3 +231,49 @@ fn a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain
     assert!(log.contains("process_end") && log.contains("result=term") && log.contains("result=kill"), "{log}");
     haetty_testkit::remove_dir_all(&dir);
 }
+
+fn ps(dir: &Path, ep: &haetty_proto::paths::Endpoint, args: &[&str]) -> (Option<i32>, String, String) {
+    let o = std::process::Command::new(bin())
+        .arg("ps")
+        .args(args)
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_SOCKET", &ep.0)
+        .env("HAETTY_STATE_DIR", dir.join("state"))
+        .env("XDG_RUNTIME_DIR", dir.join("rt"))
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    (o.status.code(), String::from_utf8_lossy(&o.stdout).into_owned(), String::from_utf8_lossy(&o.stderr).into_owned())
+}
+
+#[test]
+fn haetty_ps_prints_every_running_session_or_the_named_one_and_marks_what_left() {
+    let dir = haetty_testkit::run_dir("procs-cli");
+    let ep = endpoint(&dir, "procs-cli");
+    let _d = daemon(&dir, &ep);
+    let c = connect(&ep, "test-control");
+    let a = c.create(tree_with_an_escaped_child("0")).unwrap();
+    let b = c.create(tree_with_an_escaped_child("6")).unwrap();
+    rows_until(&c, &a, |r| sleeping(r, "701").is_some() && sleeping(r, "702").is_some());
+    rows_until(&c, &b, |r| sleeping(r, "761").is_some() && sleeping(r, "762").is_some());
+
+    let (code, out, err) = ps(&dir, &ep, &[a.as_str()]);
+    assert_eq!((code, err.as_str()), (Some(0), ""), "{out}");
+    assert!(out.contains("* sleep 701") && out.contains("sleep 702") && !out.contains("sleep 76"), "{out}");
+    assert!(out.contains("(the session's program)") && out.contains("left the session's process tree"), "{out}");
+
+    let (code, out, _) = ps(&dir, &ep, &["--json"]);
+    assert_eq!(code, Some(0));
+    let j = haetty_cc::json::Json::parse(&out).unwrap();
+    let sessions = j.get("sessions").and_then(haetty_cc::json::Json::arr).unwrap();
+    assert_eq!(sessions.len(), 2, "{out}");
+    assert!(out.contains(r#""command":"sleep 761""#) && out.contains(r#""left":true"#), "{out}");
+
+    let (code, _, err) = ps(&dir, &ep, &["no-such-session"]);
+    assert_eq!(code, Some(1));
+    assert!(err.starts_with("haetty ps: no session no-such-session"), "{err}");
+    let (code, _, err) = ps(&dir, &ep, &["--json", "x", "y"]);
+    assert_eq!(code, Some(2));
+    assert!(err.starts_with("usage: haetty ps"), "{err}");
+    haetty_testkit::remove_dir_all(&dir);
+}

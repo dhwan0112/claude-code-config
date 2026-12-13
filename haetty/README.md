@@ -599,7 +599,7 @@ server first), haetty's own registration; "Add a server…" types `claude mcp ad
 for you to finish. The sidebar's Tools section shows the servers and opens the screen.
 
 **haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,
-events, wait, workers, agents, run_log), over the tabs that allow observing only. `haetty mcp install` shows and runs
+events, wait, workers, agents, processes, run_log), over the tabs that allow observing only. `haetty mcp install` shows and runs
 `claude mcp add --scope user haetty -- <haetty> mcp` after Enter (`uninstall` removes it). Details, the event log's
 format and what an HTTPS-only tool would need: [docs/CONNECT.md](docs/CONNECT.md).
 
