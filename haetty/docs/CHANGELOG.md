@@ -16,6 +16,32 @@ Hosts screen's connect, the `ts` mark) is the next part of TS. `docs/history/202
 **Windows:** unverified: nothing of TS is on Windows yet (the LocalAPI named pipe and the Task Scheduler entry are PW
 lines). Known problems: none.
 
+## After 0.9.0: TS, the daemon on the tailnet (2026-12-13)
+
+**Protocol 28** (TS): a 0.9.0 daemon and a TS window or command refuse each other with both versions. Stage TS
+(`docs/history/2026-12-13-ts.md`, design/14 §14.14, decision 33).
+
+**New:** a remote daemon can accept the window directly on its tailnet address, with no ssh login.
+- **Remote config:** `tailnet-listen = off | on | observe` (default off), `tailnet-port` (default 47501),
+  `tailnet-allow` (node names; empty = nobody).
+- **Who is admitted:** the installed tailscaled is asked who the peer is (LocalAPI whois). Only the person's own
+  untagged, unshared devices named in `tailnet-allow` are admitted. Report is never admitted, and a session made from
+  the tailnet gets the daemon's environment.
+- **Where it listens:** only on its own tailnet addresses, and only with tailscaled running in TUN mode on an
+  untagged node.
+- **In the window:** Enter on a Tailscale device row of the Hosts screen tries the tailnet first (2 s), then the ssh
+  bridge. Such a tab has a dim `ts` after its host. A refusal shows as `refused by HOST: REASON`, and a host without
+  ssh shows `update haetty on HOST`.
+- **`haetty remote tailnet-setup`:** shows the systemd user unit that starts the daemon at login and installs it on
+  Enter. `loginctl enable-linger` is printed for the person to run. `haetty status` has a line for the listener.
+
+**Tools:** `c.sh` refuses a commit message with a second-author trailer or another author (RULES #43). A session may
+replace the stable binary only after the strict check and the person's confirmation (CLAUDE.md, RULES #17).
+
+**Windows:** verified: nothing (Linux only). Unverified: the window's tailnet way from a Windows window (it builds).
+Not on Windows yet: the listener (LocalAPI named pipe, Wintun address, firewall) and `tailnet-setup`'s Task
+Scheduler entry. Known problems: none.
+
 ## After 0.9.0: R6, R7 and test shells (2026-12-12)
 
 Not in the 0.9.0 candidate (`4abb43c`). Protocol 27, unchanged.

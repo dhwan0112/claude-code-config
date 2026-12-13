@@ -31,13 +31,13 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to R7 (R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+- **Done:** every stage up to TS (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7 (done) →
-     **TS** (next; design/14 §14.14, decision 33 and TS-1…4 decided 2026-12-13) → **TM** → **FL** → **R8** → **AD** (P10,
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7, TS (done) →
+     **TM** (next) → **FL** → **R8** → **AD** (P10,
      design/16; TM after 22–28, TM-1·2; 29–32 design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
@@ -84,6 +84,9 @@ since PH (2026-11-17) the terminal itself — engine, soaks, look polish, releas
 
 ## Open defects
 
+- **R7: `wait worker --host` and `handoff --host` run on the remote without the version check** that `task new
+  --host` makes (found 2026-12-13 against a 0.8.0 remote: [history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+- **pauli and `haetty remote install`:** the offer does not check glibc; 0.9.0 needs 2.43, pauli has 2.39 (item 29).
 - **A7 (kramers 2026-11-06): on Wayland at a fractional scale the first window was about 1/scale of the requested
   grid** (`--cols 80 --rows 24` gave 64x19 at 125 %). Fix in V7 (DESIGN §3.10), passing on X11 (`scale.sh`).
   **Open risk:** the Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; [person-checks.md](person-checks.md) item 32).
