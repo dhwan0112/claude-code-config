@@ -1,0 +1,509 @@
+//! The processes of one session (stage TM, design/16 §16.5): read only when a client asks, never in the background.
+//! Linux: the tree below the session's first program through `/proc/PID/stat`, and the processes of the user that
+//! carry the session's `HAETTY_SESSION_ID` in their environment and left the tree. Windows: the session's job
+//! object. A command line is read only for the client that may see it and goes into no log.
+
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+pub const MAX_PROCS: usize = 500;
+pub const END_WINDOW: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Proc {
+    pub pid: u32,
+    pub ppid: u32,
+    pub start: u64,
+    pub name: String,
+    pub command: Option<String>,
+    pub cpu_ms: u64,
+    pub rss_kb: u64,
+    pub left: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sig {
+    Term,
+    Kill,
+}
+
+pub fn list(root: u32, session: &str, commands: bool) -> Vec<Proc> {
+    let mut v = sys::list(root, session, commands, std::process::id());
+    v.truncate(MAX_PROCS);
+    v
+}
+
+pub fn check(root: u32, session: &str, pid: u32, start: u64, daemon: u32) -> Result<(), String> {
+    if pid == 0 || pid > i32::MAX as u32 {
+        return Err("not a process id".into());
+    }
+    if pid == daemon {
+        return Err("the daemon itself is never ended".into());
+    }
+    if pid == root {
+        return Err("the session's own program is ended by closing the session".into());
+    }
+    sys::check(root, session, pid, start)
+}
+
+pub fn signal(pid: u32, start: u64, sig: Sig) -> Result<Sig, String> {
+    sys::signal(pid, start, sig)
+}
+
+/// Which signal an end request sends: the first for a process sends `Term`, a second within [`END_WINDOW`] `Kill`.
+#[derive(Default)]
+pub struct Escalation {
+    sent: HashMap<(u32, u64), Instant>,
+}
+
+impl Escalation {
+    pub fn next(&mut self, pid: u32, start: u64, now: Instant) -> Sig {
+        self.sent.retain(|_, t| now.duration_since(*t) < END_WINDOW);
+        match self.sent.remove(&(pid, start)) {
+            Some(_) => Sig::Kill,
+            None => {
+                self.sent.insert((pid, start), now);
+                Sig::Term
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod sys {
+    use std::collections::{HashMap, HashSet};
+    use std::fs;
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+
+    use super::{Proc, Sig};
+
+    const MAX_ENVIRON: u64 = 1 << 20;
+    const MAX_COMMAND: u64 = 4096;
+    const MAX_DEPTH: usize = 256;
+
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Stat {
+        pub state: char,
+        pub ppid: u32,
+        pub cpu_ticks: u64,
+        pub start: u64,
+        pub rss_pages: u64,
+        pub name: String,
+    }
+
+    pub fn parse_stat(text: &str) -> Option<Stat> {
+        let open = text.find('(')?;
+        let close = text.rfind(')')?;
+        let name = text.get(open + 1..close)?.to_string();
+        let rest: Vec<&str> = text.get(close + 1..)?.split_whitespace().collect();
+        let field = |n: usize| rest.get(n - 3).copied();
+        Some(Stat {
+            state: field(3)?.chars().next()?,
+            ppid: field(4)?.parse().ok()?,
+            cpu_ticks: field(14)?.parse::<u64>().ok()?.saturating_add(field(15)?.parse().ok()?),
+            start: field(22)?.parse().ok()?,
+            rss_pages: field(24)?.parse::<i64>().ok()?.max(0) as u64,
+            name,
+        })
+    }
+
+    pub fn has_marker(environ: &[u8], session: &str) -> bool {
+        let want = format!("{}={session}", haetty_proto::product::SESSION_ENV);
+        environ.split(|b| *b == 0).any(|e| e == want.as_bytes())
+    }
+
+    fn read_stat(pid: u32) -> Option<Stat> {
+        parse_stat(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
+    }
+
+    fn marked(pid: u32, session: &str) -> bool {
+        let Ok(f) = fs::File::open(format!("/proc/{pid}/environ")) else { return false };
+        let mut buf = Vec::new();
+        f.take(MAX_ENVIRON).read_to_end(&mut buf).is_ok() && has_marker(&buf, session)
+    }
+
+    fn own_uid() -> Option<u32> {
+        fs::metadata("/proc/self").ok().map(|m| m.uid())
+    }
+
+    fn owned(pid: u32, uid: u32) -> bool {
+        fs::metadata(format!("/proc/{pid}")).is_ok_and(|m| m.uid() == uid)
+    }
+
+    fn command_of(pid: u32) -> Option<String> {
+        let mut buf = Vec::new();
+        fs::File::open(format!("/proc/{pid}/cmdline")).ok()?.take(MAX_COMMAND).read_to_end(&mut buf).ok()?;
+        while buf.last() == Some(&0) {
+            buf.pop();
+        }
+        let s = String::from_utf8_lossy(&buf).replace('\0', " ");
+        Some(s).filter(|s| !s.is_empty())
+    }
+
+    fn pids() -> Vec<u32> {
+        fs::read_dir("/proc")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect()
+    }
+
+    pub fn list(root: u32, session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
+        let Some(uid) = own_uid() else { return Vec::new() };
+        let all: HashMap<u32, Stat> =
+            pids().into_iter().filter(|p| owned(*p, uid)).filter_map(|p| Some((p, read_stat(p)?))).collect();
+        if !all.contains_key(&root) {
+            return Vec::new();
+        }
+        let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+        for (pid, s) in &all {
+            children.entry(s.ppid).or_default().push(*pid);
+        }
+        let mut tree: HashSet<u32> = HashSet::from([root]);
+        let mut todo = vec![root];
+        while let Some(p) = todo.pop() {
+            for c in children.get(&p).into_iter().flatten() {
+                if tree.insert(*c) {
+                    todo.push(*c);
+                }
+            }
+        }
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as u64;
+        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1) as u64;
+        let mut out: Vec<Proc> = all
+            .iter()
+            .filter(|(pid, s)| **pid != daemon && s.state != 'Z' && s.state != 'X')
+            .filter_map(|(pid, s)| {
+                let left = !tree.contains(pid);
+                if left && !marked(*pid, session) {
+                    return None;
+                }
+                Some(Proc {
+                    pid: *pid,
+                    ppid: s.ppid,
+                    start: s.start,
+                    name: s.name.clone(),
+                    command: if commands { command_of(*pid) } else { None },
+                    cpu_ms: s.cpu_ticks.saturating_mul(1000) / ticks,
+                    rss_kb: s.rss_pages.saturating_mul(page) / 1024,
+                    left,
+                })
+            })
+            .collect();
+        out.sort_by_key(|p| (p.left, p.pid));
+        out
+    }
+
+    pub fn check(root: u32, session: &str, pid: u32, start: u64) -> Result<(), String> {
+        let uid = own_uid().ok_or("cannot read /proc")?;
+        let st = read_stat(pid).filter(|_| owned(pid, uid)).ok_or("no such process")?;
+        if st.start != start {
+            return Err("that process id belongs to another process now".into());
+        }
+        let mut at = st;
+        for _ in 0..MAX_DEPTH {
+            if at.ppid == root {
+                return Ok(());
+            }
+            if at.ppid <= 1 {
+                break;
+            }
+            match read_stat(at.ppid) {
+                Some(up) => at = up,
+                None => break,
+            }
+        }
+        if marked(pid, session) {
+            Ok(())
+        } else {
+            Err("not a process of this session".into())
+        }
+    }
+
+    pub fn signal(pid: u32, start: u64, sig: Sig) -> Result<Sig, String> {
+        let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0) };
+        if fd < 0 {
+            return Err(format!("no such process ({})", std::io::Error::last_os_error()));
+        }
+        let fd = fd as libc::c_int;
+        let result = if read_stat(pid).is_none_or(|s| s.start != start) {
+            Err("that process id belongs to another process now".to_string())
+        } else {
+            let n = if sig == Sig::Kill { libc::SIGKILL } else { libc::SIGTERM };
+            let r = unsafe { libc::syscall(libc::SYS_pidfd_send_signal, fd, n, std::ptr::null::<libc::c_void>(), 0) };
+            if r == 0 {
+                Ok(sig)
+            } else {
+                Err(format!("not signalled ({})", std::io::Error::last_os_error()))
+            }
+        };
+        unsafe { libc::close(fd) };
+        result
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_stat_line_with_spaces_and_brackets_in_the_name_is_read() {
+            let line = "123 (a b) c)) S 77 123 123 0 -1 4194560 100 0 0 0 7 5 0 0 20 0 1 0 98765 1000 25 18446744073709551615 0 0 0";
+            let s = parse_stat(line).unwrap();
+            assert_eq!(
+                s,
+                Stat { state: 'S', ppid: 77, cpu_ticks: 12, start: 98765, rss_pages: 25, name: "a b) c)".into() }
+            );
+        }
+
+        #[test]
+        fn a_short_or_broken_line_is_not_read() {
+            assert!(parse_stat("").is_none());
+            assert!(parse_stat("1 (x) S 2").is_none());
+            assert!(parse_stat("1 (x) S notapid 3").is_none());
+        }
+
+        #[test]
+        fn the_marker_must_match_the_whole_entry() {
+            let env = b"A=1\0HAETTY_SESSION_ID=s-12\0B=2\0";
+            assert!(has_marker(env, "s-12"));
+            assert!(!has_marker(env, "s-1"));
+            assert!(!has_marker(b"XHAETTY_SESSION_ID=s-12\0", "s-12"));
+            assert!(!has_marker(b"", "s-12"));
+        }
+    }
+}
+
+#[cfg(windows)]
+mod sys {
+    use std::mem::{size_of, zeroed};
+
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, TerminateProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    use super::{Proc, Sig};
+
+    fn ticks(t: FILETIME) -> u64 {
+        (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+    }
+
+    struct Times {
+        start: u64,
+        cpu_ms: u64,
+    }
+
+    fn times_of(pid: u32, access: u32) -> Option<(Times, windows_sys::Win32::Foundation::HANDLE)> {
+        unsafe {
+            let h = OpenProcess(access | PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let (mut c, mut e, mut k, mut u): (FILETIME, FILETIME, FILETIME, FILETIME) = zeroed();
+            if GetProcessTimes(h, &mut c, &mut e, &mut k, &mut u) == 0 {
+                CloseHandle(h);
+                return None;
+            }
+            Some((Times { start: ticks(c), cpu_ms: (ticks(k) + ticks(u)) / 10_000 }, h))
+        }
+    }
+
+    fn working_set_kb(h: windows_sys::Win32::Foundation::HANDLE) -> u64 {
+        unsafe {
+            let mut m: PROCESS_MEMORY_COUNTERS = zeroed();
+            m.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+            if K32GetProcessMemoryInfo(h, &mut m, m.cb) == 0 {
+                return 0;
+            }
+            m.WorkingSetSize as u64 / 1024
+        }
+    }
+
+    fn entries() -> Vec<(u32, u32, String)> {
+        let mut out = Vec::new();
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+                return out;
+            }
+            let mut e: PROCESSENTRY32W = zeroed();
+            e.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut ok = Process32FirstW(snap, &mut e) != 0;
+            while ok {
+                let n = e.szExeFile.iter().position(|c| *c == 0).unwrap_or(e.szExeFile.len());
+                out.push((e.th32ProcessID, e.th32ParentProcessID, String::from_utf16_lossy(&e.szExeFile[..n])));
+                ok = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+        out
+    }
+
+    pub fn list(root: u32, _session: &str, _commands: bool, daemon: u32) -> Vec<Proc> {
+        let Some(ids) = haetty_pty::job_processes(root) else { return Vec::new() };
+        let names = entries();
+        let mut out = Vec::new();
+        for pid in ids.into_iter().filter(|p| *p != daemon) {
+            let Some((t, h)) = times_of(pid, 0) else { continue };
+            let rss_kb = working_set_kb(h);
+            unsafe { CloseHandle(h) };
+            let (ppid, name) =
+                names.iter().find(|(p, _, _)| *p == pid).map(|(_, pp, n)| (*pp, n.clone())).unwrap_or_default();
+            out.push(Proc { pid, ppid, start: t.start, name, command: None, cpu_ms: t.cpu_ms, rss_kb, left: false });
+        }
+        out.sort_by_key(|p| p.pid);
+        out
+    }
+
+    pub fn check(root: u32, _session: &str, pid: u32, start: u64) -> Result<(), String> {
+        if !haetty_pty::job_processes(root).is_some_and(|ids| ids.contains(&pid)) {
+            return Err("not a process of this session".into());
+        }
+        match times_of(pid, 0) {
+            Some((t, h)) => {
+                unsafe { CloseHandle(h) };
+                if t.start == start {
+                    Ok(())
+                } else {
+                    Err("that process id belongs to another process now".into())
+                }
+            }
+            None => Err("no such process".into()),
+        }
+    }
+
+    pub fn signal(pid: u32, start: u64, _sig: Sig) -> Result<Sig, String> {
+        let Some((t, h)) = times_of(pid, PROCESS_TERMINATE) else { return Err("no such process".into()) };
+        let result = if t.start != start {
+            Err("that process id belongs to another process now".to_string())
+        } else if unsafe { TerminateProcess(h, 1) } == 0 {
+            Err(format!("not ended ({})", std::io::Error::last_os_error()))
+        } else {
+            Ok(Sig::Kill)
+        };
+        unsafe { CloseHandle(h) };
+        result
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+mod sys {
+    use super::{Proc, Sig};
+
+    pub fn list(_: u32, _: &str, _: bool, _: u32) -> Vec<Proc> {
+        Vec::new()
+    }
+
+    pub fn check(_: u32, _: &str, _: u32, _: u64) -> Result<(), String> {
+        Err("not supported on this system".into())
+    }
+
+    pub fn signal(_: u32, _: u64, _: Sig) -> Result<Sig, String> {
+        Err("not supported on this system".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[cfg(target_os = "linux")]
+    use std::process::{Child, Command};
+
+    #[test]
+    fn a_second_request_within_five_seconds_kills() {
+        let mut e = Escalation::default();
+        let t = Instant::now();
+        assert_eq!(e.next(5, 9, t), Sig::Term);
+        assert_eq!(e.next(5, 9, t + Duration::from_secs(4)), Sig::Kill);
+        assert_eq!(e.next(5, 9, t + Duration::from_secs(5)), Sig::Term);
+    }
+
+    #[test]
+    fn a_late_request_and_another_process_start_again() {
+        let mut e = Escalation::default();
+        let t = Instant::now();
+        assert_eq!(e.next(5, 9, t), Sig::Term);
+        assert_eq!(e.next(5, 9, t + END_WINDOW), Sig::Term);
+        assert_eq!(e.next(6, 9, t + END_WINDOW), Sig::Term);
+        assert_eq!(e.next(5, 10, t + END_WINDOW), Sig::Term);
+    }
+
+    #[test]
+    fn the_daemon_the_top_program_and_nonsense_are_refused_before_anything_is_read() {
+        assert!(check(10, "s-1", 0, 1, 99).unwrap_err().contains("not a process id"));
+        assert!(check(10, "s-1", u32::MAX, 1, 99).unwrap_err().contains("not a process id"));
+        assert!(check(10, "s-1", 99, 1, 99).unwrap_err().contains("daemon"));
+        assert!(check(10, "s-1", 10, 1, 99).unwrap_err().contains("own program"));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn reap(mut c: Child) {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_is_listed_and_checked_and_a_wrong_start_time_is_refused() {
+        let child = Command::new("sleep").arg("60").spawn().unwrap();
+        let me = std::process::id();
+        let rows = list(me, "s-unit-a", true);
+        let row = rows.iter().find(|r| r.pid == child.id()).expect("the child is listed");
+        assert!(!row.left);
+        assert_eq!(row.name, "sleep");
+        assert_eq!(row.command.as_deref(), Some("sleep 60"));
+        assert_eq!(check(me, "s-unit-a", row.pid, row.start, 0), Ok(()));
+        assert!(check(me, "s-unit-a", row.pid, row.start + 1, 0).unwrap_err().contains("another process"));
+        assert!(check(me, "s-unit-a", 1, 1, 0).is_err());
+        assert!(list(me, "s-unit-a", false).iter().all(|r| r.command.is_none()));
+        reap(child);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_left_the_tree_is_found_by_the_marker_only() {
+        let session = format!("s-unit-{}", std::process::id());
+        let sh = Command::new("sh")
+            .args(["-c", "setsid sleep 61 >/dev/null 2>&1 &"])
+            .env(haetty_proto::product::SESSION_ENV, &session)
+            .status()
+            .unwrap();
+        assert!(sh.success());
+        let me = std::process::id();
+        let mut found = None;
+        for _ in 0..100 {
+            found = list(me, &session, false).into_iter().find(|r| r.name == "sleep" && r.left);
+            if found.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let row = found.expect("the escaped sleep is listed by its marker");
+        assert!(list(me, "s-unit-other", false).iter().all(|r| r.pid != row.pid));
+        assert_eq!(check(me, &session, row.pid, row.start, 0), Ok(()));
+        assert!(check(me, "s-unit-other", row.pid, row.start, 0).unwrap_err().contains("not a process"));
+        assert_eq!(signal(row.pid, row.start, Sig::Kill), Ok(Sig::Kill));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn term_then_kill_reach_a_process_that_ignores_term() {
+        let child = Command::new("sh").args(["-c", "trap '' TERM; while :; do sleep 1; done"]).spawn().unwrap();
+        let me = std::process::id();
+        let pid = child.id();
+        std::thread::sleep(Duration::from_millis(300));
+        let start = list(me, "s-unit-t", false).into_iter().find(|r| r.pid == pid).unwrap().start;
+        assert_eq!(signal(pid, start, Sig::Term), Ok(Sig::Term));
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(list(me, "s-unit-t", false).iter().any(|r| r.pid == pid));
+        assert_eq!(signal(pid, start, Sig::Kill), Ok(Sig::Kill));
+        reap(child);
+        assert!(signal(pid, start, Sig::Kill).is_err());
+    }
+}

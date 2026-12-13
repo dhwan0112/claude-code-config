@@ -11,6 +11,8 @@ mod health;
 mod ide;
 mod log_file;
 mod messages;
+#[allow(dead_code)]
+mod procs;
 mod queries;
 pub mod tailnet;
 

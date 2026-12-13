@@ -20,11 +20,12 @@ use std::ptr::{null, null_mut};
 use std::sync::Mutex;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, GetLastError, BOOL, FARPROC, HANDLE, HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
+    CloseHandle, GetLastError, BOOL, ERROR_MORE_DATA, FARPROC, HANDLE, HMODULE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::System::Console::COORD;
 use windows_sys::Win32::System::JobObjects::{
-    CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    CreateJobObjectW, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
@@ -299,8 +300,39 @@ impl Job {
     }
 }
 
+static JOBS: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
+
+const MAX_JOB_PROCESSES: usize = 1024;
+
+/// The ids of the processes now in the job of the session whose first program has the id `root`; `None` when that
+/// session has no job (it runs outside one, or it is closed).
+pub fn job_processes(root: u32) -> Option<Vec<u32>> {
+    let jobs = JOBS.lock().ok()?;
+    let handle = jobs.iter().find(|(p, _)| *p == root).map(|(_, h)| *h as HANDLE)?;
+    let mut buf = vec![0u64; 1 + MAX_JOB_PROCESSES];
+    let list = buf.as_mut_ptr().cast::<JOBOBJECT_BASIC_PROCESS_ID_LIST>();
+    let ok = unsafe {
+        QueryInformationJobObject(
+            handle,
+            JobObjectBasicProcessIdList,
+            list.cast(),
+            (buf.len() * std::mem::size_of::<u64>()) as u32,
+            null_mut(),
+        )
+    };
+    if ok == 0 && unsafe { GetLastError() } != ERROR_MORE_DATA {
+        return None;
+    }
+    let (n, ids) = unsafe { ((*list).NumberOfProcessIdsInList as usize, std::ptr::addr_of!((*list).ProcessIdList)) };
+    let ids = ids.cast::<usize>();
+    Some((0..n.min(MAX_JOB_PROCESSES)).map(|i| unsafe { *ids.add(i) } as u32).collect())
+}
+
 impl Drop for Job {
     fn drop(&mut self) {
+        if let Ok(mut jobs) = JOBS.lock() {
+            jobs.retain(|(_, h)| *h != self.0 as usize);
+        }
         if let Err(e) = self.limit(0) {
             log::warn!("conpty: a closed session's job keeps its limit: {e}");
         }
@@ -344,6 +376,9 @@ fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<J
 
     let job = job.map_err(|e| log::warn!("conpty: no job for this session's programs: {e}")).ok();
     let (child, job) = spawn_child(spec, pc.hpc, job)?;
+    if let (Some(job), Ok(mut jobs)) = (job.as_ref(), JOBS.lock()) {
+        jobs.push((child.pid, job.0 as usize));
+    }
     pc.job = job;
 
     // The pseudoconsole duplicated its ends; close ours so EOF propagates.
