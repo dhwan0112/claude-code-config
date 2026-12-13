@@ -9,11 +9,10 @@ else to read and when).
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
   this session at the person's request, the signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
   It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
-- **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
-  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary; the person decided 2026-12-13 to install 0.9.0; its strict check passed and was rehearsed in a fake prefix in D29,
-  and the replacement waits for the person's short confirmation: [history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
-  This line changes only when the user
-  installs another.
+- **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
+  2026-12-13 after the strict check and the person's confirmation (rollback: `tools/install-stable.sh --activate
+  0.8.0-e47b335eb44c`). The windows open then, and their daemon, stay 0.8.0 until all are closed
+  ([history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
 - **Pushed commits that fail the gate:** PW5's branch, 34 commits on Linux (merged 2026-12-12; fixed by `16fcf47`,
   `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
   Windows" (`toolset.rs`; fixed `84572a0`); check-range did not run that step then (RULES #143 since `3d03df0`).
