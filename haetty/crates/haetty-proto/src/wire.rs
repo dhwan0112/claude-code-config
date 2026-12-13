@@ -18,7 +18,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 28;
+pub const VERSION: u32 = 29;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -481,6 +481,16 @@ pub enum ClientMsg {
     Query {
         req: u32,
         query: crate::query::Query,
+    },
+    /// Ends one process of a session (stage TM; Control with `Origin::Human` only; answer: `ProcessEnd` with the
+    /// same `req`). `start` is the process's start time from `ProcessRow::start`: with the id it names the process.
+    /// The first request for a process sends the polite signal, a second within 5 s the forced one (version 29).
+    EndProcess {
+        req: u32,
+        session: SessionId,
+        origin: Origin,
+        pid: u32,
+        start: u64,
     },
 }
 
@@ -1047,6 +1057,18 @@ pub enum DaemonMsg {
         req: u32,
         answer: crate::query::Answer,
     },
+    /// Answer to `EndProcess` (version 29): the signal sent, or why none was.
+    ProcessEnd {
+        req: u32,
+        result: Result<EndSignal, String>,
+    },
+}
+
+/// The signal an `EndProcess` sent (on Windows the process is always terminated at once: `Kill`).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndSignal {
+    Term,
+    Kill,
 }
 
 /// One edit of a Claude Code session in the shape Claude Code draws it (stage PD): from PostToolUse's
@@ -1527,7 +1549,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27] {
+        for older in [25, 26, 27, 28] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1540,7 +1562,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27) and this ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28) and this ({VERSION}) refuse each other"
             );
         }
 

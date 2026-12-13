@@ -170,6 +170,7 @@ impl Win {
                     self.recompose();
                 }
             }
+            Answer::Processes { .. } => {}
             Answer::Refused { query, why } => {
                 log::info!("query {}: refused ({why})", query.name());
                 let Some(i) = query.session().and_then(|s| self.tab_at(&host, s)) else { return };
@@ -191,6 +192,7 @@ fn answer_name(a: &Answer) -> &'static str {
         Answer::GitDiff { .. } => "GitDiff",
         Answer::Lessons { .. } => "Lessons",
         Answer::Tokens { .. } => "Tokens",
+        Answer::Processes { .. } => "Processes",
         Answer::Refused { .. } => "Refused",
     }
 }

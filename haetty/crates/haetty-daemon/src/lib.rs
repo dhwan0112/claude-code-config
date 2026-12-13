@@ -11,7 +11,6 @@ mod health;
 mod ide;
 mod log_file;
 mod messages;
-#[allow(dead_code)]
 mod procs;
 mod queries;
 pub mod tailnet;
@@ -313,6 +312,7 @@ pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<
         next_health: Instant::now() + cfg.health_every,
         book: messages::Book::default(),
         queries: queries::Pool::new(cfg.state_dir.clone()),
+        ending: procs::Escalation::default(),
         tailnet,
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
@@ -481,6 +481,7 @@ struct Daemon {
     book: messages::Book,
     /// The answers to `Query`, off the main loop (stage R3).
     queries: queries::Pool,
+    ending: procs::Escalation,
     /// The tailnet listener's manager (stage TS); it stops when the daemon does.
     tailnet: Option<tailnet::Handle>,
 }
@@ -1005,6 +1006,9 @@ impl Daemon {
             }
             ClientMsg::SetReceive { session, on } => self.set_receive(&session, on),
             ClientMsg::Query { req, query } => self.query(c, role, req, query),
+            ClientMsg::EndProcess { req, session, origin, pid, start } => {
+                self.end_process(c, req, session, origin, pid, start)
+            }
             ClientMsg::GetClaude { session } => {
                 let info = self.sessions.get(&session).and_then(|s| s.claude.as_ref()).map(|cl| cl.info.clone());
                 match info {
@@ -1059,6 +1063,7 @@ impl Daemon {
                 .unwrap_or_default(),
             claude_session: claude.map(|c| c.info.claude_session.clone()).unwrap_or_default(),
             edited: claude.map(|c| c.patches().1.into_iter().map(|p| p.path).collect()).unwrap_or_default(),
+            pid: s.info.pid,
         })
     }
 
@@ -1087,7 +1092,38 @@ impl Daemon {
                 self.sessions.iter().filter(|(_, s)| s.info.observable).map(|(id, _)| id.clone()).collect();
             ids.iter().filter_map(|id| self.seen(id)).collect()
         });
-        self.queries.ask(queries::Job { req, query, session, visible, reply });
+        let commands = role == Role::Control;
+        self.queries.ask(queries::Job { req, query, session, visible, commands, reply });
+    }
+
+    /// Ends one process of a session (protected area, TM-1): Control with `Origin::Human` only. The daemon reads the
+    /// process again: its start time must be the one asked for and it must belong to the session's tree or carry its
+    /// marker; the daemon itself and the session's first program are never a target. The first request for a
+    /// process sends the polite signal, a second within five seconds the forced one.
+    fn end_process(&mut self, c: ClientId, req: u32, session: SessionId, origin: Origin, pid: u32, start: u64) {
+        if origin != Origin::Human {
+            self.denied(c, "EndProcess from a program");
+            return;
+        }
+        let result = match self.sessions.get(&session).map(|s| s.info.pid) {
+            None => Err("no such session".to_string()),
+            Some(None) => Err("the session has no program".to_string()),
+            Some(Some(root)) => procs::check(root, &session, pid, start, std::process::id()).and_then(|()| {
+                let sig = self.ending.next(pid, start, Instant::now());
+                procs::signal(pid, start, sig)
+            }),
+        };
+        let reason = match &result {
+            Ok(procs::Sig::Term) => "term",
+            Ok(procs::Sig::Kill) => "kill",
+            Err(_) => "refused",
+        };
+        self.event("process_end", &session, &[("pid", &pid.to_string()), ("result", reason)]);
+        let result = result.map(|sig| match sig {
+            procs::Sig::Term => EndSignal::Term,
+            procs::Sig::Kill => EndSignal::Kill,
+        });
+        self.reply(c, DaemonMsg::ProcessEnd { req, result });
     }
 
     /// The person's accept or reject of an editor proposal (protected area, approved: stage P3, "accept and reject
@@ -1656,6 +1692,7 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::GetMessages { .. } => "GetMessages",
         ClientMsg::SetReceive { .. } => "SetReceive",
         ClientMsg::Query { .. } => "Query",
+        ClientMsg::EndProcess { .. } => "EndProcess",
     }
 }
 

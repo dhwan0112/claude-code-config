@@ -228,6 +228,24 @@ impl Client {
         r
     }
 
+    /// Ends a process of a session (stage TM): the signal the daemon sent, or why it sent none (a role or an origin it refuses is `PermissionDenied`).
+    pub fn end_process(
+        &self,
+        session: &str,
+        origin: crate::wire::Origin,
+        pid: u32,
+        start: u64,
+    ) -> io::Result<Result<crate::wire::EndSignal, String>> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g = g.wrapping_add(1);
+        let req = *g;
+        self.send(&ClientMsg::EndProcess { req, session: session.to_owned(), origin, pid, start })?;
+        self.wait_reply(Duration::from_secs(5), |m| match m {
+            DaemonMsg::ProcessEnd { req: r, result } if r == req => Some(result),
+            _ => None,
+        })
+    }
+
     /// Waits until the daemon has handled everything sent before.
     pub fn sync(&self, timeout: Duration) -> bool {
         let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());

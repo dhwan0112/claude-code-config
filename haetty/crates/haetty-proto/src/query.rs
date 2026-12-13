@@ -27,6 +27,9 @@ pub enum Query {
     GetLessons { session: SessionId, known: u64 },
     /// The token totals of the session's Claude Code transcript.
     GetTokens { session: SessionId },
+    /// The processes of the session (stage TM, protocol 29): its tree and the processes that left it carrying its
+    /// marker. Only Control gets command lines.
+    ListProcesses { session: SessionId },
 }
 
 impl Query {
@@ -38,6 +41,7 @@ impl Query {
             Query::GetGitDiff { .. } => "GetGitDiff",
             Query::GetLessons { .. } => "GetLessons",
             Query::GetTokens { .. } => "GetTokens",
+            Query::ListProcesses { .. } => "ListProcesses",
         }
     }
 
@@ -47,7 +51,8 @@ impl Query {
             Query::GetToolset { session }
             | Query::GetGitDiff { session, .. }
             | Query::GetLessons { session, .. }
-            | Query::GetTokens { session } => Some(session),
+            | Query::GetTokens { session }
+            | Query::ListProcesses { session } => Some(session),
         }
     }
 }
@@ -90,11 +95,32 @@ pub enum Answer {
         session: SessionId,
         tokens: Option<TokenTotals>,
     },
+    /// `top` is the id of the session's first program (never a target), 0 when it is gone.
+    Processes {
+        session: SessionId,
+        top: u32,
+        rows: Vec<ProcessRow>,
+    },
     /// Not answered: the role, an unknown or hidden session, a path outside the session's repository, or busy.
     Refused {
         query: Query,
         why: String,
     },
+}
+
+/// One process of a session. `start` is the start time (Linux: ticks since boot; Windows: the creation time), which
+/// with `pid` names the process for `EndProcess`. `command` is the command line, only for Control and never logged.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProcessRow {
+    pub pid: u32,
+    pub ppid: u32,
+    pub start: u64,
+    pub name: String,
+    pub command: Option<Secret<String>>,
+    pub cpu_ms: u64,
+    pub rss_kb: u64,
+    /// Found by the session's marker, not by the tree: it left the session's process tree.
+    pub left: bool,
 }
 
 /// What a refresh of the conversation index read.

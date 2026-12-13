@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, UNIX_EPOCH};
 
@@ -13,9 +14,11 @@ use haetty_cc::convo::Index;
 use haetty_cc::transcript::Tracker;
 use haetty_cc::{gitview, lessons, toolset};
 use haetty_proto::query::{
-    load_tasks, Answer, GitAnswer, GitScope, IndexRead, Lessons, Query, RuleCounts, TokenTotals, Toolset,
+    load_tasks, Answer, GitAnswer, GitScope, IndexRead, Lessons, ProcessRow, Query, RuleCounts, TokenTotals, Toolset,
 };
 use haetty_proto::wire::{DaemonMsg, Secret};
+
+use crate::procs;
 
 pub const WORKERS: usize = 2;
 const QUEUE: usize = 32;
@@ -31,6 +34,7 @@ pub struct Seen {
     pub folder: String,
     pub claude_session: String,
     pub edited: Vec<String>,
+    pub pid: Option<u32>,
 }
 
 pub struct Job {
@@ -39,6 +43,7 @@ pub struct Job {
     pub session: Option<Seen>,
     /// An observe-only client: the sessions it may see (task records and conversations are filtered by them).
     pub visible: Option<Vec<Seen>>,
+    pub commands: bool,
     pub reply: Sender<DaemonMsg>,
 }
 
@@ -46,6 +51,7 @@ struct Shared {
     state_dir: PathBuf,
     index: Mutex<Option<Index>>,
     trackers: Mutex<HashMap<String, Tracker>>,
+    proc_reads: AtomicU64,
 }
 
 pub struct Pool {
@@ -55,7 +61,12 @@ pub struct Pool {
 
 impl Pool {
     pub fn new(state_dir: PathBuf) -> Pool {
-        let shared = Shared { state_dir, index: Mutex::new(None), trackers: Mutex::new(HashMap::new()) };
+        let shared = Shared {
+            state_dir,
+            index: Mutex::new(None),
+            trackers: Mutex::new(HashMap::new()),
+            proc_reads: AtomicU64::new(0),
+        };
         Pool { shared: Arc::new(shared), tx: None }
     }
 
@@ -74,6 +85,11 @@ impl Pool {
             let answer = Answer::Refused { query: job.query, why: "busy".into() };
             let _ = job.reply.send(DaemonMsg::Answer { req: job.req, answer });
         }
+    }
+
+    #[cfg(test)]
+    fn proc_reads(&self) -> u64 {
+        self.shared.proc_reads.load(Ordering::Relaxed)
     }
 
     /// A closed session's transcript is followed no longer.
@@ -122,8 +138,30 @@ fn answer(shared: &Shared, job: &Job) -> Answer {
         (Query::GetTokens { session }, Some(s)) => {
             Answer::Tokens { session: session.clone(), tokens: tokens_of(shared, s) }
         }
+        (Query::ListProcesses { session }, Some(s)) => {
+            shared.proc_reads.fetch_add(1, Ordering::Relaxed);
+            let top = s.pid.unwrap_or(0);
+            let rows = s.pid.map_or_else(Vec::new, |root| processes(root, &s.id, job.commands));
+            Answer::Processes { session: session.clone(), top, rows }
+        }
         (_, None) => refused(q, "no session"),
     }
+}
+
+fn processes(root: u32, session: &str, commands: bool) -> Vec<ProcessRow> {
+    procs::list(root, session, commands)
+        .into_iter()
+        .map(|p| ProcessRow {
+            pid: p.pid,
+            ppid: p.ppid,
+            start: p.start,
+            name: p.name,
+            command: p.command.map(Secret),
+            cpu_ms: p.cpu_ms,
+            rss_kb: p.rss_kb,
+            left: p.left,
+        })
+        .collect()
 }
 
 fn tasks(shared: &Shared, visible: Option<&[Seen]>) -> Vec<haetty_proto::query::Task> {
@@ -332,6 +370,33 @@ mod tests {
             assert!(!inside("/w/repo/src/a.rs", &roots), "a path without a drive is not absolute on Windows");
             assert!(inside("C:/w/repo/src/a.rs", &roots), "either separator");
         }
+    }
+
+    fn ask(pool: &mut Pool, query: Query, session: Option<Seen>, commands: bool) -> Answer {
+        let (reply, rx) = crossbeam_channel::unbounded();
+        pool.ask(Job { req: 1, query, session, visible: None, commands, reply });
+        match rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+            DaemonMsg::Answer { answer, .. } => answer,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn processes_are_read_for_a_process_question_and_never_otherwise() {
+        let mut pool = Pool::new(std::env::temp_dir().join("haetty-no-such-state-dir"));
+        let own = Seen { id: "s-1".into(), pid: Some(std::process::id()), ..Seen::default() };
+        ask(&mut pool, Query::ListTasks, None, true);
+        ask(&mut pool, Query::GetTokens { session: "s-1".into() }, Some(own.clone()), true);
+        ask(&mut pool, Query::GetToolset { session: "s-1".into() }, Some(own.clone()), true);
+        ask(&mut pool, Query::ListProcesses { session: "gone".into() }, None, true);
+        assert_eq!(pool.proc_reads(), 0, "nothing under /proc is read before a question about processes");
+        let q = Query::ListProcesses { session: "s-1".into() };
+        let Answer::Processes { top, .. } = ask(&mut pool, q.clone(), Some(own), false) else { panic!() };
+        assert_eq!(top, std::process::id());
+        assert_eq!(pool.proc_reads(), 1);
+        let none = Seen { id: "s-2".into(), pid: None, ..Seen::default() };
+        let Answer::Processes { top, rows, .. } = ask(&mut pool, q, Some(none), true) else { panic!() };
+        assert_eq!((top, rows.len()), (0, 0));
     }
 
     #[test]
