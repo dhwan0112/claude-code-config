@@ -3,6 +3,7 @@
 # scripts/gate.sh when the checkout has it (stage T2 on), else the session's g.sh.
 D="$(dirname "$0")"
 . "$D/e.sh"
+bash "$D/msg-check.sh" "$1" || exit 1
 if [ -f scripts/gate.sh ]; then out=$(bash scripts/gate.sh 2>&1); else out=$(bash "$D/g.sh" 2>&1); fi
 mkdir -p /tmp/haetty-test; echo "$out" > /tmp/haetty-test/gate-last.log   # the whole output, for a failing step
 echo "$out" | grep -v "^test result: ok. 0 passed" | tail -24
