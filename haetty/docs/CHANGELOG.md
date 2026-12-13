@@ -1,5 +1,21 @@
 # Changelog
 
+## After 0.9.0: TS, the daemon on the tailnet (2026-12-13)
+
+Protocol 28 (a new `Via::Tailnet` in `Hello`): a window and a daemon of 0.9.0 refuse each other's `Hello`.
+
+**New:** a daemon can accept window connections on this machine's own Tailscale address (`tailnet-listen = on`,
+`observe`; off by default; `tailnet-port` 47501; `tailnet-allow` names the nodes, empty accepts nobody). It asks the
+installed tailscaled who the peer is and accepts only an untagged, unshared node of your own Tailscale user that the
+list names; a refusal says why (`tagged`, `shared`, `other user`, `not allowed`, `whois failed`, `own address`,
+`version`) and the log line has the node name and the reason only. `haetty status` has a line for the listener.
+`haetty remote tailnet-setup` shows a systemd user unit that starts the daemon at login and installs it on Enter; it
+prints `loginctl enable-linger` as your step and never runs it. This part is the daemon's; the window's side (the
+Hosts screen's connect, the `ts` mark) is the next part of TS. `docs/history/2026-12-13-ts.md`.
+
+**Windows:** unverified: nothing of TS is on Windows yet (the LocalAPI named pipe and the Task Scheduler entry are PW
+lines). Known problems: none.
+
 ## After 0.9.0: R6, R7 and test shells (2026-12-12)
 
 Not in the 0.9.0 candidate (`4abb43c`). Protocol 27, unchanged.

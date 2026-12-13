@@ -73,6 +73,7 @@ mod sidebar;
 mod tabnames;
 mod tabsets;
 mod tailnet;
+mod tailnet_setup;
 mod tasks;
 mod titlebar;
 mod tokens;
@@ -199,6 +200,8 @@ pub enum Command {
         host: String,
         activate: bool,
     },
+    /// `remote tailnet-setup` (stage TS, decision 33d): a systemd user unit for the daemon, on Enter.
+    RemoteTailnetSetup,
     SshList {
         json: bool,
     },
@@ -452,7 +455,9 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [c, a, h] if c == "install" && a == "--activate" && !h.starts_with('-') => {
                 Ok(Command::RemoteInstall { host: h.clone(), activate: true })
             }
-            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate]".into()),
+            [c] if c == "tailnet-setup" => Ok(Command::RemoteTailnetSetup),
+            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
+                .into()),
         },
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
@@ -964,6 +969,11 @@ fn main() {
                 &mut std::io::stdout(),
             );
             std::process::exit(code)
+        }
+        Command::RemoteTailnetSetup => {
+            init_log(None);
+            let stdin = std::io::stdin();
+            std::process::exit(tailnet_setup::run(&mut stdin.lock(), &mut std::io::stdout()))
         }
         Command::SshList { json } => {
             init_log(None);
