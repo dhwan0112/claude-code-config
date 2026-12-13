@@ -1,9 +1,10 @@
 //! Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in
 //! the state directory, `tabs/<NAME>.tsv`. One line per tab in order:
-//! `name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session`, tab-separated
+//! `name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts`, tab-separated
 //! (`custom` 1: the name was given by the person — older files lack it; `claude_args`: the arguments a `claude` typed
 //! in a shell tab was started with, kept for resuming it — older files lack it; `host` and `remote_session`: a tab of
-//! another machine's daemon and its session there, stage R2 — older files lack them);
+//! another machine's daemon and its session there, stage R2 — older files lack them; `ts`: the device's Tailscale address
+//! when that host was reached through the tailnet, stage TS — a reopen tries that way first);
 //! args are joined with U+001F; tabs, newlines and backslashes in fields are
 //! escaped. A `#` header line says what the file is.
 //!
@@ -34,6 +35,9 @@ pub struct SavedTab {
     pub host: String,
     /// That daemon's session id, reattached when it still runs there.
     pub remote_id: String,
+    /// The device's Tailscale address when the tab's host was reached through the tailnet (stage TS): a reopen tries
+    /// that way first.
+    pub ts: String,
 }
 
 /// Closed tabs kept for "Reopen a closed tab" (newest first).
@@ -94,14 +98,14 @@ pub fn path(dir: &Path, name: &str) -> PathBuf {
 
 pub fn format(name: &str, tabs: &[SavedTab]) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address\n",
         tabs.len()
     );
     for t in tabs {
         let args: Vec<String> = t.args.iter().map(|a| esc(a)).collect();
         let claude_args: Vec<String> = t.claude_args.iter().map(|a| esc(a)).collect();
         s.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&t.name),
             esc(&t.cwd),
             esc(&t.program),
@@ -111,7 +115,8 @@ pub fn format(name: &str, tabs: &[SavedTab]) -> String {
             u8::from(t.custom),
             claude_args.join("\u{1f}"),
             esc(&t.host),
-            esc(&t.remote_id)
+            esc(&t.remote_id),
+            esc(&t.ts)
         ));
     }
     s
@@ -140,6 +145,7 @@ pub fn parse(text: &str) -> Vec<SavedTab> {
                     .unwrap_or_default(),
                 host: f.get(8).map(|h| unesc(h)).unwrap_or_default(),
                 remote_id: f.get(9).map(|h| unesc(h)).unwrap_or_default(),
+                ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
             })
         })
         .collect()
@@ -236,6 +242,7 @@ mod tests {
             },
             host: if name.starts_with("two") { "me@pauli".into() } else { String::new() },
             remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
+            ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
         }
     }
 
@@ -319,6 +326,7 @@ mod tests {
             claude_args: vec![],
             host: String::new(),
             remote_id: String::new(),
+            ts: String::new(),
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),

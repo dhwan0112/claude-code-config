@@ -15,6 +15,7 @@ use super::{Tab, TabSpec, UserEvent, Win};
 use crate::bridges::{self, Connected, Link, State};
 use crate::config::{RemoteShell, SshHost};
 use crate::tabsets::SavedTab;
+use crate::tsway::Target;
 
 /// A tab's place on another machine.
 #[derive(Clone, Debug)]
@@ -157,6 +158,22 @@ impl Win {
 
     fn connect_link(&mut self, k: usize) {
         let host = self.links[k].host.clone();
+        self.links[k].ssh = self.cfg.ssh_host(&host).daemon;
+        match self.links[k].ts.clone() {
+            Some(target) if !std::mem::take(&mut self.links[k].skip_ts) => {
+                let (p, h) = (self.proxy.clone(), host);
+                self.links[k].start_ts(target, move |gen, r| {
+                    let _ = p.send_event(UserEvent::Link(h, gen, r));
+                });
+                self.log_link(k);
+            }
+            _ => self.connect_ssh(k),
+        }
+    }
+
+    fn connect_ssh(&mut self, k: usize) {
+        let host = self.links[k].host.clone();
+        self.links[k].trying_ts = false;
         let set = self.cfg.ssh_host(&host);
         let rc = crate::hosts::resolve(&host).is_some_and(|r| r.remote_command);
         let cmd = match crate::remote::bridge_command(&host, &set, false, rc) {
@@ -193,11 +210,17 @@ impl Win {
                 super::app_query::answers_to(&client, &self.proxy, Some(host.to_string()));
                 self.links[k].connected(client);
                 log::info!(
-                    "remote {}: connected, daemon pid {pid}, {} sessions",
+                    "remote {}: connected{}, daemon pid {pid}, {} sessions",
                     crate::hosts::short(host),
+                    if self.links[k].by_ts() { " over the tailnet" } else { "" },
                     live.len()
                 );
                 self.realize(host, &live);
+            }
+            Err(e) if self.links[k].trying_ts && self.links[k].ssh => {
+                log::info!("remote {}: the tailnet way gave no connection, trying ssh", crate::hosts::short(host));
+                self.links[k].said = e;
+                self.connect_ssh(k);
             }
             Err(e) => {
                 self.links[k].failed(&e, Instant::now());
@@ -365,7 +388,7 @@ impl Win {
             }
             return true;
         }
-        if key == "enter" && !ctrl && self.links[k].versions_differ() {
+        if key == "enter" && !ctrl && self.links[k].offers_install() {
             self.offer_install(&host);
             return true;
         }
@@ -403,7 +426,8 @@ impl Win {
     /// A saved remote tab of a tab set: a tab now, its session when its host's link is up (decision 20: without
     /// Enter). False when skipped.
     pub(super) fn open_saved_remote(&mut self, t: &SavedTab) -> bool {
-        if !self.cfg.ssh_host(&t.host).daemon {
+        let target = Target::parse(&t.ts, self.cfg.tailnet.port);
+        if !self.cfg.ssh_host(&t.host).daemon && target.is_none() {
             log::warn!(
                 "tab set: {} has no ssh-host.NAME.daemon = yes now; its tab is skipped",
                 crate::hosts::short(&t.host)
@@ -420,6 +444,10 @@ impl Win {
         let spec = saved_spec(t, &self.cfg.ssh_host(&t.host));
         match self.placeholder(&t.host, spec, id) {
             Ok(()) => {
+                if target.is_some() {
+                    let k = self.link_at(&t.host);
+                    self.links[k].ts = target;
+                }
                 self.realize_or_connect(&t.host);
                 true
             }

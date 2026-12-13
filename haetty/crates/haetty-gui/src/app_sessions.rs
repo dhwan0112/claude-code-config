@@ -208,6 +208,7 @@ impl Win {
                     claude_args: vec![],
                     host: host.to_string(),
                     remote_id: sid.clone(),
+                    ts: String::new(),
                 };
                 if self.open_saved_remote(&t) {
                     Ok(())
@@ -293,6 +294,7 @@ impl Win {
             claude_args: vec![],
             host: String::new(),
             remote_id: String::new(),
+            ts: String::new(),
         }
     }
 

@@ -77,6 +77,7 @@ mod tailnet_setup;
 mod tasks;
 mod titlebar;
 mod tokens;
+mod tsway;
 mod ui;
 mod updatecli;
 mod updater;

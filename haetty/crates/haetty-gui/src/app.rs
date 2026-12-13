@@ -1207,6 +1207,14 @@ impl Win {
             claude_args: t.claude.as_ref().filter(|c| c.via_proxy).map(|c| c.launch_args.0.clone()).unwrap_or_default(),
             host: t.remote.as_ref().map(|r| r.host.clone()).unwrap_or_default(),
             remote_id: t.remote.as_ref().filter(|r| r.known).map(|_| t.session.id.clone()).unwrap_or_default(),
+            ts: t
+                .remote
+                .as_ref()
+                .and_then(|r| self.link_of(&r.host))
+                .filter(|l| l.by_ts())
+                .and_then(|l| l.ts.as_ref())
+                .map(|t| t.addr.to_string())
+                .unwrap_or_default(),
         }
     }
 

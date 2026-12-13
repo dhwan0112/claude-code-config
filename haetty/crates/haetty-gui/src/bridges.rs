@@ -18,6 +18,8 @@ use haetty_proto::transport::Stream;
 use haetty_proto::wire::SessionInfo;
 use haetty_proto::{Client, Role};
 
+use crate::tsway::{self, Failure, Target, Way};
+
 pub const LOST_LINE: &str = "connection lost · reconnecting";
 pub const PING_EVERY: Duration = Duration::from_secs(15);
 pub const SILENT: Duration = Duration::from_secs(45);
@@ -55,6 +57,9 @@ pub fn verdict(text: &str) -> Verdict {
         ("Permission denied", "the login was refused"),
         ("Too many authentication failures", "the login was refused"),
     ];
+    if let Some(stops) = crate::tsway::text_stops(t) {
+        return if stops { Verdict::Stop(t.into()) } else { Verdict::Retry };
+    }
     if let Some((_, why)) = named.iter().find(|(n, _)| t.contains(n)) {
         return Verdict::Stop((*why).into());
     }
@@ -88,6 +93,18 @@ pub struct Link {
     pub was_up: bool,
     tty: Option<Tty>,
     pid: Arc<AtomicU32>,
+    /// The device's tailnet address: the way tried first, and the way a reopened tab set remembers (design/14 §14.14.5).
+    pub ts: Option<Target>,
+    /// The attempt in progress goes over the tailnet.
+    pub trying_ts: bool,
+    /// The next attempt goes straight to ssh (the tailnet way was just tried).
+    pub skip_ts: bool,
+    /// The way the link last connected through.
+    pub went: Way,
+    /// The host has an ssh bridge to fall back to (`ssh-host.NAME.daemon = yes`).
+    pub ssh: bool,
+    /// The last failure of the tailnet way, shown while the link waits to retry.
+    pub said: String,
     /// The console host of ssh's console, chosen as the daemon chooses a session's.
     #[cfg(windows)]
     console: haetty_core::PtyOptions,
@@ -107,6 +124,12 @@ impl Link {
             was_up: false,
             tty: None,
             pid: Arc::new(AtomicU32::new(0)),
+            ts: None,
+            trying_ts: false,
+            skip_ts: false,
+            went: Way::Ssh,
+            ssh: true,
+            said: String::new(),
             #[cfg(windows)]
             console: haetty_core::PtyOptions {
                 conpty_dir: Some(haetty_proto::paths::state_dir().join("conpty")),
@@ -135,10 +158,13 @@ impl Link {
             State::Up => None,
             State::Connecting if !self.prompt.trim().is_empty() => Some(format!("{h}: {}", self.prompt.trim())),
             State::Lost { .. } | State::Connecting if self.was_up => Some(LOST_LINE.into()),
+            State::Lost { .. } if !self.said.is_empty() => Some(format!("{} · retrying", self.said)),
             State::Lost { .. } | State::Connecting => Some(format!("{h}: connecting")),
-            State::Stopped(why) if self.versions_differ() => {
+            State::Stopped(why) if self.versions_differ() && self.ssh => {
                 Some(format!("{h}: {why} · Enter: haetty remote install {}", self.host))
             }
+            State::Stopped(why) if self.versions_differ() => Some(format!("{h}: {why} · update haetty on {h}")),
+            State::Stopped(why) if why.starts_with("refused by ") => Some(format!("{why} · Enter to retry")),
             State::Stopped(why) => Some(format!("{h}: {why} · Enter to retry")),
         }
     }
@@ -146,6 +172,16 @@ impl Link {
     /// Stopped because the remote haetty is another version (design/14 §14.8): Enter offers `haetty remote install`.
     pub fn versions_differ(&self) -> bool {
         matches!(&self.state, State::Stopped(w) if w.starts_with("remote haetty "))
+    }
+
+    /// Enter may offer `haetty remote install HOST`: another version, and ssh reaches the host.
+    pub fn offers_install(&self) -> bool {
+        self.versions_differ() && self.ssh
+    }
+
+    /// The link last connected through the tailnet.
+    pub fn by_ts(&self) -> bool {
+        self.went == Way::Ts
     }
 
     /// The state for the log: never the question's words.
@@ -180,6 +216,9 @@ impl Link {
     }
 
     pub fn failed(&mut self, why: &str, now: Instant) {
+        if self.trying_ts {
+            self.said = why.to_string();
+        }
         let shown =
             if self.prompt.trim().is_empty() { why.to_string() } else { format!("{} {why}", self.prompt.trim()) };
         self.client = None;
@@ -198,6 +237,8 @@ impl Link {
         self.state = State::Up;
         self.tries = 0;
         self.was_up = true;
+        self.went = if self.trying_ts { Way::Ts } else { Way::Ssh };
+        self.said.clear();
         self.prompt.clear();
         self.open = false;
         self.tty = None;
@@ -250,6 +291,7 @@ impl Link {
     ) {
         self.drop_attempt();
         self.state = State::Connecting;
+        self.trying_ts = false;
         let gen = self.gen;
         #[cfg(unix)]
         let mut prepared = with_tty(cmd, gen, said);
@@ -261,6 +303,23 @@ impl Link {
         let spawned = std::thread::Builder::new().name("haetty-link".into()).spawn(move || {
             let r = connect(prepared, &pid);
             done(gen, Connected(r));
+        });
+        if let Err(e) = spawned {
+            self.failed(&e.to_string(), Instant::now());
+        }
+    }
+
+    /// Starts the tailnet way to `target` off the UI thread; `done` gets the outcome with this attempt's number.
+    pub fn start_ts(&mut self, target: Target, done: impl FnOnce(u64, Connected) + Send + 'static) {
+        self.drop_attempt();
+        self.state = State::Connecting;
+        self.trying_ts = true;
+        let host = self.host.clone();
+        let gen = self.gen;
+        let spawned = std::thread::Builder::new().name("haetty-link-ts".into()).spawn(move || {
+            let r = tsway::connect(&target)
+                .and_then(|c| c.list_sessions().map(|l| (c, l)).map_err(|e| Failure::NoAnswer(e.to_string())));
+            done(gen, Connected(r.map_err(|f| tsway::failure_text(&host, &f))));
         });
         if let Err(e) = spawned {
             self.failed(&e.to_string(), Instant::now());
@@ -717,6 +776,37 @@ mod tests {
         l.state = State::Stopped("the login was refused".into());
         assert!(!l.versions_differ());
         assert_eq!(l.line().unwrap(), "pauli: the login was refused · Enter to retry");
+    }
+
+    #[test]
+    fn a_refusal_over_the_tailnet_stays_on_the_line_and_only_the_fixed_ones_stop() {
+        let mut l = Link::new("kim@pauli");
+        l.ts = Target::parse("100.64.0.2", 47501);
+        l.trying_ts = true;
+        let now = Instant::now();
+        l.failed("refused by pauli: not allowed", now);
+        assert!(matches!(l.state, State::Stopped(_)));
+        assert_eq!(l.line().unwrap(), "refused by pauli: not allowed · Enter to retry");
+        l.failed("refused by pauli: whois failed", now);
+        assert!(matches!(l.state, State::Lost { .. }));
+        assert_eq!(l.line().unwrap(), "refused by pauli: whois failed · retrying");
+        l.failed("no answer from pauli on the tailnet (timed out)", now);
+        assert_eq!(l.line().unwrap(), "no answer from pauli on the tailnet (timed out) · retrying");
+        assert_eq!(verdict("refused by pauli: tagged"), Verdict::Stop("refused by pauli: tagged".into()));
+        assert_eq!(verdict("refused by pauli: own address"), Verdict::Retry);
+    }
+
+    #[test]
+    fn another_version_without_ssh_says_to_update_there_and_offers_no_install() {
+        let mut l = Link::new("pauli.tail1.ts.net");
+        l.ssh = false;
+        let v = "remote haetty 0.7.1 (protocol 24), here 0.8.0 (protocol 25)";
+        l.failed(v, Instant::now());
+        assert!(l.versions_differ() && !l.offers_install());
+        assert_eq!(l.line().unwrap(), format!("pauli.tail1.ts.net: {v} · update haetty on pauli.tail1.ts.net"));
+        l.ssh = true;
+        assert!(l.offers_install());
+        assert!(l.line().unwrap().ends_with("· Enter: haetty remote install pauli.tail1.ts.net"));
     }
 
     #[test]
