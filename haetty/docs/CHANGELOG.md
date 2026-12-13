@@ -1,5 +1,24 @@
 # Changelog
 
+## After B29: TM, the process screen (2026-12-14)
+
+**Protocol 29:** a 0.9.0 or TS window and a TM daemon refuse each other with both versions.
+
+**New:**
+- **The Processes overlay** (Ctrl+Shift+K, the palette's "Processes", or the sidebar line) lists the focused session's
+  processes:
+  - name, pid, cpu, memory, and the command line for a Control window;
+  - processes that left the tree are still found by the session's `HAETTY_SESSION_ID`.
+- **Ending a process:** `x` sends TERM, and `x` again within 5 s sends KILL. The daemon checks again that the process
+  is that session's (start time, tree or marker), never the session's own program or the daemon, and only for the
+  person's key.
+- **The sidebar line:** `processes N` after the overlay was opened. Nothing is read while the overlay is closed.
+- **`haetty ps [--json] [SESSION]`**, and a read-only MCP tool `processes` (program names only).
+- Command lines go into no log or event record.
+
+**Windows:** unverified. It lists the session's job object and ends with `TerminateProcess`; it builds and is
+clippy-clean, but was not run (PW). Known problems: none.
+
 ## After D29: B29, Linux builds for glibc 2.35 (2026-12-13)
 
 - **The Linux binaries need glibc 2.35 at most** (was 2.43), so they start on Ubuntu 22.04 and 24.04, pauli
