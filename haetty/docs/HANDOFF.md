@@ -10,7 +10,8 @@ else to read and when).
   this session at the person's request, the signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
   It needs glibc 2.43: not pauli (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Stable (installed by the user):** kramers has **v0.8.0 (`e47b335`)** (seen read-only 2026-12-12:
-  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary; the person decided 2026-12-13 to install 0.9.0).
+  `~/.local/opt/haetty/0.8.0-e47b335eb44c`, the daemon is that binary; the person decided 2026-12-13 to install 0.9.0; its strict check passed and was rehearsed in a fake prefix in D29,
+  and the replacement waits for the person's short confirmation: [history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
   This line changes only when the user
   installs another.
 - **Pushed commits that fail the gate:** PW5's branch, 34 commits on Linux (merged 2026-12-12; fixed by `16fcf47`,
@@ -29,7 +30,8 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to TS (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+- **Done:** every stage up to TS, then D29 (fixes after TS: remote install checks glibc, `wait worker --host`
+  checks the version, the tailnet test flake; 2026-12-13) (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
