@@ -2,11 +2,14 @@
 //! the rule for who is accepted. Off by default.
 
 mod admit;
+mod listener;
 mod localapi;
 
 use std::net::IpAddr;
 
 pub use admit::{admit, in_tailnet, Denied, Policy, Reason};
+pub use listener::Provider;
+pub(crate) use listener::{start, Door, Handle};
 pub use localapi::{whois, ApiError, Status, Whois};
 
 /// `tailnet-listen`.
@@ -58,6 +61,11 @@ pub(crate) fn test_var(name: &str) -> Option<String> {
 fn test_var_in(get: impl Fn(&str) -> Option<String>, name: &str) -> Option<String> {
     get("HAETTY_TEST_TMP")?;
     get(name).filter(|v| !v.is_empty())
+}
+
+/// Whether a peer must lie in the tailnet's ranges (not under the test override of the addresses).
+pub(crate) fn ranges_apply() -> bool {
+    test_addrs().is_none()
 }
 
 /// The addresses a test puts in place of the status's (`HAETTY_TEST_TAILNET_ADDRS`, space or comma separated).

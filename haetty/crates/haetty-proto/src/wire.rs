@@ -18,7 +18,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 27;
+pub const VERSION: u32 = 28;
 /// Largest accepted frame; a bigger length closes the connection.
 pub const MAX_FRAME: usize = 32 << 20;
 
@@ -84,14 +84,39 @@ pub enum Role {
     Report,
 }
 
-/// How a connection reached the daemon (version 25; design/14 §14.5). A client always says `Direct`; `haetty
-/// bridge` replaces it with `Bridge` and its own environment, so a client behind a bridge cannot choose either.
+/// How a connection reached the daemon (version 25; design/14 §14.5, §14.14). A client always says `Direct`; `haetty
+/// bridge` replaces it with `Bridge` and its own environment, and the daemon's tailnet listener sets `Tailnet` itself
+/// (version 28), so a client behind a bridge or on the tailnet cannot choose either, and a `Hello` that claims
+/// `Tailnet` anywhere else is refused.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
 pub enum Via {
     #[default]
     Direct,
     /// Through `haetty bridge` (over SSH): the environment is the bridge's, given to sessions this connection creates.
     Bridge { env: Secret<Vec<(String, String)>> },
+    /// Through the daemon's own tailnet listener from the node `node` (its name without the tailnet suffix): the
+    /// sessions this connection creates get the daemon's environment.
+    Tailnet { node: String },
+}
+
+impl Via {
+    /// Whether the connection came from another machine (`Bridge` or `Tailnet`): the one question every rule that
+    /// treats a remote client differently asks, so that no rule can miss a way of reaching the daemon.
+    pub fn is_remote(&self) -> bool {
+        match self {
+            Via::Direct => false,
+            Via::Bridge { .. } | Via::Tailnet { .. } => true,
+        }
+    }
+
+    /// How the connection came, for a log line or a refusal.
+    pub fn way(&self) -> &'static str {
+        match self {
+            Via::Direct => "this machine",
+            Via::Bridge { .. } => "a bridge",
+            Via::Tailnet { .. } => "the tailnet",
+        }
+    }
 }
 
 /// Who produced an input message (DESIGN.md §3.7). While a session waits
@@ -1502,7 +1527,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26] {
+        for older in [25, 26, 27] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1515,7 +1540,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26) and this ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27) and this ({VERSION}) refuse each other"
             );
         }
 
@@ -1528,6 +1553,26 @@ mod tests {
         assert_eq!(read_hello(&mut &magic[..]).unwrap(), HelloRead::NotHello);
         let shown = format!("{:?}", Via::Bridge { env: Secret(vec![("K".into(), "secret".into())]) });
         assert!(!shown.contains("secret"), "{shown}");
+    }
+
+    #[test]
+    fn only_a_bridge_and_the_tailnet_are_remote_and_a_tailnet_hello_reads_back_with_its_node() {
+        assert!(!Via::Direct.is_remote());
+        assert!(Via::Bridge { env: Secret(vec![]) }.is_remote());
+        assert!(Via::Tailnet { node: "pauli".into() }.is_remote());
+        let hello = ClientMsg::Hello {
+            magic: MAGIC,
+            version: VERSION,
+            role: Role::Control,
+            name: "gui".into(),
+            via: Via::Tailnet { node: "pauli".into() },
+        };
+        let mut buf = vec![];
+        write_msg(&mut buf, &hello).unwrap();
+        assert_eq!(
+            read_hello(&mut &buf[..]).unwrap(),
+            HelloRead::Hello { role: Role::Control, name: "gui".into(), via: Via::Tailnet { node: "pauli".into() } }
+        );
     }
 
     fn snap(cols: u16, rows: u16, fill: &str) -> Snapshot {

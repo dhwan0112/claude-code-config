@@ -17,6 +17,7 @@ pub mod tailnet;
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -245,13 +246,20 @@ struct Cli {
     subs: HashMap<SessionId, Sub>,
     /// An observer that asked to follow the event log (`ReadEvents`).
     follows: bool,
-    /// Through `haetty bridge` (design/14 §14.5): the bridge's environment for the sessions it creates.
-    bridge: Option<Vec<(String, String)>>,
+    /// How the connection came (design/14 §14.5, §14.14): a remote one gets its sessions' environment from the
+    /// remote side, never from the client.
+    via: Via,
 }
 
 /// Binds the endpoint and serves until idle. `AddrInUse` means another
 /// daemon already runs (the caller should exit quietly).
 pub fn run(cfg: Config) -> io::Result<()> {
+    run_with(cfg, None)
+}
+
+/// [`run`] with the tailnet listener's settings (stage TS): `settings` is asked every 30 s, so a change of the
+/// config file reaches the running daemon. `None`: no listener, as [`run`].
+pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
@@ -268,22 +276,20 @@ pub fn run(cfg: Config) -> io::Result<()> {
     }
     let (tx, rx) = unbounded::<Ev>();
     let atx = tx.clone();
-    std::thread::Builder::new().name("haetty-accept".into()).spawn(move || {
-        let mut next: ClientId = 1;
-        loop {
-            match listener.accept() {
-                Ok(s) => {
-                    let id = next;
-                    next += 1;
-                    let tx = atx.clone();
-                    let _ = std::thread::Builder::new()
-                        .name(format!("haetty-client-{id}"))
-                        .spawn(move || client_reader(id, s, tx));
-                }
-                Err(e) => {
-                    log::error!("accept: {e}");
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+    let ids = Arc::new(AtomicU64::new(1));
+    let tailnet = settings.map(|s| tailnet::start(s, tx.clone(), ids.clone()));
+    std::thread::Builder::new().name("haetty-accept".into()).spawn(move || loop {
+        match listener.accept() {
+            Ok(s) => {
+                let id = ids.fetch_add(1, Ordering::Relaxed);
+                let tx = atx.clone();
+                let _ = std::thread::Builder::new()
+                    .name(format!("haetty-client-{id}"))
+                    .spawn(move || client_reader(id, s, tx, None));
+            }
+            Err(e) => {
+                log::error!("accept: {e}");
+                std::thread::sleep(Duration::from_millis(100));
             }
         }
     })?;
@@ -305,6 +311,7 @@ pub fn run(cfg: Config) -> io::Result<()> {
         next_health: Instant::now() + cfg.health_every,
         book: messages::Book::default(),
         queries: queries::Pool::new(cfg.state_dir.clone()),
+        tailnet,
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -343,25 +350,65 @@ pub fn spawn(cfg: Config) -> std::thread::JoinHandle<io::Result<()>> {
     std::thread::spawn(move || run(cfg))
 }
 
-fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>) {
-    let (role, name, via) = match read_hello(&mut s) {
-        Ok(HelloRead::Hello { role: Role::Report, via: Via::Bridge { .. }, .. }) => {
-            let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "Report is not accepted through a bridge".into() });
-            return;
-        }
-        Ok(HelloRead::Hello { role, name, via }) => (role, name, via),
-        Ok(HelloRead::Version(version)) => {
+/// Runs [`run_with`] on a thread (tests, embedding).
+pub fn spawn_with(cfg: Config, settings: Option<tailnet::Provider>) -> std::thread::JoinHandle<io::Result<()>> {
+    std::thread::spawn(move || run_with(cfg, settings))
+}
+
+fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<tailnet::Door>) {
+    let hello = read_hello(&mut s);
+    if let Some(d) = door.as_mut() {
+        d.settled();
+    }
+    let (role, name, via) = match (hello, &door) {
+        (Ok(HelloRead::Hello { via: Via::Tailnet { .. }, .. }), None) => {
             let _ = write_msg(
                 &mut s,
-                &DaemonMsg::Refused { reason: format!("protocol version {version}, daemon speaks {VERSION}") },
+                &DaemonMsg::Refused { reason: "a client cannot choose to come through the tailnet".into() },
             );
             return;
         }
-        _ => {
+        (Ok(HelloRead::Hello { role, name, .. }), Some(d)) => (role, name, d.via()),
+        (Ok(HelloRead::Hello { role, name, via }), None) => (role, name, via),
+        (Ok(HelloRead::Version(version)), door) => {
+            let reason = match door {
+                Some(d) => {
+                    d.refused("version");
+                    haetty_proto::client::version_refusal()
+                }
+                None => format!("protocol version {version}, daemon speaks {VERSION}"),
+            };
+            let _ = write_msg(&mut s, &DaemonMsg::Refused { reason });
+            return;
+        }
+        (_, door) => {
+            if let Some(d) = door {
+                d.refused("no hello");
+            }
             let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "expected Hello".into() });
             return;
         }
     };
+    if role == Role::Report && via.is_remote() {
+        if let Some(d) = &door {
+            d.refused("report");
+        }
+        let _ =
+            write_msg(&mut s, &DaemonMsg::Refused { reason: format!("Report is not accepted through {}", via.way()) });
+        return;
+    }
+    if role != Role::Observe && door.as_ref().is_some_and(tailnet::Door::observe_only) {
+        if let Some(d) = &door {
+            d.refused("observe only");
+        }
+        let _ = write_msg(
+            &mut s,
+            &DaemonMsg::Refused {
+                reason: "this daemon carries Observe only on the tailnet (tailnet-listen = observe)".into(),
+            },
+        );
+        return;
+    }
     let Ok(mut w) = s.try_clone() else { return };
     if write_msg(&mut w, &DaemonMsg::Welcome { version: VERSION, daemon_pid: std::process::id() }).is_err() {
         return;
@@ -432,6 +479,8 @@ struct Daemon {
     book: messages::Book,
     /// The answers to `Query`, off the main loop (stage R3).
     queries: queries::Pool,
+    /// The tailnet listener's manager (stage TS); it stops when the daemon does.
+    tailnet: Option<tailnet::Handle>,
 }
 
 impl Daemon {
@@ -440,7 +489,7 @@ impl Daemon {
     fn run(&mut self, rx: Receiver<Ev>, idle_exit: Option<Duration>) {
         let mut idle_since = Instant::now();
         loop {
-            let busy = !self.sessions.is_empty() || !self.clients.is_empty();
+            let busy = self.occupied();
             let mut wait = self.next_health.saturating_duration_since(Instant::now());
             if let (false, Some(d)) = (busy, idle_exit) {
                 wait = wait.min(d.saturating_sub(idle_since.elapsed()));
@@ -459,13 +508,20 @@ impl Daemon {
                 self.health_line();
                 self.next_health = Instant::now() + self.health_every;
             }
-            if !self.sessions.is_empty() || !self.clients.is_empty() {
+            if self.occupied() {
                 idle_since = Instant::now();
             } else if idle_exit.is_some_and(|d| idle_since.elapsed() >= d) {
                 log::info!("no sessions and no clients: exiting");
                 return;
             }
         }
+    }
+
+    /// Sessions, clients, or a tailnet listener that is set (on or observe): the daemon does not exit when idle.
+    fn occupied(&self) -> bool {
+        !self.sessions.is_empty()
+            || !self.clients.is_empty()
+            || self.tailnet.as_ref().is_some_and(tailnet::Handle::wanted)
     }
 
     fn health_sample(&self) -> HealthSample {
@@ -601,13 +657,14 @@ impl Daemon {
     fn handle(&mut self, ev: Ev) {
         match ev {
             Ev::Hello(id, role, name, via, tx) => {
-                let bridge = match via {
-                    Via::Direct => None,
-                    Via::Bridge { env } => Some(env.0),
-                };
-                let through = if bridge.is_some() { " through a bridge" } else { "" };
-                log::info!("client {id} ({name}) connected as {role:?}{through}");
-                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, bridge });
+                match &via {
+                    Via::Direct => log::info!("client {id} ({name}) connected as {role:?}"),
+                    Via::Bridge { .. } => log::info!("client {id} ({name}) connected as {role:?} through a bridge"),
+                    Via::Tailnet { node } => {
+                        log::info!("client {id} ({name}) connected as {role:?} through the tailnet ({node})")
+                    }
+                }
+                self.clients.insert(id, Cli { role, name, tx, subs: HashMap::new(), follows: false, via });
             }
             Ev::Gone(id) => {
                 if let Some(c) = self.clients.remove(&id) {
@@ -782,7 +839,7 @@ impl Daemon {
         match m {
             ClientMsg::Hello { .. } => {}
             ClientMsg::ListSessions => {
-                let reduce = self.clients.get(&c).is_some_and(|cl| cl.role == Role::Observe && cl.bridge.is_some());
+                let reduce = self.clients.get(&c).is_some_and(|cl| cl.role == Role::Observe && cl.via.is_remote());
                 let mut v: Vec<SessionInfo> = self
                     .sessions
                     .iter()
@@ -814,8 +871,11 @@ impl Daemon {
                 self.reply(c, DaemonMsg::Sessions(v));
             }
             ClientMsg::Create { req, mut spec } => {
-                if let Some(env) = self.clients.get(&c).and_then(|cl| cl.bridge.clone()) {
-                    spec.env = env;
+                if let Some(cl) = self.clients.get(&c).filter(|cl| cl.via.is_remote()) {
+                    spec.env = match &cl.via {
+                        Via::Bridge { env } => env.0.clone(),
+                        _ => haetty_proto::bridge::environment(),
+                    };
                 }
                 self.create(c, req, spec)
             }

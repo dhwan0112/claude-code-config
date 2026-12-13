@@ -15,7 +15,8 @@ pub fn daemon() -> i32 {
             return 1;
         }
     };
-    match haetty_daemon::run(cfg) {
+    let settings: haetty_daemon::tailnet::Provider = Box::new(|| crate::config::reread(&[]).0.tailnet);
+    match haetty_daemon::run_with(cfg, Some(settings)) {
         Ok(()) => 0,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log::info!("daemon: {e}; exiting");

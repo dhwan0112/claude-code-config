@@ -488,6 +488,21 @@ impl Stream {
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
+    /// Speaks over a TCP connection; [`Stream::shutdown`] (or the last clone's drop) closes both directions.
+    pub fn tcp(s: std::net::TcpStream) -> io::Result<Stream> {
+        let (r, w, end) = (s.try_clone()?, s.try_clone()?, s);
+        let ender: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = end.shutdown(std::net::Shutdown::Both);
+        });
+        let p = Pipes {
+            r: Mutex::new(Box::new(r)),
+            w: Mutex::new(Some(Box::new(w))),
+            ender: Mutex::new(Some(ender)),
+            pid: None,
+        };
+        Ok(Stream(Inner::Pipes(Arc::new(p))))
+    }
+
     /// Speaks over a started child's standard output and input; [`Stream::shutdown`] (or the last clone's drop) ends
     /// the child by its PID.
     pub fn child(mut c: std::process::Child) -> io::Result<Stream> {

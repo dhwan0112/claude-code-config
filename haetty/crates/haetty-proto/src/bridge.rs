@@ -74,6 +74,9 @@ pub fn serve(
     let (role, name) = match read_hello(&mut input)? {
         HelloRead::Version(_) => return refuse(&mut output, version_refusal()),
         HelloRead::NotHello => return refuse(&mut output, "expected Hello".into()),
+        HelloRead::Hello { via: Via::Tailnet { .. }, .. } => {
+            return refuse(&mut output, "a client cannot choose to come through the tailnet".into())
+        }
         HelloRead::Hello { role: Role::Report, .. } => {
             return refuse(&mut output, "Report is not accepted through a bridge".into())
         }
