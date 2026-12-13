@@ -264,7 +264,7 @@ fn dial_from(src: &str, dst: SocketAddr) -> std::io::Result<TcpStream> {
     };
     let size = std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t;
     unsafe {
-        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM, 0);
+        let fd = libc::socket(libc::AF_INET, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0);
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -367,7 +367,8 @@ fn every_kind_of_peer_that_is_not_the_person_s_allowed_node_is_refused_with_its_
         ("127.0.0.9", "whois failed", "unknown"),
         ("127.0.0.10", "whois failed", "unknown"),
     ] {
-        assert_eq!(rig.refused_with(src, Role::Control), reason, "{src}");
+        let got = rig.refused_with(src, Role::Control);
+        assert_eq!(got, reason, "{src}\nLOG:\n{}", rig.log());
         let end = Instant::now() + Duration::from_secs(5);
         while !rig.refusals().iter().any(|l| l.ends_with(&format!(" ({node}): {reason}"))) {
             assert!(Instant::now() < end, "{src}: no line for {node} {reason}: {:?}", rig.refusals());

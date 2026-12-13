@@ -11,5 +11,10 @@ GIT_TERMINAL_PROMPT=0 timeout 120 git push -q origin main 2>&1 | tail -2
 git status -sb | head -1
 # The mirror copies the working tree: only what is committed goes (a file changed outside haetty/ would go too).
 if [ -z "$HAETTY_DROPBOX" ]; then echo "no Dropbox mirror on this machine"
-elif [ -n "$(git status --porcelain)" ]; then echo "NOT MIRRORED: the main checkout has uncommitted changes"; git status --porcelain | head -5
+elif [ -n "$(git status --porcelain)" ]; then
+  echo "the main checkout has uncommitted changes (left as they are); mirroring a clean copy of $(git rev-parse --short HEAD)"
+  git status --porcelain | head -5
+  T=$(mktemp -d); git worktree add -q --detach "$T/c" HEAD
+  CCC_DROPBOX=$HAETTY_DROPBOX bash "$T/c/tools/mirror-dropbox.sh" || echo "NOT MIRRORED: the mirror of the clean copy failed"
+  git worktree remove --force "$T/c"; rmdir "$T"
 else CCC_DROPBOX=$HAETTY_DROPBOX bash tools/mirror-dropbox.sh; fi

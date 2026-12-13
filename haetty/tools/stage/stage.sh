@@ -24,7 +24,8 @@ PY
 Remaining: %s
 (Also commits HANDOFF records pending on main, if any.)
 " "$NAME" "$REM" > /tmp/stage-msg.txt
-  bash $S/c.sh /tmp/stage-msg.txt | grep -E "GATE|NOT COMMITTED|^[0-9a-f]{7} "
+  out=$(bash $S/c.sh /tmp/stage-msg.txt); grep -E "GATE|NOT COMMITTED|^[0-9a-f]{7} " <<< "$out"
+  grep -q "NOT COMMITTED" <<< "$out" && { echo "STAGE NOT STARTED: the gate failed (HANDOFF's in-progress line stays uncommitted in the main checkout)"; exit 1; }
   bash $S/push.sh
   mkdir -p $WTROOT
   git -C $M worktree add -q -b haetty/$NAME $WTROOT/$NAME main

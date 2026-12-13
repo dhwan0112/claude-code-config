@@ -10,9 +10,9 @@ All in `tools/stage/` (they were in the session folders until H3, so a new sessi
 
 | script | what it does |
 |---|---|
-| `stage.sh start NAME "remaining work"` | on main: the in-progress line in HANDOFF (gated, pushed), then the worktree `$HAETTY_WTROOT/NAME` (`~/projects/claude-code-config-wt/NAME`) on the branch `haetty/NAME` |
+| `stage.sh start NAME "remaining work"` | on main: the in-progress line in HANDOFF (gated, pushed), then the worktree `$HAETTY_WTROOT/NAME` (`~/projects/claude-code-config-wt/NAME`) on the branch `haetty/NAME`; stops if that gate fails |
 | `c.sh MSGFILE` | the gate (`scripts/gate.sh`), then the commit of the haetty tree with that message; no commit if the gate fails |
-| `push.sh` | check-range (`tools/check-range.sh`), the push of main, the Dropbox mirror (skipped, with a line, while the main checkout has uncommitted files) |
+| `push.sh` | check-range (`tools/check-range.sh`), the push of main, the Dropbox mirror (of a clean copy of `HEAD`, with a line, while the main checkout has uncommitted files; those stay as they are) |
 | `stage.sh finish` | fast-forward main to the stage branch, `push.sh`, remove the worktree and the branch |
 | `e.sh`, `g.sh` | sourced helpers: the toolchain and the cargo target directory; the gate fallback |
 
