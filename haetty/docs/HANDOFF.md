@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage TS (branch `haetty/TS`, worktree `~/projects/claude-code-config-wt/TS`). Remaining: decisions 33/33a-d and TS-1..4 recorded; LocalAPI client and admission; the daemon's tailnet listener (TS-1..3); the window's TS-first Enter, ts mark, refusal lines (TS-4); haetty remote tailnet-setup; fake-LocalAPI tests and e2e; a 0.8.0 remote from 0.9.0 checked
+
 ## 1. Current state
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
