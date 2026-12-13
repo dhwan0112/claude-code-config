@@ -80,6 +80,8 @@ gives what only Windows can show one line in PW's list in HANDOFF "Next session"
 - Nothing heavy runs while a registered night run is on (HANDOFF names them).
 - The stable haetty on the development machine (its instance, its daemon, `~/.local/opt/haetty`) gets no command
   from a stage: tests run in dev instances (`tools/dev-run.sh`) and test run directories only.
+  The one exception is replacing its binary under CLAUDE.md's strict check, with the person's short confirmation for
+  that replacement (RULES #17, the person 2026-12-13).
 - `stage.sh start` wants `haetty/` clean on main; files changed elsewhere in the repository are left alone (and
   hold the Dropbox mirror back until they are committed or reverted).
 - Real Claude Code runs are few and short (quota). A test that needs one says so in its record.

@@ -111,7 +111,8 @@ The installer (`tools\install-stable.ps1`) has no option for this build yet and 
 
 ## Dev → stable
 
-Only you replace the stable binary. The steps:
+You replace the stable binary, or a Claude session does after the strict check of CLAUDE.md (signature, asset
+sha256, tests, soak) and your short confirmation for that replacement (changed 2026-12-13). The steps:
 
 1. **Candidate.** A commit on `main` whose own build passed everything:
    - the gate;

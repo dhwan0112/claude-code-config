@@ -24,10 +24,13 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - Permission questions: only a key the person pressed in the window answers one. haetty, its command line, its MCP
   server and remote parties (CLI over SSH, a bridge, observers) never answer them.
 - The stable instance: no command to, signal to or write into the stable haetty, its daemon, `~/.local/opt/haetty`
-  or the stable config (it hosts this very session). New builds run only as `HAETTY_INSTANCE=dev`
-  (`tools/dev-run.sh`). Processes of dev builds and tests are stopped by PID or their own socket, never by name.
-  Installing or replacing the stable binary is the user's job only; the in-app update runs only from the person's
-  input in the settings panel, and a Claude session never applies, restarts into or rolls back an update.
+  or the stable config (it hosts this very session), except the checked replacement below. New builds run only as
+  `HAETTY_INSTANCE=dev` (`tools/dev-run.sh`). Processes of dev builds and tests are stopped by PID or their own
+  socket, never by name. The in-app update runs only from the person's input in the settings panel, and a Claude
+  session never applies or restarts into an in-app update.
+- Replacing the stable binary (2026-12-13): only after a strict check passed (the manifest's minisign signature, the
+  asset's sha256, the release commit's tests, both soaks) and the person's short confirmation each time; backup →
+  replace → `--version` check → back to the backup on failure (RULES #17). Nothing running is stopped.
 - Tags, signing, releases: do not push, tag or publish without asking. A tag needs the full Linux candidate check
   (`tools/candidate-check.sh`, the short soak included) and check-range with 0 failing. A Claude session never
   signs a release and never creates, uploads to or deletes a GitHub release, drafts included (`gh release`: only

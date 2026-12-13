@@ -632,6 +632,8 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
   observing `--settings`). No typed text, prompts, file contents or selected text in logs.
 - Stable: no command to and no write into this machine's stable haetty, its daemon, `~/.local/opt/haetty` or the
   stable config. Installing, replacing, applying updates, tagging, signing and publishing releases are the person's.
+  (Changed by the person on 2026-12-13: a session replaces the stable binary after the strict check and the
+  person's short confirmation, CLAUDE.md; applying updates, tags, signatures and releases stay the person's.)
   A Claude session never creates, uploads to or deletes a GitHub release, drafts included (`gh release`: only `view`
   and `list`; 2026-11-22).
   Processes: only dev and test ones, by PID or their own socket (never killed by name).
