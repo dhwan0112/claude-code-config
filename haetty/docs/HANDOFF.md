@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage B29 (branch `haetty/B29`, worktree `~/projects/claude-code-config-wt/B29`). Remaining: design/16 item 29 (decided 2026-12-13): a Linux build against glibc 2.35 with Zig, the gate check of the binary's highest GLIBC_ need (floor 2.35), objdump record; then TM (decisions 22-28, TM-1/TM-2 approved) in its own stage
+
 ## 1. Current state
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
