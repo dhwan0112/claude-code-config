@@ -43,6 +43,11 @@ elf=$(command -v xdotool || true)
 if [ -n "$elf" ] && readelf -d "$elf" | grep -q 'libX11'; then
   ok "$([ "$(shape HAETTY_SHAPE_ELF="$elf")" = 1 ] && grep -q libX11 "$HAETTY_RUN/out" && echo 1)" "an ELF that needs libX11 fails"
 fi
+if [ -x /bin/true ] && readelf -V /bin/true 2> /dev/null | grep -q 'GLIBC_2\.34'; then
+  ok "$([ "$(shape HAETTY_SHAPE_ELF=/bin/true HAETTY_SHAPE_GLIBC=2.33)" = 1 ] && grep -q "true needs glibc 2.34, above the floor 2.33" "$HAETTY_RUN/out" && echo 1)" "an ELF that needs a glibc above the floor fails"
+  shape HAETTY_SHAPE_ELF=/bin/true HAETTY_SHAPE_GLIBC=2.35 > /dev/null
+  ok "$(grep -q "above the floor" "$HAETTY_RUN/out" || echo 1)" "an ELF at or below the floor passes the glibc check"
+fi
 dll=$(ls /usr/lib/gcc/x86_64-w64-mingw32/*/libstdc++-6.dll 2> /dev/null | head -1)
 if [ -n "$dll" ]; then
   ok "$([ "$(shape HAETTY_SHAPE_EXE="$dll")" = 1 ] && grep -q libgcc_s_seh-1.dll "$HAETTY_RUN/out" && echo 1)" "a PE that loads a mingw DLL fails"

@@ -63,6 +63,8 @@ LIN=$TARGET_DIR/x86_64-unknown-linux-gnu/dist WIN=$TARGET_DIR/x86_64-pc-windows-
 for b in "$LIN/haetty" "$WIN/haetty.exe"; do
   if grep -aqE 'TEST-ONLY|RWRURVNUT05M' "$b"; then die "$b holds the TEST-ONLY key or CA: not a release build"; fi
 done
+HAETTY_SHAPE_ELF="$LIN/haetty $LIN/haetty-headless" HAETTY_SHAPE_EXE="$WIN/haetty.exe $WIN/haetty-headless.exe" \
+  bash "$PROJECT/tools/check-build-shape.sh" "$TARGET_DIR" || die "the release's build shape or glibc floor failed"
 DOCS="LICENSE THIRD-PARTY-NOTICES.md"
 
 # Linux: ustar, owner 0, the commit's time, sorted names, gzip without a name or time.

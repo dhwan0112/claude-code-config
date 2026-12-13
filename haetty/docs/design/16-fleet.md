@@ -334,6 +334,19 @@ Numbered after design/14 §14.12's 21.
 
     **Recommendation: (a).** Stage TM.
 
+**Decided 2026-12-13** (the person, 21:28 KST, all as recommended):
+- 22 (a);
+- 23 (a);
+- 24 (a);
+- 25 (b) first, then (a);
+- 26 (a);
+- 27 (a);
+- 28 (a).
+
+Approvals:
+- TM-1 and TM-2 are given.
+- FL-1·2, R8-1…3 and AD-1 are not given yet.
+
 Added 2026-12-12 (the person's decisions of 2026-12-08, given to this session on 2026-12-12). These are design items
 only: nothing is decided or built yet. Each becomes a stage only when the person says so.
 
@@ -363,6 +376,11 @@ only: nothing is decided or built yet. Each becomes a stage only when the person
       - Done in D29 (2026-12-13) without a floor: `remote install` reads the release binary's highest `GLIBC_`
         need from its ELF version table and the host's `getconf GNU_LIBC_VERSION` (or `ldd --version`), and refuses a
         host below that need before the plan's Enter. The build way (a)–(c) and the gate's floor wait for the person.
+    - **Decided 2026-12-13** (the person, 21:28 KST), for the binary's glibc only:
+      - Way (a): a Zig build against an older glibc (`x86_64-linux-gnu.2.35`).
+      - Floor 2.35: the gate fails when the binary's highest `GLIBC_` need is above it.
+      - If 2.35 cannot be met, the reason is recorded and 2.39 is used.
+      - The feature list in `Hello` (the first part of this item) is not decided.
 30. **`haetty skill install`.**
     - **What it does:** a command that writes a Claude Code skill (`SKILL.md` plus its references) teaching Claude
       haetty's own commands: `task new`, `handoff`, `wait`, `workers`, `ask`, `send`, `events`, `screen`,
