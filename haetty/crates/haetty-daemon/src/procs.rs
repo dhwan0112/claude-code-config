@@ -202,6 +202,9 @@ mod sys {
         if st.start != start {
             return Err("that process id belongs to another process now".into());
         }
+        if st.state == 'Z' {
+            return Err("that process has already ended".into());
+        }
         let mut at = st;
         for _ in 0..MAX_DEPTH {
             if at.ppid == root {
@@ -463,6 +466,29 @@ mod tests {
         assert!(check(me, "s-unit-a", 1, 1, 0).is_err());
         assert!(list(me, "s-unit-a", false).iter().all(|r| r.command.is_none()));
         reap(child);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_child_that_ended_but_is_not_reaped_yet_is_refused() {
+        let mut child = Command::new("sleep").arg("62").spawn().unwrap();
+        let me = std::process::id();
+        let row = list(me, "s-unit-z", false).into_iter().find(|r| r.pid == child.id()).expect("the child is listed");
+        child.kill().unwrap();
+        let zombie = || {
+            std::fs::read_to_string(format!("/proc/{}/stat", row.pid))
+                .is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')))
+        };
+        for _ in 0..100 {
+            if zombie() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(zombie(), "the child waits to be reaped");
+        assert!(check(me, "s-unit-z", row.pid, row.start, 0).unwrap_err().contains("already ended"));
+        assert!(list(me, "s-unit-z", false).iter().all(|r| r.pid != row.pid));
+        child.wait().unwrap();
     }
 
     #[cfg(target_os = "linux")]
