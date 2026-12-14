@@ -1,6 +1,59 @@
 # Changelog
 
-## After B29: TM, the process screen (2026-12-14)
+## 0.10.0 (2026-12-14, candidate)
+
+**Protocol 29** (TS raised it to 28, TM to 29). A 0.9.x daemon and 0.10.0 windows and commands refuse each other
+with both versions, so update every machine that runs a remote daemon. Stages: PW5's Windows work, R6, R7, TS, D29,
+B29 and TM (records in `docs/history/`, 2026-12-06 to 2026-12-14; details in the "In 0.10.0" sections below).
+
+**Linux: glibc 2.35 or newer** (B29). The Linux binaries are linked for glibc 2.35, so they start on Ubuntu 22.04
+and 24.04 (0.9.0 needed 2.43). The gate and `release.sh` fail a binary that needs more. `haetty remote install HOST`
+reads the host's glibc and refuses a host older than the binary needs, before anything is copied (D29).
+
+**New: the daemon on the tailnet** (TS).
+- **Settings:** `tailnet-listen = on | observe` (off by default), `tailnet-port` (47501), `tailnet-allow`.
+- **Who is admitted:** the installed tailscaled is asked who the peer is. Only your own untagged, unshared devices
+  named in `tailnet-allow` are admitted, and a refusal names its reason.
+- **In the window:** Enter on a Tailscale device of the Hosts screen tries the tailnet first, then the ssh bridge. The
+  tab has a dim `ts`.
+- **`haetty remote tailnet-setup`** installs a systemd user unit on Enter. `loginctl enable-linger` is yours to run.
+
+**New: the process screen** (TM).
+- Ctrl+Shift+K or the palette's "Processes" lists the focused session's processes. Processes that left the tree are
+  found by the session's id.
+- `x` ends the selected one: TERM, and `x` again within 5 s sends KILL. The daemon checks it is that session's and
+  never its own program.
+- A sidebar line `processes N`, `haetty ps [--json]` and a read-only MCP tool `processes`. Nothing is read while the
+  overlay is closed.
+
+**New: remote work** (R7). `haetty task new --host HOST`, `handoff --host` and `wait worker --host` run the remote's
+own haetty over your ssh, after a version check. Workers lists every connected machine's tasks, and the palette has
+"New task on host…". R6 measured the bridge: under 2 ms added per key, 2–4 KB/s for an idle tab.
+
+**New on Windows** (PW5).
+- `haetty bridge` runs on Windows, so a Windows machine can be a remote.
+- `ssh-host.NAME.shell = posix | cmd | powershell`.
+- A remote tab's ssh questions are answered on its line.
+- No console windows for ssh, tailscale and git helpers.
+- Claude Code's folder is taken from `CLAUDE_CONFIG_DIR`, then `USERPROFILE`, then `HOME`.
+
+**Fixes and tests.** Tests that start shells get a home of their run, and no test can start the installed Claude
+Code. Two flaky tests were fixed (the tailnet refusals test's inherited socket, the process-end test), and an end
+request for a process that has ended but is not reaped yet is refused.
+
+**Windows: verified:** PW5's items on Windows 11 (the gate, `ssh.ps1`, `tailscale.ps1`, `remote.ps1`, `bridge.ps1`
+and the others listed below). **Unverified:**
+- the window halves of PW5;
+- R7's `--host` from a Windows window;
+- TS's tailnet way from a Windows window (the listener is not on Windows yet);
+- TM's job-object listing and `TerminateProcess`;
+- the new reference frames (`remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`,
+  `processes-*`, `workers-host`).
+
+**Known problems:** PW5's Windows list below (a tab closed while its shell starts can leave a console host behind; the
+OSC 7501 probe under Windows' own console host).
+
+## In 0.10.0: TM, the process screen (2026-12-14)
 
 **Protocol 29:** a 0.9.0 or TS window and a TM daemon refuse each other with both versions.
 
@@ -19,7 +72,7 @@
 **Windows:** unverified. It lists the session's job object and ends with `TerminateProcess`; it builds and is
 clippy-clean, but was not run (PW). Known problems: none.
 
-## After D29: B29, Linux builds for glibc 2.35 (2026-12-13)
+## In 0.10.0: B29, Linux builds for glibc 2.35 (2026-12-13)
 
 - **The Linux binaries need glibc 2.35 at most** (was 2.43), so they start on Ubuntu 22.04 and 24.04, pauli
   included.
@@ -32,7 +85,7 @@ clippy-clean, but was not run (PW). Known problems: none.
 
 **Windows:** not affected (the Windows build is unchanged). Known problems: none.
 
-## After TS: D29, fixes (2026-12-13)
+## In 0.10.0: D29, fixes (2026-12-13)
 
 - **`haetty remote install HOST`** now checks the host's glibc before the plan's Enter.
   - It reads the highest `GLIBC_` version the release's `haetty` needs from the ELF file itself, and asks the host
@@ -52,7 +105,7 @@ clippy-clean, but was not run (PW). Known problems: none.
 **Windows:** unverified. The glibc reader is plain byte parsing and builds for Windows (clippy, `x86_64-pc-windows-gnu`),
 but `remote install` from a Windows window was not run. Known problems: none.
 
-## After 0.9.0: TS, the daemon on the tailnet (2026-12-13)
+## In 0.10.0: TS, the daemon on the tailnet (2026-12-13)
 
 **Protocol 28** (TS): a 0.9.0 daemon and a TS window or command refuse each other with both versions. Stage TS
 (`docs/history/2026-12-13-ts.md`, design/14 §14.14, decision 33).
@@ -78,9 +131,9 @@ replace the stable binary only after the strict check and the person's confirmat
 Not on Windows yet: the listener (LocalAPI named pipe, Wintun address, firewall) and `tailnet-setup`'s Task
 Scheduler entry. Known problems: none.
 
-## After 0.9.0: R6, R7 and test shells (2026-12-12)
+## In 0.10.0: R6, R7 and test shells (2026-12-12)
 
-Not in the 0.9.0 candidate (`4abb43c`). Protocol 27, unchanged.
+Not in the 0.9.0 candidate (`4abb43c`). Protocol 27 then.
 
 **New:** `haetty task new --host HOST`, `haetty handoff --host HOST` and `haetty wait worker ID --host HOST` run the
 remote's own `haetty` over the person's ssh (refused before anything runs when the host has no daemon entry, another
@@ -99,7 +152,7 @@ started the real Claude Code (RULES #151, `docs/history/2026-12-12-test-shells.m
 **Windows:** verified: nothing of R6 or R7 on Windows (Linux only). Unverified: `--host` and "New task on host…"
 from a Windows window, R6's figures there (PW lines). Known problems: none.
 
-## After 0.9.0: Windows work (branch `windows/2026-12-06-pw5`, merged 2026-12-12)
+## In 0.10.0: Windows work (branch `windows/2026-12-06-pw5`, merged 2026-12-12)
 
 The Windows PC's fifth session (`docs/history/2026-12-06-pw5.md`), on `main` at `6682981` with `8503d51` merged;
 merged by kramers after the 0.9.0 candidate (`4abb43c`), so not in 0.9.0; the next version carries it. Checked on Windows 11 (build 26300) with haetty built natively there.

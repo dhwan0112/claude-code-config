@@ -345,7 +345,7 @@ Numbered after design/14 §14.12's 21.
 
 Approvals:
 - TM-1 and TM-2 are given.
-- FL-1·2, R8-1…3 and AD-1 are not given yet.
+- FL-1·2, R8-1…3 and AD-1 were given on 2026-12-14 (the person, before stage FL).
 
 Added 2026-12-12 (the person's decisions of 2026-12-08, given to this session on 2026-12-12). These are design items
 only: nothing is decided or built yet. Each becomes a stage only when the person says so.
