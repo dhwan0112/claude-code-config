@@ -147,7 +147,7 @@ waitlog "git (on test-r): 1 changed" 1 60 && ok "R3: the remote tab's git line i
 shot r3-e2e-remote-sidebar
 
 # 2. The remote program keeps running while the connection is down; the tab says so; keys typed then never arrive.
-typ "while :; do date +%s%N > $W/tick; sleep 0.2; done &"; key Return; sleep 1
+typ "while :; do date +%s%N > $W/tick; sleep 0.2; done & echo \$! > $W/tick.pid"; key Return; sleep 1
 RPID=$(rfield "$RS" pid)
 CH=$(pgrep -P $SP)
 kill $SP; haetty_reap 10 $SP
@@ -238,6 +238,8 @@ sleep 1; [ "$(ls $W/in/*.args | wc -l)" = "$NA" ] && ok "R4: no ssh was run to l
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 ( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )
+TP=$(cat $W/tick.pid 2>/dev/null); [ -n "$TP" ] && kill "$TP" 2>/dev/null && haetty_reap 5 "$TP"
+sleep 0.5; t3=$(cat $W/tick 2>/dev/null); sleep 0.6; [ -n "$TP" ] && [ "$(cat $W/tick 2>/dev/null)" = "$t3" ] && ok "the remote tab's background loop is stopped by its pid" || bad "loop" "$TP"
 CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
 echo "TOTAL remoterun: $P passed, $F failed"
 exit $((F > 0))
