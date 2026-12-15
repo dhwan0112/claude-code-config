@@ -1,8 +1,3 @@
-# Self-test of tools/heavy.ps1. From the WSL checkout (\\wsl.localhost\<distro>\…\haetty\tools): with WSL's
-# heavy.sh, Windows and WSL jobs share the same two slots; slots in a private directory under the WSL /tmp. From any
-# other checkout: the Windows-only lock-file slots, in a private folder under %PUBLIC%\haetty-test. No window is
-# opened.
-#   pwsh -File tools\test-heavy.ps1
 . (Join-Path $PSScriptRoot "heavy.ps1")
 if (-not (Test-HaettyHeavyWsl)) {
     $env:HAETTY_HEAVY_WINDIR = Join-Path $env:PUBLIC "haetty-test\heavy-test-$PID"; $env:HAETTY_HEAVY_SLOTS = "2"
@@ -64,7 +59,6 @@ function Waited([string]$label) {
 $pw = (Get-Process -Id $PID).Path
 $hp = Join-Path $PSScriptRoot "heavy.ps1"
 
-# 1. Two WSL jobs hold both slots; a Windows job waits for one.
 $a = Hidden "wsl.exe" "-d $d --exec bash $sh --label wsl-one -- sleep 12"
 $b = Hidden "wsl.exe" "-d $d --exec bash $sh --label wsl-two -- sleep 12"
 Start-Sleep 3
@@ -76,7 +70,6 @@ Ok ($el -ge 6) "Windows job started only after a WSL job ended ($el s)"
 Ok ((Waited "windows: win-three") -ge 6) "log: Windows job waited $(Waited 'windows: win-three') s"
 foreach ($j in $a, $b) { if (-not $j.WaitForExit(120000)) { $j.Kill() } }
 
-# 2. Two Windows jobs hold both slots; a WSL job waits.
 $c = Hidden $pw "-NoProfile -File `"$hp`" -Label win-one -- powershell -NoProfile -Command Start-Sleep 12"
 $e = Hidden $pw "-NoProfile -File `"$hp`" -Label win-two -- powershell -NoProfile -Command Start-Sleep 12"
 Start-Sleep 4
@@ -88,11 +81,9 @@ Ok ($el -ge 5) "WSL job started only after a Windows job ended ($el s)"
 Ok ((Waited "wsl-three") -ge 5) "log: WSL job waited $(Waited 'wsl-three') s"
 foreach ($j in $c, $e) { if (-not $j.WaitForExit(120000)) { $j.Kill() } }
 
-# 3. Nested: a WSL heavy.sh inside a Windows slot takes no second slot (HAETTY_HEAVY_SLOT through WSLENV).
 $out = & $pw -NoProfile -File $hp -Label "win-outer" -- wsl.exe -d $d --exec bash $sh --label nested -- bash -c 'echo slot=$HAETTY_HEAVY_SLOT'
 Ok (($out -match '^slot=\d') -and (Waited "nested") -eq -1) "nested WSL job ran in the Windows slot ($out)"
 
-# 4. A Windows holder killed (by its PID) frees its slot.
 $k = Hidden $pw "-NoProfile -File `"$hp`" -Label win-killed -- powershell -NoProfile -Command Start-Sleep 60"
 Start-Sleep 4
 Ok ((Busy) -eq 1) "Windows job: 1 slot in use"

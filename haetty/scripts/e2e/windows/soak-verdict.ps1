@@ -1,35 +1,8 @@
-# The verdict of a Windows soak series (soak.ps1). The Linux twin is scripts/e2e/soak-verdict.py: the same rule and
-# numbers; scripts/e2e/soak-cases holds synthetic series that both must judge alike (test-soak-verdict.ps1 here).
-#
-# Rule (F0, 2026-11-08; the libghostty band, 2026-12-06):
-# - threads last <= threads at 5 min + 3 (Windows' own pool threads); handles last <= handles at 5 min + 20;
-#   descendants and sessions: the last sample equals the first; task worktrees 0 at the end.
-# - Full, per session: a session is full from the first sample from which its scrollback rows no longer grow by
-#   more than max(100 rows, 1 %) over the sample it is at (samples where it is alive). A session that never grew
-#   by more than 100 rows does not count. Baseline = the latest full time over the sessions that grew. A session
-#   still growing at the last sample: no baseline (FAIL).
-# - Engine ghostty: libghostty keeps whole pages, so a full session's rows go up and down by a page (a sawtooth) and
-#   never settle. Such a session is judged by a band instead of by growth: it FAILS only when a sample, the extra end
-#   sample included, lies more than max(100 rows, 1 %) above the band's top; it is full from the first sample that
-#   reaches the band's bottom (or from which it no longer grows, as above). The band comes from the engine and the
-#   scrollback setting (-Limit bytes, the sessions' -Grid COLSxROWS; Get-GhosttyBand) when this pin of libghostty-vt
-#   has the numbers for them; otherwise from the run's first half: per session, after its first drop of more than
-#   100 rows, its lowest sample up to its highest sample plus the largest drop seen there. A session with no such
-#   drop in the first half is judged by growth. Every other engine (native, or none given) is judged by growth alone.
-# - From the baseline on, the window must be at least half the run, at most 1800 s (P1c: 300 s for a 600 s run), and the GUI's and the daemon's private working set at
-#   the last sample at most 4 MB above their values at the baseline sample.
-# - Operations: the counts of the run are done (200/50/20/10 at 3600 s, scaled as soak.ps1 scales them); the window
-#   and the daemon are alive at the end.
-# A series without the sessions_rows column predates this rule: not judged, FAIL.
-
 $script:SoakTolRows = 100
 $script:SoakTolFrac = 0.01
 $script:SoakWindowMaxS = 1800
 $script:SoakBarKb = 4096
 $script:SoakOps = @(@("tabs_done", 200), @("detach_done", 50), @("tasks_done", 20), @("themes_done", 10))
-# libghostty-vt 0.2.2, measured with crates/haetty-core/examples/mem.rs (2026-12-06; soak-verdict.py has the same
-# numbers): a standard page is 401 408 bytes and holds 387 rows at 120 columns; a row costs 8 bytes plus 8 per
-# column, so the page's bytes for rows and cells lie in SoakGhosttyGrid.
 $script:SoakGhosttyPin = "0.2.2"
 $script:SoakGhosttyPage = 401408
 $script:SoakGhosttyGrid = @((387 * 968), (388 * 968 - 1))
@@ -37,7 +10,6 @@ $script:SoakCargoToml = Join-Path $PSScriptRoot "..\..\..\Cargo.toml"
 
 function Get-SoakTol([double]$V) { return [Math]::Max($script:SoakTolRows, $script:SoakTolFrac * $V) }
 
-# { Band = @(bottom, top) or $null; Note }: the scrollback rows libghostty holds once full.
 function Get-GhosttyBand([long]$Limit, [string]$Grid) {
     $pin = $null
     if (Test-Path -LiteralPath $script:SoakCargoToml) {
@@ -57,7 +29,6 @@ function Get-GhosttyBand([long]$Limit, [string]$Grid) {
     return @{ Band = @([long]$bottom, [long]$top); Note = "libghostty-vt $pin, $Limit bytes, ${cols}x${rows}: $pages pages of $r rows, $bottom..$top rows" }
 }
 
-# @(bottom, top) from the first half's samples of a session, or $null when they show no drop.
 function Get-SoakEarlyBand($Rows, $Idx, $Vals, [int]$Dur) {
     $early = @()
     for ($k = 0; $k -lt $Idx.Count; $k++) { if ($Rows[$Idx[$k]].t_s -le [Math]::Floor($Dur / 2)) { $early += $Vals[$k] } }
@@ -74,7 +45,6 @@ function Get-SoakEarlyBand($Rows, $Idx, $Vals, [int]$Dur) {
     return @([long]($after | Measure-Object -Minimum).Minimum, [long](($early | Measure-Object -Maximum).Maximum + $maxDrop))
 }
 
-# The rows of a series: numbers as ints, sessions_rows as a hashtable id -> rows; Cols: the header's names.
 function Read-SoakSeries([string]$Path) {
     $raw = @(Import-Csv -LiteralPath $Path)
     $cols = if ($raw.Count) { @($raw[0].PSObject.Properties.Name) } else { @() }
@@ -97,8 +67,6 @@ function Read-SoakSeries([string]$Path) {
     return @{ Cols = $cols; Rows = @($rows) }
 }
 
-# { Tb = baseline seconds, or $null when a session is still growing at the last sample or lies above its band;
-#   Notes }
 function Get-SoakBaseline($Rows, [string]$Engine = "", [long]$Limit = 0, [string]$Grid = "", [int]$Dur = 3600) {
     $ids = New-Object System.Collections.Generic.List[string]
     foreach ($r in $Rows) {

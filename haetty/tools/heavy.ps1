@@ -1,23 +1,3 @@
-# Windows side of tools/heavy.sh: a heavy Windows job (a build, the Windows gate, an installer self-test, a Windows
-# end-to-end or soak run, native test binaries) takes one of $HAETTY_HEAVY_SLOTS (default 2) slots.
-#
-#   pwsh -File tools\heavy.ps1 -Label TEXT -- CMD [ARGS]      run a command in a slot (waits for one)
-#   pwsh -File tools\heavy.ps1 -Status                        the slots in use (exit code: their number)
-#   . tools\heavy.ps1; Enter-HaettyHeavy TEXT                 this PowerShell process holds a slot until it exits
-#
-# Two ways to hold a slot:
-# - WSL (the checkout is in WSL: \\wsl.localhost\<distro>\…\tools, or $env:HAETTY_HEAVY_SH = "<distro>:<linux path
-#   of tools/heavy.sh>"): `wsl.exe … heavy.sh --hold` whose stdin is a pipe from this process, so Linux and Windows
-#   jobs share the same slots. HAETTY_HEAVY_SLOT (passed into WSL via WSLENV) makes nested calls run directly.
-# - Windows only (any other checkout): a lock file per slot, `slot-N.lock` in $env:HAETTY_HEAVY_WINDIR (default
-#   %PUBLIC%\haetty-heavy), opened without write sharing and held open by this process; the file holds the holder's
-#   PID and label, heavy.log beside it one line per start. When the job ends — or this process dies — Windows closes
-#   the handle and the slot is free.
-# In a worktree someone claimed (tools\worktree-claim.ps1, tools/worktree-claim.sh) Enter-HaettyHeavy lets a job in
-# only under the holder's name, $env:HAETTY_CLAIM: under another name or none it throws before it takes or waits for
-# a slot, without naming the holder. It reads the claim file itself (no git, no Git Bash); a nested job was asked at
-# its outer one. A worktree without a claim, or a copy of this file outside any checkout: nothing changes.
-# No param() block: the command's own switches (-NoProfile, …) must not be bound as this script's parameters.
 $HeavyLabel = ""; $HeavyCmd = @($args)
 if ($HeavyCmd.Count -ge 2 -and $HeavyCmd[0] -eq '-Label') { $HeavyLabel = $HeavyCmd[1]; $HeavyCmd = @($HeavyCmd | Select-Object -Skip 2) }
 
@@ -48,7 +28,6 @@ function Get-HaettyHeavyCount {
 function Start-HaettyHeavyHold([string]$Text) {
     $d, $sh = Get-HaettyHeavySh
     $psi = New-Object System.Diagnostics.ProcessStartInfo "wsl.exe"
-    # One argument string (Windows PowerShell 5.1 has no ArgumentList); quotes are taken out of the label.
     $t = $Text -replace '["\\`]', ''
     $psi.Arguments = "-d $d --exec bash `"$sh`" --hold `"windows: $t`""
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
@@ -57,7 +36,7 @@ function Start-HaettyHeavyHold([string]$Text) {
     foreach ($v in "HAETTY_HEAVY_DIR", "HAETTY_HEAVY_SLOTS") { if ((Test-Path "env:$v") -and $w -notcontains $v) { $w += $v } }
     $psi.Environment["WSLENV"] = $w -join ':'
     $p = [System.Diagnostics.Process]::Start($psi)
-    $line = $p.StandardOutput.ReadLine()   # blocks while every slot is in use
+    $line = $p.StandardOutput.ReadLine()
     if ($line -notmatch '^SLOT (\d+) WAITED (\d+)$') { throw "heavy.ps1: no slot from heavy.sh ($line)" }
     if ([int]$Matches[2] -gt 0) { Write-Host "heavy: slot $($Matches[1]) after $($Matches[2]) s: $Text" }
     $p | Add-Member -NotePropertyName Slot -NotePropertyValue $Matches[1] -PassThru

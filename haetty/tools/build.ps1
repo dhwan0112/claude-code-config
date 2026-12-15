@@ -1,18 +1,3 @@
-<#
-  Builds haetty.exe and haetty-headless.exe on Windows without WSL (docs/dev-commands.md, "Building on Windows
-  (without WSL)"); the tools and their folders: tools\windows-env.ps1. Takes one heavy slot (tools\heavy.ps1).
-
-    pwsh -NoProfile -File tools\build.ps1                       # release
-    pwsh -NoProfile -File tools\build.ps1 -Profile release,dist # both
-    pwsh -NoProfile -File tools\build.ps1 -Profile debug -Tests # the debug build and the test executables
-    pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\e2e\windows\update.ps1 needs
-
-  Prints each executable's path, size and --version line. Exit code: cargo's (0 when everything built).
-  -UpdateTest builds, in the target folder's sibling "<target dir>-ut", two `--features update-test` builds of
-  haetty.exe that report 0.90.0 and 0.90.1 (they trust the TEST-ONLY key and CA) and the TEST-ONLY HTTPS release
-  server, and puts haetty-0.90.0.exe, haetty-0.90.1.exe and fake_release_server.exe into its folder update-test,
-  whose path it prints last ("update-test: <folder>").
-#>
 param(
     [string[]]$Profile = @('release'),
     [switch]$Tests,

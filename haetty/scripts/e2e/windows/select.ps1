@@ -1,19 +1,3 @@
-# Windows: text selection by mouse (the Linux select.sh; stage PX; DESIGN.md 2.1, 3.7), without the person's
-# clipboard. A cmd tab showing a file: a drag, a wide character from either cell, a double click (a word), a triple
-# click (the whole wrapped line), Shift+click, Alt+drag (a rectangle) are checked by the byte count haetty logs for each
-# finished selection ("copied N bytes to Primary": copy-on-select's default, which on Windows has no target and writes
-# nothing); Esc and typing clear a selection (the frame is the one before); a middle click pastes nothing; the grid
-# never changes; no selected text in the log. A program with mouse reporting on the alternate screen (kit.ps1's
-# mouseprog.exe through ConPTY) gets a plain drag, not a Shift+drag, and a Shift+drag selects there. A selection inside
-# the diff overlay of a Claude Code tab. A drag onto the tab bar scrolls into the scrollback. The clipboard's sequence
-# number is the same at the end: nothing of the run wrote the clipboard.
-# Left out, with a SKIP line each: Ctrl+Shift+C, Ctrl+Shift+V, OSC 52 and copy-on-select = clipboard (they would read
-# or write the person's real clipboard: Windows has one per session and no test clipboard), the primary selection and
-# its middle-click paste (Windows has none: README), the selection kept while output scrolls and the selection gone
-# when a program rewrites its row (both observed through a copy only). Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File select.ps1 -Exe C:\...\haetty.exe
-# haetty-headless.exe must be beside haetty.exe (claude typed in the tab runs through the proxy). The haetty window
-# must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

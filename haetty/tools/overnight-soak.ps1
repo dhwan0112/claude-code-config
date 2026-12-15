@@ -1,44 +1,9 @@
-# The Windows night run (docs/dev-commands.md, "Windows night run"): start it once before going to bed, from a
-# PowerShell window — not from Claude Code — with nothing else heavy running:
-#   pwsh -NoProfile -ExecutionPolicy Bypass -File <checkout>\haetty\tools\overnight-soak.ps1
-# It needs no WSL: the checkout is a Windows folder and the build is native. The Linux soak is not part of it; the
-# Linux machine runs its own (tools/overnight-soak-linux.sh night). It
-#   1. checks that no other heavy job runs (the heavy-job slots of tools\heavy.ps1, and any cargo, rustc or zig
-#      process) and then holds every slot for the whole night, so nothing else can start next to it;
-#   2. builds -Commit (default HEAD: the commit this checkout has when the run starts, resolved to its hash in the
-#      result file) in a checkout of its own, -OutDir\wt, with that commit's tools\build.ps1 (the tools:
-#      tools\windows-env.ps1; the target folder is CARGO_TARGET_DIR, else -OutDir\target, kept for the next night:
-#      several GB), and copies haetty.exe and haetty-headless.exe to -OutDir\bin; the test scripts are this
-#      checkout's (the current harness, its fixes included), the program is the commit's;
-#   3. waits (up to -IdleWaitMinutes, default 240) for a desktop nobody has touched for 120 s and runs the Windows
-#      soak v2 for -Minutes (default 60); any keyboard or mouse input from you stops it at once (no more keys are
-#      sent) and it counts as not passed;
-#   4. with -GuiE2E, then the Windows GUI end-to-end runs of that commit (scripts/e2e/windows/tabs.ps1 and
-#      orchestrator.ps1), each again only after 120 s without input (the soak's own keys count as input) and
-#      stopped at once by any input of yours;
-#   5. writes the verdicts and the time series into one file: -OutDir\result-<date-time>.txt, also copied to
-#      -OutDir\latest.txt (default %PUBLIC%\haetty-overnight);
-#   6. keeps the computer from sleeping (and the screen from locking, which would stop the run) only while it
-#      runs; normal power settings return when it ends.
-# -Engine native: every session on haetty's own engine (the GUI's `--engine`, through scripts/e2e/windows/lib.ps1).
-# Default ghostty (libghostty-vt).
-# -DryRun: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is
-# opened, no key is sent, and the verdicts are "NOT-RUN (dry run)". It runs anywhere; a real run refuses to start
-# from Claude Code.
-# Every haetty of the run is a dev instance in HAETTY_TEST_TMP (default %PUBLIC%\haetty-test;
-# scripts\test-guard.ps1, scripts\e2e\windows\lib.ps1).
-# The first lines of the result file are the verdicts: "RESULT WINDOWS PASS|FAIL|NOT-RUN …", then GUI-TABS and
-# GUI-ORCHESTRATOR. Progress goes to -OutDir\progress.log, the build's output to -OutDir\build.log.
-# Exit code: 0 when the Windows soak (and, with -GuiE2E, both GUI runs) passed, or a dry run found no problem; 1
-# otherwise; 2 when a real run is started from Claude Code.
 param(
     [string]$Commit = "HEAD",
     [int]$Minutes = 60,
     [int]$IdleWaitMinutes = 240,
     [string]$OutDir = (Join-Path $env:PUBLIC "haetty-overnight"),
-    # Also the Windows GUI end-to-end runs (tabs.ps1, orchestrator.ps1) after the soak.
     [switch]$GuiE2E,
-    # The engine every session runs on.
     [ValidateSet("ghostty", "native")][string]$Engine = "ghostty",
     [switch]$DryRun
 )
@@ -87,7 +52,6 @@ public static class OvernightPower {
 "@
 function Idle { Get-HaettyIdleSeconds }
 function Locked { [bool](Get-Process -Name LogonUI -ErrorAction SilentlyContinue) }
-# Waits up to -IdleWaitMinutes for 120 s without input and an unlocked screen; $null when it came, else why not.
 function Wait-Desktop {
     $until = (Get-Date).AddMinutes($IdleWaitMinutes)
     while ((Get-Date) -lt $until -and ((Idle) -lt 120 -or (Locked))) { Start-Sleep 20 }
@@ -103,17 +67,14 @@ function Stop-Run([string]$Why, [string[]]$Lines = @()) {
 $holds = @(); $checkout = $false; $soaked = $false
 $run = {
     Say "night run: commit $Commit, engine $Engine, $Minutes min$(if ($DryRun) { ' (dry run)' }), results in $result"
-    # 1. Nothing else heavy; then every slot is ours.
     Remove-Item env:HAETTY_HEAVY_SLOT -ErrorAction SilentlyContinue
     $busy = @(Get-HaettyHeavyStatus) + @(Get-Process -Name cargo, rustc, zig -ErrorAction SilentlyContinue | ForEach-Object { "pid $($_.Id): $($_.ProcessName)" })
     if ($busy.Count) { Stop-Run "NOT-RUN (other heavy work running)" $busy; return }
     for ($i = 1; $i -le (Get-HaettyHeavyCount); $i++) { $script:holds += Start-HaettyHeavyFile "overnight soak ($i/$(Get-HaettyHeavyCount))" }
     $env:HAETTY_HEAVY_SLOT = "overnight"
-    # 0x80000000 continuous | 0x1 system required (no sleep) | 0x2 display required (no screen off or lock)
     $prev = [OvernightPower]::SetThreadExecutionState([uint32]"0x80000003")
     Say "slots held; sleep and screen lock prevented while this runs (SetThreadExecutionState: $(if ($prev -ne 0) { 'accepted' } else { 'FAILED' }))"
 
-    # 2. The build of the commit, in its own checkout.
     if (-not $git) { Stop-Run "NOT-RUN (no git.exe on PATH)"; return }
     [void](RootGit worktree remove --force $wt); [void](RootGit worktree prune)
     if (Test-Path -LiteralPath $wt) { Stop-Run "NOT-RUN ($wt is there and is not a checkout of an earlier run: remove it)"; return }
@@ -145,7 +106,6 @@ $run = {
     }
     if ($bad.Count) { Stop-Run "NOT-RUN (a script does not parse)" $bad; return }
 
-    # 3. Windows, on a desktop nobody uses.
     if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
     if ($Engine -ne "ghostty") { $env:HAETTY_E2E_ENGINE = $Engine } else { Remove-Item env:HAETTY_E2E_ENGINE -ErrorAction SilentlyContinue }
     if ($DryRun) {
@@ -164,7 +124,6 @@ $run = {
     $script:win = if ($v -match 'VERDICT PASS') { "PASS" } elseif ($rc -eq 2) { "FAIL (stopped: input from somebody, or the window lost the foreground)" } elseif ($rc -eq 77) { "NOT-RUN (desktop in use at the start)" } elseif ($v) { "FAIL" } else { "FAIL (no verdict, exit $rc)" }
     Say "Windows: $win"
 
-    # 4. Windows GUI end-to-end runs, the same rules.
     if ($GuiE2E) {
         foreach ($name in "tabs", "orchestrator") {
             $why = Wait-Desktop

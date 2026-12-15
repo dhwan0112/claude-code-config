@@ -1,29 +1,3 @@
-<#
-  The Windows end-to-end scripts count their checks in scripts\e2e\windows\count.ps1 (a static class: `Ok` and `Bad`
-  raise it, Get-HaettyPassed and Get-HaettyFailed read it). Until PW5 lib.ps1 kept the counts in $script:P and
-  $script:F, which any script statement could set: PowerShell names are case-insensitive and lib.ps1 is
-  dot-sourced, so `$P = "$W\p\proj"` in connections.ps1 broke its count. This check reads every .ps1 in
-  scripts\e2e\windows and every .ps1 under scripts\ and tools\ that dot-sources lib.ps1 or count.ps1 with
-  PowerShell's parser and fails on:
-    - a variable named p, f, pass or fail (any case; the names lib.ps1 and the scripts with a pair of their own
-      counted in) used outside a function: a write in any form
-      (assignment, foreach, param, ++, [ref]) or a read, also inside a ForEach-Object, Where-Object or other
-      script block at script level;
-    - $script:p, $global:fail and the like anywhere; a function reading one of them without its own of that name;
-    - Set-Variable and the other variable commands, or -OutVariable / -PipelineVariable and the like, naming one;
-    - in a file that shares lib.ps1's scope (it dot-sources lib.ps1 or count.ps1, or one of them dot-sources it):
-      a function or alias with the name of a function count.ps1 defines, and Ok with more than one argument or Bad
-      with more than two (`Ok ($cond) "what"`, a Check of a script's own written as Ok, would count a pass whatever
-      $cond says);
-    - an accessor of count.ps1 passed as a bare word (`exit Get-HaettyFailed` runs it, `Complete-HaettyRun
-      Get-HaettyFailed` passes its name);
-    - count.ps1 keeping anything in a $script: or $global: variable.
-
-    pwsh -NoProfile -File tools\check-e2e-counters.ps1 [-Root <a haetty folder>] [-Extra <more .ps1 files>]
-
-  -Root checks another tree (an old revision's export); its own count.ps1 gives the function names. Prints one line
-  per finding (file:line: what :: the statement). Exit code: 0 clean, 1 findings, 2 a file does not parse.
-#>
 param([string]$Root = (Join-Path $PSScriptRoot ".."), [string[]]$Extra = @())
 $ErrorActionPreference = "Stop"
 $Legacy = @("p", "f", "pass", "fail")

@@ -1,15 +1,3 @@
-<#
-  Self-test of tools\check-test-env.ps1: a made-up tree in the test run folder gets one script per form the check
-  must refuse, one at a time, and the check must name that file and line and exit 1; then the forms it must let
-  pass, an exemption that matches nothing, a file that does not parse (exit 2), lane b's first ssh.ps1 of PW5 (the
-  one whose `haetty ssh --list` ran the real tailscale.exe, 11e4044) when this clone has that commit; RULES #150's
-  forms (a script that runs haetty without the guard, the guard named only in a comment or a string, a $NoGuard
-  entry that matches nothing or whose file is gone, and what passes) and daemon-crash.ps1 as of 62a029d (it would
-  start haetty with the real profile: the guard of its time did not move USERPROFILE); and this checkout itself
-  (exit 0).
-    pwsh -NoProfile -File tools\test-check-test-env.ps1
-  Exit code: the number of failed checks.
-#>
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP

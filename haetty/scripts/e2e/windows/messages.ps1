@@ -1,18 +1,3 @@
-# Windows: messages between sessions end to end (the Linux messages.sh; stage PT). A GUI whose tab runs the fake claude
-# of kit.ps1 (the coordinator) and a worker t1 made with `haetty task new` from it (detached); every fake records the
-# keys it reads. HAETTY_COORDINATOR in the worker and parent= in its task record; `haetty send` queues and the daemon
-# delivers after the turn ends (nothing before the first turn, nothing during a permission question; a header line,
-# the text, Enter), `--list` (text, --json), `--cancel`; `haetty ask` from the worker reaches the idle coordinator and
-# is answered by `haetty send` (printed by ask, not pasted into the worker), waits while the coordinator is busy and is
-# answered by the person in the sidebar's asks line (Ctrl+Shift+E, Enter, the answer typed), times out with 124; "Stop
-# messages to this tab" (refused afterwards, the waiting one withdrawn, nothing delivered) and "Receive messages";
-# `haetty handoff` (the request to itself, then with a summary a new detached session t2 whose first prompt carries
-# the summary, `wait worker t2` gets its report); "Move tab to new window" (a second GUI process shows the worker; the
-# first window's tab set no longer has it); no message text in the logs; message lines in the event log. Not ported:
-# the frame dumps. Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File messages.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

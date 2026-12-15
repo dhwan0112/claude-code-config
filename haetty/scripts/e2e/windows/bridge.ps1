@@ -1,28 +1,3 @@
-<#
-  `haetty bridge` through a real sshd on Windows: the test sshd of sshd.ps1 (Git for Windows' MSYS sshd.exe, run by
-  the current user on 127.0.0.1, never as a service) and its two clients, Windows' own ssh.exe and Git's. No window,
-  no key. Run it from the toolchain's environment (tools\windows-env.ps1: cargo builds the test):
-
-    $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\bridge.ps1 [-GitRoot <Git for Windows>]
-
-  The script owns the fixture and runs one Rust test, tests/bridge.rs `through_the_test_sshd_on_windows`, with the
-  fixture's facts in HAETTY_TEST_SSHD_* (without them that test prints one SKIP line and passes). Before it, through a
-  login: the remote side's HAETTY_* are the fixture's letter for letter and no `haetty` is on the login's PATH (the
-  test puts the builds under test into the remote side's bin folder itself). The test checks every byte value both
-  ways through ssh -T and the bridge (both clients; the console build and a windowed one), a second instance served
-  through the bridge (sessions, a bridged session's environment, --observe, Report, another protocol version), a
-  remote whose haetty ends without answering or is missing, and `haetty remote check` through Windows' ssh.exe (a host
-  with daemon = yes; one without, which names the listener: no connection; one whose ssh config sets a RemoteCommand:
-  no connection; the fixture's test-p, whose key asks for a passphrase that nobody can see: the 30 s limit and its
-  line). Afterwards no process of the fixture is left and none showed a window. With HAETTY_TEST_BIN naming a release
-  haetty.exe the test runs that build everywhere (the windowed rows are then the release build itself, not a debug
-  copy marked windowed).
-
-  The login shell here is MSYS bash, so the bridge's POSIX words are what runs; Windows' own sshd (cmd or PowerShell
-  as the login shell) is not on this machine and none is installed. Exit code: the number of failed checks. Without
-  Git for Windows' sshd.exe it says so and passes nothing.
-#>
 param([string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")

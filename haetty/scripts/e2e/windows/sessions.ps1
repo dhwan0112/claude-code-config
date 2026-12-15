@@ -1,27 +1,3 @@
-# Windows: the session browser end to end (the Linux sessions.sh; stage P4, record docs/history/2026-12-02-p4.md).
-# Fake Claude Code transcripts are written by this script (no Python: fake-transcripts.py's shapes in PowerShell) into
-# a folder shaped like %USERPROFILE%\.claude inside the run directory: -Count conversations over five projects (one
-# with broken lines, one whose last line is still being written, one without any name, one named with /rename, one with
-# an Edit result, some with subagents), one of -BigMB megabytes (default 20; the test folder has a size limit,
-# HAETTY_TEST_TMP_MAX_MB), and what Windows adds: one project folder whose transcripts spell its path four ways (drive
-# letter in either case, \ or /, a separator at the end), a path whose parts start with the letters of JSON escapes
-# (\t \n \r \b \f \u), a Hangul folder with a space, a transcript without any folder in it.
-#
-# First, without a window (-NoWindow runs this half alone: no window, no keys, no daemon, so it needs no idle desktop):
-# `haetty sessions --json` cold and from the saved index (read by a strict JSON parser; every `project` and
-# `transcript` compared with the path as it was written), counts, names, tokens, times, subagents, the saved index,
-# the marks file, the text list with the home folder as ~, the Claude folder found through USERPROFILE alone and
-# through CLAUDE_CONFIG_DIR in another spelling, nothing written under the Claude folder, no daemon started. The
-# Linux budgets (200 ms from the saved index, +10 MB) are reported: a slower Windows run prints INFO, not FAIL.
-# Then a window with a cmd tab: the overlay from Ctrl+Shift+O and the palette; Enter continues a closed conversation in
-# a new tab (`--resume ID` to the configured claude, the fake of kit.ps1) and then goes to that tab instead of a second
-# one; f forks (`--resume ID --fork-session`); d shows the last Edit; r names, p pins, h hides (haetty's state folder
-# only); no name or prompt in the log. Not ported: `integration off` (fgproc.rs reads /proc; README, Windows), mode
-# 600 of the index file, the frame PNGs. Writes only in its run directory; the real profile and the real
-# %USERPROFILE%\.claude are never read, listed or written, and the installed claude is never started.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sessions.ps1 -Exe C:\...\haetty.exe [-NoWindow] [-Count 500] [-BigMB 20]
-# Without -NoWindow the haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the
-# desktop was in use (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$NoWindow, [int]$Count = 500, [int]$BigMB = 20)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
@@ -57,7 +33,6 @@ function New-WindowlessRun([string]$Name) {
     $env:HAETTY_STATE_DIR = "$made\state"; $env:HAETTY_CONFIG_DIR = "$made\cfg"
     $made
 }
-# A profile in the run folder: %USERPROFILE%, its AppData and its .claude.
 function Set-SessionsProfile {
     $script:UserHome = "$W\home"; $script:ClaudeDir = "$W\home\.claude"; $script:Projects = "$W\home\.claude\projects"
     foreach ($d in $script:UserHome, "$W\home\AppData\Local", "$W\home\AppData\Roaming", $script:Projects, "$W\p") { Assert-HaettyPath $d; New-Item -ItemType Directory -Force $d | Out-Null }
@@ -88,8 +63,6 @@ function Conversation-Lines([int]$I, [string]$Cwd, [bool]$Title = $true, [bool]$
     if ($Title) { $lines.Add((Title-Line "ai-title" "aiTitle" "Conversation $I" $I)) }
     , $lines
 }
-# One transcript in the project folder Claude Code names after $KeyFolder; $Cwd is what its records say ("": nothing;
-# its project is then $FolderCwd, what the other transcripts of that folder say, or without any the folder's name).
 function Write-Transcript([int]$I, [string]$KeyFolder, [string]$Cwd, $Lines, [string]$Tail = "", [string]$FolderCwd = "") {
     $dir = Join-Path $script:Projects (Project-Key $KeyFolder)
     if (-not (Test-Path -LiteralPath $dir)) { Assert-HaettyPath $dir; New-Item -ItemType Directory -Force $dir | Out-Null }
@@ -166,8 +139,6 @@ function JV($El, [string]$Name) {
     }
     $null
 }
-# `haetty sessions --json` once: exit code, the time of the whole call, the peak working set, the document read by
-# System.Text.Json (strict: a wrong escape is an error), its conversations in order and by id.
 function Read-List([hashtable]$Env = @{}) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $call = Start-Cli @("sessions", "--json") $Env

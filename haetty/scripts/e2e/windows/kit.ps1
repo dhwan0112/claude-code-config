@@ -1,21 +1,3 @@
-# Dot-sourced after lib.ps1 by the Windows ports of diff.sh, sidebar.sh, coordinator.sh, select.sh, inline-diff.sh and
-# messages.sh. Adds:
-#   Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]   a window of that grid (lib.ps1's Start-Gui fixes 100x26)
-#   Snap NAME / Grey-Count NAME / Same-Left A B       frame dumps (HAETTY_DUMP_FRAME = $W\f.ppm) kept as $W\NAME.ppm,
-#                                                     their non-grey pixels, two frames equal left of $script:TermPx
-#   Set-Cells COLS ROWS, Click-Cell, Clicks-Cell, Drag-Cells, Wheel-At   the pointer on the cell grid (lib.ps1's rules:
-#                                                     nothing while somebody else uses the computer or the window is
-#                                                     not in front; a held button or modifier is let go before a stop)
-#   Run-Cli ARGS [-Env @{}] [-Cwd DIR] / Start-Cli / Finish-Cli   haetty's CLI: exit code, stdout, stderr (UTF-8)
-#   New-Fakes                                         $W\bin\claude.exe and $W\bin\mouseprog.exe, compiled console
-#                                                     programs (C#, Windows PowerShell 5.1's Add-Type)
-# The fake claude.exe writes, per process, $W\fake\in\<pid>.args (one argument per line), <pid>.env (HAETTY_*,
-# CLAUDECODE and PATH) and <pid>.in (every key it reads); one line "pid|folder|[arg]…" per start in
-# $W\fake\starts.log; it prints "fake claude ready", then every new $W\fake\out\*.txt in name order, and ends on Enter
-# while $W\fake\exit-on-enter exists. mouseprog.exe: the alternate screen with SGR mouse reports (select.sh's
-# select-prog.py), the bytes it reads in $W\fake\mouse.bin, its first row rewritten when $W\fake\rewrite appears,
-# ended by $W\fake\quit. Nothing here reads or writes the clipboard; Clip-Seq reads only its sequence number, which
-# changes whenever any program writes it.
 if (-not ('HaettyFrame' -as [type])) {
     Add-Type -TypeDefinition @'
 using System; using System.IO; using System.Runtime.InteropServices;

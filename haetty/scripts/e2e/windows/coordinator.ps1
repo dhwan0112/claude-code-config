@@ -1,16 +1,3 @@
-# Windows: the coordinator's commands end to end (the Linux coordinator.sh; stage P2b). Without a daemon `haetty task
-# new` refuses before anything is made. A GUI with one cmd tab: its proxy folder holds claude.exe and haetty.exe (the
-# console program haetty-headless.exe) and haetty.path naming this haetty.exe; `haetty task new` run as from a Claude Code tab (CLAUDECODE, the proxy folder first on PATH) makes the
-# task, its worktree and a detached worker (the fake claude of kit.ps1: folder, arguments, environment) without a
-# window change; the worker's environment has no CLAUDECODE and no proxy of the coordinator's tab; `haetty workers`
-# (text, --json) and `haetty wait worker` (a change, --until, exit 124, an unknown task) follow the hooks a worker
-# sends (running, background, a question, a report); no title or brief in the logs; a click on the worker's line in the
-# sidebar's Workers opens the detached worker as a second tab and the tab set keeps no task prompt; observe-workers
-# starts a worker observable and `haetty screen` reads it. Not ported: the frame dumps (PNG files only). Writes only in
-# its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File coordinator.ps1 -Exe C:\...\haetty.exe
-# haetty-headless.exe must be beside haetty.exe (the proxy folder needs it). The haetty window must stay in the
-# foreground. Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

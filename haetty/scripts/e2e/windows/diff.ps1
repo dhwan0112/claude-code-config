@@ -1,14 +1,3 @@
-# Windows: the diff overlay end to end (the Linux diff.sh; stage PM, P3b; DESIGN.md 13.4). A Claude Code tab (the fake
-# claude of kit.ps1; the hooks of seven edits of three files in a git repository sent by this script, each file changed
-# between PreToolUse and PostToolUse as Claude Code's Edit does) in a wide window with the sidebar docked: a click on a
-# file of the sidebar's Files opens the overlay over the terminal; v (top and bottom, back), ] (nothing to scroll), n,
-# p, j/k move and switch; Esc closes and the terminal's part of the frame is the one before; Ctrl+Shift+D, m (vs HEAD,
-# working tree), ] [ g; diff-after-edit opens it on an edit by itself after "reload config"; the grid never changes; no
-# file contents in the log. A narrow window: the sidebar over the terminal (Ctrl+Shift+S), Enter on a file, Esc.
-# Not ported: the themes' frame dumps (PNG files only). Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground while it runs (keys and clicks are sent to it). Exit code: the number
-# of failed checks; 77 the desktop was in use (SKIP); 2 stopped (input from somebody, or the window lost the front).
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

@@ -1,12 +1,3 @@
-# Builds this working tree for Windows (in a heavy-job slot) and starts it as the dev instance (HAETTY_INSTANCE=dev)
-# beside the stable one (docs/SELF-HOSTING.md). Run with pwsh from a Windows checkout (built natively by
-# tools\build.ps1) or from a WSL checkout (built in WSL):
-#   pwsh -ExecutionPolicy Bypass -File <checkout>\haetty\tools\dev-run.ps1 [-Debug] [-NoBuild] [-Check] [-- HAETTY-ARGS…]
-# Every run prints what the dev instance uses next to the stable one — pipe, state and config directories, app
-# id, window title prefix, binary — and refuses to start when anything would be shared: an override
-# (HAETTY_SOCKET / _STATE_DIR / _CONFIG_DIR / _LOG_FILE) or a path in the dev config
-# that points at the stable instance. The dev binary is copied to %LOCALAPPDATA%\haetty-dev\bin, never into the
-# stable install (%LOCALAPPDATA%\Programs\haetty). Never touches the stable daemon.
 $DebugBuild = $false; $NoBuild = $false; $CheckOnly = $false; $rest = @()
 for ($i = 0; $i -lt $args.Count; $i++) {
     switch -Exact ($args[$i]) {
@@ -20,7 +11,6 @@ $p = (Resolve-Path -LiteralPath $PSScriptRoot).ProviderPath
 $inWsl = $p -match '^\\\\wsl(?:\.localhost|\$)\\([^\\]+)(\\.*)\\tools$'
 if ($inWsl) { $distro = $Matches[1]; $proj = ($Matches[2] -replace '\\', '/') }
 $projUnc = Split-Path $p
-# Parent markers out (a dev window started from a stable tab or a Claude Code session is not their child).
 Get-ChildItem env: | Where-Object { $_.Name -match '^(HAETTY_SESSION_ID|CLAUDE_CODE_.*|CLAUDECODE|CLAUDE_.*SESSION.*)$' } |
     ForEach-Object { Remove-Item "env:$($_.Name)" }
 $env:HAETTY_INSTANCE = "dev"

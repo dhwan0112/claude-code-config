@@ -1,6 +1,3 @@
-# Self-test of scripts\e2e\windows\idle.ps1 (no input is sent, no window opened):
-#   pwsh -NoProfile -File scripts\e2e\windows\test-idle.ps1
-# Exit code: the number of failed checks.
 . (Join-Path $PSScriptRoot "idle.ps1")
 . (Join-Path $PSScriptRoot "count.ps1")
 function Check([bool]$c, [string]$m) { if ($c) { Ok $m } else { Bad $m "" } }

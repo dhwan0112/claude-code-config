@@ -1,15 +1,3 @@
-# Windows: Claude Code's edit blocks redrawn side by side (the Linux inline-diff.sh; stage PD; DESIGN.md 2.5), through
-# ConPTY. The fake claude of kit.ps1 prints blocks in Claude Code 2.1.330's shape (inline-claude.py's: a number column
-# from column 6, the mark, 24-bit line backgrounds over 108 columns) and this script sends the edits' hooks. With a
-# docked sidebar the block is redrawn while the program area is at least inline-diff-min-cols; `haetty screen` still
-# reads Claude Code's own rows; a block whose hook comes later is redrawn when it comes; a drag over the left side
-# selects the line before, whole (the byte count haetty logs: the clipboard is not used); the mark turns a block back;
-# unified (the palette, saved) redraws nothing; window widths 150 (docked sidebar, narrow area), 120 (no sidebar) and
-# 100 (narrow). The program gets 0 bytes and the redraw resizes nothing; no file text in the log. Left out:
-# Ctrl+Shift+C into the clipboard (the person's clipboard), the frame dumps. Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

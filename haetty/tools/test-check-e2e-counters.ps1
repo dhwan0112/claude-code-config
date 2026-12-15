@@ -1,11 +1,3 @@
-<#
-  Self-test of tools\check-e2e-counters.ps1: a made-up tree in the test run folder (count.ps1 copied from this
-  checkout, a lib.ps1 that dot-sources it) gets one script per form the check must refuse, one at a time, and the
-  check must name that file and line and exit 1; then the forms it must let pass, a file that does not parse
-  (exit 2), and this checkout itself (exit 0).
-    pwsh -NoProfile -File tools\test-check-e2e-counters.ps1
-  Exit code: the number of failed checks.
-#>
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP

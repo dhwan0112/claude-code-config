@@ -1,15 +1,3 @@
-# Self-test of the door in tools\heavy.ps1 and of tools\worktree-claim.ps1 under Windows PowerShell 5.1 and
-# PowerShell 7, on a throwaway repository of the test run with one linked worktree, a space in its path (copies of the
-# scripts under haetty\tools as in the real tree, heavy slots of its own; no real worktree is claimed, no window is
-# opened). A job is a script that dot-sources heavy.ps1 with $ErrorActionPreference = "Stop" and calls
-# Enter-HaettyHeavy, as the gate does. heavy.ps1 copied outside any repository, and a worktree without a claim, take a
-# slot as before; in a claimed worktree a job without a name or under another name is refused and does not run, also
-# when the claim was not seen for three hours (and is told it is stale); a refusal never names the holder, not even to
-# a replaced start after a take-over; the holder's job runs and the claim counts as seen; `heavy.ps1 -Label
-# .. -- CMD` passes the holder's exit code on; a job nested in a slot is not asked again; a linked worktree (a .git
-# file, an absolute or a relative gitdir) has a claim of its own; a claim file without a name lets nobody in. The
-# claim is made, taken over and released through worktree-claim.ps1 (Git Bash), so both sides read one file.
-#   pwsh -NoProfile -File tools\test-worktree-claim.ps1        (HAETTY_TEST_TMP: default %PUBLIC%\haetty-test)
 if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP

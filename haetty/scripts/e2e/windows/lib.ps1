@@ -1,15 +1,8 @@
-# Dot-sourced by the Windows end-to-end scripts. An isolated dev instance of haetty (own pipe, state, config, log)
-# in a test run directory (test-guard.ps1), a fake `claude` (powershell.exe copied as claude.exe: Claude Code's
-# integration applies to programs of that name) that logs its folder and arguments and records every key it reads,
-# key input through SendKeys (SendInput) only while the haetty window is in the foreground, and checks.
-#   Required: $Exe (haetty.exe). The daemon is stopped by the PID `status --json` reports, never by name.
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 foreach ($h in (Join-Path $PSScriptRoot "..\..\..\tools\heavy.ps1"), (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
-# This file is dot-sourced: `exit` here would not stop the calling script (it went on without the functions
-# below and wrote outside its run folder, V6) — so `throw`. A caller holding a slot already needs no heavy.ps1.
 if (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue) { Enter-HaettyHeavy (Split-Path -Leaf $MyInvocation.PSCommandPath) }
-elseif (-not $env:HAETTY_HEAVY_SLOT) { throw "lib.ps1: tools\heavy.ps1 not found (and no heavy-job slot held)" }   # at most two heavy jobs, Linux and Windows together (tools/heavy.ps1)
+elseif (-not $env:HAETTY_HEAVY_SLOT) { throw "lib.ps1: tools\heavy.ps1 not found (and no heavy-job slot held)" }
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -85,20 +78,11 @@ function Total($name, [switch]$Stopped) {
     Complete-HaettyRun $(if ($Stopped) { 2 } else { Get-HaettyFailed })
 }
 
-# These scripts type into a haetty window with SendInput, which goes to whatever window is in the foreground.
-# So they run only on a desktop nobody is using: no input for $MinIdle seconds (else SKIP, exit 77), and they stop
-# for good — window and daemon closed, exit 2 — the moment the haetty window is not in the foreground.
 $script:MinIdle = 120
 . (Join-Path $PSScriptRoot "idle.ps1")
 function Idle-Seconds { Get-HaettyIdleSeconds }
 function Last-Input { $l = New-Object HW+LII; $l.cbSize = 8; [void][HW]::GetLastInputInfo([ref]$l); $l.dwTime }
 
-# Focus diagnostics (stage W1; the night runs of 2026-11-10 and 11-11 stopped at their first focus check and left
-# no record of the desktop's state). One line, written to the host (never to the output a caller captures): who
-# runs the script (integrity, session, window station and desktop), which window has the foreground (process,
-# integrity, window class — never its title: titles can hold what the person was doing), whether the screen is
-# locked, the desktop that takes input, the idle time, the foreground lock timeout, the display's idle timeout.
-# Reading only: it sends nothing and moves no window.
 function Display-Timeout {
     if ($null -ne $script:DisplayTimeout) { return $script:DisplayTimeout }
     $v = @(& powercfg.exe /q SCHEME_CURRENT SUB_VIDEO VIDEOIDLE 2>$null | Select-String '0x[0-9a-fA-F]{8}\s*$' | ForEach-Object { [Convert]::ToInt32(($_.Line -replace '.*(0x[0-9a-fA-F]{8})\s*$', '$1'), 16) })
@@ -118,19 +102,13 @@ function Focus-Diag([string]$Where) {
 }
 
 function Pointer-Now { $p = New-Object HW+PT; [void][HW]::GetCursorPos([ref]$p); "$($p.x),$($p.y)" }
-# After every key or pointer move of the script itself: the input stamp and the pointer's place to compare with.
 function Mark-Sent { $script:LastSent = Last-Input; $script:LastPointer = Pointer-Now }
 function Require-Idle {
     $i = Idle-Seconds
     if ($i -lt $script:MinIdle) { Write-Host "SKIP: the desktop is in use (last input $i s ago; needs $script:MinIdle s idle)"; exit 77 }
     Mark-Sent
 }
-# Input since our own last keys (GetLastInputInfo counts SendInput too: only what came after it, plus a margin):
-# somebody uses the computer — stop before sending anything more.
 function Someone-Active { [int64](Last-Input) - [int64]$script:LastSent -gt 1500 }
-# The stop for somebody's input, with what the log needs to tell a person from a program afterwards: how long after
-# the script's own last key the input came, whether the pointer moved (a mouse; else a key, a button or the wheel),
-# and which program's window is in front (Focus-Diag: process and window class, never the title).
 function Stop-ForInput([string]$What) {
     Write-Host "STOP: keyboard or mouse input from somebody else; $What"
     $after = [int64](Last-Input) - [int64]$script:LastSent
@@ -155,7 +133,6 @@ function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
     $env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"
     $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
     Copy-Item $ps "$w\bin\claude.exe"
-    # The fake Claude Code: logs PID, folder, arguments; then appends every key's character.
     @"
 `$a = (`$args | ForEach-Object { '[' + ((`$_ -split "``n")[0]) + ']' }) -join ''
 [IO.File]::AppendAllText('$w\claude-starts.log', "`$PID|`$PWD|`$a``n")
@@ -165,11 +142,8 @@ while (`$true) { `$k = [Console]::ReadKey(`$true); [IO.File]::AppendAllText('$w\
     $w
 }
 
-# The fake claude as (program, args).
 function Fake-Claude([string]$W) { ,@("$W\bin\claude.exe", @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "$W\fake.ps1")) }
 
-# HAETTY_E2E_ENGINE (tools/overnight-soak.ps1 -Engine): every GUI of the run on that engine (`--engine`, the GUI's
-# setting from its command line: the scripts write their own config files).
 function Engine-Args { if ($env:HAETTY_E2E_ENGINE) { @("--engine", $env:HAETTY_E2E_ENGINE) } else { @() } }
 
 function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string[]]$Extra = @()) {
@@ -185,7 +159,7 @@ function Front {
     $tries = @()
     for ($i = 0; $i -lt 10; $i++) {
         if (Ours) { return $true }
-        [HW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [HW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)  # Alt: allows SetForegroundWindow
+        [HW]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [HW]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
         Mark-Sent
         [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 9)
         $ok = [HW]::SetForegroundWindow($script:Gui.MainWindowHandle); $err = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
@@ -193,12 +167,10 @@ function Front {
         Start-Sleep -Milliseconds 300
     }
     if (Ours) { return $true }
-    # Not in front after ten tries: what the desktop looked like (SetForegroundWindow's result/last error per try).
     Write-Host "DIAG SetForegroundWindow tries (result/error): $($tries -join ' ')"
     Focus-Diag "focus lost"
     $false
 }
-# SendKeys syntax: ^ Ctrl, + Shift, % Alt, {ENTER}, {BS}; literal text must not contain + ^ % ~ ( ) { } [ ].
 function Keys([string]$k, [int]$WaitMs = 600) {
     if (Someone-Active) { Stop-ForInput "no more keys are sent" }
     if (-not (Front)) {
@@ -209,26 +181,21 @@ function Keys([string]$k, [int]$WaitMs = 600) {
 }
 function Palette([string]$Filter) { Keys "^+p"; Keys $Filter 300; Keys "{ENTER}" }
 
-# The pointer (windows\settings.ps1): the same rules as Keys — nothing while somebody else types or moves the mouse,
-# nothing unless the haetty window is in front. ($X, $Y) are pixels in the window's client area.
 function Client-Size { $r = New-Object HW+RC; [void][HW]::GetClientRect($script:Gui.MainWindowHandle, [ref]$r); @(($r.r - $r.l), ($r.b - $r.t)) }
 function Move-To([int]$X, [int]$Y, [int]$WaitMs = 400) {
     if (Someone-Active) { Stop-ForInput "the pointer is not moved" }
     if (-not (Front)) { Bad "focus" "the haetty window is not in the foreground: the pointer is not moved"; Stop-Gui; Total "aborted" -Stopped; exit 2 }
     $p = New-Object HW+PT; $p.x = $X; $p.y = $Y; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
     [void][HW]::SetCursorPos($p.x, $p.y)
-    [HW]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)   # a zero move: the window gets a pointer-moved message
+    [HW]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
     Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 function Click-At([int]$X, [int]$Y, [int]$WaitMs = 600) {
     Move-To $X $Y 200
-    [HW]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); [HW]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)   # left down, up
+    [HW]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); [HW]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
     Mark-Sent; Start-Sleep -Milliseconds $WaitMs
 }
 
-# haetty.exe as a hidden child (no console window: a `cmd /c` window takes the foreground from the haetty window
-# and keys sent then are lost), stdin written directly (a PowerShell pipe into the GUI-subsystem exe does not
-# deliver; README Windows notes). Returns stdout.
 function Run-Haetty([string[]]$Arguments, [string]$Stdin = $null, [hashtable]$Env = @{}) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $Exe; foreach ($a in $Arguments) { [void]$psi.ArgumentList.Add($a) }
@@ -245,7 +212,6 @@ function Status { Run-Haetty @("status", "--json") | ConvertFrom-Json }
 function Running { @((Status).sessions | Where-Object { $_.state -eq "running" }) }
 function Last { @(Get-Content "$env:HAETTY_STATE_DIR\tabs\last.tsv" -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -and -not $_.StartsWith("#") }) }
 function LastNames { (Last | ForEach-Object { $f = $_ -split "`t"; "$($f[0])|$($f[6])" }) -join ";" }
-# `haetty hook EVENT` / `haetty statusline` for a session, with JSON on stdin.
 function Report([string]$Session, [string]$Kind, [string]$Json) {
     [void](Run-Haetty ($Kind -split ' ') $Json @{ HAETTY_SESSION_ID = $Session })
 }
@@ -253,9 +219,8 @@ function Stop-Gui {
     $d = $null; try { $d = (Status).daemon_pid } catch {}
     if ($script:Gui -and -not $script:Gui.HasExited) { Stop-Process -Id $script:Gui.Id -ErrorAction SilentlyContinue }
     Start-Sleep 1
-    if ($d) { Stop-Process -Id $d -ErrorAction SilentlyContinue }   # this run's daemon, by its PID
+    if ($d) { Stop-Process -Id $d -ErrorAction SilentlyContinue }
     Start-Sleep 1
 }
-# Not named Git: PowerShell names are case-insensitive, so `& git` inside would call the function itself.
 $script:GitExe = (Get-Command git.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 function RepoGit([string]$Repo) { & $script:GitExe -C $Repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false @args 2>$null }

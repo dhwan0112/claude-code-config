@@ -1,29 +1,3 @@
-<#
-  Not a test by itself: the remote of haetty-gui's test
-  bridges::tests::on_a_console::the_real_ssh_s_questions_wait_on_the_line (a remote tab's ssh.exe asking on the tab's
-  line, with the real ssh.exe; design/14 §14.8, decision 20). That test starts this script, reads what it names and
-  tells it when it is done. No window, no key.
-
-    cargo test -p haetty-gui --bin haetty the_real_ssh -- --nocapture       (the gate runs it with every other test)
-
-  The script starts scripts\e2e\windows\sshd.ps1's test sshd on 127.0.0.1 (Git for Windows' sshd.exe, run by the
-  current user) with -AskHostKey and a key locked by a passphrase made up for this run (host test-p), writes a second
-  client config whose known_hosts is another empty file (so the host's key is unknown twice: once for each console
-  host), and prints
-
-    NAMED ssh <Windows' own ssh.exe>
-    NAMED host test-p
-    NAMED passphrase <the passphrase>
-    NAMED config <a client config>         (twice)
-    READY
-
-  Then it waits, ten minutes at most, for one line on its standard input: the number of connections and of logins the
-  test made. The end of that input without a line stops it too. It checks the sshd's side: that many connections (one
-  for each attempt, none by itself) and logins, the host's key in both known_hosts files after the typed `yes`, nothing
-  of the fixture left running; prints PASS and FAIL lines and "TOTAL link-sshd.ps1: N passed, M failed". Exit code:
-  the number of failed checks. Without Git for Windows' sshd.exe or without Windows' ssh.exe: one SKIP line, no READY,
-  exit 0. Isolation: sshd.ps1's (its probe passes before READY; `ssh -G` is read for the second config too).
-#>
 param([string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")

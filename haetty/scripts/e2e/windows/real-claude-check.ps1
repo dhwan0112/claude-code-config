@@ -1,20 +1,3 @@
-# Windows: real-claude.ps1, the helper a real Claude Code run dot-sources, checked with a fake (the Linux
-# real-claude-check.sh with trust-fake.py's behaviour; stage PL's lessons L5 and L6). The fake is a console program
-# compiled here (C#, Windows PowerShell 5.1's Add-Type; no Python) and kept as $W\share\claude\versions\$VersionName,
-# the way Claude Code's native Windows install names its binaries (X.Y.Z, no .exe; haetty-cc's settings::is_claude
-# takes claude, claude.exe, claude.cmd, claude.bat and ...\claude\versions\X.Y.Z for Claude Code; the helper's link
-# is for any other name). It draws 2.1.334's folder-trust question
-# with "No, exit" selected, moves the selection on Up and Down, and on Enter either ends (exit 1, "exit" in
-# $W\claude.log) or goes on to a prompt with "? for shortcuts" ("trusted" in the log; every key after that is logged
-# as "late key"). Checked: Get-RealClaudePath gives the versions file the name claude.exe (a link or a copy) and
-# keeps a path already named so; the window started with that path gets haetty's --settings; Confirm-RealClaudeTrust
-# answers Down, then Enter on Yes, and presses nothing once past the question; a second tab shows "No, exit"
-# selected first and Enter alone ends it; a window started with the raw versions\X.Y.Z path, without a link, gets
-# --settings too. The real claude is never started (Set-HaettyClaudeGuard; every path here is
-# in the run directory). Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File real-claude-check.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

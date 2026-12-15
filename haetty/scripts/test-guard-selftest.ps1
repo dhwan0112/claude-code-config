@@ -1,26 +1,3 @@
-# Self-test of test-guard.ps1 under both Windows PowerShell 5.1 (powershell.exe, what windows-smoke.ps1 is run
-# with) and PowerShell 7 (pwsh): each base below must be refused or accepted as stated. Run:
-#   powershell -ExecutionPolicy Bypass -File scripts\test-guard-selftest.ps1
-# or with pwsh, as tools\gate.ps1 does (each child script is handed on as -EncodedCommand: Windows PowerShell 5.1
-# passes a -Command text on without its double quotes, and a child's line on the error stream must not stop this
-# script). It writes only in $env:PUBLIC\haetty-test\haetty-test-<its PID>-guard-selftest (an accepted base; its
-# own, so two self-tests at the same time do not remove each other's files, and named as a test process's folder,
-# so the sweep takes what a stopped run left) and removes it. The sweep cases: a kept run with an ended owner (a
-# read-only file inside), one whose owner's PID now belongs to a younger process, and an ended test process's
-# folder go; a live owner's and fresh ones stay; a base over HAETTY_TEST_TMP_MAX_MB refuses; a file with three more
-# hard links counts once (600000 bytes stay under a limit of 1 MB) and a copy of it, with a link of its own, a
-# second time (over it); a size that cannot be measured (Add-Type builds nothing, no handler on the stack) stops
-# the script, it does not count as empty; Wait-HaettyProcess returns an ended process's exit code and kills one
-# past its limit (137). The whole environment (Set-HaettyRunEnv, Assert-HaettyRunEnv): ProgramFiles moved alone is
-# refused (a child takes it from ProgramW6432) and Set-HaettyClaudeGuard repairs it, dropping a PATH folder with a
-# tailscale.exe outside the run; USERPROFILE, HOME and CLAUDE_CONFIG_DIR outside before it, the Claude Code folder a
-# child takes after it (CLAUDE_CONFIG_DIR, else USERPROFILE's, else HOME's .claude: haetty's order; RULES #150) is
-# inside the run; from the complete one each half is refused again (ProgramW6432,
-# ProgramFiles(x86), CommonProgramW6432, HOMEDRIVE+HOMEPATH, USERPROFILE, HOME, LOCALAPPDATA outside; a tailscale.exe or a
-# haetty.exe on PATH outside; no HAETTY_SSH_CONFIG, GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM; SSH_AUTH_SOCK set;
-# CLAUDE_CONFIG_DIR outside; PSModulePath with a folder of the real profile); NUL and GIT_CONFIG_NOSYSTEM pass; Restore-HaettyEnv removes what was unset; `ssh -G`
-# with Windows' and Git's ssh.exe and the guard's HAETTY_SSH_CONFIG names an identity and known_hosts files inside
-# the run and no agent.
 $ErrorActionPreference = "Stop"
 $guard = Join-Path $PSScriptRoot "test-guard.ps1"
 $ok = Join-Path $env:PUBLIC "haetty-test\haetty-test-$PID-guard-selftest"

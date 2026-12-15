@@ -1,7 +1,3 @@
-# The pass and fail counts of the Windows end-to-end scripts, dot-sourced by lib.ps1 (and by the scripts that do
-# without it). The counts live in a static class, not in a PowerShell variable: no statement of a script can set
-# them, `Ok` and `Bad` only raise them, and they are read through Get-HaettyPassed and Get-HaettyFailed (always in
-# parentheses as an argument: `exit (Get-HaettyFailed)`). tools\check-e2e-counters.ps1 holds the scripts to that.
 if (-not ("HaettyCount" -as [type])) {
     Add-Type -TypeDefinition @"
 public static class HaettyCount {

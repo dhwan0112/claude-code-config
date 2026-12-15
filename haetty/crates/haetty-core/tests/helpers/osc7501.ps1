@@ -1,9 +1,3 @@
-<#
-  Windows counterpart of probe.py's `status`, run by Windows PowerShell 5.1 in a ConPTY: reads the console raw (with
-  ENABLE_VIRTUAL_TERMINAL_INPUT), sends OSC 7501's probe and DA1 (as Claude Code does) with WriteFile and
-  ENABLE_VIRTUAL_TERMINAL_PROCESSING, prints the whole reply as STATUS=REPLY, then reports state=blocked
-  (kind=permission, ended by BEL), state=working (ST), state=done (BEL) and state=clear (ST), and prints DONE.
-#>
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;

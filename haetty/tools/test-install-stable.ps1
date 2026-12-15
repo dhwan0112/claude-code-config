@@ -1,9 +1,3 @@
-# Self-test of install-stable.ps1 (Windows). Installs two commits under a prefix inside the test run directory
-# (never the real %LOCALAPPDATA%; APPDATA, for the Start menu shortcut, points into the run too) and checks the
-# read-only files (haetty-headless.exe among them), the `current` junction, --version, the shortcut, rollback,
-# reinstall, that the user PATH and the real install folder are untouched, that a real prefix is refused, that no
-# temporary worktree is left and that the run directory is removed after a run without failures.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
 param(
     [Parameter(Mandatory, Position = 0)][string]$Ref1,
     [Parameter(Mandatory, Position = 1)][string]$Ref2
@@ -11,7 +5,7 @@ param(
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 foreach ($h in (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
 if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "test-install-stable.ps1: tools\heavy.ps1 not found"; exit 2 }
-Enter-HaettyHeavy "test-install-stable.ps1 $args"   # at most two heavy jobs, Linux and Windows together (tools/heavy.ps1)
+Enter-HaettyHeavy "test-install-stable.ps1 $args"
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $inst = Join-Path $PSScriptRoot "install-stable.ps1"
@@ -58,7 +52,6 @@ $i1 = Pinned $Ref1 $c1; $i2 = Pinned $Ref2 $c2
 $v1 = (Get-CrateVersion $repoRoot $c1) + "-" + $c1.Substring(0, 12); $v2 = (Get-CrateVersion $repoRoot $c2) + "-" + $c2.Substring(0, 12)
 $P = Join-Path $run "local"; $Root = Join-Path $P "Programs\haetty"; $Cur = Join-Path $Root "current"
 try {
-    # 1. A real prefix is refused before anything is built or written.
     $r = Inst @("-Prefix", $env:HAETTY_REAL_LOCALAPPDATA, $i1)
     if ($r.rc -ne 0 -and $r.out -match "refusing" -and (& $realState) -eq $before) { Ok "real prefix refused, nothing written" } else { Bad "real prefix" "rc=$($r.rc) $($r.out)" }
 
@@ -76,7 +69,6 @@ try {
     if (-not (Test-Path -LiteralPath $clone)) { Ok "throwaway clone removed" } else { Bad "clone" "$clone is still there" }
 
     $env:APPDATA = Join-Path $run "roaming"; New-Item -ItemType Directory -Force $env:APPDATA | Out-Null
-    # 2. First install.
     $r1 = Inst @("-Prefix", $P, $i1)
     if ($r1.rc -eq 0) { Ok "install $Ref1" } else { Bad "install $Ref1" "rc=$($r1.rc) $($r1.out)" }
     $files = Get-ChildItem (Join-Path $Root $v1) -File
@@ -95,7 +87,6 @@ try {
     $rule = "Edit(//" + ($Root.Substring(0, 1).ToLower()) + "/" + ($Root.Substring(3) -replace '\\', '/') + "/**)"
     if ($r1.out.Contains($rule) -and $r1.out -match "blockWritesOutsideWorkingDirectories") { Ok "printed suggestion with $rule" } else { Bad "suggestion" "no $rule" }
 
-    # 3. Second version.
     $r2 = Inst @("-Prefix", $P, $i2)
     $j = Get-Item $Cur -Force
     if ($r2.rc -eq 0 -and (Split-Path ([string]$j.Target) -Leaf) -eq $v2 -and (Test-Path (Join-Path $Root "$v1\haetty.exe"))) { Ok "install ${Ref2}: current -> $v2, $v1 kept" } else { Bad "install $Ref2" "rc=$($r2.rc) $($j.Target) $($r2.out)" }
@@ -105,14 +96,12 @@ try {
     $l = (Inst @("-Prefix", $P, "-List")).out
     if ($l -match "\* $v2" -and $l -match "  $v1") { Ok "-List marks $v2 active" } else { Bad "-List" $l }
 
-    # 4. Rollback.
     $ra = Inst @("-Prefix", $P, "-Activate", $v1)
     $ver = Get-StableVersion (Join-Path $Cur "haetty.exe")
     if ($ra.rc -eq 0 -and $ver -match $c1.Substring(0, 12)) { Ok "-Activate ${v1}: rolled back ($ver)" } else { Bad "rollback" "rc=$($ra.rc) $ver" }
     $rx = Inst @("-Prefix", $P, "-Activate", "nonexistent")
     if ($rx.rc -ne 0) { Ok "unknown version refused" } else { Bad "unknown version" "accepted" }
 
-    # 5. Reinstall: only activates.
     $r3 = Inst @("-Prefix", $P, $i2)
     if ($r3.out -match "already installed" -and (Split-Path ([string](Get-Item $Cur -Force).Target) -Leaf) -eq $v2) { Ok "reinstall ${Ref2}: activated, not copied again" } else { Bad "reinstall" $r3.out }
 } finally {

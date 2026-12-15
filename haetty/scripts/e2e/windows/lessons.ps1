@@ -1,17 +1,3 @@
-# Windows: from hand corrections to checks, end to end (the Linux lessons.sh; stage PL, record
-# docs/history/2026-12-01-pl.md). First, without a window: the lessons file's lock on NTFS ($LockRounds rounds of
-# $LockCalls `haetty lesson add` calls started at once in one repository: every call exits 0, every note lands under
-# its own id, no .lock or .tmp file stays). Then a GUI whose tab runs the fake claude of kit.ps1 in a repository with
-# a small docs\RULES.md; hook events sent by this script (Windows paths, JSON-escaped) make a rejected write and a
-# repeated failing command; the dim mark comes, the note line keeps a note with its group (Ctrl+Shift+N and the
-# palette), the second note in a group asks for a check, `e` in the Lessons overlay starts a worker (a fake one) whose
-# verified report turns the group encoded; `haetty lesson encoded --rule` changes one RULES.md row; a failed command
-# naming the check logs "caught by"; x and m in the overlay; `haetty send --wait`. No note, prompt or command text in
-# a log. Not ported: the four frame PNGs. Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File lessons.ps1 -Exe C:\...\haetty.exe [-LockOnly]
-# -LockOnly runs the lock check alone: no window, no keys, no daemon, so it needs no idle desktop. Without it the
-# haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$LockOnly)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

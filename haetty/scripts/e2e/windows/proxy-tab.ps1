@@ -1,31 +1,3 @@
-<#
-  The claude proxy of a shell tab on Windows (stage PH; console fix PW, W4), end to end without a window: a dev
-  daemon of the given build writes its proxy folder (claude.exe and haetty.exe: links or copies of haetty-headless.exe;
-  haetty.path); each
-  shell (cmd, Windows PowerShell 5.1, pwsh 7, Git Bash) runs in a ConPTY under haetty-headless with that folder
-  first on PATH and types `claude …`; a fake real claude (a console program in the run directory) records what it
-  got. Checked per shell: injection of --settings, the arguments (a quoted one and a Hangul one), the exit code,
-  that the real claude has the tab's console, -p, claude-integration off, no recursion, the npm form
-  (claude.cmd), no claude on PATH (127 and one line), `haetty --version` and haetty's output, error line and exit
-  code through the console haetty.exe, values with %, " and & whole, nothing typed lost after Ctrl+C while the real
-  claude waits, and the arguments of `haetty send` (%, &, a quote, Hangul, an empty one) through the console
-  haetty.exe compared with a program started directly (a copy of the console haetty.exe whose haetty.path names the
-  recording fake). Also: a build without haetty-headless.exe beside haetty.exe makes no proxy folder; and a command
-  line that cannot be used gives exit code 2 and its line on the error stream, read through pipes from haetty.exe
-  and from the proxy folder's console haetty.exe, typed in each shell's tab, and with the error stream sent to a
-  file (check 15). A worker of `haetty task new` whose program is not Claude Code (a dev daemon of this build that
-  keeps running, the command line started with its search path spelled Path, PATH or path, and once as from a
-  haetty tab): the session has one PATH, the proxy folder once and first, then the command line's own entries in
-  their order (not the daemon's), and claude run there through cmd is the proxy, which starts the real one.
-
-    $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
-
-  The installed claude is never started: PATH is made of the run directory, Windows' own folders and Git's, and
-  the script stops (exit 3) before any shell runs if a claude outside the run directory is on it. Use a release
-  or dist build: a debug haetty.exe is a console program and hides the defect this checks.
-  Exit code: the number of failed checks (3: refused before running).
-#>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [string]$Shells = "cmd,powershell,pwsh,gitbash"

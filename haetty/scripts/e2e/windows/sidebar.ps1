@@ -1,19 +1,3 @@
-# Windows: the sidebar and the claude proxy in a GUI tab (the Linux sidebar.sh; stage PH, H1 and H2; DESIGN.md 13). A cmd
-# tab in a wide window: `claude --model haiku` typed in it runs through the proxy folder's claude.cmd and
-# haetty-headless claude-proxy (the fake claude of kit.ps1 records its arguments: --settings added, --model kept); the
-# hooks of Claude Code's order (sent by this script for the tab's session: SessionStart, a prompt, five agents of which
-# one nested and one in the background, a question of one agent) make it a Claude Code tab with the sidebar's Agents;
-# `haetty agents` lists them (a Windows path's file name as the target); the grid never changes; idle CPU with five
-# agents running; q and Enter end it and the tab is a cmd tab again; the tab set keeps the conversation (no key-like
-# value, no prompt, the tab named cmd after its program; readable by no other account) and a restart types
-# `claude <its arguments> --resume ID` into cmd (a Hangul folder with a space), through the proxy again;
-# restore-claude-args = none. A narrow window: the sidebar
-# over the terminal (Ctrl+Shift+S), an agent's record (Enter). The docked sidebar from the keyboard (Ctrl+Shift+E):
-# typed text stays out of the program, Esc gives the keyboard back. Not ported: zsh with ~/.local/bin first (the
-# shell integration is not done on Windows: README), the themes' frame dumps. Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sidebar.ps1 -Exe C:\...\haetty.exe
-# haetty-headless.exe must be beside haetty.exe (the proxy runs it). The haetty window must stay in the foreground.
-# Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

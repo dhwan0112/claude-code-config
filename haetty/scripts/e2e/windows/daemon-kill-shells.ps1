@@ -1,24 +1,3 @@
-<#
-  Windows: what a daemon that is killed leaves of its shell tabs (the counterpart of scripts/e2e/daemon-kill-shells.sh;
-  the defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a
-  Windows PowerShell tab and a Git Bash tab, opened from a saved tab set: no key and no pointer input is sent, so the
-  window needs no focus. Two rounds, each with a daemon of its own:
-
-    1. every tab starts a background program and `claude`, which the tab's PATH resolves to the claude proxy; the fake
-       real claude (a console program in the run directory) notes HAETTY_PROXIED, starts a child of its own and waits.
-       The daemon is ended by its PID; the shells, the background programs, the proxies, the fake claudes, their
-       children and the console hosts must all be gone within 10 s, and the window stays.
-    2. every tab starts one background program after the other (300 each) and the daemon is ended in the middle of
-       it: none of those programs and no console host may run 8 s later. A build without the job of
-       haetty-pty's Windows backend fails here: the closing console misses a program that is just starting.
-
-    $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
-
-  The installed claude is never started: the tabs' PATH is the run directory's fake, Windows' own folders and Git's.
-  Isolation: test-guard.ps1 run directory, dev instance, a pipe of its own; every process is stopped by its PID.
-  Exit code: the number of failed checks (2: refused before running).
-#>
 param([Parameter(Mandatory = $true)][string]$Exe)
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")

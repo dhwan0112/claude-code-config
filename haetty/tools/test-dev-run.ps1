@@ -1,7 +1,3 @@
-# Self-test of tools/dev-run.ps1 (-Check only: no window, no build): LOCALAPPDATA and APPDATA point into the test
-# run, so the "stable" and "dev" directories are fakes there. Needs a Windows haetty.exe (-Exe; the build of this
-# tree) — copied to the fake dev bin folder. Run with pwsh from the WSL checkout:
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-dev-run.ps1 -Exe <haetty.exe>
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP

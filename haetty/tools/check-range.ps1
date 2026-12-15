@@ -1,13 +1,3 @@
-<#
-  Checks every commit of a range on its own, from Windows: runs tools/check-range.sh in WSL (the repository and
-  its builds live there; the Windows target is checked with clippy for x86_64-pc-windows-gnu).
-
-    pwsh -File \\wsl.localhost\Ubuntu\home\<you>\projects\claude-code-config\haetty\tools\check-range.ps1 haetty-v0.1.1..HEAD
-
-  Options: -Distro NAME, -WslRepo /path (default: taken from where this script lives, \\wsl.localhost\<distro>\...),
-           -WslTestTmp /tmp/... (the WSL test base, default /tmp/haetty-test), and check-range.sh's own options
-           (--no-windows, --no-test, --keep). Exit code: the number of failing commits.
-#>
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Range,
     [string]$Distro,

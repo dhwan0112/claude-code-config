@@ -1,11 +1,9 @@
-# Windows: the daemon dies (Stop-Process by its own PID, never by name); its sessions' programs must not stay
-# behind, the GUI keeps its window and the tab set. Isolation: test-guard.ps1 run directory, dev instance.
 param([string]$Exe)
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 foreach ($h in (Join-Path $PSScriptRoot "..\..\..\tools\heavy.ps1"), (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
 if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-Host "daemon-crash.ps1: tools\heavy.ps1 not found"; exit 2 }
-Enter-HaettyHeavy "daemon-crash.ps1 $args"   # at most two heavy jobs, Linux and Windows together (tools/heavy.ps1)
+Enter-HaettyHeavy "daemon-crash.ps1 $args"
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
 $w = Join-Path $run "crash"; Assert-HaettyPath $w
@@ -19,7 +17,6 @@ $gui = Start-Process -FilePath $Exe -ArgumentList @("--cols", "90", "--rows", "2
 Start-Sleep 6
 $st = cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json
 $dp = $st.daemon_pid; $pids = @($st.sessions | ForEach-Object { $_.pid })
-# Each session's program and everything under it (powershell, conhost/OpenConsole).
 $all = @(Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $dp } | ForEach-Object { $_.ProcessId })
 Write-Host "gui $($gui.Id) daemon $dp sessions $($pids -join ',') daemon children $($all -join ',')"
 $before = Get-Content "$w\state\tabs\last.tsv" -Raw

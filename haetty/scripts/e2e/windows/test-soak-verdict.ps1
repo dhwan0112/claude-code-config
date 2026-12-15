@@ -1,5 +1,3 @@
-# Runs the Windows soak verdict on the synthetic series (scripts/e2e/soak-cases/windows) and compares each with expect.txt.
-# Also: the sessions are judged in the order they first appear in the series, as soak-verdict.py judges them.
 . (Join-Path $PSScriptRoot "soak-verdict.ps1")
 $cases = Join-Path $PSScriptRoot "..\soak-cases"
 $bad = 0

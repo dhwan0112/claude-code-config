@@ -1,21 +1,3 @@
-<#
-  The self-test of scripts\e2e\windows\sshd.ps1 (the test sshd of the Windows end-to-end scripts). No window, no key:
-
-    $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
-
-  Checks: the listener starts and the fixture's probe passes (its lines are printed); listener.pid; a command's output
-  and exit code and a Windows program's environment through Windows' own ssh.exe and through Git's; a login with a
-  terminal (-tt: tty, stty, the exit code) through both, and a Windows program in such a login while no process of
-  the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let
-  the check pass blind); a fixture whose login would give haetty a Claude Code folder outside it refused; the second key
-  and its passphrase; with -Exe, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev
-  instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays,
-  the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays)
-  and started again on the same port; Stop-TestSshd (no process of the fixture left, nothing listening); and a
-  PowerShell that started a fixture and is ended without stopping it (the fixture's job ends the listener).
-  Without Git for Windows' sshd.exe it says so and passes nothing. Exit code: the number of failed checks.
-#>
 param([string]$Exe = "", [string]$GitRoot = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")

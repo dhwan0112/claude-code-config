@@ -1,64 +1,3 @@
-<#
-  Tailscale on the Hosts screen on Windows (stage T1, design/14 §14.11; the counterpart of scripts/e2e/tailscale.sh)
-  and, with -Window, OSC 7501 marks (P-R1). No real tailscale.exe is ever run: the tailscale of the run is a fake
-  console program in the run folder, and the script stops (exit 3) before any haetty call when the tailscale.exe
-  haetty would find lies outside the run folder.
-
-    $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-    pwsh -NoProfile -File scripts\e2e\windows\tailscale.ps1 -Exe <haetty.exe> [-Window]
-
-  The fake is a tailscale.exe (a C# console program built with Windows PowerShell 5.1's Add-Type), not a
-  tailscale.cmd: tailnet::command() looks only for a file named tailscale.exe, on PATH and in
-  %ProgramFiles%\Tailscale. It writes one line per call to <run>\ts\state\calls.txt (who called: haetty, or the
-  script for the fake's own checks; its own path; its arguments) and answers from files in that folder: `status
-  --json` from `backend` and `exit-node` (two peers: far, online, an exit-node option with Tailscale SSH; old,
-  offline, last seen 2026-11-30); `ping -c 1 -- HOST` with a `pong from` line; `up`, `down`, `set --exit-node=NAME`
-  by rewriting those files, or "Access denied: prefs write access denied" on stderr and exit 1 while
-  `access-denied` exists; while `service-stopped` exists every call does what Tailscale's CLI does when the
-  Windows service is stopped (v1.106.4: cmd/tailscale/tailscale.go, cli/status.go, cli/diag.go): "failed to connect
-  to local tailscaled process; is the Tailscale service running?" on stderr, nothing on stdout, exit 1. Any other
-  call: exit 2.
-
-  Without -Window (no window, no key, no daemon; about half a minute): in tailscale.sh's order where it applies,
-    1. finding the command, through `haetty ssh --list --json` with an empty SSH config, so every row is a
-       tailscale device: the fake on PATH; not on PATH but in <ProgramFiles>\Tailscale\tailscale.exe; in neither
-       (no row, no call); a relative PATH entry that leads to the fake from haetty's folder (skipped: no row, no
-       call). The calls say which file ran.
-    2. the list over the fake's states: Running with and without an exit node, Stopped, NeedsLogin (the devices
-       in all four, as text and as JSON), and the service stopped (no device; the list is the SSH config's alone).
-       The CLI prints no state line: the line for each state, the service-stopped one among them, is the unit
-       test hosts::tests::the_state_line_from_the_command_in_each_state_and_with_its_service_stopped.
-    3. the fake's own answers, called by the script (what the -Window half relies on): ping, down, up refused and
-       allowed, set --exit-node, the service stopped, a call haetty never makes.
-    4. haetty called nothing but `status --json`, and no call outside status, ping, up, down, set --exit-node.
-  -Window adds (lib.ps1's rules: an idle desktop, else SKIP and exit 77; it stops, exit 2, the moment the window is
-  not in front or somebody uses the computer; about two more minutes) tailscale.sh's window part: the state line
-  in the log; u arms `tailscale down` and nothing runs before Enter; Enter runs it in one new tab; the tab's end
-  and status read again (Stopped); x, Down, Enter: set --exit-node=far; p: the ping's answer and its arguments;
-  then Stopped: u, Enter with the fake refusing: the tab's end says "not done: its tab says why (no sudo on
-  Windows; haetty elevates nothing)", the next change is shown as `tailscale up` (no sudo), Esc runs nothing.
-  Then OSC 7501: a tab whose program is `ssh` (a fake ssh.exe that sends the probe and DA1, records the answer
-  it reads with its console in VT input mode, then reports `blocked`): with program-status = on the probe is
-  answered before DA1 and the tab gets the ? mark (the record's msg not in the log); off: DA1 only, no record.
-  A release haetty.exe without hosts::without_console_window (PW5 lane b, item E12) starts tailscale.exe with a
-  console window of its own: the window half then sees a console window at each status read, which can take the
-  foreground and stop the run.
-
-  The windowless half refuses a haetty.exe of the Windows GUI subsystem (a release build) for that reason, whether
-  or not it has that fix: the script cannot tell, and a console window must not appear on a desk in use. Give it
-  the debug haetty.exe (a console program: its children share its console, which has no window here).
-
-  Isolation: test-guard.ps1's run folder; a dev instance with a pipe of its own; USERPROFILE, HOME, LOCALAPPDATA,
-  APPDATA, ProgramFiles, ProgramW6432 and ProgramFiles(x86) in the run folder (a new 64-bit process takes its
-  ProgramFiles from ProgramW6432: the script asks a cmd.exe started with each call's environment what it got);
-  PATH made here of the run folder's bin and Windows' own folders; HAETTY_SSH_CONFIG an empty file of the run.
-  Every haetty call is refused unless every tailscale.exe it could find (each PATH entry, a relative one taken from
-  the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run
-  folder; a PATH with an entry in quotes is refused too. -WithoutIsolation inherit|remove is the refusal's own
-  check: no fake is built, and ProgramFiles, ProgramW6432 and ProgramFiles(x86) are not set by the script
-  (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with
-  -Window also 77 and 2).
-#>
 param([Parameter(Mandatory = $true)][string]$Exe, [switch]$Window, [ValidateSet("", "inherit", "remove")][string]$WithoutIsolation = "")
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
@@ -248,7 +187,6 @@ function Rows([string]$Json) { try { @($Json | ConvertFrom-Json) } catch { @() }
 function Rows-Text($List) { (@($List) | ForEach-Object { "$($_.name) [$($_.source); online $($_.online); ssh $($_.tailscale_ssh)]" }) -join ', ' }
 $twoDevices = "far.t.ts.net [tailscale; online True; ssh True], old.t.ts.net [tailscale; online False; ssh False]"
 
-# 1. Finding the command.
 Set-State "Running"
 $n0 = (Calls).Count
 $r = Invoke-Haetty @("ssh", "--list", "--json")
@@ -275,7 +213,6 @@ $r = Invoke-Haetty @("ssh", "--list", "--json") @{ PATH = ((@($relative) + $base
 $new = @(Calls | Select-Object -Skip $n0)
 if ($r.Rc -eq 0 -and @(Rows $r.Out).Count -eq 0 -and $new.Count -eq 0) { Ok "lookup: a relative PATH entry is skipped (no row, no call)" } else { Bad "relative entry skipped" "exit $($r.Rc); rows $(Rows-Text (Rows $r.Out)); calls $(Plain (($new | ForEach-Object { "$($_.Self) $($_.Args)" }) -join ' | '))" }
 
-# 2. The list over the fake's states.
 foreach ($case in @(@("Running", "far"), @("Running", ""), @("Stopped", ""), @("NeedsLogin", ""))) {
     Set-State $case[0] $case[1]
     $what = "$($case[0])$(if ($case[1]) { ' with exit node far' } elseif ($case[0] -eq 'Running') { ' without an exit node' })"
@@ -292,7 +229,6 @@ $new = @(Calls | Select-Object -Skip $n0)
 if ($r.Rc -eq 0 -and @(Rows $r.Out).Count -eq 0 -and $new.Count -eq 1 -and $new[0].Args -eq "status --json") { Ok "list, the service stopped (status --json exit 1, text on stderr): no device, the list is the SSH config's" } else { Bad "list, service stopped" "exit $($r.Rc); out $(Short $r.Out); calls $($new.Count)" }
 Write-Host "INFO the state line (Running · exit node far, Running · no exit node, Stopped, NeedsLogin, the service not running) is not printed by the CLI: hosts::tests::the_state_line_from_the_command_in_each_state_and_with_its_service_stopped holds it"
 
-# 3. The fake's own answers.
 $fake = "$W\bin\tailscale.exe"
 function Invoke-Fake([string[]]$Arguments) { Invoke-Tool $fake $Arguments @{ HAETTY_TEST_TS_BY = "script" } $W 20000 }
 Set-State "Running"
@@ -328,7 +264,6 @@ function Check-Calls([string]$When) {
     $outside = @($all | Where-Object { -not (Test-HaettyInside $_.Self $W) })
     if (-not $outside.Count) { Ok "${When}: every tailscale that ran is a fake of the run folder ($($all.Count) calls)" } else { Bad "${When}: a tailscale outside" (Plain (($outside | ForEach-Object { $_.Self }) -join ' | ')) }
 }
-# 4. What haetty called.
 $fromHaetty = @(Calls | Where-Object { $_.By -eq "haetty" })
 if ($fromHaetty.Count -ge 1 -and -not @($fromHaetty | Where-Object { $_.Args -ne "status --json" }).Count) { Ok "windowless: haetty called nothing but status --json ($($fromHaetty.Count) calls)" } else { Bad "windowless calls" (Plain (($fromHaetty | ForEach-Object { $_.Args }) -join ' | ')) }
 Check-Calls "windowless"

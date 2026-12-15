@@ -1,16 +1,3 @@
-# Windows: a title that shows the running command never reaches the disk (the Linux title-save.sh; commit 3a34d1f). A
-# cmd tab (cmd itself puts "<title> - <command line>" into its title while a command runs) and a Windows PowerShell
-# tab whose prompt functions set $Host.UI.RawUI.WindowTitle to the typed line each run
-# `fakeclaude --api-key=sk-ant-NEW<n> "<a prompt>"` (a program of the run directory that only sleeps); the tab set
-# "last" starts with a line an older version saved, named `fakeclaude --api-key=sk-ant-OLD0 "old prompt"`. Checked at
-# the points of the Linux script: two tabs after the start and the old name gone from last.tsv; the window still shows
-# each running command; no sk-ant-NEW string in the state folder (tabs\last.tsv, closed.tsv, previous.tsv and every
-# other file there) or the GUI log; the running cmd tab closed into closed.tsv without its command line; after the
-# window is stopped (the daemon stays) and started again, no sk-ant-OLD0 and no sk-ant-NEW anywhere there. The tabs'
-# APPDATA and LOCALAPPDATA are folders of the run directory. Writes only in its run directory.
-#   $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File title-save.ps1 -Exe C:\...\haetty.exe
-# The haetty window must stay in the foreground. Exit code: the number of failed checks; 77 the desktop was in use
-# (SKIP); 2 stopped.
 param([Parameter(Mandatory = $true)][string]$Exe)
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")

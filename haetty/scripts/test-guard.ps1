@@ -1,58 +1,3 @@
-# Test isolation for PowerShell scripts. Dot-source it, then
-#
-#   Initialize-HaettyGuard -Name HAETTY_TEST_TMP   # the NAME of the environment variable holding the base
-#   Assert-HaettyPath $path                        # before writing or removing $path
-#   Set-HaettyClaudeGuard                          # no claude outside the run directory on PATH; markers removed
-#   Complete-HaettyRun $rc                         # at the end: the run directory goes when $rc is 0
-#   Wait-HaettyProcess -Seconds 20 $proc           # the only wait for a process: its exit code, or 137 after a kill
-#
-# Initialize-HaettyGuard first sweeps the base (Invoke-HaettySweep): a kept run folder (haetty-run.*) older than
-# HAETTY_KEEP_HOURS (24) goes once its owner ended (the PID in its .owner file; a process that started after the
-# folder was made is another one with a reused PID), a test process's haetty-test-<pid>-* folder an hour after that
-# process ended; then it throws while the base holds HAETTY_TEST_TMP_MAX_MB (4096) or more (Get-HaettyTreeBytes: a
-# file with several hard links counts once, by its volume and file id, as `du` counts it; a size that cannot be
-# measured refuses too). Wait-HaettyProcess waits at most -Seconds for each process (a Process object or a PID),
-# kills the ones still running and says so. Same rules: scripts/test-guard.sh (haetty_sweep, haetty_reap; RULES
-# #138, #139).
-#
-# Complete-HaettyRun removes the run directory (read-only files included) when the script ends well and is the one
-# that made it; a failed run keeps it and says where; HAETTY_KEEP_RUN=1 keeps every run. Set-HaettyClaudeGuard
-# drops every PATH folder outside the run directory that holds a claude (claude.exe, .cmd, .bat, .ps1 or npm's
-# extensionless file), removes CLAUDECODE, CLAUDE_CODE_* and CLAUDE_*SESSION*, and throws when a claude outside the
-# run directory is still found. Same rules: scripts/test-guard.sh (haetty_guard_claude, the exit trap).
-#
-# Set-HaettyClaudeGuard then calls Set-HaettyRunEnv: Windows refills one variable from another (a 64-bit child's
-# ProgramFiles from ProgramW6432, CommonProgramFiles from CommonProgramW6432; a 32-bit child's from the (x86) ones),
-# and Git, ssh and PowerShell each take the profile from a different variable, so the whole family moves at once.
-# Every variable of Get-HaettyRunEnvNames that is not already inside the run directory gets a folder of it: the
-# ProgramFiles family (empty folders; HAETTY_REAL_PROGRAMFILES keeps the real one for finding Git), USERPROFILE, HOME,
-# HOMEDRIVE with HOMEPATH (one profile tree, its AppData\Local and AppData\Roaming as LOCALAPPDATA and APPDATA),
-# HAETTY_SSH_CONFIG (a config whose `Host *` names an identity, known_hosts files and no agent in the run directory),
-# GIT_CONFIG_GLOBAL and GIT_CONFIG_SYSTEM (empty files; NUL is taken as well); SSH_AUTH_SOCK, SSH_AGENT_PID,
-# CLAUDE_CONFIG_DIR and XDG_CONFIG_HOME outside it are removed; PATH loses the folders outside the run directory and
-# CARGO_TARGET_DIR that hold a tailscale or a haetty.exe, PSModulePath those in the real profile (Windows
-# PowerShell would load modules from the person's Documents). CARGO_HOME, RUSTUP_HOME, HAETTY_TOOLS and
-# ZIG_GLOBAL_CACHE_DIR are pinned first to the real ones (HAETTY_REAL_*), which the toolchain needs. Then
-# Assert-HaettyRunEnv starts cmd.exe (64-bit, and 32-bit where Windows has it) and throws unless what that child sees
-# passes Get-HaettyRunEnvRefusal. Save-HaettyEnv and Restore-HaettyEnv keep and put back the family (an unset one is
-# removed again, not left empty). TEMP and TMP stay the real ones on purpose: nothing the guard keeps tests away from
-# (the ssh configuration and keys, ~\.claude, Tailscale, git's configuration) is read through them; what lands there
-# is the toolchain's scratch, unit tests' own files named with their PID, and haetty's state and config folders when
-# a test removes LOCALAPPDATA or APPDATA without HAETTY_STATE_DIR or HAETTY_CONFIG_DIR (%TEMP%\haetty-dev and the
-# like, not the installed haetty's %LOCALAPPDATA%\haetty).
-#
-# Initialize-HaettyGuard throws when the variable is unset, empty or not a
-# fully qualified path (a relative base, or `C:foo`, lands in the current
-# folder), or when
-# the base is, or is inside, the real %USERPROFILE%, ~\.config, ~\.local,
-# ~\.claude, %APPDATA% or %LOCALAPPDATA% (so %TEMP% is refused: use e.g.
-# $env:PUBLIC\haetty-test). It creates the run directory $env:HAETTY_RUN
-# (base\haetty-run.<random>). Assert-HaettyPath throws for every path
-# outside it. Same rules: crates/haetty-testkit, scripts/test-guard.sh.
-
-# The real directories, taken once — before a test points USERPROFILE, HOME,
-# APPDATA or LOCALAPPDATA into its run directory — and exported, so that
-# nested scripts (child processes) protect the same real ones.
 if (-not $env:HAETTY_REAL_HOME) { $env:HAETTY_REAL_HOME = $env:USERPROFILE }
 if ($null -eq $env:HAETTY_REAL_APPDATA) { $env:HAETTY_REAL_APPDATA = "$env:APPDATA" }
 if ($null -eq $env:HAETTY_REAL_LOCALAPPDATA) { $env:HAETTY_REAL_LOCALAPPDATA = "$env:LOCALAPPDATA" }
@@ -75,9 +20,6 @@ function Test-HaettyInside([string]$path, [string]$dir) {
     ($p -eq $d) -or $p.StartsWith($d + '\')
 }
 
-# A drive-qualified (C:\...) or UNC (\\server\share) path. Not [IO.Path]::
-# IsPathFullyQualified: Windows PowerShell 5.1 (.NET Framework) lacks it, and
-# there the failed call let a relative base through (stage S4).
 function Test-HaettyAbsolute([string]$p) {
     ($p -match '^[A-Za-z]:[\\/]') -or ($p -match '^[\\/]{2}[^\\/]')
 }
@@ -89,7 +31,6 @@ function Initialize-HaettyGuard([string]$Name) {
     foreach ($d in Get-HaettyProtected) {
         if (Test-HaettyInside $base $d) { throw "test-guard: refusing: `$env:$Name=$base is (inside) the real $d" }
     }
-    # Nested scripts share the run directory of the outer one.
     if ($env:HAETTY_RUN -and (Test-Path $env:HAETTY_RUN) -and (Test-HaettyInside $env:HAETTY_RUN $base) -and
         ((Get-HaettyNormPath $env:HAETTY_RUN) -ne (Get-HaettyNormPath $base))) { return $env:HAETTY_RUN }
     New-Item -ItemType Directory -Force $base | Out-Null
@@ -408,10 +349,6 @@ function Assert-HaettyPath([string]$Path) {
     if (-not (Test-HaettyInside $Path $env:HAETTY_RUN)) { throw "test-guard: refusing: $Path is outside this run's directory $env:HAETTY_RUN" }
 }
 
-# Stops the daemon this run started: the PID `<exe> status --json` reports for
-# this run's own pipe ($env:HAETTY_SOCKET must be set and name a pipe with
-# "-test" or the run's id in it, so the stable instance's pipe is never used).
-# Never by process name.
 function Stop-HaettyDaemon([string]$Exe) {
     if (-not $env:HAETTY_RUN) { throw "test-guard: refusing: Initialize-HaettyGuard was not called" }
     $sock = $env:HAETTY_SOCKET
