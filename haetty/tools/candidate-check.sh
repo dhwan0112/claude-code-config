@@ -55,6 +55,7 @@ done
 say "== alone: $("$here/tools/heavy.sh" --status)"
 
 . tools/machine.sh
+export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE}
 unset HAETTY_PROXIED HAETTY_PROXY_DIR DISPLAY WAYLAND_DISPLAY CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID
 for v in $(env | grep -o '^HAETTY_TAB[A-Z_]*\|^HAETTY_SESSION[A-Z_]*'); do unset "$v"; done
 . tools/stage/e.sh
