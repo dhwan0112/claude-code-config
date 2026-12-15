@@ -110,7 +110,7 @@ try {
         }
     }
 
-    Step "comments on added lines (a warning until 2026-12-19)"
+    Step "no comments in code"
     $bash = @("C:\Program Files\Git\bin\bash.exe", (Get-Command bash -ErrorAction SilentlyContinue).Source) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
     if ($bash) {
         & $bash tools/check-comments.sh

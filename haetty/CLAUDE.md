@@ -65,8 +65,8 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - Outer design (DESIGN §2): events never change the layout; no accent colour on an idle screen; no sounds, pop-ups or
   animations.
 - One session per worktree and branch; one stage per session.
-- No comments in new or changed code (the `no-comments` skill's exceptions). Why it changed goes into the commit body
-  and `docs/history/` (`change-trail`); decisions into the record's "Choices made".
+- No comments in code, doc comments included (RULES #33): usage and contracts go to `docs/code/`, the why to the
+  commit body and `docs/history/` (`change-trail`), decisions to the record's "Choices made".
 - The same mistake or instruction twice becomes an enforcement, not text (`encode-in-structure`); an incident that
   cannot be undone or that touched stable or the real environment counts at once. A tool bigger than the work is
   written as a proposal.
