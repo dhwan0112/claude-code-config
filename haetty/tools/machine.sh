@@ -13,7 +13,8 @@ _hm=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 : "${HAETTY_ZIG_REF:=$HOME/.local/zig-0.17.0/zig}"         # zig 0.17.0, for tools/ghostty-ref only
 : "${HAETTY_DROPBOX=$HOME/Dropbox/claude-code-config}"     # the Dropbox mirror; set empty for a machine without one
 : "${HAETTY_NIGHT_DIR:=/tmp/haetty-overnight}"             # the night run's checkout and build (several GB)
-export HAETTY_REPO HAETTY_WTROOT HAETTY_WORK HAETTY_ZIG_BIN HAETTY_ZIG_REF HAETTY_DROPBOX HAETTY_NIGHT_DIR
+: "${HAETTY_TEST_TMP:=/tmp/haetty-test}"
+export HAETTY_REPO HAETTY_WTROOT HAETTY_WORK HAETTY_ZIG_BIN HAETTY_ZIG_REF HAETTY_DROPBOX HAETTY_NIGHT_DIR HAETTY_TEST_TMP
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 case ":$PATH:" in *":$HAETTY_ZIG_BIN:"*) ;; *) PATH=$HAETTY_ZIG_BIN:$PATH ;; esac
 export PATH

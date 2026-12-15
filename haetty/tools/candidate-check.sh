@@ -54,7 +54,7 @@ for i in $(seq 2 "${HAETTY_HEAVY_SLOTS:-2}"); do
 done
 say "== alone: $("$here/tools/heavy.sh" --status)"
 
-export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-/tmp/haetty-test}
+. tools/machine.sh
 unset HAETTY_PROXIED HAETTY_PROXY_DIR DISPLAY WAYLAND_DISPLAY CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID
 for v in $(env | grep -o '^HAETTY_TAB[A-Z_]*\|^HAETTY_SESSION[A-Z_]*'); do unset "$v"; done
 . tools/stage/e.sh

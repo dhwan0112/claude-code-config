@@ -5,7 +5,7 @@ D="$(dirname "$0")"
 . "$D/e.sh"
 bash "$D/msg-check.sh" "$1" || exit 1
 if [ -f scripts/gate.sh ]; then out=$(bash scripts/gate.sh 2>&1); else out=$(bash "$D/g.sh" 2>&1); fi
-mkdir -p /tmp/haetty-test; echo "$out" > /tmp/haetty-test/gate-last.log   # the whole output, for a failing step
+mkdir -p "$HAETTY_TEST_TMP"; echo "$out" > "$HAETTY_TEST_TMP/gate-last.log"
 echo "$out" | grep -v "^test result: ok. 0 passed" | tail -24
 echo "$out" | grep -E "FAILED|panicked|GATE STEP FAILED" | head -12
 [ "$(echo "$out" | grep -E '^GATE fail=[0-9]+$' | tail -1)" = "GATE fail=0" ] || { echo "NOT COMMITTED"; exit 1; }
