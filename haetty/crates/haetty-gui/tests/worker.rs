@@ -1,9 +1,3 @@
-//! Windows: the worker `worker-command` names, started by `haetty task new` and `haetty handoff` on a real daemon
-//! (the PW3 merge's `16dee2f`, never run on Windows): a quoted program path with a space and Hangul, then arguments,
-//! one of them with a space. The worker is npm's form (`claude.cmd`, a batch file that hands `%*` on to the program
-//! beside it) and the native form (`claude.exe`); the program records the arguments and the folder it got. A batch
-//! file's line cannot hold a line break, so through `claude.cmd` the prompt arrives with a space for each run of
-//! them, whole; `claude.exe` gets it as written.
 #![cfg(windows)]
 
 mod common;
@@ -52,7 +46,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(o.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&o.stderr));
 }
 
-/// What the recording program `exe` got, once it ran; its record is removed for the next start.
 fn started(exe: &Path) -> (String, Vec<String>) {
     let end = Instant::now() + Duration::from_secs(30);
     loop {
@@ -77,8 +70,6 @@ fn one_line(s: &str) -> String {
     out
 }
 
-/// What the session's program is started with: the session's arguments as `through` hands them on, then the
-/// settings file the daemon adds for a program named claude.
 fn given(dir: &Path, s: &SessionInfo, through: &dyn Fn(&str) -> String) -> Vec<String> {
     let mut v: Vec<String> = s.args.iter().map(|a| through(a)).collect();
     v.push("--settings".into());
@@ -184,19 +175,11 @@ fn the_worker_command_s_quoted_program_is_started_with_its_arguments() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// `C:\a\b` as the same folder reached through this PC's own share of the drive, `\\localhost\C$\a\b`.
 fn network_spelling(p: &Path) -> Option<String> {
     let (drive, rest) = p.to_str()?.split_once(":\\")?;
     (drive.len() == 1).then(|| format!(r"\\localhost\{drive}$\{rest}"))
 }
 
-/// A network path (`\\server\share\folder`) as a session's folder and as a task's repository, on this PC's own
-/// share of the drive when it is reachable without a question (else the test says so and checks nothing): a program
-/// starts in it, `git -C` and `haetty task new` work on it. `cmd.exe` takes no network path as its folder (it says
-/// so in the tab), so the program behind a batch file starts in Windows' own folder unless the person turned that
-/// check of `cmd.exe` off. Through the administrative share a folder made by a user who is no administrator is owned
-/// by the Administrators group, which git refuses as another's repository: the test tells git to take it
-/// (`safe.directory`, for this test's programs only).
 #[test]
 fn a_network_path_is_a_session_s_folder_and_a_task_s_repository() {
     let dir = haetty_testkit::run_dir("worker-unc");

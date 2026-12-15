@@ -1,10 +1,3 @@
-//! HTTPS for the updates (stage PU, U0's choice): `ureq` 3 — on Linux with rustls on the `ring` provider and the
-//! system's trust store (`rustls-platform-verifier`), on Windows with the system's Schannel (`native-tls`) and its
-//! certificate store. HTTPS only; redirects are
-//! followed by hand, only to the origin's hosts (`flow::Origin::hosts`); there is no setting that turns certificate
-//! checks off. `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` are honoured (ureq reads them). The only header besides
-//! what HTTP needs is `User-Agent: haetty/<version>`; no identifier, statistic or session information is sent.
-
 use std::io::{Read, Write};
 use std::time::Duration;
 
@@ -12,7 +5,6 @@ use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 
 use crate::flow::Fetch;
 
-/// One request's limit (connect, headers, body).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_REDIRECTS: usize = 5;
 
@@ -22,7 +14,6 @@ pub struct Https {
 }
 
 impl Https {
-    /// `hosts`: where requests and redirects may go; `version`: this build's, for the User-Agent.
     pub fn new(hosts: Vec<String>, timeout: Duration) -> Https {
         #[cfg(not(windows))]
         let _ = rustls::crypto::ring::default_provider().install_default();
@@ -49,7 +40,6 @@ impl Https {
         }
     }
 
-    /// Follows up to five redirects within the allowed hosts; the final response.
     fn open(&self, url: &str, from: u64) -> Result<ureq::http::Response<ureq::Body>, String> {
         let mut url = url.to_string();
         for _ in 0..=MAX_REDIRECTS {
@@ -105,7 +95,6 @@ impl Fetch for Https {
         progress: &mut dyn FnMut(u64, u64),
     ) -> Result<(), String> {
         let r = self.open(url, from)?;
-        // A server that ignored the range sends everything: start the file again.
         let resumed = r.status().as_u16() == 206;
         if from > 0 && !resumed {
             out.set_len(0).map_err(|e| e.to_string())?;
@@ -135,7 +124,6 @@ impl Fetch for Https {
     }
 }
 
-/// Test builds only: trust the test CA in `$HAETTY_UPDATE_TEST_ROOT` (PEM) instead of the system store.
 #[cfg(all(feature = "test-support", not(windows)))]
 fn test_roots() -> Option<RootCerts> {
     use rustls::pki_types::pem::PemObject;

@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/check-docs.py and tools/check-build-shape.sh on copies in the test run: the past mistakes fail (a
-# HANDOFF of 403 lines as on 2026-12-05 before PA, a CLAUDE.md grown back, a pointer to a moved file, a UI framework
-# in Cargo.lock, a binary that needs X11, a mingw DLL or Git Bash's msys-2.0.dll, a file no DLL list is read from), the
-# current files pass.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-docs.sh [TARGET_DIR]
-#   HAETTY_PYTHON: the Python 3 to run check-docs.py with (default python3). tools\gate.ps1 runs this in Git Bash with
-#   the Python it found, HAETTY_SHAPE_ELF=none and HAETTY_SHAPE_OBJDUMP (tools/check-build-shape.sh).
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/.." && pwd)
 . "$top/scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3

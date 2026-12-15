@@ -1,16 +1,9 @@
 #!/usr/bin/env bash
-# Self-test of tools/dev-run.sh with a fake HOME, XDG directories and runtime directory inside the test run (the
-# real stable instance is never involved): the checks print both instances and pass; every override or config
-# line that points at the stable instance is refused; a real start (under Xvfb) brings up a dev daemon on the
-# dev socket and nothing at the stable one; the dev daemon is then stopped by its PID.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-dev-run.sh      (uses the release build in $CARGO_TARGET_DIR)
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 F=$HAETTY_RUN/dev-run; haetty_guard "$F"
 mkdir -p "$F/home" "$F/rt"; chmod 700 "$F/rt"
 for v in $(env | grep -oE '^(HAETTY_[A-Z_]*|XDG_[A-Z_]*)='); do unset "${v%=}"; done
-# The fake runtime directory has no compositor: a desktop's WAYLAND_DISPLAY would send the GUI to Wayland and it
-# would not start (kramers, GNOME Wayland, 2026-11-12). The real start runs under Xvfb.
 unset WAYLAND_DISPLAY
 export HOME=$F/home XDG_RUNTIME_DIR=$F/rt
 D=$here/dev-run.sh
@@ -33,7 +26,6 @@ echo "# theme = $F/home/.config/haetty/themes/mine" > "$F/home/.config/haetty-de
 out=$("$D" --no-build --check 2>&1); ok "$([ $? = 0 ] && echo 1 || echo 0)" "a commented-out stable path is not refused"
 rm -f "$F/home/.config/haetty-dev/config"
 
-# A real start: the dev window under Xvfb, the shell in its tab.
 if [ -n "${DISPLAY:-}" ]; then
   out=$(SHELL=/bin/sh "$D" --no-build 2>&1); rc=$?
   echo "$out" | tail -1
@@ -45,10 +37,7 @@ if [ -n "${DISPLAY:-}" ]; then
   ok "$([ -n "$dp" ] && echo 1 || echo 0)" "dev daemon pid $dp from status --json (dev instance)"
   [ -n "$gp" ] && kill "$gp" 2> /dev/null; [ -n "$dp" ] && kill "$dp" 2> /dev/null; sleep 1
 
-  # From a stable tab (its normal use): a (fake) stable haetty runs dev-run --check as its tab's program, with
-  # exactly the environment a stable session passes on (HAETTY_SESSION_ID, an empty HAETTY_INSTANCE, …).
   (env -u HAETTY_INSTANCE setsid "$bin" sh -c "\"$D\" --no-build --check > '$F/from-tab.out' 2>&1; echo rc=\$? >> '$F/from-tab.out'; env | grep -E '^HAETTY_' > '$F/from-tab.env'; sleep 60"      > "$F/stable-gui.log" 2>&1 < /dev/null &)
-  # wait for the script's exit line (a line that starts with rc=), with haetty wait instead of a sleep loop
   "$bin" wait file "$F/from-tab.out" --contains "$(printf '\nrc=')" --timeout 30 > /dev/null 2>&1
   ok "$(grep -q '^rc=0' "$F/from-tab.out" 2> /dev/null && echo 1 || echo 0)" "from a stable tab: checks pass (tab env: $(paste -sd' ' "$F/from-tab.env" 2> /dev/null | cut -c1-80))"
   ok "$([ -S "$F/rt/haetty/daemon.sock" ] && grep -q "$F/rt/haetty-dev/daemon.sock" "$F/from-tab.out" && echo 1 || echo 0)" "the fake stable daemon is at the stable socket; dev-run chose the dev one"

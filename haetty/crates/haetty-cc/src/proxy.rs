@@ -1,44 +1,17 @@
-//! The `claude` proxy (stage PH, H1; DESIGN.md §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
-//!
-//! The daemon puts its instance folder `<run dir>/bin` first on a shell tab's `PATH`, holding `claude` (Linux: a link
-//! to haetty's executable; Windows: `claude.cmd` calling `haetty-headless claude-proxy`). Started that way, haetty
-//! removes the folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a
-//! Claude Code
-//! tab gets (hooks and the status line: observing only), merged with a `--settings` the user gave. Nothing else of
-//! Claude Code's arguments or behaviour changes, except that with `ide-integration` on the real claude also gets the
-//! tab's editor port (`CLAUDE_CODE_SSE_PORT`, DESIGN.md §13.9). Without injection (integration off, `-p`, not a terminal, a
-//! subcommand that is not a conversation, already proxied) the arguments pass unchanged. Unix: `exec`, so the exit
-//! code and signals are claude's own; Windows: the child's exit code.
-
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
 use crate::settings;
 
-/// The proxy folder (`<run dir>/bin`), set by the daemon for a shell tab.
 pub const DIR_ENV: &str = "HAETTY_PROXY_DIR";
-/// The session's settings file (hooks and status line), set by the daemon only with `claude-integration` on.
 pub const SETTINGS_ENV: &str = "HAETTY_CLAUDE_SETTINGS";
-/// Set for the real claude: a `claude` started inside it passes unchanged (recursion).
 pub const PROXIED_ENV: &str = "HAETTY_PROXIED";
-/// The Windows shim's subcommand (`claude.cmd` → `haetty-headless claude-proxy ARGS`).
 pub const SUBCOMMAND: &str = "claude-proxy";
-/// The console-subsystem program beside `haetty.exe` that `claude.cmd` runs: `haetty.exe` itself is a GUI-subsystem
-/// program in release builds, started without the tab's console, so the proxy would see no terminal and the real
-/// claude would get a console of its own (stage PW, W4).
 pub const WINDOWS_CONSOLE_EXE: &str = "haetty-headless.exe";
-/// Windows: the file in the proxy folder naming the `haetty.exe` that the folder's console `haetty.exe` (a link or
-/// copy of [`WINDOWS_CONSOLE_EXE`]) runs.
 pub const WINDOWS_TARGET_FILE: &str = "haetty.path";
 
-/// Windows: set by the proxy folder's console `haetty.exe` for the windowed `haetty.exe` it starts while its own input
-/// is the tab's terminal. A windowed program cannot be handed a terminal as its input (it gets none); one that asks
-/// the person a question reads the answer from the console of the program that started it. The windowed program
-/// takes the variable out of its environment at once, so nothing it starts inherits it.
 pub const CONSOLE_INPUT_ENV: &str = "HAETTY_CONSOLE_INPUT";
 
-/// What a console program started under the name `name` (its file stem) is in the proxy folder: the claude proxy,
-/// or `haetty` standing in for the GUI executable; `None` for any other name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Claude,
@@ -56,7 +29,6 @@ impl Role {
     }
 }
 
-/// Claude Code's subcommands that are not a conversation (`claude --help`, 2.1.326).
 pub const NOT_CONVERSATION: &[&str] = &[
     "agents",
     "attach",
@@ -81,25 +53,17 @@ pub const NOT_CONVERSATION: &[&str] = &[
     "upgrade",
 ];
 
-/// Flags that make a run non-interactive or end it at once.
 const PASS_FLAGS: &[&str] = &["-p", "--print", "--bg", "--background", "-v", "--version", "-h", "--help"];
 
-/// Why the arguments pass unchanged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pass {
-    /// `claude-integration = false` (the daemon gave no settings file).
     Off,
-    /// Already inside a proxied claude.
     Recursion,
-    /// Standard output is not a terminal.
     NotTerminal,
-    /// `-p`, `--print`, `--bg`, `--version`, `--help`.
     NonInteractive(String),
-    /// `claude mcp`, `claude update` …
     Subcommand(String),
 }
 
-/// Whether to add haetty's `--settings` to these arguments.
 pub fn decide(args: &[String], have_settings: bool, proxied: bool, stdout_tty: bool) -> Result<(), Pass> {
     if !have_settings {
         return Err(Pass::Off);
@@ -118,14 +82,12 @@ pub fn decide(args: &[String], have_settings: bool, proxied: bool, stdout_tty: b
             return Err(Pass::NonInteractive(a.clone()));
         }
     }
-    // A subcommand is Claude Code's first word (`claude mcp list`); later words are the prompt or option values.
     if let Some(first) = args.first().filter(|a| NOT_CONVERSATION.contains(&a.as_str())) {
         return Err(Pass::Subcommand(first.clone()));
     }
     Ok(())
 }
 
-/// `PATH` without the proxy folder.
 pub fn path_without(path: &std::ffi::OsStr, dir: &Path) -> std::ffi::OsString {
     let dir = canon(dir);
     let kept: Vec<PathBuf> = std::env::split_paths(path).filter(|p| canon(p) != dir).collect();
@@ -136,7 +98,6 @@ fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// The names a `claude` program has on this platform, in the shell's order.
 fn names() -> Vec<String> {
     if cfg!(windows) {
         let ext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
@@ -146,7 +107,6 @@ fn names() -> Vec<String> {
     }
 }
 
-/// The real `claude` on `path` (the proxy folder already removed): the first file that is not haetty itself.
 pub fn find_real(path: &std::ffi::OsStr, own_exe: &Path) -> Option<PathBuf> {
     let own = canon(own_exe);
     for d in std::env::split_paths(path) {
@@ -171,8 +131,6 @@ fn executable(_: &Path) -> bool {
     true
 }
 
-/// The arguments for the real claude: the user's `--settings` merged into a file of its own next to the session's,
-/// else the session's file.
 pub fn with_settings(args: &[String], base: &Path, cwd: Option<&Path>, pid: u32) -> Result<Vec<String>, String> {
     let (mut rest, user) = settings::split_user_settings(args);
     let file = match user {
@@ -207,9 +165,6 @@ fn write_private(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Writes the file (Unix: mode 0600), then `own` makes it the user's alone (Windows: the access list the daemon
-/// gives its own files). When `own` fails (a volume that keeps no access lists) the file stays as written, with its
-/// folder's access, and the reason comes back as a warning.
 fn write_owned(
     p: &Path,
     bytes: &[u8],
@@ -227,7 +182,6 @@ fn write_owned(
     Ok(own(p).err().map(|e| format!("{}: not made private to this user: {e}", p.display())))
 }
 
-/// Runs as `claude` (or `haetty claude-proxy`): never returns.
 pub fn main(args: Vec<String>) -> ! {
     use std::io::IsTerminal as _;
     let path = std::env::var_os("PATH").unwrap_or_default();
@@ -286,9 +240,6 @@ pub fn main(args: Vec<String>) -> ! {
     }
 }
 
-/// Windows: Ctrl+C and Ctrl+Break reach every process of the console. The real claude decides what they mean; this
-/// process must live until it ends, or the shell takes the console back while claude still reads keys. A handler
-/// routine (unlike ignoring the events) is not inherited by the child.
 #[cfg(windows)]
 fn outlive_ctrl_c() {
     #[link(name = "kernel32")]
@@ -304,8 +255,6 @@ fn outlive_ctrl_c() {
     }
 }
 
-/// Tells the tab's daemon which arguments to give again when the conversation is resumed
-/// (`crate::launch::kept`). Without a daemon, at once nothing.
 fn report_args(args: &[String]) {
     use haetty_proto::wire::{ClientMsg, Secret};
     use haetty_proto::{paths::Endpoint, product, Client, Role};
@@ -339,9 +288,7 @@ mod tests {
         assert_eq!(decide(&v(&["--bg"]), true, false, true), Err(Pass::NonInteractive("--bg".into())));
         assert_eq!(decide(&v(&["mcp", "list"]), true, false, true), Err(Pass::Subcommand("mcp".into())));
         assert_eq!(decide(&v(&["update"]), true, false, true), Err(Pass::Subcommand("update".into())));
-        // A prompt that starts with a subcommand's word after an option is a conversation.
         assert_eq!(decide(&v(&["--model", "x", "update the docs"]), true, false, true), Ok(()));
-        // After `--` everything is the prompt.
         assert_eq!(decide(&v(&["--", "-p"]), true, false, true), Ok(()));
     }
 

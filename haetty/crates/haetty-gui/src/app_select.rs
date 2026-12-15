@@ -1,7 +1,3 @@
-//! The window's side of text selection (stage PX, DESIGN.md §2.1 and §3.7): the mouse, the keys that clear it, copy
-//! and the primary selection, following the rows while output pushes them, and marking the selected cells in the
-//! composed frame. A child of `app.rs`; the ranges and their text are `crate::selection`.
-
 use std::time::{Duration, Instant};
 
 use haetty_core::{CellFlags, ScrollTo, Snapshot, TextRow};
@@ -14,13 +10,9 @@ use crate::selection::{self, Point, Rows, Selection, Unit};
 
 use super::{UserEvent, Win};
 
-/// Clicks this close in time on one cell count as a double or triple click.
 const MULTI_CLICK: Duration = Duration::from_millis(400);
-/// While the pointer is above or below the terminal during a drag, one row scrolls by every this long.
 const AUTOSCROLL: Duration = Duration::from_millis(50);
-/// A copy stops at this many bytes of text and says so.
 pub(super) const COPY_LIMIT: usize = 16 << 20;
-/// Rows asked of the daemon at a time for a selection beyond the screen.
 const ROWS_AT_ONCE: u32 = 2000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +22,6 @@ pub enum Target {
     Both,
 }
 
-/// What the selection is over: the active tab's rows (numbered, scrollback included), or the cells of a read-only
-/// overlay (the diff, an agent's record) as drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Over {
     Term { session: String, cols: u16, alt: bool },
@@ -42,15 +32,11 @@ pub(super) enum Over {
 pub(super) struct Sel {
     pub over: Over,
     pub sel: Selection,
-    /// The left button is still down for it.
     pub dragging: bool,
-    /// Row text when last seen on screen, to notice a program rewriting it.
     seen: Vec<(u64, String)>,
-    /// The first and last selected cells, worked out when the selection changes (never while drawing).
     bounds: (Point, Point),
 }
 
-/// Rows of the screen, then of the daemon, for word and line extension.
 struct ScreenRows<'a> {
     snap: &'a Snapshot,
     top: u64,
@@ -74,7 +60,6 @@ impl Rows for ScreenRows<'_> {
     }
 }
 
-/// The composed frame's cells, for an overlay selection.
 struct DrawnRows<'a>(&'a Snapshot);
 
 impl Rows for DrawnRows<'_> {
@@ -88,14 +73,12 @@ fn top_of(s: &Snapshot) -> u64 {
 }
 
 impl Win {
-    /// The terminal's rows on the window grid, and its columns.
     pub(super) fn term_area(&self) -> (u16, u16, u16) {
         let rows = self.tab().snap.as_ref().map_or(0, |s| s.rows);
         let cols = self.grid.cols.saturating_sub(self.panel_cols());
         (self.top(), rows, cols)
     }
 
-    /// The pointer's window cell, and whether it is over the terminal area.
     pub(super) fn pointer_cell(&self) -> ((u16, u16), bool) {
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let (top, rows, cols) = self.term_area();
@@ -112,8 +95,6 @@ impl Win {
         self.cfg.selection_word_chars.clone()
     }
 
-    /// A press that starts, extends or ends a selection, or pastes the primary selection; true when it was taken
-    /// (it does not reach the program).
     pub(super) fn select_press(&mut self, b: haetty_core::MouseButton) -> bool {
         use haetty_core::MouseButton as B;
         let ((col, row), inside) = self.pointer_cell();
@@ -222,7 +203,6 @@ impl Win {
         self.sel_changed();
     }
 
-    /// The pointer moved; true when a selection's drag took it (it does not reach the program).
     pub(super) fn select_motion(&mut self) -> bool {
         if !self.sel.as_ref().is_some_and(|s| s.dragging) {
             return false;
@@ -252,7 +232,6 @@ impl Win {
         true
     }
 
-    /// The left button came up; true when a selection had it.
     pub(super) fn select_release(&mut self) -> bool {
         let Some(s) = self.sel.as_mut().filter(|s| s.dragging) else { return false };
         s.dragging = false;
@@ -269,7 +248,6 @@ impl Win {
         true
     }
 
-    /// During a drag outside the terminal, one more row scrolls; the next time to come back.
     pub(super) fn select_tick(&mut self, now: Instant) -> Option<Instant> {
         let since = self.sel_scroll?;
         if now.duration_since(since) < AUTOSCROLL {
@@ -298,7 +276,6 @@ impl Win {
         self.recompose();
     }
 
-    /// Works out the selection's first and last cells (a word or line may need rows from the daemon).
     fn rebound(&mut self) {
         let wc = self.word_chars();
         let Some(s) = self.sel.as_ref() else { return };
@@ -319,8 +296,6 @@ impl Win {
         }
     }
 
-    /// The active tab's screen changed: the selection follows its rows, shrinks by rows the scrollback dropped,
-    /// and goes when the program rewrote a selected row, the size changed or the screen switched.
     pub(super) fn select_follow(&mut self) {
         if self.sel.as_ref().is_some_and(|s| s.over == Over::Overlay) && !self.overlay_open() {
             self.sel = None;
@@ -373,7 +348,6 @@ impl Win {
             .collect();
     }
 
-    /// Marks the selected cells of the composed frame (DESIGN.md §2.1: the theme's selection colours).
     pub(super) fn mark_selection(&self, frame: &mut Snapshot) {
         let Some(s) = self.sel.as_ref() else { return };
         let b = s.bounds;
@@ -407,9 +381,6 @@ impl Win {
         }
     }
 
-    /// The selection's text to the clipboard, the primary selection or both. Rows on screen are read at once; a
-    /// selection that reaches beyond the screen is read from the daemon on a thread of its own, so the window never
-    /// waits for it.
     pub(super) fn copy_selection(&mut self, to: Target) {
         let Some(s) = self.sel.as_ref() else { return };
         let b = s.bounds;
@@ -443,7 +414,6 @@ impl Win {
         }
     }
 
-    /// A finished copy: into the clipboard and/or the primary selection; a cut one says so.
     pub(super) fn put(&mut self, to: Target, text: String, cut: bool) {
         log::debug!("copied {} bytes to {to:?}", text.len());
         match to {
@@ -489,8 +459,6 @@ fn cap(mut text: String) -> String {
     text
 }
 
-/// A selection beyond the screen: its rows from the daemon over a connection of this thread's own, then the text
-/// back to the window.
 fn copy_in_background(session: String, b: (Point, Point), rect: bool, to: Target, proxy: EventLoopProxy<UserEvent>) {
     let result = (|| -> Result<(String, bool), String> {
         let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;

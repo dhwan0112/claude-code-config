@@ -1,8 +1,3 @@
-//! The read-only queries of stage R3 (design/14 §14.6) against a real daemon: each answers from the daemon's own
-//! machine (its state folder, Claude Code folder, the session's repository), an observe-only client only for
-//! observable sessions, a Report client never, and a git path outside the session's repositories is refused. One test
-//! function: it sets `CLAUDE_CONFIG_DIR` for the daemon thread of this process.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -35,7 +30,6 @@ fn write(p: &Path, s: &str) {
     std::fs::write(p, s).unwrap();
 }
 
-/// A fake program named claude that stays 60 s (a session with `claude_integration` runs one: RULES #141).
 fn fake_claude(dir: &Path) -> String {
     #[cfg(unix)]
     let fake = {

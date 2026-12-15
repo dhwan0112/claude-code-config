@@ -1,8 +1,3 @@
-//! A session's edits in the shape Claude Code draws them, for the inline diff (stage PD, DESIGN.md §2.5): the
-//! PostToolUse `structuredPatch` of Edit and Write, and before it, while the tool waits (a permission question), the
-//! hunks of the PreToolUse snapshot against the tool input. Files that look secret are left out, as for the edit
-//! snapshot.
-
 use std::collections::{HashMap, VecDeque};
 
 use haetty_proto::wire::{PreSnapshot, WireHunk, WirePatch};
@@ -10,7 +5,6 @@ use haetty_proto::wire::{PreSnapshot, WireHunk, WirePatch};
 use crate::edit;
 use crate::json::Json;
 
-/// Patches kept per session, the newest.
 pub const KEEP: usize = 64;
 
 #[derive(Default)]
@@ -20,7 +14,6 @@ pub struct Patches {
 }
 
 impl Patches {
-    /// A hook event; returns whether the patches changed.
     pub fn hook(&mut self, event: &str, j: &Json, pending: &HashMap<String, PreSnapshot>) -> bool {
         let tool = j.get("tool_name").and_then(Json::str).unwrap_or_default();
         let (Some(id), Some(input)) = (j.get("tool_use_id").and_then(Json::str), j.get("tool_input")) else {
@@ -75,8 +68,6 @@ fn structured(hunks: &[Json]) -> Vec<WireHunk> {
         .collect()
 }
 
-/// The hunks of an edit as Claude Code shows them before its `structuredPatch` exists: three lines of context, a
-/// tab as two spaces. A new file has none (Claude Code shows its content, not a diff).
 pub fn hunks_of(before: &str, after: &str) -> Vec<WireHunk> {
     if before.is_empty() {
         return vec![];
@@ -106,10 +97,8 @@ pub fn hunks_of(before: &str, after: &str) -> Vec<WireHunk> {
         .collect()
 }
 
-/// A range of characters, end excluded.
 pub type Span = (usize, usize);
 
-/// The ranges of `a` and `b`, in characters, that a word diff marks as changed (the deeper tint of a changed line).
 pub fn changed_words(a: &str, b: &str) -> (Vec<Span>, Vec<Span>) {
     let d = similar::TextDiff::from_words(a, b);
     let (mut ra, mut rb, mut ia, mut ib) = (vec![], vec![], 0, 0);

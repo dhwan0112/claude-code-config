@@ -1,29 +1,3 @@
-//! `haetty`: terminal windows whose sessions live in the haetty daemon.
-//!
-//! ```text
-//! haetty [gui] [--font FAMILY] [--font-size PT] [--cols N] [--rows N] [--KEY VALUE]... [--] [PROGRAM [ARGS...]]
-//! haetty daemon
-//! haetty status [--json | --screen ID]
-//! haetty install-desktop
-//! haetty hook EVENT        (run by Claude Code)
-//! haetty statusline        (run by Claude Code)
-//! ```
-//! Without a program it runs the user's shell (`$SHELL`, else `/bin/sh`;
-//! Windows: `%COMSPEC%`, else `cmd.exe`). The first word after the options is
-//! the program (`haetty claude`), except the subcommand names in
-//! [`SUBCOMMANDS`]; a program with one of those names goes after `--`
-//! (`haetty -- status`).
-//!
-//! Environment: `HAETTY_LOG=off|error|warn|info|debug|trace` (default warn),
-//! `HAETTY_INSTANCE=NAME` (a separate instance: own daemon, directories,
-//! app id; DESIGN.md §3.9),
-//! `HAETTY_LOG_FILE=path` (log there instead of stderr; on Windows the
-//! release build has no console), `HAETTY_DUMP_FRAME=path.ppm` (write every
-//! frame as an image, for debugging), `HAETTY_FONT_DIR=dir` (extra fonts),
-//! `HAETTY_DEBUG_PADDING=1` (paint everything outside the grid red).
-//!
-//! `KEY` is any setting in [`config`] (`--window-padding-color extend` or
-//! `--window-padding-color=extend`).
 #![cfg_attr(all(windows, not(debug_assertions), not(test)), windows_subsystem = "windows")]
 
 mod agentview;
@@ -96,19 +70,13 @@ pub struct Options {
     pub cols: u16,
     pub rows: u16,
     pub command: CommandSpec,
-    /// A program was named on the command line (else the default shell).
     pub explicit_program: bool,
-    /// Shown over the bottom row at start (migration from ccterm).
     pub first_hint: Option<String>,
     pub config: config::Config,
-    /// The colours: `config.theme` with the colour keys on top.
     pub theme: haetty_core::theme::Theme,
-    /// Settings given on the command line, applied after the config file.
     pub settings: Vec<(String, String)>,
     pub keymap: keymap::Keymap,
-    /// This start is a freshly updated version's first: confirm it after 20 s (stage PU).
     pub watch_start: bool,
-    /// `haetty ssh [--claude] HOST`: the first tab is that connection (stage P6).
     pub ssh: Option<(String, bool)>,
 }
 
@@ -120,10 +88,6 @@ fn default_shell() -> CommandSpec {
     CommandSpec::new(prog)
 }
 
-/// All subcommand names (`docs/DESIGN.md` §3.2, §6). Implemented ones are
-/// in [`IMPLEMENTED`] and must be the first word; the others are reserved:
-/// as a first word they end with an error instead of running a program of
-/// that name, so adding them later does not change what a command line does.
 pub const SUBCOMMANDS: &[&str] = &[
     "gui",
     "daemon",
@@ -188,115 +152,42 @@ pub const IMPLEMENTED: &[&str] = &[
     "remote",
 ];
 
-/// What the command line asks for.
 #[derive(Debug)]
 pub enum Command {
     Gui(Box<Options>),
-    /// `bridge [--observe]` (stage R1): run by `ssh HOST haetty bridge`, the daemon on standard input and output.
-    Bridge {
-        observe: bool,
-    },
-    /// `remote check HOST` (stage R1): through the bridge as an observer.
-    RemoteCheck {
-        host: String,
-    },
-    /// `remote install HOST [--activate]` (stage R5): this haetty's release copied to a host, on Enter.
-    RemoteInstall {
-        host: String,
-        activate: bool,
-    },
-    /// `remote tailnet-setup` (stage TS, decision 33d): a systemd user unit for the daemon, on Enter.
+    Bridge { observe: bool },
+    RemoteCheck { host: String },
+    RemoteInstall { host: String, activate: bool },
     RemoteTailnetSetup,
-    SshList {
-        json: bool,
-    },
+    SshList { json: bool },
     Daemon,
-    Status {
-        json: bool,
-    },
-    /// `status --screen ID`: one session's screen as text (read-only).
-    /// `agents [--json] [SESSION]`: the agent tables of observable Claude Code tabs (stage PH).
-    Agents {
-        json: bool,
-        tab: Option<String>,
-    },
-    Screen {
-        id: String,
-    },
+    Status { json: bool },
+    Agents { json: bool, tab: Option<String> },
+    Screen { id: String },
     InstallDesktop,
-    /// `events [--follow] [--json] [--since CURSOR]`: the event log of
-    /// observable sessions (DESIGN.md §6.1).
-    Events {
-        follow: bool,
-        json: bool,
-        since: u64,
-    },
-    /// `screen [--json] SESSION`: an observable session's screen and state.
-    Observe {
-        id: String,
-        json: bool,
-    },
-    /// `wait pid|file|screen|event …`: waits for one thing and prints one line (`wait.rs`).
-    Wait {
-        cond: wait::Cond,
-        timeout: u64,
-    },
-    /// `run [--summary-lines N] -- COMMAND [ARGS...]`: a command run quietly, its output in a run log (`run.rs`).
-    Run {
-        summary_lines: usize,
-        argv: Vec<String>,
-    },
-    /// `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]`: a run log in parts, or the saved runs (`run.rs`).
-    Log {
-        file: Option<std::path::PathBuf>,
-        grep: Option<String>,
-        lines: Option<(usize, usize)>,
-        tail: Option<usize>,
-    },
-    /// `tokens [--top N] [PATH...]`: the token use of Claude Code transcripts (`haetty_cc::transcript`).
-    Tokens {
-        top: usize,
-        paths: Vec<std::path::PathBuf>,
-    },
-    /// `completions SHELL`: a completion script (`help.rs`).
-    Completions {
-        shell: String,
-    },
-    /// `update --check [--json]` (stage PU): asks once; applies nothing.
-    UpdateCheck {
-        json: bool,
-    },
-    /// `install-layout …` (tools/install-stable.sh) and `release-manifest …` (tools/release.sh).
+    Events { follow: bool, json: bool, since: u64 },
+    Observe { id: String, json: bool },
+    Wait { cond: wait::Cond, timeout: u64 },
+    Run { summary_lines: usize, argv: Vec<String> },
+    Log { file: Option<std::path::PathBuf>, grep: Option<String>, lines: Option<(usize, usize)>, tail: Option<usize> },
+    Tokens { top: usize, paths: Vec<std::path::PathBuf> },
+    Completions { shell: String },
+    UpdateCheck { json: bool },
     InstallLayout(Vec<String>),
     ReleaseManifest(Vec<String>),
-    /// `workers [--json]` and `task new …` (stage P2b, `coord.rs`).
-    Workers {
-        json: bool,
-    },
+    Workers { json: bool },
     TaskNew(Box<coord::NewTask>),
-    /// `send`, `ask`, `handoff` (stage PT, `msgcli.rs`).
     Send(msgcli::Send),
     Ask(msgcli::Ask),
     Handoff(msgcli::Handoff),
-    /// `lesson` (stage PL, `lessoncli.rs`).
     Lesson(Vec<String>),
-    /// `sessions [--json]` (stage P4, `convos.rs`).
-    Sessions {
-        json: bool,
-    },
-    /// `ps [--json] [SESSION]` (stage TM, `ps.rs`).
-    Ps {
-        json: bool,
-        session: Option<String>,
-    },
-    /// `mcp` (stage P5, `mcp.rs`): the MCP server on standard input and output.
+    Sessions { json: bool },
+    Ps { json: bool, session: Option<String> },
     Mcp,
-    /// `mcp install|uninstall …`: Claude Code's own command that registers or removes it.
     McpAdmin(mcp::Admin),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
-    // `haetty SUBCOMMAND --help` (the same texts as `haetty --help`).
     if let (Some(sub), Some(h)) = (args.first(), args.get(1)) {
         if (h == "--help" || h == "-h") && IMPLEMENTED.contains(&sub.as_str()) {
             return Err(help::sub_help(sub).unwrap_or_else(help::main_help));
@@ -526,7 +417,6 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     while let Some(a) = it.next() {
         let mut val = |name: &str| it.next().ok_or(format!("{name} needs a value"));
         match a.as_str() {
-            // The short name of `--font-family`.
             "--font" => {
                 let v = val("--font")?;
                 o.config.set("font-family", &v)?;
@@ -583,7 +473,6 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     Ok(o)
 }
 
-/// The config file (`config.rs`), then the command line's settings on top.
 fn load_config_file(o: &mut Options) {
     let path = haetty_proto::paths::config_dir().join("config");
     let Ok(text) = std::fs::read_to_string(&path) else { return };
@@ -598,8 +487,6 @@ fn load_config_file(o: &mut Options) {
     o.config = c;
 }
 
-/// `haetty --version`: version, commit, build date (UTC) and the instance
-/// this process would run as (`HAETTY_INSTANCE`; none = "stable").
 pub fn version_line() -> String {
     let inst = haetty_proto::product::instance();
     format!(
@@ -611,7 +498,6 @@ pub fn version_line() -> String {
     )
 }
 
-/// Display width of a character in cells (0, 1 or 2).
 pub fn text_width(c: char) -> usize {
     unicode_width::UnicodeWidthChar::width(c).unwrap_or(0)
 }
@@ -660,9 +546,6 @@ fn init_log(default_file: Option<std::path::PathBuf>) {
     }
 }
 
-/// Report an error the user must see and exit. On Windows the release build
-/// has no console, so a message box is shown unless stderr is redirected
-/// (scripts, tests), where the log line above already went.
 pub fn fatal(msg: &str) -> ! {
     log::error!("{msg}");
     #[cfg(windows)]
@@ -678,10 +561,6 @@ pub fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Print usage, version or a command-line error and exit with `code`. The
-/// Windows release build has no console of its own: the text goes to a
-/// redirected stdout/stderr, else to the console of the parent (a shell),
-/// else into a message box.
 fn exit_with(msg: &str, code: i32) -> ! {
     #[cfg(windows)]
     {
@@ -695,8 +574,6 @@ fn exit_with(msg: &str, code: i32) -> ! {
     std::process::exit(code);
 }
 
-/// Whether stdout (or stderr) leads somewhere: a redirected handle, or the
-/// parent's console after attaching to it.
 #[cfg(windows)]
 fn windows_console(stderr: bool) -> bool {
     #[link(name = "kernel32")]
@@ -715,14 +592,9 @@ fn windows_console(stderr: bool) -> bool {
     attached
 }
 
-/// Windows: the proxy folder's console `haetty.exe` started this program from a tab's terminal
-/// (`haetty_cc::proxy::CONSOLE_INPUT_ENV`). The variable is taken out of the environment once it is read: a daemon,
-/// a tab or a program started from here must not inherit it.
 #[cfg(windows)]
 pub(crate) static FROM_TAB_TERMINAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// One line the person types in the console of the program that started this one (the proxy folder's console
-/// `haetty.exe` in a tab), echoed and ended by Enter; `None` when there is no such console or it is at its end.
 #[cfg(windows)]
 pub(crate) fn parent_console_line() -> Option<String> {
     use std::io::Read as _;
@@ -758,8 +630,6 @@ pub(crate) fn parent_console_line() -> Option<String> {
     }
 }
 
-/// Whether the inherited stdout (or stderr) is a console handle while this GUI-subsystem process has no console:
-/// Git Bash hands its console handles to every child, and writes to them go nowhere until the process attaches.
 #[cfg(windows)]
 fn console_handle_without_console(stderr: bool) -> bool {
     #[link(name = "kernel32")]
@@ -789,7 +659,6 @@ fn reopen_console_output() {
     }
 }
 
-/// Whether stderr (or stdout) is a real handle, e.g. redirected to a file.
 #[cfg(windows)]
 fn std_handle_valid(stderr: bool) -> bool {
     #[link(name = "kernel32")]
@@ -803,10 +672,6 @@ fn std_handle_valid(stderr: bool) -> bool {
     !h.is_null() && h as isize != -1
 }
 
-/// Windows: the AppUserModelID (`io.github.dhwan0112.haetty`, a dev
-/// instance `….haetty.dev`), so the taskbar groups haetty windows and keeps
-/// a pinned icon whatever path the executable runs from. Set before any
-/// window exists.
 #[cfg(windows)]
 fn set_app_user_model_id() {
     #[link(name = "shell32")]
@@ -866,10 +731,6 @@ fn parse_exit_code(args: &[String], msg: &str) -> i32 {
 }
 
 fn main() {
-    // Claude Code's hooks and status line: first, before any setup (they
-    // must end within milliseconds and never print; DESIGN.md §3.13).
-    // Started as `claude` from a shell tab's proxy folder (Windows: `claude.cmd` → `haetty claude-proxy`): run the
-    // real claude with the observing settings (stage PH, H1). Before anything else, like the hooks.
     let argv0 = std::env::args_os().next().map(std::path::PathBuf::from).unwrap_or_default();
     if argv0.file_stem().is_some_and(|n| n == "claude") {
         haetty_cc::proxy::main(std::env::args().skip(1).collect());
@@ -902,7 +763,6 @@ fn main() {
         }
     };
     let opts = match cmd {
-        // No window, fonts or event loop for these (DESIGN.md §3.1).
         Command::Daemon => {
             let dir = haetty_proto::paths::state_dir();
             let _ = std::fs::create_dir_all(&dir);
@@ -1096,8 +956,6 @@ fn main() {
             #[cfg(windows)]
             set_app_user_model_id();
             let mut o = *o;
-            // Stage PU: a freshly updated version's start guard (rolls back, and does not return, after a start that
-            // did not stay up).
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);
@@ -1121,8 +979,6 @@ fn main() {
     el.set_control_flow(ControlFlow::Wait);
     let mut app = app::App::new(opts, el.create_proxy(), fonts);
     let ran = el.run_app(&mut app);
-    // "Restart now" / "Roll back" (stage PU): the window is closed. Its daemon connection goes with the app (else the
-    // daemon never becomes idle), then the daemon's exit is awaited and the new version started.
     let restart = app.restart.take();
     let exit_code = app.exit_code;
     drop(app);
@@ -1171,8 +1027,6 @@ mod tests {
     fn implemented_subcommands_come_first() {
         assert!(matches!(parse_command(vec!["daemon".into()]), Ok(Command::Daemon)));
         assert!(matches!(parse_command(vec!["status".into()]), Ok(Command::Status { json: false })));
-        // A bad `run` or `log` line is an error (exit 2), not usage text (exit 0).
-        // wait: a bad command line is a usage error (exit 2), and so is a bad --timeout
         assert!(parse_command(vec!["wait".into(), "pid".into(), "7".into()]).is_ok());
         let bad_timeout = vec!["wait".into(), "--timeout".into(), "x".into(), "pid".into(), "7".into()];
         assert!(parse_command(bad_timeout).unwrap_err().starts_with("error: usage"));
@@ -1182,7 +1036,6 @@ mod tests {
         assert!(parse_command(vec!["log".into(), "--bogus".into()])
             .unwrap_err()
             .starts_with("error: usage: haetty log"));
-        // --version: printed on stdout with exit 0 (the "haetty " prefix).
         let v = parse_command(vec!["--version".into()]).unwrap_err();
         assert!(
             v.starts_with("haetty 0.")
@@ -1277,22 +1130,17 @@ mod tests {
                 e.starts_with("haetty: ") && e.contains("not implemented") && e.contains(&format!("haetty -- {name}")),
                 "{e}"
             );
-            // Also after options, and with arguments.
             assert!(args(&["--cols", "80", name, "--json"]).is_err());
-            // After `--` the word is a program again.
             let o = args(&["--rows", "10", "--", name, "x"]).unwrap();
             assert_eq!(o.command.program, *name);
             assert_eq!(o.command.args, vec!["x"]);
         }
-        // Not reserved: still a program, including near misses and reserved
-        // words as arguments of a program.
         for prog in ["claude", "statusx", "Status", "gui2", "./run"] {
             assert_eq!(args(&[prog]).unwrap().command.program, prog);
         }
         let o = args(&["claude", "status"]).unwrap();
         assert_eq!(o.command.program, "claude");
         assert_eq!(o.command.args, vec!["status"]);
-        // Not mistaken for usage or version output (those exit 0).
         let e = args(&["hook"]).unwrap_err();
         assert!(!e.starts_with("usage") && !e.starts_with("haetty "));
     }

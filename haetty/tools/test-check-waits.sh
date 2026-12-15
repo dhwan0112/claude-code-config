@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/check-waits.sh in a throwaway repository of the test run: a loop that waits for a process found by
-# its name or command line fails (the waiting shell's own command line holds the pattern: 2026-12-02 and P6, 15 h), a
-# bare wait fails, a wait by PID or a child lookup by parent PID passes. In a .ps1 every wait without a time limit
-# fails (RULES #139: .WaitForExit() and .WaitOne() without a time, Wait-Process and Wait-Job without -Timeout,
-# Start-Process -Wait, Receive-Job -Wait) and the same wait with its limit passes.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-waits.sh
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 pass=0 fail=0

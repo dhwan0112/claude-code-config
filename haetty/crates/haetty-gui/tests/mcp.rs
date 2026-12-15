@@ -1,7 +1,3 @@
-//! `haetty mcp` (stage P5) against a real daemon, used the way an MCP client uses it: every tool, a session whose
-//! observing is off that no tool shows or names, no tool that types, bad requests, fuzzed input, a cancelled call, and
-//! `mcp install` / `uninstall` showing and running Claude Code's own command.
-
 mod common;
 
 use std::io::{BufRead, BufReader, Write};
@@ -58,7 +54,6 @@ impl Server {
         Some(j)
     }
 
-    /// The next message, which must be the answer with this id.
     fn answer(&self, id: &str) -> Json {
         let j = self.next(Duration::from_secs(40)).expect("an answer in time");
         assert_eq!(j.get("id").map(|v| v.to_string()).as_deref(), Some(id), "an answer to another id: {j}");
@@ -70,7 +65,6 @@ impl Server {
         self.answer(&id.to_string())
     }
 
-    /// A tool's text and whether it failed.
     fn tool(&mut self, id: u64, name: &str, args: &str) -> (String, bool) {
         let j = self.ask(id, "tools/call", &format!(r#"{{"name":"{name}","arguments":{args}}}"#));
         let r = j.get("result").unwrap_or_else(|| panic!("{name}: no result: {j}"));
@@ -254,8 +248,6 @@ fn every_tool_reads_only_observable_sessions() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Thousands of broken lines: random bytes, and valid requests with bytes changed or cut. Each line gets at most one
-/// answer, every answer is a JSON-RPC object, none names the hidden session, and the server keeps running.
 fn fuzz(s: &mut Server, hidden: &str) {
     let seeds = [
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,

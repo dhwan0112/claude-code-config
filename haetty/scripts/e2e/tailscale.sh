@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: Tailscale on the Hosts screen (stage T1, design/14 §14.11) and OSC 7501 marks (P-R1). tailscale is
-# a fake on PATH that records every call's arguments and answers from a state file; no real tailscale, tailnet or
-# sudo is touched. Checks: the state line read from `status --json`; `u` arms the change and runs nothing; Enter runs
-# it in a new tab; `status` is read again when that tab ends; an "Access denied" answer makes the next change `sudo
-# tailscale up` (shown, then Esc: never run); `x` picks an exit node; `p` pings; no subcommand outside status, ping,
-# up, down and set --exit-node. Then OSC 7501: with program-status = on an SSH-shaped tab whose program reports
-# `blocked` gets the `?` mark; with it off the probe gets no answer.
-# usage: tailscale.sh
 . "$(dirname "$0")/lib.sh"
 W=$HAETTY_RUN/tsrun; haetty_guard $W; rm -rf $W
 mkdir -p $W/rt $W/xrt $W/bin $W/home $W/state $W/cfg
@@ -46,7 +38,6 @@ calls() { grep -c -- "$1" $W/calls 2>/dev/null; }
 setsid $BIN --cols 120 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 
-# 1. The state line; u arms `tailscale down` and runs nothing.
 pal "SSH: connect"
 waitlog "hosts: tailscale: Running · no exit node" && ok "the Tailscale line from status --json" || bad "state" "$(grep 'hosts:' $W/gui.log | tail -2)"
 key u
@@ -62,7 +53,6 @@ waitlog "hosts: tailscale status read again (tailscale: Stopped)" && ok "status 
 [ "$(calls status)" -gt "$S0" ] && ok "status --json called again ($S0 -> $(calls status))" || bad "status calls" "$(cat $W/calls)"
 [ "$(calls down)" = 1 ] && ok "tailscale down ran once" || bad "down" "$(cat $W/calls)"
 
-# 2. x: the exit node; p: ping.
 echo Running > $W/backend
 pal "SSH: connect"; waitlog "hosts: tailscale: Running" 2
 key x; key Down
@@ -76,7 +66,6 @@ key p
 waitlog "hosts: ping: relayed (DERP sin) 45ms" && ok "p: the ping's answer" || bad "ping" "$(grep 'hosts:' $W/gui.log | tail -2)"
 grep -qx 'ping -c 1 -- far.t.ts.net' $W/calls && ok "tailscale ping -c 1 -- far.t.ts.net" || bad "ping args" "$(cat $W/calls)"
 key Escape
-# 3. Stopped: u arms `up`; its "Access denied" makes the next change `sudo tailscale up`, which Esc leaves unrun.
 echo Stopped > $W/backend
 pal "SSH: connect"; waitlog "hosts: tailscale: Stopped"
 key u; key Return
@@ -92,8 +81,6 @@ other=$(grep -vE '^(status --json|ping -c 1 -- [a-z.]+|up|down|set --exit-node=[
 [ -z "$other" ] && ok "no other tailscale subcommand ($(wc -l < $W/calls) calls)" || bad "other" "$other"
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 
-# 4. OSC 7501 (P-R1): a tab whose program is `ssh` (a fake that prints the reports) is marked from them when
-# program-status = on; the probe is answered only then.
 cat > $W/bin/ssh <<EOF
 #!/usr/bin/env python3
 import os, select, sys, termios, tty, time

@@ -1,9 +1,3 @@
-//! `haetty bridge [--observe]` (design/14 §14.4–§14.5): run on the remote machine by `ssh HOST haetty bridge`, it
-//! answers the client's `Hello` on its standard input and output, connects to that machine's daemon (starting it as
-//! the GUI does) with `via: Bridge` and its own environment, and then copies frames both ways until either side ends.
-//! A `Hello` of another version is answered here with this side's versions; Report is never carried, and with
-//! `--observe` only Observe is.
-
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -16,17 +10,12 @@ use crate::wire::{
     read_hello, read_msg, write_msg, ClientMsg, DaemonMsg, HelloRead, Role, Secret, Via, MAGIC, VERSION,
 };
 
-/// How a bridge ended.
 #[derive(Debug, PartialEq, Eq)]
 pub enum End {
-    /// The `Hello` was refused (by the bridge or the daemon); the reason went to the client.
     Refused(String),
-    /// Either side closed; bytes copied from the client to the daemon and back.
     Closed { up: u64, down: u64 },
 }
 
-/// What a bridge started by ssh gives the sessions it creates: its own environment (the remote login's) with the
-/// terminal's own variables of every haetty tab (a login's `TERM`, `TMUX` or a Claude Code parent's markers never pass).
 pub fn environment() -> Vec<(String, String)> {
     environment_from(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
 }
@@ -62,7 +51,6 @@ fn daemon(ep: &Endpoint, start: bool) -> io::Result<Stream> {
     }
 }
 
-/// Serves one client on `input`/`output` against the daemon at `ep` (started when none runs and `start` is set).
 pub fn serve(
     mut input: impl Read + Send + 'static,
     mut output: impl Write,

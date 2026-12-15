@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the coordinator's commands (stage P2b). A GUI with one shell tab; `haetty task new` from the
-# repository makes a task and its worker (a fake `claude` that logs its folder, arguments and environment) without a
-# window change; `haetty workers` and `haetty wait worker` follow the hooks a worker sends (running, background, a
-# question, a report); a sidebar click opens the detached worker; `observe-workers`; the proxy folder's `haetty`.
-# Writes only in $HAETTY_RUN.
-# usage: coordinator.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/coordrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg
@@ -44,7 +38,6 @@ GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 
 PD=$(find $W/rt $W/xrt -type l -name claude -printf '%h\n' 2>/dev/null | head -1)
 [ "$(readlink $PD/haetty)" = "$(readlink $PD/claude)" ] && [ -n "$(readlink $PD/claude)" ] && ok "proxy folder: haetty beside claude, the same executable" || bad "proxy haetty" "$(ls -l $PD 2>&1)"
 shot p2b-1-before; cp $W/f.ppm $W/before.ppm
-# 1. task new: the task and a detached worker, no window change.
 out=$(CLAUDECODE=1 HAETTY_PROXY_DIR=$PD PATH=$PD:$PATH HAETTY_LOG=warn $BIN task new --title "Fix the parser" --brief $W/brief.md --model haiku 2>&1)
 WT=$W/proj-tasks/t1-fix-the-parser
 echo "$out" | grep -q "^t1 on task/t1-fix-the-parser in $WT: session .*, detached" && ok "task new: one line (id, branch, worktree, session, detached)" || bad "task new" "$out"
@@ -59,10 +52,8 @@ S=$(J | python3 -Ic "import json,sys; print([s['id'] for s in json.load(sys.stdi
 sleep 3.5; key alt+1
 [ "$(ntabs)" = 1 ] && ok "the window still has one tab" || bad "tabs" "$(ntabs)"
 shot p2b-2-detached-worker
-# 2. haetty workers.
 wk t1 | grep -qE "^t1 +no_report +$S +Fix the parser +\(detached\)$" && ok "workers: t1 no_report, session, title, detached" || bad "workers" "$(HAETTY_LOG=warn $BIN workers)"
 HAETTY_LOG=warn $BIN workers --json | python3 -Ic "import json,sys; w=json.load(sys.stdin)[0]; assert (w['id'],w['state'],w['session'],w['detached'])==('t1','no_report','$S',True)" && ok "workers --json" || bad "workers json" "$(HAETTY_LOG=warn $BIN workers --json)"
-# 3. wait worker: any change, then a named state.
 HAETTY_LOG=warn $BIN wait --timeout 20 worker t1 > $W/w1.out & WP=$!
 sleep 1.5; hk $S SessionStart '{"session_id":"cc-1"}'; hk $S UserPromptSubmit '{"session_id":"cc-1"}'
 haetty_reap 40 $WP; rc=$?
@@ -82,14 +73,12 @@ hk $S UserPromptSubmit '{"session_id":"cc-1"}'; hk $S PermissionRequest '{"sessi
 wk t1 | grep -qE "^t1 +asks " && ok "a question: asks" || bad "asks" "$(wk t1)"
 for t in "Fix the parser" "Handle CRLF"; do grep -q "$t" $W/gui.log $W/state/daemon.log 2>/dev/null && bad "log" "typed text in a log: $t"; done
 ok "no title or brief in the logs"
-# 4. The sidebar's Workers: the detached worker's line opens it.
 sleep 3.5; shot p2b-3-sidebar-asks
 xdotool mousemove --window $GW 1100 100 click 1; sleep 1.5
 [ "$(ntabs)" = 2 ] && ok "a click on the worker's line in the sidebar opens it: a second tab" || bad "attach" "$(ntabs)"
 [ "$(J | python3 -Ic "import json,sys; print([s['attached'] for s in json.load(sys.stdin)['sessions'] if s['id']=='$S'][0])")" = 1 ] && ok "worker session attached" || bad "attached after" "$(J)"
 grep -v '^#' $W/state/tabs/last.tsv | awk -F'\t' 'NR==2' | cut -f4 | grep -q "haetty task" && bad "saved args" "the task prompt in the tab set" || ok "tab set stores no task prompt"
 shot p2b-4-worker-open
-# 5. observe-workers.
 printf 'worker-command = %s\nsidebar = true\nobserve-workers = true\n' "$W/bin/claude" > $W/cfg/config
 out=$(HAETTY_LOG=warn $BIN task new --title "Second" --base main --json 2>&1)
 echo "$out" | python3 -Ic "import json,sys; j=json.load(sys.stdin); assert j['id']=='t2' and j['observable'] is True" && ok "observe-workers: the worker starts observable" || bad "observable" "$out"

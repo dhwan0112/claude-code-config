@@ -1,7 +1,3 @@
-//! libghostty's render state and characters that join a cell already drawn
-//! (DESIGN.md §10.8): a combining mark, VS16 or ZWJ in a later read than its
-//! base. The incremental render state misses such rows; the engine's
-//! snapshots must not.
 #![cfg(feature = "ghostty")]
 
 use haetty_core::ghostty::{GhosttyEngine, Refresh};
@@ -28,7 +24,6 @@ fn engine(r: Option<Refresh>) -> GhosttyEngine {
     e
 }
 
-/// Each case: the reads, in order.
 fn cases() -> Vec<(&'static str, Vec<&'static [u8]>)> {
     vec![
         ("combining", vec![b"cafe", "\u{301}".as_bytes()]),
@@ -41,8 +36,6 @@ fn cases() -> Vec<(&'static str, Vec<&'static [u8]>)> {
     ]
 }
 
-/// Feeds the reads with a snapshot after each; returns the last snapshot's
-/// first row and the same from a render state built fresh.
 fn run(r: Option<Refresh>, reads: &[&[u8]]) -> (String, Vec<haetty_core::Cell>, Vec<haetty_core::Cell>) {
     let mut e = engine(r);
     let mut last = None;
@@ -63,8 +56,6 @@ fn joining_characters_in_a_later_read_are_drawn() {
     }
 }
 
-/// The test above would catch the defect: the incremental render state alone
-/// leaves these rows stale.
 #[test]
 fn the_incremental_render_state_alone_misses_them() {
     let stale: Vec<&str> = cases()

@@ -1,20 +1,10 @@
-//! Whether a tab's foreground program is Claude Code (stage PH, H1): a `claude` that runs without haetty's
-//! integration (the shell put another `claude` first on PATH, an absolute path or an alias) gets one sidebar line.
-//! Linux only (`/proc`): the shell's terminal foreground process group (`tpgid` in `/proc/PID/stat`) and that
-//! process's command line. Other systems: never (no line). The user's shell files are never read.
-
-/// `tpgid` from the text of `/proc/PID/stat` (the field after `tty_nr`; the command name may hold spaces and
-/// parentheses, so fields are counted after the last `)`).
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // tests and Linux only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn tpgid(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
-    // state ppid pgrp session tty_nr tpgid
     rest.split_whitespace().nth(5)?.parse().ok()
 }
 
-/// Whether a command line (NUL-separated, as `/proc/PID/cmdline`) is Claude Code: its program is named `claude`
-/// (the native build is a link named so), or a script of the npm package runs under node.
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // tests and Linux only
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
     let mut words = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(String::from_utf8_lossy);
     let base = |w: &str| w.rsplit(['/', '\\']).next().unwrap_or(w).to_ascii_lowercase();
@@ -25,7 +15,6 @@ pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
     base(&first).starts_with("node") && words.next().is_some_and(|w| w.contains("@anthropic-ai/claude-code"))
 }
 
-/// Whether the foreground program of the terminal that `shell_pid` runs in is Claude Code.
 #[cfg(target_os = "linux")]
 pub fn claude_in_foreground(shell_pid: u32) -> bool {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{shell_pid}/stat")) else { return false };

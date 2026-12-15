@@ -1,15 +1,3 @@
-//! Git for tab names, a shell tab's changes and the diff view's git views (DESIGN.md §3.13; the daemon answers them
-//! for its sessions since stage R3).
-//!
-//! - [`repo_branch`]: `repo:branch` from the files under `.git` (no
-//!   process), for Claude Code tab names.
-//! - [`head`] / [`tree`]: the last edited file against `HEAD`, and every
-//!   changed and untracked file of the working tree against `HEAD`. `git`
-//!   runs as a child with a time limit (killed when over), never with
-//!   optional locks (the index is not rewritten while Claude Code works),
-//!   and only reads. Files are capped by count, size and total bytes;
-//!   credential-like paths are listed, never read.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,16 +6,11 @@ use std::time::{Duration, Instant};
 use crate::edit::{looks_secret, MAX_BYTES};
 pub use haetty_proto::query::{Collected, FileDiff, GitSummary};
 
-/// What one diff view may cost.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// Files read and diffed; more are counted, not shown.
     pub files: usize,
-    /// Per file (each side), as for Claude Code edits.
     pub file_bytes: u64,
-    /// All files together (both sides).
     pub total_bytes: u64,
-    /// Wall time for every `git` call together.
     pub time: Duration,
 }
 
@@ -37,9 +20,6 @@ impl Default for Limits {
     }
 }
 
-/// The working tree's top-level folder and its git directory: the nearest
-/// `dir` or parent with `.git` (a folder, or a file `gitdir: …` for linked
-/// worktrees and submodules).
 pub fn find_top(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     for d in dir.ancestors() {
         let g = d.join(".git");
@@ -56,8 +36,6 @@ pub fn find_top(dir: &Path) -> Option<(PathBuf, PathBuf)> {
     None
 }
 
-/// `repo:branch` for `dir` (repo = the top-level folder's name; a detached
-/// `HEAD` shows its first 7 hex digits), `None` outside a repository.
 pub fn repo_branch(dir: &Path) -> Option<String> {
     let (top, gitdir) = find_top(dir)?;
     let head = std::fs::read_to_string(gitdir.join("HEAD")).ok()?;
@@ -70,8 +48,6 @@ pub fn repo_branch(dir: &Path) -> Option<String> {
     Some(format!("{repo}:{branch}"))
 }
 
-/// Runs `git -C top ARGS` with `input` on stdin; stdout, at most `cap`
-/// bytes, by `deadline` — else the child is killed.
 fn git(top: &Path, args: &[&str], input: Option<Vec<u8>>, deadline: Instant, cap: u64) -> Result<Vec<u8>, String> {
     let mut c = Command::new("git");
     c.arg("-C").arg(top).args(["-c", "core.quotepath=off", "--no-pager"]).args(args);
@@ -129,7 +105,6 @@ fn text_of(bytes: Vec<u8>) -> Result<String, &'static str> {
     String::from_utf8(bytes).map_err(|_| "not text")
 }
 
-/// Reads `top/rel` within the limits.
 fn read_worktree(top: &Path, rel: &str, l: &Limits) -> Result<String, &'static str> {
     let p = top.join(rel);
     let md = std::fs::metadata(&p).map_err(|_| "unreadable")?;
@@ -139,8 +114,6 @@ fn read_worktree(top: &Path, rel: &str, l: &Limits) -> Result<String, &'static s
     text_of(std::fs::read(&p).map_err(|_| "unreadable")?)
 }
 
-/// `HEAD` blobs of `paths` (`git cat-file --batch`, one process): `None`
-/// for paths not in `HEAD`, `Err` for blobs over the limit or not text.
 fn head_blobs(
     top: &Path,
     paths: &[&str],
@@ -171,12 +144,10 @@ fn head_blobs(
     Ok(res)
 }
 
-/// A git command for the orchestrator's worktrees (output up to 1 MiB).
 pub fn run_git(top: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, String> {
     git(top, args, None, deadline, 1 << 20)
 }
 
-/// Whether the repository has a `HEAD` commit; `Err` when git could not tell (not found, refused, over its time).
 fn has_head(top: &Path, deadline: Instant) -> Result<bool, String> {
     match git(top, &["rev-parse", "--verify", "-q", "HEAD"], None, deadline, 4096) {
         Ok(_) => Ok(true),
@@ -187,13 +158,11 @@ fn has_head(top: &Path, deadline: Instant) -> Result<bool, String> {
     }
 }
 
-/// Paths relative to `top`, `/`-separated.
 fn relative(top: &Path, file: &Path) -> Option<String> {
     let r = file.strip_prefix(top).ok()?;
     Some(r.to_string_lossy().replace('\\', "/"))
 }
 
-/// The edited `file` against `HEAD` (empty when it is not in `HEAD`).
 pub fn head(file: &str, l: &Limits) -> Result<Collected, String> {
     let t0 = Instant::now();
     let deadline = t0 + l.time;
@@ -230,7 +199,6 @@ pub fn head(file: &str, l: &Limits) -> Result<Collected, String> {
     Ok(c)
 }
 
-/// Every changed and untracked file under `dir`'s repository against `HEAD`.
 pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
     let t0 = Instant::now();
     let deadline = t0 + l.time;
@@ -308,7 +276,6 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
     Ok(c)
 }
 
-/// A folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
 pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
     let branch = repo_branch(dir).and_then(|n| n.split_once(':').map(|x| x.1.to_string()));
     let Some((top, _)) = find_top(dir) else { return (GitSummary::default(), branch) };
@@ -335,8 +302,6 @@ pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
 mod tests {
     use super::*;
 
-    /// A repository in a fresh test folder (`git` with no user or system
-    /// config); `None` when git is not installed.
     fn repo(name: &str) -> Option<PathBuf> {
         std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
         std::env::set_var("GIT_CONFIG_GLOBAL", if cfg!(windows) { "NUL" } else { "/dev/null" });

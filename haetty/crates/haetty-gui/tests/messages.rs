@@ -1,10 +1,3 @@
-//! Messages between sessions (stage PT, DESIGN.md §8.6), end to end: a real daemon, the real `haetty hook` reporter,
-//! fake `claude` programs that record every byte they read. Checked on the bytes that reach the program: nothing while
-//! a permission question waits or before a turn ended, one whole paste and one Enter after, nothing after a cancel or
-//! "Stop messages", an Observe client cannot send, and an ask is answered without a paste. The fake reads a raw
-//! terminal on Unix (python3) and each key through the pseudo console on Windows (`[Console]::ReadKey` in a
-//! `haetty_testkit::fake::named` claude.exe).
-
 mod common;
 
 use std::io::Write;
@@ -293,7 +286,6 @@ fn handoff(ep: &Endpoint, dir: &Path, session: Option<&str>, args: &[&str]) -> (
     ran(&mut c)
 }
 
-/// The program `worker-command` names: it writes the coordinating session it was given to `up`, and stays.
 fn worker(dir: &Path, up: &Path) -> PathBuf {
     let bin = dir.join("w 폴더");
     std::fs::create_dir_all(&bin).unwrap();
@@ -326,10 +318,6 @@ fn record(task: &str, key: &str) -> Option<String> {
     task.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.replace("\\\\", "\\"))
 }
 
-/// `haetty handoff --to new-window` as far as it goes without a window: its refusals, the request the session gets
-/// (the command line with the summary's path, read back through Git Bash on Windows), and, with `--to new-tab`, what a
-/// hand-over records and starts before the window: the summary's copy, the task (`session`, `parent`), the detached
-/// session a window would show. The state folder's name has a space and Hangul.
 #[test]
 fn a_hand_over_names_its_summary_and_records_the_new_session() {
     let dir = haetty_testkit::run_dir("handoff");

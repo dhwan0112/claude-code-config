@@ -1,13 +1,3 @@
-//! CPU renderer: paints into an owned [`Canvas`] and copies it to a
-//! softbuffer surface.
-//!
-//! The canvas is the back buffer and always holds the complete current
-//! frame. softbuffer's buffer is never assumed to hold the previous frame:
-//! its `age()` says how many frames old its contents are (0 = unknown), and
-//! the bands changed in that many frames are copied — everything when the
-//! age is unknown or older than the kept history. Only the current frame's
-//! bands are passed as damage to `present_with_damage`.
-
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
 use std::rc::Rc;
@@ -19,10 +9,8 @@ use super::paint::Painter;
 use super::{CellMetrics, PaddingStyle, RenderError, Renderer, Scene, DEBUG_PADDING};
 use crate::geom::Layout;
 
-/// Frames of damage remembered for buffers older than one frame.
 const HISTORY: usize = 4;
 
-/// Vertical bands `[y0, y1)` covering the full window width.
 type Bands = Vec<(u32, u32)>;
 
 pub struct SoftRenderer {
@@ -31,11 +19,8 @@ pub struct SoftRenderer {
     painter: Painter,
     canvas: Canvas,
     padding: PaddingStyle,
-    /// Window contents must be redrawn completely (size, font or padding changed).
     stale: bool,
-    /// Damage of previous frames, newest first; `None` = a full frame.
     history: VecDeque<Option<Bands>>,
-    /// Optional path: every frame is also written there as PPM (debugging).
     dump: Option<std::path::PathBuf>,
 }
 
@@ -57,12 +42,9 @@ impl SoftRenderer {
     }
 }
 
-/// Bands to copy into a buffer whose contents are `age` frames old, given the
-/// current frame's damage (`None` = full) and the history (newest first).
-/// `None` means copy everything.
 pub fn bands_to_copy(age: u8, current: Option<&Bands>, history: &VecDeque<Option<Bands>>) -> Option<Bands> {
     let current = current?;
-    let older = (age as usize).checked_sub(1)?; // age 0: contents unknown
+    let older = (age as usize).checked_sub(1)?;
     if older > history.len() {
         return None;
     }
@@ -161,7 +143,6 @@ impl Renderer for SoftRenderer {
         let origin = (ox as i32, oy as i32);
 
         if full {
-            // Every pixel, including the remainder past the last cell.
             self.canvas.reset_clip();
             let fill = if pad.debug { DEBUG_PADDING } else { snap.default_bg };
             self.canvas.fill(self.canvas.bounds(), fill);
@@ -176,7 +157,6 @@ impl Renderer for SoftRenderer {
                 bands.push((top, top + m.cell_h as u32));
             }
         }
-        // Top/bottom padding follow the first/last row (extend).
         if snap.rows > 0 && row_dirty(0) {
             let (y0, hh) = self.painter.paint_vertical_padding(&mut self.canvas, origin, scene, true, pad);
             bands.push((y0.max(0) as u32, (y0 + hh).max(0) as u32));
@@ -230,7 +210,6 @@ impl Renderer for SoftRenderer {
         self.history.push_front(current);
         self.history.truncate(HISTORY);
         if let Some(p) = &self.dump {
-            // Write and rename so readers never see a half-written file.
             let tmp = p.with_extension("tmp");
             if let Err(e) = std::fs::write(&tmp, self.canvas.to_ppm()).and_then(|_| std::fs::rename(&tmp, p)) {
                 log::warn!("frame dump {}: {e}", p.display());
@@ -252,17 +231,12 @@ mod tests {
     fn copy_depends_on_buffer_age() {
         let cur = vec![(10, 20)];
         let h = hist(&[Some(vec![(40, 50)]), Some(vec![(0, 5)]), None]);
-        // Unknown contents or a full frame: copy everything.
         assert_eq!(bands_to_copy(0, Some(&cur), &h), None);
         assert_eq!(bands_to_copy(1, None, &h), None);
-        // Previous frame: only the current damage.
         assert_eq!(bands_to_copy(1, Some(&cur), &h), Some(vec![(10, 20)]));
-        // Two frames old (Wayland double buffering): current + previous.
         assert_eq!(bands_to_copy(2, Some(&cur), &h), Some(vec![(10, 20), (40, 50)]));
         assert_eq!(bands_to_copy(3, Some(&cur), &h), Some(vec![(0, 5), (10, 20), (40, 50)]));
-        // The history reaches a full frame: copy everything.
         assert_eq!(bands_to_copy(4, Some(&cur), &h), None);
-        // Older than the history: copy everything.
         assert_eq!(bands_to_copy(9, Some(&cur), &hist(&[])), None);
     }
 

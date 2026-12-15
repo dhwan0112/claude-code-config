@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/check-test-portability.py on sources written into the test run: the mistakes of 2026-12-02 that
-# b1939be fixed are found (RULES #140, #141) — a path between quotes in a format! string holding JSON, in a
-# #[cfg(test)] module and in a tests/ file, and claude_integration on a shell session in a tests/ file — and their
-# corrected forms are not; and a shell started from a test without haetty_testkit::isolated (RULES #151). The two tests/ cases are the ones a Windows path's backslashes hid from the check itself.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-test-portability.sh
-#   HAETTY_PYTHON: the Python 3 to run the check with (default python3; tools\gate.ps1 passes the one it found)
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 py=${HAETTY_PYTHON:-python3}

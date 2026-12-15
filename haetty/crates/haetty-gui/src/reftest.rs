@@ -1,20 +1,3 @@
-//! Reference-frame ("golden image") tests: fixed window states rendered
-//! offscreen with the CPU painter and compared with committed images in
-//! `tests/reference/<os>/`.
-//!
-//! - `HAETTY_UPDATE_REFERENCE=1` writes the references (and `fonts.txt`, the
-//!   font fingerprint) instead of comparing.
-//! - `HAETTY_REFERENCE_DIR=dir` replaces `tests/reference` (a test binary
-//!   copied to Windows still has the Linux `CARGO_MANIFEST_DIR` built in).
-//! - No references for this OS, or other fonts than the ones they were made
-//!   with: the test says why and passes.
-//! - Every run writes `<name>-actual.png` to `target/reftest/<os>/` (beside
-//!   the repository root of the reference directory), plus `<name>-diff.png`
-//!   on a mismatch.
-//!
-//! Format (`.ccrf`): `CCRF1 <w> <h>\n`, then runs of `u16` LE count and
-//! `r g b`, row-major.
-
 use std::path::{Path, PathBuf};
 
 use haetty_core::theme::Theme;
@@ -28,31 +11,21 @@ use crate::render::paint::{Look, Painter};
 use crate::render::{PaddingStyle, Preedit, Scene};
 use crate::ui::{self, Compose, Greys, TabView};
 
-/// Colours of the synthetic comparison test (not the scenes).
 const FG: Rgb = Rgb { r: 220, g: 220, b: 220 };
 const BG: Rgb = Rgb { r: 30, g: 30, b: 30 };
 
-/// The scenes are drawn in the default theme (DESIGN.md §2.2).
 fn theme() -> Theme {
     Theme::default()
 }
 const PROMPT: Rgb = Rgb { r: 120, g: 190, b: 120 };
 const COLS: u16 = 60;
 const ROWS: u16 = 12;
-/// 13 pt at 96 dpi.
 const PX: f32 = 13.0 * 96.0 / 72.0;
-/// Fixed clock for the status panel (2026-11-05 12:00:00 UTC).
 const NOW_MS: u64 = 1_793_880_000_000;
-/// Columns of the status panel, separator included (the app's minimum).
 const PANEL_COLS: usize = 25;
 
-/// More differing pixels than this fraction fail (0.05 %).
 const MAX_DIFF_FRACTION: f64 = 0.0005;
-/// A channel delta above this fails, however few pixels differ: a glyph
-/// moved by one pixel changes few pixels, but by a lot.
 const MAX_CHANNEL_DELTA: u8 = 48;
-
-// ---- format ---------------------------------------------------------------
 
 fn encode(w: u32, h: u32, pixels: &[u32]) -> Vec<u8> {
     let mut out = format!("CCRF1 {w} {h}\n").into_bytes();
@@ -100,13 +73,10 @@ fn decode(data: &[u8]) -> Result<(u32, u32, Vec<u32>), String> {
     Ok((w, h, pixels))
 }
 
-// ---- comparison -----------------------------------------------------------
-
 #[derive(Debug)]
 struct Diff {
     count: usize,
     total: usize,
-    /// Inclusive `(x0, y0, x1, y1)` of the differing pixels.
     bbox: Option<(u32, u32, u32, u32)>,
     max_delta: u8,
     mask: Vec<bool>,
@@ -127,7 +97,6 @@ impl Diff {
     }
 }
 
-/// `expected` and `actual` are `w` × `h`.
 fn compare(w: u32, expected: &[u32], actual: &[u32]) -> Diff {
     let mut d = Diff { count: 0, total: actual.len(), bbox: None, max_delta: 0, mask: vec![false; actual.len()] };
     for (i, (&e, &a)) in expected.iter().zip(actual).enumerate() {
@@ -152,7 +121,6 @@ fn rgba(pixels: &[u32]) -> Vec<u8> {
     pixels.iter().flat_map(|&p| (p | 0xff00_0000).rotate_left(8).to_be_bytes()).collect()
 }
 
-/// The actual frame dimmed, differing pixels in magenta.
 fn diff_image(actual: &[u32], mask: &[bool]) -> Vec<u32> {
     let grey = Rgb { r: 0, g: 0, b: 0 };
     let hit = pack(Rgb { r: 255, g: 0, b: 255 });
@@ -163,10 +131,6 @@ fn diff_image(actual: &[u32], mask: &[bool]) -> Vec<u32> {
         .collect()
 }
 
-// ---- scenes ---------------------------------------------------------------
-
-/// A `cols` × `rows` screen with `lines` from the top (a leading `$ ` in
-/// the prompt colour) and the cursor.
 fn screen(cols: u16, rows: u16, lines: &[&str], cursor: Option<(u16, u16)>) -> Snapshot {
     screen_in(&theme(), cols, rows, lines, cursor)
 }
@@ -211,12 +175,10 @@ fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
     }
 }
 
-/// The settings button in the last cell of the window.
 fn gear(hover: bool) -> ui::Gear<'static> {
     ui::Gear { col: COLS as usize - 1, row: ROWS as usize - 1, text: ui::GEAR, hover }
 }
 
-/// The settings panel's view of the default settings.
 struct Defaults(crate::config::Config);
 
 impl crate::settings::Source for Defaults {
@@ -237,8 +199,6 @@ impl crate::settings::Source for Defaults {
     }
 }
 
-/// Few enough rows that the panel's last lines (the finished worker,
-/// "updated") fit the 11-row screen area.
 fn claude_info() -> ClaudeInfo {
     ClaudeInfo {
         model: "claude-opus".into(),
@@ -293,8 +253,6 @@ fn claude_info() -> ClaudeInfo {
     }
 }
 
-/// Underline kinds and colours, and two hyperlinks (unmarked: plain text;
-/// one of them under the pointer when `hover`).
 fn decorated(cols: u16, rows: u16) -> Snapshot {
     let mut s = screen(cols, rows, &["$ printf ...", "", "", "", "$ "], Some((2, 4)));
     let t = theme();
@@ -332,8 +290,6 @@ fn decorated(cols: u16, rows: u16) -> Snapshot {
     s
 }
 
-/// The window states: name, composed grid, IME preedit, the hyperlink
-/// under the pointer.
 fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str>)> {
     let t = theme();
     let acc = t.palette;
@@ -412,8 +368,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         out.push(("tabs-console-host", Compose { tab_bar: Some(bar), ..compose(&s) }.build(), None, None));
     }
 
-    // decorations = integrated: the title row with one tab (the window title,
-    // dim) and with two tabs, the pointer over the close button.
     use crate::titlebar::{self, Button, ButtonLayout};
     let b = ButtonLayout::default();
     let s = screen(COLS, ROWS - 1, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
@@ -445,7 +399,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let row = titlebar::row(&two, 0, COLS as usize, g, "", &b, Some(Button::Close), false);
     out.push(("integrated-tabs", Compose { tab_bar: Some(row), ..compose(&s) }.build(), None, None));
 
-    // The docked sidebar (DESIGN.md §13.3, stage PH): no status row, the settings button in its corner.
     let info = claude_info();
     let area = ROWS as usize;
     let side = |info: Option<&ClaudeInfo>, workers: &[crate::sidebar::WorkerRow], h: usize, selected: Option<usize>| {
@@ -498,7 +451,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
-    // Stage PI (DESIGN.md §2.1): the docked sidebar has the keyboard (Ctrl+Shift+E), its second agent selected.
     let panel = side(Some(&info), &[], area, Some(3));
     out.push((
         "sidebar-focus",
@@ -507,8 +459,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
-    // Orchestrator (DESIGN.md §8.3, stage S3): worker tabs with their state
-    // glyphs and the panel's WORKERS section for the active worker.
     use haetty_cc::orch::WorkerState as W;
     let tabs = [
         TabView {
@@ -875,17 +825,13 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
-    // Stage PS (DESIGN.md §2.4): the button over a shell tab's last cell, under the pointer.
     let s = screen(COLS, ROWS, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
     out.push(("shell-gear", Compose { gear: Some(gear(true)), ..compose(&s) }.build(), None, None));
-    // The settings panel over the screen area (60 columns: the groups on one line), the Appearance group.
     let mut panel = crate::settings::SettingsPanel::default();
     let mut grid = vec![vec![Cell::default(); COLS as usize]; ROWS as usize];
     let at = panel.draw(&mut grid, g, &mut Defaults(crate::config::Config::default()));
     out.push(("settings", Compose { settings: Some((grid, at)), ..compose(&s) }.build(), None, None));
 
-    // Stage PU (DESIGN.md §2.4): a newer version out — the Claude Code tab's button in the text colour, and the
-    // panel's Updates group first.
     let s = screen(COLS, ROWS - 1, &["> fix the parser", ""], Some((2, 0)));
     let info = ClaudeInfo { context_pct: Some(12.0), ..Default::default() };
     let status = ui::status_row_gear(Some(&info), COLS as usize, g, "ctrl+shift+d", false, true);
@@ -909,8 +855,6 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let at = panel.draw(&mut grid, g, &mut Defaults(crate::config::Config::default()));
     out.push(("settings-updates", Compose { settings: Some((grid, at)), ..compose(&s) }.build(), None, None));
 
-    // E5b (DESIGN.md §2.2): underline kinds and colours; hyperlinks plain,
-    // then one under the pointer: underlined, its target on the bottom row.
     let s = decorated(COLS, ROWS);
     out.push(("underlines-links", compose(&s).build(), None, None));
     let link = "https://example.invalid/docs/guide.html";
@@ -982,8 +926,6 @@ fn diff_view() -> crate::diffview::DiffView {
     v
 }
 
-/// Claude Code 2.1.330's edit block: `top` lines, then rows of number, mark and text with its line backgrounds
-/// (from column `x`, the background over `w` columns), then `below` (stage PD).
 fn cc_block(rows: u16, top: &[&str], block: &[(char, u32, &str)], below: &[&str], x: usize, w: usize) -> Snapshot {
     cc_block_in(&theme(), rows, top, block, below, x, w)
 }
@@ -1025,7 +967,6 @@ fn cc_block_in(
     snap
 }
 
-/// The block of `snap` redrawn side by side for an edit with these hunk lines, as the window draws it.
 fn inline(snap: Snapshot, old_start: u32, lines: &[&str]) -> Snapshot {
     inline_in(&theme(), snap, old_start, lines)
 }
@@ -1116,7 +1057,6 @@ fn inline_scenes() -> Vec<(&'static str, Snapshot)> {
     ]
 }
 
-/// The cells of `b` marked selected, as the window marks them (stage PX).
 fn selected(mut snap: Snapshot, b: (crate::selection::Point, crate::selection::Point), rect: bool) -> Snapshot {
     let cols = snap.cols;
     for (i, c) in snap.cells.iter_mut().enumerate() {
@@ -1156,12 +1096,7 @@ fn idle_screen_is_grey_and_diff_colours_show_only_while_the_overlay_is_open() {
     }
 }
 
-// ---- rendering ------------------------------------------------------------
-
-/// One full frame, as `SoftRenderer::render` paints it.
 fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hover_link: Option<&str>) -> Canvas {
-    // The default padding: 10 / 6 logical px at scale 1 (the frame fits the
-    // grid exactly, so balance changes nothing).
     let pad = PaddingStyle { min: (10, 6), balance: false, ..Default::default() };
     let layout = Layout { cell: painter.cell_metrics(), padding: pad.min, balance: pad.balance };
     let (w, h) = layout.window_size(snap.cols, snap.rows);
@@ -1179,13 +1114,10 @@ fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hov
     cv
 }
 
-// ---- paths ----------------------------------------------------------------
-
 fn os() -> &'static str {
     std::env::consts::OS
 }
 
-/// `tests/reference` (or `HAETTY_REFERENCE_DIR`).
 fn reference_root() -> PathBuf {
     match haetty_proto::product::env_os("REFERENCE_DIR").filter(|v| !v.is_empty()) {
         Some(d) => d.into(),
@@ -1193,9 +1125,6 @@ fn reference_root() -> PathBuf {
     }
 }
 
-/// `reftest-<os>` in the test run's directory (haetty_testkit: never the
-/// real home). Only an explicit update (`HAETTY_UPDATE_REFERENCE=1`) writes
-/// elsewhere: into the reference directory itself.
 fn output_dir() -> PathBuf {
     haetty_testkit::run_dir(&format!("reftest-{}", os()))
 }
@@ -1205,8 +1134,6 @@ fn write(path: &Path, data: &[u8]) {
         panic!("write {}: {e}", path.display());
     }
 }
-
-// ---- tests ----------------------------------------------------------------
 
 #[test]
 fn reference_frames() {
@@ -1292,7 +1219,6 @@ fn reference_frames() {
 fn format_round_trip() {
     let a = pack(Rgb { r: 1, g: 2, b: 3 });
     let b = pack(Rgb { r: 250, g: 0, b: 128 });
-    // A run longer than u16::MAX, single pixels and a short run.
     let mut px = vec![a; 70_000];
     px.extend([b, a, b, b, b]);
     px.extend(vec![b; 95]);
@@ -1308,8 +1234,6 @@ fn format_round_trip() {
 
 #[test]
 fn moved_glyph_fails_and_noise_passes() {
-    // A frame-sized canvas with a 9x18 "glyph", then the same glyph one
-    // pixel to the right: 36 pixels (0.03 %) differ, by a lot.
     let (w, h) = (600, 220);
     let frame = |dx: i32| {
         let mut cv = Canvas::new(w, h);
@@ -1326,7 +1250,6 @@ fn moved_glyph_fails_and_noise_passes() {
     assert_eq!(moved.bbox, Some((100, 50, 109, 67)));
     assert_eq!(moved.max_delta, 190);
     assert!(moved.fails());
-    // Slightly different anti-aliasing on a few pixels is tolerated.
     let mut noisy = base.clone();
     for p in &mut noisy[..20] {
         *p = pack(Rgb { r: 40, g: 30, b: 30 });
@@ -1334,7 +1257,6 @@ fn moved_glyph_fails_and_noise_passes() {
     let n = compare(w, &base, &noisy);
     assert_eq!((n.count, n.max_delta), (20, 10));
     assert!(!n.fails());
-    // Many small differences are not.
     for p in &mut noisy[..200] {
         *p = pack(Rgb { r: 40, g: 30, b: 30 });
     }
@@ -1361,12 +1283,10 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-/// An uncompressed RGBA PNG (stored deflate blocks): output for people to
-/// look at, so size does not matter.
 fn png_wh(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut raw = Vec::with_capacity(rgba.len() + h as usize);
     for row in rgba.chunks(w as usize * 4) {
-        raw.push(0); // filter: none
+        raw.push(0);
         raw.extend_from_slice(row);
     }
     let mut z = vec![0x78, 0x01];
@@ -1389,16 +1309,13 @@ fn png_wh(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let mut ihdr = vec![];
     ihdr.extend_from_slice(&w.to_be_bytes());
     ihdr.extend_from_slice(&h.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]); // 8-bit RGBA
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
     chunk(b"IHDR", &ihdr);
     chunk(b"IDAT", &z);
     chunk(b"IEND", &[]);
     out
 }
 
-/// Stage PU, U5: the two ways a window with shell tabs only (no settings button in view) could show that a newer
-/// version is out, for the person to choose — (a) the palette's "Updates" (built), (b) a dim `↑` at the right end of
-/// the tab bar (a mock, not built). `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_mark_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_mark_dumps() {
@@ -1432,7 +1349,6 @@ fn update_mark_dumps() {
             host: None,
         },
     ];
-    // (a) The palette, "upd" typed: the Updates entry.
     let keys = crate::keymap::Keymap::default();
     let pal = ui::Palette { query: "upd".into(), ..Default::default() };
     let a = Compose {
@@ -1441,7 +1357,6 @@ fn update_mark_dumps() {
         ..compose(&s, &acc)
     }
     .build();
-    // (b) The mock: a dim ↑ in the tab bar's last cell.
     let mut bar = ui::tab_bar(&tabs, 0, COLS as usize, g);
     if let Some(c) = bar.last_mut() {
         *c = Cell { text: "\u{2191}".into(), ..ui::blank(g.dim, t.background) };
@@ -1453,10 +1368,6 @@ fn update_mark_dumps() {
     }
 }
 
-/// Stage PX's selection in the three built-in themes (a stream over a line with Hangul, a rectangle) and inside the
-/// diff overlay. `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_selection_dumps -- --ignored`
-/// `docs/look/pd-*.png` (stage PD): each inline-diff scene as Claude Code draws it and as haetty redraws it, and
-/// the plain one in the three themes. `HAETTY_LOOK_DIR=docs/look cargo test update_inline_dumps -- --ignored`.
 #[test]
 #[ignore]
 fn update_inline_dumps() {
@@ -1539,9 +1450,6 @@ fn update_selection_dumps() {
     std::fs::write(dir.join("px-diff.png"), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
 }
 
-/// `docs/look/p4-sessions-*.png` (stage P4): the session browser, wide and narrow, in the three built-in themes, and
-/// the filter being typed; `r4-sessions-hosts-*.png` (stage R4): rows of other machines.
-/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_sessions_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_sessions_dumps() {
@@ -1582,9 +1490,6 @@ fn update_sessions_dumps() {
     }
 }
 
-/// `docs/look/p5-connections-*.png` (stage P5): the Connections screen, wide and narrow, in the three built-in
-/// themes, a removal armed, and the sidebar's Tools section.
-/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_connections_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_connections_dumps() {
@@ -1656,9 +1561,6 @@ fn update_connections_dumps() {
     }
 }
 
-/// `docs/look/t1-*.png` (stage T1·P-R1): the Hosts screen with Tailscale's line, wide and narrow, armed and its
-/// exit-node list with the command Enter runs (wide), and SSH tabs marked from OSC 7501, in the three built-in themes.
-/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_tailnet_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_tailnet_dumps() {
@@ -1715,9 +1617,6 @@ fn update_tailnet_dumps() {
     }
 }
 
-/// `docs/look/p6-*.png` (stage P6): the Hosts screen, wide and narrow, and an SSH tab whose connection dropped, in
-/// the three built-in themes.
-/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_hosts_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_hosts_dumps() {
@@ -1782,7 +1681,6 @@ fn update_hosts_dumps() {
     }
 }
 
-/// The Hosts screen's sample (stage P6): a machine in both sources, one from the config, one offline device.
 fn hosts_ts_sample() -> crate::hostview::HostView {
     let mut v = hosts_sample();
     let mut hosts = v.hosts().to_vec();
@@ -1885,7 +1783,6 @@ fn processes_sidebar_parts(
     (bar, panel, s)
 }
 
-/// The line a remote tab of `pauli` shows in `state` (a host with ssh when `ssh`).
 fn link_line(state: crate::bridges::State, ssh: bool) -> String {
     let mut l = crate::bridges::Link::new("pauli");
     l.ssh = ssh;
@@ -1923,8 +1820,6 @@ fn hosts_sample() -> crate::hostview::HostView {
     v
 }
 
-/// Stage T1·P-R1: an SSH tab whose program reported `blocked` with OSC 7501 (a `?` on another tab's place) and the
-/// sidebar of that tab saying where its marks come from.
 fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     let tab = |name, attention, host: Option<&str>| TabView {
         name,
@@ -1973,12 +1868,10 @@ fn ssh_status_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Ve
     (bar, panel, s)
 }
 
-/// Stage R2: a tab of pauli's haetty daemon, its host after the name and as the sidebar's lead.
 fn remote_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     remote_tab_marked(t, g, cols, rows, "pauli")
 }
 
-/// [`remote_tab_parts`] with the tab bar's host mark `mark` (`pauli ts` for a tab reached through the tailnet).
 fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     let tab = |name, host: Option<&str>| TabView {
         name,
@@ -2028,8 +1921,6 @@ fn remote_tab_marked(t: &Theme, g: Greys, cols: u16, rows: u16, mark: &str) -> (
     (bar, panel, s)
 }
 
-/// A remote tab's sidebar from its machine's daemon (stage R3): the branch and git changes, the Workers of its task
-/// records, the Tools and the Lessons of the remote repository.
 fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     let tab = |name, host: Option<&str>| TabView {
         name,
@@ -2105,8 +1996,6 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
     (bar, panel, s)
 }
 
-/// An SSH tab whose connection dropped (stage P6): the tab bar with the host dim after the name, the sidebar's lead,
-/// the screen the remote shell left.
 fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<Vec<Cell>>, Snapshot) {
     let tab = |name, exited, host: Option<&str>| TabView {
         name,
@@ -2151,7 +2040,6 @@ fn ssh_tab_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>, Vec<V
     (bar, panel, s)
 }
 
-/// The Connections screen's sample (stage P5): servers in the three scopes, the counts, two hook events.
 fn connections_sample() -> crate::connview::ConnView {
     let install = ["mcp", "add", "--scope", "user", "haetty", "--", "/home/u/.local/bin/haetty", "mcp"];
     let mut v = crate::connview::ConnView::new(
@@ -2182,8 +2070,6 @@ fn tools_sample() -> haetty_cc::toolset::Toolset {
     }
 }
 
-/// The session browser's sample (stage P4): two projects, a pinned conversation, a worker under its coordinator, a
-/// claude without the integration, a detached one.
 fn sessions_sample() -> crate::sessionview::SessionView {
     use crate::sessionview::{Item, Place, SessionView};
     use haetty_cc::convo::{Conversation, Mark};
@@ -2231,8 +2117,6 @@ fn sessions_sample() -> crate::sessionview::SessionView {
     v
 }
 
-/// The session browser across machines (stage R4, design/14 §14.7): this machine's rows, a host with an open link
-/// and a host whose last list is shown `as of` the time it came.
 fn sessions_hosts_sample() -> crate::sessionview::SessionView {
     use crate::sessionview::{Item, Place, SessionView};
     use haetty_cc::convo::{Conversation, Mark};
@@ -2271,10 +2155,6 @@ fn sessions_hosts_sample() -> crate::sessionview::SessionView {
     v
 }
 
-/// `docs/look/pl-*.png` (stage PL): the correction mark, the Lessons section and a summary line, the note line and the
-/// Lessons overlay, wide and narrow, in the three built-in themes; with PT's message marks (the tab's `✉`, the
-/// sidebar's `messages` line), which PT showed only wide and in the default theme.
-/// `HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ignored`
 #[test]
 #[ignore]
 fn update_lessons_dumps() {

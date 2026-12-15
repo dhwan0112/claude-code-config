@@ -1,32 +1,7 @@
 #!/usr/bin/env bash
-# Checks every commit of a range on its own (CLAUDE.md: every commit passes the gate alone).
-#
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh haetty-v0.1.1..HEAD
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD     # before a push
-#
-# For each commit of the range (oldest first) that changes `haetty/`, a temporary detached worktree in the test
-# run directory runs the quick gate:
-#   fmt      cargo fmt --all -- --check
-#   clippy   cargo clippy --all-targets, Linux and x86_64-pc-windows-gnu, with every .rs file touched first so
-#            cached warnings cannot hide (one run per target, judged on its own output)
-#   test     cargo test --no-fail-fast (FAILED, panicked or a compile error fails it; every test binary runs)
-#   portability  tools/check-test-portability.py, the gate's step, in a commit whose own check-range.sh runs it
-#            (RULES #143; older commits are judged by the steps they had)
-# A commit whose code is the same as the last one checked — it changes only Markdown or other docs under
-# haetty/ — gets that commit's result ("same code as …") instead of a second run.
-# Prints one line per commit — PASS, KNOWN or FAIL — and a summary; exits with the number of FAIL commits (at
-# most 125). KNOWN: a pushed commit listed in tools/known-gate-failures whose failing steps are all steps listed
-# there, a step test=NAME covering only that one test's failure (tools/known-gate-judge.sh; history is not
-# rewritten); any other failure is FAIL. The list is read from this checkout; a change of it
-# inside the range is reported (a new entry needs the user's approval, CLAUDE.md). Tag conditions: "0 failing".
-# Options: --no-windows (skip the Windows clippy), --no-test (fmt and clippy only), --keep (keep worktrees).
-# Builds use $HAETTY_CHECK_TARGET, else $CARGO_TARGET_DIR, else <repo>/haetty/target — the usual one, so the
-# dependencies (libghostty-vt: Zig, a Ghostty checkout) are not built again; per commit only what changed is.
-# Zig comes from tools/machine.sh ($HAETTY_ZIG_BIN). Writes only in the test run directory and that target
-# directory; never changes a branch, the index or history.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"   # at most two heavy jobs (tools/heavy.sh)
+[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"
 . "$here/../scripts/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
 windows=1 test=1 keep=0 range=
@@ -35,7 +10,7 @@ for a in "$@"; do
     --no-windows) windows=0 ;;
     --no-test) test=0 ;;
     --keep) keep=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
     *) range=$a ;;
   esac
 done
@@ -48,10 +23,6 @@ command -v cargo > /dev/null || { echo "check-range.sh: cargo is not on PATH" >&
 [ $windows = 1 ] && ! rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-gnu && {
   echo "note: x86_64-pc-windows-gnu not installed: Windows clippy skipped"; windows=0; }
 commits=$(git -C "$top" rev-list --reverse "$range" -- haetty) || exit 2
-# The environment old commits were written for (P1c, kramers 2026-11-12). A session inside Claude Code or a haetty
-# tab passes its markers on; commits before K2 do not strip them in their tests. Ubuntu 26.04's uutils `cat` stops
-# after the first read from a raw terminal; fixtures before 0a23bf0 use `cat`: GNU coreutils first on PATH when the
-# system has them as gnu* (package gnu-coreutils).
 for _v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*|CLAUDE_PID|HAETTY_SESSION_ID|HAETTY_INSTANCE)='); do
   unset "${_v%=}"
 done
@@ -62,7 +33,6 @@ if [ -x /usr/bin/gnucat ] && [ "$(readlink -f "$(command -v cat)")" != /usr/bin/
   echo "note: GNU coreutils first on PATH ($gnubin), session markers removed"
 fi
 known_file=$here/known-gate-failures
-# Every entry: a full hash, then steps from the five names — a malformed line is an error, never ignored.
 if [ -f "$known_file" ]; then
   bad=$(grep -vE '^(#|$)' "$known_file" | awk -F'\t' '$1 !~ /^[0-9a-f]{40}$/ || $2 !~ /^(fmt|clippy-linux|clippy-windows|test|portability|test=[A-Za-z0-9_:]+)(,(fmt|clippy-linux|clippy-windows|test|portability|test=[A-Za-z0-9_:]+))*$/ || NF < 5')
   [ -z "$bad" ] || { echo "check-range.sh: malformed line(s) in $known_file:" >&2; echo "$bad" >&2; exit 2; }
@@ -71,9 +41,7 @@ known_steps() { [ -f "$known_file" ] && awk -F'\t' -v c="$1" '!/^#/ && $1 == c {
 . "$here/known-gate-judge.sh"
 known_fix() { awk -F'\t' -v c="$1" '!/^#/ && $1 == c { print substr($4, 1, 7) }' "$known_file"; }
 [ -n "$commits" ] || { echo "no commit in $range changes haetty/"; exit 0; }
-# The code of a commit: haetty/ without Markdown and docs/ (they cannot change a gate result).
 code_of() { git -C "$top" ls-tree -r "$1" -- haetty | grep -vE $'\t''haetty/(docs/|.*\.md$)' | sha1sum | cut -c1-12; }
-# Where the warnings or errors are (file:line), else the first message.
 where() {
   local w; w=$(echo "$1" | grep -E '^ *--> ' | sort -u | head -3 | sed 's/^ *--> //' | paste -sd' ')
   [ -n "$w" ] && echo "$w" || echo "$1" | grep -m1 -E '^(warning|error)' | cut -c1-120

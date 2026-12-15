@@ -1,19 +1,11 @@
-//! Taking the named files out of a release asset (`.tar.gz` for Linux, `.zip` for Windows), in memory, after its
-//! sha256 matched the signed manifest. Refused, the whole archive: an entry with a folder in its name, `..`, an
-//! absolute path, a link or a device; a named file missing or there twice; an encrypted or zip64 entry; more than
-//! [`MAX_FILE`] bytes in a file. Entries not named in the manifest are passed over. miniz_oxide (already in the
-//! binary for PNG) inflates; no archive crate.
-
 use miniz_oxide::inflate::{decompress_to_vec_with_limit, TINFLStatus};
 
-/// Largest file taken out (bytes).
 pub const MAX_FILE: usize = 128 * 1024 * 1024;
 
 fn bad(why: impl Into<String>) -> String {
     format!("archive refused: {}", why.into())
 }
 
-/// A name the archive may use for a file: plain, at the top level.
 fn check_name(name: &str) -> Result<(), String> {
     if name.is_empty()
         || name.contains('/')
@@ -28,7 +20,6 @@ fn check_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Collects `wanted` files; refuses a second copy.
 struct Taken<'a> {
     wanted: &'a [String],
     got: Vec<(String, Vec<u8>)>,
@@ -63,9 +54,7 @@ fn inflate(raw: &[u8], limit: usize) -> Result<Vec<u8>, String> {
     })
 }
 
-/// A `.tar.gz` (one gzip member, ustar entries).
 pub fn untar_gz(gz: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
-    // gzip header (RFC 1952).
     if gz.len() < 18 || gz[0] != 0x1f || gz[1] != 0x8b || gz[2] != 8 {
         return Err(bad("not gzip"));
     }
@@ -117,7 +106,6 @@ pub fn untar_gz(gz: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, 
                 }
                 taken.add(name, data.to_vec())?;
             }
-            // Links, devices, folders, pax and GNU long names: release.sh writes plain ustar files only.
             _ => {
                 return Err(bad(format!(
                     "entry type {:?} ({})",
@@ -138,9 +126,7 @@ fn u32_at(b: &[u8], i: usize) -> Result<usize, String> {
     Ok(u32::from_le_bytes(b.get(i..i + 4).ok_or(bad("truncated"))?.try_into().unwrap()) as usize)
 }
 
-/// A `.zip` (stored or deflated entries; no zip64, no encryption).
 pub fn unzip(zip: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
-    // End of central directory: the last 22..(22 + 65535) bytes.
     let from = zip.len().saturating_sub(22 + 65535);
     let eocd = (from..zip.len().saturating_sub(21))
         .rev()
@@ -176,7 +162,6 @@ pub fn unzip(zip: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, St
         if flags & 1 != 0 {
             return Err(bad("encrypted entry"));
         }
-        // A Unix link or device (the mode in the high 16 bits); folders end in '/' and fail check_name.
         let mode = (ext >> 16) as u32 & 0o170000;
         if made_by_unix && mode != 0 && mode != 0o100000 {
             return Err(bad(format!("entry {name} is not a plain file")));
@@ -202,7 +187,6 @@ pub fn unzip(zip: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, St
     taken.done()
 }
 
-/// The asset's files by its name's ending.
 pub fn extract(file_name: &str, bytes: &[u8], wanted: &[String]) -> Result<Vec<(String, Vec<u8>)>, String> {
     if file_name.ends_with(".tar.gz") {
         untar_gz(bytes, wanted)
@@ -213,12 +197,10 @@ pub fn extract(file_name: &str, bytes: &[u8], wanted: &[String]) -> Result<Vec<(
     }
 }
 
-/// Test archives (tar.gz and zip writers, plain and hostile): the tests here and in `tests/`.
 #[cfg(any(test, feature = "test-support"))]
 pub mod make {
     use miniz_oxide::deflate::compress_to_vec;
 
-    /// One tar entry: name, type flag, data.
     pub fn tar_gz(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
         let mut tar = vec![];
         for (name, kind, data) in entries {
@@ -238,11 +220,10 @@ pub mod make {
         tar.resize(tar.len() + 1024, 0);
         let mut gz = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
         gz.extend(compress_to_vec(&tar, 6));
-        gz.extend([0u8; 8]); // CRC and size: not checked (the sha256 of the whole asset is)
+        gz.extend([0u8; 8]);
         gz
     }
 
-    /// One zip entry: name, Unix mode (0 = none), data (deflated).
     pub fn zip(entries: &[(&str, u32, &[u8])]) -> Vec<u8> {
         let mut out = vec![];
         let mut central = vec![];
@@ -339,7 +320,6 @@ mod tests {
         assert!(extract("x.rar", &ok, &want).is_err());
     }
 
-    /// Any bytes, and the real archives cut or flipped anywhere: no panic.
     #[test]
     fn arbitrary_input_never_panics() {
         let want = w(&["haetty", "LICENSE"]);

@@ -1,11 +1,3 @@
-//! The haetty daemon (DESIGN.md §3.1, §3.6–3.8): owns the sessions, serves
-//! frames and events to clients over the local socket, enforces roles.
-//!
-//! One thread owns all state and handles every event in order (connections,
-//! client messages, session events); each client has a reader thread and a
-//! writer thread, each session a thread forwarding its events. No lock is
-//! held across a socket write.
-
 mod corrections;
 mod health;
 mod ide;
@@ -35,15 +27,11 @@ pub use log_file::EventLog;
 pub struct Config {
     pub endpoint: Endpoint,
     pub state_dir: PathBuf,
-    /// Private directory for per-session files (Claude Code settings).
     pub run_dir: PathBuf,
-    /// Exit after this long without sessions and clients (`None`: never).
     pub idle_exit: Option<Duration>,
-    /// How often the `health` line is written ([`HEALTH_EVERY`]; tests use less).
     pub health_every: Duration,
 }
 
-/// The daemon's `health` line comes every hour (P1c).
 pub const HEALTH_EVERY: Duration = health::EVERY;
 
 impl Config {
@@ -60,10 +48,6 @@ impl Config {
     }
 }
 
-/// The directory of a daemon's per-session files (the Claude Code settings it injects): the directory of its own
-/// socket. A test or dev instance with its own socket keeps its files apart; the stable socket's directory is the
-/// shared runtime directory, as before. Endpoints that are not socket paths (Windows pipes) keep `shared` (K3a: the
-/// instance's files were written into `$XDG_RUNTIME_DIR/haetty/` whatever its socket was, kramers 2026-11-09).
 pub fn instance_run_dir(endpoint: &Endpoint, shared: PathBuf) -> PathBuf {
     #[cfg(unix)]
     {
@@ -94,32 +78,18 @@ struct Sess {
     claude: Option<Claude>,
     /// The `--settings` file given to Claude Code; removed with the session (with the proxy's merged copies).
     settings_file: Option<PathBuf>,
-    /// A shell tab with the `claude` proxy folder first on its `PATH` (stage PH, H1): a Claude Code started in it
-    /// reports here and makes the tab a Claude Code tab until its `SessionEnd`.
     proxy: bool,
-    /// The arguments the proxy's `claude` was started with, as kept for resuming it (stage PK's fix; version 21).
     launch_args: Vec<String>,
-    /// The editor server (`ide-integration`; DESIGN.md §13.9): its lock file goes with it.
     ide: Option<ide::Server>,
-    /// The session's latest event-log lines (`GetSessionLog`).
     recent: std::collections::VecDeque<LogEvent>,
-    /// Key → screen latency (DESIGN.md §3.8, friction log).
     lat: Latency,
-    /// Messages are delivered to this tab (stage PT); off: "Stop messages to this tab".
     receive: bool,
-    /// The person typed at the idle prompt since its last prompt was sent: a message would join their line.
     typed: bool,
-    /// A message was pasted and its turn has not started yet.
     delivering: bool,
-    /// The hook events read for correction candidates (stage PL).
     signals: haetty_cc::correct::Signals,
-    /// The turn count when the newest candidate was marked.
     mark_turns: u32,
 }
 
-/// Key → screen-update latency of a session: the time from a key (or
-/// paste) arriving to the next change of the screen. Samples are summarised
-/// in the event log; one over the budget is logged at most every 10 s.
 #[derive(Default)]
 struct Latency {
     key_at: Option<Instant>,
@@ -129,14 +99,11 @@ struct Latency {
     last_summary: Option<Instant>,
 }
 
-/// The key → screen budget (DESIGN.md §2.3, §3.4).
 const LATENCY_BUDGET: Duration = Duration::from_millis(16);
 const MAX_SAMPLES: usize = 20_000;
 const SUMMARY_EVERY: Duration = Duration::from_secs(600);
 
 impl Latency {
-    /// A screen change: if a key waits for it, one sample; returns the
-    /// latency when it is over budget and may be logged now.
     fn screen_changed(&mut self) -> Option<Duration> {
         let d = self.key_at.take()?.elapsed();
         if self.samples_us.len() < MAX_SAMPLES {
@@ -153,7 +120,6 @@ impl Latency {
         })
     }
 
-    /// Summary fields (and resets the samples), or `None` without samples.
     fn summary(&mut self) -> Option<Vec<(&'static str, String)>> {
         if self.samples_us.is_empty() {
             return None;
@@ -221,7 +187,6 @@ impl Sess {
 
     fn drop_settings_file(&mut self) {
         if let Some(p) = self.settings_file.take() {
-            // The proxy's merged copies: `settings-<id>-p<pid>.json` beside it.
             if let (Some(dir), Some(stem)) = (p.parent(), p.file_stem().and_then(|s| s.to_str())) {
                 let prefix = format!("{stem}-p");
                 for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -245,28 +210,19 @@ struct Cli {
     name: String,
     tx: Sender<DaemonMsg>,
     subs: HashMap<SessionId, Sub>,
-    /// An observer that asked to follow the event log (`ReadEvents`).
     follows: bool,
-    /// How the connection came (design/14 §14.5, §14.14): a remote one gets its sessions' environment from the
-    /// remote side, never from the client.
     via: Via,
 }
 
-/// Binds the endpoint and serves until idle. `AddrInUse` means another
-/// daemon already runs (the caller should exit quietly).
 pub fn run(cfg: Config) -> io::Result<()> {
     run_with(cfg, None)
 }
 
-/// [`run`] with the tailnet listener's settings (stage TS): `settings` is asked every 30 s, so a change of the
-/// config file reaches the running daemon. `None`: no listener, as [`run`].
 pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
     install_panic_log(cfg.state_dir.join("events.log"));
-    // Settings files of sessions a killed daemon left behind (we are the
-    // only daemon now: none of them is in use).
     if let Ok(rd) = std::fs::read_dir(&cfg.run_dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
@@ -327,8 +283,6 @@ pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<
     Ok(())
 }
 
-/// A panic anywhere in the daemon goes to the event log as well (its own
-/// line; the payload is a message from our code, not session text).
 fn install_panic_log(path: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -347,12 +301,10 @@ fn install_panic_log(path: PathBuf) {
     }));
 }
 
-/// Runs [`run`] on a thread (tests, embedding).
 pub fn spawn(cfg: Config) -> std::thread::JoinHandle<io::Result<()>> {
     std::thread::spawn(move || run(cfg))
 }
 
-/// Runs [`run_with`] on a thread (tests, embedding).
 pub fn spawn_with(cfg: Config, settings: Option<tailnet::Provider>) -> std::thread::JoinHandle<io::Result<()>> {
     std::thread::spawn(move || run_with(cfg, settings))
 }
@@ -442,7 +394,6 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     }
 }
 
-/// The working folder of a session's program when the session names none (Linux: `/proc/PID/cwd`).
 fn process_folder(pid: u32) -> Option<String> {
     if cfg!(target_os = "linux") {
         std::fs::read_link(format!("/proc/{pid}/cwd")).ok().map(|p| p.to_string_lossy().into_owned())
@@ -462,33 +413,21 @@ struct Daemon {
     log: EventLog,
     events_path: PathBuf,
     conpty_dir: PathBuf,
-    /// Per session, the event-log ranges (`seq` from, to) during which the
-    /// person allowed observing it (DESIGN.md §6.1): observe-only readers see
-    /// a session's events only from those times — not what happened before it
-    /// was allowed, after it was stopped, or in a daemon run before this one.
     observed: HashMap<SessionId, Vec<(u64, u64)>>,
     counter: u64,
     run_dir: PathBuf,
-    /// `<run dir>/bin` with the `claude` proxy (stage PH, H1); `None` when it could not be made.
     proxy_dir: Option<PathBuf>,
-    /// `<run dir>/zsh` with haetty's `.zshenv` (DESIGN.md §13.8); `None` when it could not be made, and on Windows.
     zsh_dir: Option<PathBuf>,
-    /// The daemon's own counts (P1c): the hourly `health` line, `GetHealth`.
     health: health::Health,
     health_every: Duration,
     next_health: Instant,
-    /// Messages between sessions (stage PT, DESIGN.md §8.6).
     book: messages::Book,
-    /// The answers to `Query`, off the main loop (stage R3).
     queries: queries::Pool,
     ending: procs::Escalation,
-    /// The tailnet listener's manager (stage TS); it stops when the daemon does.
     tailnet: Option<tailnet::Handle>,
 }
 
 impl Daemon {
-    /// Waits for events only: the thread wakes for the next hourly `health` line and, while no session or client is
-    /// left, for the idle exit (no polling tick; P1c).
     fn run(&mut self, rx: Receiver<Ev>, idle_exit: Option<Duration>) {
         let mut idle_since = Instant::now();
         loop {
@@ -500,7 +439,7 @@ impl Daemon {
             match rx.recv_timeout(wait) {
                 Ok(ev) => {
                     if busy {
-                        idle_since = Instant::now(); // busy until this event
+                        idle_since = Instant::now();
                     }
                     self.handle(ev)
                 }
@@ -520,7 +459,6 @@ impl Daemon {
         }
     }
 
-    /// Sessions, clients, or a tailnet listener that is set (on or observe): the daemon does not exit when idle.
     fn occupied(&self) -> bool {
         !self.sessions.is_empty()
             || !self.clients.is_empty()
@@ -531,8 +469,6 @@ impl Daemon {
         health::sample(self.sessions.len() as u32, self.clients.len() as u32)
     }
 
-    /// The hourly `health` line, and a `health_warning` line when threads or descriptors kept growing at the same
-    /// sessions and clients (health::RISES_TO_WARN hours in a row).
     fn health_line(&mut self) {
         let s = self.health_sample();
         let opt = |v: Option<u64>| v.map_or_else(|| "?".to_string(), |v| v.to_string());
@@ -559,11 +495,8 @@ impl Daemon {
         format!("{:x}-{:x}", now_ms(), self.counter)
     }
 
-    /// Writes an event to the log and hands it to following observers when
-    /// they may see it.
     fn event(&mut self, kind: &str, session: &str, fields: &[(&str, &str)]) {
         let e = self.log.write(kind, session, fields);
-        // The sidebar's Log section reads a session's latest lines (stage PH, H2): kept in memory, the log is the store.
         if let Some(s) = self.sessions.get_mut(session) {
             if s.recent.len() >= RECENT {
                 s.recent.pop_front();
@@ -578,8 +511,6 @@ impl Daemon {
         }
     }
 
-    /// Whether observe-only readers may see `e`: an event of a session,
-    /// written while that session was observable.
     fn visible(&self, e: &LogEvent) -> bool {
         self.observed.get(&e.session).is_some_and(|r| r.iter().any(|&(a, b)| (a..=b).contains(&e.seq)))
     }
@@ -591,7 +522,6 @@ impl Daemon {
         }
         s.info.observable = on;
         if on {
-            // From the "observe on" line itself.
             self.observed.entry(session.clone()).or_default().push((self.log.seq() + 1, u64::MAX));
             self.event("observe", &session, &[("on", "1")]);
         } else {
@@ -614,7 +544,6 @@ impl Daemon {
         }
     }
 
-    /// An observable session's screen text and state; anything else is denied.
     fn screen(&mut self, c: ClientId, session: SessionId) {
         let Some(s) = self.sessions.get_mut(&session) else {
             self.reply(c, DaemonMsg::NoSession { session });
@@ -683,7 +612,6 @@ impl Daemon {
         }
     }
 
-    /// Something from a session's editor connection: a proposal to show, or proposals Claude Code closed.
     fn ide_event(&mut self, sid: SessionId, e: ide::IdeEv) {
         let Some(srv) = self.sessions.get_mut(&sid).and_then(|s| s.ide.as_mut()) else { return };
         let changed = match e {
@@ -699,7 +627,6 @@ impl Daemon {
         }
     }
 
-    /// Tells the session's Control subscribers (or only client `to`) which proposal waits.
     fn push_ide(&self, sid: &str, to: Option<ClientId>) {
         let Some(srv) = self.sessions.get(sid).and_then(|s| s.ide.as_ref()) else { return };
         let proposal = srv.current().map(Box::new);
@@ -777,8 +704,6 @@ impl Daemon {
         }
     }
 
-    /// Sends each waiting subscriber of `sid` the frame from its baseline to
-    /// the newest snapshot.
     fn push_frames(&mut self, sid: &str) {
         let Some(latest) = self.sessions.get(sid).and_then(|s| s.latest.clone()) else { return };
         for c in self.clients.values_mut() {
@@ -1051,7 +976,6 @@ impl Daemon {
         }
     }
 
-    /// What the main loop knows of a session for a query: its folder, its Claude Code and the files it edited.
     fn seen(&self, id: &str) -> Option<queries::Seen> {
         let s = self.sessions.get(id)?;
         let claude = s.claude.as_ref();
@@ -1067,8 +991,6 @@ impl Daemon {
         })
     }
 
-    /// A read-only question about this machine's files (stage R3): an observe-only client gets answers only for
-    /// observable sessions, and its lists only what those sessions own; the work runs on the query threads.
     fn query(&mut self, c: ClientId, role: Role, req: u32, query: haetty_proto::query::Query) {
         let Some(reply) = self.clients.get(&c).map(|cl| cl.tx.clone()) else { return };
         let refuse = |why: &str| {
@@ -1096,10 +1018,6 @@ impl Daemon {
         self.queries.ask(queries::Job { req, query, session, visible, commands, reply });
     }
 
-    /// Ends one process of a session (protected area, TM-1): Control with `Origin::Human` only. The daemon reads the
-    /// process again: its start time must be the one asked for and it must belong to the session's tree or carry its
-    /// marker; the daemon itself and the session's first program are never a target. The first request for a
-    /// process sends the polite signal, a second within five seconds the forced one.
     fn end_process(&mut self, c: ClientId, req: u32, session: SessionId, origin: Origin, pid: u32, start: u64) {
         if origin != Origin::Human {
             self.denied(c, "EndProcess from a program");
@@ -1126,8 +1044,6 @@ impl Daemon {
         self.reply(c, DaemonMsg::ProcessEnd { req, result });
     }
 
-    /// The person's accept or reject of an editor proposal (protected area, approved: stage P3, "accept and reject
-    /// only by the person's keys"): only `Human`, never while it came from a program; it counts as the person's input.
     fn ide_answer(&mut self, c: ClientId, session: SessionId, origin: Origin, id: u64, accept: bool) {
         if origin != Origin::Human {
             self.denied(c, "IdeAnswer from a program");
@@ -1227,10 +1143,6 @@ impl Daemon {
         }
     }
 
-    /// A hook or status-line report for a session: update its Claude Code
-    /// state and tell the subscribers when something shown changed. The
-    /// payload is never logged; the event log gets the event name and the
-    /// resulting attention only.
     fn claude_report(
         &mut self,
         session: Option<SessionId>,
@@ -1239,7 +1151,6 @@ impl Daemon {
         what: &str,
     ) {
         let Some(sid) = session else { return };
-        // A Claude Code started through the proxy in a shell tab: the tab is a Claude Code tab from its first report.
         if let Some(s) = self.sessions.get_mut(&sid).filter(|s| s.proxy && s.claude.is_none()) {
             let mut cl = Claude::default();
             cl.info.via_proxy = true;
@@ -1261,7 +1172,6 @@ impl Daemon {
         let attention = cl.info.attention;
         let line = log_line(what, &j, &cl.info);
         let changed = apply(cl, &j);
-        // The proxied Claude Code ended: the tab is a shell tab again (its subscribers get `ended` once).
         let ended = what == "SessionEnd" && cl.info.via_proxy;
         if ended {
             cl.info.ended = true;
@@ -1290,8 +1200,6 @@ impl Daemon {
         self.sessions.get(sid).and_then(|s| s.claude.as_ref()).map(|c| (c.info.busy, c.info.turns))
     }
 
-    /// After a hook or status line: a prompt that started a turn empties the person's typed mark and ends a delivery;
-    /// then the next message goes if the session is ready.
     fn after_report(&mut self, sid: &str, before: Option<(bool, u32)>) {
         let now = self.turn_of(sid);
         if let (Some(s), Some((busy, turns))) = (self.sessions.get_mut(sid), now) {
@@ -1366,7 +1274,6 @@ impl Daemon {
         Ok(())
     }
 
-    /// "Stop messages to this tab": the queue emptied and further messages refused, in one step; or receive again.
     fn set_receive(&mut self, sid: &str, on: bool) {
         let Some(s) = self.sessions.get_mut(sid) else { return };
         if s.receive == on {
@@ -1429,8 +1336,6 @@ impl Daemon {
         }
     }
 
-    /// Claude Code with the integration: its arguments with haetty's
-    /// `--settings` file (merged with the user's own `--settings`).
     fn claude_args(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<String>, PathBuf)> {
         if !spec.claude_integration || !settings::is_claude(&spec.program) {
             return None;
@@ -1459,10 +1364,6 @@ impl Daemon {
         Some((args, path))
     }
 
-    /// A shell tab with the integration: the `claude` proxy folder first on `PATH` and the session's settings file,
-    /// the same hooks and status line a Claude Code tab gets (protected area, approved: stage PH, H1). A zsh started
-    /// without arguments also gets haetty's startup folder, whose prompt hook keeps the proxy folder first after the
-    /// person's own startup files (protected area, approved: stage PI, I1).
     fn proxy_env(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<(String, String)>, PathBuf)> {
         let dir = self.proxy_dir.as_ref()?;
         if !spec.claude_integration || settings::is_claude(&spec.program) {
@@ -1505,9 +1406,6 @@ impl Daemon {
         Some((env, path))
     }
 
-    /// The editor server of a Claude Code tab or a shell tab with the proxy, when `ide-integration` is on (protected
-    /// area, approved: stage P3, the IDE prototype). Its lock file goes to the Claude Code config folder the session
-    /// will use. Any failure: no server, the hook-based diff as before.
     fn ide_server(&self, id: &str, spec: &CreateSpec, integrated: bool) -> Option<ide::Server> {
         if !spec.ide_integration || !integrated {
             return None;
@@ -1554,7 +1452,6 @@ impl Daemon {
             cmd = cmd.env(name, srv.port.to_string());
         }
         cmd = cmd.env(product::SESSION_ENV, &id);
-        // Hooks of this session must reach this instance's daemon.
         cmd = cmd.env(product::INSTANCE_ENV, product::instance());
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
@@ -1636,7 +1533,6 @@ impl Daemon {
                         mark_turns: 0,
                     },
                 );
-                // A session's threads and descriptors are there now: the largest counts follow them.
                 let now = self.health_sample();
                 self.health.seen(&now);
                 self.reply(c, DaemonMsg::Created { req, session: id });
@@ -1696,19 +1592,12 @@ fn msg_name(m: &ClientMsg) -> &'static str {
     }
 }
 
-/// Writes a file only this user can read (Unix mode 0600; on Windows the
-/// directory is in the user's profile).
-/// Rows one `GetRows` answers at most (a longer selection asks again).
 const MAX_ROWS: u32 = 2000;
 
-/// Lines kept per session for `GetSessionLog`.
 const RECENT: usize = 64;
 
 type Line = (&'static str, Vec<(&'static str, String)>);
 
-/// The event-log line a hook report adds (stage PH, H2: the sidebar's Log section): agents starting and ending, a
-/// file edited (its name only), a permission question, a turn's end, a compaction. Derived fields only: never a
-/// prompt, a command or file contents.
 fn log_line(what: &str, j: &Json, info: &haetty_proto::wire::ClaudeInfo) -> Option<Line> {
     let s = |path: &[&str]| j.at(path).and_then(Json::str).unwrap_or_default().to_string();
     let agent = || {
@@ -1747,11 +1636,6 @@ fn hook_exe(id: &str) -> Option<PathBuf> {
     Some(p)
 }
 
-/// `<run dir>/bin` holding `claude`: on Unix a link to this executable, on Windows `claude.cmd` calling
-/// `haetty-headless claude-proxy` and `haetty.cmd` calling this executable (stage PH, H1; PW: not made without
-/// `haetty-headless.exe`). Remade at each daemon start (the executable may have moved). On Unix also
-/// `haetty`, a link to this executable, so a tab's `haetty` is the build that runs it (protected area, approved
-/// 2026-11-19: P2).
 fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
     let dir = run_dir.join("bin");
     let made = (|| -> io::Result<()> {
@@ -1793,9 +1677,6 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
     }
 }
 
-/// Windows: `dst` becomes the console program `src`, a hard link where the volume allows one, else a copy. A `dst`
-/// with the same bytes stays (a proxied claude of an earlier daemon may be running it, and a running file cannot be
-/// removed); a different one in use stays too, with a warning.
 #[cfg(any(windows, test))]
 fn place_console(
     src: &std::path::Path,
@@ -1827,8 +1708,6 @@ fn zsh_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         .ok()
 }
 
-/// A tab's own `PATH` among the variables its spec carries: on Windows by the name in any case (cmd, PowerShell and
-/// Explorer hand their children `Path`), elsewhere by its exact bytes.
 fn spec_path(env: &[(String, String)], windows: bool) -> Option<&str> {
     let named = |k: &str| if windows { k.eq_ignore_ascii_case("PATH") } else { k == "PATH" };
     env.iter().find(|(k, _)| named(k)).map(|(_, v)| v.as_str())

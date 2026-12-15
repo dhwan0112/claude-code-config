@@ -1,25 +1,13 @@
-//! Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab
-//! bar, the command palette and short hints, composed with the active tab's
-//! screen into one window grid that the painter draws like any terminal.
-//! Neutral greys only (§2.2), mixed from the theme's background and
-//! foreground; the exceptions are Claude Code's attention marks (theme
-//! colour 3: waiting for you, colour 9 `?`: asks you, after ccx), usage near
-//! a limit in the status row (the same two) and the diff view's tints
-//! (colours 2 and 1).
-
 use haetty_core::{Cell, CellFlags, Cursor, Rgb, Snapshot, Width};
 use haetty_proto::wire::{Attention, ClaudeInfo};
 
 use crate::keymap::{Action, Keymap};
 
-/// `a` mixed toward `b` by `t`/255.
 pub fn mix(a: Rgb, b: Rgb, t: u8) -> Rgb {
     let m = |x: u8, y: u8| ((x as u16 * (255 - t as u16) + y as u16 * t as u16) / 255) as u8;
     Rgb { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b) }
 }
 
-/// haetty's own colours: greys mixed from the terminal's default colours,
-/// plus the few state colours taken from the theme's palette.
 #[derive(Clone, Copy, Debug)]
 pub struct Greys {
     pub bg: Rgb,
@@ -27,17 +15,13 @@ pub struct Greys {
     pub dim: Rgb,
     pub normal: Rgb,
     pub strong: Rgb,
-    /// Colour 3: "waiting for you" (amber `●`), usage ≥ 80 %.
     pub wait: Rgb,
-    /// Colour 9: "asks you" (`?`), usage ≥ 95 %.
     pub ask: Rgb,
-    /// Colours 2 and 1: the diff view's added / removed tints.
     pub added: Rgb,
     pub removed: Rgb,
 }
 
 impl Greys {
-    /// `fg`/`bg`: the screen's default colours; `palette`: the theme's 0–15.
     pub fn new(fg: Rgb, bg: Rgb, palette: &[Rgb; 16]) -> Greys {
         Greys {
             bg,
@@ -52,17 +36,12 @@ impl Greys {
         }
     }
 
-    /// With "haetty classic"'s palette (tests).
     #[cfg(test)]
     pub fn from(fg: Rgb, bg: Rgb) -> Greys {
         Greys::new(fg, bg, &haetty_core::theme::Theme::base().palette)
     }
 }
 
-/// Name of a tab from its title. Claude Code prefixes its title with a
-/// state glyph and a space ("✳ Claude Code", a Braille spinner while it
-/// works): one leading symbol followed by a space is dropped. Empty → the
-/// program's file name.
 pub fn tab_name(title: &str, program: &str) -> String {
     let t = title.trim();
     let mut chars = t.chars();
@@ -79,17 +58,33 @@ pub fn tab_name(title: &str, program: &str) -> String {
 }
 
 fn is_state_glyph(c: char) -> bool {
-    matches!(c as u32, 0x2800..=0x28FF) // Braille spinner frames
-        || matches!(c, '✳' | '✻' | '✽' | '✶' | '✢' | '✷' | '✸' | '✹' | '✺' | '*' | '·' | '•' | '●' | '○' | '◐' | '◓' | '◑' | '◒')
+    matches!(c as u32, 0x2800..=0x28FF)
+        || matches!(
+            c,
+            '✳' | '✻'
+                | '✽'
+                | '✶'
+                | '✢'
+                | '✷'
+                | '✸'
+                | '✹'
+                | '✺'
+                | '*'
+                | '·'
+                | '•'
+                | '●'
+                | '○'
+                | '◐'
+                | '◓'
+                | '◑'
+                | '◒'
+        )
 }
 
-/// Display width of a string in cells.
 pub fn width(s: &str) -> usize {
     s.chars().map(crate::text_width).sum()
 }
 
-/// `s` cut to `w` cells, with "…" when it was longer.
-/// `s` in `w` cells, cut at the start with `…` when longer.
 pub fn fit_left(s: &str, w: usize) -> String {
     if width(s) <= w {
         return s.to_string();
@@ -126,8 +121,6 @@ pub fn fit(s: &str, w: usize) -> String {
     out
 }
 
-/// Writes `text` into `row` from column `x` (wide characters take two
-/// cells), clipped at the row end. Returns the column after the text.
 pub fn put(row: &mut [Cell], x: usize, text: &str, fg: Rgb, bg: Rgb, bold: bool) -> usize {
     let mut x = x;
     for c in text.chars() {
@@ -170,36 +163,22 @@ pub fn blank(fg: Rgb, bg: Rgb) -> Cell {
     }
 }
 
-/// What the tab bar needs to know about a tab.
 #[derive(Clone)]
 pub struct TabView<'a> {
     pub name: &'a str,
     pub exited: bool,
     pub attention: Attention,
-    /// Observe-only readers may see this tab (DESIGN.md §6.1): a dim `◦`.
     pub observed: bool,
-    /// A worker whose context has passed `clear-hint`: a dim `/clear` at the right end of its share (a hint only).
     pub clear: bool,
-    /// Messages wait for this tab's turn to end (stage PT): a dim `✉`.
     pub mail: bool,
-    /// Windows: the tab runs in Windows' own console host, the ConPTY haetty ships could not be used (stage PW): a
-    /// dim `†`, from the tab's first frame to its last.
     pub console_host: bool,
-    /// An SSH tab's host (stage P6): dim, after the name.
     pub host: Option<String>,
 }
 
-/// Cells per tab in a tab bar `cols` wide with `n` tabs (equal shares, 6–32).
 pub fn tab_share(cols: usize, n: usize) -> usize {
     (cols / n.max(1)).clamp(6, 32)
 }
 
-/// The tab bar row: ` 1 name ` per tab, equal shares, all on the terminal's
-/// background (no band, no separator: the gap to the screen is space). The
-/// active tab's text is in the foreground colour and the renderer underlines
-/// its whole share with a thin line of that colour
-/// ([`CellFlags::TAB_ACTIVE`]); the other tabs' text is dim. No accent
-/// colour except the attention marks.
 pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
     let mut row = vec![blank(g.dim, g.bg); cols];
     if tabs.is_empty() || cols == 0 {
@@ -214,12 +193,10 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         let end = (x + share).min(cols);
         let is_active = i == active;
         let bg = g.bg;
-        // An exited tab stays dimmed even when active (DESIGN §3.10).
         let fg = if is_active && !t.exited { g.strong } else { g.dim };
         for c in &mut row[x..end] {
             *c = blank(fg, bg);
         }
-        // The mark, on other tabs only (the active one shows Claude Code itself).
         let mark = match (is_active, t.attention) {
             (false, Attention::Wait) => Some(("● ", g.wait)),
             (false, Attention::Ask) => Some(("? ", g.ask)),
@@ -227,7 +204,6 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         };
         let num = format!("{} ", i + 1);
         let mut cx = put(&mut row[..end], x + 1, &num, fg, bg, is_active);
-        // Observable: one dim glyph, never an accent colour (§2.2).
         if t.observed {
             cx = put(&mut row[..end], cx, "◦ ", g.dim, bg, false);
         }
@@ -240,7 +216,6 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         if let Some((m, color)) = mark {
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
-        // The dim `/clear` mark at the right end of the share, when the share has room for it and a name.
         let hint = if t.clear && end.saturating_sub(cx) >= 10 { " /clear" } else { "" };
         let room = end.saturating_sub(cx + 1 + hint.len());
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
@@ -262,7 +237,6 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
     row
 }
 
-/// The command palette: a query and the actions matching it.
 #[derive(Default, Debug)]
 pub struct Palette {
     pub query: String,
@@ -270,65 +244,63 @@ pub struct Palette {
     pub mode: PaletteMode,
 }
 
-/// What the palette offers.
 #[derive(Default, Debug)]
 pub enum PaletteMode {
-    /// Every action (the command palette).
     #[default]
     Actions,
-    /// The query is the active tab's new name; `now` is its name now.
-    Rename { now: String },
-    /// Closed tabs: (name, details) each.
+    Rename {
+        now: String,
+    },
     Closed(Vec<(String, String)>),
-    /// New task, seven questions: title, description, scope, related files, model, effort (the optional ones may be
-    /// blank), then repository and base (`prefill` is the start of the last one; `answers` are the first six).
-    NewTask { step: u8, answers: Vec<String>, prefill: String },
-    /// A task on another machine (stage R7): step one picks a host with `daemon = yes`, step two takes the title.
-    HostTask { hosts: Vec<String>, host: Option<String> },
-    /// A message for the active worker.
+    NewTask {
+        step: u8,
+        answers: Vec<String>,
+        prefill: String,
+    },
+    HostTask {
+        hosts: Vec<String>,
+        host: Option<String>,
+    },
     Message,
-    /// The person's answer to a session's `haetty ask` (stage PT): the asking session and the question's first line.
-    Answer { session: String, question: String },
-    /// Tasks whose worktree can be removed: (task, details) each.
+    Answer {
+        session: String,
+        question: String,
+    },
     Tasks(Vec<(String, String)>),
-    /// Every tab's agents (stage PH, H3): (agent line, tab · waiting) each.
     Agents(Vec<(String, String)>),
-    /// A correction note (stage PL): step 0 the note (`about` says what candidate is attached), step 1 its group
-    /// from `groups` or a new name; Tab marks it as an incident.
-    Note { step: u8, note: String, about: String, groups: Vec<String>, incident: bool },
-    /// Another group for lesson `id` (stage PL).
-    Group { id: String, groups: Vec<String> },
-    /// The query is haetty's own name for conversation `id` (stage P4); `now` is the name shown now.
-    NameConversation { id: String, now: String },
+    Note {
+        step: u8,
+        note: String,
+        about: String,
+        groups: Vec<String>,
+        incident: bool,
+    },
+    Group {
+        id: String,
+        groups: Vec<String>,
+    },
+    NameConversation {
+        id: String,
+        now: String,
+    },
 }
 
-/// What Enter picks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
     Action(Action),
-    /// Index into the closed list given to [`Palette::closed`].
     Closed(usize),
     Rename(String),
-    /// The new task's answers, and "repository base".
     NewTask(crate::tasks::Draft, String),
-    /// The host and the title of a task to make there.
     HostTask(String, String),
     Message(String),
-    /// The asking session and the answer.
     Answer(String, String),
-    /// Index into the list given to [`Palette::tasks`].
     Task(usize),
-    /// Index into the list given to [`Palette::agents`].
     Agent(usize),
-    /// The note, its group and whether it is an incident.
     Note(String, String, bool),
-    /// A lesson and its new group.
     Group(String, String),
-    /// A conversation and haetty's name for it (empty: none).
     NameConversation(String, String),
 }
 
-/// The answers to the new-task questions, in order (a missing answer is blank).
 fn draft(a: &[String]) -> crate::tasks::Draft {
     let g = |i: usize| a.get(i).cloned().unwrap_or_default();
     crate::tasks::Draft { title: g(0), description: g(1), scope: g(2), related: g(3), model: g(4), effort: g(5) }
@@ -368,13 +340,11 @@ impl Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None } }
     }
 
-    /// The hosts the typed words match.
     fn host_matches(&self) -> Vec<String> {
         let PaletteMode::HostTask { hosts, host: None } = &self.mode else { return vec![] };
         hosts.iter().filter(|h| words_match(&self.query, h)).cloned().collect()
     }
 
-    /// Host task, first Enter: the selected host is kept and the title is asked (true).
     pub fn host_step(&mut self) -> bool {
         let PaletteMode::HostTask { host: None, .. } = &self.mode else { return false };
         if let Some(h) = self.host_matches().get(self.selected).cloned() {
@@ -412,7 +382,6 @@ impl Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Group { id, groups } }
     }
 
-    /// The note's first Enter: the note is kept and the group is asked (true); an empty note asks again.
     pub fn note_step(&mut self) -> bool {
         let PaletteMode::Note { step: step @ 0, note, .. } = &mut self.mode else { return false };
         if !self.query.trim().is_empty() {
@@ -423,14 +392,12 @@ impl Palette {
         true
     }
 
-    /// Tab in the note's group step: the note is (not) an incident. True when taken.
     pub fn toggle_incident(&mut self) -> bool {
         let PaletteMode::Note { step: 1, incident, .. } = &mut self.mode else { return false };
         *incident = !*incident;
         true
     }
 
-    /// The group choices: the known groups the typed text matches, then the typed name when it is new; "" for none.
     fn group_items(&self) -> Vec<String> {
         let (PaletteMode::Note { groups, .. } | PaletteMode::Group { groups, .. }) = &self.mode else { return vec![] };
         let q = self.query.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -444,8 +411,6 @@ impl Palette {
         v
     }
 
-    /// New task: Enter takes the answer and asks the next question (true); the title is required, the optional answers
-    /// may be blank, and the last question (repository and base) is the pick.
     pub fn task_step(&mut self) -> bool {
         let PaletteMode::NewTask { step, answers, prefill } = &mut self.mode else { return false };
         match *step {
@@ -462,7 +427,6 @@ impl Palette {
         }
     }
 
-    /// Actions whose label contains every word of the query (any case).
     pub fn matches(&self) -> Vec<Action> {
         if !matches!(self.mode, PaletteMode::Actions) {
             return vec![];
@@ -470,7 +434,6 @@ impl Palette {
         Action::all().into_iter().filter(|a| words_match(&self.query, &a.label())).collect()
     }
 
-    /// Closed tabs matching the query (indices).
     fn closed_matches(&self) -> Vec<usize> {
         let (PaletteMode::Closed(items) | PaletteMode::Tasks(items) | PaletteMode::Agents(items)) = &self.mode else {
             return vec![];
@@ -525,7 +488,6 @@ impl Palette {
         self.selected = (self.selected as isize + d).rem_euclid(n as isize) as usize;
     }
 
-    /// Draws the palette over `grid` rows `top..` (one overlay, §1.3).
     pub fn draw(&self, grid: &mut [Vec<Cell>], top: usize, keys: &Keymap, g: Greys) -> Option<(u16, u16)> {
         let cols = grid.first().map_or(0, |r| r.len());
         let rows = grid.len().saturating_sub(top);
@@ -534,7 +496,6 @@ impl Palette {
         }
         let w = (cols - 4).min(64);
         let x0 = (cols - w) / 2;
-        // (label, right-hand text) per row; `None` for "choose": an info row.
         let items: Vec<(String, String, bool)> = match &self.mode {
             PaletteMode::Actions => self
                 .matches()
@@ -635,13 +596,11 @@ impl Palette {
         };
         let h = (items.len() + 1).min(rows.saturating_sub(1)).max(2);
         let panel = g.bar;
-        // Query line.
         let r = &mut grid[top];
         for c in &mut r[x0..x0 + w] {
             *c = blank(g.strong, panel);
         }
         let end = put(r, x0 + 1, prompt, g.dim, panel, false);
-        // A long query keeps its end (where the cursor is) in view.
         let cursor_x = put(r, end, &fit_left(&self.query, w.saturating_sub(end - x0 + 2)), g.strong, panel, false);
         for (i, (label, key, pickable)) in items.iter().take(h - 1).enumerate() {
             let sel = *pickable && i == self.selected;
@@ -650,8 +609,6 @@ impl Palette {
             for c in &mut row[x0..x0 + w] {
                 *c = blank(g.normal, bg);
             }
-            // The right-hand text takes at most half; a long one keeps its end
-            // (a folder's last parts).
             let key = &fit_left(key, (w / 2).saturating_sub(2));
             let kw = width(key);
             put(
@@ -674,8 +631,6 @@ impl Palette {
     }
 }
 
-/// A percentage with a fixed width ("  7%", " 42%", "100%"): the row does
-/// not shift while numbers change.
 pub(crate) fn pct(v: f32) -> String {
     format!("{:>3.0}%", v.clamp(0.0, 999.0))
 }
@@ -690,19 +645,10 @@ pub(crate) fn level_color(v: f32, g: Greys) -> Rgb {
     }
 }
 
-/// Whether the status row has anything to show: a value from Claude Code's
-/// status line, changed files, or "esc to interrupt".
 fn has_status(i: &ClaudeInfo) -> bool {
     i.context_pct.is_some() || !i.limits.is_empty() || i.cost_usd.is_some() || i.files_changed > 0 || i.busy
 }
 
-/// Claude Code's status row (bottom, Claude Code tabs only): context, rate
-/// limits, cost, files changed with the diff key; "esc to interrupt" while
-/// it works (Claude Code hides that hint when a status line is set).
-/// Greys; amber/red only near a limit (≥ 80 % / ≥ 95 %). Before Claude Code
-/// has sent anything (`None`) the row is blank on the terminal's background:
-/// it is reserved (its arrival must not resize the program, DESIGN §3.10)
-/// but shows nothing.
 pub fn status_row_with(info: Option<&ClaudeInfo>, cols: usize, g: Greys, diff_key: &str, saving: bool) -> Vec<Cell> {
     let Some(i) = info.filter(|i| has_status(i)) else {
         return vec![blank(g.bg, g.bg); cols];
@@ -742,7 +688,6 @@ pub fn status_row_with(info: Option<&ClaudeInfo>, cols: usize, g: Greys, diff_ke
             x = put(&mut row, x, &format!(" · {diff_key}"), g.dim, bg, false);
         }
     }
-    // Saving mode (`saving-mode`): a dim mark after the items, so the person sees the limits are on.
     if saving {
         if x > 1 {
             x = sep(&mut row, x);
@@ -758,13 +703,9 @@ pub fn status_row_with(info: Option<&ClaudeInfo>, cols: usize, g: Greys, diff_ke
     row
 }
 
-/// The settings button's text: ⚙ asking for text presentation (VS15), or `≡` where the fonts have no single-colour ⚙
-/// (DESIGN.md §2.4; `Win::gear`).
 pub const GEAR: &str = "\u{2699}\u{fe0e}";
 pub const GEAR_FALLBACK: &str = "\u{2261}";
 
-/// [`status_row_with`] keeping its last two columns free for the settings button (`gear`): the items are cut
-/// first, the button never moves.
 pub fn status_row_gear(
     info: Option<&ClaudeInfo>,
     cols: usize,
@@ -782,11 +723,8 @@ pub fn status_row_gear(
     row
 }
 
-/// The settings panel's rows over the screen area, and its text cursor.
 pub type PanelGrid = (Vec<Vec<Cell>>, Option<(u16, u16)>);
 
-/// The settings button at the window cell `(col, row)`: dim, normal under the pointer; over a program's cell it
-/// keeps that cell's background.
 #[derive(Clone, Copy, Debug)]
 pub struct Gear<'a> {
     pub col: usize,
@@ -795,13 +733,11 @@ pub struct Gear<'a> {
     pub hover: bool,
 }
 
-/// The status row without the saving mark (the tests and the reference frames; the window uses `status_row_with`).
 #[cfg(test)]
 pub fn status_row(info: Option<&ClaudeInfo>, cols: usize, g: Greys, diff_key: &str) -> Vec<Cell> {
     status_row_with(info, cols, g, diff_key, false)
 }
 
-/// "1.2M", "200k", "950".
 pub(crate) fn human(n: u64) -> String {
     match n {
         n if n >= 1_000_000 => format!("{:.1}M", n as f64 / 1e6),
@@ -811,12 +747,9 @@ pub(crate) fn human(n: u64) -> String {
     }
 }
 
-/// Local time of a Unix timestamp as `MM-DD HH:MM` (UTC offset from the
-/// platform is not available without a dependency: shown in UTC, marked).
 pub(crate) fn when(unix_s: i64) -> String {
     let days = unix_s.div_euclid(86_400);
     let secs = unix_s.rem_euclid(86_400);
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -828,27 +761,19 @@ pub(crate) fn when(unix_s: i64) -> String {
     format!("{m:02}-{d:02} {:02}:{:02} UTC", secs / 3600, secs % 3600 / 60)
 }
 
-/// One orchestrator task (the sidebar's Workers section).
 #[derive(Clone, Debug, Default)]
 pub struct WorkerLine {
-    /// Glyph, id, title, state.
     pub text: String,
-    /// The active worker's report: BLOCKERS and NEXT_ACTION first lines.
     pub blockers: Option<String>,
     pub next: Option<String>,
-    /// `token-status`: the worker's tokens line (`tokens.rs`), when it is shown.
     pub tokens: Option<String>,
 }
 
-/// A hyperlink's target in `w` cells. Where it goes is what must show: the
-/// scheme and host stay whole and the rest is cut in the middle (its end,
-/// often a file name, stays); controls show as U+FFFD.
 pub fn fit_link(uri: &str, w: usize) -> String {
     let uri: String = uri.chars().map(|c| if c.is_control() { '\u{fffd}' } else { c }).collect();
     if width(&uri) <= w {
         return uri;
     }
-    // scheme://authority — up to the first '/', '?' or '#' after "//".
     let auth_end = match uri.find("//") {
         Some(i) => uri[i + 2..].find(['/', '?', '#']).map_or(uri.len(), |j| i + 2 + j),
         None => uri.find(':').map_or(0, |i| i + 1),
@@ -861,24 +786,18 @@ pub fn fit_link(uri: &str, w: usize) -> String {
     format!("{head}{}", fit_left(rest, w - hw))
 }
 
-/// A hyperlink's target over a whole row (the status row's place), dim:
-/// a link is shown before it can be opened (Ctrl+click), since its text
-/// and its target may differ. `note` (why a click did not open it) follows
-/// the target, which stays in view.
 pub fn link_row(row: &mut [Cell], uri: &str, note: Option<&str>, g: Greys) {
     for c in row.iter_mut() {
         *c = blank(g.dim, g.bar);
     }
     let w = row.len().saturating_sub(2);
     let note = note.map(|n| format!("  · {n}")).unwrap_or_default();
-    // The target keeps its width, or half the row when longer.
     let nw = width(&note).min(w - width(uri).min(w / 2));
     let t = fit_link(uri, w - nw);
     let x = put(row, 1, &t, g.dim, g.bar, false);
     put(row, x, &fit(&note, nw), g.normal, g.bar, false);
 }
 
-/// One short hint over the bottom row, right-aligned, dim (§2.2: no pop-ups).
 pub fn hint(grid: &mut [Vec<Cell>], text: &str, g: Greys) {
     let Some(row) = grid.last_mut() else { return };
     let cols = row.len();
@@ -891,30 +810,19 @@ pub fn hint(grid: &mut [Vec<Cell>], text: &str, g: Greys) {
     put(row, x0 + 1, &t, g.normal, g.bar, false);
 }
 
-/// The window grid: `top` chrome rows (tab bar) above the tab's screen,
-/// then overlays. The cursor moves with the screen; while the palette is
-/// open it sits in the query line.
 pub struct Compose<'a> {
     pub screen: &'a Snapshot,
-    /// The theme's colours 0–15 (state colours, [`Greys::new`]).
     pub accents: &'a [Rgb; 16],
     pub cols: u16,
     pub rows: u16,
     pub tab_bar: Option<Vec<Cell>>,
-    /// Claude Code's status row, at the bottom.
     pub status: Option<Vec<Cell>>,
-    /// The status panel: columns at the right of the screen area.
     pub panel: Option<Vec<Vec<Cell>>>,
-    /// The diff view over the screen area (hides the cursor).
     pub diff: Option<&'a crate::diffview::DiffView>,
     pub palette: Option<(&'a Palette, &'a Keymap)>,
     pub hint: Option<&'a str>,
-    /// The hyperlink under the pointer, the window row to show it on, and
-    /// why a click did not open it.
     pub link: Option<(&'a str, usize, Option<&'a str>)>,
-    /// The settings panel drawn over the screen area (its rows, as wide as the area), and its text cursor.
     pub settings: Option<PanelGrid>,
-    /// The settings button (DESIGN.md §2.4).
     pub gear: Option<Gear<'a>>,
 }
 
@@ -925,8 +833,6 @@ impl Compose<'_> {
         let (cols, rows) = (self.cols as usize, self.rows as usize);
         let top = usize::from(self.tab_bar.is_some());
         let mut grid: Vec<Vec<Cell>> = vec![vec![Cell::default(); cols]; rows];
-        // Which cells are the program's (from the screen); every other cell
-        // is haetty's own and gets CellFlags::HAETTY_UI at the end.
         let mut program = vec![vec![false; cols]; rows];
         if let Some(bar) = &self.tab_bar {
             for (i, c) in bar.iter().take(cols).enumerate() {
@@ -982,14 +888,11 @@ impl Compose<'_> {
                 if let (Some(c), Some(p)) = (row.get_mut(gr.col), prow.get_mut(gr.col)) {
                     let bg = c.bg;
                     let fg = if gr.hover { g.normal } else { g.dim };
-                    // Over a program's cell its background stays (the default one too: `None`).
                     *c = Cell { text: gr.text.into(), bg, ..blank(fg, g.bg) };
                     *p = false;
                 }
             }
         }
-        // The palette and hints draw over whatever is there: the cells they
-        // changed are theirs.
         let overlay =
             |grid: &mut Vec<Vec<Cell>>, program: &mut Vec<Vec<bool>>, f: &mut dyn FnMut(&mut Vec<Vec<Cell>>)| {
                 let before = grid.clone();
@@ -1193,7 +1096,6 @@ mod tests {
         assert!(text.starts_with(" 1 one") && text.contains("2 two"), "{text}");
         assert_eq!(row[1].bg, Some(BG));
         assert!(row[1].flags.has(CellFlags::BOLD));
-        // Every colour is a grey between bg and fg (r == g == b here).
         for c in &row {
             for col in [c.fg.unwrap(), c.bg.unwrap()] {
                 assert!(col.r == col.g && col.g == col.b, "{col:?} is not grey");
@@ -1246,7 +1148,6 @@ mod tests {
         p.query = "rename".into();
         p.selected = 0;
         assert_eq!(p.current(), Some(Pick::Action(Action::RenameTab)));
-        // Rename: the query is the name; Closed: indices into the list.
         let mut r = Palette::rename("repo:main".into(), Some("mine".into()));
         assert_eq!(r.current(), Some(Pick::Rename("mine".into())));
         r.move_by(1);
@@ -1263,7 +1164,6 @@ mod tests {
         let line = |r: &Vec<Cell>| r.iter().map(|c| c.text.clone()).collect::<String>();
         assert!(line(&grid[0]).contains("Reopen:"), "{}", line(&grid[0]));
         assert!(line(&grid[2]).contains("~/y · bash"), "{}", line(&grid[2]));
-        // A long folder: the name stays, the folder keeps its end.
         let mut c = Palette::closed(vec![("my tab".into(), format!("/{} · claude · resume", "deep/".repeat(30)))]);
         c.query.clear();
         let mut grid = vec![vec![Cell::default(); 70]; 4];
@@ -1364,7 +1264,6 @@ mod tests {
         .build();
         assert_eq!(plain.cursor.unwrap().y, 1);
         assert_eq!(plain.cells[5].text, "h");
-        // A status row takes the bottom; the screen keeps its rows above it.
         let st = vec![Cell { text: "S".into(), ..Default::default() }; 4];
         let with = Compose {
             screen: &s,
@@ -1383,7 +1282,6 @@ mod tests {
         }
         .build();
         assert_eq!((with.cells[0].text.as_str(), with.cells[8].text.as_str()), ("x", "S"));
-        // haetty's own cells are marked, the program's are not.
         let ui = |c: &Cell| c.flags.has(CellFlags::HAETTY_UI);
         assert!(!ui(&with.cells[0]) && ui(&with.cells[8]), "screen vs status row");
         assert!(out.cells[..4].iter().all(ui) && !out.cells[4..].iter().any(ui), "tab bar vs screen");
@@ -1478,9 +1376,6 @@ mod tests {
         assert!(row.iter().any(|c| c.text == "?" && c.fg == Some(g.ask)));
     }
 
-    /// The UI follows the theme: greys from its background and foreground,
-    /// marks from its colours 3 and 9; with IBM 5153 CGA the greys stay
-    /// neutral (r = g = b) and the marks are brown and bright red.
     #[test]
     fn ui_colours_follow_the_theme() {
         use haetty_core::theme::Theme;
@@ -1529,8 +1424,6 @@ mod tests {
             assert!(st.iter().any(|c| c.fg == Some(t.palette[9])), "{name}: ≥ 95 % = colour 9");
             i.context_pct = Some(10.0);
             for c in status_row(Some(&i), 60, g, "").iter().chain(&row) {
-                // Backgrounds all grey; text grey except the two marks
-                // (whose trailing space carries the mark colour, unseen).
                 let (f, b) = (c.fg.unwrap(), c.bg.unwrap());
                 let mark = f == g.wait || f == g.ask;
                 assert!(mark || f.r == f.g && f.g == f.b, "{name}: text {f:?} is not grey");
@@ -1571,10 +1464,8 @@ mod tests {
         let row = status_row(Some(&i), 80, g, "");
         assert!(row.iter().any(|c| c.fg == Some(g.wait)));
         assert!(text(&row).trim_end().ends_with("esc to interrupt"));
-        // Nothing from Claude Code yet: a blank row on the terminal background.
         let none = status_row(None, 40, g, "");
         assert!(none.iter().all(|c| c.text.is_empty() && c.bg == Some(g.bg)), "reserved but empty");
-        // Claude Code known but nothing reported yet: blank too.
         let empty = status_row(Some(&ClaudeInfo::default()), 40, g, "");
         assert!(empty.iter().all(|c| c.text.is_empty() && c.bg == Some(g.bg)), "{}", text(&empty));
     }
@@ -1585,8 +1476,6 @@ mod tests {
         assert_eq!(human(1_234_567), "1.2M");
     }
 
-    /// A long target keeps its scheme and host whole and its end; controls
-    /// show as U+FFFD; a note follows the target.
     #[test]
     fn link_targets_keep_scheme_host_and_end() {
         let u = "https://example.com/a/very/long/path/to/some/file-name.html";

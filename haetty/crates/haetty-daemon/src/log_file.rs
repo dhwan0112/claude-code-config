@@ -1,8 +1,3 @@
-//! Append-only event log (DESIGN.md §3.8): one tab-separated line per event,
-//! `seq  unix_ms  kind  session  key=value...`. Only derived fields are ever
-//! written — never environment variables, prompts, tool input or
-//! credentials. A reader continues from a `seq` cursor ([`EventLog::read_from`]).
-
 use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -15,7 +10,6 @@ pub struct EventLog {
     seq: u64,
 }
 
-/// Tabs, newlines and backslashes escaped so a line stays one record.
 fn esc(s: &str) -> String {
     s.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
 }
@@ -39,7 +33,6 @@ fn unesc(s: &str) -> String {
     out
 }
 
-/// One log line back into its fields (`None`: not an event line).
 pub fn parse_line(line: &str) -> Option<LogEvent> {
     let mut it = line.split('\t');
     let seq = it.next()?.parse().ok()?;
@@ -70,12 +63,10 @@ impl EventLog {
         Ok(EventLog { path: path.to_owned(), file: Some(file), seq })
     }
 
-    /// The last sequence number written (or found in the file).
     pub fn seq(&self) -> u64 {
         self.seq
     }
 
-    /// Appends one event and returns it (for live readers).
     pub fn write(&mut self, kind: &str, session: &str, fields: &[(&str, &str)]) -> LogEvent {
         self.seq += 1;
         let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
@@ -102,8 +93,6 @@ impl EventLog {
         }
     }
 
-    /// The events with a sequence number greater than `cursor`, and the
-    /// highest sequence number in the file (at least `cursor`).
     pub fn events_after(path: &Path, cursor: u64) -> io::Result<(Vec<LogEvent>, u64)> {
         let mut last = cursor;
         let mut v = vec![];
@@ -114,7 +103,6 @@ impl EventLog {
         Ok((v, last))
     }
 
-    /// Lines with a sequence number greater than `cursor`.
     pub fn read_from(path: &Path, cursor: u64) -> io::Result<Vec<String>> {
         let f = File::open(path)?;
         Ok(BufReader::new(f)
@@ -137,7 +125,7 @@ mod tests {
         l.write("a", "s1", &[("title", "x\ty\nz")]);
         l.write("b", "s1", &[]);
         drop(l);
-        let mut l = EventLog::open(&p).unwrap(); // continues the sequence
+        let mut l = EventLog::open(&p).unwrap();
         l.write("c", "s2", &[]);
         let all = EventLog::read_from(&p, 0).unwrap();
         assert_eq!(all.len(), 3);

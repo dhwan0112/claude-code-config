@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# DESIGN.md §3.4 budget measurements (Linux; the GUI parts inside xvfb.sh). Built with one profile for all
-# binaries — default `dist`, what the installers ship (libghostty-vt in Zig ReleaseSmall); `release` gives
-# ReleaseFast. Prints, for that build:
-#   - key → frame through the daemon (examples/latency.rs, 300 keys): median, p95, max
-#   - throughput: plain lines, long wrapped lines, SGR-heavy output through a session (haetty-headless, `cat`)
-#   - anonymous memory per session with the default scrollback filled (examples/mem.rs)
-#   - GUI + daemon anonymous memory and idle CPU with 1 and 4 tabs (Claude Code idle when on PATH, else a shell)
-#   - GUI draw time per incremental frame while typing (trace log)
-#   HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/xvfb.sh bash scripts/e2e/measure.sh [dist|release]
-# ENGINE=native: the sessions run on haetty's own engine (DESIGN.md §10); NOGHOSTTY=1 also builds without
-# libghostty (--no-default-features).
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 PROF=${1:-dist}
@@ -51,9 +40,6 @@ anon() { awk '/^RssAnon/{print $2}' /proc/$1/status; }
 ticks() { awk '{print $14+$15}' /proc/$1/stat; }
 dpid() { HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["daemon_pid"])'; }
 CL=$(command -v claude || true)
-# One window: idle 30 s after start, then CPU ticks over 30 s and anonymous memory of the GUI and the daemon.
-#   claude N — N Claude Code tabs, idle at the prompt (isolated home, dummy key; skipped without `claude`)
-#   filled N — N shell tabs, each with the default scrollback filled (12 000 lines of 119 characters)
 gui_case() {
   local kind=$1 tabs=$2 prog
   [ "$kind" = claude ] && [ -z "$CL" ] && { echo "== $kind $tabs: SKIP (no claude on PATH)"; return; }

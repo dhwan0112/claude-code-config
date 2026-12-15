@@ -1,5 +1,3 @@
-//! Window-independent CPU painter: snapshot rows → pixels in a [`Canvas`].
-
 use std::collections::HashMap;
 
 use haetty_core::{CellFlags, CursorShape, Rgb, Snapshot, Underline, Width};
@@ -12,19 +10,14 @@ use super::{CellMetrics, PaddingStyle, Preedit, Scene, DEBUG_PADDING};
 use crate::config::PaddingColor;
 use crate::font::{Fonts, Presentation, Style};
 
-/// Pixel metrics derived from the primary face at the current size.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metrics {
     pub px: f32,
     pub cell_w: i32,
     pub cell_h: i32,
-    /// Baseline from the top of the cell.
     pub baseline: i32,
-    /// Top of the underline from the top of the cell.
     pub underline: i32,
-    /// Top of the strikethrough from the top of the cell.
     pub strike: i32,
-    /// Line thickness for underline, strikethrough, box drawing, bar cursor.
     pub stroke: i32,
 }
 
@@ -43,20 +36,15 @@ struct Raster {
     width: i32,
     height: i32,
     color: bool,
-    /// Alpha mask (1 byte per pixel) or RGBA (4 bytes per pixel).
     data: Vec<u8>,
 }
 
-/// How a glyph is placed in a span of `n` cells: the size it is rendered at
-/// and the horizontal offset of its origin, so glyphs from fallback fonts fit.
 #[derive(Clone, Copy, Debug)]
 struct Fit {
     px: f32,
     dx: i32,
 }
 
-/// Ink box of a rasterised glyph: `left` from the glyph origin, `top` above
-/// the baseline, width and height.
 #[derive(Clone, Copy, Debug)]
 struct Ink {
     left: i32,
@@ -65,15 +53,11 @@ struct Ink {
     h: i32,
 }
 
-/// The theme's colours that belong to the renderer, not the terminal.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Look {
-    /// Text under a block cursor; `None`: the cell's background.
     pub cursor_text: Option<Rgb>,
-    /// Selected cells; both `None`: the cell's colours swapped.
     pub selection_bg: Option<Rgb>,
     pub selection_fg: Option<Rgb>,
-    /// `minimum-contrast` (1–21; ≤ 1: off), [`super::contrast`].
     pub min_contrast: f32,
 }
 
@@ -94,8 +78,6 @@ pub struct Painter {
     ctx: ScaleContext,
     glyphs: HashMap<GlyphKey, Option<Raster>>,
     fits: HashMap<(usize, u16, u8), Fit>,
-    /// Per fallback face: the size factor that makes its Hangul/ideographs
-    /// fill two cells (`None`: not a CJK face).
     face_scales: HashMap<usize, Option<f32>>,
     m: Metrics,
 }
@@ -119,7 +101,6 @@ impl Painter {
         self.look = look;
     }
 
-    /// Glyph cache and font state sizes, for the log.
     pub fn memory(&self) -> String {
         let rasters: usize = self.glyphs.values().flatten().map(|r| r.data.capacity()).sum();
         let table = self.glyphs.capacity() * (std::mem::size_of::<GlyphKey>() + std::mem::size_of::<Option<Raster>>());
@@ -141,7 +122,6 @@ impl Painter {
         CellMetrics { width: self.m.cell_w as u32, height: self.m.cell_h as u32 }
     }
 
-    /// Other fonts (`font-family` changed while running): the caches go, the metrics are measured again.
     pub fn set_fonts(&mut self, fonts: Fonts) {
         self.fonts = fonts;
         let px = self.m.px;
@@ -170,8 +150,6 @@ impl Painter {
         let cell_h = (fm.ascent + fm.descent + fm.leading).round().max(1.0) as i32;
         let baseline = (fm.ascent + fm.leading / 2.0).round() as i32;
         let stroke = fm.stroke_size.round().max(1.0) as i32;
-        // Underline below the baseline by the font's offset (sign conventions
-        // differ between fonts and swash versions; the distance is what counts).
         let underline = (baseline + fm.underline_offset.abs().round().max(1.0) as i32).clamp(0, cell_h - stroke);
         let strike_off = if fm.strikeout_offset > 0.0 { fm.strikeout_offset } else { fm.x_height / 2.0 };
         let strike = (baseline - strike_off.round() as i32 - stroke / 2).clamp(0, cell_h - stroke);
@@ -179,9 +157,6 @@ impl Painter {
         log::debug!("metrics: {:?}", self.m);
     }
 
-    /// Paint row `y` of the scene with the grid origin at `origin`. The whole
-    /// window-wide band of the row is cleared first, so the row can be
-    /// repainted on its own.
     pub fn paint_row(&mut self, cv: &mut Canvas, origin: (i32, i32), scene: &Scene, y: u16, pad: PaddingStyle) {
         let snap = scene.snap;
         let m = self.m;
@@ -190,7 +165,6 @@ impl Painter {
         cv.reset_clip();
         cv.set_clip(band);
         cv.fill(band, snap.default_bg);
-        // Left and right padding of this row.
         if snap.cols > 0 {
             let right = origin.0 + snap.cols as i32 * m.cell_w;
             cv.fill(Rect::new(0, top, origin.0, m.cell_h), side_color(snap, 0, y, pad));
@@ -201,7 +175,6 @@ impl Painter {
         let cursor_block = cursor.is_some_and(|c| scene.focused && c.shape == CursorShape::Block);
         let cursor_color = snap.cursor_color.unwrap_or(snap.default_fg);
 
-        // Pass 1: backgrounds.
         for x in 0..snap.cols {
             let cell = snap.cell(x, y).expect("cell");
             let (_, mut bg) = colors_with(snap, x, y, &self.look);
@@ -211,7 +184,6 @@ impl Painter {
             cv.fill(Rect::new(origin.0 + x as i32 * m.cell_w, top, m.cell_w, m.cell_h), bg);
         }
 
-        // Pass 2: glyphs and decorations.
         for x in 0..snap.cols {
             let cell = snap.cell(x, y).expect("cell");
             if cell.width == Width::Spacer {
@@ -234,7 +206,6 @@ impl Painter {
             if f.has(CellFlags::UNDERLINE) {
                 underline(cv, rect, top, &m, cell.underline, cell.underline_color.unwrap_or(fg));
             } else if cell.link.is_some() && cell.link.as_deref() == scene.hover_link {
-                // A hyperlink shows only under the pointer (DESIGN.md §2.2).
                 underline(cv, rect, top, &m, Underline::Single, fg);
             }
             if f.has(CellFlags::STRIKETHROUGH) {
@@ -243,15 +214,12 @@ impl Painter {
             if f.has(CellFlags::OVERLINE) {
                 cv.fill(Rect::new(rect.x, top, rect.w, m.stroke), fg);
             }
-            // The active tab: a thin rule in the text colour along the bottom
-            // edge (the font's stroke: 1 px at 100 %, 2 px at 200 %).
             if f.has(CellFlags::TAB_ACTIVE) {
                 let t = m.stroke.max(1);
                 cv.fill(Rect::new(rect.x, top + m.cell_h - t, rect.w, t), fg);
             }
         }
 
-        // Pass 3: non-block cursor shapes (and hollow when unfocused).
         if let Some(c) = cursor {
             let wide = snap.cell(c.x, y).is_some_and(|cell| cell.width == Width::Wide);
             let r = Rect::new(origin.0 + c.x as i32 * m.cell_w, top, m.cell_w * if wide { 2 } else { 1 }, m.cell_h);
@@ -264,16 +232,12 @@ impl Painter {
             }
         }
 
-        // Pass 4: IME composition over the cells at the cursor.
         if let (Some(pre), Some(c)) = (scene.preedit, snap.cursor.filter(|c| c.y == y)) {
             self.paint_preedit(cv, origin, snap, c.x, y, pre);
         }
         cv.reset_clip();
     }
 
-    /// Paint the padding above the grid (`top`) or below it, with the colours
-    /// of the nearest row when extending applies. Returns the band painted
-    /// (y, height); height 0 when there is no such padding.
     pub fn paint_vertical_padding(
         &mut self,
         cv: &mut Canvas,
@@ -343,8 +307,6 @@ impl Painter {
         if boxdraw::draw(cv, first, rect, self.m.stroke, fg) {
             return;
         }
-        // Combining marks after the base character are drawn at the same
-        // origin; ZWJ sequences and variation selectors are not composed.
         let zwj = text.contains('\u{200d}');
         let pres = Presentation::of(text);
         self.draw_char(cv, first, rect, span, style, pres, fg);
@@ -360,8 +322,6 @@ impl Painter {
         let Some((key, x, y)) = self.place(c, span, style, pres) else { return };
         let Some(g) = self.glyphs.get(&key).and_then(|g| g.as_ref()) else { return };
         let (x0, y0) = (rect.x + x, rect.y + y);
-        // Clip to the cell span so a glyph never spills into a neighbour that
-        // may be repainted without it.
         cv.set_clip(Rect::new(rect.x, rect.y, rect.w, rect.h));
         if g.color {
             for gy in 0..g.height {
@@ -382,9 +342,6 @@ impl Painter {
         cv.set_clip(Rect::new(0, rect.y, cv.width as i32, rect.h));
     }
 
-    /// The glyph for `c` in a span of `span` cells (rasterised and cached)
-    /// and the top-left corner of its raster relative to the span's top-left
-    /// corner, before clipping.
     fn place(&mut self, c: char, span: u8, style: Style, pres: Presentation) -> Option<(GlyphKey, i32, i32)> {
         let res = self.fonts.resolve(c, style, pres)?;
         let fit = self.fit(res.face, res.glyph, span, c);
@@ -408,14 +365,11 @@ impl Painter {
         self.glyphs.get(&key).and_then(|g| g.as_ref())
     }
 
-    /// Ink box of `glyph` of `face` at `px` (regular style); `None` for a
-    /// blank glyph.
     fn ink(&mut self, face: usize, glyph: u16, px: f32) -> Option<Ink> {
         let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold: false, italic: false };
         self.raster(key).map(|g| Ink { left: g.left, top: g.top, w: g.width, h: g.height })
     }
 
-    /// Size and offset that make a glyph fit `span` cells.
     fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Fit {
         if let Some(f) = self.fits.get(&(face, glyph, span)) {
             return *f;
@@ -428,17 +382,6 @@ impl Painter {
         f
     }
 
-    /// Wide cells drawn from a fallback CJK face (Hangul, kana, ideographs,
-    /// CJK punctuation): the face is scaled so its syllables/ideographs fill
-    /// the two cells, as wide as the primary font's two cells (fallback CJK
-    /// fonts are designed for a 1 em ideograph, narrower than two cells of
-    /// most Latin monospace fonts). The scale is capped so the face's tall
-    /// glyphs stay inside the cell height on the primary baseline; a single
-    /// glyph that still overflows is shrunk. Hangul syllables and ideographs
-    /// are centred on their ink, other glyphs on their advance, which keeps
-    /// punctuation (。，「) where the font designed it. Primary faces — a
-    /// font that already has two-cell Hangul — and colour faces are not
-    /// touched (`None`).
     fn wide_fallback_fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Option<Fit> {
         if span != 2 || self.fonts.is_primary(face) || self.fonts.face(face).color {
             return None;
@@ -465,10 +408,6 @@ impl Painter {
         Some(Fit { px, dx })
     }
 
-    /// The size factor for a fallback face in wide cells: two cells over the
-    /// advance of its Hangul syllable 한 (else the ideograph 水), reduced
-    /// until its tall reference glyphs of that script fit the cell height.
-    /// `None` when the face has neither (not a CJK face).
     fn face_scale(&mut self, face: usize) -> Option<f32> {
         if let Some(s) = self.face_scales.get(&face) {
             return *s;
@@ -477,8 +416,6 @@ impl Painter {
         let span_w = (m.cell_w * 2) as f32;
         let font = self.fonts.face(face).font();
         let map = |c: char| Some(font.charmap().map(c)).filter(|&g| g != 0);
-        // Hangul faces are sized by their Hangul (ideographs in them are
-        // often taller and are shrunk one by one if they overflow).
         let (reference, tall_set) = match map('한') {
             Some(g) => (Some(g), ['한', '뷁', '읽']),
             None => (map('水'), ['水', '國', '龍']),
@@ -500,7 +437,6 @@ impl Painter {
                 }
                 s *= f * 0.995;
             }
-            // Never smaller than the font's own size when that already fits.
             if s < 1.0 && fits_at(self, 1.0) >= 1.0 {
                 s = 1.0;
             }
@@ -511,8 +447,6 @@ impl Painter {
         s
     }
 
-    /// Glyphs wider than the span are scaled down, and narrower glyphs in
-    /// wide cells centred on their advance.
     fn plain_fit(&mut self, face: usize, glyph: u16, span: u8) -> Fit {
         let px = self.m.px;
         let span_w = (self.m.cell_w * span as i32) as f32;
@@ -554,15 +488,12 @@ impl Painter {
             Content::Mask => {}
             Content::Color => {
                 r.color = true;
-                // A colour bitmap strike may come back larger than asked for:
-                // scale it down to the requested size (nearest neighbour).
                 let want = (px * 1.2).ceil() as i32;
                 if height > want {
                     r = downscale_color(r, want as f32 / height as f32);
                 }
             }
             Content::SubpixelMask => {
-                // Not requested; reduce to a plain mask.
                 r.data = r.data.chunks(4).map(|c| ((c[0] as u16 + c[1] as u16 + c[2] as u16) / 3) as u8).collect();
             }
         }
@@ -570,8 +501,6 @@ impl Painter {
     }
 }
 
-/// Factor (≤ 1) that keeps an ink box inside `span_w` and inside the cell
-/// above and below the primary baseline.
 fn overflow_factor(ink: Ink, span_w: f32, m: Metrics) -> f32 {
     let mut f = 1.0f32;
     if ink.w as f32 > span_w {
@@ -588,32 +517,23 @@ fn overflow_factor(ink: Ink, span_w: f32, m: Metrics) -> f32 {
     f
 }
 
-/// Characters centred on their ink in wide cells: Hangul syllables and CJK
-/// ideographs, whose ink fills the em box evenly. Jamo, kana and punctuation
-/// keep the font's own placement.
 fn centre_on_ink(c: char) -> bool {
     matches!(c as u32, 0xAC00..=0xD7A3 | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3FFFF)
 }
 
-/// An underline of `kind` across `rect` (one cell or a wide one) in the row
-/// whose top is `top`. Patterns follow the window's x, so they run on
-/// across cells.
 fn underline(cv: &mut Canvas, rect: Rect, top: i32, m: &Metrics, kind: Underline, color: Rgb) {
     let t = m.stroke.max(1);
-    // The lowest top a line of thickness t may have in the cell.
     let low = top + m.cell_h - t;
     let y0 = (top + m.underline).min(low);
     match kind {
         Underline::Single => cv.fill(Rect::new(rect.x, y0, rect.w, t), color),
         Underline::Double => {
-            // Two lines a stroke apart, moved up when the cell is too short.
             let y1 = (y0 + 2 * t).min(low);
             let y0 = (y1 - 2 * t).max(top);
             cv.fill(Rect::new(rect.x, y0, rect.w, t), color);
             cv.fill(Rect::new(rect.x, y1, rect.w, t), color);
         }
         Underline::Curly => {
-            // One wave per cell width, as high as two strokes (at least 2 px).
             let amp = t.max(1);
             let mid = (y0 + amp).min(low - amp).max(top + amp);
             let period = m.cell_w.max(4) as f32;
@@ -668,7 +588,6 @@ fn downscale_color(r: Raster, s: f32) -> Raster {
     }
 }
 
-/// Colour of the left/right padding next to cell (x, y).
 fn side_color(snap: &Snapshot, x: u16, y: u16, pad: PaddingStyle) -> Rgb {
     if pad.debug {
         return DEBUG_PADDING;
@@ -679,8 +598,6 @@ fn side_color(snap: &Snapshot, x: u16, y: u16, pad: PaddingStyle) -> Rgb {
     }
 }
 
-/// The cell's own background for padding that extends it: inverse applies, haetty's selection does not (it belongs
-/// to the cells, not to the window's edge).
 fn cell_bg(snap: &Snapshot, x: u16, y: u16) -> Rgb {
     let c = snap.cell(x, y).expect("cell");
     if c.flags.has(CellFlags::INVERSE) {
@@ -690,11 +607,6 @@ fn cell_bg(snap: &Snapshot, x: u16, y: u16) -> Rgb {
     }
 }
 
-/// Whether the top/bottom padding takes the colours of row `y` (Ghostty's
-/// heuristics for `extend`: not on the primary screen when the row has a cell
-/// with the default background — default padding looks right then — or a
-/// powerline glyph, which looks wrong stretched). Prompt rows, Ghostty's
-/// third case, are not known here (no shell integration yet).
 fn extends_vertically(snap: &Snapshot, y: u16, mode: PaddingColor) -> bool {
     match mode {
         PaddingColor::Background => false,
@@ -716,20 +628,11 @@ fn is_powerline(c: char) -> bool {
     matches!(c as u32, 0xE0B0..=0xE0D7)
 }
 
-/// Foreground and background of cell (x, y) after inverse, selection, faint
-/// and invisible (selection without theme colours: swapped).
 #[cfg(test)]
 pub fn colors(snap: &Snapshot, x: u16, y: u16) -> (Rgb, Rgb) {
     colors_with(snap, x, y, &Look::default())
 }
 
-/// [`colors`] with the theme's selection colours: a selected cell takes
-/// those that are set (as Ghostty's `selection-background` /
-/// `selection-foreground`), the rest from the cell — except that the
-/// theme's selection text colour is used only when its contrast with the
-/// selection background is not lower than that of the cell's own text
-/// colour (IBM 5153 CGA: `#141414` on `#4e4e4e` is 2.21:1, the default
-/// text `#cecece` 5.29:1, so selected default text stays `#cecece`).
 pub fn colors_with(snap: &Snapshot, x: u16, y: u16, look: &Look) -> (Rgb, Rgb) {
     let cell = snap.cell(x, y).expect("cell");
     let f = cell.flags;
@@ -796,8 +699,6 @@ mod tests {
         let mut s = snap(1, 1);
         set(&mut s, 0, 0, Cell { flags: CellFlags(CellFlags::INVISIBLE), ..Default::default() });
         assert_eq!(colors(&s, 0, 0), (BG, BG));
-        // Theme selection colours replace the swap; one alone keeps the
-        // cell's other colour.
         let sel = Rgb { r: 0x4e, g: 0x4e, b: 0x4e };
         let mut s = snap(2, 1);
         set(&mut s, 0, 0, Cell { fg: Some(RED), flags: CellFlags(CellFlags::SELECTED), ..Default::default() });
@@ -808,8 +709,6 @@ mod tests {
         assert_eq!(colors_with(&s, 0, 0, &bg_only), (RED, sel));
         assert_eq!(colors_with(&s, 1, 0, &bg_only), (BG, sel), "inverse still applies to the text");
         assert_eq!(colors_with(&s, 0, 0, &Look::default()), colors(&s, 0, 0));
-        // IBM 5153 CGA: the selection text colour #141414 (2.21:1 on the
-        // #4e4e4e fill-in) only where the cell's own colour is worse.
         let t = haetty_core::theme::Theme::builtin("IBM 5153 CGA").unwrap();
         let look = Look::of(&t);
         let rgb = |v: u32| Rgb { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8 };
@@ -826,8 +725,6 @@ mod tests {
         assert_eq!(colors_with(&s, 3, 0, &look), (rgb(0x141414), fill), "colour 8 = the fill (1.00): the theme's");
     }
 
-    // Tests below need a system font; they are skipped when none is found
-    // (e.g. a minimal CI image).
     fn painter() -> Option<Painter> {
         Fonts::load(None).ok().map(|f| Painter::new(f, 16.0))
     }
@@ -857,10 +754,6 @@ mod tests {
         n
     }
 
-    /// `minimum-contrast` 4.5 with IBM 5153 CGA: the program's blue text
-    /// (1.85:1) turns white, but haetty's own cells keep their colours — the
-    /// tab bar's `?` mark (colour 9, 4.02:1 on the bar grey) and the status
-    /// row's dim labels (3.55:1).
     #[test]
     fn minimum_contrast_leaves_haettys_own_cells_alone() {
         use crate::ui::{self, Compose, Greys, TabView};
@@ -926,15 +819,11 @@ mod tests {
         let row = |y: i32| Rect::new(0, y * m.cell_h, cols as i32 * m.cell_w, m.cell_h);
         let is = |c: Rgb| move |px: u32| px == crate::render::canvas::pack(c);
         let white = Rgb { r: 255, g: 255, b: 255 };
-        // The program's blue text became white.
         assert!(count(&cv, row(1), is(white)) > 0 && count(&cv, row(1), is(t.palette[4])) == 0);
-        // The `?` mark keeps colour 9; nothing white in the tab bar.
         assert!(count(&cv, row(0), is(t.palette[9])) > 0, "? mark in colour 9");
         assert_eq!(count(&cv, row(0), is(white)), 0);
-        // The status row keeps its dim labels; nothing white there either.
         assert!(count(&cv, row(3), is(g.dim)) > 0, "dim labels");
         assert_eq!(count(&cv, row(3), is(white)), 0);
-        // Stage PS (DESIGN.md §2.4): the settings button's cell is haetty's: dim, only greys, at 4.5 as at 1.
         let gear = Rect::new((cols as i32 - 1) * m.cell_w, 3 * m.cell_h, m.cell_w, m.cell_h);
         let cell_bg = cv.get(gear.x, gear.y);
         if p.fonts.text_glyph('\u{2699}') {
@@ -951,7 +840,6 @@ mod tests {
             0,
             "nothing in the button's cell is brighter than the dim grey"
         );
-        // The same colours as a program's cells would change.
         p.set_look(Look { min_contrast: 1.0, ..Look::of(&t) });
         let cv1 = render(&mut p, &scene(&composed, &dirty, false, None));
         assert_eq!(count(&cv1, row(1), is(white)), 0, "off at 1");
@@ -1026,7 +914,6 @@ mod tests {
                 }
                 _ => assert!(cv.get(m.cell_w, 0) == cc && cv.get(2 * m.cell_w - 1, m.cell_h - 1) == cc && !center),
             }
-            // Neighbouring cells untouched.
             assert_eq!(count(&cv, Rect::new(0, 0, m.cell_w, m.cell_h), |px| px == cc), 0);
         }
     }
@@ -1052,7 +939,6 @@ mod tests {
         let cv = render(&mut p, &scene(&s, &[true], true, Some(&pre)));
         let m = p.metrics();
         let fgp = crate::render::canvas::pack(FG);
-        // Underline under both cells of the wide syllable, nothing after.
         assert_eq!(cv.get(2 * m.cell_w, m.underline), fgp);
         assert_eq!(cv.get(4 * m.cell_w - 1, m.underline), fgp);
         assert_ne!(cv.get(4 * m.cell_w + 1, m.underline), fgp);
@@ -1065,27 +951,18 @@ mod tests {
         set(&mut s, 0, 0, Cell { text: "g".into(), ..Default::default() });
         set(&mut s, 0, 1, Cell { text: "Ê".into(), ..Default::default() });
         let full = render(&mut p, &scene(&s, &[true, true], true, None));
-        // Repaint row 1 alone on top of the full frame: identical result, so
-        // no glyph leaks across rows.
         let mut again = Canvas::new(full.width, full.height);
         again.pixels.clone_from(&full.pixels);
         p.paint_row(&mut again, (0, 0), &scene(&s, &[false, true], true, None), 1, PaddingStyle::default());
         assert!(again.pixels == full.pixels);
     }
 
-    /// Face and unclipped ink box (relative to the span's top-left corner) of
-    /// `c` drawn in a span of `span` cells.
     fn placed(p: &mut Painter, c: char, span: u8) -> Option<(usize, Rect)> {
         let (key, x, y) = p.place(c, span, Style::default(), Presentation::of(&c.to_string()))?;
         let g = p.glyphs.get(&key)?.as_ref()?;
         Some((key.face, Rect::new(x, y, g.width, g.height)))
     }
 
-    /// Hangul from a fallback face in a wide cell fills most of the two
-    /// cells, is centred, and stays inside the cell height — at 11 pt and
-    /// 14 pt (96 dpi) and two more sizes. Run with the platform's fonts:
-    /// Linux DejaVu Sans Mono + Noto Sans Mono CJK / Nanum (hide Noto and set
-    /// `HAETTY_FONT_DIR` to test Nanum), Windows Cascadia Mono + Malgun Gothic.
     #[test]
     fn wide_fallback_hangul_fills_two_cells() {
         let Ok(fonts) = Fonts::load(None) else { return };
@@ -1114,11 +991,6 @@ mod tests {
                     "{primary} + {name} px {px:.2}→{:.2} cell {}x{} base {} {c}: ink {} of {span_w} ({ratio:.2}; unscaled {unscaled:?}), margins {left}/{right}, rows {}..{}",
                     fit.px, m.cell_w, m.cell_h, m.baseline, b.w, b.y, b.y + b.h
                 );
-                // Wide-ink syllables fill most of the span; every syllable is at
-                // least as wide as at the font's own size unless that
-                // overflowed the cell (1 px tolerance: hinting can make a
-                // larger size 1 px narrower, e.g. Malgun Gothic 글 at 14.67
-                // and 15.67 px).
                 let min = if "한글스트".contains(c) { 0.72 } else { 0.60 };
                 assert!(ratio >= min, "{c} at {px}: ink {} of {span_w}", b.w);
                 if let Some((w, top, bottom)) = unscaled {
@@ -1132,8 +1004,6 @@ mod tests {
         }
     }
 
-    /// A primary font with its own two-cell Hangul (Noto Sans Mono CJK here,
-    /// D2Coding for users) is drawn exactly as before: no scaling, no shift.
     #[test]
     fn primary_wide_hangul_is_not_rescaled() {
         let name = "Noto Sans Mono CJK KR";
@@ -1152,7 +1022,6 @@ mod tests {
         assert!(p.wide_fallback_fit(res.face, res.glyph, 2, '한').is_none());
     }
 
-    /// Box drawing in a wide span is still drawn procedurally, not scaled.
     #[test]
     fn box_drawing_is_unaffected_by_wide_fallback_scaling() {
         let Some(mut p) = painter() else { return };
@@ -1162,7 +1031,6 @@ mod tests {
         let cv = render(&mut p, &scene(&s, &[true], true, None));
         let m = p.metrics();
         let fgp = crate::render::canvas::pack(FG);
-        // A full-width line through the middle of both cells.
         let mid = (0..m.cell_h).find(|&y| cv.get(0, y) == fgp).expect("line");
         assert!((0..2 * m.cell_w).all(|x| cv.get(x, mid) == fgp));
     }
@@ -1171,7 +1039,7 @@ mod tests {
 
     fn padded(p: &mut Painter, s: &Snapshot, color: PaddingColor, debug: bool, pad: i32) -> Canvas {
         let m = p.metrics();
-        let w = s.cols as i32 * m.cell_w + 2 * pad + 3; // +3: uneven leftover on the right
+        let w = s.cols as i32 * m.cell_w + 2 * pad + 3;
         let h = s.rows as i32 * m.cell_h + 2 * pad + 1;
         let mut cv = Canvas::new(w as u32, h as u32);
         let style = PaddingStyle { min: (pad as u32, pad as u32), balance: false, color, debug };
@@ -1184,7 +1052,6 @@ mod tests {
         cv
     }
 
-    /// 2x2 grid, every cell blue except (0,1) which keeps the default bg.
     fn two_by_two() -> Snapshot {
         let mut s = snap(2, 2);
         for (x, y) in [(0, 0), (1, 0), (1, 1)] {
@@ -1226,27 +1093,20 @@ mod tests {
         let (blue, bg) = (crate::render::canvas::pack(BLUE), crate::render::canvas::pack(BG));
         let cv = padded(&mut p, &s, PaddingColor::Extend, false, 6);
         let (w, h) = (cv.width as i32, cv.height as i32);
-        // Left/right padding always extends: row 0 is blue on both sides,
-        // row 1 left is the default bg (cell (0,1)), right blue — including
-        // the uneven leftover pixels.
         assert_eq!(cv.get(0, 6), blue);
         assert_eq!(cv.get(w - 1, 6), blue);
         assert_eq!(cv.get(0, 6 + m.cell_h), bg);
         assert_eq!(cv.get(w - 1, 6 + m.cell_h), blue);
-        // Top: row 0 has no default-bg cell -> extended.
         assert_eq!(cv.get(6, 0), blue);
         assert_eq!(cv.get(w - 1, 0), blue);
-        // Bottom: row 1 has a default-bg cell -> not extended (primary screen).
         assert_eq!(cv.get(6 + m.cell_w, h - 1), bg);
-        // Alternate screen: heuristics off.
         let mut alt = s.clone();
         alt.modes.alt_screen = true;
         let cv = padded(&mut p, &alt, PaddingColor::Extend, false, 6);
         assert_eq!(cv.get(6 + m.cell_w, cv.height as i32 - 1), blue);
-        // extend-always: no heuristics either.
         let cv = padded(&mut p, &s, PaddingColor::ExtendAlways, false, 6);
         assert_eq!(cv.get(6 + m.cell_w, cv.height as i32 - 1), blue);
-        assert_eq!(cv.get(0, cv.height as i32 - 1), bg); // corner follows cell (0,1)
+        assert_eq!(cv.get(0, cv.height as i32 - 1), bg);
     }
 
     #[test]

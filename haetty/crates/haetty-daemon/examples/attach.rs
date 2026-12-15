@@ -1,11 +1,3 @@
-//! A client that creates one session on a daemon (or a relay in front of `haetty bridge`) and reads its frames, the
-//! way a window does, for a number of seconds (stage R6, bytes per second over a bridge).
-//!
-//! ```text
-//! cargo run --release -p haetty-daemon --example attach -- --socket PATH --secs N -- PROGRAM [ARGS...]
-//! ```
-//! `PS1=$ ` is set for the program. The session is closed at the end.
-
 use std::time::{Duration, Instant};
 
 use haetty_core::SessionEvent;

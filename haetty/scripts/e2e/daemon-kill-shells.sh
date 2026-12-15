@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: what a daemon killed with SIGKILL leaves of its shell tabs (PW2, the Windows defect "a killed daemon
-# leaves a Git Bash tab's bash" looked at on Linux). A zsh tab and a bash tab (two windows, one daemon) with haetty's shell integration, each
-# with a background job and a fake claude started through the claude proxy (which starts a child of its own); the
-# whole process tree of each tab is listed, the daemon gets SIGKILL by PID, and every process of the trees must be
-# gone within a few seconds. Isolation: $HAETTY_RUN only.
 . "$(dirname "$0")/lib.sh"
 W=$HAETTY_RUN/killshells; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/home/.local/bin; chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt

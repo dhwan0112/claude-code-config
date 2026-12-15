@@ -1,13 +1,3 @@
-//! `haetty mcp` (stage P5, DESIGN.md §6.1): a Model Context Protocol server on standard input and output, JSON-RPC 2.0
-//! written by hand, one message per line. Every tool only reads: the tabs that allow observing, a tab's screen, the
-//! event log, a wait for one condition, the worker and agent tables, the saved run logs. It talks to the daemon only
-//! through [`ObserverClient`] (role Observe), never starts a daemon, and a tab whose observing is off does not exist
-//! for it (the type's `observable_sessions`): it is in no list and its id is answered like an unknown one. No tool types into a tab, makes a task or
-//! answers a permission question.
-//!
-//! `haetty mcp install` / `uninstall` show Claude Code's own command that registers or removes this server, and run it
-//! after Enter.
-
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -21,7 +11,6 @@ use haetty_proto::{ObserverClient, SessionState};
 
 use crate::cli::{event_json, json_str, rfc3339, screen_json};
 
-/// The protocol versions this server speaks, newest first.
 pub const PROTOCOLS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_LINE: usize = 1 << 20;
 const MAX_TEXT: usize = 48_000;
@@ -29,13 +18,9 @@ const MAX_WAIT: u64 = 600;
 const MAX_CALLS: usize = 16;
 const EVENTS_LIMIT: usize = 100;
 const POLL: Duration = Duration::from_millis(250);
-/// How long calls still running may answer after the input ended.
 const LAST_CALLS: Duration = Duration::from_secs(2);
-/// The UTF-8 byte order mark: Windows PowerShell's pipeline (once `$OutputEncoding` is UTF-8) and a file saved by
-/// Notepad or PowerShell 5.1 put it before the first message.
 const BYTE_ORDER_MARK: &[u8] = b"\xEF\xBB\xBF";
 
-/// One tool: its name, the sentence Claude Code shows the model, and its input schema (JSON text).
 pub struct Tool {
     pub name: &'static str,
     pub about: &'static str,
@@ -85,18 +70,14 @@ pub const TOOLS: &[Tool] = &[
     },
 ];
 
-/// Where answers go: one line per message, written whole.
 pub type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
-/// `haetty mcp`: serves standard input and output until standard input ends.
 pub fn main() -> i32 {
     let out: Out = Arc::new(Mutex::new(Box::new(std::io::stdout())));
     serve(&mut std::io::stdin().lock(), &out);
     0
 }
 
-/// Reads messages from `input` until it ends; tool calls run on threads of their own, so a long wait does not hold
-/// back a ping or another call. At the end calls still running get [`LAST_CALLS`] to answer.
 pub fn serve(input: &mut dyn BufRead, out: &Out) {
     let calls = Arc::new(Calls::default());
     let mut buf = Vec::new();
@@ -154,8 +135,6 @@ fn read_line(r: &mut dyn BufRead, buf: &mut Vec<u8>) -> std::io::Result<Line> {
     }
 }
 
-/// The calls running now, those the client cancelled (their answers are dropped), and how many started calls have
-/// their answer neither written nor dropped yet.
 #[derive(Default)]
 struct Calls {
     state: Mutex<(HashSet<String>, HashSet<String>)>,
@@ -173,11 +152,6 @@ impl Calls {
         true
     }
 
-    /// The call ended and its id is free for the client's next request. Whether the answer should be sent (the call
-    /// was not cancelled); after sending it, or not, the caller says [`answered`], and the server does not exit
-    /// before that.
-    ///
-    /// [`answered`]: Calls::answered
     fn finish(&self, key: &str) -> bool {
         let mut g = self.state.lock().unwrap_or_else(|p| p.into_inner());
         g.0.remove(key);
@@ -327,7 +301,6 @@ fn cut(text: &str) -> String {
     format!("{}\n… cut: {} more bytes", &text[..end], text.len() - end)
 }
 
-/// Runs one tool: its text, or the text of its failure.
 pub fn run(name: &str, a: &Json) -> Result<String, String> {
     match name {
         "sessions" => sessions(),
@@ -374,7 +347,6 @@ fn visible(o: &mut ObserverClient) -> Result<Vec<SessionInfo>, String> {
     o.observable_sessions().map_err(|e| format!("haetty mcp: {e}"))
 }
 
-/// The one observable session whose id starts with `want`.
 fn pick(list: &[SessionInfo], want: &str) -> Result<String, String> {
     let m: Vec<&SessionInfo> = list.iter().filter(|s| !want.is_empty() && s.id.starts_with(want)).collect();
     match m.as_slice() {
@@ -492,8 +464,6 @@ fn wait(a: &Json) -> Result<String, String> {
     line(crate::wait::wait(&cond, timeout))
 }
 
-/// The worker rows an observer may see: a task with an observable session. A task whose session cannot be seen —
-/// observing off, or the session gone — is left out: the reduced list cannot tell the two apart.
 fn worker_rows(o: &mut ObserverClient) -> Result<Vec<crate::coord::Row>, String> {
     let rows = crate::coord::rows(&crate::tasks::load_all(&crate::tasks::dir()), &visible(o)?);
     Ok(rows.into_iter().filter(|r| r.session.is_some()).collect())
@@ -541,7 +511,6 @@ fn agents(want: Option<&str>) -> Result<String, String> {
     Ok(format!(r#"{{"sessions":[{}]}}"#, items.join(",")))
 }
 
-/// A run log's name: a file name in the runs folder, never a path.
 fn log_name(n: &str) -> Result<PathBuf, String> {
     let plain = !n.is_empty() && !n.starts_with('.') && !n.contains(['/', '\\', ':']) && n.ends_with(".log");
     if !plain {
@@ -571,7 +540,6 @@ fn run_log(a: &Json) -> Result<String, String> {
 
 pub const ADMIN_USAGE: &str = "error: usage: haetty mcp [install | uninstall] [--scope user|local|project] [--print]";
 
-/// What `haetty mcp install` or `uninstall` asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Admin {
     pub install: bool,
@@ -603,7 +571,6 @@ pub fn parse_admin(args: &[String]) -> Result<Admin, String> {
     Ok(a)
 }
 
-/// The name this instance registers under: `haetty`, or `haetty-NAME` for an instance of its own.
 pub fn server_name() -> String {
     match haetty_proto::product::instance() {
         i if i.is_empty() => "haetty".into(),
@@ -611,7 +578,6 @@ pub fn server_name() -> String {
     }
 }
 
-/// Claude Code's arguments that register (or remove) this server.
 pub fn claude_args(a: &Admin, exe: &Path) -> Vec<String> {
     let name = server_name();
     let mut v: Vec<String> =
@@ -639,9 +605,6 @@ fn canon(p: &Path) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-/// The path to register: the first `haetty` on `PATH` (the proxy folder left out) that is this program, so the
-/// registration follows the installed link across updates (Windows: the `current` junction); else this program's
-/// own path. Never with Windows' `\\?\` prefix, which this program sees as its own path when it was started by one.
 pub fn server_exe(exe: &Path) -> PathBuf {
     let own = canon(exe);
     let name = if cfg!(windows) { "haetty.exe" } else { "haetty" };
@@ -649,15 +612,10 @@ pub fn server_exe(exe: &Path) -> PathBuf {
     haetty_cc::winpath::plain_path(&found.unwrap_or_else(|| exe.to_path_buf()))
 }
 
-/// The claude the person installed: the first on `PATH` that is not haetty, the proxy folder left out.
 pub fn real_claude() -> Option<PathBuf> {
     haetty_cc::proxy::find_real(&search_path(), &haetty_proto::product::exe_path())
 }
 
-/// The command as the person would type it: every word quoted for a POSIX shell. On Windows `claude` by its name
-/// (the one found is the first on `PATH`) and the other words in double quotes where needed: the one spelling cmd,
-/// PowerShell and Git Bash read alike. A quoted program path starts nothing in PowerShell, and cmd knows no single
-/// quotes.
 fn shown_line(windows: bool, claude: &Path, args: &[String]) -> String {
     let words: Vec<String> = if windows {
         std::iter::once("claude".to_string()).chain(args.iter().map(|w| haetty_cc::launch::quote_windows(w))).collect()
@@ -670,9 +628,6 @@ fn shown_line(windows: bool, claude: &Path, args: &[String]) -> String {
     words.join(" ")
 }
 
-/// The person's answer: a line of standard input. On Windows, when that is at its end and the proxy folder's
-/// console `haetty.exe` started this windowed program from a tab's terminal (it cannot hand the terminal on as
-/// input, and says so in the environment), a line of that terminal.
 fn answer_line() -> Option<String> {
     let mut line = String::new();
     match std::io::stdin().read_line(&mut line) {
@@ -691,8 +646,6 @@ fn terminal_line() -> Option<String> {
     None
 }
 
-/// `haetty mcp install|uninstall`: shows Claude Code's command, runs it after Enter (an empty line), and gives its
-/// exit code. `--print` only shows it. haetty never edits Claude Code's configuration files itself.
 pub fn admin(a: &Admin) -> (String, i32) {
     let exe = haetty_proto::product::exe_path();
     let Some(claude) = real_claude() else {
@@ -785,7 +738,6 @@ mod tests {
         }
     }
 
-    /// What `serve` has written when it returns, each write taking `delay`.
     fn served(mut input: &[u8], delay: Duration) -> String {
         let got = Arc::new(Mutex::new(vec![]));
         let out: Out = Arc::new(Mutex::new(Box::new(Slow(got.clone(), delay))));

@@ -1,14 +1,7 @@
-//! First start under the new name (haetty, formerly ccterm): when the old
-//! config file or saved tab sets exist and haetty has none, they are copied
-//! (the originals stay). A daemon of the old name that is still running is
-//! only reported, never touched: its sessions keep running until its last
-//! ccterm window closes (DESIGN.md §3.9).
-
 use std::path::Path;
 
 use haetty_proto::paths;
 
-/// What happened, for the log and the window's first hint.
 #[derive(Debug, Default)]
 pub struct Report {
     pub copied: Vec<String>,
@@ -32,9 +25,6 @@ fn has_tsv(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|rd| rd.flatten().any(|e| e.path().extension().is_some_and(|x| x == "tsv")))
 }
 
-/// Copies what is missing and checks for an old daemon. Does nothing when
-/// the config or state directory is overridden (`HAETTY_CONFIG_DIR`,
-/// `HAETTY_STATE_DIR`: tests, scripts).
 pub fn run() -> Report {
     let mut r = Report::default();
     if let (Some(old_cfg), Some(old_state)) = (paths::legacy_config_dir(), paths::legacy_state_dir()) {

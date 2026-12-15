@@ -1,9 +1,3 @@
-//! The tailnet way to a remote daemon (design/14 §14.14.5, stage TS): a TCP connection to the device's first Tailscale
-//! IPv4 address on `tailnet-port`, then the usual `Hello`. The daemon on the other side asks tailscaled who the peer is
-//! and answers `Welcome` or `Refused` with its reason. Nothing is sent before the person's Enter (or a tab set's
-//! reopen): no probing of devices in the background. A way that is refused or does not answer within a few seconds
-//! gives way to the ssh bridge when the host has one (decision 33b).
-
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::time::Duration;
 
@@ -15,14 +9,12 @@ use haetty_proto::{Client, Role};
 pub const CONNECT_WITHIN: Duration = Duration::from_secs(2);
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(3);
 
-/// What a link connected through, for the tab's `ts` mark and the tab set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Ssh,
     Ts,
 }
 
-/// A device's address and the daemon's port there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Target {
     pub addr: Ipv4Addr,
@@ -35,12 +27,10 @@ impl Target {
     }
 }
 
-/// The first IPv4 address of a device's `TailscaleIPs`.
 pub fn first_ipv4(ips: &[String]) -> Option<Ipv4Addr> {
     ips.iter().find_map(|s| s.parse::<Ipv4Addr>().ok())
 }
 
-/// The tab bar's host mark: `HOST`, or `HOST ts` (the `ts` dim, as the host) for a host reached through the tailnet.
 pub fn host_mark(host: &str, ts: bool) -> String {
     if ts {
         format!("{host} ts")
@@ -49,17 +39,12 @@ pub fn host_mark(host: &str, ts: bool) -> String {
     }
 }
 
-/// Why the tailnet way did not give a connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Failure {
-    /// The daemon answered `Refused` with this reason.
     Refused(String),
-    /// Nothing listened, nothing answered in time, or the connection ended before an answer.
     NoAnswer(String),
 }
 
-/// Connects to `target` and says `Hello` as a Control client. The connect waits [`CONNECT_WITHIN`], the answer
-/// [`ANSWER_WITHIN`] (the daemon asks tailscaled before it reads the `Hello`).
 pub fn connect(target: &Target) -> Result<Client, Failure> {
     let addr = SocketAddr::from((target.addr, target.port));
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_WITHIN).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
@@ -78,14 +63,12 @@ pub fn connect(target: &Target) -> Result<Client, Failure> {
     }
 }
 
-/// [`connect`] and the remote daemon's running sessions: what a tab needs to attach.
 pub fn dial(target: &Target) -> Result<(Client, Vec<SessionInfo>), Failure> {
     let client = connect(target)?;
     let live = client.list_sessions().map_err(|e| Failure::NoAnswer(e.to_string()))?;
     Ok((client, live))
 }
 
-/// What a tailnet attempt of Enter on the Hosts screen hands back to the window.
 pub struct Tried(pub Result<(Client, Vec<SessionInfo>), Failure>);
 
 impl std::fmt::Debug for Tried {
@@ -107,8 +90,6 @@ fn io_words(e: &std::io::Error) -> String {
     }
 }
 
-/// The reason of a refusal that will not change until the person acts: another user's device, a tagged or shared
-/// one, one `tailnet-allow` does not name, a daemon of another version or one that carries Observe only.
 pub fn stops(reason: &str) -> bool {
     let fixed = ["tagged", "shared", "other user", "not allowed"];
     fixed.contains(&reason)
@@ -117,9 +98,6 @@ pub fn stops(reason: &str) -> bool {
         || reason.starts_with("Report is not accepted")
 }
 
-/// The words a failed tailnet way leaves on the tab's line and in the link's state: the daemon's reason as
-/// `refused by HOST: REASON` (a version refusal as the bridge says it, with both versions), else that nothing
-/// answered.
 pub fn failure_text(host: &str, f: &Failure) -> String {
     let h = crate::hosts::short(host);
     match f {
@@ -131,14 +109,12 @@ pub fn failure_text(host: &str, f: &Failure) -> String {
     }
 }
 
-/// Whether a failure text of [`failure_text`] stops the retries.
 pub fn text_stops(text: &str) -> Option<bool> {
     let rest = text.trim().strip_prefix("refused by ")?;
     let reason = rest.split_once(": ").map_or(rest, |(_, r)| r);
     Some(stops(reason))
 }
 
-/// What Enter on a device row does first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum First {
     Ts(Target),
@@ -146,9 +122,6 @@ pub enum First {
     Plain,
 }
 
-/// The first way of Enter on a Hosts row (decision 33b): the tailnet way for an online device with a Tailscale
-/// IPv4 address; else what the row did before (the ssh bridge for a host with `ssh-host.NAME.daemon = yes`, else a
-/// plain ssh tab).
 pub fn first(online: Option<bool>, addr: Option<Ipv4Addr>, port: u16, ssh_daemon: bool) -> First {
     match (online, addr) {
         (Some(true), Some(addr)) => First::Ts(Target { addr, port }),
@@ -157,7 +130,6 @@ pub fn first(online: Option<bool>, addr: Option<Ipv4Addr>, port: u16, ssh_daemon
     }
 }
 
-/// What follows a tailnet way that failed at Enter.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Then {
     Ssh,
@@ -165,8 +137,6 @@ pub enum Then {
     Line(String),
 }
 
-/// The ssh bridge when the host has one, whatever the failure was; else, for a device that did not answer (it runs
-/// no haetty listener), the plain ssh tab of before; a refusal stays on the tab's line.
 pub fn then(host: &str, f: &Failure, ssh_daemon: bool) -> Then {
     match f {
         _ if ssh_daemon => Then::Ssh,

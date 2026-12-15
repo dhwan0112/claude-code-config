@@ -1,34 +1,14 @@
-//! Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. Four kinds, all small C#
-//! console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C#
-//! compiler; both are part of every Windows 10 and 11), inside this run's directory only:
-//!
-//! - [`named`]: a program that must carry a given name (haetty treats a program by its file name, e.g. `claude.exe`)
-//!   and runs a PowerShell script; started by that name with any arguments, as the real program would be.
-//! - [`printing_exe`]: the bytes of a console program that prints a given text, whatever its file is called (an
-//!   update's new `haetty.exe`, whose `--version` must name a commit); [`failing_exe`]: the same with the text on
-//!   stderr and exit code 1 (a `tailscale.exe` whose service is stopped).
-//! - [`recording`]: a program under a given name that writes the arguments it was started with to a file and ends
-//!   (what `haetty mcp install` hands to `claude`, word for word).
-//! - [`asking`]: a program that asks a question on its console and reads the answer there, as Windows' `ssh.exe`
-//!   asks for a passphrase, while its standard handles are whatever it was started with.
-//!
-//! Where the name does not matter, a test runs `powershell.exe` (see [`powershell`]) or `cmd.exe` directly.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-/// Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`.
 pub fn powershell() -> PathBuf {
     let root =
         std::env::var_os("SystemRoot").filter(|v| !v.is_empty()).map_or_else(|| r"C:\Windows".into(), PathBuf::from);
     root.join(r"System32\WindowsPowerShell\v1.0\powershell.exe")
 }
 
-/// Git for Windows' bash, `%ProgramFiles%\Git\bin\bash.exe` (what a Git Bash tab runs); `None` when it is not there.
-/// Under the test guard, whose `ProgramFiles` is an empty folder of the run, the real one is
-/// `HAETTY_REAL_PROGRAMFILES`.
 pub fn git_bash() -> Option<PathBuf> {
     let base = std::env::var_os("HAETTY_REAL_PROGRAMFILES")
         .filter(|v| !v.is_empty())
@@ -39,8 +19,6 @@ pub fn git_bash() -> Option<PathBuf> {
     bash.is_file().then_some(bash)
 }
 
-/// Writes `text` as a PowerShell script (UTF-8 with a byte order mark: PowerShell 5.1 reads a file without one as
-/// ANSI).
 pub fn write_script(path: &Path, text: &str) {
     let mut bytes = b"\xEF\xBB\xBF".to_vec();
     bytes.extend_from_slice(text.replace("\r\n", "\n").replace('\n', "\r\n").as_bytes());
@@ -243,7 +221,6 @@ public static class FakeAsking {
 }
 "#;
 
-/// The C# console program `source`, compiled once per test run into `<run dir>\fake-<name>\<name>.exe`.
 fn compiled(name: &str, source: &str) -> Vec<u8> {
     static BUILT: Mutex<Option<HashMap<String, Vec<u8>>>> = Mutex::new(None);
     let mut built = BUILT.lock().unwrap_or_else(|p| p.into_inner());
@@ -278,10 +255,6 @@ fn compiled(name: &str, source: &str) -> Vec<u8> {
     bytes
 }
 
-/// Makes `exe` (a path in the run directory, e.g. `…\bin\claude.exe`) a console program that runs the PowerShell
-/// script `script`, written beside it as `<exe>.fake.ps1`: `exe` starts `powershell.exe -File` on it with its own
-/// command line's arguments as they were written (so the script's `$args` are the arguments `exe` got), in the same
-/// console, and exits with the script's exit code.
 pub fn named(exe: &Path, script: &str) {
     let dir = exe.parent().expect("a fake program's folder");
     std::fs::create_dir_all(crate::check(dir)).unwrap();
@@ -289,11 +262,6 @@ pub fn named(exe: &Path, script: &str) {
     write_script(&PathBuf::from(format!("{}.fake.ps1", exe.display())), script);
 }
 
-/// Makes `exe` a console program that records how it was started and exits 0: its working folder and each argument
-/// as a program reads them from its command line (the C runtime's rules, what `node` or a native `claude` gets), in
-/// `<exe>.started`. Read it with [`started`]. One start per file: a second start does not replace the record. With
-/// [`STAY_MS`] in its environment it then stays that many milliseconds and writes `<exe>.ended`. It starts no other
-/// program, so started without a console it shows no window.
 pub fn recording(exe: &Path) {
     let dir = exe.parent().expect("a fake program's folder");
     std::fs::create_dir_all(crate::check(dir)).unwrap();
@@ -301,10 +269,8 @@ pub fn recording(exe: &Path) {
         .unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
 }
 
-/// The environment variable that makes a [`recording`] program stay: milliseconds.
 pub const STAY_MS: &str = "HAETTY_FAKE_STAY_MS";
 
-/// What a [`recording`] program wrote: its working folder and its arguments; `None` until it has run to its end.
 pub fn started(exe: &Path) -> Option<(String, Vec<String>)> {
     let text = std::fs::read_to_string(format!("{}.started", exe.display())).ok()?;
     let mut parts = text.split('\0').map(str::to_string);
@@ -312,9 +278,6 @@ pub fn started(exe: &Path) -> Option<(String, Vec<String>)> {
     Some((cwd, parts.collect()))
 }
 
-/// Makes `exe` (a path in the run directory, e.g. `…\bin\claude.exe`) a console program that writes the arguments it
-/// was started with, one per line in UTF-8, to `<exe>.args` (returned) and exits 0. The arguments are split by the
-/// .NET Framework, as the Microsoft C runtime splits a command line.
 pub fn args_recording(exe: &Path) -> PathBuf {
     let dir = exe.parent().expect("a fake program's folder");
     std::fs::create_dir_all(crate::check(dir)).unwrap();
@@ -322,19 +285,6 @@ pub fn args_recording(exe: &Path) -> PathBuf {
     PathBuf::from(format!("{}.args", exe.display()))
 }
 
-/// Makes `exe` a console program that asks the way Windows' `ssh.exe` asks for a passphrase: it writes the question
-/// on its console and reads the answer from its console key by key, without echo, whatever its standard handles are
-/// (Backspace takes a key back; Ctrl+C ends it with 255). Its console input is raw from its start, so a key sent
-/// between a question and the read waits for the read (`ssh.exe`'s own console mode there is not known). Its arguments: `--prompt TEXT` (`{n}` in it is the
-/// question's number, so a question asked again reads differently); `--slow MS`, a pause after each character of a
-/// question, so that its console paints it in pieces (Windows' own host sends the window's title after its first
-/// piece); `--before TEXT` and `--after TEXT`, written on the console before the first question and after the right
-/// answer (`\n` in them is a line break); `--secret TEXT`;
-/// `--tries N` (3; with 0 it asks nothing and goes on as after the right answer); `--pipe NAME`. After the right
-/// answer it joins its standard input and output with the named pipe `\\.\pipe\NAME` (a daemon's); without `--pipe`
-/// it writes `LOGGED-IN` on its standard output and copies its standard input there. After `--tries` wrong answers it
-/// says `Permission denied` on its standard error and ends with 255. It writes neither a question nor an answer to a
-/// file. What it found when it started: [`asking_found`].
 pub fn asking(exe: &Path) {
     let dir = exe.parent().expect("a fake program's folder");
     std::fs::create_dir_all(crate::check(dir)).unwrap();
@@ -342,17 +292,10 @@ pub fn asking(exe: &Path) {
         .unwrap_or_else(|e| panic!("{}: {e}", exe.display()));
 }
 
-/// What the [`asking`] program `exe` with process id `pid` found when it started, as `std=3,3,3 console=1234
-/// window=hidden`: the kinds of its standard input, output and error (`GetFileType`: 3 is a pipe, 2 a console), the
-/// processes on its console, and whether that console has a window and shows it. `None` until it is written. Windows
-/// gives an ended program's id to a later one: that one's note then takes the earlier one's place.
 pub fn asking_found(exe: &Path, pid: u32) -> Option<String> {
     std::fs::read_to_string(format!("{}.{pid}.found", exe.display())).ok()
 }
 
-/// The bytes of a console program that prints `text` (to stdout, nothing else) and exits 0, under any file name: the
-/// text is appended after the program's end and found there at run time (Windows loads a program that has data
-/// appended).
 pub fn printing_exe(text: &str) -> Vec<u8> {
     let mut v = compiled("print", PRINT_CS);
     v.extend_from_slice(MARK.as_bytes());
@@ -360,8 +303,6 @@ pub fn printing_exe(text: &str) -> Vec<u8> {
     v
 }
 
-/// The bytes of a console program that writes `text` to stderr, nothing to stdout, and exits 1, under any file name
-/// (as [`printing_exe`]): a command that fails, such as one that cannot reach its service. It starts no other program.
 pub fn failing_exe(text: &str) -> Vec<u8> {
     let mut v = compiled("fail", FAIL_CS);
     v.extend_from_slice(MARK.as_bytes());

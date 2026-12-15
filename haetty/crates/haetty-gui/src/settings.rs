@@ -1,54 +1,28 @@
-//! The settings panel (DESIGN.md §2.4, §3.16): every key of [`crate::config::SETTINGS`] the panel shows, in groups,
-//! drawn over the screen area like the diff view. It keeps only its own state (group, selection, an edit, a list,
-//! a search, the messages); values come from a [`Source`] and changes go out as [`Effect`]s the window carries out
-//! (`Win::settings_effect`): it never writes a file or touches a session itself.
-//!
-//! Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an on/off or a choice, ←/→ step a
-//! number, Enter edits (or opens the list of a choice, a theme, a font), typing a digit starts a number's input,
-//! `/` searches every group, `r` puts the selected key back to its default, Esc closes (or leaves the edit, the list
-//! or the search first). Mouse: a click selects (a group, an item; on a value it acts as Space or Enter), the wheel
-//! scrolls.
-
 use haetty_core::{Cell, Rgb};
 
 use crate::config::{fmt_num, Group, Kind, Setting, When, SETTINGS};
 use crate::ui::{fit, put, width, Greys};
 
-/// What the panel reads from the window.
 pub trait Source {
-    /// The value in effect, as the file writes it ("" = from the theme or the platform).
     fn value(&self, key: &str) -> String;
-    /// The key was given on the command line: the file's value would not apply.
     fn on_command_line(&self, key: &str) -> bool;
-    /// Theme names: built in and in the themes folder.
     fn themes(&self) -> Vec<String>;
-    /// Monospaced font families the system has.
     fn fonts(&mut self) -> Vec<String>;
-    /// The config file's path, as shown.
     fn path(&self) -> String;
 }
 
-/// What the window does for the panel.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     None,
     Close,
-    /// Set `key` (`None`: back to the default), apply it and write it into the config file.
-    Set {
-        key: &'static str,
-        value: Option<String>,
-    },
-    /// The theme list moved: show this theme without writing anything.
+    Set { key: &'static str, value: Option<String> },
     Preview(String),
-    /// The theme list was left without a pick: show the theme in effect again.
     EndPreview,
     OpenConfigFile,
     ReloadConfig,
-    /// Stage PU: an update action the person chose (only from keys and clicks: `Win::settings_key` / `_click`).
     Update(UpdateCmd),
 }
 
-/// The update actions of the Updates group (DESIGN.md §2.4, §3.17).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UpdateCmd {
     CheckNow,
@@ -58,34 +32,21 @@ pub enum UpdateCmd {
     RollBack,
 }
 
-/// What the Updates group shows (the window fills it in before each frame: `SettingsPanel::set_update`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UpdateView {
-    /// "0.4.0 (622d629bb224)".
     pub current: String,
-    /// The newer version and its date ("0.4.1 · 2026-11-20").
     pub latest: Option<String>,
-    /// Its CHANGELOG section, line by line.
     pub notes: Vec<String>,
-    /// Why it cannot be installed here (a dev build, no write permission, too old, no key).
     pub blocked: Option<String>,
-    /// "downloading 3.1 of 9.8 MB", "verifying", or why the last try failed.
     pub progress: Option<String>,
-    /// Installed and waiting for a restart: that version.
     pub ready: Option<String>,
-    /// The version a rollback goes back to.
     pub rollback: Option<String>,
-    /// "2026-11-16 17:30: no newer version" and the like.
     pub last_check: String,
-    /// What a restart would cut short ("2 tabs wait for a permission answer · 1 worker works").
     pub warn: Option<String>,
-    /// Tabs that close and reopen on a restart.
     pub tabs: usize,
-    /// After an automatic rollback: what happened.
     pub note: Option<String>,
 }
 
-/// A row of the Updates group.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Up {
     Current,
@@ -102,7 +63,6 @@ pub enum Up {
     Note,
 }
 
-/// A row of the panel's list.
 #[derive(Clone, Copy)]
 pub enum Item {
     Setting(&'static Setting),
@@ -136,17 +96,8 @@ impl std::fmt::Debug for Item {
 #[derive(Clone, Debug, PartialEq)]
 enum Mode {
     Browse,
-    /// Editing a value in its row (text, number, colour).
-    Edit {
-        buf: String,
-    },
-    /// Picking from a list (a choice, a theme, a font); `filter` is typed, `entries` the full list.
-    List {
-        entries: Vec<String>,
-        filter: String,
-        sel: usize,
-    },
-    /// Typing a search (`/`).
+    Edit { buf: String },
+    List { entries: Vec<String>, filter: String, sel: usize },
     Search,
 }
 
@@ -156,32 +107,22 @@ pub struct SettingsPanel {
     scroll: usize,
     mode: Mode,
     search: String,
-    /// One line per key: why the last change was not made.
     errors: Vec<(&'static str, String)>,
-    /// The bottom line's message (saved, re-read, …) until the selection moves.
     note: Option<String>,
-    /// The groups in their order: Updates first while a newer version is out (stage PU).
     order: [Group; 8],
     update: UpdateView,
-    /// Restart or Roll back pressed once: the next press does it (the bottom line says what it ends).
     confirm: Option<Up>,
 }
 
-/// The panel's place in the screen area: two columns when wide enough.
 struct Layout {
     two: bool,
-    /// Width of the group column (two columns).
     gw: usize,
-    /// First column of the items.
     x0: usize,
-    /// Columns of a label.
     lw: usize,
-    /// First and last+1 rows of the items.
     y0: usize,
     y1: usize,
 }
 
-/// Width from which the groups get their own column.
 const TWO_COLUMNS: usize = 64;
 
 fn layout(cols: usize, rows: usize) -> Layout {
@@ -193,7 +134,6 @@ fn layout(cols: usize, rows: usize) -> Layout {
     Layout { two, gw, x0, lw, y0, y1: rows.saturating_sub(2).max(y0) }
 }
 
-/// A key's label: `window-padding-x` → "Window padding x".
 pub fn label(key: &str) -> String {
     let s = key.replace('-', " ");
     let mut c = s.chars();
@@ -233,7 +173,6 @@ impl Default for SettingsPanel {
 }
 
 impl SettingsPanel {
-    /// A panel opened on the Updates group (first in the order) when `update_first`.
     pub fn new(update_first: bool) -> SettingsPanel {
         let mut p = SettingsPanel::default();
         if update_first {
@@ -251,7 +190,6 @@ impl SettingsPanel {
         p
     }
 
-    /// Opens the panel's Updates group (the palette's "Updates").
     pub fn show_updates(&mut self) {
         let i = self.order.iter().position(|g| *g == Group::Updates).unwrap_or(0);
         self.set_group(i);
@@ -265,7 +203,6 @@ impl SettingsPanel {
         self.order[self.group]
     }
 
-    /// The Updates group's rows, by what there is to show.
     fn update_rows(&self) -> Vec<Item> {
         let u = &self.update;
         let mut v = vec![Up::Current];
@@ -299,7 +236,6 @@ impl SettingsPanel {
         items
     }
 
-    /// The rows the list shows: the group's settings and the two actions, or the search's matches.
     pub fn items(&self) -> Vec<Item> {
         let shown = SETTINGS.iter().filter(|s| s.panel);
         if !self.search.trim().is_empty() {
@@ -321,7 +257,6 @@ impl SettingsPanel {
         self.items().get(self.sel).copied()
     }
 
-    /// Text is being typed (an edit, a list's filter, a search).
     #[cfg(test)]
     pub fn typing(&self) -> bool {
         !matches!(self.mode, Mode::Browse)
@@ -340,7 +275,6 @@ impl SettingsPanel {
         self.note = Some(text);
     }
 
-    /// The list of the selected item was left with Esc (a theme preview ends there too).
     fn leave_list(&mut self) -> Effect {
         let theme = matches!(self.selected(), Some(Item::Setting(s)) if s.kind == Kind::Theme);
         self.mode = Mode::Browse;
@@ -369,7 +303,6 @@ impl SettingsPanel {
         self.note = None;
     }
 
-    /// The list entries of a choice, a theme or a font.
     fn entries(s: &Setting, src: &mut dyn Source) -> Vec<String> {
         match s.kind {
             Kind::Choice(list) => list.iter().map(|x| x.to_string()).collect(),
@@ -383,7 +316,6 @@ impl SettingsPanel {
         }
     }
 
-    /// The entries a list shows (its filter applied); a font's typed name is offered too.
     fn shown_entries(entries: &[String], filter: &str) -> Vec<String> {
         entries.iter().filter(|e| filter.is_empty() || words_match(filter, e)).cloned().collect()
     }
@@ -410,8 +342,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Enter (or a click) on a row of the Updates group. Restart and Roll back take a second press; with a
-    /// permission question or a working worker open, the first press moves the selection to Later instead.
     fn update_action(&mut self, u: Up) -> Effect {
         let cmd = match u {
             Up::CheckNow => return Effect::Update(UpdateCmd::CheckNow),
@@ -441,7 +371,6 @@ impl SettingsPanel {
         );
         if let Some(w) = &self.update.warn {
             text = format!("{w} — {text}");
-            // The safe choice first: the selection goes to Later (or away from Roll back).
             let items = self.items();
             if let Some(i) = items
                 .iter()
@@ -455,7 +384,6 @@ impl SettingsPanel {
         Effect::None
     }
 
-    /// Enter on an item, or a click on its value.
     fn activate(&mut self, src: &mut dyn Source) -> Effect {
         let Some(item) = self.selected() else { return Effect::None };
         let s = match item {
@@ -485,7 +413,6 @@ impl SettingsPanel {
         }
     }
 
-    /// A key while the panel is open. `text`: what the key types (a character key without Ctrl/Alt).
     pub fn key(&mut self, key: &str, shift: bool, text: Option<&str>, src: &mut dyn Source) -> Effect {
         let item = self.selected();
         let setting = match item {
@@ -532,7 +459,6 @@ impl SettingsPanel {
                 Effect::None
             }
             Mode::List { entries, filter, sel } if setting.is_none() => {
-                // The release notes (read-only): arrows scroll, anything else leaves.
                 let n = entries.len().max(1);
                 let sel = match key {
                     "up" => sel.saturating_sub(1),
@@ -554,7 +480,6 @@ impl SettingsPanel {
                     }
                     "enter" => {
                         let pick = shown.get(sel).cloned().or_else(|| {
-                            // A font or theme not in the list: the typed name.
                             (matches!(s.kind, Kind::Font | Kind::Theme) && !filter.trim().is_empty())
                                 .then(|| filter.trim().to_string())
                         });
@@ -661,7 +586,6 @@ impl SettingsPanel {
                     None => Effect::None,
                 },
                 _ => {
-                    // Typing a number's first character starts its input.
                     if let (Some(s), Some(t)) = (setting, text) {
                         if matches!(s.kind, Kind::Number { .. })
                             && t.chars().all(|c| c.is_ascii_digit() || c == '.')
@@ -676,7 +600,6 @@ impl SettingsPanel {
         }
     }
 
-    /// An IME commit (Hangul in a font name, a search).
     pub fn commit(&mut self, text: &str) {
         match &mut self.mode {
             Mode::Edit { buf } => buf.push_str(text),
@@ -696,7 +619,6 @@ impl SettingsPanel {
         self.move_sel(-notches as isize);
     }
 
-    /// A left click at (`col`, `row`) of the screen area (`cols` × `rows`).
     pub fn click(&mut self, col: usize, row: usize, cols: usize, rows: usize, src: &mut dyn Source) -> Effect {
         let l = layout(cols, rows);
         if let Mode::List { entries, filter, .. } = &self.mode {
@@ -714,7 +636,6 @@ impl SettingsPanel {
         if matches!(self.mode, Mode::Edit { .. } | Mode::Search) {
             self.mode = Mode::Browse;
         }
-        // The group column (two columns), or the group line (one column).
         if l.two && col < l.gw {
             if row >= 2 && row - 2 < self.order.len() {
                 self.set_group(row - 2);
@@ -743,7 +664,6 @@ impl SettingsPanel {
         let was = self.sel;
         self.sel = i;
         self.note = None;
-        // On the value: act; on the label: select (a second click on the label acts too).
         if col >= l.x0 + l.lw || was == i {
             if let Some(Item::Setting(s)) = self.selected() {
                 if matches!(s.kind, Kind::Bool | Kind::Choice(_)) {
@@ -755,7 +675,6 @@ impl SettingsPanel {
         Effect::None
     }
 
-    /// The rows of an open list: just below the item, or above it when there is no room.
     fn list_place(&self, l: &Layout, n: usize) -> (usize, usize) {
         let row = l.y0 + self.sel.saturating_sub(self.scroll);
         let h = n.min(l.y1.saturating_sub(l.y0 + 1)).max(1);
@@ -766,7 +685,6 @@ impl SettingsPanel {
         }
     }
 
-    /// Draws the panel over `grid` (the screen area: `grid.len()` rows); returns the text cursor while typing.
     pub fn draw(&mut self, grid: &mut [Vec<Cell>], g: Greys, src: &mut dyn Source) -> Option<(u16, u16)> {
         let rows = grid.len();
         let cols = grid.first().map_or(0, |r| r.len());
@@ -782,7 +700,6 @@ impl SettingsPanel {
             }
         }
         let mut cursor = None;
-        // Title row: the name, the search or the keys.
         put(&mut grid[0], 1, "Settings", g.strong, bg, true);
         if matches!(self.mode, Mode::Search) || !self.search.is_empty() {
             let x = put(&mut grid[0], 11, "/ ", g.dim, bg, false);
@@ -803,7 +720,6 @@ impl SettingsPanel {
             let k = keys.to_string();
             put(&mut grid[0], cols.saturating_sub(width(&k) + 1), &k, g.dim, bg, false);
         }
-        // Groups.
         let searching = !self.search.trim().is_empty();
         if l.two {
             for (i, gr) in self.order.iter().enumerate() {
@@ -844,7 +760,6 @@ impl SettingsPanel {
                 x = put(&mut grid[1], x, gr.label(), if on { g.strong } else { g.dim }, bg, on) + 2;
             }
         }
-        // Items.
         let items = self.items();
         self.sel = self.sel.min(items.len().saturating_sub(1));
         let h = l.y1 - l.y0;
@@ -961,7 +876,6 @@ impl SettingsPanel {
                 }
             }
         }
-        // The release notes: their lines over the list area, the arrows scroll.
         if let (Mode::List { entries, sel, .. }, Some(Item::Update(Up::Notes))) = (&self.mode, self.selected()) {
             let lbg = mix(bg, g.strong, 20);
             for (k, y) in (l.y0..l.y1).enumerate() {
@@ -973,14 +887,12 @@ impl SettingsPanel {
                 }
             }
         }
-        // An open list, under its item.
         if let (Mode::List { entries, filter, sel }, Some(Item::Setting(s))) = (&self.mode, self.selected()) {
             let shown = Self::shown_entries(entries, filter);
             let (top, n) = self.list_place(&l, shown.len().max(1));
             let x0 = l.x0 + l.lw - 1;
             let w = right.saturating_sub(x0).min(48);
             let lbg = mix(bg, g.strong, 20);
-            // The filter line replaces the item's value.
             for c in &mut grid[top][x0..x0 + w] {
                 *c = blank(g.normal, lbg);
             }
@@ -1019,9 +931,7 @@ impl SettingsPanel {
                 put(&mut grid[y], x0 + 1, t, g.dim, lbg, false);
             }
         }
-        // Bottom line: the selected key's description and its name in the file, or a message.
         let y = rows - 1;
-        // The key in the file at the right end, whole; the description gets the room left.
         let key = match (&self.note, self.selected()) {
             (None, Some(Item::Setting(s))) => s.key,
             _ => "",
@@ -1051,8 +961,6 @@ impl SettingsPanel {
     }
 }
 
-/// The one-line group list of a narrow panel: the first group shown (so the current one is in view) and the column
-/// of its label.
 fn group_line(order: &[Group], current: usize, cols: usize) -> (usize, usize) {
     let w = |i: usize| width(order[i].label()) + 2;
     let mut first = 0;
@@ -1062,7 +970,6 @@ fn group_line(order: &[Group], current: usize, cols: usize) -> (usize, usize) {
     (first, if first > 0 { 3 } else { 1 })
 }
 
-/// The name a list shows for "" (the default).
 fn default_name(s: &Setting) -> String {
     match s.kind {
         Kind::Font => "default (the platform's monospaced font)".into(),
@@ -1070,7 +977,6 @@ fn default_name(s: &Setting) -> String {
     }
 }
 
-/// A value as its row shows it.
 pub fn shown_value(s: &Setting, now: &str) -> String {
     match s.kind {
         Kind::Bool => if now == "true" { "on" } else { "off" }.into(),
@@ -1169,10 +1075,8 @@ mod tests {
     fn keys_change_values_through_effects() {
         let mut src = fake();
         let mut p = SettingsPanel::default();
-        // A bool: Space and ←/→ flip it.
         select(&mut p, "notifications");
         assert_eq!(p.key("space", false, None, &mut src), set("notifications", "false"));
-        // A choice cycles both ways; Enter opens its list.
         select(&mut p, "window-padding-color");
         assert_eq!(p.key("right", false, None, &mut src), set("window-padding-color", "extend-always"));
         assert_eq!(p.key("left", false, None, &mut src), set("window-padding-color", "background"));
@@ -1180,7 +1084,6 @@ mod tests {
         assert!(p.typing());
         assert_eq!(p.key("down", false, None, &mut src), Effect::None);
         assert_eq!(p.key("enter", false, None, &mut src), set("window-padding-color", "extend-always"));
-        // A number steps, and typed input is checked strictly with the reason on its row.
         select(&mut p, "font-size");
         assert_eq!(p.key("right", false, None, &mut src), set("font-size", "12"));
         assert_eq!(p.key("1", false, Some("1"), &mut src), Effect::None);
@@ -1191,9 +1094,7 @@ mod tests {
         assert!(p.typing(), "the input stays open");
         p.key("backspace", false, None, &mut src);
         assert_eq!(p.key("enter", false, None, &mut src), set("font-size", "10"));
-        // r: back to the default.
         assert_eq!(p.key("r", false, Some("r"), &mut src), Effect::Set { key: "font-size", value: None });
-        // Esc closes from browsing.
         assert_eq!(p.key("escape", false, None, &mut src), Effect::Close);
     }
 
@@ -1207,7 +1108,6 @@ mod tests {
         assert_eq!(p.key("down", false, None, &mut src), Effect::Preview("haetty classic".into()));
         assert_eq!(p.key("escape", false, None, &mut src), Effect::EndPreview);
         assert!(!p.typing());
-        // Typed filter, then Enter picks the match.
         p.key("enter", false, None, &mut src);
         p.commit("classic");
         assert_eq!(p.key("enter", false, None, &mut src), set("theme", "haetty classic"));
@@ -1224,7 +1124,6 @@ mod tests {
         p.key("enter", false, None, &mut src);
         p.key("down", false, None, &mut src);
         assert_eq!(p.key("enter", false, None, &mut src), set("font-family", "DejaVu Sans Mono"));
-        // The first entry is the default.
         p.key("enter", false, None, &mut src);
         p.key("up", false, None, &mut src);
         p.key("up", false, None, &mut src);
@@ -1309,7 +1208,6 @@ mod tests {
         assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::RollBack));
         select_up(&mut p, Up::CheckNow);
         assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::CheckNow));
-        // The notes open as a list; Esc goes back.
         select_up(&mut p, Up::Notes);
         p.key("enter", false, None, &mut src);
         assert!(p.typing());

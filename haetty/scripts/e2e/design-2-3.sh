@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: DESIGN.md §2.3 checks with a fake `claude` (prints nothing, so every non-background pixel is ccterm's
-# own chrome or the cursor) and fake hook / status-line JSON through the real `ccterm hook` / `ccterm statusline`.
-# Test isolation: everything below writes only in $HAETTY_RUN (scripts/test-guard.sh).
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 OUT=$HAETTY_RUN/p5; haetty_guard $OUT; mkdir -p $OUT
@@ -12,8 +9,6 @@ pass=0; fail=0
 ok() { echo "PASS $1"; pass=$((pass+1)); }
 bad() { echo "FAIL $1 :: $2"; fail=$((fail+1)); }
 shot() { sleep 0.8; cp $W/f.ppm $OUT/$1.ppm; pnmtopng $OUT/$1.ppm > $OUT/$1.png; }
-# Pixel analysis: background = most common colour; report non-grey pixels (|r-g|,|g-b| > 12) and the rows that
-# differ from the background.
 an() { python3 -I - "$OUT/$1.ppm" <<'PY'
 import sys, collections
 d = open(sys.argv[1], 'rb').read()
@@ -40,7 +35,6 @@ sid() { $BIN status --json | python3 -c "import json,sys; print(json.load(sys.st
 sl() { echo "$2" | HAETTY_SESSION_ID=$1 $BIN statusline; }
 hk() { echo "$3" | HAETTY_SESSION_ID=$1 $BIN hook $2; }
 
-# (c) One tab: only the terminal and the status row.
 HAETTY_DUMP_FRAME=$W/f.ppm HAETTY_LOG_FILE=$OUT/gui.log setsid $BIN --cols 80 --rows 20 --restore-tabs false ${E2E_ARGS:-} $W/bin/claude > /dev/null 2>&1 < /dev/null & P=$!
 WW=$(timeout 10 xdotool search --sync --onlyvisible --pid $P | head -1); sleep 2
 A=$(sid 0)
@@ -50,14 +44,12 @@ nb=$(echo "$R" | grep -o 'bands=.*' | grep -o '\[[0-9]*, [0-9]*\]' | wc -l)
 [ "$nb" = "${E2E_BANDS:-1}" ] && ok "one tab: ${E2E_BANDS:-1} band(s) besides the background (status row; with integrated also the title row)" || bad "one tab" "$R"
 echo "$R" | grep -q "nongrey=0 " && ok "idle, one tab: no accent colour" || bad "accent, one tab" "$R"
 
-# (b) Idle with two tabs, no attention: no accent colour.
 xdotool windowfocus --sync $WW; sleep 0.3; xdotool key ctrl+shift+t; sleep 2
 B=$(sid 1)
 xdotool key alt+1; sleep 0.5
 shot b-two-tabs-idle; R=$(an b-two-tabs-idle); echo "  two tabs idle: $R"
 echo "$R" | grep -q "nongrey=0 " && ok "idle, two tabs: no accent colour" || bad "accent, two tabs" "$R"
 
-# (a) Events without input: hooks, status-line changes, a permission question, Stop on the background tab.
 S0=$(sizes); L0=$(grep -c "resize\|relayout" $OUT/gui.log)
 sl $B '{"session_id":"s2","context_window":{"used_percentage":50}}'
 hk $B PermissionRequest '{"session_id":"s2","tool_name":"Bash"}'; sleep 0.5

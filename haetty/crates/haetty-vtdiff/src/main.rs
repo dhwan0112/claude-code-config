@@ -1,38 +1,3 @@
-//! vtdiff: the same bytes into libghostty-vt (the reference) and haetty's own
-//! engine, compared cell by cell (DESIGN.md §10.5).
-//!
-//!   cargo run -p haetty-vtdiff --release -- [--corpus DIR] [--fuzz N] [--chunk BYTES] [--report FILE]
-//!
-//! Inputs: the recorded corpus (every file in DIR), synthetic load, vttest-like
-//! scenarios aimed at hidden state, scenarios with resizes, and N seeded fuzz
-//! streams. Each input runs twice: cut at fixed chunk boundaries, and cut at
-//! random points (a parser state at a chunk edge). After every chunk both
-//! engines are fed; they are compared every `--every` bytes, after each resize
-//! and at the end: grid size, every cell (text, width, fg, bg, flags), cursor,
-//! modes, title, pwd, scrollback rows, and the reply bytes. The first
-//! difference of an input is printed with the input offset, row, column, field,
-//! both values and the last bytes fed. The summary gives the match rate per
-//! field and per input category; exit status 1 when anything differs.
-//!
-//! Development aids:
-//!   --probe 'BYTES' [COLS ROWS]  both engines' state after BYTES (`\e`, `\xNN`, `\\`), and what differs
-//!   --bisect NAME                the named input byte by byte: the first byte after which they differ,
-//!                                and a minimal input that still differs (delta debugging)
-//!   --bisect-dump NAME           the shortest prefix of the named input whose dumps differ, minimised
-//!   --diverge NAME               where the named input's engines first part, hidden state included (their
-//!                                answers to state queries before each ESC), minimised under that
-//!   --gen-width FILE             writes `haetty-vt`'s width tables from libghostty-vt
-//!   --gen-keys FILE              writes haetty-core's key and mouse types (`keys.rs`) from libghostty-vt
-//!   --encoders [--report FILE]   key, mouse, paste and focus encoding of both engines, compared
-//!   --refresh                    the default engine's render-state refresh modes: stale rows, rows copied, time
-//!   --colors                     colour and palette-entry parsing (themes, OSC) against libghostty-vt's
-//!   --dump NAME [BYTES]          the named input's bytes (escaped), resizes marked
-//!
-//! At the end of every run the screen dumps (`dump`: plain, VT, HTML) of both
-//! engines are compared too. The report counts identical dumps per format, for
-//! all runs and for runs whose screens were identical throughout; the FAIL
-//! accounting does not count them.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -45,7 +10,6 @@ use haetty_core::{ColorSchemePref, DumpFormat, GridSize, Rgb, ScrollTo, Snapshot
 use haetty_vt::Compat;
 use refs::{default_ref, make_ref, set_default_ref, Ref, RefKind};
 
-/// The fuzz test's generators (grammar, Claude-Code-like stream, mutations).
 #[path = "../../haetty-core/tests/common/vtgen.rs"]
 mod vtgen;
 
@@ -60,7 +24,6 @@ struct Input {
     steps: Vec<Step>,
 }
 
-/// The fields compared, in report order.
 const FIELDS: &[&str] = &[
     "size",
     "text",
@@ -78,7 +41,6 @@ const FIELDS: &[&str] = &[
     "replies",
 ];
 
-/// A cell's underline as compared: its kind (when there is one) and colour.
 fn underline_of(c: &haetty_core::Cell) -> (Option<haetty_core::Underline>, Option<Rgb>) {
     (c.flags.has(haetty_core::CellFlags::UNDERLINE).then_some(c.underline), c.underline_color)
 }
@@ -93,11 +55,9 @@ struct Diff {
 #[derive(Default)]
 struct Tally {
     checkpoints: u64,
-    /// Per field: checkpoints where it matched.
     equal: BTreeMap<&'static str, u64>,
     inputs: u64,
     inputs_equal: u64,
-    /// Runs whose scrollback contents were compared at the end, and equal.
     history: u64,
     history_equal: u64,
 }
@@ -105,8 +65,6 @@ struct Tally {
 fn init(cols: u16, rows: u16) -> VtInit {
     VtInit {
         size: GridSize::new(cols, rows).with_cell(9, 18),
-        // Large enough that neither engine drops rows: their byte accounting
-        // differs on purpose (§10.3); eviction is tested on its own.
         scrollback_limit: 256 << 20,
         colors: TermColors {
             default_fg: Rgb { r: 0xcc, g: 0xcc, b: 0xcc },
@@ -119,8 +77,6 @@ fn init(cols: u16, rows: u16) -> VtInit {
     }
 }
 
-/// Compares the two engines' state; every field that differs, with its first
-/// place.
 fn compare(a: &Snapshot, b: &Snapshot, sa: u64, sb: u64, ra: &[u8], rb: &[u8]) -> Vec<Diff> {
     let mut d = Vec::new();
     let mut push = |field: &'static str, at: String, x: String, y: String| {
@@ -181,7 +137,6 @@ fn compare(a: &Snapshot, b: &Snapshot, sa: u64, sb: u64, ra: &[u8], rb: &[u8]) -
     d
 }
 
-/// Bytes as text with escapes visible (`\e`, `\xNN`).
 fn show(b: &[u8]) -> String {
     let mut s = String::new();
     for &c in b.iter().take(160) {
@@ -202,7 +157,6 @@ fn show(b: &[u8]) -> String {
     s
 }
 
-/// A small deterministic generator (xorshift64*).
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -223,7 +177,6 @@ struct Run<'a> {
     rb: Vec<u8>,
     fed: Vec<u8>,
     first: Option<(u64, Diff, String)>,
-    /// Every field that differed somewhere in the run.
     fields: BTreeSet<&'static str>,
     tally: &'a mut Tally,
     by_category: &'a mut Tally,
@@ -231,8 +184,6 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// At the end of a run: the scrollback contents, page by page from the
-    /// top (the counts are compared at every checkpoint).
     fn history(&mut self) {
         let (ka, kb) = (self.reference.scrollback_rows(), self.native.scrollback_rows());
         if ka != kb {
@@ -306,39 +257,27 @@ impl Run<'_> {
                 self.first = Some((offset, d, show(tail)));
             }
         }
-        // Replies are compared once; each checkpoint compares what came since.
         self.ra.clear();
         self.rb.clear();
     }
 }
 
-/// What a run found: its first difference (none: identical throughout) and
-/// every field that differed.
 struct Outcome {
     first: Option<String>,
     fields: BTreeSet<&'static str>,
-    /// Per format of `DUMPS`, at the end: where the dumps differ (none:
-    /// identical).
     dumps: [Option<DumpDiff>; 3],
 }
 
 struct DumpDiff {
-    /// What the first difference comes from: one of `CAUSES`.
     cause: &'static str,
     text: String,
 }
 
-/// Causes of a dump difference, in report order. The first two are state
-/// haetty-vt does not keep: they are recognised by what the reference dump
-/// has around the first difference.
 const CAUSES: [&str; 3] = ["underline style or colour", "hyperlink", "other"];
 
-/// The dump formats compared, in report order.
 const DUMPS: [(&str, DumpFormat); 3] =
     [("plain", DumpFormat::Plain), ("vt", DumpFormat::Vt), ("html", DumpFormat::Html)];
 
-/// The first byte where two dumps differ, with the bytes around it, and its
-/// cause.
 fn dump_diff(a: &str, b: &str) -> Option<DumpDiff> {
     if a == b {
         return None;
@@ -346,8 +285,6 @@ fn dump_diff(a: &str, b: &str) -> Option<DumpDiff> {
     let (x, y) = (a.as_bytes(), b.as_bytes());
     let at = x.iter().zip(y).position(|(p, q)| p != q).unwrap_or(x.len().min(y.len()));
     let around = |s: &[u8]| show(&s[at.saturating_sub(40)..(at + 40).min(s.len())]);
-    // Underline styles (SGR 4:2 to 4:5, 21), the underline colour (SGR 58)
-    // and OSC 8 links (kept by haetty-vt since E5b; before, it kept none).
     let near = &x[at.saturating_sub(60)..(at + 200).min(x.len())];
     let has = |m: &&str| near.windows(m.len()).any(|w| w == m.as_bytes());
     let underline = [
@@ -371,7 +308,6 @@ fn dump_diff(a: &str, b: &str) -> Option<DumpDiff> {
     Some(DumpDiff { cause, text })
 }
 
-/// Both engines' dumps in every format, compared.
 fn dumps(a: &mut dyn VtEngine, b: &mut dyn VtEngine) -> [Option<DumpDiff>; 3] {
     DUMPS.map(|(_, f)| dump_diff(&a.dump(f), &b.dump(f)))
 }
@@ -397,7 +333,6 @@ fn run_input(
             }
         }
     };
-    // Applications ask for nothing at start; drain what an engine may say.
     let _ = reference.take_replies();
     let mut native = NativeEngine::new(&init(80, 24));
     native.set_compat(compat);
@@ -469,13 +404,10 @@ fn run_input(
     Outcome { first, fields, dumps }
 }
 
-/// The verdict on one run (`--known`, docs/vtdiff/known.md).
 #[derive(Debug, PartialEq)]
 enum Verdict {
     Identical,
-    /// Explained by these approved entries.
     Known(Vec<String>),
-    /// Not explained; would be by these candidates once approved.
     Fail(Option<Vec<String>>),
 }
 
@@ -494,7 +426,6 @@ fn judge(
     if out.first.is_none() {
         return Verdict::Identical;
     }
-    // Only the entries that name this reference explain its differences.
     let ap: Vec<Known> = approved.iter().filter(|k| k.refs.applies(refk)).cloned().collect();
     let ca: Vec<Known> = candidates.iter().filter(|k| k.refs.applies(refk)).cloned().collect();
     let mut rerun = |c: Compat| {
@@ -508,27 +439,18 @@ fn judge(
     Verdict::Fail(explained(inp, &both, &out.fields, &mut rerun).map(|v| v.into_iter().map(String::from).collect()))
 }
 
-/// One entry of the known-differences lists (docs/vtdiff/known.md): a
-/// behaviour where haetty-vt follows the specification and libghostty does
-/// not.
 #[derive(Clone)]
 struct Known {
     id: String,
-    /// CSI finals that trigger it, with a required first parameter and a
-    /// DEC private mode that must also be set somewhere in the input.
     finals: Vec<u8>,
     p0: Option<u16>,
     decset: Option<u16>,
-    /// `DECRST N` patterns: a reset of DEC private mode N (no CSI final).
     decrst: Option<u16>,
     fields: Vec<String>,
-    /// The haetty-vt switch that behaves as libghostty does.
     compat: Compat,
-    /// The reference whose differences it explains.
     refs: Refs,
 }
 
-/// Which reference an entry explains: `refs = ghostty-main`, `ghostty-0.2.2` or `both`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refs {
     Main,
@@ -546,8 +468,6 @@ impl Refs {
     }
 }
 
-/// Reads a list: `[id]` sections with `pattern`, `fields`, `compat`, `basis`
-/// and, in the approved list, `approved`.
 fn load_known(path: &str, need_approval: bool) -> Result<Vec<Known>, String> {
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -632,8 +552,6 @@ fn load_known(path: &str, need_approval: bool) -> Result<Vec<Known>, String> {
     Ok(out)
 }
 
-/// The CSI sequences in `b` (7-bit introducer): private marker, parameters,
-/// final.
 fn csis(b: &[u8]) -> Vec<(u8, Vec<u16>, u8)> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -682,9 +600,6 @@ fn known_matches(k: &Known, seqs: &[(u8, Vec<u16>, u8)]) -> bool {
     hit && k.decset.is_none_or(|m| seqs.iter().any(|(p, ps, f)| *p == b'?' && *f == b'h' && ps.contains(&m)))
 }
 
-/// Whether a differing run is explained by `list`: entries whose pattern
-/// occurs in the input, whose fields cover every field that differed, and
-/// with whose switches on haetty-vt then matches libghostty throughout.
 fn explained<'k>(
     inp: &Input,
     list: &'k [Known],
@@ -708,7 +623,6 @@ fn explained<'k>(
     rerun(compat).then(|| hits.iter().map(|k| k.id.as_str()).collect())
 }
 
-/// vttest-like scenarios: each probes state that only shows later.
 fn scenarios() -> Vec<Input> {
     let s = |name: &str, bytes: &[u8]| Input {
         name: name.into(),
@@ -763,7 +677,6 @@ fn resizes() -> Vec<Input> {
     ]
 }
 
-/// Synthetic load: words, colours, long wrapping lines, wide characters.
 fn synthetic(seed: u64) -> Input {
     let mut rng = Rng(seed);
     let words = ["alpha", "beta", "gamma", "δέλτα", "한글", "漢字", "😀", "ok", "x"];
@@ -782,7 +695,6 @@ fn synthetic(seed: u64) -> Input {
     Input { name: format!("synthetic {seed}"), category: "synthetic".into(), steps: vec![Step::Bytes(b)] }
 }
 
-/// Fuzz: random printable text, controls, CSI / ESC / OSC sequences.
 fn fuzz(seed: u64) -> Input {
     let mut rng = Rng(seed.wrapping_add(0xf00d));
     let mut b = Vec::new();
@@ -812,7 +724,6 @@ fn fuzz(seed: u64) -> Input {
     Input { name: format!("fuzz {seed}"), category: "fuzz".into(), steps: vec![Step::Bytes(b)] }
 }
 
-/// Splits a stream at up to two random points with a resize between the parts.
 fn with_resizes(rng: &mut Rng, b: Vec<u8>) -> Vec<Step> {
     let mut steps = Vec::new();
     let mut rest = b;
@@ -830,12 +741,6 @@ fn with_resizes(rng: &mut Rng, b: Vec<u8>) -> Vec<Step> {
     steps
 }
 
-/// Fuzz, second mix: what the first leaves out — private modes (69 with
-/// DECSLRM, DESIGN.md §10.9), non-ASCII
-/// text (wide, combining, variation selectors, ZWJ, flags), SGR colon forms
-/// and extended colours, OSC colours, DCS/APC strings, kitty keyboard and
-/// the other replies, edits across wide characters, long lines; resizes in
-/// between.
 fn fuzz2(seed: u64) -> Input {
     let mut rng = Rng(seed.wrapping_add(0xbeef));
     let texts = [
@@ -948,8 +853,6 @@ fn fuzz2(seed: u64) -> Input {
                     b"\x1bc",
                 ][rng.below(17) as usize],
             ),
-            // DCS queries, or kitty graphics commands (from their own
-            // generator, so the rest of the stream stays as it was).
             11 => match rng.below(4) {
                 0 => b.extend_from_slice(b"\x1bP$qm\x1b\\"),
                 2 => b.extend_from_slice(b"\x1bP+q544e\x1b\\"),
@@ -973,13 +876,6 @@ fn fuzz2(seed: u64) -> Input {
     Input { name: format!("fuzz2 {seed}"), category: "fuzz2".into(), steps }
 }
 
-/// Underline kinds and colours, and OSC 8 hyperlinks (E5b): SGR 4:x, 21,
-/// 24, 58, 59 and 0 among text, wide characters and wraps; links opened and
-/// ended in the forms libghostty's parser treats differently (ids, keys
-/// without values, an id with an empty target); and what may keep or drop a
-/// link: DECSC/DECRC, the alternate screens, DECALN, RIS, erasing,
-/// inserting and deleting. A category of its own, so that the others keep
-/// their streams.
 fn decor(seed: u64) -> Input {
     let mut r = Rng(seed.wrapping_add(0xdec0));
     let texts = ["link", "가나", "😀", "e\u{301}", "a b", "ｗｗ", "─x"];
@@ -1043,7 +939,6 @@ fn decor(seed: u64) -> Input {
     Input { name: format!("decor {seed}"), category: "decor".into(), steps }
 }
 
-/// Base64 with padding.
 fn b64(b: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut s = String::new();
@@ -1056,7 +951,6 @@ fn b64(b: &[u8]) -> String {
     s
 }
 
-/// `data` as a zlib stream of stored blocks (no compressor needed).
 fn zlib_stored(data: &[u8]) -> Vec<u8> {
     let mut z = vec![0x78, 0x01];
     let mut chunks = data.chunks(65535).peekable();
@@ -1078,7 +972,6 @@ fn zlib_stored(data: &[u8]) -> Vec<u8> {
     z
 }
 
-/// `f`'s text with probability `p` %.
 fn maybe(r: &mut Rng, p: u64, f: impl FnOnce(&mut Rng) -> String) -> String {
     if r.below(100) < p {
         f(r)
@@ -1087,16 +980,11 @@ fn maybe(r: &mut Rng, p: u64, f: impl FnOnce(&mut Rng) -> String) -> String {
     }
 }
 
-/// A kitty graphics command for `fuzz2`: transmissions (chunked, zlib,
-/// numbers, quiet levels, wrong sizes), placements (cells, cursor movement,
-/// virtual), deletes of every kind, queries, animation, and broken ones (bad
-/// keys and values, files and shared memory, bad base64).
 fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
     let ids = [1u32, 2, 3, 7];
     let id = ids[r.below(4) as usize];
     let mut keys = String::new();
     match r.below(16) {
-        // Transmit (and display).
         0..=6 => {
             let (f, bpp) = [(24, 3), (24, 3), (32, 4), (100, 4)][r.below(4) as usize];
             let (w, h) = (1 + r.below(5) as usize, 1 + r.below(4) as usize);
@@ -1136,8 +1024,6 @@ fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
             }
             let data = b64(&payload);
             if r.below(3) == 0 && data.len() > 4 {
-                // In chunks of whole base64 quads; the later ones carry only
-                // `m` (and sometimes `q` or an id).
                 let mut parts = Vec::new();
                 let mut rest = data.as_str();
                 while rest.len() > 4 && parts.len() < 2 {
@@ -1161,7 +1047,6 @@ fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
             let _ = write!(Text(&mut *b), "\x1b_G{keys};{data}\x1b\\");
             return;
         }
-        // Display.
         7..=9 => {
             keys += &if r.below(4) == 0 { format!("a=p,I={id}") } else { format!("a=p,i={id}") };
             keys += &maybe(r, 30, |r| format!(",p={}", 1 + r.below(3)));
@@ -1174,7 +1059,6 @@ fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
             keys += &maybe(r, 10, |r| format!(",w={},h={}", r.below(30), r.below(30)));
             keys += &maybe(r, 10, |r| format!(",z={}", r.below(4) as i64 - 1));
         }
-        // Delete.
         10..=12 => {
             let d = b"aAiInNcCpPqQxXyYzZrRfF"[r.below(22) as usize] as char;
             keys += &format!("a=d,d={d}");
@@ -1185,7 +1069,6 @@ fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
             keys += &maybe(r, 30, |r| format!(",z={}", r.below(4) as i64 - 1));
         }
         13 => keys += &format!("a={},i={id}", ["f", "a", "c"][r.below(3) as usize]),
-        // Broken ones.
         _ => {
             let bad = [
                 format!("a=t,i={id},zz=1;AAAA"),
@@ -1210,8 +1093,6 @@ fn kitty_gfx(r: &mut Rng, b: &mut Vec<u8>) {
     let _ = write!(Text(&mut *b), "\x1b_G{keys}\x1b\\");
 }
 
-/// The fuzz test's grammar (escape-sequence heavy, random bytes, broken
-/// UTF-8), with resizes in between.
 fn grammar(seed: u64) -> Input {
     let mut r = vtgen::Rng(seed.wrapping_add(0x5eed));
     let b = vtgen::grammar(&mut r, 8192);
@@ -1219,15 +1100,12 @@ fn grammar(seed: u64) -> Input {
     Input { name: format!("grammar {seed}"), category: "grammar".into(), steps: with_resizes(&mut rng, b) }
 }
 
-/// Mutations of the Claude-Code-like stream (with pieces of a corpus file
-/// spliced in when there is one).
 fn mutated(seed: u64, other: &[u8]) -> Input {
     let mut r = vtgen::Rng(seed.wrapping_add(0x3a7e));
     let b = vtgen::mutate(&mut r, &vtgen::claude_like(), other);
     Input { name: format!("mutated {seed}"), category: "mutated".into(), steps: vec![Step::Bytes(b)] }
 }
 
-/// `write!` into a byte vector.
 struct Text<'a>(&'a mut Vec<u8>);
 impl std::fmt::Write for Text<'_> {
     fn write_str(&mut self, s: &str) -> std::fmt::Result {
@@ -1236,7 +1114,6 @@ impl std::fmt::Write for Text<'_> {
     }
 }
 
-/// `\e`, `\r`, `\n`, `\t`, `\xNN` and `\\` in a probe argument.
 fn unescape(s: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let b = s.as_bytes();
@@ -1264,16 +1141,13 @@ fn unescape(s: &str) -> Vec<u8> {
     out
 }
 
-/// `--probe BYTES`: both engines' state after BYTES, side by side (development aid).
 fn probe(bytes: &[u8], cols: u16, rows: u16) {
     let mut a = make_ref(default_ref(), &init(cols, rows)).expect("reference engine");
     let mut b = NativeEngine::new(&init(cols, rows));
-    // VTDIFF_COMPAT=name,…: haetty-vt with those switches (haetty_vt::Compat).
     if let Ok(names) = std::env::var("VTDIFF_COMPAT") {
         let c = names.split(',').filter_map(Compat::by_name).fold(Compat::default(), |a, c| a | c);
         b.set_compat(c);
     }
-    // `<resize CxR>` in the input resizes both engines there.
     const MARK: &[u8] = b"<resize ";
     if bytes.windows(MARK.len()).any(|w| w == MARK) {
         let mut rest = bytes;
@@ -1294,8 +1168,6 @@ fn probe(bytes: &[u8], cols: u16, rows: u16) {
             rest = &spec[(end + 1).min(spec.len())..];
         }
     } else if std::env::var_os("VTDIFF_SPLIT").is_some() {
-        // VTDIFF_SPLIT=1: one byte per write, as `--bisect` feeds.
-        // VTDIFF_SPLIT=snap: and a snapshot after each.
         let snap = std::env::var("VTDIFF_SPLIT").is_ok_and(|v| v == "snap");
         for c in bytes.chunks(1) {
             a.feed(c);
@@ -1309,7 +1181,6 @@ fn probe(bytes: &[u8], cols: u16, rows: u16) {
         b.feed(bytes);
     }
     let mut seen = Vec::new();
-    // A fresh reference snapshot (see `GhosttyEngine::snapshot_fresh`).
     let fresh = a.fresh();
     for (name, e) in [("reference", &mut *a as &mut dyn VtEngine), ("native", &mut b as &mut dyn VtEngine)] {
         let s = if name == "reference" && std::env::var("VTDIFF_SPLIT").map_or(true, |v| v != "snap") {
@@ -1358,8 +1229,6 @@ fn probe(bytes: &[u8], cols: u16, rows: u16) {
     }
 }
 
-/// Inputs where a joining character arrives in a later read than its base
-/// (DESIGN.md §10.8): the reads are the `Step::Bytes` themselves.
 fn joiners() -> Vec<Input> {
     let split = |name: &str, parts: &[&str]| Input {
         name: name.into(),
@@ -1375,21 +1244,13 @@ fn joiners() -> Vec<Input> {
         split("2027-combining", &["\x1b[?2027hcafe", "\u{301}"]),
         split("2027-zwj", &["\x1b[?2027h\u{1f468}", "\u{200d}", "\u{1f469}"]),
         split("2027-flag", &["\x1b[?2027h\u{1f1f0}", "\u{1f1f7}"]),
-        // Not a joiner: libghostty's printCell turns the row above's spacer
-        // head back into a blank without marking that row (DESIGN.md §10.8).
         split("spacer-head", &[format!("\x1b[2;1H{}", "w".repeat(79)).as_str(), "\u{1f600}", "\x1b[3;1Hx"]),
     ];
-    // The byte split inside VS16 has to be raw bytes.
     v[4].steps =
         vec![Step::Bytes(b"\xe2\x9d\xa4\xef".to_vec()), Step::Bytes(b"\xb8".to_vec()), Step::Bytes(b"\x8f".to_vec())];
     v
 }
 
-/// `--refresh`: libghostty's render state read three ways (`Refresh` in
-/// haetty-core's ghostty.rs): a snapshot after every read, compared with a
-/// render state built fresh for that snapshot; rows copied and time per
-/// snapshot. Reads are 4096 bytes, then random 1–64 bytes. `VTDIFF_STALE=1`
-/// prints the first stale place per input with `Refresh::Joined`.
 fn refresh(inputs: &[Input]) {
     use haetty_core::ghostty::Refresh;
     use std::time::{Duration, Instant};
@@ -1445,7 +1306,6 @@ fn refresh(inputs: &[Input]) {
                 match st {
                     Step::Bytes(b) => {
                         let mut i = 0;
-                        // A joiners input's steps are its reads.
                         let whole = inp.category == "joiners";
                         while i < b.len() {
                             let n = if whole {
@@ -1536,11 +1396,6 @@ fn refresh(inputs: &[Input]) {
     }
 }
 
-/// `--colors`: colour specifications and palette entries parsed by haetty
-/// (`haetty_vt::color`, what themes and OSC use) and by libghostty-vt's
-/// `RgbColor::parse` / `Palette::parse_palette_entry`, compared: every X11
-/// name in several spellings, the hex, `rgb:` and `rgbi:` forms, junk, and
-/// every value of every built-in theme file.
 fn colors() {
     use libghostty_vt::style::{Palette, RgbColor};
     let mut specs: Vec<String> = Vec::new();
@@ -1644,9 +1499,6 @@ fn colors() {
     std::process::exit(if diff.is_empty() { 0 } else { 1 });
 }
 
-/// `--encoders`: what each engine sends for keys, mouse, paste and focus,
-/// compared byte for byte (DESIGN.md §10.7). Both engines get the same
-/// modes first (fed as escape sequences), then the same inputs.
 fn encoders(report: Option<String>) {
     use haetty_core::{Key, KeyAction, KeyInput, Mods, MouseAction, MouseButton, MouseInput};
     struct Cat {
@@ -1692,7 +1544,6 @@ fn encoders(report: Option<String>) {
             m
         })
         .collect();
-    // A key's text on a US layout, as a frontend gives it.
     let text_of = |k: Key, m: Mods| -> Option<(String, char)> {
         let s = format!("{k:?}");
         let base = if s.len() == 1 {
@@ -1720,7 +1571,6 @@ fn encoders(report: Option<String>) {
             if m.contains(Mods::SHIFT) && base.is_ascii_lowercase() { base.to_ascii_uppercase() } else { base };
         Some((shifted.to_string(), base))
     };
-    // Keys: legacy modes, then every kitty flag set.
     let mut setups: Vec<(String, Vec<u8>)> = vec![
         ("legacy".into(), vec![]),
         ("legacy DECCKM".into(), b"\x1b[?1h".to_vec()),
@@ -1762,8 +1612,6 @@ fn encoders(report: Option<String>) {
             }
         }
     }
-    // Mouse: every reporting mode and format; per button and action, a
-    // press, a motion in the same cell, a motion to another, a release.
     let events =
         [("off", ""), ("9", "\x1b[?9h"), ("1000", "\x1b[?1000h"), ("1002", "\x1b[?1002h"), ("1003", "\x1b[?1003h")];
     let formats = [
@@ -1826,7 +1674,6 @@ fn encoders(report: Option<String>) {
             }
         }
     }
-    // Paste and focus.
     let pastes = [
         "plain",
         "two\nlines\r\n",
@@ -1870,26 +1717,18 @@ fn encoders(report: Option<String>) {
     std::process::exit(if cats.iter().all(|c| c.cases == c.equal) { 0 } else { 1 });
 }
 
-/// `--gen-keys FILE`: haetty-core's key and mouse types (`keys.rs`), the
-/// same variants and numbering as libghostty-vt's, so the wire format and the
-/// conversions in `ghostty.rs` stay plain casts (DESIGN.md §10.4).
 fn gen_keys(path: &str) {
     use libghostty_vt::{key, mouse};
     use std::fmt::Write as _;
     fn variants<T: std::fmt::Debug>(get: impl Fn(u32) -> Option<T>) -> Vec<(u32, String)> {
         (0..1024u32).filter_map(|v| get(v).map(|t| (v, format!("{t:?}")))).collect()
     }
-    fn enum_src(out: &mut String, doc: &str, name: &str, vs: &[(u32, String)]) {
-        let _ = writeln!(out, "/// {doc}");
+    fn enum_src(out: &mut String, name: &str, vs: &[(u32, String)]) {
         let _ = writeln!(out, "#[repr(u32)]\n#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]\npub enum {name} {{");
         for (v, n) in vs {
             let _ = writeln!(out, "    {n} = {v},");
         }
-        let _ = writeln!(
-            out,
-            "}}\n\nimpl {name} {{\n    /// Every variant, in numbering order.\n    pub const ALL: [{name}; {}] = [",
-            vs.len()
-        );
+        let _ = writeln!(out, "}}\n\nimpl {name} {{\n    pub const ALL: [{name}; {}] = [", vs.len());
         for (_, n) in vs {
             let _ = writeln!(out, "        {name}::{n},");
         }
@@ -1899,20 +1738,11 @@ fn gen_keys(path: &str) {
         }
         let _ = writeln!(out, "            _ => Err(v),\n        }}\n    }}\n}}\n");
     }
-    let mut out = String::from(
-        "//! Key and mouse types with libghostty-vt 0.2.2's variants and numbering, generated by\n\
-         //! `haetty-vtdiff --gen-keys` (DESIGN.md §10.4): haetty-core owns them, so a build without\n\
-         //! libghostty (feature `native` only) has them too. Do not edit.\n\n",
-    );
-    enum_src(
-        &mut out,
-        "A physical key (W3C UI Events KeyboardEvent code).",
-        "Key",
-        &variants(|v| key::Key::try_from(v).ok()),
-    );
-    enum_src(&mut out, "Key event action.", "KeyAction", &variants(|v| key::Action::try_from(v).ok()));
-    enum_src(&mut out, "Mouse event action.", "MouseAction", &variants(|v| mouse::Action::try_from(v).ok()));
-    enum_src(&mut out, "Mouse button.", "MouseButton", &variants(|v| mouse::Button::try_from(v).ok()));
+    let mut out = String::new();
+    enum_src(&mut out, "Key", &variants(|v| key::Key::try_from(v).ok()));
+    enum_src(&mut out, "KeyAction", &variants(|v| key::Action::try_from(v).ok()));
+    enum_src(&mut out, "MouseAction", &variants(|v| mouse::Action::try_from(v).ok()));
+    enum_src(&mut out, "MouseButton", &variants(|v| mouse::Button::try_from(v).ok()));
     let mods = [
         ("SHIFT", key::Mods::SHIFT),
         ("ALT", key::Mods::ALT),
@@ -1947,14 +1777,8 @@ fn gen_keys(path: &str) {
     println!("{path}: written");
 }
 
-/// `--gen-width FILE`: the width libghostty-vt gives every code point, as the
-/// range tables of `haetty-vt` (DESIGN.md §10.2). Each character is written
-/// after an `a` on a cleared line; the cursor then says its width (column 1:
-/// zero, 2: one, 3: two).
 fn gen_width(path: &str) {
     let mut e = GhosttyEngine::new(&init(8, 2)).expect("reference engine");
-    // Under mode 2027 libghostty asks Unicode's emoji_vs_base, not
-    // Extended_Pictographic (`graphemeWidthEffect`): a table of its own.
     let mut e27 = GhosttyEngine::new(&init(8, 2)).expect("reference engine");
     e27.feed(b"\x1b[?2027h");
     let mut zero: Vec<(u32, u32)> = Vec::new();
@@ -1985,7 +1809,6 @@ fn gen_width(path: &str) {
             _ => {}
         }
         if x != 1 {
-            // Does a variation selector after it stay in its cell?
             buf.clear();
             buf.extend_from_slice(b"\r\x1b[2K");
             buf.extend_from_slice(ch.encode_utf8(&mut u).as_bytes());
@@ -2004,15 +1827,9 @@ fn gen_width(path: &str) {
     }
     let table = |v: &[(u32, u32)]| v.iter().map(|(a, b)| format!("    (0x{a:x}, 0x{b:x}),\n")).collect::<String>();
     let out = format!(
-        "//! Cell widths as libghostty-vt 0.2.2 gives them, generated by `haetty-vtdiff --gen-width` (DESIGN.md §10.2):\n\
-         //! every code point written after an `a` on a cleared line, its width read from the cursor. Do not edit.\n\n\
-         /// Code points that take no cell of their own (inclusive ranges).\n\
-         pub const ZERO: &[(u32, u32)] = &[\n{}];\n\n\
-         /// Code points that take two cells (inclusive ranges).\n\
+        "pub const ZERO: &[(u32, u32)] = &[\n{}];\n\n\
          pub const WIDE: &[(u32, u32)] = &[\n{}];\n\n\
-         /// Code points a variation selector (U+FE0E, U+FE0F) can follow; after others it is dropped.\n\
          pub const VS_BASE: &[(u32, u32)] = &[\n{}];\n\n\
-         /// The same under mode 2027 (grapheme clustering).\n\
          pub const VS_BASE_2027: &[(u32, u32)] = &[\n{}];\n",
         table(&zero),
         table(&wide),
@@ -2029,14 +1846,12 @@ fn gen_width(path: &str) {
     );
 }
 
-/// One step of a minimised input: a byte, or a resize.
 #[derive(Clone, Copy)]
 enum Ev {
     B(u8),
     R(u16, u16),
 }
 
-/// The engines differ after these steps (from 80x24).
 fn differs(evs: &[Ev]) -> bool {
     let mut a = make_ref(default_ref(), &init(80, 24)).expect("reference engine");
     let _ = a.take_replies();
@@ -2068,7 +1883,6 @@ fn differs(evs: &[Ev]) -> bool {
     !compare(&sa, &sb, a.scrollback_rows(), b.scrollback_rows(), &ra, &rb).is_empty()
 }
 
-/// Delta debugging: drops ever smaller pieces while the engines still differ.
 fn minimize(mut v: Vec<Ev>) -> Vec<Ev> {
     if !differs(&v) {
         return v;
@@ -2094,7 +1908,6 @@ fn minimize(mut v: Vec<Ev>) -> Vec<Ev> {
     v
 }
 
-/// Steps as text: bytes escaped, resizes as `<resize CxR>`.
 fn show_evs(evs: &[Ev]) -> String {
     let mut out = String::new();
     let mut run = Vec::new();
@@ -2111,17 +1924,10 @@ fn show_evs(evs: &[Ev]) -> String {
     out
 }
 
-/// Like `show`, without the length cap.
 fn show_all(b: &[u8]) -> String {
     b.chunks(160).map(show).collect()
 }
 
-/// What `--diverge` appends to a prefix to read the engines' hidden state:
-/// queries both engines answer (cursor, DECRQSS for the pen, margins, cursor
-/// style and protection, DECRQM for the modes, the saved cursor, tab stops),
-/// then a print (pen, charset, wrap, insert mode on screen). Every query
-/// starts with ESC: a prefix is cut only before an ESC of the input, so the
-/// parser goes on as it would have.
 fn state_probe() -> Vec<u8> {
     let mut p: Vec<u8> = b"\x1b[6n\x1b[?6n".to_vec();
     for q in ["m", "r", "s", " q", "\"q"] {
@@ -2136,13 +1942,10 @@ fn state_probe() -> Vec<u8> {
     ] {
         p.extend_from_slice(format!("\x1b[?{m}$p").as_bytes());
     }
-    // The saved cursor (DECRC), the tab stops of its row, then a print.
     p.extend_from_slice(b"\x1b8\x1b[6n\x1b[1G\t\x1b[6n\t\x1b[6n\t\x1b[6n\x1b8a`q");
     p
 }
 
-/// The engines after `evs` (from 80x24), then `extra`: the first difference
-/// (field, place, both values), or `None`.
 fn first_difference(evs: &[Ev], extra: &[u8]) -> Option<(String, String, String, String)> {
     let mut a = make_ref(default_ref(), &init(80, 24)).expect("reference engine");
     let _ = a.take_replies();
@@ -2174,7 +1977,6 @@ fn first_difference(evs: &[Ev], extra: &[u8]) -> Option<(String, String, String,
     let (sa, sb) = (a.fresh(), b.snapshot());
     let d = compare(&sa, &sb, a.scrollback_rows(), b.scrollback_rows(), &ra, &rb);
     d.into_iter().next().map(|d| {
-        // For replies, the probe's part only when the input's own agreed.
         let (x, y) = if d.field == "replies" && ra[..n.0] == rb[..n.1] {
             (show(&ra[n.0..]), show(&rb[n.1..]))
         } else {
@@ -2184,12 +1986,6 @@ fn first_difference(evs: &[Ev], extra: &[u8]) -> Option<(String, String, String,
     })
 }
 
-/// `--diverge NAME`: where the named input's engines first part, hidden or
-/// not (development aid for inputs whose minimal form stays long). Feeds
-/// the input up to its first visible difference, then cuts it before each
-/// ESC and asks both engines about their state ([`state_probe`]): the first
-/// cut where the answers differ is where the states parted. Then minimises
-/// the input up to there, under "the answers differ".
 fn diverge(inp: &Input) {
     let mut evs: Vec<Ev> = Vec::new();
     for step in &inp.steps {
@@ -2198,7 +1994,6 @@ fn diverge(inp: &Input) {
             Step::Resize(c, r) => evs.push(Ev::R(*c, *r)),
         }
     }
-    // The first visible difference (as --bisect, in steps of 64 then 1).
     let visible = |k: usize| first_difference(&evs[..k], b"").is_some();
     let mut hi = None;
     let mut k = 0;
@@ -2256,8 +2051,6 @@ fn diverge(inp: &Input) {
     );
 }
 
-/// The engines' dumps (plain, VT, HTML) after `evs` (from 80x24): the first
-/// that differs, as text.
 fn dump_difference(evs: &[Ev]) -> Option<String> {
     let mut a = make_ref(default_ref(), &init(80, 24)).expect("reference engine");
     let mut b = NativeEngine::new(&init(80, 24));
@@ -2283,10 +2076,6 @@ fn dump_difference(evs: &[Ev]) -> Option<String> {
         .find_map(|(d, (n, _))| d.map(|d| format!("{n} [{}] {}", d.cause, d.text)))
 }
 
-/// `--bisect-dump NAME`: the shortest prefix of the named input after which
-/// the dumps differ (binary search over prefixes), then that prefix
-/// minimised under "the dumps differ" (development aid for differences the
-/// screen fields do not show, e.g. links in the scrollback).
 fn bisect_dump(inp: &Input) {
     let mut evs: Vec<Ev> = Vec::new();
     for step in &inp.steps {
@@ -2332,9 +2121,6 @@ fn bisect_dump(inp: &Input) {
     println!("  {}", dump_difference(&v).unwrap_or_default());
 }
 
-/// `--bisect NAME`: feeds the named input one byte at a time and stops at the
-/// first byte after which the engines differ (development aid): prints the
-/// difference and the bytes that led to it.
 fn bisect(inp: &Input) {
     let mut a = make_ref(default_ref(), &init(80, 24)).expect("reference engine");
     let _ = a.take_replies();
@@ -2384,7 +2170,6 @@ fn bisect(inp: &Input) {
 
 fn main() {
     let raw: Vec<String> = std::env::args().skip(1).collect();
-    // The single-reference tools (--probe first) read --ref before anything else.
     if let Some(v) = raw.iter().position(|a| a == "--ref").and_then(|i| raw.get(i + 1)) {
         if let Some(k) = RefKind::parse(v) {
             set_default_ref(k);
@@ -2555,9 +2340,6 @@ fn main() {
     let mut known_runs: BTreeMap<String, u64> = BTreeMap::new();
     let mut if_approved: BTreeMap<String, u64> = BTreeMap::new();
     let mut fails = 0u64;
-    // Per dump format: runs with identical dumps; runs with identical
-    // screens, and of those with identical dumps and with differences per
-    // cause; the first differences not explained by a cause.
     let (mut dump_equal, mut screens_equal, mut dump_equal_screens) = ([0u64; 3], 0u64, [0u64; 3]);
     let mut dump_causes = [[0u64; 3]; 3];
     let mut dump_firsts: [Vec<String>; 3] = Default::default();
@@ -2575,8 +2357,6 @@ fn main() {
                     Some(d) if o.first.is_none() => {
                         let c = CAUSES.iter().position(|c| *c == d.cause).unwrap_or(2);
                         dump_causes[i][c] += 1;
-                        // Every cause listed: haetty-vt keeps underlines and
-                        // links since E5b.
                         let mode = splits.map_or(format!("chunks of {chunk}"), |s| format!("random splits (seed {s})"));
                         dump_firsts[i]
                             .push(format!("{} [{}], {mode} ({}): {}", inp.name, inp.category, d.cause, d.text));
@@ -2751,9 +2531,6 @@ mod tests {
         judge(&inp, 4096, None, 1024, &o, base, &list(), &[], RefKind::Old)
     }
 
-    /// A known behaviour is KNOWN; the same input with an unrelated
-    /// difference (haetty-vt's self-test break) is FAIL; an entry missing
-    /// from the approved list leaves its difference FAIL.
     #[test]
     fn known_only_when_the_entry_explains_everything() {
         let tbc: &[u8] = b"\x1b[5G\x1b[0g\r\tX";
@@ -2776,7 +2553,6 @@ mod tests {
         );
     }
 
-    /// Every list in docs/vtdiff reads; the approved one has approvals.
     #[test]
     fn the_lists_read() {
         let docs = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/vtdiff");

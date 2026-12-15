@@ -1,9 +1,3 @@
-//! Hosts for SSH tabs (stage P6, DESIGN.md §2.1): the hosts named in the person's `~/.ssh/config` (its `Include`s
-//! followed, wildcard and negated patterns left out, each one's values from `ssh -G`) and the devices of
-//! `tailscale status --json` (only when `tailscale` is installed), merged into one list. haetty has no SSH of its own:
-//! a connection is the system's `ssh` in a tab. Nothing here writes a file, handles a key or a password, turns on
-//! agent forwarding or forwards a port; `tailscale` is only asked for its status.
-
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -12,32 +6,23 @@ use std::time::{Duration, Instant};
 
 use haetty_cc::json::Json;
 
-/// The exit code `ssh` ends with when the connection failed or dropped (its own errors; ssh(1), "EXIT STATUS").
 pub const LOST: u32 = 255;
 
-/// The dim hint over the bottom row while the active tab's connection is lost (DESIGN.md §2.1).
 pub const LOST_LINE: &str = "connection lost · Enter to reconnect";
 
 const ASK_FOR: Duration = Duration::from_secs(5);
 
-/// The `-F FILE` that every `ssh` haetty starts gets when `HAETTY_SSH_CONFIG` names one (tests: the person's own
-/// `~/.ssh` is never read); empty otherwise, so `ssh` reads its usual files.
 pub fn config_args() -> Vec<String> {
     haetty_proto::product::env_os("SSH_CONFIG")
         .map(|p| vec!["-F".into(), p.to_string_lossy().into_owned()])
         .unwrap_or_default()
 }
 
-/// `name` (or `name.exe`) is in a folder of `PATH`.
 pub fn on_path(name: &str) -> bool {
     let Some(path) = std::env::var_os("PATH") else { return false };
     std::env::split_paths(&path).any(|d| d.join(name).is_file() || d.join(format!("{name}.exe")).is_file())
 }
 
-/// The user's SSH config file: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`, with the `~` of the `ssh` on `PATH`. On
-/// Windows that is the profile folder (`USERPROFILE`) for Windows' own `ssh.exe`, which takes it from the account
-/// whatever `HOME` says, and `HOME`, then `HOMEDRIVE` with `HOMEPATH`, then `USERPROFILE` for an `ssh.exe` of Git for
-/// Windows, MSYS2 or Cygwin.
 pub fn config_path() -> Option<PathBuf> {
     if let Some(p) = haetty_proto::product::env_os("SSH_CONFIG") {
         return Some(p.into());
@@ -135,8 +120,6 @@ fn include_files(word: &str, base: &Path, home: Option<&Path>) -> Vec<PathBuf> {
     found
 }
 
-/// The host names a config file and its `Include`s name in `Host` lines, in order, each once; patterns (`*`, `?`,
-/// `!name`) and `Match` blocks name no host.
 pub fn config_hosts(path: &Path) -> Vec<String> {
     let base = path.parent().map(Path::to_path_buf).unwrap_or_default();
     let home = tilde();
@@ -176,17 +159,14 @@ fn read_hosts(path: &Path, base: &Path, home: Option<&Path>, depth: usize, out: 
     }
 }
 
-/// What `ssh -G HOST` resolved.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Resolved {
     pub hostname: String,
     pub user: String,
     pub port: u16,
-    /// The config sets a `RemoteCommand`: haetty then adds no command of its own (ssh refuses both).
     pub remote_command: bool,
 }
 
-/// `ssh -G`'s output (one `keyword value` per line, keywords in lower case).
 pub fn parse_g(text: &str) -> Resolved {
     let mut r = Resolved { port: 22, ..Resolved::default() };
     for line in text.lines() {
@@ -202,12 +182,6 @@ pub fn parse_g(text: &str) -> Resolved {
     r
 }
 
-/// Windows: `c` starts with a console that has no window (`CREATE_NO_WINDOW`) when this process has no console window;
-/// true then. A console program that a windowed program (the release `haetty.exe`) starts gets a console of its own
-/// otherwise, and with it a window on the person's screen. Not `DETACHED_PROCESS`: a console program that such a child
-/// starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window
-/// again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody
-/// can give: a caller that connects gives up after a time.
 pub(crate) fn without_console_window(c: &mut Command) -> bool {
     #[cfg(windows)]
     {
@@ -252,30 +226,23 @@ pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
     }
 }
 
-/// `ssh -G HOST` with haetty's config arguments.
 pub fn resolve(host: &str) -> Option<Resolved> {
     let mut c = Command::new("ssh");
     c.args(config_args()).args(["-G", "--", host]);
     output_within(c, ASK_FOR).map(|t| parse_g(&t))
 }
 
-/// One device of `tailscale status --json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Device {
-    /// The machine's own name (`HostName`).
     pub name: String,
-    /// The MagicDNS name without the final dot (`DNSName`), empty without MagicDNS.
     pub dns: String,
     pub ips: Vec<String>,
     pub online: bool,
-    /// The device runs Tailscale SSH (it published SSH host keys, `sshHostKeys`).
     pub ssh: bool,
-    /// The date an offline device was last seen (`LastSeen`, only present when offline), `YYYY-MM-DD`.
     pub last_seen: Option<String>,
 }
 
 impl Device {
-    /// What `ssh` is given to reach it: the MagicDNS name, else its first address.
     pub fn target(&self) -> String {
         if self.dns.is_empty() {
             self.ips.first().cloned().unwrap_or_else(|| self.name.clone())
@@ -314,7 +281,6 @@ fn device(j: &Json) -> Option<Device> {
     (!d.name.is_empty() || !d.dns.is_empty()).then_some(d)
 }
 
-/// The other devices of `tailscale status --json` (`Peer`; this machine, `Self`, is left out), by name.
 pub fn parse_tailscale(text: &str) -> Vec<Device> {
     let Ok(j) = Json::parse(text) else { return vec![] };
     let mut out: Vec<Device> = match j.get("Peer") {
@@ -325,8 +291,6 @@ pub fn parse_tailscale(text: &str) -> Vec<Device> {
     out
 }
 
-/// The devices of the tailnet and its state; no state when `tailscale` is not installed, an empty `backend` when the
-/// command could not reach its daemon.
 pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
     let Some(cmd) = crate::tailnet::command() else { return (vec![], None) };
     let (devices, tailnet) = status_from(&cmd);
@@ -342,7 +306,6 @@ fn status_from(cmd: &Path) -> (Vec<Device>, crate::tailnet::Tailnet) {
     }
 }
 
-/// Where a row came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Ssh,
@@ -360,24 +323,16 @@ impl Source {
     }
 }
 
-/// One machine of the Hosts screen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Host {
-    /// What `ssh` is given: the config's name, else the device's MagicDNS name or address.
     pub name: String,
     pub source: Source,
-    /// `user@hostname:port` as `ssh -G` resolved it (empty for a device the config does not name).
     pub address: String,
     pub remote_command: bool,
-    /// From Tailscale: online or not; `None` when Tailscale does not know the machine.
     pub online: Option<bool>,
-    /// From Tailscale: it runs Tailscale SSH.
     pub tailscale_ssh: Option<bool>,
-    /// From Tailscale: the date an offline device was last seen.
     pub last_seen: Option<String>,
-    /// From Tailscale: the name `tailscale ping` is given (its MagicDNS name or address).
     pub device: Option<String>,
-    /// From Tailscale: the device's first IPv4 address, where the daemon's tailnet listener would be (stage TS).
     pub ts_ip: Option<String>,
 }
 
@@ -387,8 +342,6 @@ fn address(r: &Resolved) -> String {
     format!("{user}{}{port}", r.hostname)
 }
 
-/// The config's hosts and the tailnet's devices as one list: a config host whose resolved host name (or name) is a
-/// device's name, MagicDNS name, its first label or one of its addresses is that device's row.
 pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
     let mut used = vec![false; devices.len()];
     let mut out = vec![];
@@ -426,12 +379,10 @@ pub fn merge(config: &[(String, Resolved)], devices: &[Device]) -> Vec<Host> {
     out
 }
 
-/// Both sources read and merged (blocking: `ssh -G` once per config host, `tailscale status` once).
 pub fn read_all() -> Vec<Host> {
     read_with_tailnet().0
 }
 
-/// [`read_all`] and the tailnet's state from the same `tailscale status`.
 pub fn read_with_tailnet() -> (Vec<Host>, Option<crate::tailnet::Tailnet>) {
     let names = config_path().map(|p| config_hosts(&p)).unwrap_or_default();
     let config: Vec<(String, Resolved)> =
@@ -444,17 +395,12 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// The remote command that gives the remote shell `COLORTERM` and `TERM_PROGRAM` without any server setting
-/// (`SendEnv` needs the server's `AcceptEnv`): the login shell started again through `env`, in `dir` when given,
-/// running `command` when given.
 pub fn remote_command(dir: Option<&str>, command: Option<&str>) -> String {
     let cd = dir.map(|d| format!("cd {} && ", quote(d))).unwrap_or_default();
     let run = command.map(|c| format!(" -c {}", quote(c))).unwrap_or_default();
     format!("{cd}exec env COLORTERM=truecolor TERM_PROGRAM=haetty \"$SHELL\" -l{run}")
 }
 
-/// A connection's `ssh` arguments with the host's settings: in `dir` when set; with `claude`, running `command` (or
-/// `claude`) there.
 pub fn connect_args(
     host: &str,
     set: &crate::config::SshHost,
@@ -466,7 +412,6 @@ pub fn connect_args(
     ssh_args(host, dir, command, config_remote_command)
 }
 
-/// `haetty ssh --list [--json]`: the Hosts screen's rows as text or JSON.
 pub fn list_text(hosts: &[Host], json: bool) -> String {
     if json {
         let b = |o: Option<bool>| o.map_or(Json::Null, Json::Bool);
@@ -503,9 +448,6 @@ pub fn list_text(hosts: &[Host], json: bool) -> String {
         .join("\n")
 }
 
-/// The arguments of `ssh` for a connection to `host`: haetty's config arguments, `-t` and the remote command of
-/// [`remote_command`] unless the person's config sets a `RemoteCommand` (ssh refuses both; the shell then gets only
-/// what ssh passes itself). Never `-A`, `-L`, `-R`, `-D` or an `-o` of haetty's own.
 pub fn ssh_args(host: &str, dir: Option<&str>, command: Option<&str>, config_remote_command: bool) -> Vec<String> {
     let mut a = config_args();
     if config_remote_command {
@@ -518,7 +460,6 @@ pub fn ssh_args(host: &str, dir: Option<&str>, command: Option<&str>, config_rem
 
 const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
 
-/// The host of a tab whose program is `ssh`: its first word that is not an option or an option's value.
 pub fn host_of(program: &str, args: &[String]) -> Option<String> {
     let name = program.rsplit(['/', '\\']).next()?.to_lowercase();
     if name != "ssh" && name != "ssh.exe" {
@@ -542,13 +483,10 @@ pub fn host_of(program: &str, args: &[String]) -> Option<String> {
     None
 }
 
-/// The user part of a host for display: `user@host` → `host`.
 pub fn short(host: &str) -> &str {
     host.rsplit_once('@').map_or(host, |(_, h)| h)
 }
 
-/// A tab's program ended as `ssh` does when its connection failed or dropped: it is `ssh` with a host, and its exit
-/// code is [`LOST`].
 pub fn lost(program: &str, args: &[String], exit_code: Option<u32>) -> bool {
     exit_code == Some(LOST) && host_of(program, args).is_some()
 }

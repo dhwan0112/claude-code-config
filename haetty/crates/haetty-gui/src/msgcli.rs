@@ -1,6 +1,3 @@
-//! `haetty send`, `haetty ask` and `haetty handoff` (stage PT, DESIGN.md §8.6): messages between sessions through the
-//! daemon's queue, and a hand-over to a new session.
-
 use std::time::{Duration, Instant};
 
 use haetty_cc::msg;
@@ -11,15 +8,11 @@ use haetty_proto::{Client, ConnectError, Role, SessionInfo, SessionState};
 use crate::cli::json_str;
 use crate::tasks::{self, Task};
 
-/// The coordinating session of a worker made with `haetty task new` or `haetty handoff`: `haetty ask`'s default
-/// receiver.
 pub const COORDINATOR_ENV: &str = "HAETTY_COORDINATOR";
-/// A window started for one session (`haetty handoff --to new-window`, "Move tab to new window"): it shows only that one.
 pub const ATTACH_ENV: &str = "HAETTY_ATTACH";
 
 pub const SEND_USAGE: &str = "usage: haetty send SESSION|TASK TEXT [--wait [--timeout S]] | haetty send SESSION|TASK \
      --file FILE [--wait] | haetty send --cancel ID | haetty send --list [--json]";
-/// Under the 120 s Claude Code gives a Bash command by default, so the command ends before the tool kills it.
 pub const ASK_TIMEOUT: u64 = 110;
 
 pub const ASK_USAGE: &str = "usage: haetty ask [--to SESSION|TASK] [--timeout SECONDS] QUESTION";
@@ -28,17 +21,9 @@ pub const HANDOFF_USAGE: &str =
 
 #[derive(Debug, PartialEq)]
 pub enum Send {
-    /// `wait`: seconds to wait until it is delivered or answered (stage PL), `None` to return at once.
-    Text {
-        to: String,
-        text: Option<String>,
-        file: Option<String>,
-        wait: Option<u64>,
-    },
+    Text { to: String, text: Option<String>, file: Option<String>, wait: Option<u64> },
     Cancel(u64),
-    List {
-        json: bool,
-    },
+    List { json: bool },
 }
 
 pub fn parse_send(args: &[String]) -> Result<Send, String> {
@@ -113,9 +98,7 @@ pub struct Handoff {
     pub to: Where,
     pub model: String,
     pub summary: Option<String>,
-    /// `--host HOST`: the new session is made on that machine (stage R7).
     pub host: Option<String>,
-    /// The folder the new session or worktree starts from, when this session has none (a summary sent from another machine).
     pub repo: Option<String>,
 }
 
@@ -152,13 +135,11 @@ fn connect(name: &str) -> Result<Client, String> {
     }
 }
 
-/// This process's session (the tab it runs in), when the daemon has it.
 fn own_session(list: &[SessionInfo]) -> Option<String> {
     let id = std::env::var(haetty_proto::product::SESSION_ENV).ok()?;
     list.iter().any(|s| s.id == id).then_some(id)
 }
 
-/// A session id, or a task id (its worker's running session).
 pub fn resolve(target: &str, list: &[SessionInfo], tasks: &[Task]) -> Result<String, String> {
     if list.iter().any(|s| s.id == target) {
         return Ok(target.to_string());
@@ -170,7 +151,6 @@ pub fn resolve(target: &str, list: &[SessionInfo], tasks: &[Task]) -> Result<Str
         .ok_or(format!("task {target} has no running session"))
 }
 
-/// The sender's short name: its task id when it is a worker.
 fn name_of(sid: &str, list: &[SessionInfo], tasks: &[Task]) -> String {
     let Some(s) = list.iter().find(|s| s.id == sid) else { return String::new() };
     let folder = crate::app::osc7_path(&s.cwd);
@@ -293,8 +273,6 @@ fn list_json(v: &[&WireMessage]) -> String {
     format!("[{}]", items.join(","))
 }
 
-/// `haetty ask`: the question goes to the coordinating session (or `--to`, or only to the person), and the command
-/// waits for the answer: printed, exit 0; 124 at the time limit (the question is withdrawn); 1 when it was withdrawn.
 pub fn ask(a: &Ask) -> (String, i32) {
     let fail = |e: String| (format!("haetty ask: {e}"), 1);
     let c = match connect("ask") {
@@ -338,9 +316,6 @@ pub fn ask(a: &Ask) -> (String, i32) {
     }
 }
 
-/// `haetty handoff`: without `--summary`, this session is asked (a message to itself, delivered when its turn ends)
-/// to write the hand-over summary and run `haetty handoff --summary FILE`; with it, a new session starts with the
-/// summary as its first prompt, recorded as a task whose parent is this session (`haetty wait worker ID`).
 pub fn handoff(h: &Handoff) -> (String, i32) {
     match handoff_inner(h) {
         Ok(s) => (s, 0),
@@ -356,9 +331,6 @@ pub(crate) fn where_word(w: Where) -> &'static str {
     }
 }
 
-/// A file's path as one word of a command line a session is asked to run. Claude Code's shell on Windows is Git
-/// Bash, which drops the backslashes of an unquoted word, so the path is written with `/` there; in double quotes
-/// when it holds anything a shell could split or expand.
 fn command_word(path: &str) -> String {
     let p = if cfg!(windows) { path.replace('\\', "/") } else { path.to_string() };
     if !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || "/:._-+".contains(c)) {

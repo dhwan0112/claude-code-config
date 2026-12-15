@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: stage S2 features end to end with a fake `claude` (logs its arguments) in a git repository.
-# Test isolation: writes only in $HAETTY_RUN; Claude Code's folder is CLAUDE_CONFIG_DIR=$W/claude; HOME=$W/home.
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/tabsrun; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state; chmod 700 $W/rt $W/xrt
@@ -15,7 +13,6 @@ exec sleep 600
 EOF
 chmod +x $W/bin/claude
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
-# Running sessions "id:attached"; the tab set "last" as "name|custom;…"; the session id of tab-set line N.
 ids() { HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(" ".join(s["id"]+":"+str(s["attached"]) for s in json.load(sys.stdin)["sessions"] if s["state"]=="running"))'; }
 last() { grep -v '^#' $W/state/tabs/last.tsv 2>/dev/null | cut -f1,7 | tr '\t' '|' | paste -sd';'; }
 nlast() { grep -vc '^#' $W/state/tabs/last.tsv; }
@@ -33,7 +30,6 @@ cd $R
 setsid $BIN --cols 100 --rows 24 --restore-tabs false $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 A=$(ids | cut -d: -f1)
-# 1. Branch names.
 [ "$(last)" = "proj:feat/x|0" ] && ok "Claude Code tab in a repository: named proj:feat/x" || bad "branch name" "$(last)"
 $G checkout -qb other; sleep 3.5; sl $A '{"session_id":"aaaaaaaa-0000-4000-8000-000000000001"}'; sleep 0.5
 key ctrl+shift+t; B=$(ids | tr ' ' '\n' | grep -v "^$A:" | cut -d: -f1)
@@ -42,7 +38,6 @@ sl $A '{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","session_name":"fix 
 key alt+1
 [ "$(last)" = "fix parser|0;proj:other|0" ] && ok "Claude Code's session name wins over repo:branch" || bad "session name" "$(last)"
 shot s2-1-names
-# 2. Rename (shortcut and palette); the name is not logged.
 key ctrl+shift+r; xdotool type --delay 30 "my tab 한"; sleep 0.3; shot s2-2-rename-prompt; key Return
 [ "$(last)" = "my tab 한|1;proj:other|0" ] && ok "Ctrl+Shift+R renames: saved with custom=1" || bad "rename" "$(last)"
 grep -q "my tab" $W/gui.log && bad "log" "the typed name is in the log" || ok "the typed name is not in the debug log"
@@ -51,7 +46,6 @@ sl $A '{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","session_name":"othe
 [ "$(last)" = "my tab 한|1;proj:other|0" ] && ok "own name stays over Claude Code's session name" || bad "custom precedence" "$(last)"
 pal "rename"; for i in $(seq 1 12); do xdotool key BackSpace; done; sleep 0.3; key Return
 [ "$(last)" = "other name|0;proj:other|0" ] && ok "empty name (palette): the automatic name again" || bad "auto name" "$(last)"
-# 3. Diff views on tab 1: an Edit hook pair on a.txt, an untracked file made by "Bash", a credential-like file.
 hk $A PreToolUse "{\"session_id\":\"x\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$R/a.txt\",\"old_string\":\"two\",\"new_string\":\"TWO\"}}"
 sed -i 's/two/TWO/' $R/a.txt
 hk $A PostToolUse "{\"session_id\":\"x\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$R/a.txt\",\"old_string\":\"two\",\"new_string\":\"TWO\"}}"
@@ -64,7 +58,6 @@ grep -q "diff view working tree: .* to collect" $W/gui.log && ok "m: working tre
 key r; [ "$(grep -c 'diff view working tree' $W/gui.log)" = 2 ] && ok "r: read again" || bad "refresh" "$(grep -c 'diff view working tree' $W/gui.log)"
 key m; shot s2-3-edit-again; key Escape
 kill -0 $GP && ok "m back to the last edit; Esc closes" || bad "diff cycle" "window gone"
-# 4. Closed tabs: close tab 2 (a conversation with a transcript), reopen it from the palette with --resume.
 SB=bbbbbbbb-0000-4000-8000-000000000002
 key alt+2; sl $B "{\"session_id\":\"$SB\"}"; sleep 0.5
 PK=$W/claude/projects/$(printf %s "$R" | sed 's/[^A-Za-z0-9]/-/g'); mkdir -p $PK; echo '{}' > $PK/$SB.jsonl
@@ -75,12 +68,10 @@ pal "reopen"; shot s2-4-closed-list; key Return; sleep 1.5
 n=$(ids | wc -w)
 grep -q -- "--resume $SB" $W/claude-starts.log && [ "$n" = 2 ] && ok "reopened with --resume $SB" || bad "reopen" "$(ids) / $(tail -1 $W/claude-starts.log)"
 [ -z "$(grep -v '^#' $W/state/tabs/closed.tsv)" ] && ok "the reopened tab left the closed list" || bad "closed after reopen" "$(cat $W/state/tabs/closed.tsv)"
-# Before the new session reports its id: a second closed entry for the conversation must not resume it again.
 printf '# t\nold\t%s\t%s\t\t%s\t0\t0\n' "$R" "$W/bin/claude" "$SB" > $W/state/tabs/closed.tsv
 pal "reopen"; key Return; sleep 1
 [ "$(ids | wc -w)" = 2 ] && [ "$(grep -c -- "--resume $SB" $W/claude-starts.log)" = 1 ] && ok "the running conversation is not resumed twice" || bad "duplicate resume" "$(ids)"
 grep -q "already open; skipped" $W/gui.log && ok "logged: already open; skipped" || bad "dup log" "-"
-# 5. Detach tab 1 and attach it again.
 key alt+1; pal "detach"; sleep 0.5
 [ "$(ids | wc -w)" = 2 ] && [ "$(ids | tr ' ' '\n' | grep -c ':0$')" = 1 ] && [ "$(nlast)" = 1 ] && ok "detach: 1 tab in the window, its session runs unattached" || bad "detach" "$(ids) / $(last)"
 pal "detach"; sleep 0.5

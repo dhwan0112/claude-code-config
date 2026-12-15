@@ -1,14 +1,9 @@
-//! The daemon's messages between sessions (stage PT, DESIGN.md §8.6): the queue, asks and their answers. Delivery
-//! itself is the daemon's (`Daemon::deliver`), by the rule in `haetty_cc::msg`. Texts stay in memory only.
-
 use haetty_proto::wire::{MessageMarks, MessageState, Secret, SessionId, WireMessage};
 
-/// Finished messages kept for `GetMessages` (the oldest go first).
 const KEEP_FINISHED: usize = 200;
 
 struct Entry {
     m: WireMessage,
-    /// The client whose `haetty ask` waits: the ask is withdrawn when it goes.
     asker: Option<u64>,
 }
 
@@ -18,7 +13,6 @@ pub struct Book {
     next: u64,
 }
 
-/// A new message as the sender gave it.
 pub struct New {
     pub from: Option<SessionId>,
     pub from_name: String,
@@ -27,15 +21,10 @@ pub struct New {
     pub text: String,
 }
 
-/// What `Book::add` did.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Added {
     Queued(u64),
-    /// The message answered the receiver's open ask (that ask's id).
-    Answered {
-        id: u64,
-        ask: u64,
-    },
+    Answered { id: u64, ask: u64 },
 }
 
 fn open_ask(m: &WireMessage) -> bool {
@@ -43,12 +32,10 @@ fn open_ask(m: &WireMessage) -> bool {
 }
 
 impl Book {
-    /// The open ask of a session (it waits for an answer).
     pub fn open_ask_of(&self, sid: &str) -> Option<u64> {
         self.list.iter().find(|e| open_ask(&e.m) && e.m.from.as_deref() == Some(sid)).map(|e| e.m.id)
     }
 
-    /// Records a message. A message to a session whose ask is open answers that ask instead of waiting for delivery.
     pub fn add(&mut self, n: New, asker: Option<u64>, now_ms: u64) -> Result<Added, String> {
         if n.ask {
             let from = n.from.as_deref().ok_or("an ask needs the asking session")?;
@@ -109,7 +96,6 @@ impl Book {
         self.list.iter().find(|e| e.m.id == id).map(|e| &e.m)
     }
 
-    /// The next message waiting for `sid`'s turn to end.
     pub fn next_for(&self, sid: &str) -> Option<&WireMessage> {
         self.list.iter().map(|e| &e.m).find(|m| m.state == MessageState::Queued && m.to.as_deref() == Some(sid))
     }
@@ -120,7 +106,6 @@ impl Book {
         }
     }
 
-    /// Withdraws a message not delivered yet, or an open ask. Returns the message as it was.
     pub fn cancel(&mut self, id: u64) -> Result<WireMessage, String> {
         let e = self.list.iter_mut().find(|e| e.m.id == id).ok_or(format!("no message {id}"))?;
         if !(e.m.state == MessageState::Queued || open_ask(&e.m)) {
@@ -131,7 +116,6 @@ impl Book {
         Ok(was)
     }
 
-    /// Ids of the messages waiting for `sid`, and of its open ask.
     pub fn waiting_for(&self, sid: &str) -> Vec<u64> {
         self.list
             .iter()
@@ -144,12 +128,10 @@ impl Book {
             .collect()
     }
 
-    /// Ids of the open asks whose asking client is `client`.
     pub fn asks_of_client(&self, client: u64) -> Vec<u64> {
         self.list.iter().filter(|e| open_ask(&e.m) && e.asker == Some(client)).map(|e| e.m.id).collect()
     }
 
-    /// Ids of the messages still waiting for `sid`'s turn (its queue).
     pub fn queue_of(&self, sid: &str) -> Vec<u64> {
         self.list
             .iter()
@@ -176,7 +158,6 @@ impl Book {
         }
     }
 
-    /// Messages to or from `sid`, or all.
     pub fn list(&self, sid: Option<&str>) -> Vec<WireMessage> {
         self.list
             .iter()

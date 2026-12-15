@@ -1,21 +1,3 @@
-//! `haetty bridge` (stage R1, design/14 §14.4–§14.5, §14.9): a client speaks the daemon protocol through the bridge,
-//! first in process over two pipes (no ssh), then through an isolated sshd on 127.0.0.1 whose "remote" is a second
-//! haetty instance with its own socket, state and `HOME` (the same build): attach, input, a 2000-row firehose, the
-//! remote login's environment for new sessions, `--observe` refusing Control, Report refused, a client of another
-//! protocol version refused with both versions, and no ssh started for a host without `ssh-host.NAME.daemon = yes`.
-//! The person's real `~/.ssh` is never read: ssh gets `-F` and every file it needs is in the run folder.
-//!
-//! On both platforms, without ssh: the daemon's endpoint under the bridge (a Unix socket, on Windows the named pipe:
-//! a write beside a waiting read, a shutdown ending a waiting read, either end's close ending the other), a stand-in
-//! for the daemon that shows what the bridge puts into the `Hello` it hands on and that every byte value passes both
-//! ways unchanged, through `serve` in process and through the program itself on pipes (on Windows the console build
-//! and a windowed one, as the release build is).
-//!
-//! Windows: the sshd part is `through_the_test_sshd_on_windows`, run by `scripts\e2e\windows\bridge.ps1`, which owns
-//! the test sshd (Git for Windows' MSYS sshd, a POSIX login shell) and hands it over in `HAETTY_TEST_SSHD_*`; without
-//! them that test prints one SKIP line. `haetty remote check` starts its ssh without a console when it has no console
-//! window: `remote_check_starts_ssh_with_a_console_without_a_window_and_ends_with_ssh_s_line`.
-
 mod common;
 
 use std::io::{Read, Write};
@@ -38,7 +20,6 @@ use haetty_proto::{Client, ObserverClient, RemoteSession};
 
 const SOON: Duration = Duration::from_secs(20);
 
-/// A protocol-24 `Hello` (0.7.x: no `via`) as postcard writes it: variant 0, the magic, version 24, `Control`, "old".
 fn hello_of_24() -> Vec<u8> {
     let mut body = vec![0u8];
     body.extend_from_slice(&MAGIC);
@@ -55,7 +36,6 @@ fn path_env() -> Vec<(String, String)> {
 
 type Bridge = std::thread::JoinHandle<std::io::Result<End>>;
 
-/// A bridge on a thread, joined to the returned stream by two pipes.
 fn in_process(ep: &Endpoint, observe: bool, start: bool) -> (Stream, Bridge) {
     let (client_r, bridge_w) = std::io::pipe().unwrap();
     let (bridge_r, client_w) = std::io::pipe().unwrap();
@@ -64,7 +44,6 @@ fn in_process(ep: &Endpoint, observe: bool, start: bool) -> (Stream, Bridge) {
     (Stream::pipes(client_r, client_w), t)
 }
 
-/// How a bridge on a thread ended; it has to end soon.
 fn bridge_end(t: Bridge) -> End {
     let end = Instant::now() + SOON;
     while !t.is_finished() {
@@ -74,7 +53,6 @@ fn bridge_end(t: Bridge) -> End {
     t.join().unwrap().unwrap()
 }
 
-/// What `work` gives, on a thread of its own so that waiting for it has an end.
 fn soon<T: Send + 'static>(what: &str, work: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = channel();
     std::thread::spawn(move || {
@@ -100,7 +78,6 @@ fn wait_text(s: &RemoteSession, needles: &[&str]) -> String {
     panic!("{needles:?} not on the screen: {text}");
 }
 
-/// A program that shows the line typed to it, the line's end as a keyboard sends it, and what the screen has then.
 #[cfg(unix)]
 fn typed_back() -> (CreateSpec, &'static str, &'static str) {
     (spec("sh", &["-c", "cat"]), "\n", "typed-through-the-bridge")
@@ -112,7 +89,6 @@ fn typed_back() -> (CreateSpec, &'static str, &'static str) {
     (spec("cmd.exe", &["/d", "/v:on", "/c", line]), "\r", "got:typed-through-the-bridge")
 }
 
-/// A program that prints 2000 numbered rows and a last line, then stays.
 #[cfg(unix)]
 fn firehose() -> CreateSpec {
     spec("sh", &["-c", "seq 1 2000; echo END-OF-FIREHOSE; exec sleep 60"])
@@ -124,7 +100,6 @@ fn firehose() -> CreateSpec {
     spec("cmd.exe", &["/d", "/c", line])
 }
 
-/// Attach, typed input and a 2000-row firehose through whatever `c` is connected through; returns a session id.
 fn exercise(c: &Client) -> String {
     let (program, enter, shown) = typed_back();
     let id = c.create(program).unwrap();
@@ -211,8 +186,6 @@ fn a_client_of_another_protocol_version_is_refused_by_the_bridge_itself() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Every byte value, the bytes a text mode would change (CR LF, a lone LF, Ctrl+Z, NUL), and a megabyte without a
-/// pattern.
 fn payload(seed: u64) -> Vec<u8> {
     let mut v: Vec<u8> = (0..=255u8).collect();
     v.extend_from_slice(b"\r\n\n\r\x1a\0\x1a\n\xff\xfe\r\n");
@@ -241,16 +214,12 @@ fn same(what: &str, got: &[u8], want: &[u8]) {
     );
 }
 
-/// What a stand-in for the daemon saw of one bridge: the `Hello` it was handed, the bytes after it, and its end of
-/// the connection.
 struct Served {
     hello: HelloRead,
     up: Vec<u8>,
     stream: Stream,
 }
 
-/// A stand-in for the daemon, listening on `ep` when this returns: it answers the first connection's `Hello` with a
-/// `Welcome`, sends `down` and reads `up` bytes at the same time.
 fn stand_in(ep: &Endpoint, down: Vec<u8>, up: usize) -> Receiver<Served> {
     let listener = Listener::bind(ep).unwrap();
     let (tx, rx) = channel();
@@ -268,7 +237,6 @@ fn stand_in(ep: &Endpoint, down: Vec<u8>, up: usize) -> Receiver<Served> {
     rx
 }
 
-/// What a program writes, read on a thread so that waiting for it has an end.
 struct Output {
     chunks: Receiver<Vec<u8>>,
     held: Vec<u8>,
@@ -288,7 +256,6 @@ impl Output {
         Output { chunks, held: vec![] }
     }
 
-    /// The next `n` bytes; fewer when they did not come within `limit` or the program closed its end.
     fn take(&mut self, n: usize, limit: Duration) -> Vec<u8> {
         let end = Instant::now() + limit;
         while self.held.len() < n {
@@ -301,7 +268,6 @@ impl Output {
         self.held.drain(..n).collect()
     }
 
-    /// Everything up to the program's close of its end, when that comes within `limit`.
     fn rest(&mut self, limit: Duration) -> Option<Vec<u8>> {
         let end = Instant::now() + limit;
         loop {
@@ -314,7 +280,6 @@ impl Output {
     }
 }
 
-/// A started program that is ended with the test, whatever way the test ends.
 struct Running(Child);
 
 impl Drop for Running {
@@ -324,7 +289,6 @@ impl Drop for Running {
     }
 }
 
-/// A bridge reached through a program's standard input and output, after its `Hello` was answered.
 struct Raw {
     program: Running,
     input: Option<std::process::ChildStdin>,
@@ -338,8 +302,6 @@ impl Raw {
     }
 }
 
-/// Starts `cmd` (a bridge on its standard input and output, however it gets there) against the stand-in: a `Hello`
-/// that claims a bridge's mark of its own, then `up` one way while `down` comes the other. Both must arrive whole.
 fn carried(what: &str, cmd: &mut Command, served: &Receiver<Served>, up: &[u8], down: &[u8]) -> (Served, Raw) {
     let mut child = cmd
         .stdin(Stdio::piped())
@@ -380,7 +342,6 @@ fn carried(what: &str, cmd: &mut Command, served: &Receiver<Served>, up: &[u8], 
     (seen, raw)
 }
 
-/// The builds of the program a test starts: the one cargo built, and on Windows a windowed one as well.
 fn programs(dir: &Path) -> Vec<(&'static str, PathBuf)> {
     #[cfg(unix)]
     {
@@ -398,7 +359,6 @@ fn programs(dir: &Path) -> Vec<(&'static str, PathBuf)> {
     }
 }
 
-/// `haetty bridge` of `exe` as a dev instance whose daemon would be at `ep`.
 fn bridge_program(exe: &Path, ep: &Endpoint, dir: &Path) -> Command {
     let mut c = Command::new(exe);
     c.arg("bridge")
@@ -543,9 +503,6 @@ fn the_daemon_s_endpoint_carries_a_write_beside_a_waiting_read_and_ends_with_eit
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A stand-in `ssh.exe` that connects nowhere: it notes its console (its window, the processes on it) and its
-/// arguments in `<exe>.notes`, answers `-G` with a host's values and otherwise first starts itself again without any
-/// flag, as Win32-OpenSSH starts a `ProxyCommand` (that one only notes), then ends with 255 and a line of its own.
 #[cfg(windows)]
 const CONSOLE_NOTING_SSH: &str = r#"using System; using System.IO; using System.Text; using System.Runtime.InteropServices;
 public static class ConsoleNotingSsh {
@@ -636,9 +593,6 @@ fn remote_check_starts_ssh_with_a_console_without_a_window_and_ends_with_ssh_s_l
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// The test sshd of `scripts\e2e\windows\bridge.ps1` (`sshd.ps1`'s fixture), as that script hands it over in
-/// `HAETTY_TEST_SSHD_*`: its client config, a second one whose host sets a `RemoteCommand`, the host, the remote side's
-/// daemon endpoint, bin folder and home, the listener's log, the clients' home and the two ssh clients.
 #[cfg(windows)]
 struct TestSshd {
     config: PathBuf,
@@ -697,7 +651,6 @@ impl TestSshd {
         c
     }
 
-    /// `exe` as the remote side's `haetty` (the first on its login's `PATH`), once the one before has ended.
     fn place(&self, exe: &Path) {
         let to = self.bin.join("haetty.exe");
         let end = Instant::now() + SOON;
@@ -917,8 +870,6 @@ impl Drop for Sshd {
     }
 }
 
-/// An sshd of the test's own on a free port, and an ssh config naming it `test-r` (and `test-no`, the same machine).
-/// The remote login's `HOME`, socket, state and runtime folder are inside `dir`. `None` without sshd.
 #[cfg(unix)]
 fn sshd(dir: &Path) -> Option<Sshd> {
     let daemon = Path::new("/usr/sbin/sshd");
@@ -1109,7 +1060,6 @@ fn through_an_isolated_sshd_the_bridge_serves_a_second_instance() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A command that writes one line on its standard error and ends with 1, as a haetty without `bridge` does.
 #[cfg(unix)]
 fn ends_with_a_line() -> Command {
     let mut old = Command::new("sh");

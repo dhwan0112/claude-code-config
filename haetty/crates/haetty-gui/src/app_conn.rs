@@ -1,7 +1,3 @@
-//! The Connections screen and the sidebar's Tools section in the window (stage P5): Claude Code's files are read by
-//! the daemon of the tab's machine (`Query::GetToolset`, stage R3), and a row's command runs in a new tab of the
-//! project's folder.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -11,18 +7,15 @@ use super::{TabSpec, Win};
 use crate::connview::{self, ConnView, Run};
 use crate::keymap::Chord;
 
-/// How often the active tab's tool list is read again while the sidebar shows it.
 pub(super) const TOOLS_EVERY: Duration = Duration::from_secs(15);
 
 impl Win {
-    /// Asks the daemon of tab `i` for its toolset; the answer comes as `Answer::Toolset`.
     pub(super) fn read_tools(&mut self, i: usize) {
         self.fill_from_last(i);
         let q = haetty_proto::query::Query::GetToolset { session: self.tabs[i].session.id.clone() };
         self.tabs[i].tools_busy = self.ask_tab(i, q);
     }
 
-    /// The active tab's tool list is due: read it (once at a time).
     pub(super) fn tools_tick(&mut self, now: Instant) -> Option<Instant> {
         let i = self.active;
         if self.tabs[i].exited.is_some() {
@@ -80,7 +73,6 @@ impl Win {
         self.recompose();
     }
 
-    /// A key while the Connections screen is shown: nothing reaches the program. True when taken.
     pub(super) fn conn_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.conn_view.as_mut() else { return false };
@@ -99,8 +91,6 @@ impl Win {
         true
     }
 
-    /// Claude Code's command in a new tab of the project's folder (its own integration off: `claude mcp …` takes no
-    /// `--settings`), or a shell tab with the text typed and not run.
     fn run_connection(&mut self, r: Run) {
         let Some(dir) = self.conn_view.as_ref().map(|v| v.folder.clone()) else { return };
         let root = haetty_cc::toolset::project_root(std::path::Path::new(&dir)).to_string_lossy().into_owned();

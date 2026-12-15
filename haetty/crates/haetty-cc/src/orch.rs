@@ -1,8 +1,3 @@
-//! The orchestrator's pieces that the daemon, the GUI, the CLI and the
-//! boundary test share (DESIGN.md §8): the worker report grammar, worker
-//! states, the readiness rule and the one function that sends text to a
-//! worker. Report texts stay in [`Secret`]s: never logged.
-
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -11,15 +6,11 @@ use haetty_proto::RemoteHandle;
 
 use crate::json::Json;
 
-/// Report values longer than this are cut.
 pub const MAX_FIELD: usize = 2000;
-/// Transcript bytes read from the end (fallback only).
 pub const TRANSCRIPT_TAIL: u64 = 256 << 10;
 
 const KEYS: [&str; 5] = ["STATUS", "ARTIFACT", "EVIDENCE", "BLOCKERS", "NEXT_ACTION"];
 
-/// `KEY: rest` on a line, with markdown marks (`#`, `*`, `>`, `-`, spaces)
-/// around the key (ccx's `hook.sh` grammar).
 fn key_line(line: &str) -> Option<(usize, String)> {
     let t = line.trim_start_matches(|c: char| c.is_whitespace() || "#*>-".contains(c));
     for (k, key) in KEYS.iter().enumerate() {
@@ -34,8 +25,6 @@ fn key_line(line: &str) -> Option<(usize, String)> {
     None
 }
 
-/// The worker report in an assistant message, if it has a valid STATUS
-/// (`verified`, `blocked`, `needs_review`; the last STATUS line counts).
 pub fn parse_report(text: &str, at_ms: u64, from_transcript: bool) -> Option<WorkerReport> {
     let mut fields: [Option<String>; 5] = Default::default();
     let mut current: Option<usize> = None;
@@ -53,8 +42,6 @@ pub fn parse_report(text: &str, at_ms: u64, from_transcript: bool) -> Option<Wor
             }
         }
     }
-    // Exactly one value: the template line `verified | blocked | …` is not
-    // a report.
     let status = fields[0].as_deref()?.trim_matches(|c: char| c == '*' || c == '`' || c == '.' || c.is_whitespace());
     let status = status.to_ascii_lowercase();
     if !matches!(status.as_str(), "verified" | "blocked" | "needs_review") {
@@ -75,7 +62,6 @@ pub fn parse_report(text: &str, at_ms: u64, from_transcript: bool) -> Option<Wor
     })
 }
 
-/// A worker's state (DESIGN.md §8.2), never guessed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkerState {
     Running,
@@ -106,8 +92,6 @@ impl WorkerState {
         }
     }
 
-    /// A turn ended without a report while background work it started still runs: Claude Code wakes the worker when
-    /// that work ends (Stop's `background_tasks`).
     pub fn with_background(self, alive: bool, background: u32) -> WorkerState {
         match self {
             WorkerState::NoReport if alive && background > 0 => WorkerState::Background,
@@ -126,7 +110,6 @@ impl WorkerState {
         }
     }
 
-    /// The state as one word, spelled as the report's `STATUS` values (`haetty workers`).
     pub fn key(self) -> &'static str {
         match self {
             WorkerState::NeedsReview => "needs_review",
@@ -135,7 +118,6 @@ impl WorkerState {
         }
     }
 
-    /// The tab mark (grey, in front of the title).
     pub fn glyph(self) -> &'static str {
         match self {
             WorkerState::Running => "…",
@@ -148,17 +130,11 @@ impl WorkerState {
     }
 }
 
-/// Why the orchestrator does not send now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
-    /// No Claude Code report at all (not started, or no integration).
     Unknown,
-    /// No turn has finished yet: Claude Code may still show a start-up
-    /// dialog (folder trust, bypass acceptance), which input could answer.
     NoTurnYet,
-    /// A turn is running: a tool call may be about to ask.
     Busy,
-    /// A permission dialog is open, or a person answered one and the turn has not ended since.
     Asking,
 }
 
@@ -173,7 +149,6 @@ impl Hold {
     }
 }
 
-/// The readiness rule (DESIGN.md §8.4).
 pub fn ready(info: Option<&ClaudeInfo>) -> Result<(), Hold> {
     let i = info.ok_or(Hold::Unknown)?;
     if i.asking {
@@ -188,9 +163,6 @@ pub fn ready(info: Option<&ClaudeInfo>) -> Result<(), Hold> {
     Ok(())
 }
 
-/// Sends `text` and Enter to a worker, as a program (never as the person):
-/// one paste, one Enter — only when [`ready`]. The daemon refuses program
-/// input while a permission question waits, whatever this function saw.
 pub fn send(h: &RemoteHandle, info: Option<&ClaudeInfo>, text: &str) -> Result<(), Hold> {
     ready(info)?;
     let clean: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
@@ -199,8 +171,6 @@ pub fn send(h: &RemoteHandle, info: Option<&ClaudeInfo>, text: &str) -> Result<(
     Ok(())
 }
 
-/// The task prompt given to the worker as its positional argument: the briefing it reads first, and the report its
-/// final message must end with. The report's STATUS is the only part of that message haetty keeps.
 pub fn prompt(id: &str, title: &str, briefing: &str, branch: &str, base: &str) -> String {
     let mut p = format!("haetty task {id}: {title}\n\n");
     p.push_str(&format!("The briefing (scope, related files, when the task is done):\n\n{}\n\n", briefing.trim_end()));
@@ -208,7 +178,6 @@ pub fn prompt(id: &str, title: &str, briefing: &str, branch: &str, base: &str) -
     p
 }
 
-/// The report a worker's final message ends with (DESIGN.md §8.2), as the task prompt asks for it.
 pub const REPORT: &str = "End your final message with exactly this report and nothing after it:\n\n\
      STATUS: verified | blocked | needs_review\n\
      ARTIFACT: <changed files or commits, or the findings>\n\
@@ -218,7 +187,6 @@ pub const REPORT: &str = "End your final message with exactly this report and no
      Never list a check you did not run. If you could not finish, use STATUS: blocked and say why. \
      Use needs_review when the work is done but correctness depends on a judgement you could not verify.\n";
 
-/// `2026-11-06T12:34:56.789Z` → Unix ms (UTC only; else `None`).
 fn iso_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 20 || b[4] != b'-' || b[10] != b'T' || !s.ends_with('Z') {
@@ -232,7 +200,6 @@ fn iso_ms(s: &str) -> Option<u64> {
     } else {
         0
     };
-    // Days from civil (Howard Hinnant).
     let y2 = if mo <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -243,10 +210,6 @@ fn iso_ms(s: &str) -> Option<u64> {
     u64::try_from(((days * 24 + h) * 60 + mi) * 60_000 + sec * 1000 + ms).ok()
 }
 
-/// Fallback when the Stop hook carried no final message: the last
-/// main-chain assistant text in the transcript written at or after
-/// `since_ms` (the turn's start). Only a `.jsonl` file in a `projects`
-/// folder, only its last [`TRANSCRIPT_TAIL`] bytes.
 pub fn transcript_text(path: &str, since_ms: u64) -> Option<String> {
     let p = Path::new(path);
     let in_projects = p.parent()?.parent()?.file_name()? == "projects";
@@ -286,8 +249,6 @@ pub fn transcript_text(path: &str, since_ms: u64) -> Option<String> {
     best
 }
 
-/// Branch-name part from a title: lower-case ASCII letters and digits,
-/// `-` between words, at most 30 characters (`task` when nothing is left).
 pub fn slug(title: &str) -> String {
     let mut s = String::new();
     for c in title.chars() {
@@ -321,16 +282,13 @@ mod tests {
         assert_eq!(r.blockers.0, "none");
         assert_eq!(r.next_action.0, "merge task/t1");
         assert_eq!(WorkerState::of(true, false, Some(&r)), WorkerState::Verified);
-        // The last STATUS line counts; any case; markdown around the value.
         let r = parse_report("STATUS: verified\n...\n> status: `BLOCKED`\nEVIDENCE: x", 0, false).unwrap();
         assert_eq!(r.status, "blocked");
-        // Not a report: unknown value, the template line itself, prose.
         assert!(parse_report("STATUS: done", 0, false).is_none());
         assert!(parse_report("STATUS: verified | blocked | needs_review", 0, false).is_none());
         assert!(parse_report("STATUS: verified.", 0, false).is_some());
         assert!(parse_report("the status is verified", 0, false).is_none());
         assert!(parse_report("", 0, false).is_none());
-        // Field length cap.
         let long = format!("STATUS: needs_review\nARTIFACT: {}", "x".repeat(5000));
         assert_eq!(parse_report(&long, 0, false).unwrap().artifact.0.chars().count(), MAX_FIELD);
     }
@@ -398,7 +356,6 @@ mod tests {
         let since = iso_ms("2026-11-06T10:05:00.000Z").unwrap();
         assert_eq!(transcript_text(f.to_str().unwrap(), since).as_deref(), Some("new\nSTATUS: needs_review"));
         assert_eq!(transcript_text(f.to_str().unwrap(), since + 3_600_000), None, "nothing from this turn yet");
-        // Not a transcript path.
         let other = d.parent().unwrap().parent().unwrap().join("x.jsonl");
         std::fs::write(&other, line("2026-11-06T10:07:00.000Z", false, "STATUS: verified")).unwrap();
         assert_eq!(transcript_text(other.to_str().unwrap(), 0), None);

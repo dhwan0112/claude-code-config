@@ -1,8 +1,3 @@
-//! TEST ONLY: serves a folder as a release over HTTPS on localhost with the TEST-ONLY certificate, for
-//! `scripts/e2e/update.sh` and `scripts/e2e/windows/update.ps1`. Every file of DIR is served at `/r/<name>`;
-//! `manifest.json` is signed with the test key on each (re)load (`/r/manifest.json.minisig`). The port is written to
-//! DIR/port; touching DIR/reload reads the folder again. usage: fake_release_server DIR
-
 use std::time::Duration;
 
 use haetty_update::testkey;

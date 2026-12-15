@@ -1,7 +1,3 @@
-//! Grapheme cluster breaks for mode 2027 (DESIGN.md §10.7): uucode's
-//! `computeGraphemeBreak` (UAX #29 with GB9c and an emoji modifier tailoring),
-//! which libghostty-vt uses, on the classes in `grapheme_table.rs`.
-
 use crate::grapheme_table::CLASSES;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,8 +85,6 @@ fn is_pictographic(g: Gb) -> bool {
     matches!(g, Gb::ExtendedPictographic | Gb::EmojiModifierBase)
 }
 
-/// Is there a break between `a` and `b`? Called in order along a cluster,
-/// keeping `state`.
 pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
     use Gb::*;
     let keeps_emoji = |g: Gb| {
@@ -103,14 +97,12 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
         State::IndicConsonant | State::IndicLinker if !keeps_indic(a) || !keeps_indic(b) => *state = State::Default,
         _ => {}
     }
-    // GB3–GB5
     if a == Cr && b == Lf {
         return false;
     }
     if matches!(a, Control | Cr | Lf) || matches!(b, Control | Cr | Lf) {
         return true;
     }
-    // GB6–GB8: Hangul
     if a == L && matches!(b, L | V | Lv | Lvt) {
         return false;
     }
@@ -120,11 +112,9 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
     if matches!(a, Lvt | T) && b == T {
         return false;
     }
-    // GB9a, GB9b
     if b == SpacingMark || a == Prepend {
         return false;
     }
-    // GB9c: Indic conjuncts
     if a == InCBConsonant {
         if is_indic_extend(b) {
             *state = State::IndicConsonant;
@@ -150,7 +140,6 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
         }
         *state = State::Default;
     }
-    // GB11: emoji ZWJ and modifier sequences
     if is_pictographic(a) {
         if is_extend(b) || b == Zwj {
             *state = State::ExtendedPictographic;
@@ -169,7 +158,6 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
         }
         *state = State::Default;
     }
-    // GB12, GB13: regional indicator pairs
     if a == RegionalIndicator && b == RegionalIndicator {
         if *state == State::Default {
             *state = State::RegionalIndicator;
@@ -178,7 +166,6 @@ pub fn breaks(a: Gb, b: Gb, state: &mut State) -> bool {
         *state = State::Default;
         return true;
     }
-    // GB9
     if is_extend(b) || b == Zwj {
         return false;
     }

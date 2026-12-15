@@ -1,17 +1,3 @@
-//! Windows: remote tabs through a real sshd (design/14 §14.8–§14.9; `scripts/e2e/remote.sh`'s windowless part). The
-//! remote is a second haetty instance on this machine behind the test sshd of `scripts\e2e\windows\sshd.ps1` (Git for
-//! Windows' MSYS sshd on 127.0.0.1, a POSIX login shell); the link is the window's own [`Link`] with the command the
-//! window makes ([`crate::remote::bridge_command`] through Windows' `ssh.exe` on a console without a window), and one
-//! loop plays the window's part around it: the link's outcome and lines, an attached session's end on a lost
-//! connection, the ping, the silence and the retries when they are due (`link_done`, `link_said`, the `Exited` branch,
-//! `links_tick`).
-//!
-//! `scripts\e2e\windows\remote.ps1` owns the fixture and runs this test with the fixture's facts in
-//! `HAETTY_TEST_REMOTE_*`; it does what the test asks for on its standard output (`CMD what`) and answers on the test's
-//! standard input (`DONE what …`): dropping the connections, the listener down and up again, a connection frozen, the
-//! host key changed and back, the login key refused and back. Each check the test passes is a `CHECK` line the script
-//! counts. Without the fixture's facts: one SKIP line.
-
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -79,8 +65,6 @@ impl Fixture {
         Some(f)
     }
 
-    /// Refuses unless every place the test writes or ssh reads lies in the test folder, and `ssh` on `PATH` is the one
-    /// the script named.
     fn guard(&self) {
         let base = PathBuf::from(std::env::var_os("HAETTY_TEST_TMP").expect("HAETTY_TEST_TMP"));
         let config = crate::hosts::config_path().expect("an ssh config");
@@ -135,7 +119,6 @@ fn check(what: &str) {
     println!("CHECK {what}");
 }
 
-/// A session as a remote tab creates it, with `program` and `args`.
 fn tab_spec(program: &str, args: &[&str]) -> CreateSpec {
     CreateSpec {
         program: program.into(),
@@ -156,7 +139,6 @@ fn tab_spec(program: &str, args: &[&str]) -> CreateSpec {
     }
 }
 
-/// What the window's `create_remote` makes of a remote tab's spec.
 fn create_of(t: &TabSpec) -> CreateSpec {
     let args: Vec<&str> = t.args.iter().map(String::as_str).collect();
     CreateSpec { cwd: t.cwd.clone(), ..tab_spec(&t.program, &args) }
@@ -194,16 +176,13 @@ fn ticks(text: &str) -> u64 {
         .unwrap_or(0)
 }
 
-/// A tab of the host: its session id there and, while it shows that session, the attached session.
 struct Tab {
     id: String,
     known: bool,
     session: Option<RemoteSession>,
-    /// The session's handle while it was attached the last time.
     before: Option<RemoteHandle>,
 }
 
-/// The window's part around one host's [`Link`].
 struct Window {
     link: Link,
     command: Box<dyn Fn() -> Command>,
@@ -248,7 +227,6 @@ impl Window {
         self.attempts += 1;
     }
 
-    /// One turn of the window's loop; the remote daemon's sessions when the link came up in it.
     fn turn(&mut self) -> Option<Vec<SessionInfo>> {
         let now = Instant::now();
         let said: Vec<(u64, String, bool)> = self.lines.lock().unwrap()[self.read..].to_vec();
@@ -298,7 +276,6 @@ impl Window {
         up
     }
 
-    /// Turns the loop until `done` says so or `limit` is over; false then.
     fn until(&mut self, limit: Duration, mut done: impl FnMut(&mut Window, Option<Vec<SessionInfo>>) -> bool) -> bool {
         let end = Instant::now() + limit;
         while Instant::now() < end {
@@ -327,7 +304,6 @@ impl Window {
         live.unwrap()
     }
 
-    /// The window's `realize`: each tab without its session attaches its own again when it still runs there.
     fn realize(&mut self, live: &[SessionInfo]) -> Vec<bool> {
         let client = self.link.up().expect("up");
         let mut again = vec![];
@@ -680,8 +656,6 @@ fn remote_tabs_through_the_test_sshd() {
     drop((watched, rc));
 }
 
-/// A remote haetty of another protocol in the remote home's `.local\bin` (where the bridge's words look first): it
-/// answers every `Hello` with the refusal such a haetty's bridge sends.
 fn old_haetty(f: &Fixture, on: bool) {
     let bin = f.home.join(".local").join("bin");
     let script = bin.join("haetty");

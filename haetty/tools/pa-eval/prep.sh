@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# PA evaluation, step 1: a slot folder with its own cargo target, built for both tasks' base commits at the paths the
-# runs and the scoring use (SLOT/repo, SLOT/score), so a run starts warm. Takes a heavy slot.
-#   tools/pa-eval/prep.sh SLOT-NAME          (e.g. slot1; the folder is $PA_EVAL_ROOT/SLOT-NAME, default ~/build/pa-eval)
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../heavy.sh" --label "pa-eval prep $*" -- bash "$0" "$@"
 . "$(dirname "$0")/common.sh"
 S=$PA_ROOT/$1; mkdir -p "$S" "$PA_ROOT/runs"

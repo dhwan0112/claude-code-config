@@ -1,11 +1,3 @@
-//! The permission question reaches the daemon before Claude Code can show
-//! its dialog (DESIGN.md §3.13): PermissionRequest is a synchronous hook, so
-//! Claude Code waits for `haetty hook PermissionRequest` to exit; the hook
-//! exits only after the daemon has handled the report. Here the real binary
-//! runs the hooks in Claude Code's order with fake JSON, and the daemon's
-//! state is read right after each hook process ends. The fake Claude Code: a sh script on Unix, a copy of
-//! powershell.exe named claude.exe on Windows (`haetty_testkit::fake`).
-
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -20,7 +12,6 @@ use haetty_proto::{Client, Role};
 
 const BIN: &str = env!("CARGO_BIN_EXE_haetty");
 
-/// Runs `haetty hook EVENT` with `json` on stdin; returns how long it took.
 fn hook(ep: &Endpoint, session: &str, event: &str, json: &str) -> Duration {
     let t = Instant::now();
     let mut c = Command::new(BIN)
@@ -50,8 +41,6 @@ fn info(c: &Client, id: &str) -> SessionInfo {
     c.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap()
 }
 
-/// A daemon in its own run directory with one session of a fake Claude Code (the integration applies to programs named
-/// claude). The daemon thread ends with the test process.
 fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
     let dir = haetty_testkit::run_dir(name);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -113,27 +102,19 @@ fn permission_request_is_in_the_daemon_before_the_hook_exits() {
     let (dir, ep, gui, id) = fake_claude("permission");
     let path = |p: &Path| p.to_string_lossy().replace('\\', r"\\");
     let mut times = vec![];
-    // Claude Code's order for a Bash call that needs permission: PreToolUse
-    // (all tools, asynchronous) — PermissionRequest (synchronous) — dialog.
     hook(&ep, &id, "PreToolUseAll", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
     times.push(hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#));
-    // The hook process has ended: Claude Code would show the dialog only now.
     let i = info(&gui, &id);
     assert_eq!(i.attention, Attention::Ask, "the question is known before the dialog");
     assert_eq!(i.claude_session, "s");
-    // A late asynchronous PreToolUse report (its hook started before the
-    // question) does not clear it.
     hook(&ep, &id, "PreToolUseAll", r#"{"session_id":"s","tool_name":"Read"}"#);
     assert_eq!(info(&gui, &id).attention, Attention::Ask);
-    // The answer: a person's key clears the mark at once (the GUI's own input); the tool's end does not end the turn,
-    // the turn's end does.
     gui.send(&ClientMsg::Write { session: id.clone(), origin: Origin::Human, bytes: Secret(b"1".to_vec()) }).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     assert_eq!(info(&gui, &id).attention, Attention::None);
     hook(&ep, &id, "PostToolUse", r#"{"session_id":"s","tool_name":"Bash","tool_use_id":"t1"}"#);
     hook(&ep, &id, "Stop", r#"{"session_id":"s"}"#);
     assert_eq!(info(&gui, &id).attention, Attention::Wait);
-    // Edit tool: the synchronous PreToolUse with its file copy.
     let f = dir.join("a.txt");
     std::fs::write(&f, "x\n").unwrap();
     let pre = format!(
@@ -159,8 +140,6 @@ fn permission_request_is_in_the_daemon_before_the_hook_exits() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Sends `m` and says whether the daemon took it (`Denied` while the input is held, K1). Reads the replies up to the
-/// `Synced` of a `Sync` sent after it, so no reply is left over for the next call.
 fn taken(c: &Client, m: ClientMsg) -> bool {
     c.send(&m).unwrap();
     c.send(&ClientMsg::Sync).unwrap();
@@ -181,8 +160,6 @@ fn program_write_taken(c: &Client, id: &str) -> bool {
 
 #[test]
 fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
-    // K1 follow-up (P1b, approved scope): a Stop or StopFailure that started after the question opens the input hold
-    // without a person's input; a mouse button press (not motion, a release or the wheel) clears the mark.
     let (dir, ep, gui, id) = fake_claude("permission-p1b");
     let orch = Client::connect(&ep, Role::Control, "orchestrator").unwrap();
     for end in ["Stop", "StopFailure"] {
@@ -193,13 +170,11 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
         assert!(!program_write_taken(&orch, &id), "{end}: held while the dialog waits");
         hook(&ep, &id, "PostToolUse", r#"{"session_id":"s","tool_name":"Bash"}"#);
         assert!(!program_write_taken(&orch, &id), "{end}: a tool's end is not the turn's end");
-        // Nobody answered in haetty; the turn ended.
         hook(&ep, &id, end, r#"{"session_id":"s"}"#);
         assert_eq!(info(&gui, &id).attention, Attention::Wait, "{end}");
         assert!(program_write_taken(&orch, &id), "{end}: the turn's end opens the hold without a person");
     }
 
-    // A mouse button press is the person's input; motion, a release and the wheel are not.
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
     hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
     let mouse = |action: MouseAction, button: Option<MouseButton>| {
@@ -217,7 +192,6 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
         .unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     assert_eq!(info(&gui, &id).attention, Attention::Ask, "the wheel");
-    // A program's click is not the person's.
     let m = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
     let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Program, mouse: WireMouse::from(&m) };
     assert!(!taken(&orch, click), "a program's click is refused while held");
@@ -226,7 +200,6 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
     assert!(!program_write_taken(&orch, &id), "the answer clears the mark; the hold waits for the turn's end");
     hook(&ep, &id, "Stop", r#"{"session_id":"s"}"#);
     assert!(program_write_taken(&orch, &id));
-    // Another dialog: a right press answers it too.
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
     hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Write"}"#);
     assert_eq!(mouse(MouseAction::Press, Some(MouseButton::Right)), Attention::None, "a right press answers");
@@ -235,7 +208,6 @@ fn turn_end_releases_the_hold_and_a_mouse_press_answers() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A connection as `haetty bridge` makes it (stage R2: a window on another machine): `via: Bridge`.
 fn bridged(ep: &Endpoint, role: Role) -> haetty_proto::transport::Stream {
     use haetty_proto::transport::{dial, Dial};
     use haetty_proto::wire::{read_msg, write_msg, Via, MAGIC, VERSION};
@@ -247,7 +219,6 @@ fn bridged(ep: &Endpoint, role: Role) -> haetty_proto::transport::Stream {
     s
 }
 
-/// [`taken`] over a raw bridged connection.
 fn taken_over(s: &mut haetty_proto::transport::Stream, m: ClientMsg) -> bool {
     use haetty_proto::wire::{read_msg, write_msg};
     write_msg(s, &m).unwrap();
@@ -264,8 +235,6 @@ fn taken_over(s: &mut haetty_proto::transport::Stream, m: ClientMsg) -> bool {
 
 #[test]
 fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none() {
-    // Stage R2 (STAGES "R, T and D", common rules): a remote tab's window speaks to the remote daemon through
-    // `haetty bridge`; the remote daemon holds the input, the Origin travels in the protocol.
     let (dir, ep, gui, id) = fake_claude("permission-r2");
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
     hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
@@ -303,9 +272,6 @@ fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none()
 #[cfg(unix)]
 #[test]
 fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
-    // Stage PH, H1: a shell tab with the integration gets the proxy folder first on PATH and the session's settings
-    // file; a Claude Code started in it reports like a Claude Code tab's, and the permission mark and input hold work
-    // the same; its SessionEnd makes the tab a shell tab again.
     let dir = haetty_testkit::run_dir("permission-proxy");
     let ep = Endpoint(dir.join("rt").join("daemon.sock"));
     let cfg = Config {
@@ -369,10 +335,6 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// The proxy folder on Windows: `claude.exe` and `haetty.exe` there are `haetty-headless.exe` beside the daemon's
-/// `haetty.exe`, so the daemon runs from a folder of the run directory holding both. A test build has no
-/// `haetty-headless.exe` beside `haetty.exe`; the stand-in is a hard link of the debug `haetty.exe` (a console
-/// program, which runs the same `haetty_cc::proxy::main` when started as `claude`).
 #[cfg(windows)]
 #[test]
 fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
@@ -466,11 +428,8 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A shell tab's Claude Code started through the proxy (session `id`): its reports give the same mark and hold as a
-/// Claude Code tab's; its SessionEnd makes the tab a shell tab again, and a second claude is a Claude Code again.
 fn a_proxied_claude_reports(ep: &Endpoint, gui: &Client, id: &str) {
     let id = id.to_string();
-    // A shell tab until its Claude Code reports.
     let orch = Client::connect(ep, Role::Control, "orchestrator").unwrap();
     assert_eq!(info(gui, &id).attention, Attention::None);
     hook(ep, &id, "SessionStart", r#"{"session_id":"11111111-2222-3333-4444-555555555555","source":"startup"}"#);
@@ -492,7 +451,6 @@ fn a_proxied_claude_reports(ep: &Endpoint, gui: &Client, id: &str) {
     );
     let i = info(gui, &id);
     assert!(i.claude_session.is_empty() && i.attention == Attention::None, "a shell tab again: {i:?}");
-    // A second claude in the same shell is a Claude Code again.
     hook(ep, &id, "SessionStart", r#"{"session_id":"66666666-2222-3333-4444-555555555555","source":"startup"}"#);
     hook(ep, &id, "PermissionRequest", r#"{"session_id":"66666666-2222-3333-4444-555555555555","tool_name":"Bash"}"#);
     assert_eq!(info(gui, &id).attention, Attention::Ask);
@@ -500,8 +458,6 @@ fn a_proxied_claude_reports(ep: &Endpoint, gui: &Client, id: &str) {
 
 #[test]
 fn agent_table_and_session_log_are_read_only_queries() {
-    // Stage PH, H2: GetClaude (the agent table) and GetSessionLog (derived event-log lines), on ListSessions' line;
-    // an observe-only client gets them only for an observable session.
     let (dir, ep, gui, id) = fake_claude("permission-agents");
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
     hook(
@@ -547,7 +503,6 @@ fn agent_table_and_session_log_are_read_only_queries() {
     let edit = log.iter().find(|e| e.kind == "edit").unwrap();
     assert!(edit.fields.contains(&("file".to_string(), "lib.rs".to_string())), "the file's name only: {edit:?}");
     assert!(log.iter().all(|e| e.fields.iter().all(|(_, v)| !v.contains("/p/"))), "no paths");
-    // Observe: denied until the person allows observing the session.
     let o = Client::connect(&ep, Role::Observe, "observer").unwrap();
     assert!(o.claude_state(&id).is_err());
     assert!(o.session_log(&id).is_err());
@@ -562,9 +517,6 @@ fn agent_table_and_session_log_are_read_only_queries() {
 
 #[test]
 fn the_sidebar_taking_the_keyboard_leaves_the_question_and_the_hold() {
-    // Stage PI, I2: while the docked sidebar has the keyboard (Ctrl+Shift+E) the window sends the tab nothing; what it
-    // asks the daemon meanwhile are the sidebar's read-only queries. Before, during and after, the question's mark and
-    // the input hold stay as they were.
     let (dir, ep, gui, id) = fake_claude("permission-sidebar-focus");
     let orch = Client::connect(&ep, Role::Control, "orchestrator").unwrap();
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
@@ -591,8 +543,6 @@ fn the_sidebar_taking_the_keyboard_leaves_the_question_and_the_hold() {
 
 #[test]
 fn an_edit_block_redrawn_side_by_side_leaves_the_question_and_the_hold() {
-    // Stage PD: while a permission question shows an edit block, the window reads the edit's patch (`GetPatches`) to
-    // redraw the block. The PreToolUse patch, the queries and the redraw are no answer and open no hold.
     let (dir, ep, gui, id) = fake_claude("permission-inline-diff");
     let orch = Client::connect(&ep, Role::Control, "orchestrator").unwrap();
     let file = dir.join("a.py");

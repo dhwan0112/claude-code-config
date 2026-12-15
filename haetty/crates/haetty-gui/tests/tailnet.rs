@@ -1,7 +1,3 @@
-//! Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `haetty daemon` process (a dev instance in a test
-//! run folder, its settings in a config file there) listens on 127.0.0.2; a fake LocalAPI (a Unix socket answering
-//! `status` and `whois` from fixtures chosen by the peer's address) stands for tailscaled; each client binds a source
-//! address of its own (127.0.0.3 and on), so one address is one kind of peer. Never a real tailscaled.
 #![cfg(unix)]
 
 mod common;

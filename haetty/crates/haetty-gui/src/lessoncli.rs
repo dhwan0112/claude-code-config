@@ -1,7 +1,3 @@
-//! `haetty lesson` (stage PL): the person's notes on corrections, kept in the repository's `.haetty/lessons.tsv`, and
-//! the worker that turns a group of them into a check. Also the parts the window shares: attaching a candidate,
-//! adding a note, a worker's report turning its group encoded.
-
 use std::path::{Path, PathBuf};
 
 use haetty_cc::lessons::{self, Book, Lesson, State};
@@ -15,17 +11,14 @@ pub const LESSON_USAGE: &str = "usage: haetty lesson add TEXT [--group NAME] [--
      [--commit HASH] | list [--json] | show ID | drop ID | move ID GROUP | encode GROUP [--model MODEL] | \
      encoded GROUP --by CHECK [--rule N]";
 
-/// The longest note kept (characters).
 pub const MAX_NOTE: usize = 500;
 
-/// The lessons file for `dir`, and its repository.
 pub fn place(dir: &Path) -> (PathBuf, Option<PathBuf>) {
     (lessons::path_for(dir, &haetty_proto::paths::state_dir()), lessons::repo_root(dir))
 }
 
 pub use haetty_cc::lessons::rules_file;
 
-/// A path as the lessons file keeps it: relative to the repository when it is inside.
 pub fn relative(file: &str, root: Option<&Path>) -> String {
     match root.and_then(|r| Path::new(file).strip_prefix(r).ok()) {
         Some(p) => p.to_string_lossy().replace('\\', "/"),
@@ -33,14 +26,11 @@ pub fn relative(file: &str, root: Option<&Path>) -> String {
     }
 }
 
-/// Whether a candidate is newer than every lesson of `book` (a note written after it hides its mark).
 pub fn candidate_open(c: &Correction, book: &Book) -> bool {
     let at = lessons::utc(c.at_ms);
     book.lessons().all(|l| l.time < at)
 }
 
-/// What a note takes from a candidate: (location, signal, evidence). Evidence only names an edit snapshot of the
-/// session (`edit:ID@SESSION`); the snapshot itself stays in the daemon and may be gone later.
 pub fn from_candidate(c: Option<&Correction>, session: &str, root: Option<&Path>) -> (String, String, String) {
     let Some(c) = c else { return (String::new(), "note".into(), String::new()) };
     let mut at = if c.file.is_empty() { String::new() } else { relative(&c.file, root) };
@@ -65,7 +55,6 @@ fn clean(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_NOTE).collect()
 }
 
-/// Adds a note; returns the lesson and the group's open count.
 pub fn add(path: &Path, n: &Note, now_ms: u64) -> Result<(Lesson, usize), String> {
     let text = clean(&n.text);
     if text.is_empty() {
@@ -92,7 +81,6 @@ pub fn add(path: &Path, n: &Note, now_ms: u64) -> Result<(Lesson, usize), String
     .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The group names of `book`, the newest used first.
 pub fn group_names(book: &Book) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     let all: Vec<&Lesson> = book.lessons().collect();
@@ -109,8 +97,6 @@ fn first_line(s: &str) -> String {
     haetty_cc::msg::first_line(l)
 }
 
-/// Tasks that encode a group of this repository's lessons: a verified report makes the group's open lessons encoded
-/// with the check it names (L3); else the reason is returned to be shown. Returns (group, reason) for the others.
 pub fn sync(path: &Path, tasks: &[Task], list: &[SessionInfo]) -> Vec<(String, String)> {
     let Ok(book) = lessons::read(path) else { return vec![] };
     let mut reasons = vec![];
@@ -154,8 +140,6 @@ pub fn sync(path: &Path, tasks: &[Task], list: &[SessionInfo]) -> Vec<(String, S
     reasons
 }
 
-/// The worker for a group (L3): a task with its own worktree, made the way `haetty handoff --to worktree` makes one;
-/// the first prompt is the summary of the group's notes. Returns the task and its session.
 pub fn encode(
     path: &Path,
     dir: &Path,

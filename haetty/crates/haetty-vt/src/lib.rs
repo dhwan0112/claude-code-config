@@ -1,14 +1,3 @@
-//! haetty's own terminal engine in pure Rust (DESIGN.md §10). It knows
-//! nothing of haetty's sessions or wire types: `haetty-core` wraps it in its
-//! engine trait (feature `native`), and `haetty-vtdiff` compares it with
-//! libghostty-vt — the reference for every behaviour here. Where this file
-//! says "as libghostty", the behaviour was read off libghostty-vt 0.2.2 with
-//! `haetty-vtdiff --probe`.
-//!
-//! Stage E2: the screen, cursor and the usual operations, SGR and colours,
-//! scroll regions, the alternate screen, wide characters, modes, replies to
-//! queries. Encoders and the rest are stage E3.
-
 pub mod color;
 mod format;
 mod grapheme;
@@ -24,7 +13,6 @@ pub use color::{parse_color, parse_palette_entry};
 pub use format::Format;
 pub use width::width;
 
-/// A colour as the program set it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Color {
     #[default]
@@ -33,7 +21,6 @@ pub enum Color {
     Rgb([u8; 3]),
 }
 
-/// Cell attribute bits (the same bits as `haetty_core::CellFlags`).
 pub mod flags {
     pub const BOLD: u16 = 1 << 0;
     pub const ITALIC: u16 = 1 << 1;
@@ -51,19 +38,11 @@ pub struct Style {
     pub fg: Color,
     pub bg: Color,
     pub flags: u16,
-    /// The underline's kind while `flags::UNDERLINE` is set (SGR 4:x, 21),
-    /// 0 otherwise: [`underline`] numbers, as libghostty's `sgr.Attribute.Underline`.
     pub underline: u8,
-    /// The underline colour (SGR 58, 59).
     pub ul: Color,
-    /// The hyperlink (OSC 8), a number in the terminal's table
-    /// (`Terminal::link`); 0 is none. In the pen it is set by OSC 8 only:
-    /// SGR 0 and DECRC keep it, as in libghostty, where it is not part of
-    /// the style.
     pub link: u16,
 }
 
-/// Underline kinds ([`Style::underline`]).
 pub mod underline {
     pub const NONE: u8 = 0;
     pub const SINGLE: u8 = 1;
@@ -73,30 +52,23 @@ pub mod underline {
     pub const DASHED: u8 = 5;
 }
 
-/// A hyperlink's id: the one OSC 8 gave (`id=`), or a number of its own
-/// for each OSC 8 without one (libghostty's implicit ids), so that two links
-/// to the same target stay two.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LinkId {
     Explicit(Box<[u8]>),
     Implicit(u32),
 }
 
-/// A hyperlink (OSC 8) as the program sent it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Link {
     pub id: LinkId,
     pub uri: Box<[u8]>,
 }
 
-/// The hyperlinks cells refer to through their style. 0 is none. Rebuilt
-/// with the style table (`Terminal::compact_styles`), so it stays bounded.
 #[derive(Clone, Debug)]
 struct Links {
     compact_at: usize,
     list: Vec<Option<Link>>,
     ids: std::collections::HashMap<Link, u16>,
-    /// The next implicit id.
     implicit: u32,
 }
 
@@ -107,7 +79,6 @@ impl Links {
         Links { compact_at: Links::COMPACT_AT, list: vec![None], ids: Default::default(), implicit: 0 }
     }
 
-    /// The number of `l`, added if new; 0 when the table is full.
     fn id(&mut self, l: Link) -> u16 {
         if let Some(&i) = self.ids.get(&l) {
             return i;
@@ -131,30 +102,20 @@ pub enum Wide {
     #[default]
     Narrow,
     Wide,
-    /// The second half of a wide character.
     SpacerTail,
-    /// The last column of a row whose wide character went to the next row.
     SpacerHead,
 }
 
-/// One cell of the screen: 8 bytes, `Copy` (DESIGN.md §10.3, §10.9).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cell {
-    /// 0: empty; below 0x110000: that character alone; with the top bit
-    /// set: a grapheme cluster in the terminal's table (`Terminal::text`).
     content: u32,
-    /// The style, a number in the terminal's table (`Terminal::style`);
-    /// 0 is the default style.
     pub style: u16,
     pub wide: Wide,
-    /// Written under SPA or DECSCA: erasure that respects protection
-    /// leaves it.
     pub protected: bool,
 }
 
 const CLUSTER: u32 = 0x8000_0000;
 
-/// Runs of printable ASCII at least this long skip vte (`Terminal::feed`).
 const ASCII_RUN: usize = 8;
 
 impl Cell {
@@ -170,47 +131,31 @@ impl Cell {
 #[derive(Clone, Debug, Default)]
 struct Line {
     cells: Vec<Cell>,
-    /// The line continues on the next one (soft wrap).
     wrapped: bool,
-    /// Changed since the frontend last took the changes (`take_dirty`).
     dirty: bool,
-    /// The line continues the one above (libghostty's `wrap_continuation`,
-    /// cleared on its own by line insertion and deletion).
     cont: bool,
 }
 
 impl Line {
-    /// A line of `blank` cells (see `Styles::blank`).
     fn new(cols: u16, blank: Cell) -> Line {
         Line { cells: vec![blank; cols as usize], wrapped: false, dirty: true, cont: false }
     }
 }
 
-/// An erased cell of style `id`, which is a background-only style (see
-/// `Styles::blank`).
 fn blank(id: u16) -> Cell {
     Cell { content: 0, style: id, wide: Wide::Narrow, protected: false }
 }
 
-/// The styles cells refer to by number (DESIGN.md §10.9). 0 is the default
-/// style. The table only grows; `Terminal::compact_styles` rebuilds it from
-/// the styles still in use when it gets large, so it stays bounded.
 #[derive(Clone, Debug)]
 struct Styles {
-    /// Compact when the table reaches this size.
     compact_at: usize,
-    /// The last style looked up and its number (the pen rarely changes),
-    /// and the last erased form.
     last: (Style, u16),
     last_blank: (Color, u16),
     list: Vec<Style>,
-    /// Per style: the number of its erased form (background only).
     erased: Vec<u16>,
     ids: std::collections::HashMap<Style, u16, std::hash::BuildHasherDefault<FxHasher>>,
 }
 
-/// A small fast hasher for the style table (as rustc's FxHasher); styles
-/// come from the program's output, but a collision costs only time.
 #[derive(Default)]
 struct FxHasher(u64);
 
@@ -235,7 +180,6 @@ impl std::hash::Hasher for FxHasher {
 }
 
 impl Styles {
-    /// Compaction happens above this many styles.
     const COMPACT_AT: usize = 0xc000;
 
     fn new() -> Styles {
@@ -249,8 +193,6 @@ impl Styles {
         }
     }
 
-    /// The number of `s`, added if new. A full table (65 535 styles, which
-    /// compaction had no room to free) gives the erased form instead.
     fn id(&mut self, s: Style) -> u16 {
         if self.last.0 == s {
             return self.last.1;
@@ -259,8 +201,6 @@ impl Styles {
             self.last = (s, i);
             return i;
         }
-        // The erased form is the default style when the background is the default one: it is always id 0
-        // (`Styles::new` and `compact_styles` keep it first), so the table is not searched for it.
         let eid = if s.bg == Color::Default {
             Some(0)
         } else {
@@ -286,7 +226,6 @@ impl Styles {
         self.list.get(id as usize).copied().unwrap_or_default()
     }
 
-    /// An erased cell in the pen's background (as libghostty).
     fn blank(&mut self, pen: Style) -> Cell {
         if self.last_blank.0 == pen.bg {
             return blank(self.last_blank.1);
@@ -298,7 +237,6 @@ impl Styles {
         blank(id)
     }
 
-    /// The erased form of a cell's style.
     fn erased(&self, id: u16) -> u16 {
         self.erased.get(id as usize).copied().unwrap_or(0)
     }
@@ -307,7 +245,6 @@ impl Styles {
         self.get(id).bg == Color::Default
     }
 
-    /// Memory the table takes (for measurements).
     pub(crate) fn bytes(&self) -> usize {
         self.list.capacity() * (std::mem::size_of::<Style>() + 2)
             + self.ids.capacity() * (std::mem::size_of::<Style>() + 2 + 8)
@@ -326,17 +263,11 @@ pub enum CursorShape {
 struct Cursor {
     x: u16,
     y: u16,
-    /// Written in the last column: the next character wraps first.
     pending_wrap: bool,
     style: Style,
-    /// G0–G3: b'B' ASCII, b'0' DEC special graphics.
     charsets: [u8; 4],
-    /// Which of G0–G3 is in GL (SI/SO).
     gl: u8,
-    /// DECSCUSR's shape; it goes with the cursor (saved, restored, copied
-    /// between screens), as in libghostty.
     shape: CursorShape,
-    /// SPA / DECSCA: characters written now are protected.
     protected: bool,
 }
 
@@ -351,12 +282,8 @@ struct Screen {
     lines: Vec<Line>,
     cursor: Cursor,
     saved: Option<Saved>,
-    /// Kitty keyboard flags stack (each screen has its own).
     kitty: Vec<u8>,
-    /// The last protection set: 0 none yet, 1 ISO (SPA: erasure respects
-    /// it), 2 DEC (DECSCA: only selective erasure does). Never back to 0.
     protected_mode: u8,
-    /// Kitty graphics images and placements (each screen has its own).
     gfx: kitty::Storage,
 }
 
@@ -373,7 +300,6 @@ impl Screen {
     }
 }
 
-/// Things the program caused that the frontend should know.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
     Bell,
@@ -382,7 +308,6 @@ pub enum Event {
     ClipboardWrite(String),
 }
 
-/// Modes kept as state (DEC private unless noted).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Modes {
     pub app_cursor_keys: bool,
@@ -409,26 +334,14 @@ pub struct Modes {
     pub alt_screen: bool,
     pub cursor_blink: bool,
     pub app_keypad: bool,
-    /// DECLRMM (69): left/right margins allowed (DECSLRM itself is not implemented).
     pub lr_margins: bool,
-    /// Other modes libghostty knows, kept for DECRQM only (`OTHER_MODES`).
     pub other: [bool; OTHER_MODES.len()],
-    /// 47, 1047 and 1049 as set (DECRQM reports each).
     pub alt_modes: [bool; 3],
-    /// xterm modifyOtherKeys state 2 (`CSI > 4 ; 2 m`).
     pub modify_other_keys_2: bool,
-    /// Mouse reporting as libghostty keeps it, one value each (the last mode
-    /// set wins; resetting any goes back to none / X10): event 0 none, 1 X10,
-    /// 2 normal, 3 button, 4 any; format 0 X10, 1 UTF-8, 2 SGR, 3 urxvt,
-    /// 4 SGR pixels.
     pub mouse_event: u8,
     pub mouse_format: u8,
 }
 
-/// Modes libghostty answers DECRQM for that haetty-vt only keeps (no
-/// behaviour), with their defaults: DECCOLM, DECSCLM, DECARM, 80/132,
-/// reverse wrap, DECBKM, alternate scroll, the meta/alt keys, extended
-/// reverse wrap, 1048's save state.
 pub const OTHER_MODES: [(u16, bool); 12] = [
     (3, false),
     (4, false),
@@ -482,29 +395,23 @@ impl Default for Modes {
 }
 
 impl Modes {
-    /// As libghostty's `mouse_tracking`: any of the four modes set (the
-    /// encoder goes by `mouse_event`, which only the last one sets).
     pub fn mouse_tracking(&self) -> bool {
         self.mouse_x10 || self.mouse_normal || self.mouse_button || self.mouse_any
     }
 
-    /// A mode from `OTHER_MODES` (DECRQM-only modes).
     pub fn other(&self, mode: u16) -> bool {
         OTHER_MODES.iter().position(|m| m.0 == mode).is_some_and(|i| self.other[i])
     }
 }
 
-/// The colours a session starts with (the theme).
 #[derive(Clone, Copy, Debug)]
 pub struct Colors {
     pub fg: [u8; 3],
     pub bg: [u8; 3],
-    /// Colours 0–15; `None`: libghostty's built-in ones.
     pub palette: Option<[[u8; 3]; 16]>,
     pub cursor: Option<[u8; 3]>,
 }
 
-/// libghostty-vt's built-in colours 0–15.
 pub const DEFAULT_16: [[u8; 3]; 16] = [
     [0x1d, 0x1f, 0x21],
     [0xcc, 0x66, 0x66],
@@ -524,7 +431,6 @@ pub const DEFAULT_16: [[u8; 3]; 16] = [
     [0xea, 0xea, 0xea],
 ];
 
-/// The 256-colour palette: 0–15 given, then xterm's 6×6×6 cube and grey ramp.
 pub fn palette256(p16: &[[u8; 3]; 16]) -> [[u8; 3]; 256] {
     let mut p = [[0u8; 3]; 256];
     p[..16].copy_from_slice(p16);
@@ -545,34 +451,19 @@ pub struct Options {
     pub cell_width: u16,
     pub cell_height: u16,
     pub colors: Colors,
-    /// `None`: unknown.
     pub dark: Option<bool>,
     pub xtversion: String,
-    /// Scrollback limit in bytes.
     pub scrollback_limit: usize,
 }
 
-/// libghostty behaviours haetty-vt does not follow (it follows ECMA-48 and
-/// xterm there), each switchable for vtdiff's KNOWN check only: with the
-/// switch on, a difference the entry explains must vanish
-/// (docs/vtdiff/known.md). Nothing else sets them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Compat(pub u16);
 
 impl Compat {
-    /// TBC 0 toggles the stop at the cursor instead of clearing it.
     pub const TBC_TOGGLE: Compat = Compat(1);
-    /// Under origin mode CHA, HPA and HPR also move the cursor down by the
-    /// scroll region's top.
     pub const ORIGIN_COLUMN_MOVES_ROW: Compat = Compat(2);
-    /// Under origin mode VPA and VPR also move the cursor right by the left
-    /// margin, and VPR down by the region's top (libghostty's setCursorPos
-    /// with the current column/row).
     pub const ORIGIN_ROW_MOVES_COLUMN: Compat = Compat(4);
-    /// A print into the last column sets the pending wrap with autowrap
-    /// (DECAWM) off too; it acts once autowrap is on again.
     pub const PENDING_WRAP_WITHOUT_AUTOWRAP: Compat = Compat(8);
-    /// For vtdiff's self-test: CUF moves one column too far.
     pub const SELFTEST_BREAK: Compat = Compat(0x8000);
     const NAMES: &[(&str, Compat)] = &[
         ("tbc-toggle", Compat::TBC_TOGGLE),
@@ -606,16 +497,11 @@ pub struct Terminal {
     primary: Screen,
     alt: Screen,
     scrollback: VecDeque<Line>,
-    /// Lines dropped from the top of the scrollback (its limit, ED 3) since the start.
     dropped: u64,
-    /// A DECRQSS request (`DCS $ q …`) while its DCS lasts: its bytes, at most three.
     decrqss: Option<Vec<u8>>,
-    /// SGR parameters of the sequence being dispatched (reused between SGR sequences).
     sgr_params: SgrParams,
-    /// The scroll region, 0-based, inclusive.
     top: u16,
     bottom: u16,
-    /// Left and right margins (DECSLRM, with DECLRMM; DESIGN.md §10.9).
     left: u16,
     right: u16,
     tabs: Vec<bool>,
@@ -631,41 +517,23 @@ pub struct Terminal {
     xtversion: String,
     parser: vte::Parser,
     pre: Scanner,
-    /// SS2/SS3: the next character from G2/G3.
     single_shift: Option<u8>,
-    /// What REP repeats.
     last_char: Option<char>,
-    /// The C1 control vte is executing came as a raw byte (see `execute`).
     raw_c1: bool,
-    /// The C0 control vte is executing is in the ground state (see `execute`).
-    /// Parameters of the CSI being dispatched as libghostty counts them:
-    /// `CSI s` has none, `CSI 0 s` and `CSI ; s` one, `CSI 5 ; B` one
-    /// (vte would say 1, 1, 2 and 2).
     csi_count: usize,
     csi_colon: bool,
-    /// Its parameter bytes.
     csi_raw: Vec<u8>,
     replies: Vec<u8>,
     events: Vec<Event>,
-    /// Lines of scrollback the viewport is above the live screen.
     viewport: usize,
-    /// Grapheme clusters cells refer to (`Cell::content` with the top bit),
-    /// each once.
     clusters: Vec<Box<str>>,
-    /// The styles cells refer to (`Cell::style`).
     styles: Styles,
-    /// The hyperlinks styles refer to (`Style::link`).
     links: Links,
-    /// The page the pen's hyperlink was (re-)added on (`renew_link`).
     link_page: usize,
     cluster_ids: std::collections::HashMap<Box<str>, u32>,
-    /// What the scrollback holds and may hold, in bytes (as Ghostty's
-    /// `scrollback-limit`; DESIGN.md §10.3).
     sb_bytes: usize,
     sb_limit: usize,
-    /// XTSAVE: DEC private modes saved, for XTRESTORE.
     saved_modes: std::collections::HashMap<u16, bool>,
-    /// Every row counts as changed (see `take_dirty`).
     all_dirty: bool,
 }
 
@@ -725,23 +593,13 @@ impl Terminal {
     pub fn feed(&mut self, bytes: &[u8]) {
         self.compact_styles();
         let mut parser = std::mem::take(&mut self.parser);
-        // vte 0.15 loses a character when a call completes the character the
-        // last one ended in and goes on to another character and the start
-        // of one more within its first bytes (`advance_partial_utf8` counts
-        // every valid byte after the completed character as consumed). So the
-        // bytes that complete it go to vte on their own first.
         let k = self.pre.continuation(bytes);
         if k > 0 {
             parser.advance(self, &bytes[..k]);
         }
-        // The scanner sees what vte does not tell: APC strings (vte skips
-        // them; the kitty graphics ones are answered here, in order with the
-        // replies around them) and whether a CSI had parameter bytes at all.
         let mut start = k;
         let mut i = 0;
         while i < bytes.len() {
-            // A run of CSI parameter bytes (digits, `;`, `:`) has no action of its own: the scanner takes it in
-            // one step (`csi_params`, the same as `byte` for each of them).
             if self.pre.state == Scanner::CSI {
                 let run = bytes[i..].iter().take_while(|b| matches!(b, b'0'..=b'9' | b';' | b':')).count();
                 if run > 0 {
@@ -750,9 +608,6 @@ impl Terminal {
                     continue;
                 }
             }
-            // A run of printable ASCII in the ground state is written here
-            // directly (`print_ascii`, E5c): vte would hand it over one
-            // character at a time, and leaves no state for it.
             if i >= start && self.pre.state == Scanner::GROUND && self.pre.utf8_need == 0 {
                 let run = bytes[i..].iter().take_while(|b| (0x20..=0x7e).contains(*b)).count();
                 if run >= ASCII_RUN {
@@ -802,7 +657,6 @@ impl Terminal {
                     start = i + 1;
                 }
                 Pre::Osc => {
-                    // vte dispatches on this byte: `osc` is this OSC's.
                     parser.advance(self, &bytes[start..=i]);
                     start = i + 1;
                 }
@@ -818,8 +672,6 @@ impl Terminal {
         self.parser = parser;
     }
 
-    /// An APC string (or SOS / PM: libghostty reads them the same way):
-    /// kitty graphics commands (`G…`, see `kitty`).
     fn apc_dispatch(&mut self, apc: &[u8]) {
         kitty::apc(self, apc);
     }
@@ -848,7 +700,6 @@ impl Terminal {
         (self.fg, self.bg, self.cursor_color)
     }
 
-    /// A colour as RGB, or `None` for the default.
     pub fn resolve(&self, c: Color) -> Option<[u8; 3]> {
         match c {
             Color::Default => None,
@@ -857,26 +708,18 @@ impl Terminal {
         }
     }
 
-    /// A cell's style (`Cell::style` is its number in the table).
     pub fn style(&self, c: &Cell) -> Style {
         self.styles.get(c.style)
     }
 
-    /// Distinct styles in the table and the bytes the table takes.
     pub fn style_table(&self) -> (usize, usize) {
         (self.styles.list.len(), self.styles.bytes())
     }
 
-    /// A style's hyperlink (`Style::link`).
     pub fn link(&self, id: u16) -> Option<&Link> {
         self.links.get(id)
     }
 
-    /// Rebuilds the style table from the styles cells still use, once it
-    /// is large (DESIGN.md §10.9): styles of rows gone from the scrollback
-    /// go. If nearly all are in use, the next attempt waits until half the
-    /// room left is taken. The hyperlinks go the same way: those of the
-    /// styles kept and of the pens (and saved cursors) stay.
     fn compact_styles(&mut self) {
         if self.styles.list.len() < self.styles.compact_at && self.links.list.len() < self.links.compact_at {
             return;
@@ -888,7 +731,6 @@ impl Terminal {
                 used[c.style as usize] = true;
             }
         }
-        // The hyperlinks still referred to.
         let mut lused = vec![false; self.links.list.len()];
         for (s, &u) in self.styles.list.iter().zip(&used) {
             if u {
@@ -945,7 +787,6 @@ impl Terminal {
         self.links.compact_at = Links::COMPACT_AT.max(n + (u16::MAX as usize - n) / 2);
     }
 
-    /// See [`Compat`]: for vtdiff only.
     pub fn set_compat(&mut self, c: Compat) {
         self.compat = c;
     }
@@ -979,22 +820,16 @@ impl Terminal {
         }
     }
 
-    /// The cursor on the visible screen (`None` while the viewport is
-    /// scrolled back past it).
     pub fn cursor(&self) -> Option<(u16, u16)> {
         let c = self.screen_ref().cursor;
         let y = c.y as usize + self.viewport;
         (y < self.rows as usize).then_some((c.x, y as u16))
     }
 
-    /// A cell of the visible viewport.
-    /// A cell of the visible viewport (scrollback rows keep no trailing
-    /// blanks: past their end a cell is blank).
     pub fn cell(&self, x: u16, y: u16) -> Cell {
         self.view_line(y).cells.get(x as usize).copied().unwrap_or_default()
     }
 
-    /// A cell's text (empty for an empty cell).
     pub fn text(&self, c: &Cell) -> String {
         match c.content {
             0 => String::new(),
@@ -1015,7 +850,6 @@ impl Terminal {
         }
     }
 
-    /// The cell's text with `c` after it, as the cell's new content.
     fn joined(&mut self, cell: &Cell, c: char) -> u32 {
         let mut t = self.text(cell);
         t.push(c);
@@ -1029,18 +863,12 @@ impl Terminal {
         id | CLUSTER
     }
 
-    /// A line goes to the scrollback: a hard line end loses its trailing
-    /// blanks; the oldest lines go while the scrollback is over its limit.
     fn push_scrollback(&mut self, mut l: Line) {
         if !l.wrapped {
             while l.cells.last().is_some_and(|c| *c == Cell::default()) {
                 l.cells.pop();
             }
         }
-        // A copy of its own size, not `shrink_to_fit`: shrinking the row's
-        // block in place leaves holes a new row's block does not fit, and
-        // with short lines the process kept about three times the
-        // scrollback limit (E5c: 37 MB for a 12 MB limit, one session).
         if l.cells.capacity() > l.cells.len() {
             l.cells = l.cells.as_slice().to_vec();
         }
@@ -1058,7 +886,6 @@ impl Terminal {
         self.viewport = self.viewport.min(self.scrollback.len());
     }
 
-    /// Bytes the scrollback holds now.
     pub fn scrollback_bytes(&self) -> usize {
         self.sb_bytes
     }
@@ -1072,23 +899,18 @@ impl Terminal {
         }
     }
 
-    /// Rows the viewport is above the live screen.
     pub fn viewport_offset(&self) -> usize {
         self.viewport
     }
 
-    /// Lines dropped from the top of the scrollback since the start.
     pub fn dropped(&self) -> u64 {
         self.dropped
     }
 
-    /// The viewport row `y` goes on in the next one (a soft wrap).
     pub fn view_wrapped(&self, y: u16) -> bool {
         self.view_line(y).wrapped
     }
 
-    /// The line `i` of the scrollback and the live screen together (0 is the oldest kept): its cells' text and
-    /// width, and whether it wraps. Scrollback lines keep no trailing blanks.
     pub fn screen_line(&self, i: u64) -> Option<(Vec<(String, Wide)>, bool)> {
         let sb = self.scrollback_rows();
         let l =
@@ -1135,13 +957,6 @@ impl Terminal {
         &mut self.scr().cursor
     }
 
-    // ----------------------------------------------------------- resize
-
-    /// A new size. As libghostty (`PageList.resize`): with wider columns the
-    /// lines reflow first and the rows change after, with narrower ones the
-    /// other way round; lines reflow only on the primary screen and only
-    /// while autowrap is on. The cursor and the saved cursor follow their
-    /// cells; one that ends in the scrollback goes to the top left.
     pub fn resize(&mut self, cols: u16, rows: u16, cell_width: u16, cell_height: u16) {
         self.all_dirty = true;
         let (cols, rows) = (cols.max(1), rows.max(1));
@@ -1151,19 +966,15 @@ impl Terminal {
         }
         let (old_cols, old_rows) = (self.cols, self.rows);
         let reflow = self.modes.autowrap;
-        // As libghostty, a resize ends synchronized output.
         self.modes.sync_output = false;
-        // Primary screen, with its scrollback.
         let mut sb = std::mem::take(&mut self.scrollback);
         let before = sb.len() as i64;
         resize_screen(&mut self.primary, Some(&mut sb), old_cols, old_rows, cols, rows, reflow, &self.styles);
-        // Kitty placements stay with their rows (not with reflowed text).
         self.primary.gfx.resized(sb.len() as i64 - before, cols);
         self.sb_bytes = 0;
         for l in sb {
             self.push_scrollback(l);
         }
-        // Alternate screen: no reflow, no scrollback.
         resize_screen(&mut self.alt, None, old_cols, old_rows, cols, rows, false, &self.styles);
         self.alt.gfx.resized(0, cols);
         self.cols = cols;
@@ -1188,10 +999,6 @@ impl Terminal {
         self.reply(format!("\x1b[48;{r};{c};{ph};{pw}t").as_bytes());
     }
 
-    // ---------------------------------------------------------- writing
-
-    /// The DECRQSS answer (the newest Ghostty, dcs.zig): `1` for SGR, DECSTBM, DECSCUSR and DECSLRM (the last
-    /// only with left and right margins on); `0` for anything else.
     fn decrqss_reply(&mut self, req: &[u8]) {
         let body = match req {
             b"m" => Some(self.sgr_report()),
@@ -1218,8 +1025,6 @@ impl Terminal {
         self.reply(reply.as_bytes());
     }
 
-    /// The pen's SGR as DECRQSS reports it (the newest Ghostty, Terminal.printAttributes): `0`, the attributes
-    /// in its order, the foreground, the background, and `m`.
     fn sgr_report(&self) -> String {
         let pen = self.screen_ref().cursor.style;
         let f = pen.flags;
@@ -1239,7 +1044,6 @@ impl Terminal {
             }
         }
         if f & flags::UNDERLINE != 0 {
-            // Underline kinds other than single keep their number (4:N).
             if pen.underline > 1 {
                 s.push_str(&format!(";4:{}", pen.underline));
             } else {
@@ -1274,29 +1078,20 @@ impl Terminal {
         l
     }
 
-    /// Rows `top..=bottom` moved (scrolling, inserted or deleted lines).
     fn moved(&mut self, top: u16, bottom: u16) {
         for l in &mut self.scr().lines[top as usize..=bottom as usize] {
             l.dirty = true;
         }
     }
 
-    /// As libghostty's insert/delete lines: shifted rows lose their soft
-    /// wraps, and a spacer head at the end becomes a plain cell.
     fn wrap_flags(&self, top: u16, bottom: u16) -> Vec<(bool, bool)> {
         self.screen_ref().lines[top as usize..=bottom as usize].iter().map(|l| (l.wrapped, l.cont)).collect()
     }
 
-    /// Wrap flags after rows `top..=bottom` shifted by `n` (IL or DL; SU
-    /// and SD of a region), as libghostty's
-    /// insertLines/deleteLines: a row that moved, or that another row moved
-    /// into, loses its wrap and continuation (and a spacer head at its end);
-    /// a row only cleared keeps its flags.
     fn shift_flags(&mut self, top: u16, bottom: u16, n: u16, old: &[(bool, bool)]) {
         let rem = bottom - top + 1;
         let n = n.min(rem);
         for k in 0..rem {
-            // Moved from (DL: below n; IL: above rem - n) or into: the same rows.
             let moved = k < rem - n || k >= n;
             let l = self.line(top + k);
             if moved && n < rem {
@@ -1313,9 +1108,6 @@ impl Terminal {
         }
     }
 
-    /// Which rows of the viewport changed since the last call (as
-    /// libghostty's render state keeps them); every row after a resize, a
-    /// screen switch, a viewport scroll or new colours.
     pub fn take_dirty(&mut self) -> Vec<bool> {
         let all = std::mem::take(&mut self.all_dirty) || self.viewport > 0;
         let rows = self.rows as usize;
@@ -1326,11 +1118,6 @@ impl Terminal {
         out
     }
 
-    /// A run of printable ASCII (see `feed`): the same as printing each
-    /// character, with the cells of one row written at once. Anything
-    /// unusual for a character — insert mode, a single shift, the DEC
-    /// graphics set, a hyperlink, a wide character or its half in the way —
-    /// takes the general path for it.
     fn print_ascii(&mut self, run: &[u8]) {
         let mut k = 0;
         while k < run.len() {
@@ -1378,18 +1165,12 @@ impl Terminal {
         }
     }
 
-    /// The page of libghostty's page list the next print lands on, as the
-    /// dump models it (`format::rows_per_page`, counted from the top).
     fn cursor_page(&self) -> usize {
         let base = if self.modes.alt_screen { 0 } else { self.scrollback.len() };
         let c = self.screen_ref().cursor;
         (base + c.y as usize + c.pending_wrap as usize) / format::rows_per_page(self.cols)
     }
 
-    /// libghostty re-adds the pen's hyperlink when the cursor goes to another
-    /// page (`cursorChangePin`) and on a resize: a link without an id gets a
-    /// new one then (`startHyperlink(uri, null)`), so its cells on either
-    /// side are two links (HTML dumps show `</a><a …>`).
     fn renew_link(&mut self, resized: bool) {
         let l = self.screen_ref().cursor.style.link;
         if l == 0 {
@@ -1415,8 +1196,6 @@ impl Terminal {
         }
         let w = width(c);
         if w == 0 {
-            // Under 2027 a zero-width character that starts a cluster is
-            // dropped (as libghostty).
             if !self.modes.grapheme_cluster {
                 self.combine(c);
             }
@@ -1436,19 +1215,14 @@ impl Terminal {
         if self.scr().cursor.pending_wrap && autowrap {
             self.wrap_line();
         }
-        // As libghostty: printing stops at the right margin, unless the
-        // cursor is already right of it.
         let right_limit = if self.scr().cursor.x > self.right { cols } else { self.right + 1 };
         let mut w = w;
         if w == 2 && right_limit - self.left < 2 {
-            // No room for a wide character at all: an empty cell.
             w = 0;
         } else if w == 2 && self.scr().cursor.x + 1 >= right_limit {
             if !autowrap {
                 return;
             }
-            // As libghostty: a spacer in the last column (an empty cell at a
-            // right margin), then the next row.
             let (x, y) = (self.scr().cursor.x, self.scr().cursor.y);
             let pen = self.scr().cursor.style;
             let style = self.styles.id(pen);
@@ -1462,8 +1236,6 @@ impl Terminal {
             (c.x, c.y, c.style)
         };
         let style = self.styles.id(style);
-        // Without autowrap there is no pending wrap (xterm); libghostty sets
-        // it anyway (`Compat::PENDING_WRAP_WITHOUT_AUTOWRAP`).
         let wrap_next = autowrap || self.compat.has(Compat::PENDING_WRAP_WITHOUT_AUTOWRAP);
         if w == 0 {
             self.print_clears_head(x, y, Wide::Narrow);
@@ -1480,8 +1252,6 @@ impl Terminal {
         if self.modes.insert && x + (w as u16) < cols {
             self.insert_blanks(x, y, w as u16);
         }
-        // Over a narrow cell a narrow character needs neither (the common
-        // case, kept short).
         if w == 2 || self.screen_ref().lines[y as usize].cells[x as usize].wide != Wide::Narrow {
             self.print_clears_head(x, y, if w == 2 { Wide::Wide } else { Wide::Narrow });
             self.clear_wide_halves(x, y);
@@ -1506,11 +1276,6 @@ impl Terminal {
         }
     }
 
-    /// Mode 2027, as libghostty's `print`: a character that does not start a
-    /// new grapheme cluster joins the cell before the cursor, which becomes
-    /// wide (VS16, a part that has width of its own) or narrow (VS15). True
-    /// when the character was taken (joined, or dropped as a variation
-    /// selector the base does not have).
     fn cluster(&mut self, c: char) -> bool {
         let (cols, autowrap) = (self.cols, self.modes.autowrap);
         let cur = self.scr().cursor;
@@ -1545,7 +1310,6 @@ impl Terminal {
             return false;
         }
         let pen = self.scr().cursor.style;
-        // Where the cluster is now (it moves when it wraps).
         let (mut cx, mut cy) = (px, cur.y);
         if matches!(c, '\u{fe0e}' | '\u{fe0f}') && !width::vs_base_2027(prev) {
             return true;
@@ -1563,7 +1327,6 @@ impl Terminal {
                     if !autowrap {
                         return true;
                     }
-                    // No room: the cluster goes to the next row, wide.
                     let old = self.line(cur.y).cells[px as usize];
                     let pen_id = self.styles.id(pen);
                     let head_style = if text.chars().count() > 1 { old.style } else { pen_id };
@@ -1613,8 +1376,6 @@ impl Terminal {
         true
     }
 
-    /// A zero-width character joins the cell before the cursor (dropped at
-    /// the start of a row, as libghostty).
     fn combine(&mut self, c: char) {
         let cur = self.scr().cursor;
         let x = if cur.pending_wrap {
@@ -1632,8 +1393,6 @@ impl Terminal {
         if l.cells[i].is_empty() {
             return;
         }
-        // A variation selector only after a character that has one (as
-        // libghostty: the table is read off it).
         let cell = l.cells[i];
         if matches!(c, '\u{fe0e}' | '\u{fe0f}') && !self.first_char(&cell).is_some_and(width::vs_base) {
             return;
@@ -1642,9 +1401,6 @@ impl Terminal {
         self.line(cur.y).cells[i].content = joined;
     }
 
-    /// Printing over a wide character or its tail in the first two columns
-    /// turns the row above's spacer head back into a blank, as libghostty's
-    /// `printCell` (whether or not that character came from there).
     fn print_clears_head(&mut self, x: u16, y: u16, new: Wide) {
         if y == 0 || x > 1 || x >= self.cols {
             return;
@@ -1660,14 +1416,11 @@ impl Terminal {
         }
     }
 
-    /// Writing over half of a wide character clears the other half.
     fn clear_wide_at(&mut self, x: u16, y: u16) {
         let i = x as usize;
         if i >= self.cols as usize {
             return;
         }
-        // A wide character in the first column that came from the row above:
-        // that row's spacer head goes too.
         if i == 0 && y > 0 && self.screen_ref().lines[y as usize].cells[0].wide == Wide::Wide {
             if let Some(c) = self.line(y - 1).cells.last_mut() {
                 if c.wide == Wide::SpacerHead {
@@ -1689,7 +1442,6 @@ impl Terminal {
             Wide::SpacerTail if i > 0 => i - 1,
             _ => return,
         };
-        // In the pen's background, as libghostty.
         let pen = self.scr().cursor.style;
         let bk_pen = self.styles.blank(pen);
         self.line(y).cells[other] = bk_pen;
@@ -1715,10 +1467,6 @@ impl Terminal {
         let (x, y, bottom) = (self.scr().cursor.x, self.scr().cursor.y, self.bottom);
         if y == bottom {
             if x >= self.left && x <= self.right {
-                // As libghostty's index: a full-width region moves its rows
-                // up as they are (`cursorScrollRegionUp`: soft wraps and
-                // spacer heads stay); with left/right margins it is a
-                // deletion of lines.
                 self.scroll_up_as(1, false);
                 kitty::region_scrolled(self, 1, true);
             }
@@ -1728,8 +1476,6 @@ impl Terminal {
         self.cur().pending_wrap = false;
     }
 
-    /// Runs `f` with the cursor at (`x`, `y`), then puts it back (with its
-    /// pending wrap), as libghostty's scrollUp and scrollDown.
     fn at_corner(&mut self, x: u16, y: u16, f: impl FnOnce(&mut Self)) {
         let old = self.scr().cursor;
         let cur = self.cur();
@@ -1742,11 +1488,6 @@ impl Terminal {
         cur.pending_wrap = old.pending_wrap;
     }
 
-    /// IL (`insert`) or DL inside left and right margins, as libghostty's
-    /// insertLines/deleteLines with margins: rows `y` to the region's bottom
-    /// move by `n` within the margins' columns; the rows that open get blanks
-    /// in the pen's background; the cursor goes to the left margin. Wrap
-    /// flags stay.
     fn shift_columns(&mut self, y: u16, n: u16, insert: bool) {
         let (bottom, l, r, pen) = (self.bottom, self.left as usize, self.right as usize, self.scr().cursor.style);
         let bk_pen = self.styles.blank(pen);
@@ -1774,9 +1515,6 @@ impl Terminal {
         cur.pending_wrap = false;
     }
 
-    /// libghostty's rowWillBeShifted: wide characters cut by a margin become
-    /// blank halves; a spacer head at the row's end goes when the margins
-    /// reach it.
     fn row_will_be_shifted(&mut self, y: u16) {
         let (cols, l, r) = (self.cols as usize, self.left as usize, self.right as usize);
         let line = self.line(y);
@@ -1799,8 +1537,6 @@ impl Terminal {
         }
     }
 
-    /// A wide character cut in two by an insert or delete loses both halves
-    /// (each an erased cell of its style).
     fn fix_split_wide(&mut self, y: u16) {
         let cells = &self.screen_ref().lines[y as usize].cells;
         let n = cells.len();
@@ -1817,20 +1553,16 @@ impl Terminal {
         }
     }
 
-    /// Margins narrower than the screen (DECSLRM).
     fn lr(&self) -> bool {
         self.left > 0 || self.right < self.cols - 1
     }
 
     fn reverse_index(&mut self) {
         let (x, y) = (self.scr().cursor.x, self.scr().cursor.y);
-        // As libghostty: outside the margins it is a CUU, which does not
-        // leave the region's top.
         if y == self.top && (x < self.left || x > self.right) {
             self.cur().pending_wrap = false;
             return;
         }
-        // As libghostty: scrolling keeps a pending wrap, moving up does not.
         if y == self.top {
             self.scroll_down(1);
         } else if y > 0 {
@@ -1841,16 +1573,10 @@ impl Terminal {
         }
     }
 
-    /// Scrolls the region up; lines leaving a region that starts at the top
-    /// of the primary screen go to the scrollback (as libghostty, whatever the
-    /// region's bottom).
     fn scroll_up(&mut self, n: u16) {
         self.scroll_up_as(n, true);
     }
 
-    /// `deletion`: rows of a region that does not start at the top lose
-    /// their soft wraps and spacer heads, as lines deleted (SU); else they
-    /// keep them (a line feed at the bottom of a full-width region).
     fn scroll_up_as(&mut self, n: u16, deletion: bool) {
         if self.lr() {
             let (left, top) = (self.left, self.top);
@@ -1879,9 +1605,6 @@ impl Terminal {
             self.viewport = (self.viewport + n).min(self.scrollback.len());
         }
         self.moved(top as u16, bottom as u16);
-        // A region from the top scrolls as lines leaving the screen do;
-        // any other is a deletion of lines (SU), or rows moved up as they
-        // are (a line feed).
         if !full && deletion {
             self.shift_flags(top as u16, bottom as u16, n as u16, &old);
         }
@@ -1924,11 +1647,6 @@ impl Terminal {
         self.fix_split_wide(y);
     }
 
-    /// libghostty's `Screen.splitCellBoundary` on the cursor's row: makes `x`
-    /// a clean boundary between cells. At the row's end, a wrapped row's
-    /// spacer head goes; at 0 or 1 on a continued row starting with a wide
-    /// character, the row above's spacer head goes; a wide character across
-    /// `x` is cleared (both halves).
     fn split_cell_boundary(&mut self, x: u16) {
         let (cols, y, pen) = (self.cols, self.scr().cursor.y, self.scr().cursor.style);
         let bk_pen = self.styles.blank(pen);
@@ -1961,8 +1679,6 @@ impl Terminal {
         }
     }
 
-    /// libghostty's `Screen.cursorResetWrap`: the cursor's row no longer
-    /// wraps (its spacer head goes, the next row is no continuation).
     fn cursor_reset_wrap(&mut self) {
         let (cols, y, pen) = (self.cols as usize, self.scr().cursor.y, self.scr().cursor.style);
         let bk_pen = self.styles.blank(pen);
@@ -1991,7 +1707,6 @@ impl Terminal {
         }
         let right = self.right as usize;
         let n = (n as usize).min(right - x + 1);
-        // As libghostty's deleteChars.
         self.split_cell_boundary(x as u16);
         self.split_cell_boundary((x + n) as u16);
         self.split_cell_boundary(right as u16 + 1);
@@ -2004,7 +1719,6 @@ impl Terminal {
         self.cursor_reset_wrap();
     }
 
-    /// Under ISO protection (SPA last), ECH leaves protected cells.
     fn erase_chars(&mut self, n: u16) {
         let protect = self.scr().protected_mode == 1;
         let (x, y, bg) = {
@@ -2013,8 +1727,6 @@ impl Terminal {
         };
         let bk_bg = self.styles.blank(bg);
         let cols = self.cols as usize;
-        // As libghostty's eraseChars: a wide character at the end is taken
-        // whole.
         let mut end = (x + n.max(1) as usize).min(cols);
         if end < cols && self.screen_ref().lines[y as usize].cells[end - 1].wide == Wide::Wide {
             end += 1;
@@ -2030,8 +1742,6 @@ impl Terminal {
         }
     }
 
-    /// `selective`: DECSEL (`CSI ? K`), which leaves protected cells; so does
-    /// any EL after SPA (ISO protection), as in libghostty.
     fn erase_line(&mut self, mode: u16, selective: bool) {
         let protect = selective || self.scr().protected_mode == 1;
         let (x, y, bg) = {
@@ -2064,7 +1774,6 @@ impl Terminal {
         self.cur().pending_wrap = false;
     }
 
-    /// Rows `from..to` blank (protected cells stay when `protect`).
     fn erase_rows(&mut self, from: u16, to: u16, bg: Style, protect: bool) {
         let bk_bg = self.styles.blank(bg);
         let cols = self.cols;
@@ -2110,8 +1819,6 @@ impl Terminal {
                     self.primary.gfx.history_erased();
                 }
             }
-            // libghostty's "scroll complete": the rows down to the last one
-            // with content go to the scrollback, the screen is cleared.
             22 => {
                 let st = &self.styles;
                 let used = |l: &Line| l.cells.iter().any(|c| !c.is_empty() || !st.bg_default(c.style));
@@ -2137,7 +1844,6 @@ impl Terminal {
             }
             _ => {}
         }
-        // As libghostty, ED 3 and unknown modes keep a pending wrap.
         if matches!(mode, 0 | 1 | 2 | 22) {
             self.cur().pending_wrap = false;
         }
@@ -2191,11 +1897,6 @@ impl Terminal {
         self.cur().pending_wrap = false;
     }
 
-    // ----------------------------------------------------- cursor moves
-
-    /// libghostty's CHA/HPA/HPR under origin mode (`Compat`): its absolute
-    /// move with the current row, which origin mode then offsets by the
-    /// region's top.
     fn origin_column_moves_row(&mut self, col: u32) {
         let (top, bottom) = (self.top as u32, self.bottom as u32);
         let (left, right) = (self.left as u32, self.right as u32);
@@ -2206,7 +1907,6 @@ impl Terminal {
         cur.pending_wrap = false;
     }
 
-    /// Moves the cursor; with origin mode, rows are inside the region.
     fn goto(&mut self, x: u16, y: u16) {
         let (top, bottom, rows, cols) = (self.top, self.bottom, self.rows, self.cols);
         let (left, right) = (self.left, self.right);
@@ -2220,8 +1920,6 @@ impl Terminal {
     fn move_vertical(&mut self, d: i32) {
         let (top, bottom, rows) = (self.top as i32, self.bottom as i32, self.rows as i32);
         let y = self.scr().cursor.y as i32;
-        // As libghostty: going down from above the region's bottom stops at
-        // it, going up from below its top stops at that.
         let ny = if d > 0 {
             (y + d).min(if y <= bottom { bottom } else { rows - 1 })
         } else {
@@ -2241,8 +1939,6 @@ impl Terminal {
         cur.pending_wrap = false;
     }
 
-    /// CR, as libghostty: to the left margin, or column 0 when left of it
-    /// (origin mode: always the margin).
     fn carriage_return(&mut self) {
         let (left, origin) = (self.left, self.modes.origin);
         let cur = self.cur();
@@ -2250,7 +1946,6 @@ impl Terminal {
         cur.pending_wrap = false;
     }
 
-    /// HT, as libghostty: to the next stop, at most to the right margin.
     fn tab(&mut self, n: u16) {
         let right = self.right;
         for _ in 0..n.max(1) {
@@ -2265,8 +1960,6 @@ impl Terminal {
         }
     }
 
-    /// CBT, as libghostty: to the previous stop, at most to column 0 (the
-    /// left margin under origin mode).
     fn back_tab(&mut self, n: u16) {
         let limit = if self.modes.origin { self.left } else { 0 };
         for _ in 0..n.max(1) {
@@ -2293,8 +1986,6 @@ impl Terminal {
             .unwrap_or(Saved { cursor: Cursor { charsets: [b'B'; 4], ..Default::default() }, origin: false });
         let (cols, rows) = (self.cols, self.rows);
         let cur = self.cur();
-        // The shape is not part of what DECSC saves, nor the hyperlink (as
-        // libghostty).
         let (shape, link) = (cur.shape, cur.style.link);
         *cur = s.cursor;
         cur.shape = shape;
@@ -2315,12 +2006,6 @@ impl Terminal {
         }
     }
 
-    /// Modes 47, 1047 and 1049, as libghostty's `switchScreenMode` (itself
-    /// from xterm's charproc.c): 1047 erases the alternate screen on the way
-    /// out, 1049 saves the cursor and erases it on the way in (also when
-    /// already there), each erase an ED 2 with the alternate screen's own
-    /// cursor (its pen, character protection); the cursor is copied across
-    /// when the screen changes, and 1049 restores it on the way out.
     fn set_alt_screen(&mut self, mode: u16, on: bool) {
         match mode {
             1047 if !on && self.modes.alt_screen => self.erase_display(2, false),
@@ -2328,9 +2013,6 @@ impl Terminal {
             _ => {}
         }
         let changed = on != self.modes.alt_screen;
-        // A change of screen ends the hyperlink of the screen left
-        // (libghostty's `switchScreen`), and the copy does not take one
-        // (`cursorCopy(.., .{ .hyperlink = false })`): no link survives it.
         if changed {
             self.scr().cursor.style.link = 0;
         }
@@ -2366,19 +2048,14 @@ impl Terminal {
         };
         let replies = std::mem::take(&mut self.replies);
         let events = std::mem::take(&mut self.events);
-        // The scanner has already read past this point of the input (`feed`);
-        // starting it over would lose where it is.
         let pre = std::mem::take(&mut self.pre);
         *self = Terminal::new(o);
-        // As libghostty: the reset storage has its own (higher) limit.
         self.primary.gfx.limit = kitty::LIMIT_RESET;
         self.alt.gfx.limit = kitty::LIMIT_RESET;
         self.replies = replies;
         self.events = events;
         self.pre = pre;
     }
-
-    // ---------------------------------------------------------- modes
 
     fn set_mode(&mut self, private: bool, mode: u16, on: bool) {
         if !private {
@@ -2463,7 +2140,6 @@ impl Terminal {
             2026 => self.modes.sync_output = on,
             2027 => self.modes.grapheme_cluster = on,
             2031 => self.modes.color_scheme_report = on,
-            // Reports come with resizes only (as libghostty, none on enabling).
             2048 => self.modes.in_band_resize = on,
             _ => {}
         }
@@ -2472,8 +2148,6 @@ impl Terminal {
         }
     }
 
-    /// DECRQM: 1 set, 2 reset, 0 not recognised (private modes only, as
-    /// libghostty).
     fn mode_state(&self, mode: u16) -> u8 {
         let m = &self.modes;
         let v = match mode {
@@ -2514,11 +2188,6 @@ impl Terminal {
         }
     }
 
-    // ------------------------------------------------------------ SGR
-
-    /// SGR, parsed from the raw parameter bytes (`csi_raw`): libghostty tells
-    /// an empty field from a 0 (`48:5:` is void, `38:2::R:G:B` is not),
-    /// which vte's parameters cannot.
     fn sgr(&mut self) {
         let mut params = std::mem::take(&mut self.sgr_params);
         params.parse(&self.csi_raw);
@@ -2535,20 +2204,15 @@ impl Terminal {
                 if matches!(v, 38 | 48 | 58) {
                     let (c, rest) = colon_colour(g);
                     set_colour(&mut style, v, c);
-                    // As libghostty: what the colon form leaves over counts
-                    // as an SGR of its own when it is one value.
                     if let [Some(r)] = rest {
                         sgr_simple(&mut style, &[*r]);
                     }
                 } else if v == 4 && g.len() == 2 {
                     sgr_simple(&mut style, &[4, g[1].unwrap_or(0)]);
                 }
-                // Sub-parameters on anything else make it void.
                 continue;
             }
             if matches!(v, 38 | 48 | 58) {
-                // `38;5;N`, `38;2;R;G;B`; with too few values or another kind
-                // only the 38 goes, as libghostty.
                 let val = |k: usize| params.groups.get(i + k).map(|r| params.vals[r.start].unwrap_or(0));
                 match val(0) {
                     Some(5) if val(1).is_some() => {
@@ -2566,13 +2230,10 @@ impl Terminal {
             }
             sgr_simple(&mut style, &[v]);
         }
-        // The hyperlink is not part of the style in libghostty: SGR 0 keeps it.
         style.link = self.scr().cursor.style.link;
         self.cur().style = style;
         self.sgr_params = params;
     }
-
-    // -------------------------------------------------------- replies
 
     fn device_status(&mut self, private: bool, n: u16) {
         match (private, n) {
@@ -2598,57 +2259,33 @@ impl Terminal {
     }
 }
 
-/// What the scanner saw end at a byte.
 enum Pre {
     None,
-    /// A CSI's final byte, with its parameter count (see `csi_count`) and
-    /// whether a colon was among the parameters.
     CsiEnd(usize, bool),
-    /// An APC string (`ESC _ … ESC \`, also SOS and PM); its contents are
-    /// in `buf`.
     Apc,
-    /// A byte 0x80–0x9F outside a UTF-8 sequence.
     RawC1,
-    /// A C0 byte 0x10–0x1F (not ESC) in the ground state.
     GroundC0,
-    /// A C1 byte inside an escape or CSI sequence: vte gets its 7-bit form.
     C1(u8),
-    /// The byte that ends an OSC (BEL, CAN, SUB, ESC): vte dispatches it on
-    /// this byte, with its whole payload in `osc`.
     Osc,
-    /// A byte 0x80–0xFF in a DCS string: payload, not a C1 control (the newest Ghostty's parser table,
-    /// dcs_passthrough). It is not given to vte, which would end the string on a C1 byte.
     Skip,
 }
 
-/// Follows the byte stream as vte's parser does, as far as CSI and APC go:
-/// CAN and SUB cancel either, ESC starts over.
 #[derive(Default)]
 struct Scanner {
     state: u8,
-    /// `;` seen in this CSI.
     csi_seps: usize,
-    /// A digit or `:` since the last `;`.
     csi_trailing: bool,
     csi_colon: bool,
-    /// The CSI's parameter bytes (for SGR, see `Terminal::sgr`).
     csi_raw: Vec<u8>,
-    /// An APC a C1 byte ended (dispatched by `feed`).
     apc_done: Option<Vec<u8>>,
-    /// UTF-8 continuation bytes still expected in the ground state, and the
-    /// range the next one must be in.
     utf8_need: u8,
     utf8_next: (u8, u8),
     buf: Vec<u8>,
-    /// The kitty command in `buf` passed libghostty's size limit: void.
     apc_over: bool,
-    /// The current (or last) OSC's payload as vte collects it, all of it:
-    /// vte splits only 16 parameters and drops what follows them.
     osc: Vec<u8>,
 }
 
 impl Scanner {
-    /// The CSI parameter bytes (digits, `;`, `:`) of `bytes`, as `byte` takes each of them.
     fn csi_params(&mut self, bytes: &[u8]) {
         for &b in bytes {
             match b {
@@ -2672,8 +2309,6 @@ impl Scanner {
         }
     }
 
-    /// A kitty graphics command (`G…`) is kept whole, up to libghostty's
-    /// limit (past it the command is void); other strings up to `KEEP`.
     fn keep_apc(&mut self, b: u8) {
         let kitty = self.buf.first() == Some(&b'G');
         let cap = if kitty { kitty::MAX_PAYLOAD + Self::KEEP } else { Self::KEEP };
@@ -2688,11 +2323,6 @@ impl Scanner {
         }
     }
 
-    /// Follows UTF-8 in the ground state as vte's decoder does, to tell a raw
-    /// C1 byte from a continuation byte.
-    /// How many bytes at the start of `bytes` continue (and may complete)
-    /// the UTF-8 character the last input ended in (none outside the ground
-    /// state).
     fn continuation(&self, bytes: &[u8]) -> usize {
         if self.state != Self::GROUND {
             return 0;
@@ -2734,31 +2364,18 @@ impl Scanner {
     const GROUND: u8 = 0;
     const ESC: u8 = 1;
     const APC: u8 = 2;
-    /// After ESC and an intermediate byte (`ESC (`, `ESC #` …).
     const ESC_INT: u8 = 3;
     const CSI: u8 = 4;
-    /// DCS, its header and data.
     const DCS: u8 = 6;
-    /// An OSC string: only to know that a CAN or SUB there ends it without
-    /// being a ground-state control (vte executes it; libghostty does not).
     const OSC: u8 = 7;
-    /// OSC payload kept (`osc`); more is dropped.
     const OSC_KEEP: usize = 1 << 20;
-    /// What is kept of strings other than kitty graphics commands.
     const KEEP: usize = 4096;
 
     fn byte(&mut self, b: u8) -> Pre {
-        // As libghostty (a VT500 parser): inside an escape or CSI sequence a
-        // C1 byte acts as its 7-bit form, ESC and b - 0x40 (vte ignores it).
-        // The same in SOS/PM/APC strings (not in OSC, whose payload is UTF-8).
-        // In a DCS string the bytes from 0x80 are payload: the newest Ghostty
-        // does not honour 8-bit C1 controls there (parse_table.zig,
-        // dcs_passthrough), so they are skipped.
         if self.state == Self::DCS && b >= 0x80 {
             return Pre::Skip;
         }
         if matches!(self.state, Self::ESC | Self::ESC_INT | Self::CSI | Self::APC) && (0x80..=0x9f).contains(&b) {
-            // An APC ends there and is dispatched (as libghostty).
             if self.state == Self::APC {
                 self.apc_done = Some(std::mem::take(&mut self.buf));
             }
@@ -2774,13 +2391,10 @@ impl Scanner {
             }
             (Self::ESC | Self::ESC_INT | Self::CSI | Self::DCS, 0x1b) => self.state = Self::ESC,
             (Self::ESC | Self::ESC_INT | Self::CSI | Self::DCS, 0x18 | 0x1a) => self.state = Self::GROUND,
-            // vte ends the OSC there and executes the byte, which is then no
-            // ground-state control (`Pre::GroundC0`): nothing is printed.
             (Self::OSC, 0x07 | 0x18 | 0x1a) => {
                 self.state = Self::GROUND;
                 return Pre::Osc;
             }
-            // As vte: other C0 controls are not part of the string.
             (Self::OSC, 0x00..=0x1f) => {}
             (Self::OSC, _) => {
                 if self.osc.len() < Self::OSC_KEEP {
@@ -2793,7 +2407,6 @@ impl Scanner {
                 self.osc.clear();
             }
             (Self::ESC, b'P') => self.state = Self::DCS,
-            // As libghostty: SOS and PM strings are read as APC ones.
             (Self::ESC, b'_' | b'X' | b'^') => {
                 self.state = Self::APC;
                 self.buf.clear();
@@ -2808,8 +2421,6 @@ impl Scanner {
             }
             (Self::ESC | Self::ESC_INT, 0x20..=0x2f) => self.state = Self::ESC_INT,
             (Self::ESC | Self::ESC_INT, 0x30..=0x7e) => self.state = Self::GROUND,
-            // C0 controls execute inside the sequence; DEL and 0xA0–0xFF
-            // are ignored.
             (Self::ESC | Self::ESC_INT, _) => {}
             (Self::CSI, b';') => {
                 self.csi_seps += 1;
@@ -2830,18 +2441,14 @@ impl Scanner {
                 return Pre::CsiEnd(self.csi_seps + self.csi_trailing as usize, self.csi_colon);
             }
             (Self::CSI, _) => {}
-            // As libghostty, the ESC that starts the terminator ends the APC
-            // (whatever follows it).
             (Self::APC, 0x1b) => {
                 self.state = Self::ESC;
                 return Pre::Apc;
             }
-            // As libghostty: CAN and SUB end it too, and it still runs.
             (Self::APC, 0x18 | 0x1a) => {
                 self.state = Self::GROUND;
                 return Pre::Apc;
             }
-            // As libghostty: bytes from 0xA0 up are not part of it.
             (Self::APC, 0xa0..=0xff) => {}
             (Self::APC, _) => self.keep_apc(b),
             _ => {}
@@ -2850,14 +2457,10 @@ impl Scanner {
     }
 }
 
-/// Takes no width inside a grapheme cluster (uucode's
-/// `wcwidth_zero_in_grapheme`: zero-width characters, emoji modifiers,
-/// Prepend).
 fn zero_in_grapheme(c: char) -> bool {
     width(c) == 0 || matches!(grapheme::class(c), grapheme::Gb::EmojiModifier | grapheme::Gb::Prepend)
 }
 
-/// The DEC special graphics set (`ESC ( 0`) for 0x60–0x7e.
 fn dec_special(c: char) -> char {
     const MAP: [char; 31] = [
         '◆', '▒', '␉', '␌', '␍', '␊', '°', '±', '␤', '␋', '┘', '┐', '┌', '└', '┼', '⎺', '⎻', '─', '⎼', '⎽', '├', '┤',
@@ -2865,15 +2468,11 @@ fn dec_special(c: char) -> char {
     ];
     match c {
         '\u{60}'..='\u{7e}' => MAP[c as usize - 0x60],
-        // As libghostty: the set covers one byte; anything above prints as
-        // a space (in the width of the character it replaces).
         c if c as u32 > 0xff => ' ',
         _ => c,
     }
 }
 
-/// A line cut or extended to `cols` (as libghostty, a wide character cut
-/// in half stays, without its spacer).
 fn cut_line(mut l: Line, cols: u16) -> Line {
     let n = cols as usize;
     if l.cells.len() > n {
@@ -2885,7 +2484,6 @@ fn cut_line(mut l: Line, cols: u16) -> Line {
     l
 }
 
-/// What a scrollback line costs: its cells and its header.
 fn line_bytes(l: &Line) -> usize {
     l.cells.len() * std::mem::size_of::<Cell>() + std::mem::size_of::<Line>()
 }
@@ -2894,7 +2492,6 @@ fn default_tabs(cols: u16) -> Vec<bool> {
     (0..cols).map(|x| x > 0 && x % 8 == 0).collect()
 }
 
-/// One SGR attribute other than an extended colour.
 fn sgr_simple(style: &mut Style, p: &[u16]) {
     let v = p[0];
     match v {
@@ -2902,7 +2499,6 @@ fn sgr_simple(style: &mut Style, p: &[u16]) {
         1 => style.flags |= flags::BOLD,
         2 => style.flags |= flags::FAINT,
         3 => style.flags |= flags::ITALIC,
-        // `4:N` picks the kind (an unknown one is single), as libghostty.
         4 => set_underline(
             style,
             match p.get(1) {
@@ -2936,12 +2532,6 @@ fn sgr_simple(style: &mut Style, p: &[u16]) {
     }
 }
 
-/// SGR parameters as groups of fields (`;` between groups, `:` between
-/// fields; an empty field is `None`). As libghostty, an empty last group is
-/// not a parameter.
-/// The SGR parameters: `;` separates groups, `:` the values of a group (an empty value is `None`). They are parsed
-/// into two buffers the terminal keeps, so an SGR allocates nothing: `vals` holds the values and `groups` the range
-/// of each group in it.
 #[derive(Default)]
 struct SgrParams {
     vals: Vec<Option<u16>>,
@@ -2949,8 +2539,6 @@ struct SgrParams {
 }
 
 impl SgrParams {
-    /// One pass over the bytes. The scanner keeps only digits, `;` and `:` in `csi_raw`, so every other byte is
-    /// a separator or a digit.
     fn parse(&mut self, raw: &[u8]) {
         self.vals.clear();
         self.groups.clear();
@@ -2972,7 +2560,6 @@ impl SgrParams {
                     digits = false;
                 }
                 _ => {
-                    // `;`
                     self.vals.push(digits.then_some(value as u16));
                     self.groups.push(start..self.vals.len());
                     start = self.vals.len();
@@ -2983,7 +2570,6 @@ impl SgrParams {
         }
         self.vals.push(digits.then_some(value as u16));
         self.groups.push(start..self.vals.len());
-        // A last group that is one empty value is no parameter.
         if let Some(r) = self.groups.last() {
             if r.len() == 1 && self.vals[r.start].is_none() {
                 self.groups.pop();
@@ -3001,7 +2587,6 @@ fn set_colour(style: &mut Style, which: u16, c: Option<Color>) {
     }
 }
 
-/// The underline's kind; `flags::UNDERLINE` says whether there is one.
 fn set_underline(style: &mut Style, kind: u8) {
     style.underline = kind;
     if kind == underline::NONE {
@@ -3011,9 +2596,6 @@ fn set_underline(style: &mut Style, kind: u8) {
     }
 }
 
-/// A colon form `38:5:N`, `38:2:R:G:B`, `38:2:ID:R:G:B`: the colour, and
-/// what is left over (all after the 38 when the kind is unknown or the values
-/// too few; nothing when there are too many or a needed value is empty).
 fn colon_colour(g: &[Option<u16>]) -> (Option<Color>, &[Option<u16>]) {
     let byte = |f: Option<u16>| f.unwrap_or(0) as u8;
     match (g.get(1).copied().flatten(), g.len()) {
@@ -3029,22 +2611,16 @@ fn colon_colour(g: &[Option<u16>]) -> (Option<Color>, &[Option<u16>]) {
     }
 }
 
-/// A place followed through a resize: an absolute line (scrollback first)
-/// and a column.
 #[derive(Clone, Copy)]
 struct Pin {
     line: usize,
     x: u16,
 }
 
-/// A cell without content (as libghostty's `isEmpty`: no text, not part of
-/// a wide character, no background).
 fn empty(c: &Cell, st: &Styles) -> bool {
     c.is_empty() && c.wide == Wide::Narrow && st.bg_default(c.style)
 }
 
-/// One screen through a resize (see `Terminal::resize`). `sb`: its
-/// scrollback (`None`: lines pushed out are dropped).
 #[allow(clippy::too_many_arguments)]
 fn resize_screen(
     s: &mut Screen,
@@ -3066,14 +2642,10 @@ fn resize_screen(
     let mut cursor = Pin { line: hist + s.cursor.y as usize, x: s.cursor.x };
     let mut saved = s.saved.map(|v| Pin { line: hist + v.cursor.y as usize, x: v.cursor.x });
     let mut active_rows = old_rows as usize;
-    // Rows with kitty placements are not trimmed either (libghostty's
-    // tracked pins).
     let pins = s.gfx.pin_lines(hist);
     if !reflow || cols == old_cols {
         if cols != old_cols {
             if cols > old_cols {
-                // As libghostty: the old last column is no longer the last,
-                // so a spacer head there becomes a plain cell.
                 for l in &mut all {
                     if let Some(c) = l.cells.get_mut(old_cols as usize - 1) {
                         if c.wide == Wide::SpacerHead {
@@ -3096,7 +2668,6 @@ fn resize_screen(
         resize_rows(&mut all, &mut active_rows, rows as usize, &mut cursor, saved.as_ref(), &pins);
         all = reflow_lines(all, active_rows, cols, &mut cursor, saved.as_mut(), st);
     }
-    // The active area is the last `rows` lines.
     while all.len() < rows as usize {
         all.push(Line::new(cols, Cell::default()));
     }
@@ -3124,7 +2695,6 @@ fn resize_screen(
         }
     }
     s.lines = all.split_off(top);
-    // Lines from the scrollback have no trailing blanks.
     for l in &mut s.lines {
         l.cells.resize(cols as usize, Cell::default());
     }
@@ -3135,10 +2705,6 @@ fn resize_screen(
     }
 }
 
-/// Rows only (`resizeWithoutReflow`): fewer rows trim blank lines at the
-/// bottom (not the cursor's), the rest of the difference goes to the
-/// scrollback; more rows pull the scrollback down only with the cursor on
-/// the last row, else blank lines come below.
 fn resize_rows(
     all: &mut Vec<Line>,
     active_rows: &mut usize,
@@ -3179,10 +2745,6 @@ fn resize_rows(
     *active_rows = rows;
 }
 
-/// Reflows every line to `cols` (`resizeCols`): soft-wrapped lines join and
-/// are cut again, trailing empty cells of a hard line end are dropped,
-/// blank lines are written only when content follows them, and as many rows
-/// stay below the cursor as before.
 fn reflow_lines(
     all: Vec<Line>,
     rows: usize,
@@ -3256,8 +2818,6 @@ fn reflow_lines(
                     sx += 1;
                     continue;
                 }
-                // One column: a wide character becomes an empty cell, its
-                // spacer goes.
                 Wide::Wide if n < 2 => {
                     out.last_mut().expect("a line").cells[x] = blank(st.erased(c.style));
                     pending = true;
@@ -3289,8 +2849,6 @@ fn reflow_lines(
     if let (Some(p), Some(v)) = (saved_new, saved) {
         *v = p;
     }
-    // Rows below the cursor as before (fewer by the rows its own line or
-    // those above it gained by wrapping).
     if cursor_in {
         while out.len() < rows {
             out.push(Line::new(cols, Cell::default()));
@@ -3316,13 +2874,7 @@ fn param(params: &vte::Params, i: usize, default: u16) -> u16 {
 }
 
 impl Terminal {
-    /// OSC 8 `params ; uri`, as libghostty's `osc/parsers/hyperlink.zig`:
-    /// the parameters are `key=value` pairs between colons, read up to the
-    /// first one without `=`; `id` with a value names the link. An empty URI
-    /// ends the link, unless an id was given (then nothing happens).
     fn osc_hyperlink(&mut self, kvs: &[u8], uri: &[u8]) {
-        // As libghostty's loop over NUL-separated pairs: a pair runs from
-        // its start to the next separator after its first byte.
         let mut kvs = kvs.to_vec();
         kvs.push(0);
         for b in &mut kvs {
@@ -3363,7 +2915,6 @@ impl Terminal {
 
 impl vte::Perform for Terminal {
     fn hook(&mut self, _params: &vte::Params, intermediates: &[u8], ignore: bool, action: char) {
-        // DECRQSS: DCS $ q Pt ST. Other DCS strings are not answered.
         if !ignore && intermediates == b"$" && action == 'q' {
             self.decrqss = Some(Vec::new());
         }
@@ -3371,7 +2922,6 @@ impl vte::Perform for Terminal {
 
     fn put(&mut self, byte: u8) {
         if let Some(req) = self.decrqss.as_mut() {
-            // A request of three bytes or more is answered by nothing (as the newest Ghostty).
             if req.len() < 3 {
                 req.push(byte);
             }
@@ -3387,8 +2937,6 @@ impl vte::Perform for Terminal {
     }
 
     fn print(&mut self, c: char) {
-        // A C1 control decoded from UTF-8 is ignored, as in the newest Ghostty (stream.zig: "C1 controls decoded
-        // from UTF-8 are ignored"); 0.2.2 printed it.
         if ('\u{80}'..='\u{9f}').contains(&c) {
             return;
         }
@@ -3416,10 +2964,6 @@ impl vte::Perform for Terminal {
             0x0d => self.carriage_return(),
             0x0e => self.cur().gl = 1,
             0x0f => self.cur().gl = 0,
-            // A raw C1 byte is invalid UTF-8 and prints as U+FFFD. vte executes C1 controls; one sent as UTF-8 is
-            // ignored, as in the newest Ghostty (stream.zig: "C1 controls decoded from UTF-8 are ignored").
-            // C0 controls with no action (0x10–0x1f) do nothing, as in xterm and the newest Ghostty (F2; 0.2.2
-            // printed them as cells between characters).
             0x80..=0x9f if self.raw_c1 => {
                 self.last_char = Some('\u{fffd}');
                 self.print_char('\u{fffd}');
@@ -3432,8 +2976,6 @@ impl vte::Perform for Terminal {
         if ignore {
             return;
         }
-        // As libghostty, a sequence with more parameters than it takes is
-        // ignored as a whole.
         let most = match (inter, action) {
             ([], 'H' | 'f' | 'r' | 's') => 2,
             (
@@ -3461,7 +3003,6 @@ impl vte::Perform for Terminal {
             | ([b'?', b'$'], 'p') => 1,
             _ => usize::MAX,
         };
-        // As libghostty: colons are for SGR only.
         if self.csi_colon && action != 'm' {
             return;
         }
@@ -3472,7 +3013,6 @@ impl vte::Perform for Terminal {
         let p0 = |d: u16| param(params, 0, d);
         let private = inter.first() == Some(&b'?');
         match (inter, action) {
-            // As libghostty, an explicit 0 moves nothing for HPR and VPR.
             ([], 'a' | 'e') if count > 0 && param(params, 0, 0) == 0 => {}
             ([], 'd' | 'e') if self.compat.has(Compat::ORIGIN_ROW_MOVES_COLUMN) && self.modes.origin => {
                 let c = self.scr().cursor;
@@ -3531,7 +3071,6 @@ impl vte::Perform for Terminal {
             ([], 'I') => self.tab(p0(1)),
             ([] | [b'?'], 'J') => self.erase_display(param(params, 0, 0), private),
             ([] | [b'?'], 'K') => self.erase_line(param(params, 0, 0), private),
-            // DECSCA: 1 protects what is written next, 0 and 2 stop.
             ([b'"'], 'q') => match param(params, 0, 0) {
                 0 | 2 => self.cur().protected = false,
                 1 => {
@@ -3540,7 +3079,6 @@ impl vte::Perform for Terminal {
                 }
                 _ => {}
             },
-            // As libghostty, an explicit 0 does nothing here (elsewhere it is 1).
             ([], 'L' | 'M' | 'P' | 'S' | 'T' | 'Z') if count > 0 && param(params, 0, 0) == 0 => {}
             ([], 'L') => self.insert_lines(p0(1)),
             ([], 'M') => self.delete_lines(p0(1)),
@@ -3560,8 +3098,6 @@ impl vte::Perform for Terminal {
             }
             ([], 'Z') => self.back_tab(p0(1)),
             ([], 'b') => {
-                // REP: the last printed character again, as written (the
-                // charset in force now applies), wide ones included.
                 if let Some(ch) = self.last_char {
                     for _ in 0..p0(1) {
                         self.print_char(ch);
@@ -3576,21 +3112,15 @@ impl vte::Perform for Terminal {
                 self.goto(0, p0(1) - 1);
                 self.cur().x = x;
             }
-            // As libghostty: TBC needs its parameter.
             ([], 'g') if count == 0 => {}
             ([], 'g') => match param(params, 0, 0) {
                 0 => {
                     let x = self.scr().cursor.x as usize;
-                    // ECMA-48 §8.3.154: clears (libghostty toggles; Compat).
                     self.tabs[x] = self.compat.has(Compat::TBC_TOGGLE) && !self.tabs[x];
                 }
                 3 => self.tabs.iter_mut().for_each(|t| *t = false),
                 _ => {}
             },
-            // CTC (ECMA-48 §8.3.17), as libghostty takes it: 0 (or none) sets
-            // a tab stop at the cursor, 2 clears it (libghostty toggles, as
-            // with TBC 0), 5 clears them all; anything else, or more
-            // parameters, is ignored. DECST8C (`CSI ? 5 W`) resets them.
             ([], 'W') if count == 0 || (count == 1 && param(params, 0, 0) == 0) => {
                 let x = self.scr().cursor.x as usize;
                 self.tabs[x] = true;
@@ -3615,8 +3145,6 @@ impl vte::Perform for Terminal {
                 }
             }
             ([], 'm') => self.sgr(),
-            // xterm's modify-key formats, as far as libghostty takes them:
-            // only `CSI > 4 ; 2 m` turns modifyOtherKeys 2 on.
             ([b'>'], 'm') => {
                 if count == 0 {
                     self.modes.modify_other_keys_2 = false;
@@ -3651,8 +3179,6 @@ impl vte::Perform for Terminal {
                 self.reply(v.as_bytes());
             }
             ([], 'r') => self.set_region(param(params, 0, 1), param(params, 1, 0)),
-            // XTSAVE and XTRESTORE, for the modes DECRQM knows (as libghostty;
-            // a mode never saved restores to its default).
             ([b'?'], 's') => {
                 for p in params.iter() {
                     let st = self.mode_state(p[0]);
@@ -3670,11 +3196,7 @@ impl vte::Perform for Terminal {
                     }
                 }
             }
-            // As libghostty: only without parameters (with them it would be
-            // DECSLRM, which needs mode 69).
             ([], 's') if count == 0 && !self.modes.lr_margins => self.save_cursor(),
-            // DECSLRM, as libghostty's setLeftAndRightMargin: a valid pair
-            // sets the margins and the cursor goes home.
             ([], 's') if self.modes.lr_margins => {
                 let cols = self.cols;
                 let l = param(params, 0, 0).max(1);
@@ -3702,8 +3224,6 @@ impl vte::Perform for Terminal {
                 let f = self.kitty_flags();
                 self.reply(format!("\x1b[?{f}u").as_bytes());
             }
-            // As libghostty: flags above 31 make the whole push or set void,
-            // and popping 0 entries pops none.
             ([b'>' | b'='], 'u') if param(params, 0, 0) > 31 => {}
             ([b'<'], 'u') if count > 0 && param(params, 0, 0) == 0 => {}
             ([b'>'], 'u') => {
@@ -3752,7 +3272,6 @@ impl vte::Perform for Terminal {
                 self.linefeed();
                 self.carriage_return();
             }
-            // SPA / EPA: ISO protected area.
             ([], b'V') => {
                 self.cur().protected = true;
                 self.scr().protected_mode = 1;
@@ -3764,9 +3283,7 @@ impl vte::Perform for Terminal {
             }
             ([], b'M') => self.reverse_index(),
             ([], b'c') => self.full_reset(),
-            // DECID: as DA1.
             ([], b'Z') => self.reply(b"\x1b[?62;1;6;22;52c"),
-            // Locking and single shifts (G2/G3 into GL).
             ([], b'n') => self.cur().gl = 2,
             ([], b'o') => self.cur().gl = 3,
             ([], b'N') => self.single_shift = Some(2),
@@ -3774,10 +3291,7 @@ impl vte::Perform for Terminal {
             ([], b'=') => self.modes.app_keypad = true,
             ([], b'>') => self.modes.app_keypad = false,
             ([b'#'], b'8') => {
-                // In the current colours (no attributes), as libghostty.
                 let (cols, rows) = (self.cols, self.rows);
-                // Only the colours stay in the pen (its hyperlink too, but
-                // the cells get none).
                 let pen = self.scr().cursor.style;
                 let style = self.styles.id(Style { fg: pen.fg, bg: pen.bg, ..Style::default() });
                 self.cur().style = Style { fg: pen.fg, bg: pen.bg, link: pen.link, ..Style::default() };
@@ -3789,8 +3303,6 @@ impl vte::Perform for Terminal {
                     l.wrapped = false;
                     l.cont = false;
                 }
-                // DECALN also resets the scroll region, the margins and
-                // origin mode.
                 self.modes.origin = false;
                 self.top = 0;
                 self.bottom = rows - 1;
@@ -3808,25 +3320,20 @@ impl vte::Perform for Terminal {
 
     fn osc_dispatch(&mut self, params: &[&[u8]], bell: bool) {
         let Some(code) = params.first().and_then(|p| std::str::from_utf8(p).ok()) else { return };
-        // As libghostty: an OSC that is not valid UTF-8 is dropped whole —
-        // but OSC 8, whose parser takes the bytes as they are.
         if code != "8" && params.iter().any(|p| std::str::from_utf8(p).is_err()) {
             return;
         }
         if matches!(code, "4" | "10" | "11" | "12" | "104" | "110" | "111" | "112") {
-            // Colours of cells already drawn may change.
             self.all_dirty = true;
         }
         let text = |i: usize| params.get(i).map(|p| String::from_utf8_lossy(p).into_owned()).unwrap_or_default();
         match code {
             "0" | "2" => {
-                // The whole rest, semicolons included.
                 let t = params[1..].iter().map(|p| String::from_utf8_lossy(p)).collect::<Vec<_>>().join(";");
                 self.title = t.clone();
                 self.events.push(Event::Title(t));
             }
             "7" => {
-                // The whole rest, semicolons included (as libghostty).
                 let p = params[1..].iter().map(|p| String::from_utf8_lossy(p)).collect::<Vec<_>>().join(";");
                 self.pwd = p.clone();
                 self.events.push(Event::Pwd(p));
@@ -3880,7 +3387,6 @@ impl vte::Perform for Terminal {
                 }
             }
             "8" if params.len() >= 3 => {
-                // From the scanner's copy: vte keeps only 16 parameters.
                 let raw = std::mem::take(&mut self.pre.osc);
                 let rest = raw.strip_prefix(b"8;").unwrap_or(&[]);
                 if let Some(p) = rest.iter().position(|&c| c == b';') {
@@ -3937,8 +3443,6 @@ fn base64(s: &[u8]) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// 200 000 distinct colours through a small scrollback: the table stays
-    /// bounded, and the cells still on screen keep their colours.
     #[test]
     fn style_table_stays_bounded() {
         let mut t = term(20, 5);
@@ -3953,41 +3457,31 @@ mod tests {
         let y = t.scr().cursor.y;
         let c = t.cell(0, y);
         assert_eq!(t.style(&c).fg, Color::Rgb([1, 2, 3]));
-        // The row above shows the last colour of the loop.
         let above = t.cell(0, y - 1);
         assert_eq!(t.style(&above).fg, Color::Rgb([3, 13, 63]));
     }
 
-    /// The link of cell (x, y): its id and target.
     fn link_at(t: &Terminal, x: u16, y: u16) -> Option<(LinkId, String)> {
         let c = t.cell(x, y);
         t.link(t.style(&c).link).map(|l| (l.id.clone(), String::from_utf8_lossy(&l.uri).into_owned()))
     }
 
-    /// OSC 8 as libghostty's parser: ids, pairs read up to one without
-    /// `=`, an empty target ending the link unless an id came with it.
     #[test]
     fn hyperlinks_open_and_end() {
         let mut t = term(20, 3);
         t.feed(b"\x1b]8;id=a:k=v;http://x;y\x07A\x1b]8;;\x07B");
         assert_eq!(link_at(&t, 0, 0), Some((LinkId::Explicit((*b"a").into()), "http://x;y".into())));
         assert_eq!(link_at(&t, 1, 0), None);
-        // Two links without an id stay two, even to one target.
         t.feed(b"\x1b]8;;u\x07C\x1b]8;;u\x07D");
         let (c, d) = (link_at(&t, 2, 0).unwrap(), link_at(&t, 3, 0).unwrap());
         assert!(matches!(c.0, LinkId::Implicit(_)) && c.1 == "u" && c != d);
-        // An id with an empty target does nothing; a key without `=` ends
-        // the reading (the id after it is not seen).
         t.feed(b"\x1b]8;id=1;\x07E\x1b]8;k:id=z;v\x07F\x1b]8;;\x07");
         assert_eq!(link_at(&t, 4, 0).map(|l| l.1), Some("u".into()));
         assert!(matches!(link_at(&t, 5, 0), Some((LinkId::Implicit(_), _))));
-        // No `;` after the parameters: not a link at all.
         t.feed(b"\x1b]8;id=q\x07G");
         assert_eq!(link_at(&t, 6, 0), None);
     }
 
-    /// SGR 0 and DECRC keep the link (not part of the style in libghostty);
-    /// the alternate screens start without one; erasing drops it.
     #[test]
     fn what_keeps_a_link() {
         let mut t = term(20, 3);
@@ -3995,7 +3489,6 @@ mod tests {
         for x in 0..2 {
             assert!(link_at(&t, x, 0).is_some(), "col {x}");
         }
-        // DECRC put the cursor back on column 0: C wrote over A, linked.
         assert!(link_at(&t, 0, 0).is_some());
         t.feed(b"\x1b[?1049hD");
         assert_eq!(link_at(&t, 0, 0), None);
@@ -4008,7 +3501,6 @@ mod tests {
         assert_eq!(link_at(&t, 0, 0), None, "DECALN writes without links");
     }
 
-    /// CTC sets (0, none) and clears (2, 5) tab stops; DECST8C resets them.
     #[test]
     fn ctc_and_decst8c() {
         let col = |t: &mut Terminal, s: &[u8]| {
@@ -4023,8 +3515,6 @@ mod tests {
         assert_eq!(col(&mut t, b"\x1b[3G\x1b[1;2W\r\t"), Some(8), "two parameters: ignored");
     }
 
-    /// A character split across inputs, followed by an ASCII one and the
-    /// start of another: vte 0.15 alone would lose the ASCII one (E5a).
     #[test]
     fn utf8_split_across_inputs() {
         let mut t = term(20, 3);
@@ -4035,7 +3525,6 @@ mod tests {
             (t.text(&t.cell(0, 0)), t.text(&t.cell(1, 0)), t.text(&t.cell(2, 0))),
             ("Ж".into(), "e".into(), "가".into())
         );
-        // A combining mark completed the same way, with nothing to join.
         let mut t = term(20, 3);
         t.feed(b"\xcc");
         t.feed(b"\x81e\xcc");
@@ -4043,7 +3532,6 @@ mod tests {
         assert_eq!(t.cursor(), Some((1, 0)));
     }
 
-    /// SGR 4:x (an unknown kind is single), 21, 24, 58 and 59.
     #[test]
     fn underline_kinds_and_colours() {
         let mut t = term(20, 3);
@@ -4122,8 +3610,6 @@ mod tests {
         assert_eq!(t.take_dirty(), vec![true; 4], "new colours");
     }
 
-    /// Random bytes, biased towards escape sequences, with resizes and
-    /// viewport scrolls between them: no panic, and the screen stays whole.
     #[test]
     fn random_input_does_not_panic() {
         let mut seed = 0x2545_f491_4f6c_dd1du64;

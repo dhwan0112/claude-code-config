@@ -1,13 +1,3 @@
-//! Windows: `haetty mcp` started the ways an MCP client and a person start it (stage P5's Windows lines, PW4). The
-//! release `haetty.exe` is a windowed program (PE subsystem 2) that gets no console of its own; a client hands it
-//! pipes, a shell hands it files. Checked for the console build, for a windowed one (`common::windowed_at`: the build
-//! under test when it is windowed, else a copy of it with the subsystem field set to 2) and for the proxy folder's
-//! console `haetty.exe` (`haetty-headless.exe` forwarding to the windowed one, when it was built beside the program
-//! under test):
-//! every line written ends with one `\n` and holds no `\r`, the bytes are UTF-8 whatever the console's code page, a
-//! request ending in `\r\n` is answered, and a folder named in Hangul comes back as it was given. Shells run hidden;
-//! what PowerShell's own pipeline makes of the bytes is printed, not judged.
-
 #![cfg(windows)]
 
 mod common;
@@ -23,7 +13,6 @@ use haetty_cc::json::Json;
 
 const HANGUL_ID: &str = "없는-탭";
 
-/// A proxy folder as the daemon makes it: `haetty.exe` is the console program `headless`, `haetty.path` names `target`.
 fn shim_folder(headless: &Path, target: &Path, dir: &Path) -> PathBuf {
     let folder = dir.join("proxy-bin");
     std::fs::create_dir_all(haetty_testkit::check(&folder)).unwrap();
@@ -46,7 +35,6 @@ impl Ctx {
         c
     }
 
-    /// A shell started hidden with the program, the request file and the files for its output in `HAETTY_T_*`.
     fn shell(&self, shell: &Path, exe: &Path, io: &Path) -> Command {
         let mut c = self.command(shell);
         c.env("HAETTY_T_EXE", exe)
@@ -80,7 +68,6 @@ fn tool_text(answer: &Json) -> (String, bool) {
     (text.and_then(Json::str).unwrap_or_default().to_string(), r.get("isError").and_then(Json::bool) == Some(true))
 }
 
-/// The answers by id, when `out` is what the protocol asks for; else what is wrong with it.
 fn answers(out: &[u8]) -> Result<Vec<(u64, Json)>, String> {
     if out.contains(&b'\r') {
         return Err("a carriage return in the output".into());
@@ -103,7 +90,6 @@ fn answers(out: &[u8]) -> Result<Vec<(u64, Json)>, String> {
     Ok(got)
 }
 
-/// Judges the bytes one way of starting gave; returns the line for the record.
 fn judge(way: &str, ctx: &Ctx, out: &[u8]) -> String {
     let shown = String::from_utf8_lossy(out);
     let got = answers(out).unwrap_or_else(|e| panic!("{way}: {e}\n{shown}"));
@@ -129,7 +115,6 @@ fn judge(way: &str, ctx: &Ctx, out: &[u8]) -> String {
     )
 }
 
-/// As Claude Code starts a server: pipes for input and output, the input left open until every answer came.
 fn piped(ctx: &Ctx, exe: &Path, name: &str, input: &[u8], want: usize) -> Vec<u8> {
     let err = std::fs::File::create(haetty_testkit::check(&ctx.dir.join(format!("{name}-err.txt")))).unwrap();
     let mut child = ctx
@@ -175,7 +160,6 @@ fn io_dir(ctx: &Ctx, name: &str) -> PathBuf {
     io
 }
 
-/// Runs the shell to its end (stopped after `within`); the exit code when it ended by itself, and the output file.
 fn ran(way: &str, mut c: Command, io: &Path, within: Duration) -> (Option<i32>, Vec<u8>) {
     let mut child = c.spawn().unwrap_or_else(|e| panic!("{way}: {e}"));
     let code = ended(&mut child, within);
@@ -220,29 +204,23 @@ fn powershell_way(ctx: &Ctx, shell: &Path, exe: &Path, name: &str, script: &str)
     (io, got)
 }
 
-/// The program's own handles are the files: nothing of PowerShell's is between them and the program.
 const PS_FILES: &str = r#"[void](chcp.com PAGE)
 $p = Start-Process -FilePath $env:HAETTY_T_EXE -ArgumentList 'mcp' -RedirectStandardInput $env:HAETTY_T_IN -RedirectStandardOutput $env:HAETTY_T_OUT -RedirectStandardError $env:HAETTY_T_ERR -NoNewWindow -Wait -PassThru
 exit $p.ExitCode
 "#;
 
-/// PowerShell's pipeline: it encodes the request lines for the program and decodes the program's output itself.
 const PS_PIPELINE: &str = r#"[void](chcp.com 949)
 SETUP
 $r = @(Get-Content -Encoding UTF8 $env:HAETTY_T_IN | & $env:HAETTY_T_EXE mcp 2> $env:HAETTY_T_ERR)
 [IO.File]::WriteAllText($env:HAETTY_T_OUT, (($r -join "`n") + "`n"), (New-Object Text.UTF8Encoding $false))
 "#;
 
-/// The three settings a person's PowerShell has: a Korean console left as it is, the usual two lines for UTF-8 (in
-/// Windows PowerShell 5.1 they put a byte order mark before the first line sent), and UTF-8 without the mark.
 const PS_SETUPS: [(&str, &str); 3] = [
     ("cp949", "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(949)"),
     ("utf8", "[Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8"),
     ("utf8-no-mark", "$u = New-Object Text.UTF8Encoding $false; [Console]::OutputEncoding = $u; $OutputEncoding = $u"),
 ];
 
-/// The test's daemon and its sessions, ended when the test ends or fails (a daemon left running keeps the handles
-/// the test run's output goes to).
 struct Stage {
     daemon: TestDaemon,
     client: haetty_proto::Client,
@@ -256,7 +234,6 @@ impl Drop for Stage {
     }
 }
 
-/// What came out of a PowerShell pipeline, for the record only.
 fn describe(way: &str, got: &(Option<i32>, Vec<u8>)) -> String {
     let text = String::from_utf8_lossy(&got.1);
     let end = got.0.map_or("stopped after 60 s".to_string(), |c| format!("exit {c}"));
@@ -370,8 +347,6 @@ fn the_bytes_of_haetty_mcp_through_pipes_and_shells() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A request file saved by Notepad or by Windows PowerShell 5.1, and 5.1's pipeline once `$OutputEncoding` is UTF-8,
-/// start with a byte order mark.
 #[test]
 fn a_byte_order_mark_before_the_first_request_is_passed_over() {
     let dir = haetty_testkit::run_dir("mcp-stdio-mark");

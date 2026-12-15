@@ -1,9 +1,3 @@
-//! Windows: sessions leave no handles behind in a real `haetty daemon` process. Each session has a job object for
-//! its programs and the daemon holds its only handle: while sessions are open the daemon has one job object more
-//! per session, and after hundreds of sessions opened and closed — a third waiting, a third printing, a third
-//! already ended — its handle count is back near where it was and it holds no job object more than before.
-//! `three_thousand_sessions_leave_no_handles` is the long form (`-- --ignored`; `HAETTY_TEST_SESSION_ROUNDS` rounds
-//! of three sessions, default 1000).
 #![cfg(windows)]
 
 mod common;
@@ -45,7 +39,6 @@ const HANDLE_SLACK: u32 = 20;
 
 static ONE_DAEMON_AT_A_TIME: Mutex<()> = Mutex::new(());
 
-/// The kernel's name for the type of object `handle` is ("Job", "File", "Event", …).
 fn type_name(handle: Handle) -> Option<String> {
     let mut info = [0u64; 64];
     let mut returned = 0u32;
@@ -64,7 +57,6 @@ fn type_name(handle: Handle) -> Option<String> {
     }
 }
 
-/// (every handle, the job objects among them) of `process`, which this process may duplicate handles from.
 fn handles(process: Handle) -> (u32, usize) {
     let mut all = 0u32;
     // SAFETY: `process` is the daemon's handle, owned by the test's `Child`.

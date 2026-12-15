@@ -1,10 +1,5 @@
-//! VT input generators shared by the fuzz test (`tests/vtfuzz.rs`) and the
-//! differential tool (`haetty-vtdiff`, DESIGN.md §10.5): an escape-sequence
-//! grammar, a Claude-Code-like stream and mutations of a seed. Deterministic
-//! for a given seed. Included with `#[path]`, so it has no dependencies.
 #![allow(dead_code)]
 
-/// xorshift64*: the same cases on every run.
 pub struct Rng(pub u64);
 
 impl Rng {
@@ -22,10 +17,6 @@ impl Rng {
     }
 }
 
-/// What Claude Code's renderer emits (seen in recorded output): saved
-/// cursor and scroll region, bracketed paste, focus events, title, the
-/// alternate screen, SGR mouse, synchronized output, truecolor, cursor
-/// moves, box drawing, Hangul, emoji, links, kitty keyboard, queries.
 pub fn claude_like() -> Vec<u8> {
     let mut s = String::from(
         "\x1b7\x1b[r\x1b8\x1b[?25h\x1b[?2004h\x1b[?2031h\x1b[?1004h\x1b]0;\u{2733} Claude Code\x07\x1b[?1049h\x1b[2J\x1b[H\
@@ -46,13 +37,11 @@ pub fn claude_like() -> Vec<u8> {
     s.into_bytes()
 }
 
-/// A random escape-sequence-heavy stream from the VT grammar.
 pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
     let mut b = vec![];
     while b.len() < len {
         match r.below(12) {
             0 => {
-                // CSI with random parameters, intermediates and final.
                 b.extend_from_slice(b"\x1b[");
                 b.extend_from_slice(r.pick(&[&b""[..], b"?", b">", b"<", b"=", b"!"]));
                 for k in 0..r.below(12) {
@@ -68,7 +57,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 b.push(0x40 + r.below(63) as u8);
             }
             1 => {
-                // OSC with a payload, terminated by BEL, ST or nothing.
                 b.extend_from_slice(b"\x1b]");
                 b.extend_from_slice(r.pick(&[
                     &b"0;"[..],
@@ -90,7 +78,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 b.extend_from_slice(r.pick(&[&b"\x07"[..], b"\x1b\\", b""]));
             }
             2 => {
-                // DCS / APC / PM / SOS strings (kitty graphics, sixel, tmux, XTGETTCAP).
                 b.extend_from_slice(r.pick(&[
                     &b"\x1bP"[..],
                     b"\x1b_G",
@@ -106,7 +93,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 b.extend_from_slice(r.pick(&[&b"\x1b\\"[..], b"\x9c", b""]));
             }
             3 => {
-                // Text: ASCII, Hangul, emoji, combining marks, wide.
                 let t = r.pick(&[
                     "hello ",
                     "한글 ",
@@ -124,7 +110,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 }
             }
             4 => {
-                // Invalid or truncated UTF-8.
                 b.extend_from_slice(r.pick(&[
                     &b"\xff"[..],
                     b"\xc3",
@@ -152,7 +137,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 b"\x07",
             ])),
             6 => {
-                // Modes on and off.
                 let m = *r.pick(&[
                     1u32, 3, 5, 6, 7, 25, 47, 66, 69, 1000, 1002, 1003, 1004, 1005, 1006, 1015, 1047, 1048, 1049, 2004,
                     2026, 2027, 2031, 9001,
@@ -160,7 +144,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 b.extend_from_slice(format!("\x1b[?{m}{}", r.pick(&["h", "l", "$p", "s", "r"])).as_bytes());
             }
             7 => {
-                // Big moves, scroll regions, insert/delete, repeat.
                 let n = *r.pick(&[0u32, 1, 500, 65535]);
                 b.extend_from_slice(
                     format!(
@@ -171,7 +154,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
                 );
             }
             8 => {
-                // Queries the engine answers.
                 b.extend_from_slice(r.pick(&[
                     &b"\x1b[6n"[..],
                     b"\x1b[c",
@@ -194,8 +176,6 @@ pub fn grammar(r: &mut Rng, len: usize) -> Vec<u8> {
     b
 }
 
-/// Mutations of a seed: flips, inserts, deletions, duplications, splices,
-/// huge numbers, truncation.
 pub fn mutate(r: &mut Rng, seed: &[u8], other: &[u8]) -> Vec<u8> {
     let mut b = seed.to_vec();
     for _ in 0..1 + r.below(40) {

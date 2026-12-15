@@ -1,12 +1,8 @@
-//! A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket, `status` and `whois`. Nothing of
-//! the answer is kept but the fields the admission rule reads.
-
 use std::net::IpAddr;
 use std::time::Duration;
 
 use haetty_cc::Json;
 
-/// How long a request may take in all.
 #[cfg_attr(not(unix), allow(dead_code))]
 pub const TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -14,17 +10,12 @@ const SOCKETS: [&str; 2] = ["/run/tailscale/tailscaled.sock", "/var/run/tailscal
 #[cfg_attr(not(unix), allow(dead_code))]
 const MAX_RESPONSE: usize = 1 << 20;
 
-/// Why a request got no usable answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApiError {
-    /// No tailscaled socket could be connected to.
     Unreachable(String),
     Timeout,
-    /// The answer was not 200.
     Http(u16),
-    /// The answer was not what the API gives.
     Bad(String),
-    /// A platform without the LocalAPI client.
     Unsupported,
 }
 
@@ -40,7 +31,6 @@ impl std::fmt::Display for ApiError {
     }
 }
 
-/// This node as `status` tells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Status {
     pub backend: String,
@@ -50,10 +40,8 @@ pub struct Status {
     pub self_ips: Vec<IpAddr>,
 }
 
-/// A peer as `whois` tells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Whois {
-    /// `Node.Name` in lower case without its final dot.
     pub name: String,
     pub tagged: bool,
     pub sharer: u64,
@@ -62,7 +50,6 @@ pub struct Whois {
 }
 
 impl Whois {
-    /// The name without the tailnet's suffix.
     pub fn short_name(&self) -> &str {
         self.name.split('.').next().unwrap_or_default()
     }
@@ -133,7 +120,6 @@ impl Whois {
 }
 
 #[cfg_attr(not(unix), allow(dead_code))]
-/// Splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end).
 pub fn parse_response(raw: &[u8]) -> Result<(u16, Vec<u8>), ApiError> {
     let end = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| bad("no header end"))?;
     let head = std::str::from_utf8(&raw[..end]).map_err(|_| bad("header"))?;
@@ -184,7 +170,6 @@ fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, ApiError> {
     }
 }
 
-/// The socket paths to try: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one.
 fn socket_paths() -> Vec<String> {
     match super::test_var("HAETTY_TEST_LOCALAPI") {
         Some(p) => vec![p],
@@ -192,7 +177,6 @@ fn socket_paths() -> Vec<String> {
     }
 }
 
-/// `GET path` (with its query) and the body of a 200 answer.
 pub fn get(path: &str) -> Result<Vec<u8>, ApiError> {
     get_from(&socket_paths(), path)
 }
@@ -253,7 +237,6 @@ fn get_from(sockets: &[String], path: &str) -> Result<Vec<u8>, ApiError> {
     }
 }
 
-/// The named pipe is Windows-only work (design/14 §14.14.6).
 #[cfg(not(unix))]
 fn get_from(_sockets: &[String], _path: &str) -> Result<Vec<u8>, ApiError> {
     Err(ApiError::Unsupported)
@@ -263,12 +246,10 @@ fn text(body: Vec<u8>) -> Result<String, ApiError> {
     String::from_utf8(body).map_err(|_| bad("not text"))
 }
 
-/// This node's status, without the peers.
 pub fn status() -> Result<Status, ApiError> {
     Status::parse(&text(get("/localapi/v0/status?peers=false")?)?)
 }
 
-/// Who `addr` (`IP:PORT`) is.
 pub fn whois(addr: std::net::SocketAddr) -> Result<Whois, ApiError> {
     Whois::parse(&text(get(&format!("/localapi/v0/whois?addr={addr}"))?)?)
 }

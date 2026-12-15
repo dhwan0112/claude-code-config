@@ -1,15 +1,3 @@
-//! ConPTY backend.
-//!
-//! Talks to the documented pseudoconsole API directly so that haetty can pick
-//! the ConPTY implementation and its creation flags (portable-pty 0.9 can do
-//! neither). Host order: a side-loaded `conpty.dll` (`HAETTY_CONPTY_DLL`, or
-//! next to the executable), the copy embedded at build time, kernel32.
-//! `conpty.dll` starts the `OpenConsole.exe` in its own directory, so both
-//! files are always written together.
-//!
-//! Status: compiles and links for `x86_64-pc-windows-gnu`; not yet run on a
-//! Windows machine.
-
 use std::ffi::{c_void, OsStr, OsString};
 use std::fs::File;
 use std::io;
@@ -43,16 +31,11 @@ mod console;
 
 pub use console::{Console, ConsoleProgram, Piped};
 
-// Glyph-width flags of the out-of-band ConPTY (its conpty.h). The in-box host
-// gets no flags: 0x8 had another meaning in older declarations.
 const GLYPH_WIDTH_GRAPHEMES: u32 = 0x08;
 const GLYPH_WIDTH_WCSWIDTH: u32 = 0x10;
 const GLYPH_WIDTH_CONSOLE: u32 = 0x18;
-// ProcThreadAttributeValue(22, FALSE, TRUE, FALSE)
 const PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE: usize = 0x0002_0016;
-/// `ProcThreadAttributeValue(13, FALSE, TRUE, FALSE)`: the jobs a new process starts in.
 const PROC_THREAD_ATTRIBUTE_JOB_LIST: usize = 0x0002_000D;
-/// `ProcThreadAttributeValue(2, FALSE, TRUE, FALSE)`: the only handles a new process inherits.
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
 const STILL_ACTIVE: u32 = 259;
 
@@ -66,7 +49,6 @@ struct ConPtyApi {
     create: CreatePseudoConsoleFn,
     resize: ResizePseudoConsoleFn,
     close: ClosePseudoConsoleFn,
-    /// True for conpty.dll + OpenConsole (glyph-width flags apply).
     out_of_band: bool,
     origin: String,
 }
@@ -92,8 +74,6 @@ impl ConPtyApi {
             return None;
         }
         unsafe {
-            // conpty.dll exports both the Conpty* names (its conpty.h) and the
-            // kernel32 names; kernel32 only the latter.
             let c = proc_addr(module, &[b"ConptyCreatePseudoConsole\0", b"CreatePseudoConsole\0"])?;
             let r = proc_addr(module, &[b"ConptyResizePseudoConsole\0", b"ResizePseudoConsole\0"])?;
             let k = proc_addr(module, &[b"ConptyClosePseudoConsole\0", b"ClosePseudoConsole\0"])?;
@@ -162,12 +142,6 @@ mod embedded {
     use std::io::{self, Write};
     use std::path::{Path, PathBuf};
 
-    /// Write conpty.dll, OpenConsole.exe and Microsoft's licence once per
-    /// version to `<dir>\<version>` (default `%LOCALAPPDATA%\haetty\conpty`) and return the
-    /// DLL path. Files already present with the right size are left alone
-    /// (another haetty may have them loaded). Sessions that start at the same
-    /// time in one process write one after the other: the temporary file is
-    /// named by the process alone.
     pub(super) fn install(dir: Option<&Path>) -> io::Result<PathBuf> {
         static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let _writing = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -201,7 +175,6 @@ mod embedded {
             Ok(()) => Ok(()),
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                // Lost a race with another process that wrote the same file.
                 if path.is_file() {
                     Ok(())
                 } else {
@@ -214,7 +187,6 @@ mod embedded {
 
 fn sideload_candidates() -> Vec<PathBuf> {
     let mut v = Vec::new();
-    // HAETTY_CONPTY_DLL (the former CCTERM_CONPTY_DLL is not read any more).
     if let Some(p) = std::env::var_os("HAETTY_CONPTY_DLL") {
         v.push(PathBuf::from(p));
     }
@@ -258,14 +230,6 @@ fn pipe() -> io::Result<(OwnedH, OwnedH)> {
     Ok((OwnedH(r), OwnedH(w)))
 }
 
-/// The job a session's program starts in, with everything that program starts: Windows ends them all when the
-/// last handle to the job closes, and this process holds the only one. So a session's programs end with a process
-/// that is killed or crashes, also the ones that were starting at that moment, which the closing console misses.
-/// A session that is closed in order gives the job up first (`Drop`), and what outlives its console then lives on
-/// as before. No program may leave the job (no `JOB_OBJECT_LIMIT_BREAKAWAY_OK`): the Cygwin and MSYS runtimes,
-/// Git Bash's among them, start every program outside a job that lets them, and a Git Bash tab's programs would
-/// stay behind as they did. So a daemon of another instance started from a tab is refused the way out and starts
-/// inside the job (`haetty_proto::client::spawn_daemon`'s second try).
 struct Job(HANDLE);
 
 // SAFETY: the job handle is owned by this struct; job functions may be called from any thread.
@@ -304,8 +268,6 @@ static JOBS: Mutex<Vec<(u32, usize)>> = Mutex::new(Vec::new());
 
 const MAX_JOB_PROCESSES: usize = 1024;
 
-/// The ids of the processes now in the job of the session whose first program has the id `root`; `None` when that
-/// session has no job (it runs outside one, or it is closed).
 pub fn job_processes(root: u32) -> Option<Vec<u32>> {
     let jobs = JOBS.lock().ok()?;
     let handle = jobs.iter().find(|(p, _)| *p == root).map(|(_, h)| *h as HANDLE)?;
@@ -361,8 +323,6 @@ struct Started {
 fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<Job>) -> io::Result<Started> {
     let api = ConPtyApi::load(opts)?;
 
-    // ConPTY reads our input from `in_r` and writes the child's output to
-    // `out_w`; we keep the other ends.
     let (mut in_r, mut in_w) = pipe()?;
     let (mut out_r, mut out_w) = pipe()?;
 
@@ -381,7 +341,6 @@ fn start(spec: &CommandSpec, size: PtySize, opts: &PtyOptions, job: io::Result<J
     }
     pc.job = job;
 
-    // The pseudoconsole duplicated its ends; close ours so EOF propagates.
     in_r.take_and_close();
     out_w.take_and_close();
 
@@ -408,15 +367,10 @@ struct PseudoConsole {
 
 impl Drop for PseudoConsole {
     fn drop(&mut self) {
-        // Closing the pseudoconsole ends the child's console session and makes
-        // the output pipe report EOF. Older hosts may block here until the
-        // output pipe is drained; haetty keeps a reader thread on it.
         unsafe { (self.api.close)(self.hpc) };
     }
 }
 
-// The HPCON is an opaque handle owned by this struct; ConPTY functions may be
-// called from any thread.
 unsafe impl Send for PseudoConsole {}
 
 struct ConPtyControl {
@@ -486,9 +440,7 @@ impl ChildProcess for WinChild {
 
 struct AttrList {
     buf: Vec<u8>,
-    /// The job list attribute's value, read when the process is created.
     job: Box<HANDLE>,
-    /// The handle list attribute's value, read when the process is created.
     inherit: Box<[HANDLE]>,
 }
 
@@ -503,8 +455,6 @@ impl AttrList {
             return Err(last_error("InitializeProcThreadAttributeList"));
         }
         let me = Self { buf, job: Box::new(job.unwrap_or(null_mut())), inherit: inherit.into() };
-        // The attribute value is the HPCON itself (passed by value), as in
-        // Microsoft's ConPTY samples.
         let ok: BOOL = unsafe {
             UpdateProcThreadAttribute(
                 list,
@@ -564,8 +514,6 @@ impl Drop for AttrList {
     }
 }
 
-/// Starts the program inside `job`. When that cannot be done it starts without one, as before there were jobs
-/// (it then outlives a killed daemon), and the job is given back to no one.
 fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(WinChild, Option<Job>)> {
     let env = merged_env(&spec.env);
     let program = resolve_program(&spec.program, &env)?;
@@ -582,8 +530,6 @@ fn spawn_child(spec: &CommandSpec, hpc: Hpcon, job: Option<Job>) -> io::Result<(
     Ok((create_process(spec, &env, &program, hpc, None, None)?, None))
 }
 
-/// Starts `program` on the pseudoconsole. With `stdio` its standard input, output and error are those handles
-/// (inheritable ones, and the only ones it inherits); without, it has the console's.
 fn create_process(
     spec: &CommandSpec,
     env: &[(OsString, OsString)],
@@ -600,8 +546,6 @@ fn create_process(
     let mut attrs = AttrList::new(hpc, job, stdio.as_ref().map_or(&[], |h| h.as_slice()))?;
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-    // Without explicit (invalid) std handles the child could inherit ours
-    // instead of attaching to the pseudoconsole.
     let [input, output, error] = stdio.unwrap_or([INVALID_HANDLE_VALUE; 3]);
     si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.StartupInfo.hStdInput = input;
@@ -631,8 +575,6 @@ fn create_process(
     Ok(WinChild { process: pi.hProcess, pid: pi.dwProcessId })
 }
 
-/// Parent environment with the spec's changes applied (keys compared
-/// case-insensitively, as Windows does).
 fn merged_env(changes: &[(OsString, Option<OsString>)]) -> Vec<(OsString, OsString)> {
     let mut env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
     for (k, v) in changes {
@@ -649,8 +591,6 @@ fn env_get<'a>(env: &'a [(OsString, OsString)], key: &str) -> Option<&'a OsStrin
     env.iter().find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(key)).map(|(_, v)| v)
 }
 
-/// CreateProcessW wants the block sorted case-insensitively, `K=V\0` entries,
-/// terminated by an extra NUL.
 fn env_block(env: &[(OsString, OsString)]) -> Vec<u16> {
     let mut sorted: Vec<_> = env.to_vec();
     sorted.sort_by_key(|(k, _)| k.to_string_lossy().to_uppercase());
@@ -665,8 +605,6 @@ fn env_block(env: &[(OsString, OsString)]) -> Vec<u16> {
     out
 }
 
-/// Find the executable the way a shell would: explicit paths as given,
-/// otherwise each PATH entry with each PATHEXT extension.
 fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<PathBuf> {
     let p = Path::new(program);
     let has_ext = p.extension().is_some();
@@ -701,7 +639,6 @@ fn resolve_program(program: &OsStr, env: &[(OsString, OsString)]) -> io::Result<
     Err(io::Error::new(io::ErrorKind::NotFound, format!("{} not found on PATH", p.display())))
 }
 
-/// Quote one argument for `CommandLineToArgvW` / the MSVC runtime.
 fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
     let s: Vec<u16> = arg.encode_wide().collect();
     let needs = s.is_empty()
@@ -726,12 +663,6 @@ fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
     out.push(b'"' as u16);
 }
 
-/// One word of a batch file's command line. It is read twice: by `cmd.exe`, then by the program the batch file hands
-/// it to (`%*`). A word with anything but letters, digits and `#$*+-./:?@\_` goes in quotes, where `cmd.exe` takes
-/// `& | < > ^ ( )` as text; a quote in it is doubled, so `cmd.exe` stays inside the quotes and the program reads one
-/// quote; a `%` is written as `%%cd:~,%` (an empty piece of a variable that always exists, then the sign), so no
-/// variable's value takes its place. A line break ends `cmd.exe`'s command and cannot be written in a batch file's
-/// line at all: a run of them is given as one space.
 fn quote_batch_arg(arg: &OsStr, force: bool, out: &mut Vec<u16>) {
     const PLAIN: &[u8] = br"#$*+-./:?@\_";
     let is = |c: u16, b: u8| c == b as u16;
@@ -773,8 +704,6 @@ fn quote_batch_arg(arg: &OsStr, force: bool, out: &mut Vec<u16>) {
     }
 }
 
-/// Command line for CreateProcessW. Batch files (npm installs `claude.cmd`) cannot be started directly; they go
-/// through `cmd.exe /e:ON /v:OFF /d /s /c "..."`, each word written for `cmd.exe` ([`quote_batch_arg`]).
 fn build_cmdline(program: &Path, args: &[OsString]) -> Vec<u16> {
     let is_batch =
         program.extension().map(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat")).unwrap_or(false);
@@ -822,10 +751,8 @@ mod tests {
     };
     use windows_sys::Win32::System::Threading::CreateEventW;
 
-    /// The exit code of a program ended by its console's close (`STATUS_CONTROL_C_EXIT`).
     const ENDED_BY_ITS_CONSOLE: u32 = 0xC000_013A;
 
-    /// A session's job in a test's hands: what is still in it ends when the test leaves, by a failed check too.
     struct EndedWithTheTest(Option<Job>);
 
     impl EndedWithTheTest {
@@ -870,8 +797,6 @@ mod tests {
         }
     }
 
-    /// Whether the console shows `text` within `seconds`. The console is read on to its end, so its host never waits
-    /// for a reader.
     fn shows(mut console: File, text: &'static str, seconds: u64) -> bool {
         let (shown, wait) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -921,8 +846,6 @@ mod tests {
         inside != 0
     }
 
-    /// `<folder>\claude.cmd` as npm writes a program's start file: it hands its arguments on (`%*`) to the program
-    /// beside it, here one that records what it got. Returns the batch file and that program.
     fn batch_file(folder: &Path) -> (PathBuf, PathBuf) {
         let node = folder.join("node.exe");
         haetty_testkit::fake::recording(&node);
@@ -931,7 +854,6 @@ mod tests {
         (batch, node)
     }
 
-    /// The arguments the program behind a batch file in `folder` got when the session's program is that batch file.
     fn through_a_batch_file(folder: &Path, args: &[&str]) -> io::Result<Vec<String>> {
         let (batch, node) = batch_file(folder);
         let spec = CommandSpec::new(&batch).args(args.iter().copied());
@@ -1053,8 +975,6 @@ mod tests {
 
     const HOLDS: &str = "HAETTY_TEST_CONSOLE_HOLDER";
 
-    /// Run alone by `a_console_opened_inside_a_session_ends_with_its_opener_and_ends_no_other_session`, as that
-    /// test's session program: it opens a console of its own, starts a program on it and stays until it is ended.
     #[test]
     fn holds_a_console_of_its_own() {
         let Some(told) = std::env::var_os(HOLDS) else { return };

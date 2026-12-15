@@ -1,21 +1,3 @@
-//! Whether a program that `std::process::Command` starts while [`haetty_pty::Console::start`] starts its own keeps
-//! that program's pipes open after it has ended, on Windows (stage PW5's item F1, the record). A measurement: the
-//! gates build it and never run it.
-//!
-//! ```text
-//! cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-windows-gnu -- [MODE] [ROUNDS]
-//! ```
-//! MODE is `race` (the default), `lock` or `none`. Three threads start `PING.EXE -n 2 127.0.0.1` (about a second)
-//! through `std::process::Command`, without a window, each keeping at most eight of them running (`none`: no
-//! threads). ROUNDS times (default 2000) the main thread opens a console on Windows' own host, starts
-//! `PING.EXE -n 30 127.0.0.1` on it, ends that program by its handle and reads its standard output: a round is late
-//! when that output has not ended one second after the program was gone. With `lock` every start of either kind
-//! takes one mutex, so none happens inside another. The last line names the mode, the rounds, the threads' starts,
-//! the late rounds, the rounds whose output had not ended 16 s after, and the latest end; the exit code is 1 when a
-//! round was late. It writes no file. After the last round, what it started has ended when it returns. An error
-//! (exit code 3: no console, a program not started, or one not gone 10 s after its end) returns at once: the threads'
-//! `PING.EXE`s (about a second each) and a program that was not gone (up to 30 s) are left to end by themselves.
-
 #[cfg(not(windows))]
 fn main() {
     println!("console_inherit measures Windows' handle inheritance: there is nothing to run on this platform");

@@ -1,6 +1,3 @@
-//! The session browser in the window (stage P4): opened from the palette, Ctrl+Shift+O or the sidebar's top line;
-//! the saved index shows at once, a background read brings it up to the transcripts (`UserEvent::Sessions`).
-
 use super::{now_ms, Chord, Pick, SavedTab, TabSpec, Win};
 use crate::convos::{self, TabLook};
 use crate::sessionview::{self, Item, Place, SessionView};
@@ -39,8 +36,6 @@ impl Win {
             .collect()
     }
 
-    /// This machine's conversations and, after them, each host's last list (stage R4, design/14 §14.7): live for a
-    /// host whose link is up, `as of` the time it came for the others.
     fn session_items(&mut self, idx: &Index) -> Vec<Item> {
         let live = self.client.list_sessions().unwrap_or_default();
         let marks = Marks::load(&convos::marks_file());
@@ -118,7 +113,6 @@ impl Win {
         }
     }
 
-    /// A host's list came: kept, and shown when the browser is open.
     pub(super) fn host_sessions_read(&mut self, host: &str, idx: Index) {
         log::info!("sessions: {} conversation(s) on {}", idx.items.len(), crate::hosts::short(host));
         self.keep_host_convos(host, idx);
@@ -142,7 +136,6 @@ impl Win {
         }
     }
 
-    /// A key while the session browser is shown: nothing reaches the program. True when taken.
     pub(super) fn session_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.session_view.as_mut() else { return false };
@@ -189,7 +182,6 @@ impl Win {
         v.current().filter(|i| i.conv.id == id).or_else(|| v.items().iter().find(|i| i.conv.id == id)).cloned()
     }
 
-    /// Enter on another machine's row: its tab, its detached session attached, or `--resume` there.
     fn open_host_conversation(&mut self, host: &str, item: &Item) {
         let r = match &item.place {
             Place::Open(Some(i)) | Place::Unintegrated(Some(i)) if *i < self.tabs.len() => {
@@ -225,7 +217,6 @@ impl Win {
         }
     }
 
-    /// Enter: the conversation's tab, or the conversation continued in a new tab (never a second tab for it).
     fn open_conversation(&mut self, id: &str) {
         let Some(item) = self.picked(id) else {
             return;
@@ -268,8 +259,6 @@ impl Win {
         }
     }
 
-    /// The tab that continues a closed conversation: a Claude Code tab with the closed tab's `claude` and start
-    /// arguments when haetty kept them (PK), else the configured `worker-command`'s program and no arguments.
     fn saved_for(&self, item: &Item) -> SavedTab {
         let closed = crate::tabsets::load(&crate::tabsets::dir(), crate::tabsets::CLOSED).unwrap_or_default();
         let saved = closed.into_iter().find(|t| t.claude_session == item.conv.id);
@@ -299,7 +288,6 @@ impl Win {
         }
     }
 
-    /// `d`: the conversation's last file change (Claude Code's own record of it in the transcript) in the diff screen.
     fn conversation_change(&mut self, id: &str) {
         let Some(item) = self.picked(id) else {
             return;
@@ -331,8 +319,6 @@ impl Win {
         self.diff = Some(v);
     }
 
-    /// `f`: Claude Code's own fork (`--resume ID --fork-session`, documented in `claude --help`): a new conversation
-    /// with the old one's history, in a new tab; the old one is left as it is.
     fn fork_conversation(&mut self, id: &str) {
         let Some(item) = self.picked(id) else {
             return;

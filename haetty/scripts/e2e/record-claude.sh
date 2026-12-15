@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Records Claude Code's terminal output (its TUI only: nothing is submitted, no API call) for the VT fuzz corpus.
-# Isolation: HOME, CLAUDE_CONFIG_DIR and the project in $HAETTY_RUN; a fake key; CLAUDE_CODE_* etc. removed.
 . "$(dirname "$0")/lib.sh"
 CLAUDE=$(readlink -f "${CLAUDE:-$(command -v claude)}")
 [ -x "$CLAUDE" ] || { echo "record-claude.sh: no claude (set CLAUDE)"; exit 77; }
@@ -24,7 +22,6 @@ for tui in fullscreen default; do
   echo "$tui: $(stat -c %s $W/raw-$tui.log 2>/dev/null) bytes"
   cp $W/raw-$tui.log $OUT/claude-$tui.raw 2>/dev/null
 done
-# Never keep the fake key or the run path in the corpus (both are replaced by same-length filler).
 for f in $OUT/claude-*.raw; do
   python3 -I - "$f" "$KEY" "$W" <<'PY'
 import sys

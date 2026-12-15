@@ -1,9 +1,3 @@
-//! Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what the local `tailscale` command says
-//! (`status --json`: this machine's `BackendState`, the exit node in use and the devices that can be one) and the
-//! changes it can make: `up`, `down`, `set --exit-node=…`, each shown on the screen's last row and run only by Enter,
-//! in a new tab, where a `sudo` password or a UAC prompt is the person's to answer. `ping` is a read and runs off the
-//! UI thread. Nothing of the admin console or the API: no approval, ACL, key expiry, tag, lock or login key.
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::process::Command;
@@ -13,24 +7,17 @@ use haetty_cc::json::Json;
 
 const PING_FOR: Duration = Duration::from_secs(12);
 
-/// This machine's Tailscale as `status --json` gave it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tailnet {
-    /// `BackendState` (`NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting`, `Running`); empty when the command
-    /// could not reach the daemon.
     pub backend: String,
-    /// The device in use as the exit node, by its name.
     pub exit_node: Option<String>,
-    /// The devices that can be one (`ExitNodeOption`), by name.
     pub exit_options: Vec<String>,
 }
 
-/// A change the screen can run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     Up,
     Down,
-    /// `None`: no exit node.
     ExitNode(Option<String>),
 }
 
@@ -43,19 +30,16 @@ impl Change {
         }
     }
 
-    /// What the last row shows and the new tab is named: `tailscale up`, `sudo tailscale up`.
     pub fn line(&self, sudo: bool) -> String {
         let sudo = if sudo && !cfg!(windows) { "sudo " } else { "" };
         format!("{sudo}tailscale {}", self.args().join(" "))
     }
 }
 
-/// The `tailscale` command: on `PATH`; on Windows also `%ProgramFiles%\Tailscale\tailscale.exe`.
 pub fn command() -> Option<PathBuf> {
     command_in(std::env::var_os("PATH"), std::env::var_os("ProgramFiles"))
 }
 
-/// [`command`] with the values of `PATH` and `ProgramFiles` given.
 pub fn command_in(path: Option<OsString>, program_files: Option<OsString>) -> Option<PathBuf> {
     let name = if cfg!(windows) { "tailscale.exe" } else { "tailscale" };
     if let Some(path) = path {
@@ -82,7 +66,6 @@ fn device_name(p: &Json) -> String {
     }
 }
 
-/// The state part of `status --json`; `None` when it is not that JSON.
 pub fn parse(text: &str) -> Option<Tailnet> {
     let j = Json::parse(text).ok()?;
     let backend = j.get("BackendState").and_then(Json::str)?.to_string();
@@ -106,7 +89,6 @@ pub fn parse(text: &str) -> Option<Tailnet> {
     Some(t)
 }
 
-/// The dim line at the top of the Hosts screen.
 pub fn state_line(t: &Tailnet) -> String {
     if t.backend.is_empty() {
         return if cfg!(windows) {
@@ -123,7 +105,6 @@ pub fn state_line(t: &Tailnet) -> String {
     format!("tailscale: {}{exit}", t.backend)
 }
 
-/// What `u` arms: `down` while running, `up` otherwise; nothing while the daemon cannot be reached.
 pub fn toggle(t: &Tailnet) -> Option<Change> {
     match t.backend.as_str() {
         "" => None,
@@ -132,14 +113,11 @@ pub fn toggle(t: &Tailnet) -> Option<Change> {
     }
 }
 
-/// The change's output asks for more rights than the user has (`tailscale up` without root or `--operator`).
 pub fn denied(text: &str) -> bool {
     let l = text.to_lowercase();
     l.contains("access denied") || l.contains("permission denied") || l.contains("must be root")
 }
 
-/// A change's tab ended with `code` after showing `text`: whether the next change is shown and run with `sudo`, and
-/// what the log line about the end adds.
 pub fn after_change(code: Option<u32>, text: &str) -> (bool, &'static str) {
     if cfg!(windows) {
         let note = if code == Some(0) {
@@ -153,7 +131,6 @@ pub fn after_change(code: Option<u32>, text: &str) -> (bool, &'static str) {
     (sudo, if sudo { "; it needs root: the next change is shown with sudo" } else { "" })
 }
 
-/// `tailscale ping -c 1 HOST`'s answer as the row shows it: `ping: direct 3ms`, `ping: relayed (DERP sin) 45ms`.
 pub fn ping_text(out: Option<&str>) -> String {
     let Some(line) = out.and_then(|o| o.lines().rev().find(|l| l.starts_with("pong from"))) else {
         return "ping: no answer".into();
@@ -166,7 +143,6 @@ pub fn ping_text(out: Option<&str>) -> String {
     }
 }
 
-/// `tailscale ping -c 1 HOST` (blocking, at most 12 s).
 pub fn ping(host: &str) -> String {
     let Some(cmd) = command() else { return "ping: tailscale not found".into() };
     let mut c = Command::new(cmd);

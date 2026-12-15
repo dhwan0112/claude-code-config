@@ -1,9 +1,3 @@
-//! The winit application: one window with tabs. Each tab is a session in the
-//! daemon (`haetty daemon`, started on demand); this process is a client
-//! that mirrors their screens (DESIGN.md §3.1, §3.6). The window grid is
-//! the active tab's screen plus the cells haetty draws itself (tab bar from
-//! two tabs on, palette, hints; `crate::ui`).
-
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -71,42 +65,26 @@ mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
 
-/// How long a close request waits for its confirming second press, and how
-/// long a hint stays.
 const CONFIRM: Duration = Duration::from_secs(3);
 
-/// Events from other threads into the event loop.
 #[derive(Debug)]
 pub enum UserEvent {
-    /// An event of the session with this id.
     Session(String, SessionEvent),
-    /// The updater thread's report (stage PU).
     Update(crate::updater::Event),
-    /// The sidebar's background reads (stage PH, H2).
     Sidebar(SidebarEvent),
-    /// A selection's text read from the daemon (stage PX).
     Copied { to: app_select::Target, text: haetty_proto::wire::Secret<String>, cut: bool },
-    /// A remote host's bridge connected or failed (stage R2): the host, the attempt.
     Link(String, u64, crate::bridges::Connected),
-    /// ssh's last line on its terminal while connecting (a question; shown, never logged).
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
-    /// A daemon's answer about its machine's files (stage R3): the host (`None`: this machine), the answer.
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
-    /// A host's session list read off the UI thread (stage R7): the host, the list (`None`: not answered).
     HostSessions(String, Option<Vec<SessionInfo>>),
 }
 
 #[derive(Debug)]
 pub enum SidebarEvent {
-    /// An agent's record was read (its id; the record or why not).
     Record(String, Result<crate::agentview::Record, String>),
-    /// The Hosts screen's list and the tailnet's state, `None` when `tailscale` is not installed (stages P6, T1).
     Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
-    /// `tailscale ping`'s answer for a device (stage T1).
     Ping(String, String),
-    /// `tailscale status` read again after a change's tab ended (stage T1).
     Tailnet(Option<crate::tailnet::Tailnet>),
-    /// The tailnet way tried first by Enter on a device row ended (stage TS): the row, `c`, the answer.
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
 }
 
@@ -116,24 +94,17 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    /// "Restart now" / "Roll back" closed the window: start the new version (`main`), watching for `previous`.
     pub restart: Option<(haetty_update::layout::Form, Option<String>, u32)>,
 }
 
-/// What a tab runs: program, arguments, folder; a name to show until the
-/// program sets a title (restored tabs).
 #[derive(Clone, Debug, Default)]
 struct TabSpec {
     program: String,
     args: Vec<String>,
     cwd: Option<String>,
     name: Option<String>,
-    /// `name` was given by the person (kept over automatic names).
     custom: bool,
-    /// Arguments for the first start only, never saved (a worker's task
-    /// prompt, DESIGN.md §8.1).
     once: Vec<String>,
-    /// A one-off command (the Connections screen's `claude mcp …`): no Claude Code integration, never saved.
     plain: bool,
 }
 
@@ -142,28 +113,16 @@ struct Tab {
     snap: Option<Snapshot>,
     spec: TabSpec,
     program: String,
-    /// The program ended (exit code); the tab stays until closed.
     exited: Option<Option<u32>>,
-    /// Size last sent to the daemon.
     size: GridSize,
-    /// Claude Code with haetty's integration: a status row is reserved.
     integrated: bool,
     claude: Option<Arc<ClaudeInfo>>,
-    /// The person's name for the tab (Rename tab).
     custom_name: Option<String>,
-    /// Claude Code tabs: `repo:branch` of the tab's folder, and which folder
-    /// and when that was read.
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
-    /// An orchestrator worker: its task's id and title.
     task: Option<(String, String)>,
-    /// Observe-only readers may see it (DESIGN.md §6.1); the daemon keeps the
-    /// flag, this is the window's copy for the tab bar.
     observable: bool,
-    /// Windows: the session runs in Windows' own console host (`SessionInfo::system_console_host`), for the tab bar.
     console_host: bool,
-    /// The sidebar (stage PH, H2): a shell tab's git changes, when read and whether a read runs; the tab's latest
-    /// event-log lines and when asked; whether `claude` runs in it without the integration, and when checked.
     git_sum: Option<crate::sidebar::GitSummary>,
     git_sum_at: Option<Instant>,
     git_sum_busy: bool,
@@ -173,17 +132,12 @@ struct Tab {
     git_branch: Option<String>,
     log: Vec<haetty_proto::wire::LogEvent>,
     log_at: Option<Instant>,
-    /// The last editor proposal the overlay opened for (Esc keeps it waiting without opening it again).
     ide_seen: Option<u64>,
     unintegrated: bool,
     fg_at: Option<Instant>,
-    /// Since when the tab waits for the person (its mark is Wait or Ask): "All agents" lists the longest first.
     waiting_since: Option<Instant>,
-    /// Claude Code's edits for the inline diff (stage PD).
     patches: app_inline::TabPatches,
-    /// A tab of another machine's daemon (stage R2).
     remote: Option<app_remote::Remote>,
-    /// The program's own OSC 7501 record (`program-status = on`; stage T1·P-R1): an SSH tab's mark.
     program_status: Option<haetty_core::ProgramStatus>,
 }
 
@@ -231,7 +185,6 @@ impl Tab {
         }
     }
 
-    /// The folder the tab's program works in on this machine; none for a remote tab (its files are not here).
     fn folder(&self) -> Option<String> {
         if self.remote.is_some() {
             return None;
@@ -239,21 +192,17 @@ impl Tab {
         self.place()
     }
 
-    /// The task record of this machine's `tasks` whose worker the new tab is: id and title.
     fn task_in(&self, tasks: &[Task]) -> Option<(String, String)> {
         let folder = self.folder().unwrap_or_default();
         tasks.iter().find(|k| k.owns(&folder, &self.session.id)).map(|k| (k.id.clone(), k.title.clone()))
     }
 
-    /// The folder the tab's program works in, on whatever machine it runs.
     fn place(&self) -> Option<String> {
         let read = if self.remote.is_some() { osc7_remote_folder } else { osc7_path };
         let pwd = self.snap.as_ref().map(|s| read(&s.pwd)).filter(|p| !p.is_empty());
         pwd.or_else(|| self.spec.cwd.clone())
     }
 
-    /// Reads `repo:branch` again when the folder changed or 3 s passed
-    /// (files under `.git` only; Claude Code tabs). True when it changed.
     fn refresh_git(&mut self) -> bool {
         if !haetty_cc::settings::is_claude(&self.spec.program) {
             return false;
@@ -273,7 +222,6 @@ impl Tab {
         self.claude.as_ref().map_or(Attention::None, |c| c.attention)
     }
 
-    /// The tab bar's mark: the hooks' attention, or for an SSH tab without them its program's OSC 7501 record.
     fn mark(&self) -> Attention {
         if self.claude.is_some() || self.remote.is_some() || self.host_label().is_none() || self.exited.is_some() {
             return self.attention();
@@ -281,12 +229,10 @@ impl Tab {
         status_mark(self.program_status)
     }
 
-    /// Program input is refused: a permission dialog is open or was answered and its turn has not ended (K1).
     fn asking(&self) -> bool {
         self.claude.as_ref().is_some_and(|c| c.asking)
     }
 
-    /// A worker's state (DESIGN.md §8.2).
     fn worker_state(&self) -> WorkerState {
         let c = self.claude.as_deref();
         let alive = self.exited.is_none();
@@ -298,14 +244,11 @@ impl Tab {
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
-    /// The tab bar's host mark: the host, and a dim `ts` after it when the tab's host was reached through the tailnet
-    /// (stage TS).
     fn bar_host(&self) -> Option<String> {
         let h = self.host_label()?;
         Some(crate::tsway::host_mark(&h, self.remote.as_ref().is_some_and(|r| r.ts)))
     }
 
-    /// An SSH tab's host as the tab bar and the sidebar show it (stage P6).
     fn host_label(&self) -> Option<String> {
         if let Some(r) = &self.remote {
             return Some(crate::hosts::short(&r.host).to_string());
@@ -313,7 +256,6 @@ impl Tab {
         crate::hosts::host_of(&self.spec.program, &self.spec.args).map(|h| crate::hosts::short(&h).to_string())
     }
 
-    /// An SSH tab whose `ssh` ended with its connection error.
     fn dropped(&self) -> bool {
         let code = self.exited.flatten();
         if self.remote.is_some() {
@@ -328,22 +270,17 @@ impl Tab {
 
     fn name_from(&self, title: Option<&str>) -> String {
         if let Some((_, title)) = &self.task {
-            // The state glyph stays; an own name replaces the task title.
             let name = format!("{} {}", self.worker_state().glyph(), self.custom_name.as_deref().unwrap_or(title));
             return match self.exited {
                 Some(code) => format!("{name} [exited{}]", code.map(|c| format!(" {c}")).unwrap_or_default()),
                 None => name,
             };
         }
-        // Claude Code's session name (`--name`, /rename or its own title) first.
         let session_name: String = self
             .claude
             .as_ref()
             .map(|c| c.name.chars().filter(|c| !c.is_control()).collect::<String>().trim().to_string())
             .unwrap_or_default();
-        // The person's name; Claude Code's session name; `repo:branch`
-        // (Claude Code tabs); a restored name while the program has no title;
-        // the title.
         let name = match (&self.spec.name, title) {
             _ if self.custom_name.is_some() => self.custom_name.clone().unwrap_or_default(),
             _ if !session_name.is_empty() => session_name,
@@ -358,113 +295,68 @@ impl Tab {
     }
 }
 
-/// What the window opens once its scale is known (A7): on Wayland the scale
-/// arrives only after the surface is shown on an output, and a session's PTY
-/// size (cells and their pixels) must not be set from a guess.
 struct PendingStart {
     previous: Vec<tabsets::SavedTab>,
     explicit: bool,
     first_hint: Option<String>,
 }
 
-/// How long a Wayland window waits after its first frame for a scale event
-/// before it opens its tabs at the scale it has (1.0: no event comes).
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
-/// Everything that exists once the window is up.
 struct Win {
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
-    /// Window inner size, physical pixels.
     size: PhysicalSize<u32>,
-    /// The whole window grid (tab bar included).
     grid: GridSize,
     client: Client,
-    /// The bridges to other machines' daemons, one per host (stage R2).
     links: Vec<crate::bridges::Link>,
-    /// Hosts whose last connection in this window went through the tailnet (stage TS): the Hosts rows' `ts`.
     ts_last: Vec<String>,
-    /// The device an Enter is trying on the tailnet right now.
     ts_trying: Option<String>,
     remote_seq: u64,
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
     active: usize,
-    /// What is drawn: the active tab's screen with haetty's own cells.
     composed: Option<Snapshot>,
-    /// Rows changed since the last frame was drawn.
     dirty: Vec<bool>,
     full: bool,
-    /// haetty asked for the next `RedrawRequested` itself. One that comes
-    /// without it is the system's (X11 `Expose`): the window lost its
-    /// contents, so the frame is drawn in full.
     asked_redraw: bool,
     focused: bool,
     preedit: Option<Preedit>,
     mods: ModifiersState,
     mouse: PhysicalPosition<f64>,
-    /// Mouse buttons currently held, in press order.
     held: Vec<MouseButton>,
     wheel: Wheel,
-    /// Last IME cursor area sent to the window (cell column, row).
     ime_at: Option<(u16, u16)>,
     clipboard: Clipboard,
     chrome: Chrome,
     keys: Keymap,
     palette: Option<Palette>,
-    /// The closed tabs the palette lists (Reopen a closed tab).
     closed: Vec<SavedTab>,
-    /// Orchestrator tasks (DESIGN.md §8), from `tasks/` in the state directory.
     tasks: Vec<Task>,
-    /// Worker sessions no window shows (`haetty task new` makes them so); the sidebar's Workers opens one on a click.
     detached_workers: Vec<SessionInfo>,
-    /// Open `haetty ask` questions by asking session: (question id, first line) (stage PT).
     open_asks: std::collections::HashMap<String, (u64, String)>,
-    /// A window started for one session (`HAETTY_ATTACH`): it never writes the "last" tab set.
     secondary: bool,
     workers_at: Option<Instant>,
-    /// The worker program and its arguments (`worker-command`).
     worker_command: Vec<String>,
     hint: Option<(String, Instant)>,
-    /// The daemon's connection broke: the tabs' programs ended with it. The
-    /// tab sets stay as they were (a restart reopens them), the window stays
-    /// open with a hint that does not expire (stage S4).
     daemon_lost: bool,
-    /// A close request waiting for its second press: (session id, time).
     pending_close: Option<(String, Instant)>,
-    /// Keys whose press was a shortcut: their release is not sent either.
     swallowed: HashSet<KeyCode>,
-    /// What new tabs run.
     command: (String, Vec<String>),
     start_cwd: Option<String>,
-    /// Colours for new sessions and haetty's own cells.
     theme: Theme,
-    /// `decorations` resolved for this window system: haetty draws the title
-    /// row (`titlebar.rs`) — always shown, the window buttons in it.
     integrated: bool,
     buttons: titlebar::ButtonLayout,
-    /// Window button under the pointer; the one pressed (acts on release).
     hover: Option<titlebar::Button>,
     pressed_button: Option<titlebar::Button>,
-    /// Last left press on the title row's empty space (double-click).
     last_title_press: Option<(Instant, PhysicalPosition<f64>)>,
-    /// Window edge under the pointer (integrated, not maximized).
     edge: Option<winit::window::ResizeDirection>,
-    /// The hyperlink under the pointer, shown on the status row's place
-    /// (DESIGN.md §2.2); Ctrl+click opens only this one.
     link_hover: Option<Arc<str>>,
-    /// A Ctrl+click on a link took the left button: its release is not
-    /// sent either.
     link_press: bool,
-    /// Why the last Ctrl+click on the hovered link did not open it (shown
-    /// after its target).
     link_note: Option<String>,
-    /// The renderer's colours and `minimum-contrast` now in use.
     look: Look,
-    /// Command-line settings (applied over the config file on a reload).
     settings: Vec<(String, String)>,
-    /// The config file's modification time at the last (re)load.
     config_mtime: Option<SystemTime>,
     scrollback_limit: usize,
     engine: haetty_core::vt::EngineKind,
@@ -472,110 +364,66 @@ struct Win {
     shell_integration: bool,
     ide_integration: bool,
     program_status: bool,
-    /// `restore-claude = resume` (stage PH, H1).
     restore_claude: bool,
     restore_claude_args: bool,
-    /// OS notification (Linux `notify-send`) besides the taskbar/urgency
-    /// hint when Claude Code waits and the window is unfocused.
     notifications: bool,
-    /// New tabs start observable (`observe-new-tabs`, DESIGN.md §6.1).
     observe_new_tabs: bool,
-    /// The token totals of tabs' transcripts by tab key, as their daemons answered (stage R3).
     token_totals: std::collections::HashMap<String, haetty_cc::transcript::Summary>,
     tokens_at: Option<Instant>,
-    /// The task records of other machines, for a remote tab's Workers (stage R3).
     host_tasks: std::collections::HashMap<String, Vec<tasks::Task>>,
-    /// The sessions of other machines' daemons as last read, for their tasks' states (stage R7), and the hosts with a
-    /// read under way.
     host_sessions: std::collections::HashMap<String, Vec<SessionInfo>>,
     host_reading: std::collections::HashSet<String>,
     host_seen: std::collections::HashMap<(String, String), &'static str>,
     last: app_last::Last,
-    /// `token-status` (the config's), read when the window is made.
     token_status: bool,
-    /// `clear-hint` (percent, 0 off) and `context-window` (tokens): the dim `/clear` mark of worker tabs.
     clear_hint: u8,
     saving_mode: bool,
     context_window: u64,
-    /// The sidebar (DESIGN.md §13.3; stage PH): shown on the right when wide enough (the person can hide it; kept in
-    /// the ui state file), its width with the line (columns), shown over the terminal (a narrow window), folded
-    /// sections, what each of its rows does, the overlay's keyboard selection, a press taken by it, an agent's record.
     sidebar_shown: bool,
     panel_width: u16,
     sidebar_overlay: bool,
     folded: Vec<crate::sidebar::Section>,
     sidebar_hits: Vec<(usize, crate::sidebar::Hit)>,
     sidebar_sel: Option<usize>,
-    /// The docked sidebar has the keyboard (Ctrl+Shift+E, stage PI): nothing typed reaches the program.
     sidebar_focus: bool,
     sidebar_press: bool,
     agent_view: Option<crate::agentview::AgentView>,
-    /// The Lessons overlay, or a summary file read-only (stage PL).
     lesson_view: Option<crate::lessonview::LessonView>,
-    /// The session browser (stage P4) and the index it shows.
     session_view: Option<crate::sessionview::SessionView>,
-    /// The Connections screen (stage P5).
     conn_view: Option<crate::connview::ConnView>,
-    /// The Processes overlay (stage TM): read only while it is open.
     proc_view: Option<crate::procview::ProcView>,
-    /// Each tab's process count at the overlay's last answer (tab key: count, ms): the sidebar's line.
     procs_last: std::collections::HashMap<String, (usize, u64)>,
-    /// The Hosts screen (stage P6).
     host_view: Option<crate::hostview::HostView>,
-    /// Stage T1: the tab running the last Tailscale change, and whether one said it needs root.
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
-    /// The active tab's lessons file and `docs/RULES.md` counts (stage PL).
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
-    /// The next redraw of running agents' elapsed times (each second).
     sidebar_second: Option<Instant>,
-    /// "All agents": the tab of each line in the palette.
     agent_pick: Vec<usize>,
     diff: Option<DiffView>,
     diff_pref: Option<diffview::DiffLayoutPref>,
     last_slow_draw: Option<Instant>,
-    /// Tabs not opened yet: waiting for the scale (Wayland; A7).
     pending_start: Option<PendingStart>,
-    /// When the waiting window drew its first (blank) frame.
     pending_since: Option<Instant>,
-    /// The grid asked for (`--cols`, `--rows`, the title row), kept when
-    /// the scale becomes known.
     requested_grid: GridSize,
-    /// The settings in effect: the config file with the command line's keys on top (stage PS).
     cfg: crate::config::Config,
-    /// The settings panel (DESIGN.md §2.4), and the config file it writes.
     settings_panel: Option<crate::settings::SettingsPanel>,
     cfg_file: crate::config_edit::ConfigFile,
-    /// The system's monospaced families, read when the panel's font list first opens.
     font_list: Option<Vec<String>>,
-    /// The settings button's text (`ui::GEAR`, or `ui::GEAR_FALLBACK` without a single-colour ⚙).
     gear: &'static str,
-    /// The pointer is near the bottom-right corner (other tabs show the button), and on the button.
     gear_near: bool,
     gear_hover: bool,
-    /// A left press opened the panel from the button: its release is not sent either.
     gear_press: bool,
-    /// The theme list shows a theme that is not in effect.
     previewing: bool,
-    /// A font or padding change waits this long before the sessions get the new size.
     pending_relayout: Option<Instant>,
-    /// Stage PU: the updater thread's handle and what it found.
     updater: crate::updater::Updater,
-    /// "Restart now" or "Roll back" was confirmed: the window closes after this event (`App::window_event`); the
-    /// version to go back to if the new one ends at its start.
     restart_req: Option<Option<String>>,
-    /// Set when the last tab is gone: the window closes.
     quit: Option<i32>,
-    /// The window is closing: closing its tabs must not shrink `last`.
     shutting_down: bool,
-    /// The text selection (stage PX), the autoscroll of its drag, the last left press (double and triple clicks),
-    /// a middle press that pasted the primary selection (its release is not sent either).
     sel: Option<app_select::Sel>,
     sel_scroll: Option<Instant>,
-    /// The active tab's screen with its edit blocks redrawn side by side (stage PD).
     inline: Option<app_inline::Inline>,
     last_click: Option<(Instant, (u16, u16), u8)>,
     sel_middle: bool,
@@ -595,9 +443,6 @@ impl App {
     }
 
     fn create(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
-        // Cell metrics are needed for the initial window size, before the
-        // window (and its scale factor) exists: use the primary monitor's
-        // scale. If the window lands elsewhere, ScaleFactorChanged fixes it.
         let scale0 = el.primary_monitor().map_or(1.0, |m| m.scale_factor());
         let fonts = self.fonts.take().ok_or("fonts already used")?;
         let mut painter = Painter::new(fonts, self.font_px(scale0));
@@ -626,7 +471,6 @@ impl App {
         };
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let buttons = titlebar::ButtonLayout::none();
-        // The title row is one more row: the program keeps the requested rows.
         let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated));
         let (w, h) = Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance }
             .window_size(requested_grid.cols, requested_grid.rows);
@@ -640,14 +484,11 @@ impl App {
             .with_inner_size(PhysicalSize::new(w, h));
         #[cfg(not(windows))]
         let attrs = attrs.with_window_icon(crate::icon::window_icon());
-        // Windows: small icon (title bar) and big icon (Alt+Tab, taskbar),
-        // both from the executable's icon resource.
         #[cfg(windows)]
         let attrs = {
             let (small, big) = crate::icon::window_icons();
             winit::platform::windows::WindowAttributesExtWindows::with_taskbar_icon(attrs.with_window_icon(small), big)
         };
-        // Wayland app_id and X11 WM_CLASS = the desktop file's name.
         #[cfg(all(unix, not(target_os = "macos")))]
         let attrs = {
             let id = haetty_proto::product::app_id();
@@ -664,7 +505,6 @@ impl App {
         painter.set_px(self.font_px(scale));
         let mut renderer: Box<dyn Renderer> =
             Box::new(SoftRenderer::new(window.clone(), painter).map_err(|e| format!("renderer: {e}"))?);
-        // DESIGN.md §2.4: a single-colour ⚙, else ≡.
         let gear = if renderer.text_glyph('\u{2699}') { ui::GEAR } else { ui::GEAR_FALLBACK };
         log::info!("settings button: {}", if gear == ui::GEAR { "⚙" } else { "≡ (no single-colour ⚙ in the fonts)" });
         let pad = self.padding(scale);
@@ -677,7 +517,6 @@ impl App {
 
         let ep = Endpoint::default_for_user().map_err(|e| format!("daemon socket: {e}"))?;
         let client = Client::connect_or_spawn(&ep, Role::Control, "gui").map_err(|e| match &e {
-            // Stage PU: an update installed beside a running older daemon; it is not ended, only named.
             haetty_proto::client::ConnectError::Refused(r) if r.starts_with("protocol version") => {
                 crate::updater::old_daemon_note(&crate::updater::form()).unwrap_or_else(|| e.to_string())
             }
@@ -826,16 +665,12 @@ impl App {
         };
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
-        // "last" becomes "previous" before the first tab rewrites "last".
         let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
         let previous =
             if self.opts.config.restore_tabs && !one_session { tabsets::rotate_last(&tabsets::dir()) } else { vec![] };
         let start =
             PendingStart { previous, explicit: self.opts.explicit_program, first_hint: self.opts.first_hint.take() };
         if ws == crate::config::WindowSystem::Wayland {
-            // A7: Wayland reports the scale only once the surface is on an
-            // output. Show a blank frame of the requested grid and open the
-            // tabs when the scale is known, so no session starts at a guessed size.
             win.pending_start = Some(start);
             win.blank_frame();
             win.redraw();
@@ -848,12 +683,7 @@ impl App {
 }
 
 impl Win {
-    /// Opens the window's first tabs: sessions a gone window left in the
-    /// daemon, the previous run's tabs, the requested program (DESIGN.md §3.8).
     fn start_tabs(&mut self, mut p: PendingStart) -> Result<(), String> {
-        // Sessions of a window that is gone (crashed or killed) are still in
-        // the daemon: take them back first; restore only the saved tabs the
-        // daemon does not have (DESIGN.md §3.8).
         let live = self.client.list_sessions().unwrap_or_default();
         if let Some(sid) = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty()) {
             std::env::remove_var(crate::msgcli::ATTACH_ENV);
@@ -865,7 +695,7 @@ impl Win {
             log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
         }
         for s in live.iter().filter(|s| s.attached == 0 && s.state != SessionState::Running) {
-            let _ = self.client.close(&s.id); // exited, and no window shows it
+            let _ = self.client.close(&s.id);
         }
         let detached: Vec<SessionInfo> =
             live.iter().filter(|s| s.attached == 0 && s.state == SessionState::Running).cloned().collect();
@@ -902,8 +732,6 @@ impl Win {
         Ok(())
     }
 
-    /// A frame of the requested grid with nothing in it (a Wayland window
-    /// waiting for its scale must be shown to get one).
     fn blank_frame(&mut self) {
         let (cols, rows) = (self.grid.cols.max(1), self.grid.rows.max(1));
         let blank = haetty_core::Cell {
@@ -926,7 +754,6 @@ impl Win {
         self.full = true;
     }
 
-    /// The waiting window was resized (no tabs to tell yet).
     fn pending_resized(&mut self, size: PhysicalSize<u32>) {
         self.renderer.resize(size.width, size.height);
         self.size = size;
@@ -937,7 +764,6 @@ impl Win {
         self.redraw();
     }
 
-    /// The scale is known (or did not come): open the tabs now.
     fn start_pending(&mut self) {
         let Some(p) = self.pending_start.take() else { return };
         log::info!(
@@ -955,14 +781,10 @@ impl Win {
         self.redraw();
     }
 
-    /// Rows of haetty's own chrome above the terminal (the tab bar, shown
-    /// from two tabs on).
     fn top(&self) -> u16 {
         u16::from(self.integrated || self.tabs.len() >= 2)
     }
 
-    /// Columns of the docked sidebar (with its line): `sidebar = auto`, not hidden by the person, and a window of at
-    /// least `sidebar-min-cols` columns (DESIGN.md §13.3). The same for every tab, so switching tabs never resizes.
     fn panel_cols(&self) -> u16 {
         crate::sidebar::docked_cols(
             self.grid.cols,
@@ -973,7 +795,6 @@ impl Win {
         )
     }
 
-    /// The window is wide enough for the docked sidebar (and `sidebar = auto`).
     fn sidebar_wide(&self) -> bool {
         crate::sidebar::docked_cols(
             self.grid.cols,
@@ -984,7 +805,6 @@ impl Win {
         ) > 0
     }
 
-    /// Columns of the sidebar shown over the terminal (narrow window, Ctrl+Shift+S): the terminal keeps its size.
     fn overlay_cols(&self) -> u16 {
         if self.panel_cols() == 0 && self.sidebar_overlay {
             self.panel_width.min(self.grid.cols.saturating_sub(10))
@@ -993,13 +813,10 @@ impl Win {
         }
     }
 
-    /// The status row of the active tab: Claude Code tabs, while the sidebar is not docked (it shows all of it).
     fn status_rows(&self) -> u16 {
         u16::from(self.tabs.get(self.active).is_some_and(|t| t.integrated) && self.panel_cols() == 0)
     }
 
-    /// The grid a tab's program gets: the window minus the tab bar, the
-    /// status row of a Claude Code tab and the status panel.
     fn term_grid_for(&self, integrated: bool, tabs: usize) -> GridSize {
         let mut g = self.grid;
         let top = u16::from(self.integrated || tabs >= 2);
@@ -1017,8 +834,6 @@ impl Win {
         &self.tab().session.handle
     }
 
-    /// Opens a tab running the window's command in the active tab's
-    /// directory (else where haetty started) and selects it.
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
         let spec = TabSpec {
             program: self.command.0.clone(),
@@ -1036,13 +851,10 @@ impl Win {
         self.claude_integration && haetty_cc::settings::is_claude(program)
     }
 
-    /// Shows a session of the daemon that no window shows, as a new tab.
     fn reattach(&mut self, s: &SessionInfo) -> Result<(), String> {
-        // Its own name, if the person gave it one (tabnames; kramers 2026-11-09).
         let own = crate::tabnames::load().remove(&s.id);
         let spec = TabSpec {
             program: s.program.clone(),
-            // A worker's task prompt is given once (DESIGN.md §8.1).
             args: s.args.iter().filter(|a| !tasks::is_prompt_arg(a)).cloned().collect(),
             cwd: Some(osc7_path(&s.cwd)),
             custom: own.is_some(),
@@ -1058,18 +870,12 @@ impl Win {
             t.observable = s.observable;
             t.console_host = s.system_console_host();
         }
-        // It may have been started with other colours (a theme changed while
-        // no window showed it): give it the current ones.
         if let Some(t) = self.tabs.iter().find(|t| t.session.id == s.id) {
             t.session.handle.set_colors(TermColors::of(&self.theme));
         }
         Ok(())
     }
 
-    /// Reads the config file again (`force`, or when it changed since the
-    /// last read) and applies what applies while running (`config::When::Live`:
-    /// colours, `minimum-contrast`, fonts, padding, the settings button, …) to
-    /// haetty and to every open tab. Other settings take effect at the next start.
     fn reload_config(&mut self, force: bool) -> bool {
         let mtime = crate::config::file_mtime();
         if !force && mtime == self.config_mtime {
@@ -1103,7 +909,6 @@ impl Win {
         changed
     }
 
-    /// Attaches every detached running session that is not a tab yet.
     fn attach_detached(&mut self) -> usize {
         let live = self.client.list_sessions().unwrap_or_default();
         let mut n = 0;
@@ -1115,12 +920,7 @@ impl Win {
         n
     }
 
-    /// Opens the tabs of a set after the current ones; tabs whose folder is
-    /// gone are skipped. Returns how many opened.
     fn open_saved(&mut self, set: &[SavedTab]) -> usize {
-        // Conversations running in the daemon right now (any window): never
-        // resumed a second time. Asked now, not taken from the tabs' Claude
-        // Code state, which arrives later.
         let live = self.client.list_sessions().unwrap_or_default();
         let mut n = 0;
         for t in set {
@@ -1133,7 +933,6 @@ impl Win {
                 continue;
             }
             let mut args = t.args.clone();
-            // A shell tab saved while a proxied `claude` ran in it (stage PH, H1): the shell, then `claude --resume`.
             let mut resume_in_shell: Option<String> = None;
             let claude_tab = haetty_cc::settings::is_claude(&t.program);
             if !claude_tab
@@ -1151,9 +950,6 @@ impl Win {
                 resume_in_shell = Some(haetty_cc::launch::resume_line_for(shell, saved, &t.claude_session));
             }
             if claude_tab && !t.claude_session.is_empty() {
-                // The conversation is already open: do not open it twice. A
-                // session started with `--resume ID` counts before Claude Code
-                // has reported its id (a second reopen right after the first).
                 let id = t.claude_session.as_str();
                 let resumes = |args: &[String]| {
                     args.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r") && w[1] == id)
@@ -1190,7 +986,6 @@ impl Win {
                 Ok(()) => {
                     n += 1;
                     if let Some(line) = resume_in_shell {
-                        // Typed ahead into the new shell; it reads the line once it is ready.
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
                 }
@@ -1200,7 +995,6 @@ impl Win {
         n
     }
 
-    /// The open tabs as a tab set.
     fn saved_tabs(&self) -> Vec<SavedTab> {
         (0..self.tabs.len())
             .filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain)
@@ -1211,7 +1005,6 @@ impl Win {
     fn saved_tab(&self, i: usize) -> SavedTab {
         let t = &self.tabs[i];
         SavedTab {
-            // An exited tab's name without " [exited …]".
             name: t.custom_name.clone().unwrap_or_else(|| {
                 let n = t.saved_name();
                 if t.exited.is_some() {
@@ -1222,7 +1015,6 @@ impl Win {
             }),
             cwd: t.place().unwrap_or_default(),
             program: t.spec.program.clone(),
-            // Without an earlier --resume: the session id below says which.
             args: haetty_cc::resume::without_resume(&t.spec.args),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             active: i == self.active,
@@ -1241,7 +1033,6 @@ impl Win {
         }
     }
 
-    /// Keeps the tab set "last" equal to the open tabs.
     fn save_last(&self) {
         if self.shutting_down || self.daemon_lost || self.secondary {
             return;
@@ -1251,8 +1042,6 @@ impl Win {
         }
     }
 
-    /// The environment of a new session: haetty's own without the variables that mark a Claude Code child
-    /// (`config::CHILD_MARKERS`), and in saving mode the output limits for Claude Code (`config::SAVING_ENV`).
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
         let inherited: Vec<(String, String)> =
             std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
@@ -1260,20 +1049,14 @@ impl Win {
     }
 
     fn open_spec(&mut self, spec: TabSpec) -> Result<(), String> {
-        // The active tab's folder: what its program reported (OSC 7), else
-        // where the tab started — Claude Code reports no folder, so a new tab
-        // next to a worker opens in the worker's worktree (T6).
         let cwd = spec.cwd.clone().or_else(|| self.tabs.get(self.active).and_then(Tab::folder));
         let cwd = cwd.or_else(|| self.start_cwd.clone()).map(|p| osc7_path(&p));
-        // Size it for the grid it will have (the tab bar may appear with it).
         let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.term_grid_for(integrated, self.tabs.len() + 1);
         let create = CreateSpec {
             program: spec.program.clone(),
             args: spec.args.iter().chain(&spec.once).cloned().collect(),
             cwd: cwd.clone(),
-            // The daemon may run in an older environment: the child gets ours
-            // (never stored, DESIGN.md §3.6).
             env: self.session_env(&spec.program),
             size: size.into(),
             scrollback_limit: self.scrollback_limit as u64,
@@ -1302,7 +1085,6 @@ impl Win {
         Ok(())
     }
 
-    /// Allows or stops observe-only readers for tab `i` (DESIGN.md §6.1).
     fn set_observable(&mut self, i: usize, on: bool) {
         let Some(c) = self.client_of(i) else { return };
         let r = c.set_observable(&self.tabs[i].session.id, on);
@@ -1313,7 +1095,6 @@ impl Win {
         }
     }
 
-    /// Attaches session `id` as a new, selected tab.
     fn add_tab(&mut self, id: String, spec: TabSpec, size: GridSize, integrated: bool) -> Result<(), String> {
         let session = attach_on(&self.client, &id, id.clone(), &self.proxy)?;
         log::info!(
@@ -1326,7 +1107,6 @@ impl Win {
         self.push_tab(session, spec, size, integrated, None)
     }
 
-    /// Shows `session` as a new, selected tab.
     fn push_tab(
         &mut self,
         session: RemoteSession,
@@ -1351,8 +1131,6 @@ impl Win {
         Ok(())
     }
 
-    /// Sends every tab the terminal grid (it changes with the window size
-    /// and when the tab bar appears or goes) and redraws everything.
     fn relayout(&mut self) {
         let n = self.tabs.len();
         let grids: Vec<GridSize> = self.tabs.iter().map(|t| self.term_grid_for(t.integrated, n)).collect();
@@ -1390,8 +1168,6 @@ impl Win {
     }
 
     fn close_tab(&mut self, i: usize) {
-        // Closed on purpose (not the window closing): kept for "Reopen a
-        // closed tab".
         if !self.shutting_down && !self.daemon_lost {
             if let Err(e) = tabsets::push_closed(&tabsets::dir(), self.saved_tab(i)) {
                 log::warn!("tab set closed: {e}");
@@ -1416,7 +1192,6 @@ impl Win {
         self.after_removal(i);
     }
 
-    /// A tab left the window (closed or detached): the next one is active.
     fn after_removal(&mut self, i: usize) {
         if self.active >= self.tabs.len() || self.active > i {
             self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
@@ -1431,7 +1206,6 @@ impl Win {
         self.save_last();
     }
 
-    /// A task's worker state, from its open tab (no tab: no report known).
     fn task_state(&self, t: &Task) -> WorkerState {
         self.tabs
             .iter()
@@ -1448,13 +1222,10 @@ impl Win {
         crate::coord::task_session(t, &self.detached_workers)
     }
 
-    /// The worker's tab: the one whose task is `task` (DESIGN.md §8.1).
     fn worker_tab(&self, task: &str) -> Option<&Tab> {
         self.tabs.iter().find(|x| x.task.as_ref().is_some_and(|(id, _)| id.as_str() == task))
     }
 
-    /// Whether a worker tab's context has passed the `clear-hint` share of `context-window`: the dim `/clear` mark. The
-    /// transcript is read by its daemon; nothing is sent.
     fn clear_mark(&self, tab: &Tab) -> bool {
         tab.task.is_some()
             && self
@@ -1463,7 +1234,6 @@ impl Win {
                 .is_some_and(|s| crate::tokens::over_share(s.context, self.context_window, self.clear_hint))
     }
 
-    /// The token line of a tab's session, when `token-status` is on and its daemon has read its transcript.
     fn token_line_of(&self, tab: &Tab) -> Option<String> {
         if !self.token_status {
             return None;
@@ -1472,7 +1242,6 @@ impl Win {
         self.token_totals.get(&tab.key()).map(crate::tokens::line)
     }
 
-    /// The WORKERS section of the status panel.
     fn worker_lines(&self) -> Vec<ui::WorkerLine> {
         let active = self.tab().task.as_ref().map(|(id, _)| id.clone());
         let first = |s: &str| s.lines().next().unwrap_or("").to_string();
@@ -1502,8 +1271,6 @@ impl Win {
             .collect()
     }
 
-    /// Makes a task and opens its worker (DESIGN.md §8.1). `place` is
-    /// "repository [base]" (no base: the repository's current branch).
     fn start_task(&mut self, draft: &tasks::Draft, place: &str) {
         let place = place.trim();
         let (repo, base) = match place.rsplit_once(char::is_whitespace) {
@@ -1524,7 +1291,6 @@ impl Win {
                 return;
             }
         };
-        // Ids and counts only: titles and descriptions are typed text.
         log::info!("orchestrator: task {} made (worktree and branch created)", t.id);
         self.tasks = self.local_tasks();
         let Some((program, args)) = self.worker_command.split_first() else { return };
@@ -1552,7 +1318,6 @@ impl Win {
         }
     }
 
-    /// The active tab in a window of its own: detached here, then a new window of this executable attaches it.
     fn move_tab_to_window(&mut self) {
         if self.tabs.len() < 2 {
             self.show_hint("the only tab is already a window of its own".into());
@@ -1581,9 +1346,6 @@ impl Win {
         }
     }
 
-    /// Takes the active tab out of the window; the daemon keeps its session
-    /// ("Attach detached sessions" shows it again). Not the only tab: the
-    /// window would close.
     fn detach_tab(&mut self) {
         if self.tabs.len() < 2 {
             self.show_hint("the only tab cannot be detached: open another tab first".into());
@@ -1604,7 +1366,6 @@ impl Win {
         self.show_hint(format!("tab detached; \"{key}\" in the palette shows it again"));
     }
 
-    /// The files of the open diff's list: the conversation's changed files (Claude Code tabs), else git's.
     fn diff_file_list(&self) -> Vec<diffview::DiffFile> {
         let tab = self.tab();
         let file = |path: String, added: u64, removed: u64| diffview::DiffFile {
@@ -1630,7 +1391,6 @@ impl Win {
         std::path::Path::new(&folder).join(path).to_string_lossy().into_owned()
     }
 
-    /// Columns the diff overlay covers: the terminal area, beside the sidebar when it is shown.
     fn diff_cols(&self) -> usize {
         (self.grid.cols - self.panel_cols().max(self.overlay_cols())) as usize
     }
@@ -1643,13 +1403,11 @@ impl Win {
         self.diff_pref.unwrap_or_else(|| self.cfg.diff_view.into())
     }
 
-    /// The path the shown diff is of, for the sidebar's mark.
     pub(super) fn diff_shown(&self) -> Option<String> {
         let d = self.diff.as_ref()?;
         d.files().get(d.current_file()).map(|f| f.path.clone())
     }
 
-    /// Opens the diff for a file of the sidebar: a fresh overlay on it, or the open one switched to it (same view).
     fn open_file_diff(&mut self, path: &str) {
         let (mode, old) = match self.diff.take() {
             Some(d) if d.mode == DiffMode::Tree => (DiffMode::Tree, Some(d)),
@@ -1665,8 +1423,6 @@ impl Win {
         self.full = true;
     }
 
-    /// An edit by Claude Code in the active tab: with `diff-after-edit` on, the overlay opens on that file, or the
-    /// open one switches to it. Never over the palette or the settings panel, never while the tab awaits permission.
     fn after_edit(&mut self, path: &str) {
         let busy = self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal();
         let tab = self.tab();
@@ -1682,8 +1438,6 @@ impl Win {
         self.full = true;
     }
 
-    /// The active tab's editor proposal (DESIGN.md §13.9): a new one opens the overlay, unless the palette, the
-    /// settings panel or the agent view is open (then at the next update after it closed); one answered elsewhere closes it.
     fn ide_sync(&mut self) {
         let p = self.tab().session.handle.ide();
         let shown = self.diff.as_ref().and_then(diffview::DiffView::proposal_id);
@@ -1709,8 +1463,6 @@ impl Win {
         self.recompose();
     }
 
-    /// Opens the diff view `mode` for the active tab (`old`: the view it replaces, for a reread keeping its place;
-    /// `file`: the file to show, else the last edit's).
     fn open_diff(&mut self, mode: DiffMode, old: Option<&diffview::DiffView>, file: Option<&str>) {
         let id = self.tab().session.id.clone();
         let edit = if mode == DiffMode::Head && file.is_some() {
@@ -1743,7 +1495,6 @@ impl Win {
                 }
             }
             DiffMode::Tree => {
-                // The repository of the last edit, else of the tab's folder.
                 let dir = edit
                     .as_deref()
                     .and_then(|e| parent_anywhere(&e.meta.path).map(str::to_string))
@@ -1779,7 +1530,6 @@ impl Win {
         self.diff = Some(v);
     }
 
-    /// The closed tabs, for the palette: (name, folder · program · resume).
     fn closed_items(list: &[SavedTab]) -> Vec<(String, String)> {
         let home = std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).ok();
         list.iter()
@@ -1797,8 +1547,6 @@ impl Win {
             .collect()
     }
 
-    /// Close needs the same shortcut twice within [`CONFIRM`] while the
-    /// program runs (no dialog, §2.2); an exited tab closes at once.
     fn request_close(&mut self) {
         let id = self.tab().session.id.clone();
         let running = self.tab().exited.is_none();
@@ -1819,9 +1567,6 @@ impl Win {
         self.recompose();
     }
 
-    /// Runs an action; `origin` is what any input it sends to the program
-    /// carries: `Human` for a shortcut pressed by the person, `Program` from
-    /// the palette.
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
         match a {
@@ -1844,7 +1589,6 @@ impl Win {
                 if let Some(text) = self.clipboard.get() {
                     if self.tab().exited.is_some() || self.sidebar_keys() {
                     } else if origin == Origin::Program && self.tab().asking() {
-                        // The daemon would refuse it anyway (§3.7); say why.
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
                         self.handle().paste(origin, text);
@@ -1905,7 +1649,6 @@ impl Win {
                 self.recompose();
             }
             Action::NewTask => {
-                // Prefilled: the active tab's repository and its branch.
                 let prefill = self
                     .tab()
                     .folder()
@@ -1947,12 +1690,10 @@ impl Win {
             Action::StatusPanel => {
                 self.sidebar_focus = false;
                 if self.sidebar_wide() {
-                    // The person's choice: the terminal resizes once (DESIGN.md §13.3).
                     self.sidebar_shown = !self.sidebar_shown;
                     self.save_ui();
                     self.relayout();
                 } else {
-                    // Narrow (or `sidebar = hide`): over the terminal, which keeps its size.
                     self.sidebar_overlay = !self.sidebar_overlay;
                     self.sidebar_sel = None;
                     self.full = true;
@@ -2010,7 +1751,6 @@ impl Win {
         self.window.set_title(&title);
     }
 
-    /// The window title (also shown in the integrated title row with one tab).
     fn title_text(&self) -> String {
         let t = self.tab().snap.as_ref().map_or("", |s| s.title.as_str());
         if t.is_empty() {
@@ -2020,23 +1760,19 @@ impl Win {
         }
     }
 
-    /// The title row's layout (no buttons unless integrated).
     fn title_layout(&self) -> titlebar::TitleLayout {
         titlebar::layout(self.grid.cols as usize, &self.buttons)
     }
 
-    /// Pointer over the title row: (column, true) — `None` elsewhere.
     fn title_col(&self) -> Option<usize> {
         if self.top() == 0 {
             return None;
         }
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-        // Above the grid (the top padding) counts as the title row too.
         let above = self.mouse.y < self.origin().1 as f64;
         (row == 0 || above).then_some(col as usize)
     }
 
-    /// Pointer moved: button hover and (integrated) the resize cursor.
     fn title_hover(&mut self) {
         if !self.integrated {
             return;
@@ -2064,9 +1800,6 @@ impl Win {
         }
     }
 
-    /// Left press on the window: an edge starts a resize, the title row
-    /// selects a tab, arms a button or moves / maximizes the window. True
-    /// when consumed (not sent to the program).
     fn title_press(&mut self) -> bool {
         if self.integrated {
             if let Some(d) = self.edge {
@@ -2100,7 +1833,6 @@ impl Win {
         true
     }
 
-    /// The overlay open over the terminal, the settings panel first (it is drawn over the others).
     fn overlay(&self) -> crate::mouse_route::Overlay {
         use crate::mouse_route::Overlay;
         match () {
@@ -2117,8 +1849,6 @@ impl Win {
         }
     }
 
-    /// Left release: a button acts when the pointer is still on it. Returns
-    /// true for "close the window".
     fn title_release(&mut self) -> bool {
         let Some(b) = self.pressed_button.take() else { return false };
         let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.tabs.len()));
@@ -2143,7 +1873,6 @@ impl Win {
         false
     }
 
-    /// Sizes of the GUI's own heap structures, for the log (`HAETTY_LOG=info`).
     fn log_memory(&self) {
         let empty = vec![];
         let all = self.composed.as_ref().map_or(&empty, |s| &s.cells);
@@ -2157,20 +1886,17 @@ impl Win {
         );
     }
 
-    /// Grid origin in the window (same computation as the renderer's).
     fn origin(&self) -> (u32, u32) {
         self.layout.origin(self.size.width, self.size.height, self.grid.cols, self.grid.rows)
     }
 
-    /// A tab's screen changed: take its snapshot (so its next frame may
-    /// come) and redraw if it is the visible one.
     fn refresh(&mut self, sid: &str) {
         let Some(i) = self.tabs.iter().position(|t| t.key() == sid) else { return };
         let Some(next) = self.tabs[i].session.handle.snapshot() else { return };
         let title_changed = self.tabs[i].snap.as_ref().is_none_or(|s| s.title != next.title);
         self.tabs[i].snap = Some(next);
         if self.tabs[i].refresh_git() && i != self.active {
-            self.recompose(); // tab bar: name
+            self.recompose();
         }
         let claude = self.tabs[i].session.handle.claude();
         let claude_changed = match (&claude, &self.tabs[i].claude) {
@@ -2191,12 +1917,12 @@ impl Win {
             }
             let sid_changed = self.tabs[i].claude.as_ref().is_some_and(|c| c.claude_session != before_sid);
             if i != self.active {
-                self.recompose(); // tab bar: mark, name
+                self.recompose();
             }
             if sid_changed {
                 let on = self.tabs[i].remote.as_ref().map(|r| format!(" (on {})", crate::hosts::short(&r.host)));
                 log::info!("tab {}: Claude Code reported its conversation{}", i + 1, on.unwrap_or_default());
-                self.save_last(); // the conversation to resume
+                self.save_last();
             }
         }
         if i == self.active {
@@ -2205,18 +1931,16 @@ impl Win {
             if title_changed {
                 self.update_title();
             }
-            // The text under a still pointer may have changed.
             self.update_link_hover();
             self.recompose();
         } else if title_changed && self.tabs.len() >= 2 {
-            self.recompose(); // the tab bar shows its name
+            self.recompose();
         }
         if title_changed {
             self.save_last();
         }
     }
 
-    /// Claude Code's attention of tab `i` changed from `before`.
     fn attention_changed(&mut self, i: usize, before: Attention) {
         let now = self.tabs[i].attention();
         if now == Attention::None {
@@ -2236,7 +1960,7 @@ impl Win {
             return;
         }
         if i == self.active && self.focused {
-            self.seen(); // the user is looking at it
+            self.seen();
             if now == Attention::Wait {
                 return;
             }
@@ -2259,7 +1983,6 @@ impl Win {
         }
     }
 
-    /// The active tab was looked at: a "waiting" mark goes.
     fn seen(&self) {
         let t = self.tab();
         if t.attention() == Attention::Wait {
@@ -2269,7 +1992,6 @@ impl Win {
         }
     }
 
-    /// Rebuilds the window grid from the active tab and haetty's cells.
     fn recompose(&mut self) {
         if self.tabs.is_empty() {
             return;
@@ -2373,7 +2095,6 @@ impl Win {
                 .or(self.tab().dropped().then_some(crate::hosts::LOST_LINE)),
             link: self.link_hover.as_deref().map(|l| (l, self.link_row(), self.link_note.as_deref())),
             settings,
-            // A newer version is out: the button in the text colour instead of dim (DESIGN.md §2.4; no accent).
             gear: gear_at.map(|(row, col)| ui::Gear {
                 row,
                 col,
@@ -2396,7 +2117,6 @@ impl Win {
         self.redraw();
     }
 
-    /// Keep the IME candidate window next to the terminal cursor.
     fn update_ime_area(&mut self) {
         let Some(c) = self.composed.as_ref().and_then(|s| s.cursor) else { return };
         if self.ime_at == Some((c.x, c.y)) {
@@ -2408,8 +2128,6 @@ impl Win {
         self.window.set_ime_cursor_area(PhysicalPosition::new(x, y), PhysicalSize::new(cell.width, cell.height));
     }
 
-    /// The hyperlink of the screen cell under the pointer: none over haetty's
-    /// own rows and columns, the palette or the diff view.
     fn hovered_link(&self) -> Option<Arc<str>> {
         if self.palette.is_some() || self.diff.is_some() || self.settings_panel.is_some() {
             return None;
@@ -2423,8 +2141,6 @@ impl Win {
         snap.cell(col, row)?.link.clone()
     }
 
-    /// The window row that shows the hovered link: the bottom one, or the
-    /// first screen row while the pointer is on the bottom one.
     fn link_row(&self) -> usize {
         let bottom = (self.grid.rows as usize).saturating_sub(1);
         let (_, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
@@ -2435,24 +2151,19 @@ impl Win {
         }
     }
 
-    /// Pointer moved or the screen changed: the link under the pointer.
     fn update_link_hover(&mut self) {
         let now = self.hovered_link();
         if now != self.link_hover {
             self.link_hover = now;
             self.link_note = None;
-            // The underline is on cells the composed grid does not mark.
             self.full = true;
             self.recompose();
         }
     }
 
-    /// Ctrl+left press: on a link that is shown, open it (allowed schemes) or
-    /// say why not. True when the press was taken.
     fn link_click(&mut self) -> bool {
         let Some(l) = self.hovered_link() else { return false };
         if self.link_hover.as_ref() != Some(&l) {
-            // Not shown yet: show it, do not open it.
             self.link_hover = Some(l);
             self.link_note = None;
             self.full = true;
@@ -2479,7 +2190,6 @@ impl Win {
             && self.settings_panel.is_none()
     }
 
-    /// Mouse position in the active tab's pixels; `None` over the tab bar.
     fn tab_px(&self) -> Option<(f32, f32)> {
         let (x, y) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
         let y = y - (self.top() as u32 * self.layout.cell.height) as f32;
@@ -2495,8 +2205,6 @@ impl Win {
     }
 
     fn keyboard(&mut self, ev: &KeyEvent) {
-        // While a composition is shown, text keys belong to the IME; the
-        // result arrives as Ime::Commit. Ctrl/Super shortcuts still go out.
         if input::ime_owns_key(self.preedit.is_some(), ev.state == ElementState::Pressed, ev.text.is_some(), self.mods)
         {
             log::debug!("key held back for the IME composition");
@@ -2507,7 +2215,6 @@ impl Win {
             PhysicalKey::Unidentified(_) => None,
         };
         if ev.state == ElementState::Pressed && !self.tab().integrated {
-            // A key hides the button over a program's cell (DESIGN.md §2.4).
             self.gear_away(false);
         }
         let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
@@ -2591,16 +2298,11 @@ impl Win {
                 return;
             }
         } else if self.settings_panel.is_some() {
-            // As for the palette below: never past the panel into the program.
             if let Some(t) = input::palette_text(ev.text.as_deref()) {
                 self.settings_text(t);
             }
             return;
         } else if self.palette.is_some() {
-            // A key with text but no key name (Windows VK_PACKET: SendInput
-            // Unicode, on-screen keyboards, AutoHotkey) goes into the palette
-            // like an IME commit — never past it into the program (it did:
-            // Hangul typed into "Rename tab" reached the shell, V6).
             if let Some(t) = input::palette_text(ev.text.as_deref()) {
                 if let Some(p) = self.palette.as_mut() {
                     p.query.push_str(t);
@@ -2699,7 +2401,6 @@ impl Win {
         self.handle().key(Origin::Human, k);
     }
 
-    /// Keys while the palette is open: type to filter, arrows, Enter, Esc.
     fn palette_key(&mut self, ev: &KeyEvent, chord: &Chord) {
         let Some(p) = self.palette.as_mut() else { return };
         let plain = !chord.ctrl && !chord.alt && !chord.sup;
@@ -2721,8 +2422,6 @@ impl Win {
                     }
                     Some(Pick::Action(a)) => {
                         self.recompose();
-                        // Chosen in haetty's own UI: what it sends is made up by
-                        // haetty, not typed into the program (DESIGN.md §3.7).
                         self.run(a, Origin::Program);
                         return;
                     }
@@ -2731,7 +2430,6 @@ impl Win {
                         return;
                     }
                     Some(Pick::Rename(name)) => {
-                        // haetty's own label: nothing reaches the program.
                         let clean: String = name.chars().filter(|c| !c.is_control()).collect();
                         let clean: String = clean.trim().chars().take(64).collect();
                         let auto = clean.is_empty();
@@ -2802,7 +2500,6 @@ impl Win {
                     Some(Pick::Message(text)) => {
                         let id = self.tab().task.as_ref().map(|(id, _)| id.clone()).unwrap_or_default();
                         let t = self.tab();
-                        // Always as a program (orch::send has no origin to choose).
                         let r = orch::send(&t.session.handle, t.claude.as_deref(), &text);
                         match r {
                             Ok(()) => {
@@ -2897,7 +2594,6 @@ impl Win {
                     p.selected = 0;
                     self.recompose();
                 } else if self.diff.is_some() || self.sidebar_keys() {
-                    // Not for the program while the diff view or the sidebar has the keyboard.
                 } else if !text.is_empty() && self.tab().exited.is_none() {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
@@ -2916,7 +2612,6 @@ impl Win {
         }
     }
 
-    /// Asks for a frame (see `asked_redraw`).
     fn redraw(&mut self) {
         self.asked_redraw = true;
         self.window.request_redraw();
@@ -2944,7 +2639,6 @@ impl Win {
         }
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
-        // Friction log: a frame over the 16 ms budget, at most every 10 s.
         if took > Duration::from_millis(16)
             && self.last_slow_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
         {
@@ -2966,10 +2660,9 @@ impl Win {
         self.renderer.resize(size.width, size.height);
         self.size = size;
         self.full = true;
-        // The IME area depends on the (balanced) origin.
         self.ime_at = None;
         if size.width == 0 || size.height == 0 {
-            return; // minimised
+            return;
         }
         let grid = self.layout.grid(size.width, size.height);
         if grid != self.grid {
@@ -2980,7 +2673,6 @@ impl Win {
         self.redraw();
     }
 
-    /// Expires hints and close requests; returns the next deadline.
     fn tick(&mut self) -> Option<Instant> {
         let now = Instant::now();
         if self.pending_start.is_some() {
@@ -3008,7 +2700,6 @@ impl Win {
     }
 }
 
-/// Attaches session `id` of `client`'s daemon; its events reach the window under `key`.
 fn attach_on(
     client: &Client,
     id: &str,
@@ -3031,8 +2722,6 @@ fn attach_on(
     Ok(session)
 }
 
-/// A GUI panic is reported to the daemon's event log (location and our own
-/// message), then handled as before.
 fn install_panic_report(r: haetty_proto::Reporter) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
@@ -3052,8 +2741,6 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// A desktop notification without content from the session (Linux:
-/// `notify-send` when installed; elsewhere the taskbar hint is all).
 fn notify(tab: &str, body: &str) {
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -3067,7 +2754,6 @@ fn notify(tab: &str, body: &str) {
             .spawn();
         match r {
             Ok(mut c) => {
-                // Reap it without blocking the event loop.
                 std::thread::spawn(move || c.wait());
             }
             Err(e) => log::debug!("notify-send: {e}"),
@@ -3077,8 +2763,6 @@ fn notify(tab: &str, body: &str) {
     let _ = (tab, body);
 }
 
-/// The sidebar's window state (`ui` in the state directory, `key = value`; stage PH). The status panel's old keys
-/// (`status-panel`, `status-panel-width`) are not read: the sidebar shows by default.
 pub(crate) struct UiState {
     pub shown: bool,
     pub width: Option<u16>,
@@ -3120,7 +2804,6 @@ fn save_ui_state(st: &UiState) {
 
 pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
 
-/// The chord of a key press: modifiers plus the key without modifiers.
 fn chord_of(ev: &KeyEvent, m: ModifiersState) -> Option<Chord> {
     let key = match ev.key_without_modifiers() {
         WKey::Character(s) => s.to_lowercase(),
@@ -3218,14 +2901,12 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 log::info!("tab {} ({sid}) exited: {status:?}", i + 1);
                 if win.client.is_lost() {
-                    // Not the program's own end: the daemon is gone. Keep
-                    // the window and the tab sets; say what happened.
                     if !win.daemon_lost {
                         log::error!(
                             "the daemon (pid {}) is gone; tab sets kept for the next start",
                             win.client.daemon_pid
                         );
-                        win.save_last(); // the last state while tabs still count as running
+                        win.save_last();
                         win.daemon_lost = true;
                     }
                     win.tabs[i].exited = Some(None);
@@ -3245,26 +2926,19 @@ impl ApplicationHandler<UserEvent> for App {
                     log::info!("tab {} ({sid}): the connection dropped", i + 1);
                     win.recompose();
                 } else if win.tabs.len() == 1 {
-                    // One tab: the window ends with its program, as before tabs.
                     win.log_memory();
                     win.tabs[i].exited = Some(status.code);
                     win.close_tab(i);
                 } else {
-                    // An event never removes a tab (DESIGN.md §3.10): it stays,
-                    // marked, until the user closes it.
                     win.tabs[i].exited = Some(status.code);
                     win.recompose();
                 }
             }
             SessionEvent::Error(e) => log::error!("session {sid}: {e}"),
-            // No sound or pop-up (DESIGN.md §2.2): only an attention hint
-            // (taskbar / urgency), and only when the window is unfocused.
             SessionEvent::Bell if !win.focused => {
                 win.window.request_user_attention(Some(winit::window::UserAttentionType::Informational))
             }
             SessionEvent::Bell => {}
-            // OSC 52 from the application, e.g. Claude Code copying a
-            // mouse selection in its fullscreen renderer.
             SessionEvent::ClipboardWrite(text) => {
                 log::debug!("clipboard write from application: {} bytes", text.len());
                 win.clipboard.set(text);
@@ -3311,11 +2985,6 @@ impl ApplicationHandler<UserEvent> for App {
                 let pad = padding_style(&win.cfg, scale_factor);
                 win.renderer.set_padding(pad);
                 win.layout = Layout { cell: win.renderer.cell_metrics(), padding: pad.min, balance: pad.balance };
-                // A7: the grid stays (the one asked for, while the tabs wait;
-                // else the current one — also when the window moves to a
-                // monitor of another scale); the window gets the pixels it
-                // needs at this scale. Keeping the window's pixels instead gave
-                // a 64x19 grid for --cols 80 --rows 24 at 125 % (kramers).
                 let keep =
                     if win.pending_start.is_some() || win.grid.cols == 0 { win.requested_grid } else { win.grid };
                 let (w, h) = win.layout.window_size(keep.cols, keep.rows);
@@ -3351,7 +3020,6 @@ impl ApplicationHandler<UserEvent> for App {
                         if b == MouseButton::Left && win.title_press() {
                             return;
                         }
-                        // The settings button, then the panel: neither reaches the program.
                         if b == MouseButton::Left && win.gear_click() {
                             win.gear_press = true;
                             return;
@@ -3363,7 +3031,6 @@ impl ApplicationHandler<UserEvent> for App {
                             }
                             return;
                         }
-                        // The sidebar (stage PH): its rows act, nothing reaches the program.
                         if b == MouseButton::Left && win.sidebar_click() {
                             win.sidebar_press = true;
                             return;
@@ -3373,13 +3040,10 @@ impl ApplicationHandler<UserEvent> for App {
                             win.full = true;
                             win.recompose();
                         }
-                        // Ctrl+click on a hyperlink (DESIGN.md §2.2); not
-                        // sent to the program.
                         if b == MouseButton::Left && win.mods.control_key() && win.link_click() {
                             win.link_press = true;
                             return;
                         }
-                        // The title row has no menu (the window menu is not done).
                         if win.integrated && win.title_col().is_some() {
                             return;
                         }
@@ -3473,13 +3137,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.handle().focus(f);
                 if f {
                     win.seen();
-                    // Edited the config in another window: apply its colours.
                     win.reload_config(false);
                 }
                 win.mark_cursor_row();
-                // X11 sends this on every map (also after un-minimizing), and
-                // the window's contents are gone then; an unchanged screen
-                // would otherwise leave it unpainted.
                 win.full = true;
                 win.redraw();
             }
@@ -3489,8 +3149,6 @@ impl ApplicationHandler<UserEvent> for App {
             }
             _ => {}
         }
-        // Stage PU: a confirmed "Restart now" or "Roll back" (only ever from the person's key or click in the
-        // panel) closes the window like its close button; `main` then starts the new version.
         if let Some(win) = self.win.as_mut() {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
@@ -3502,9 +3160,6 @@ impl ApplicationHandler<UserEvent> for App {
     }
 }
 
-/// Debug log of a key event without its content: keys that produce text are
-/// logged as `<text>` plus a character count, so a debug log never holds what
-/// was typed (passwords, tokens).
 fn log_key(k: &KeyInput) {
     if !log::log_enabled!(log::Level::Debug) {
         return;
@@ -3517,7 +3172,6 @@ fn log_key(k: &KeyInput) {
     }
 }
 
-/// Debug log of an IME event without the composed text.
 fn log_ime(ime: &Ime) {
     match ime {
         Ime::Preedit(t, c) => log::debug!("ime preedit chars={} cursor={c:?}", t.chars().count()),
@@ -3526,9 +3180,6 @@ fn log_ime(ime: &Ime) {
     }
 }
 
-/// The window is closed (close button, title bar ×): closing the window
-/// ends its sessions; the tab set "last" keeps them for the next start. A
-/// crashed or killed GUI leaves them running.
 fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
@@ -3539,7 +3190,6 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     el.exit()
 }
 
-/// Padding settings at a scale factor; `HAETTY_DEBUG_PADDING=1` paints it red.
 fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
     PaddingStyle {
         min: ((c.window_padding_x * scale).round() as u32, (c.window_padding_y * scale).round() as u32),
@@ -3549,11 +3199,6 @@ fn padding_style(c: &crate::config::Config, scale: f64) -> PaddingStyle {
     }
 }
 
-/// The IME caret inside the preedit text. Workaround for winit#4746 (not
-/// fixed in winit 0.30.13): on Windows the Microsoft Korean IME never reports
-/// GCS_CURSORPOS and winit then claims the caret is at 0. Like egui-winit
-/// (emilk/egui#8083), treat an empty range at 0 as "unknown" and draw no
-/// caret; the composition itself stays visible and underlined.
 fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
     match cursor {
         Some((0, 0)) if cfg!(windows) => None,
@@ -3561,7 +3206,6 @@ fn preedit_cursor(cursor: Option<(usize, usize)>) -> Option<(usize, usize)> {
     }
 }
 
-/// The same file, one path perhaps relative to its repository: equal, or one ends with the other after a `/`.
 fn same_file(a: &str, b: &str) -> bool {
     let fold = windows_shaped(a) || windows_shaped(b);
     let (a, b) = (a.replace('\\', "/"), b.replace('\\', "/"));
@@ -3572,29 +3216,22 @@ fn same_file(a: &str, b: &str) -> bool {
     }
 }
 
-/// A path of a Windows machine by its shape (`C:` or `\\` first), whichever machine reads it: a remote tab's files
-/// are named by the machine that holds them.
 fn windows_shaped(p: &str) -> bool {
     let b = p.as_bytes();
     (b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':') || p.starts_with(r"\\")
 }
 
-/// Absolute on Windows or on Unix, by its shape: `/x`, `\\x`, `C:\x` or `C:/x`.
 fn absolute_anywhere(p: &str) -> bool {
     let b = p.as_bytes();
     p.starts_with(['/', '\\']) || (windows_shaped(p) && matches!(b.get(2), Some(b'/' | b'\\')))
 }
 
-/// The folder of a file of either machine, by its shape: up to its last `/` (or `\` in a Windows path); a root keeps
-/// its separator.
 fn parent_anywhere(p: &str) -> Option<&str> {
     let i = if windows_shaped(p) { p.rfind(['/', '\\']) } else { p.rfind('/') }?;
     let root = p[..i].is_empty() || (i == 2 && windows_shaped(p));
     Some(if root { &p[..=i] } else { &p[..i] })
 }
 
-/// The list of files with the shown view's own file in it, and its index: the view's file is put first when the list
-/// does not hold it.
 fn merged_list(own: &[diffview::DiffFile], mut list: Vec<diffview::DiffFile>) -> (Vec<diffview::DiffFile>, usize) {
     let Some(own) = own.first() else { return (list, 0) };
     match list.iter().position(|f| same_file(&f.path, &own.path)) {
@@ -3606,18 +3243,15 @@ fn merged_list(own: &[diffview::DiffFile], mut list: Vec<diffview::DiffFile>) ->
     }
 }
 
-/// The next (or previous) index of `n` files, wrapping; `None` when there is nothing to step to.
 fn step_index(cur: usize, n: usize, forward: bool) -> Option<usize> {
     (n > 1).then(|| if forward { (cur + 1) % n } else { (cur + n - 1) % n })
 }
 
-/// The path of an edit that arrived with `new` (the edit count rose); `None` for the first sight of a session.
 fn edit_arrived(old: Option<&ClaudeInfo>, new: Option<&ClaudeInfo>) -> Option<String> {
     let (old, new) = (old?, new?);
     (new.edits > old.edits).then(|| new.last_edit.as_ref().map(|m| m.path.clone())).flatten()
 }
 
-/// An OSC 7501 record as a tab mark: `blocked` asks, `done`, `idle` and `error` wait, `working` and `clear` none.
 fn status_mark(p: Option<haetty_core::ProgramStatus>) -> Attention {
     use haetty_core::StatusState as S;
     match p.map(|p| p.state) {
@@ -3631,7 +3265,6 @@ fn after_edit_allowed(on: bool, asking: bool, attention: Attention, ui_busy: boo
     on && !asking && attention != Attention::Ask && !ui_busy
 }
 
-/// The overlay's rectangle and the layout settings a key needs.
 #[derive(Clone, Copy)]
 struct DiffArea {
     height: usize,
@@ -3640,7 +3273,6 @@ struct DiffArea {
     split_cols: usize,
 }
 
-/// A key for the open diff: the layout toggle becomes a per-overlay override of the setting.
 fn diff_key(
     d: &mut DiffView,
     key: &str,
@@ -3666,10 +3298,6 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
-    /// A7: the window size asked for a grid gives that grid back at 100, 125,
-    /// 150 and 200 % with the real font and padding; after a provisional
-    /// scale of 1.0 the scale change keeps the grid, where keeping the
-    /// window's pixels (the old way) changed it.
     #[test]
     fn grid_kept_across_scales() {
         use super::{padding_style, GridSize, Layout};

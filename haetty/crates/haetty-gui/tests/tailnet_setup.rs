@@ -1,6 +1,3 @@
-//! `haetty remote tailnet-setup` (stage TS, decision 33d): it shows the unit and the commands and runs them only on a
-//! bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked of
-//! them; the home is the test's own.
 #![cfg(unix)]
 
 mod common;

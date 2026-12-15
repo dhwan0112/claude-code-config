@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The soak verdicts (scripts/e2e/soak-verdict.py, scripts/e2e/windows/soak-verdict.ps1) against the synthetic series
-# of scripts/e2e/soak-cases, which both must judge alike. Linux always; Windows when pwsh is there.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/.." && pwd)

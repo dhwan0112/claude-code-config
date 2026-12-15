@@ -1,7 +1,3 @@
-//! Shared by the integration tests that run a real `haetty daemon` process on
-//! Linux and Windows (T5): the binary, an endpoint, the daemon, and process
-//! queries (alive, threads, children) without extra dependencies — `/proc`
-//! on Linux, PowerShell / `tasklist` on Windows.
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
@@ -12,18 +8,10 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{CreateSpec, Grid};
 use haetty_proto::{Client, Role};
 
-/// The `haetty` binary: `HAETTY_TEST_BIN` when set (a Windows test
-/// executable built in WSL carries a Linux path in `CARGO_BIN_EXE_haetty`),
-/// else the one cargo built.
 pub fn bin() -> PathBuf {
     std::env::var_os("HAETTY_TEST_BIN").map_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_haetty")), PathBuf::from)
 }
 
-/// Windows: a folder `dir\exe` holding the test's `haetty.exe` and, beside it, `haetty-headless.exe`, so a daemon
-/// started from it makes the claude proxy folder of shell tabs (it does only with `haetty-headless.exe` beside its
-/// executable). A test build has no `haetty-headless.exe` there: both are hard links (or copies) of the debug
-/// `haetty.exe`, a console program that runs the same `haetty_cc::proxy::main` when started as `claude`. Returns the
-/// `haetty.exe` to start.
 #[cfg(windows)]
 pub fn proxy_layout(dir: &Path) -> PathBuf {
     let exe_dir = dir.join("exe");
@@ -37,11 +25,9 @@ pub fn proxy_layout(dir: &Path) -> PathBuf {
     exe_dir.join("haetty.exe")
 }
 
-/// `CreateProcess`: a console program started without a window.
 #[cfg(windows)]
 pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-/// The PE subsystem of a windowed program, as the release `haetty.exe` is one (a console program has 3).
 #[cfg(windows)]
 pub const WINDOWED: u16 = 2;
 
@@ -50,7 +36,6 @@ fn subsystem_offset(head: &[u8]) -> usize {
     u32::from_le_bytes(head[0x3c..0x40].try_into().unwrap()) as usize + 24 + 68
 }
 
-/// The PE subsystem of `exe`.
 #[cfg(windows)]
 pub fn subsystem(exe: &Path) -> u16 {
     use std::io::Read as _;
@@ -62,7 +47,6 @@ pub fn subsystem(exe: &Path) -> u16 {
     u16::from_le_bytes(head[at..at + 2].try_into().unwrap())
 }
 
-/// `to` as a hard link of `from` (a copy where the volume allows no link); its folder is made.
 #[cfg(windows)]
 pub fn linked(from: &Path, to: &Path) -> PathBuf {
     std::fs::create_dir_all(haetty_testkit::check(to.parent().unwrap())).unwrap();
@@ -72,9 +56,6 @@ pub fn linked(from: &Path, to: &Path) -> PathBuf {
     to.to_path_buf()
 }
 
-/// The program under test at `to` as Windows starts the release build: a windowed program, which gets no console of
-/// its own. A test build is a console program, so this is a link to one copy per test run of it with the subsystem
-/// field set to 2 (the same code); a windowed build under test (`HAETTY_TEST_BIN`) is linked as it is.
 #[cfg(windows)]
 pub fn windowed_at(to: &Path) -> PathBuf {
     use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
@@ -99,7 +80,6 @@ pub fn windowed_at(to: &Path) -> PathBuf {
     linked(copy, to)
 }
 
-/// Waits for `child` to end; after `within` it is stopped (by its handle) and `None` is returned.
 pub fn ended(child: &mut Child, within: Duration) -> Option<i32> {
     let end = Instant::now() + within;
     loop {
@@ -115,8 +95,6 @@ pub fn ended(child: &mut Child, within: Duration) -> Option<i32> {
     }
 }
 
-/// A private endpoint: a socket in `dir/rt` (0700) on Unix, a named pipe on
-/// Windows.
 pub fn endpoint(dir: &Path, name: &str) -> Endpoint {
     #[cfg(unix)]
     {
@@ -129,15 +107,11 @@ pub fn endpoint(dir: &Path, name: &str) -> Endpoint {
     }
     #[cfg(windows)]
     {
-        // The daemon writes Claude Code settings files into dir/rt.
         std::fs::create_dir_all(dir.join("rt")).unwrap();
         Endpoint(format!(r"\\.\pipe\haetty-test-{name}-{}", std::process::id()).into())
     }
 }
 
-/// A test's `haetty daemon` process. When the test ends, also by a failed assertion, a daemon still running is ended
-/// with its sessions: one left behind keeps its sessions' programs, and on Windows the handles the test run's output
-/// goes to, so that run never ends (PW4's record, "For kramers" 10).
 pub struct TestDaemon {
     child: Child,
     ep: Endpoint,
@@ -168,12 +142,10 @@ impl Drop for TestDaemon {
     }
 }
 
-/// `haetty daemon` as a dev instance on `ep`, its state in `dir/state`.
 pub fn daemon(dir: &Path, ep: &Endpoint) -> TestDaemon {
     daemon_env(dir, ep, &[], &[])
 }
 
-/// [`daemon`] without the variables `remove` and with `set`.
 pub fn daemon_env(dir: &Path, ep: &Endpoint, remove: &[&str], set: &[(&str, &std::ffi::OsStr)]) -> TestDaemon {
     let mut c = Command::new(bin());
     for k in remove {
@@ -194,10 +166,6 @@ pub fn daemon_env(dir: &Path, ep: &Endpoint, remove: &[&str], set: &[(&str, &std
     TestDaemon { child: c.spawn().expect("start daemon"), ep: ep.clone() }
 }
 
-/// Closes every session of the daemon and waits until it has none and their programs, with everything those
-/// started, have ended. A test that kills its daemon calls this first: on Windows a session's programs and their
-/// console host stay behind when their daemon is killed (a Git Bash tab's bash, a script a fake claude runs), and a
-/// session leaves the daemon's list before its console is closed.
 pub fn close_sessions(client: &Client) {
     let sessions = client.list_sessions().unwrap_or_default();
     let mut programs: Vec<u32> = sessions.iter().filter_map(|s| s.pid).collect();
@@ -260,7 +228,6 @@ fn powershell(cmd: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Whether process `pid` runs (a zombie does not count).
 pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
@@ -274,7 +241,6 @@ pub fn alive(pid: u32) -> bool {
     }
 }
 
-/// Threads of process `pid`.
 pub fn threads(pid: u32) -> usize {
     #[cfg(unix)]
     {
@@ -286,7 +252,6 @@ pub fn threads(pid: u32) -> usize {
     }
 }
 
-/// Thread names and counts (Linux); Windows threads have no names here.
 pub fn thread_names(pid: u32) -> String {
     #[cfg(unix)]
     {
@@ -303,7 +268,6 @@ pub fn thread_names(pid: u32) -> String {
     }
 }
 
-/// Direct children of `pid`.
 pub fn children(pid: u32) -> Vec<u32> {
     #[cfg(unix)]
     {
@@ -329,8 +293,6 @@ pub fn children(pid: u32) -> Vec<u32> {
     }
 }
 
-/// One running process. A PID alone names it only for a moment (Windows gives an ended process's PID to the next
-/// one), so two readings are the same process only with the same start time.
 #[cfg(windows)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Proc {
@@ -359,14 +321,11 @@ fn procs(filter: &str) -> Vec<Proc> {
     .collect()
 }
 
-/// Every running process, read once.
 #[cfg(windows)]
 pub fn processes() -> Vec<Proc> {
     procs("")
 }
 
-/// The processes of `table` below `pid` (children, their children and so on), without `pid` itself. A child started
-/// after its parent: a process that names an older, ended process of the same PID as its parent is no child.
 #[cfg(windows)]
 pub fn below(pid: u32, table: &[Proc]) -> Vec<Proc> {
     let mut out: Vec<Proc> = vec![];
@@ -383,7 +342,6 @@ pub fn below(pid: u32, table: &[Proc]) -> Vec<Proc> {
     out
 }
 
-/// The running processes whose command line matches the regular expression `pattern`.
 #[cfg(windows)]
 pub fn processes_matching(pattern: &str) -> Vec<Proc> {
     procs(&format!("| Where-Object {{ $_.CommandLine -match '{pattern}' -and $_.ProcessId -ne $PID }}"))

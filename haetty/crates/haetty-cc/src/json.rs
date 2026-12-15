@@ -1,8 +1,3 @@
-//! A small JSON value, parser and writer: enough for Claude Code's hook and
-//! status-line payloads and for `--settings` (DESIGN.md §3.6: chosen over
-//! serde_json by binary size). Objects keep their key order; numbers are
-//! f64; nesting is limited to 128 levels.
-
 use std::fmt::Write as _;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,7 +24,6 @@ impl Json {
         Ok(v)
     }
 
-    /// Member `k` of an object (the first one with that key).
     pub fn get(&self, k: &str) -> Option<&Json> {
         match self {
             Json::Obj(m) => m.iter().find(|(key, _)| key == k).map(|(_, v)| v),
@@ -37,7 +31,6 @@ impl Json {
         }
     }
 
-    /// Nested members: `at(&["a", "b"])` is `.a.b`.
     pub fn at(&self, path: &[&str]) -> Option<&Json> {
         path.iter().try_fold(self, |v, k| v.get(k))
     }
@@ -70,7 +63,6 @@ impl Json {
         }
     }
 
-    /// Sets member `k` of an object (replacing an existing one).
     pub fn set(&mut self, k: &str, v: Json) {
         if let Json::Obj(m) = self {
             match m.iter_mut().find(|(key, _)| key == k) {
@@ -134,12 +126,10 @@ impl std::fmt::Display for Json {
     }
 }
 
-/// `Json::Str` from anything string-like.
 pub fn s(v: impl Into<String>) -> Json {
     Json::Str(v.into())
 }
 
-/// An object from pairs.
 pub fn obj<const N: usize>(pairs: [(&str, Json); N]) -> Json {
     Json::Obj(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
 }
@@ -275,10 +265,9 @@ impl Parser<'_> {
     }
 
     fn string(&mut self) -> Result<String, String> {
-        self.i += 1; // opening quote
+        self.i += 1;
         let mut out = String::new();
         loop {
-            // Copy a run of plain bytes at once (valid UTF-8: the input is &str).
             let start = self.i;
             while self.i < self.s.len() && self.s[self.i] != b'"' && self.s[self.i] != b'\\' {
                 self.i += 1;
@@ -292,7 +281,7 @@ impl Parser<'_> {
                 }
                 _ => {}
             }
-            self.i += 1; // backslash
+            self.i += 1;
             let c = *self.s.get(self.i).ok_or_else(|| self.err("unterminated escape"))?;
             self.i += 1;
             match c {

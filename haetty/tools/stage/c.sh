@@ -1,6 +1,3 @@
-# usage: c.sh MSGFILE — gate, then commit only the haetty/ tree (no push). The gate's whole output is kept in
-# /tmp/haetty-test/gate-last.log. The gate is the repository's
-# scripts/gate.sh when the checkout has it (stage T2 on), else the session's g.sh.
 D="$(dirname "$0")"
 . "$D/e.sh"
 bash "$D/msg-check.sh" "$1" || exit 1

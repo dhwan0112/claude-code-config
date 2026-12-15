@@ -1,18 +1,11 @@
-//! Reopening a Claude Code conversation in a restored tab: `--resume ID`
-//! when Claude Code still has its transcript (after ccx's savetabs.sh). Only
-//! the file's existence is checked; it is never read.
-
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-/// Claude Code's config directory: `CLAUDE_CONFIG_DIR`, else `~/.claude`.
 pub fn claude_dir() -> Option<PathBuf> {
     let var = std::env::var_os;
     dir_of(var("CLAUDE_CONFIG_DIR"), var("HOME"), var("USERPROFILE"), cfg!(windows))
 }
 
-/// On Windows [`crate::toolset::Places::of`]'s folder; on Unix `CLAUDE_CONFIG_DIR`, else `HOME`'s (or without one
-/// `USERPROFILE`'s) `.claude`, an empty home value taken as given.
 fn dir_of(
     config: Option<OsString>,
     home: Option<OsString>,
@@ -28,8 +21,6 @@ fn dir_of(
     Some(PathBuf::from(home.or(profile)?).join(".claude"))
 }
 
-/// Claude Code's project folder name: every character that is not ASCII
-/// alphanumeric becomes `-`.
 pub fn project_key(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
@@ -38,14 +29,11 @@ pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
-/// Whether the conversation `id` started in `cwd` can be resumed.
 pub fn transcript_exists(cwd: &str, id: &str) -> bool {
     valid_id(id)
         && claude_dir().is_some_and(|d| d.join("projects").join(project_key(cwd)).join(format!("{id}.jsonl")).is_file())
 }
 
-/// Where Claude Code keeps a session's transcript (`<claude dir>/projects/<project key of cwd>/<id>.jsonl`); None
-/// for an id that is not a session id, or with no home folder.
 pub fn transcript_path(cwd: &str, id: &str) -> Option<std::path::PathBuf> {
     if !valid_id(id) {
         return None;
@@ -53,15 +41,12 @@ pub fn transcript_path(cwd: &str, id: &str) -> Option<std::path::PathBuf> {
     claude_dir().map(|d| d.join("projects").join(project_key(cwd)).join(format!("{id}.jsonl")))
 }
 
-/// Claude Code arguments for a restored tab: the saved ones without an
-/// earlier resume/continue request, plus `--resume ID`.
 pub fn resume_args(args: &[String], id: &str) -> Vec<String> {
     let mut out = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--resume" | "-r" => {
-                // Its value, if it has one (not another option).
                 if it.as_slice().first().is_some_and(|v| !v.starts_with('-')) {
                     it.next();
                 }
@@ -76,7 +61,6 @@ pub fn resume_args(args: &[String], id: &str) -> Vec<String> {
     out
 }
 
-/// Claude Code arguments without a resume or continue request.
 pub fn without_resume(args: &[String]) -> Vec<String> {
     let mut a = resume_args(args, "x");
     a.truncate(a.len() - 2);

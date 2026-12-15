@@ -1,8 +1,3 @@
-//! The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of this machine read for a client, on
-//! a few threads of their own so the main loop never waits for a disk, a transcript or `git`. The main loop checks
-//! the role and the session and hands over what it knows of the session; the answer goes straight to the client's
-//! writer.
-
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,7 +22,6 @@ pub const MAX_INDEX_BYTES: usize = 8 << 20;
 pub const MAX_LESSONS_BYTES: u64 = 4 << 20;
 const MAX_SERVERS: usize = 500;
 
-/// What the main loop knew of a session when the question came.
 #[derive(Clone, Debug, Default)]
 pub struct Seen {
     pub id: String,
@@ -41,7 +35,6 @@ pub struct Job {
     pub req: u32,
     pub query: Query,
     pub session: Option<Seen>,
-    /// An observe-only client: the sessions it may see (task records and conversations are filtered by them).
     pub visible: Option<Vec<Seen>>,
     pub commands: bool,
     pub reply: Sender<DaemonMsg>,
@@ -70,7 +63,6 @@ impl Pool {
         Pool { shared: Arc::new(shared), tx: None }
     }
 
-    /// Hands the job to a worker (started with the first one); a full queue is answered `busy` at once.
     pub fn ask(&mut self, job: Job) {
         if self.tx.is_none() {
             let (tx, rx) = bounded::<Job>(QUEUE);
@@ -92,7 +84,6 @@ impl Pool {
         self.shared.proc_reads.load(Ordering::Relaxed)
     }
 
-    /// A closed session's transcript is followed no longer.
     pub fn forget(&self, session: &str) {
         if let Ok(mut t) = self.shared.trackers.lock() {
             t.retain(|k, _| !k.starts_with(&format!("{session}\t")));
@@ -225,7 +216,6 @@ fn toolset_of(folder: &str) -> Toolset {
     t
 }
 
-/// The repositories a session's git questions may read: its folder's, and those of the files its Claude Code edited.
 fn roots(s: &Seen) -> Vec<PathBuf> {
     let folder = Path::new(&s.folder);
     let mut v = vec![gitview::find_top(folder).map_or_else(|| folder.to_path_buf(), |t| t.0)];
@@ -239,7 +229,6 @@ fn roots(s: &Seen) -> Vec<PathBuf> {
     v
 }
 
-/// An absolute path without `..`, inside one of `roots`.
 fn inside(path: &str, roots: &[PathBuf]) -> bool {
     let p = Path::new(path);
     p.is_absolute()

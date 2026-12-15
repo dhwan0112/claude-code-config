@@ -1,7 +1,3 @@
-//! The tailnet listener (design/14 §14.14.4, TS-3): bound only to this node's tailnet addresses, only while
-//! [`super::readiness`] says it may, moved when tailscaled's addresses change, at most [`WAITING`] connections in
-//! admission at once, a `Hello` within [`HELLO_WITHIN`], and refusal lines with a node name and a reason only.
-
 use std::collections::HashMap;
 use std::io::Read;
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream};
@@ -16,25 +12,19 @@ use haetty_proto::wire::{write_msg, DaemonMsg, Via};
 use super::{admit, readiness, whois, Mode, Policy, Readiness, Settings, Status};
 use crate::{client_reader, ClientId, Ev};
 
-/// How often tailscaled's status and the settings are read again.
 const REREAD: Duration = Duration::from_secs(30);
-/// How many connections may wait in admission and for their `Hello` at once.
 const WAITING: usize = 4;
-/// How long a connection has for its `Hello` after admission.
 const HELLO_WITHIN: Duration = Duration::from_secs(5);
 const DRAIN_FOR: Duration = Duration::from_secs(1);
 
-/// What the daemon asks for the listener's settings.
 pub type Provider = Box<dyn Fn() -> Settings + Send + 'static>;
 
-/// The daemon's handle on the listener's manager: the manager ends when this is dropped.
 pub(crate) struct Handle {
     wanted: Arc<AtomicBool>,
     _stop: Sender<()>,
 }
 
 impl Handle {
-    /// Whether the settings ask for a listener (on or observe): the daemon then does not exit when idle.
     pub(crate) fn wanted(&self) -> bool {
         self.wanted.load(Ordering::Relaxed)
     }
@@ -72,7 +62,6 @@ impl Drop for Slot {
     }
 }
 
-/// A connection the listener admitted, as `client_reader` sees it until the `Hello` is read.
 pub(crate) struct Door {
     node: String,
     observe_only: bool,
@@ -81,7 +70,6 @@ pub(crate) struct Door {
 }
 
 impl Door {
-    /// The `Hello` was read (or failed): no more time limit, and the place in admission is free.
     pub(crate) fn settled(&mut self) {
         let _ = self.sock.set_read_timeout(None);
         self.slot = None;
@@ -100,7 +88,6 @@ impl Door {
     }
 }
 
-/// Starts the manager thread: it reads `settings` and tailscaled's status now and every 30 s, and listens or not.
 pub(crate) fn start(settings: Provider, tx: Sender<Ev>, ids: Arc<AtomicU64>) -> Handle {
     let wanted = Arc::new(AtomicBool::new(settings().mode != Mode::Off));
     let (stop, gone) = crossbeam_channel::bounded::<()>(0);

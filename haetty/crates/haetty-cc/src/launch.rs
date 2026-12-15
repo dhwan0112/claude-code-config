@@ -1,10 +1,3 @@
-//! The arguments a `claude` typed in a shell tab was started with, as far as they belong to the conversation and not
-//! to one run of it: kept with the tab set and given again when the conversation is resumed (`claude ARGS --resume
-//! ID`). Dropped: the first prompt (positional arguments, `-p`), the resume and continue requests and the session id
-//! (a new `--resume ID` replaces them), `--settings` (haetty injects its own and merges the user's), and an argument
-//! whose value looks like a key or a token. An argument this table does not know is kept, its value too.
-
-/// How Claude Code (`claude --help`, 2.1.332) reads an option's value.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Takes {
     None,
@@ -75,7 +68,6 @@ const OPTIONS: &[(&str, Takes)] = &[
     ("-w", Takes::Maybe),
 ];
 
-/// Options that belong to one run, not to the conversation: dropped with their values.
 const DROPPED: &[(&str, Takes)] = &[
     ("--resume", Takes::Maybe),
     ("-r", Takes::Maybe),
@@ -96,7 +88,6 @@ fn takes(table: &[(&str, Takes)], name: &str) -> Option<Takes> {
     table.iter().find(|(n, _)| *n == name).map(|(_, t)| *t)
 }
 
-/// A value shaped like a key, a token or a password.
 pub fn looks_secret(v: &str) -> bool {
     let low = v.to_ascii_lowercase();
     let prefixes = ["sk-", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "akia", "aiza"];
@@ -108,7 +99,6 @@ pub fn looks_secret(v: &str) -> bool {
     long && v.chars().any(|c| c.is_ascii_digit()) && v.chars().any(|c| c.is_ascii_alphabetic())
 }
 
-/// The arguments kept for resuming the conversation, in their order.
 pub fn kept(args: &[String]) -> Vec<String> {
     let mut out = vec![];
     let mut k = 0;
@@ -165,7 +155,6 @@ pub fn kept(args: &[String]) -> Vec<String> {
     out
 }
 
-/// The arguments turn permission checks off (`--dangerously-skip-permissions`, `--permission-mode bypassPermissions`).
 pub fn bypasses(args: &[String]) -> bool {
     args.iter().enumerate().any(|(k, a)| {
         a == "--dangerously-skip-permissions"
@@ -174,7 +163,6 @@ pub fn bypasses(args: &[String]) -> bool {
     })
 }
 
-/// One word for a POSIX shell, fish included: plain when it is safe, else in single quotes.
 pub fn quote(s: &str) -> String {
     let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:,@%+".contains(c));
     if plain {
@@ -184,11 +172,6 @@ pub fn quote(s: &str) -> String {
     }
 }
 
-/// One word of a line shown on Windows for the person to paste into cmd, PowerShell or Git Bash: plain when it is safe
-/// in all three, else in double quotes, which the three read alike for a path with spaces, `\` or Hangul (single
-/// quotes mean nothing to cmd; Git Bash drops a `\` outside quotes; PowerShell splits a bare `a,b` and reads a bare
-/// `@x` as a variable). A `%NAME%` is still expanded by cmd and a `$name` by the other two: Windows allows both in
-/// a file name, and no spelling is common to the three then.
 pub fn quote_windows(s: &str) -> String {
     let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_./=:+".contains(c));
     if plain {
@@ -198,21 +181,15 @@ pub fn quote_windows(s: &str) -> String {
     format!("\"{s}{}\"", "\\".repeat(tail))
 }
 
-/// The line typed into a restored shell tab: `claude ARGS --resume ID`, quoted for a POSIX shell.
 pub fn resume_line(args: &[String], id: &str) -> String {
     resume_line_for(LineShell::Posix, args, id)
 }
 
-/// The shell a restored tab's line is typed into, by its program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineShell {
     Posix,
-    /// `cmd.exe`, which expands `%NAME%` in the line it reads, even inside quotes.
     Cmd,
-    /// Windows PowerShell 5.1, whose way of passing arguments to a program loses a `"` inside one and a `\` at the
-    /// end of one that has spaces.
     PowerShell,
-    /// PowerShell 7 (`pwsh`).
     Pwsh,
 }
 
@@ -228,8 +205,6 @@ impl LineShell {
     }
 }
 
-/// [`resume_line`] for `shell`. When a saved argument cannot be typed into that shell whole (see [`LineShell`]; a
-/// control character anywhere), the line carries none of them: the conversation still resumes.
 pub fn resume_line_for(shell: LineShell, args: &[String], id: &str) -> String {
     let q = |s: &str| match shell {
         LineShell::Posix => Some(quote(s)),

@@ -1,16 +1,3 @@
-//! Key → frame latency through the daemon (DESIGN.md §3.4).
-//!
-//! ```text
-//! cargo run --release -p haetty-daemon --example latency -- [N] [--socket PATH]
-//! ```
-//! Starts a daemon on a temporary socket (with `--socket PATH`, connects to the daemon or relay already listening
-//! there instead, e.g. a relay in front of `haetty bridge`), runs `cat` (the PTY echoes) in a
-//! 120x36 session, then N times: send a key from a control client and wait
-//! for the frame in which the echoed character appears. Prints median, p95
-//! and max. Does not include the GUI's drawing (logged separately at trace
-//! level as "frame drawn in"). `HAETTY_ENGINE=native` runs the session on
-//! haetty's own engine.
-
 use std::time::{Duration, Instant};
 
 use haetty_core::{KeyInput, SessionEvent};
@@ -30,7 +17,6 @@ fn main() {
             v => n = v.parse().unwrap_or(n),
         }
     }
-    // Writes only inside haetty_testkit's run directory (never the real home).
     let dir = haetty_testkit::run_dir("latency");
     #[cfg(unix)]
     let own = Endpoint(dir.join("rt").join("daemon.sock"));
@@ -73,7 +59,6 @@ fn main() {
         })
         .expect("create");
     let s = c.attach(&id, None).expect("attach");
-    // Settle: first frames.
     let end = Instant::now() + Duration::from_secs(3);
     while Instant::now() < end {
         if let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(200)) {

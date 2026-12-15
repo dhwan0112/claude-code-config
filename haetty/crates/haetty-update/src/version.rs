@@ -1,6 +1,3 @@
-//! Release versions: `MAJOR.MINOR.PATCH` with an optional pre-release (`-rc.1`), compared as semver does (a
-//! pre-release is lower than its release; build metadata `+…` is ignored).
-
 use std::cmp::Ordering;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -8,12 +5,10 @@ pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
-    /// Dot-separated identifiers after `-`; empty for a release.
     pub pre: Vec<String>,
 }
 
 impl Version {
-    /// `0.3.2`, `v0.3.2`, `haetty-v0.3.2`, `1.0.0-rc.1`, `1.0.0+build`.
     pub fn parse(s: &str) -> Option<Version> {
         let s = s.trim();
         let s = s.strip_prefix("haetty-").unwrap_or(s);

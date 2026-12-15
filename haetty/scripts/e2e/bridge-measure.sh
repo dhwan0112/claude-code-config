@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Stage R6 (design/14 §14.9): key -> frame latency and bytes per second through `haetty bridge`. Not part of run-all.sh
-# (a measurement, like measure.sh). Release build, dev instance only, everything under $HAETTY_RUN, HOME and
-# CLAUDE_CONFIG_DIR isolated; no real machine and no real claude (the "claude" tab runs a fake script that redraws a
-# status line once per second). Waits and stops are by PID.
-#   latency (examples/latency.rs --socket, 300 keys): (a) straight to the daemon's socket; (b) through a relay
-#   (scripts/e2e/bridge-relay.py) that starts `haetty bridge` for each connection; (b') the same with `ssh` to an
-#   isolated sshd (127.0.0.1, own keys, the remote is a second dev instance) in front of the bridge; (c) (b) with a delay
-#   of D ms added by the relay in each direction (a round trip gains 2D), D = DELAYS (default "10 20 40 80").
-#   bytes (examples/attach.rs, a window's way of reading frames), daemon -> client at the relay: a firehose (`yes`), a
-#   colour firehose (a loop of `cat` of SGR text), an idle shell, an idle fake claude; plus what `gzip -1`, `zstd -1`
-#   and `zstd -3` make of each captured stream (ratio, CPU seconds per MB when the stream is at least 1 MB) and what
-#   zlib level 1 makes of each relay chunk alone.
-#   bridge-measure.sh [RUNS]     RUNS passes (default 1), medians over the passes at the end.
-#   QUIET_LOAD (default 2): before each pass wait, in `sleep 60` steps (at most QUIET_TRIES, default 10), for the
-#   1-minute load average below it; the load at each pass is recorded.
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 RUNS=${1:-1}

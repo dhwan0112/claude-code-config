@@ -1,35 +1,23 @@
-//! Work sent to another machine from the command line (stage R7, design/14 §14.10): `haetty task new --host`,
-//! `haetty handoff --host` and `haetty wait worker --host` run the remote's own `haetty` over the person's own ssh
-//! (`hosts::config_args`, no `-o`, no forwarding). The brief and the summary go on standard input, never as a path;
-//! every value a remote shell reads is quoted here. Only on a host with `ssh-host.NAME.daemon = yes`, only when its
-//! haetty is this one's version and commit, and only when its repository has the base commit: otherwise nothing is
-//! made and the line says what is missing. haetty never pushes, copies a repository or changes a remote's branches;
-//! the fetch command it prints is the person's to run. Titles, briefs and command lines are never logged.
-
 use std::time::{Duration, Instant};
 
 use crate::config::SshHost;
 use crate::coord::{NewTask, WorkerWait};
 use crate::remote_install::{ssh as run_ssh, Answer};
 
-/// The remote repository of a task made from a local repository named NAME, when `--repo` names none.
 pub fn default_repo(name: &str) -> String {
     format!("~/projects/{name}")
 }
 
-/// A host word as `ssh` takes it (`name`, `user@name`, an address): never an option, never anything a shell reads.
 pub fn host_ok(h: &str) -> bool {
     !h.is_empty()
         && !h.starts_with('-')
         && h.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | ':' | '-'))
 }
 
-/// `s` as one POSIX shell word, whatever it holds.
 pub fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// A path as one POSIX shell word on the remote: `~` and `~/rest` mean the remote's home.
 pub fn path_word(p: &str) -> String {
     let plain = |s: &str| {
         !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '.' | '_' | '+' | '-'))
@@ -48,8 +36,6 @@ pub fn path_word(p: &str) -> String {
 
 const RUN: &str = "h=\"$HOME/.local/bin/haetty\"; [ -x \"$h\" ] || h=haetty; ";
 
-/// What ssh runs for `haetty WORDS`: the haetty a remote install links (else the one on `PATH`), without a display (as
-/// the bridge's command; `remote::remote_bridge`). `words` are shell words already.
 pub fn remote_haetty(words: &[String]) -> String {
     format!("{RUN}exec env -u DISPLAY -u WAYLAND_DISPLAY \"$h\" {}", words.join(" "))
 }
@@ -58,7 +44,6 @@ fn lit(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| w.to_string()).collect()
 }
 
-/// The remote words of `task new` for `n`: the same arguments, the brief as `-` (its text goes on standard input).
 pub fn task_words(n: &NewTask, repo: &str) -> Vec<String> {
     let mut w = lit(&["task", "new", "--title"]);
     w.push(quote(&n.draft.title));
@@ -85,7 +70,6 @@ pub fn task_words(n: &NewTask, repo: &str) -> Vec<String> {
     w
 }
 
-/// What the preflight found out about the host.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Found {
     Ready,
@@ -94,13 +78,10 @@ pub enum Found {
     NoCommit,
 }
 
-/// The remote command that prints that haetty's `--version` (first line, when there is one).
 pub fn version_command() -> String {
     format!("{RUN}env -u DISPLAY -u WAYLAND_DISPLAY \"$h\" --version 2>/dev/null | head -n 1")
 }
 
-/// One remote command: this haetty's `--version` there (first line, when there is one), then whether `repo` is a
-/// repository with `base`'s commit (`OK`, `NOGIT`, `NOREPO` or `NOCOMMIT`).
 pub fn preflight_command(repo: &str, base: &str) -> String {
     let rev = quote(&format!("{base}^{{commit}}"));
     format!(
@@ -113,7 +94,6 @@ pub fn preflight_command(repo: &str, base: &str) -> String {
     )
 }
 
-/// The version and commit a `haetty --version` line names.
 pub fn parse_version(line: &str) -> Option<(String, String)> {
     let rest = line.trim().strip_prefix("haetty ")?;
     let (version, tail) = rest.split_once(" (commit ")?;
@@ -121,7 +101,6 @@ pub fn parse_version(line: &str) -> Option<(String, String)> {
     (!version.is_empty() && !commit.is_empty()).then(|| (version.to_string(), commit.to_string()))
 }
 
-/// The refusal for a remote haetty that is not this one, with both numbers and the way out (design/14 §14.8).
 pub fn version_refusal(host: &str, remote: Option<&(String, String)>, here: &(String, String)) -> String {
     match remote {
         Some((v, c)) => format!(
@@ -134,13 +113,11 @@ pub fn version_refusal(host: &str, remote: Option<&(String, String)>, here: &(St
     }
 }
 
-/// `ssh HOST 'git -C PATH fetch origin'`: the person's to run (decision 12).
 pub fn fetch_command(host: &str, repo: &str) -> String {
     let inner = format!("git -C {} fetch origin", path_word(repo));
     format!("ssh {host} {}", quote(&inner))
 }
 
-/// The line for a repository or commit the host lacks; nothing was made.
 pub fn missing_text(host: &str, found: &Found, repo: &str, base: &str) -> Option<String> {
     let fetch = fetch_command(host, repo);
     match found {
@@ -160,7 +137,6 @@ fn this_version() -> (String, String) {
     parse_version(&crate::version_line()).unwrap_or_default()
 }
 
-/// What the preflight's output says: the host's version line and the repository's state.
 pub fn read_preflight(out: &str) -> (Option<(String, String)>, Option<Found>) {
     let mut version = None;
     let mut found = None;
@@ -177,7 +153,6 @@ pub fn read_preflight(out: &str) -> (Option<(String, String)>, Option<Found>) {
     (version, found)
 }
 
-/// Why ssh to `host` is not tried: the host does not have `daemon = yes`, or its ssh config sets a `RemoteCommand`.
 pub fn allowed(host: &str, set: &SshHost) -> Result<(), String> {
     if !host_ok(host) {
         return Err(format!("{host}: not a host name"));
@@ -195,8 +170,6 @@ fn ssh_text(host: &str, a: &Answer) -> String {
     )
 }
 
-/// The remote command's answer as this process answers: its output on success, its error line otherwise; ssh's own
-/// failure (255) names the host.
 pub fn relay(host: &str, a: &Answer) -> (String, i32) {
     if a.code == 255 {
         return (ssh_text(host, a), 255);
@@ -206,7 +179,6 @@ pub fn relay(host: &str, a: &Answer) -> (String, i32) {
     (text.to_string(), a.code)
 }
 
-/// Checks the host and its repository, then runs `task new` there with the brief on standard input.
 pub fn task_new(n: &NewTask, host: &str) -> (String, i32) {
     match task_new_inner(n, host) {
         Ok(a) => relay(host, &a),
@@ -262,7 +234,6 @@ fn preflight(host: &str, repo: &str, base: &str) -> Result<(), String> {
     }
 }
 
-/// `haetty handoff --summary - …` on the host: the summary on standard input, kept there as `<state>/handoffs/<task>.md`.
 pub fn handoff(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> (String, i32) {
     match handoff_inner(h, host, summary) {
         Ok(a) => relay(host, &a),
@@ -270,7 +241,6 @@ pub fn handoff(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> (String
     }
 }
 
-/// The remote words of `handoff --summary -` for `h`.
 pub fn handoff_words(h: &crate::msgcli::Handoff, repo: &str) -> Vec<String> {
     let mut w = lit(&["handoff", "--summary", "-", "--to"]);
     w.push(crate::msgcli::where_word(h.to).to_string());
@@ -296,9 +266,6 @@ fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> Resul
     run_ssh(host, &remote_haetty(&handoff_words(h, &repo)), Some(summary.as_bytes()))
 }
 
-/// `haetty wait worker … --host HOST`: the remote's own wait over ssh, again after each drop (ssh's exit 255) until
-/// `timeout` ends; the exit code and the line are the remote's. A state is reported only when the remote read it; a
-/// wait for a change starts over after a drop (what changed meanwhile is not claimed).
 pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i32) {
     let (cfg, _) = crate::config::reread(&[]);
     if let Err(e) = allowed(host, &cfg.ssh_host(host)) {
@@ -342,7 +309,6 @@ pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i3
     }
 }
 
-/// The remote words of `wait worker` for `w` with `secs` left.
 pub fn wait_words(w: &WorkerWait, secs: u64) -> Vec<String> {
     let mut v = lit(&["wait", "worker"]);
     v.push(quote(w.task.as_deref().unwrap_or("any")));

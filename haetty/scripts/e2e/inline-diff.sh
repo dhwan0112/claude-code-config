@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: Claude Code's edit blocks redrawn side by side (stage PD; DESIGN.md §2.5). A fake claude
-# (inline-claude.py) prints blocks in Claude Code 2.1.330's shape and reports the edits through `haetty hook`. With a
-# docked sidebar the block is redrawn while the program area is at least inline-diff-min-cols; `haetty screen` still
-# reads Claude Code's own rows; a block whose hook comes later is redrawn when it comes; the mark turns a block back; a
-# drag over the left side copies the line before; unified (the palette) redraws nothing; a narrow window neither. The
-# program gets 0 bytes and the redraw resizes nothing. Frame dumps (docs/look/pd-real-*) when a PNG folder is given.
-# Writes only in $HAETTY_RUN. usage: inline-diff.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/inlinerun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/work

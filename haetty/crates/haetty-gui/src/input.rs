@@ -1,5 +1,3 @@
-//! winit input → haetty-core input.
-
 use haetty_core::{Key, KeyAction, KeyInput, Mods, MouseButton};
 use winit::event::{ElementState, MouseButton as WButton, MouseScrollDelta};
 use winit::keyboard::{KeyCode, ModifiersState, NamedKey};
@@ -21,32 +19,21 @@ pub fn mods(m: ModifiersState) -> Mods {
     out
 }
 
-/// The parts of a winit `KeyEvent` the mapping needs (so it can be tested
-/// without constructing one, which winit does not allow).
 #[derive(Clone, Debug)]
 pub struct RawKey<'a> {
     pub code: Option<KeyCode>,
-    /// `KeyEvent::logical_key` when it is a named key: what a keypad key means with Num Lock off.
     pub named: Option<NamedKey>,
     pub state: ElementState,
     pub repeat: bool,
-    /// `KeyEvent::text`: what the key produces with the current modifiers.
     pub text: Option<&'a str>,
-    /// First character of `key_without_modifiers()`, if it is a character.
     pub unshifted: Option<char>,
     pub mods: ModifiersState,
 }
 
-/// Text a key without a key name types into the palette (Windows VK_PACKET):
-/// printable only.
 pub fn palette_text(text: Option<&str>) -> Option<&str> {
     text.filter(|t| !t.is_empty() && t.chars().all(|c| !c.is_control()))
 }
 
-/// Build the engine's key event. Text is kept only when it is printable and
-/// was not produced together with Ctrl/Alt/Super (the encoder derives those
-/// sequences from the key and the unshifted character), except for AltGr on
-/// Windows, which arrives as Ctrl+Alt with printable text.
 pub fn key_input(k: &RawKey) -> KeyInput {
     let key = match (k.code, k.named) {
         (Some(code), Some(named)) => keypad_navigation(code, named).unwrap_or_else(|| map_code(code)),
@@ -83,9 +70,6 @@ pub fn key_input(k: &RawKey) -> KeyInput {
     }
 }
 
-/// A keypad digit or decimal key that names a navigation key (Num Lock off; on Windows also an arrow key sent
-/// without the extended-key flag, as `SendKeys` does): the keypad's navigation key, which every encoder sends
-/// as the navigation key itself. The physical key alone would be the digit, which types nothing then.
 pub fn keypad_navigation(code: KeyCode, named: NamedKey) -> Option<Key> {
     use KeyCode as C;
     let keypad = matches!(
@@ -302,31 +286,21 @@ pub fn mouse_button(b: WButton) -> Option<MouseButton> {
     }
 }
 
-/// Whether a key press belongs to the IME while a composition (preedit) is
-/// shown, and is therefore not sent: keys that type text, whose result
-/// arrives as `Ime::Commit`. Ctrl and Super combinations are shortcuts for
-/// the application even then — an IME (ibus-hangul over XIM) may deliver
-/// Ctrl+C before it commits the syllable, and dropping it lost the first of
-/// Claude Code's two exit presses.
 pub fn ime_owns_key(composing: bool, pressed: bool, has_text: bool, m: ModifiersState) -> bool {
     composing && pressed && has_text && !m.control_key() && !m.super_key()
 }
 
-/// Turns wheel deltas into whole notches. Touchpads send pixel deltas;
-/// those are accumulated by cell height.
 #[derive(Default, Debug)]
 pub struct Wheel {
     acc: f64,
 }
 
 impl Wheel {
-    /// Notches for this event, negative = up (the sign `wheel()` expects).
     pub fn notches(&mut self, delta: MouseScrollDelta, cell_height: u32) -> i32 {
         let up = match delta {
             MouseScrollDelta::LineDelta(_, y) => y as f64,
             MouseScrollDelta::PixelDelta(p) => p.y / cell_height.max(1) as f64,
         };
-        // winit: positive y = content moves down = wheel up.
         self.acc += up;
         let whole = self.acc.trunc();
         self.acc -= whole;
@@ -334,9 +308,6 @@ impl Wheel {
     }
 }
 
-/// Lines to scroll for `notches`: one wheel event per notch when the
-/// application tracks the mouse (it decides the step), three lines of
-/// scrollback otherwise.
 pub fn wheel_lines(notches: i32, mouse_tracking: bool) -> i32 {
     if mouse_tracking {
         notches
@@ -345,7 +316,6 @@ pub fn wheel_lines(notches: i32, mouse_tracking: bool) -> i32 {
     }
 }
 
-/// A modifier key alone (it types nothing, so it leaves a selection).
 pub fn is_modifier(code: Option<KeyCode>) -> bool {
     matches!(
         code,
@@ -413,7 +383,6 @@ mod tests {
 
     #[test]
     fn control_characters_and_ctrl_text_are_dropped() {
-        // winit reports Ctrl+C with text "\x03" on X11 and Windows.
         let k = key_input(&raw(KeyCode::KeyC, Some("\u{3}"), Some('c'), ModifiersState::CONTROL));
         assert_eq!((k.key, k.text, k.unshifted, k.mods), (Key::C, None, Some('c'), Mods::CTRL));
         let k = key_input(&raw(KeyCode::Enter, Some("\r"), None, ModifiersState::SHIFT));
@@ -435,14 +404,11 @@ mod tests {
     #[test]
     fn shortcuts_pass_while_composing() {
         let none = ModifiersState::empty();
-        // Ctrl+C with or without the "\x03" text winit attaches: sent.
         assert!(!ime_owns_key(true, true, true, ModifiersState::CONTROL));
         assert!(!ime_owns_key(true, true, false, ModifiersState::CONTROL));
         assert!(!ime_owns_key(true, true, true, ModifiersState::SUPER));
-        // Text keys and Enter while composing belong to the IME (unchanged).
         assert!(ime_owns_key(true, true, true, none));
         assert!(ime_owns_key(true, true, true, ModifiersState::SHIFT));
-        // Not composing, or a release: never held back.
         assert!(!ime_owns_key(false, true, true, none));
         assert!(!ime_owns_key(true, false, true, none));
     }
@@ -470,10 +436,8 @@ mod tests {
         let mut w = Wheel::default();
         assert_eq!(w.notches(MouseScrollDelta::LineDelta(0.0, 1.0), 18), -1);
         assert_eq!(w.notches(MouseScrollDelta::LineDelta(0.0, -2.0), 18), 2);
-        // Half notches add up.
         assert_eq!(w.notches(MouseScrollDelta::LineDelta(0.0, 0.5), 18), 0);
         assert_eq!(w.notches(MouseScrollDelta::LineDelta(0.0, 0.5), 18), -1);
-        // Touchpad pixels: 18 px per line.
         assert_eq!(w.notches(MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 9.0)), 18), 0);
         assert_eq!(w.notches(MouseScrollDelta::PixelDelta(PhysicalPosition::new(0.0, 27.0)), 18), -2);
         assert_eq!(wheel_lines(-1, true), -1);

@@ -1,8 +1,3 @@
-//! The processes of one session (stage TM, design/16 §16.5): read only when a client asks, never in the background.
-//! Linux: the tree below the session's first program through `/proc/PID/stat`, and the processes of the user that
-//! carry the session's `HAETTY_SESSION_ID` in their environment and left the tree. Windows: the session's job
-//! object. A command line is read only for the client that may see it and goes into no log.
-
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -50,7 +45,6 @@ pub fn signal(pid: u32, start: u64, sig: Sig) -> Result<Sig, String> {
     sys::signal(pid, start, sig)
 }
 
-/// Which signal an end request sends: the first for a process sends `Term`, a second within [`END_WINDOW`] `Kill`.
 #[derive(Default)]
 pub struct Escalation {
     sent: HashMap<(u32, u64), Instant>,

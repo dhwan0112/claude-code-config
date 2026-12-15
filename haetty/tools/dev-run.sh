@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Builds this working tree and starts it as the dev instance (HAETTY_INSTANCE=dev) beside the stable one
-# (docs/SELF-HOSTING.md). Linux; Windows: tools/dev-run.ps1.
-#   tools/dev-run.sh [--debug] [--no-build] [--check] [-- HAETTY-ARGS…]
-#     --debug     the dev profile (faster to build) instead of release
-#     --no-build  start the last build
-#     --check     print and check everything, start nothing
-# Every run prints what the dev instance uses next to the stable one — socket, state, config and runtime
-# directories, app id, window title prefix — and refuses to start when anything would be shared: an override
-# (HAETTY_SOCKET / _STATE_DIR / _CONFIG_DIR / _LOG_FILE) or a path in the dev
-# config that points at the stable instance, or a binary that is the installed stable one.
-# The build runs in a heavy-job slot (tools/heavy.sh); the window is started detached, its log in the dev state
-# directory. Never touches the stable daemon.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 proj=$(cd "$here/.." && pwd)
@@ -21,19 +9,17 @@ while [ $# -gt 0 ]; do
     --no-build) build=0; shift ;;
     --check) check=1; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) printf '%s\n' 'usage: tools/dev-run.sh [--debug] [--no-build] [--check] [-- HAETTY-ARGS…]' 'details: docs/code/tools.md'; exit 0 ;;
     *) break ;;
   esac
 done
 die() { echo "dev-run: REFUSED: $*" >&2; exit 3; }
-# Parent markers out: a dev window started from a stable tab or a Claude Code session is not their child.
 for v in $(env | grep -oE '^(HAETTY_SESSION_ID|CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${v%=}"; done
 export HAETTY_INSTANCE=dev
 
 uid=$(id -u)
 rt_of() { if [ -n "${XDG_RUNTIME_DIR:-}" ]; then echo "$XDG_RUNTIME_DIR/$1"; else echo "${TMPDIR:-/tmp}/$1-$uid"; fi; }
 st_base=${XDG_STATE_HOME:-$HOME/.local/state} cf_base=${XDG_CONFIG_HOME:-$HOME/.config}
-# The stable instance (and the former name's directories) — nothing of the dev instance may point here.
 stable=()
 for s in "$(rt_of haetty)" "$st_base/haetty" "$cf_base/haetty" "$(rt_of ccterm)" "$st_base/ccterm" "$cf_base/ccterm"          "$HOME/.local/opt/haetty" "$HOME/.local/bin/haetty"; do
   stable+=("$s"); r=$(realpath -m "$s"); [ "$r" = "$s" ] || stable+=("$r")

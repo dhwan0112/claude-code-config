@@ -1,16 +1,10 @@
-//! Messages between sessions (stage PT, DESIGN.md §8.6): the text a receiving Claude Code gets, and the readiness rule
-//! the daemon delivers by. The daemon owns the queue; delivery is one program paste and one Enter (§8.4).
-
 use haetty_proto::wire::{ClaudeInfo, WireMessage};
 
 use crate::orch::{self, Hold};
 
-/// Longest message text taken (bytes); a longer one is refused, not cut.
 pub const MAX_TEXT: usize = 32 << 10;
-/// The first line of a question as the sidebar shows it, in characters.
 pub const FIRST_LINE: usize = 60;
 
-/// The sender as one short label: the name it gave (a task id), else its session id, else "the person".
 pub fn sender(m: &WireMessage) -> String {
     match (&m.from, m.from_name.trim()) {
         (_, n) if !n.is_empty() => n.to_string(),
@@ -19,8 +13,6 @@ pub fn sender(m: &WireMessage) -> String {
     }
 }
 
-/// What is pasted into the receiving session: one header line naming the sender and how to answer, then the text.
-/// Control characters other than newlines are dropped (the paste must stay one paste).
 pub fn delivery_text(m: &WireMessage) -> String {
     let who = sender(m);
     let reply = m.from.as_deref().map(|s| format!("; answer with: haetty send {s} \"...\""));
@@ -36,7 +28,6 @@ pub fn clean(text: &str) -> String {
     text.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect()
 }
 
-/// The first line of a text, cut to [`FIRST_LINE`] characters with `…`.
 pub fn first_line(text: &str) -> String {
     let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     if line.chars().count() <= FIRST_LINE {
@@ -47,7 +38,6 @@ pub fn first_line(text: &str) -> String {
     s
 }
 
-/// The message `haetty handoff` sends a session to itself: write the summary, then start the new session.
 pub fn handoff_request(path: &str, to: &str, model_flag: &str) -> String {
     format!(
         "Hand over this work to a new session (haetty handoff). Write a hand-over summary in Markdown to the file \
@@ -57,7 +47,6 @@ pub fn handoff_request(path: &str, to: &str, model_flag: &str) -> String {
     )
 }
 
-/// The first prompt of the session a hand-over starts: the summary and the report its final message ends with.
 pub fn handoff_prompt(task: &str, parent: &str, file: &str, summary: &str) -> String {
     format!(
         "haetty handoff {task}: you continue the work of session {parent}. Its hand-over summary (also in {file}):\n\n\
@@ -67,14 +56,10 @@ pub fn handoff_prompt(task: &str, parent: &str, file: &str, summary: &str) -> St
     )
 }
 
-/// Why a queued message is not delivered now (DESIGN.md §8.6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
-    /// The orchestrator's rule (§8.4): no report yet, no turn finished, busy, or a permission question.
     Claude(Hold),
-    /// A program paste sent before has not started a turn yet.
     Delivering,
-    /// The person typed in the tab since its last prompt: their unsent line is not mixed with a message.
     PersonTyping,
 }
 
@@ -88,8 +73,6 @@ impl Wait {
     }
 }
 
-/// The daemon's delivery rule: [`orch::ready`], one message per turn, and nothing while the person's own unsent input
-/// may be in the prompt (a message from the session to itself excepted: `haetty handoff` run from its own prompt).
 pub fn deliverable(info: Option<&ClaudeInfo>, delivering: bool, typed: bool, to_self: bool) -> Result<(), Wait> {
     orch::ready(info).map_err(Wait::Claude)?;
     if delivering {

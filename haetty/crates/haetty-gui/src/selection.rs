@@ -1,10 +1,5 @@
-//! Text selection (stage PX): ranges by session row number (`Scrollbar::dropped + offset + y`, so a range keeps
-//! its text while output pushes it up), word and line extension, and the text a range copies. No window state:
-//! rows come from a [`Rows`] source.
-
 use haetty_core::{TextRow, Width};
 
-/// A cell by session row number and column.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Point {
     pub row: u64,
@@ -18,19 +13,16 @@ pub enum Unit {
     Line,
 }
 
-/// Where rows come from: the screen, else the daemon.
 pub trait Rows {
     fn row(&mut self, n: u64) -> Option<TextRow>;
 }
 
-/// A selection: where the press was, where the pointer is, by what unit it grows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub anchor: Point,
     pub head: Point,
     pub unit: Unit,
     pub rect: bool,
-    /// The anchor's own word or line (a double or triple click), kept while the head moves.
     span: (Point, Point),
 }
 
@@ -48,7 +40,6 @@ impl Selection {
         self.head = to;
     }
 
-    /// The first and last selected cells, both included.
     pub fn bounds(&self, rows: &mut dyn Rows, word_chars: &str) -> (Point, Point) {
         if self.rect {
             let (a, b) = (self.anchor, self.head);
@@ -67,12 +58,10 @@ impl Selection {
         (wide_start(start, rows), wide_end(end, rows))
     }
 
-    /// A press and release on one cell selects nothing.
     pub fn is_empty(&self) -> bool {
         self.unit == Unit::Cell && self.anchor == self.head
     }
 
-    /// Rows dropped from the scrollback: the selection shrinks by them, or goes when nothing of it is left.
     pub fn drop_before(&mut self, first: u64) -> bool {
         let lowest = |s: &Selection| s.anchor.row.min(s.head.row).min(s.span.0.row);
         let highest = |s: &Selection| s.anchor.row.max(s.head.row).max(s.span.1.row);
@@ -89,7 +78,6 @@ impl Selection {
         true
     }
 
-    /// Rows `first..=last` hold some of the selection.
     pub fn rows(&self) -> (u64, u64) {
         let lo = self.anchor.row.min(self.head.row).min(self.span.0.row);
         let hi = self.anchor.row.max(self.head.row).max(self.span.1.row);
@@ -97,7 +85,6 @@ impl Selection {
     }
 }
 
-/// Whether the cell is selected, given the selection's bounds.
 pub fn contains(b: (Point, Point), rect: bool, p: Point) -> bool {
     let (s, e) = b;
     if p.row < s.row || p.row > e.row {
@@ -121,7 +108,6 @@ fn boundary(text: &str, word_chars: &str) -> Option<char> {
     }
 }
 
-/// The word (or the run of one boundary character) at `at`, across soft wraps.
 fn word(at: Point, rows: &mut dyn Rows, word_chars: &str) -> (Point, Point) {
     let Some(r) = rows.row(at.row) else { return (at, at) };
     let at = wide_start(at, rows);
@@ -174,7 +160,6 @@ fn word(at: Point, rows: &mut dyn Rows, word_chars: &str) -> (Point, Point) {
     (start, end)
 }
 
-/// The logical line at `at`: its rows joined by soft wraps.
 fn line(at: Point, rows: &mut dyn Rows) -> (Point, Point) {
     let mut first = at.row;
     while let Some(p) = first.checked_sub(1).and_then(|n| rows.row(n)) {
@@ -208,7 +193,6 @@ fn wide_end(p: Point, rows: &mut dyn Rows) -> Point {
     }
 }
 
-/// The text of the cells `from..=to` of one row: a blank cell is a space, a wide character's second cell nothing.
 fn piece(r: &TextRow, from: u16, to: u16) -> String {
     let mut s = String::new();
     for (t, w) in r.cells.iter().skip(from as usize).take((to as usize + 1).saturating_sub(from as usize)) {
@@ -221,8 +205,6 @@ fn piece(r: &TextRow, from: u16, to: u16) -> String {
     s
 }
 
-/// The text a selection copies, from its rows (`rows[0]` is row `first`). Rows joined by a soft wrap join without
-/// a newline; a hard line end loses its trailing blanks; a rectangle gives one line per row.
 pub fn text(b: (Point, Point), rect: bool, first: u64, rows: &[TextRow]) -> String {
     let (s, e) = b;
     let mut out = String::new();

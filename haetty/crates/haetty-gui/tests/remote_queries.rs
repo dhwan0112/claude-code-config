@@ -1,9 +1,3 @@
-//! What a remote tab's sidebar asks (stage R3, design/14 §14.6) answered by the remote's daemon and not by this
-//! machine's (stage PW5, item 15): two `haetty daemon` processes, each with its own state, Claude Code folder and
-//! repository, different task records, MCP servers, lessons and git changes on each side; the remote one reached
-//! through `haetty bridge` on its pipes, as `ssh HOST haetty bridge` would (no ssh: the test sshd's route is
-//! `bridge.rs`'s). Each query of the sidebar and the diff overlay is asked of both, and each side answers its own.
-
 mod common;
 
 use std::path::{Path, PathBuf};

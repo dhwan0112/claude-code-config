@@ -1,10 +1,3 @@
-//! `haetty install-desktop`: Linux desktop entry and icons for the current
-//! user (`$XDG_DATA_HOME`, default `~/.local/share`): `applications/<app>.desktop`
-//! with the running executable, `StartupWMClass` = app id (= Wayland
-//! `app_id` = X11 `WM_CLASS`), the icon (`assets/icon`) as hicolor PNGs
-//! (16–512) and an SVG, under the app id.
-//! Windows needs nothing: the executable carries its icon (build.rs).
-
 use haetty_proto::product;
 
 #[cfg(not(windows))]
@@ -44,10 +37,6 @@ pub fn install_desktop() -> Result<String, String> {
     ))
 }
 
-/// The path haetty was started by, when that is an absolute path to this
-/// very executable — such as the `~/.local/bin/haetty` link of a stable
-/// install, so the desktop entry keeps following the link after an update
-/// or a rollback; otherwise the executable's own path.
 #[cfg_attr(windows, allow(dead_code))]
 fn launcher_path() -> std::path::PathBuf {
     let exe = product::exe_path();
@@ -59,7 +48,6 @@ fn launcher_path() -> std::path::PathBuf {
     exe
 }
 
-/// The `.desktop` file for `exe` (quoted for the Exec key).
 #[cfg_attr(windows, allow(dead_code))]
 pub fn desktop_entry(exe: &str) -> String {
     let quoted = exe.replace('\\', "\\\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");

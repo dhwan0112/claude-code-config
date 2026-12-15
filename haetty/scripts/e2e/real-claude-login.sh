@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# One real Claude Code run WITHOUT credentials (stage R7, design/14 §14.10, approved once; not in run-all.sh).
-# An isolated HOME and CLAUDE_CONFIG_DIR under $HAETTY_RUN hold nothing: no login, no settings, no copy of any real file.
-# A dev daemon starts the installed `claude` as a task's worker (`haetty task new`, observable), so its screen and the
-# hooks that reach the daemon can be read; nothing is typed to it and no turn starts; it is stopped by PID. Prints what
-# the screen showed, the events that arrived, and the worker's state.
-# usage: real-claude-login.sh [SECONDS]
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/real-claude.sh"
 SECS=${1:-25}

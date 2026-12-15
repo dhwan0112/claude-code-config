@@ -1,7 +1,3 @@
-//! haetty's updates (stage PU, DESIGN.md §2.4, §3.17): what a release is (`manifest`), versions, the archive reader,
-//! the installed layout shared with `tools/install-stable.sh`, and the updater's state files. The network and the
-//! signature check are `net` and `sign`.
-
 pub mod archive;
 pub mod exact;
 pub mod flow;
@@ -16,17 +12,14 @@ pub mod testkey;
 #[cfg(feature = "test-support")]
 pub mod testserver;
 
-/// Milliseconds since the epoch.
 pub fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 pub mod version;
 
-/// `YYYY-MM-DDTHH:MM:SSZ` of seconds since the epoch (UTC; no date crate).
 pub fn rfc3339_s(secs: u64) -> String {
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
-    // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

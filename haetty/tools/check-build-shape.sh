@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# The shape of the build (CLAUDE.md "Hard requirements"; RULES #5, #7): no web view, wgpu or general UI framework in the
-# dependency graph, and the release binaries load nothing beyond the system's own libraries.
-#   tools/check-build-shape.sh [TARGET_DIR]       (the gate runs it after its builds; TARGET_DIR defaults to ./target)
-#   HAETTY_SHAPE_LOCK, HAETTY_SHAPE_ELF, HAETTY_SHAPE_EXE override the files read (the self-test's fixtures)
-#   HAETTY_SHAPE_GLIBC: the glibc floor of the Linux binaries (default 2.35, design/16 item 29: the highest GLIBC_
-#   version a binary needs must not be above it; tools/zig-cc-glibc.sh, the Linux linker, builds for it)
-#   HAETTY_SHAPE_ELF=none: no Linux binary is looked at (tools\gate.ps1 in Git Bash: Windows builds none)
-#   HAETTY_SHAPE_OBJDUMP: the objdump that reads the executables (default x86_64-w64-mingw32-objdump; on Windows
-#   MinGW-w64's objdump.exe). An executable it reads no DLL list from fails: nothing was checked.
 cd "$(dirname "$0")/.." || exit 2
 T=${1:-${CARGO_TARGET_DIR:-$PWD/target}}
 lock=${HAETTY_SHAPE_LOCK:-Cargo.lock}

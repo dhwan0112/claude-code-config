@@ -1,15 +1,3 @@
-//! Memory per session, without a window (Linux: reads `/proc/self/status`).
-//!
-//! ```text
-//! cargo run --release -p haetty-core --example mem -- [SESSIONS] [SCROLLBACK_LIMIT_BYTES] [LINES]
-//! ```
-//! Spawns SESSIONS sessions (120x36) one after another; each prints LINES
-//! lines of 119 characters and then waits. After each session the process's
-//! anonymous RSS and the session's history length are printed.
-//! `SessionConfig::scrollback_limit` is a byte limit, not a line count.
-//! Without arguments: 4 sessions, the default limit, 10 000 lines.
-//! `HAETTY_ENGINE=native` runs the sessions on haetty's own engine.
-
 use std::time::{Duration, Instant};
 
 use haetty_core::{CommandSpec, Session, SessionConfig};
@@ -33,8 +21,6 @@ fn main() {
     println!("before: RssAnon {} kB", status_kb("RssAnon:"));
     let mut keep = vec![];
     for i in 1..=sessions {
-        // MEM_SCRIPT: another producer, `{n}` replaced by LINES (e.g. the
-        // soak's short coloured lines).
         let script = match std::env::var("MEM_SCRIPT") {
             Ok(s) => format!("{}; echo DONE; exec sleep 3600", s.replace("{n}", &lines.to_string())),
             Err(_) => format!("seq -f '%0119g' 1 {lines}; echo DONE; exec sleep 3600"),

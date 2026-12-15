@@ -1,14 +1,3 @@
-//! The update's steps (DESIGN.md §3.17), in the order nothing unverified is trusted:
-//!
-//! 1. **check**: the latest release's `manifest.json` and `manifest.json.minisig` (from GitHub's "latest release", or
-//!    `update-url`), the signature checked against the built-in keys, then the version: newer than this one, and this
-//!    one at least `min_update_from`.
-//! 2. **download** (only after the person pressed "Download and install"): the asset of this platform to a temporary
-//!    file in the state folder, resumed where an earlier try stopped; its size and sha256 compared with the manifest;
-//!    the named files taken out (`archive`). Anything wrong: the files are removed and the reason is one line.
-//! 3. **install** (`layout`): a new version folder and the link switched, or (b) the executable replaced; the start
-//!    guard written (`state::set_pending`).
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -16,17 +5,12 @@ use crate::layout::{self, Form, Installed};
 use crate::manifest::{Asset, Manifest};
 use crate::version::Version;
 
-/// GitHub: the repository's latest release.
 pub const GITHUB_API: &str = "https://api.github.com/repos/dhwan0112/claude-code-config/releases/latest";
-/// The hosts a GitHub release may be fetched or redirected from.
 pub const GITHUB_HOSTS: &[&str] =
     &["api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"];
 
-/// How the bytes come (`net::Https`, or a test's).
 pub trait Fetch {
-    /// A small document (at most `max` bytes).
     fn get(&self, url: &str, max: usize) -> Result<Vec<u8>, String>;
-    /// A large one appended to `out` from byte `from` (`Range`), `progress(done, total)` after each chunk.
     fn get_to(
         &self,
         url: &str,
@@ -36,11 +20,9 @@ pub trait Fetch {
     ) -> Result<(), String>;
 }
 
-/// Where a release's files are.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Origin {
     GitHub,
-    /// `update-url`: a folder with `manifest.json`, its `.minisig` and the assets.
     Url(String),
 }
 
@@ -53,7 +35,6 @@ impl Origin {
         }
     }
 
-    /// The hosts allowed for this origin's requests and redirects.
     pub fn hosts(&self) -> Vec<String> {
         match self {
             Origin::GitHub => GITHUB_HOSTS.iter().map(|h| h.to_string()).collect(),
@@ -62,36 +43,29 @@ impl Origin {
     }
 }
 
-/// `https://host[:port]/…` → `host[:port]`; nothing for another scheme.
 pub fn host_of(url: &str) -> Option<String> {
     let rest = url.strip_prefix("https://")?;
     let host = rest.split(['/', '?', '#']).next()?;
     (!host.is_empty() && !host.contains('@')).then(|| host.to_ascii_lowercase())
 }
 
-/// A URL without its query and fragment (for logs: download links carry signed tokens).
 pub fn loggable(url: &str) -> &str {
     url.split(['?', '#']).next().unwrap_or(url)
 }
 
-/// A release found newer than this build.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Release {
     pub manifest: Manifest,
-    /// Where the assets are (`…/releases/download/TAG/` or `update-url/`).
     pub base: String,
-    /// Why this build cannot install it (too old for an in-app update), when so.
     pub blocked: Option<String>,
 }
 
-/// What a check found.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Found {
     UpToDate(Version),
     Newer(Box<Release>),
 }
 
-/// The manifest, its signature file and the folder of the assets, from `origin`; GitHub's release list at `api`.
 pub fn fetch_signed(f: &dyn Fetch, origin: &Origin, api: &str) -> Result<(Vec<u8>, Vec<u8>, String), String> {
     Ok(match origin {
         Origin::Url(u) => {
@@ -119,14 +93,12 @@ pub fn fetch_signed(f: &dyn Fetch, origin: &Origin, api: &str) -> Result<(Vec<u8
     })
 }
 
-/// Step 1: the latest release, its signature checked (`keys`), compared with `current`.
 pub fn check(f: &dyn Fetch, origin: &Origin, current: &Version, keys: &[String]) -> Result<Found, String> {
     let (mtext, sig, base) = fetch_signed(f, origin, GITHUB_API)?;
     let sig = String::from_utf8(sig).map_err(|_| "signature unreadable".to_string())?;
     crate::sign::verify(&mtext, &sig, keys)?;
     let text = String::from_utf8(mtext).map_err(|_| "manifest is not UTF-8".to_string())?;
     let manifest = Manifest::parse(&text)?;
-    // Not newer: up to date — also against a signed older manifest served again (no going back).
     if manifest.version <= *current {
         return Ok(Found::UpToDate(manifest.version));
     }
@@ -142,8 +114,6 @@ pub fn check(f: &dyn Fetch, origin: &Origin, current: &Version, keys: &[String])
     Ok(Found::Newer(Box::new(Release { manifest, base, blocked })))
 }
 
-/// Step 2: the asset into `dir` (the state folder's `update/`), resumed, checked, unpacked. The partial file is kept
-/// for a resume after a broken connection; anything that does not match is removed.
 pub fn download(
     f: &dyn Fetch,
     rel: &Release,
@@ -157,7 +127,6 @@ pub fn download(
     download_asset(f, &rel.base, a, dir, progress)
 }
 
-/// The steps of [`download`] for one named asset of the folder `base`.
 pub fn download_asset(
     f: &dyn Fetch,
     base: &str,
@@ -178,7 +147,6 @@ pub fn download_asset(
         .map_err(|e| format!("{}: {e}", part.display()))?;
     if have < a.size {
         if let Err(e) = f.get_to(&format!("{base}{}", a.file), have, &mut out, progress) {
-            // Kept for a resume only when something came and the server was not refused.
             drop(out);
             if e.contains("refused") || std::fs::metadata(&part).map_or(true, |m| m.len() == 0) {
                 let _ = std::fs::remove_file(&part);
@@ -204,16 +172,12 @@ pub fn download_asset(
     files
 }
 
-/// What an install did.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
-    /// The new version folder (or `single`).
     pub new: String,
-    /// The version before (or `single`): the rollback target.
     pub previous: String,
 }
 
-/// Step 3: installs `files` by `form`. The new executable must report its commit (`--version`) before the link moves.
 pub fn install(
     form: &Form,
     rel: &Release,
@@ -274,7 +238,6 @@ fn replace_headless_beside(exe: &Path, files: &[(String, Vec<u8>)]) -> Result<()
     }
 }
 
-/// `<exe> --version` (outside any instance) names `commit`.
 pub fn self_check(exe: &Path, commit: &str) -> Result<(), String> {
     let out = std::process::Command::new(exe)
         .arg("--version")
@@ -288,7 +251,6 @@ pub fn self_check(exe: &Path, commit: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The update folder in the instance's state folder.
 pub fn dir(state_dir: &Path) -> PathBuf {
     state_dir.join("update")
 }

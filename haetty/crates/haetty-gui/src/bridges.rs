@@ -1,10 +1,3 @@
-//! Remote-daemon tabs' connections (design/14 §14.8, stage R2): one `ssh HOST haetty bridge` per host, shared by the
-//! host's tabs; back-off while the window is open; refusals that will not change stop the retries; a silent drop is
-//! seen by a query every 15 s that is not answered within 45 s (decision 4). On Unix ssh gets a terminal of its own as
-//! its controlling terminal, on Windows a console of its own without a window: a password, OTP or host-key question
-//! waits on the tab's line, and only the keys the person types there reach it (decision 20). haetty neither keeps nor
-//! logs what goes through that terminal.
-
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
@@ -29,7 +22,6 @@ pub fn backoff(tries: u32) -> Duration {
     Duration::from_secs(STEPS[(tries as usize).min(STEPS.len() - 1)])
 }
 
-/// What the link thread hands back: the client and the remote daemon's sessions, or why not.
 pub struct Connected(pub Result<(Client, Vec<SessionInfo>), String>);
 
 impl std::fmt::Debug for Connected {
@@ -47,8 +39,6 @@ pub enum Verdict {
     Stop(String),
 }
 
-/// Whether a failed connection is worth another try by itself: a changed host key, a refused login and a remote
-/// haetty that will not speak with this one stay as they are until the person acts.
 pub fn verdict(text: &str) -> Verdict {
     let t = text.trim();
     let named = [
@@ -83,29 +73,19 @@ pub struct Link {
     pub client: Option<Arc<Client>>,
     pub state: State,
     pub tries: u32,
-    /// ssh's last line on its terminal while connecting; shown, never logged.
     pub prompt: String,
-    /// That line is still open: ssh waits for an answer on it.
     pub open: bool,
     pub gen: u64,
     pub pinged: Instant,
-    /// Whether the link was up once: a later loss is "connection lost".
     pub was_up: bool,
     tty: Option<Tty>,
     pid: Arc<AtomicU32>,
-    /// The device's tailnet address: the way tried first, and the way a reopened tab set remembers (design/14 §14.14.5).
     pub ts: Option<Target>,
-    /// The attempt in progress goes over the tailnet.
     pub trying_ts: bool,
-    /// The next attempt goes straight to ssh (the tailnet way was just tried).
     pub skip_ts: bool,
-    /// The way the link last connected through.
     pub went: Way,
-    /// The host has an ssh bridge to fall back to (`ssh-host.NAME.daemon = yes`).
     pub ssh: bool,
-    /// The last failure of the tailnet way, shown while the link waits to retry.
     pub said: String,
-    /// The console host of ssh's console, chosen as the daemon chooses a session's.
     #[cfg(windows)]
     console: haetty_core::PtyOptions,
 }
@@ -146,12 +126,10 @@ impl Link {
         }
     }
 
-    /// The client of a link that is up, for a thread of its own (the sidebar's reads of the host's sessions).
     pub fn shared(&self) -> Option<Arc<Client>> {
         self.up().and_then(|_| self.client.clone())
     }
 
-    /// The line a tab of this host shows while it has no session.
     pub fn line(&self) -> Option<String> {
         let h = crate::hosts::short(&self.host);
         match &self.state {
@@ -169,22 +147,18 @@ impl Link {
         }
     }
 
-    /// Stopped because the remote haetty is another version (design/14 §14.8): Enter offers `haetty remote install`.
     pub fn versions_differ(&self) -> bool {
         matches!(&self.state, State::Stopped(w) if w.starts_with("remote haetty "))
     }
 
-    /// Enter may offer `haetty remote install HOST`: another version, and ssh reaches the host.
     pub fn offers_install(&self) -> bool {
         self.versions_differ() && self.ssh
     }
 
-    /// The link last connected through the tailnet.
     pub fn by_ts(&self) -> bool {
         self.went == Way::Ts
     }
 
-    /// The state for the log: never the question's words.
     pub fn summary(&self) -> &'static str {
         match &self.state {
             State::Up => "connected",
@@ -195,7 +169,6 @@ impl Link {
         }
     }
 
-    /// ssh waits for an answer on its terminal.
     pub fn asks(&self) -> bool {
         matches!(self.state, State::Connecting) && self.tty.is_some() && self.open
     }
@@ -206,7 +179,6 @@ impl Link {
         }
     }
 
-    /// The link's client saw the end or stayed silent: its tabs wait for the next try.
     pub fn lost(&mut self, now: Instant) {
         self.client = None;
         self.drop_attempt();
@@ -245,15 +217,12 @@ impl Link {
         self.pinged = Instant::now();
     }
 
-    /// Enter on a tab of this host: the next try at once, an attempt that still waits ended first.
     pub fn retry_now(&mut self) {
         self.drop_attempt();
         self.tries = 0;
         self.state = State::Lost { next: Instant::now() };
     }
 
-    /// Ends an attempt that has not connected (its ssh, by its PID; on Windows by its process handle) and forgets
-    /// its terminal.
     fn drop_attempt(&mut self) {
         self.gen += 1;
         self.prompt.clear();
@@ -281,8 +250,6 @@ impl Link {
         }
     }
 
-    /// Starts `cmd` (`ssh … HOST haetty bridge`) off the UI thread; `done` gets the outcome, `said` each new line
-    /// ssh writes on its terminal, both with this attempt's number.
     pub fn start(
         &mut self,
         cmd: Command,
@@ -309,7 +276,6 @@ impl Link {
         }
     }
 
-    /// Starts the tailnet way to `target` off the UI thread; `done` gets the outcome with this attempt's number.
     pub fn start_ts(&mut self, target: Target, done: impl FnOnce(u64, Connected) + Send + 'static) {
         self.drop_attempt();
         self.state = State::Connecting;
@@ -325,7 +291,6 @@ impl Link {
         }
     }
 
-    /// The ping of a link that is up, and whether it stayed silent too long (then it counts as lost).
     pub fn tick(&mut self, now: Instant) -> bool {
         let Some(c) = self.up() else { return false };
         if now.saturating_duration_since(c.heard()) > SILENT {
@@ -365,8 +330,6 @@ fn end_pid(pid: u32) {
     }
 }
 
-/// Windows ends an attempt by the process handle it was started with ([`Asking::end`]), never by a PID: the process
-/// of that number may be another one by now.
 #[cfg(windows)]
 fn end_pid(_pid: u32) {}
 
@@ -381,12 +344,10 @@ impl Tty {
     }
 }
 
-/// A command ready to start, with what stands at ssh's standard error and controlling terminal.
 struct Prepared {
     cmd: Command,
     stderr: Option<Stdio>,
     tty: Option<Tty>,
-    /// The console ssh is started on.
     #[cfg(windows)]
     console: Option<Arc<Asking>>,
 }
@@ -406,9 +367,6 @@ impl Prepared {
     }
 }
 
-/// `cmd` with a new terminal as its controlling terminal and standard error, without a display (ssh would ask
-/// through `ssh-askpass` instead of its terminal, and forward X11): the terminal's other side is read by a thread of
-/// its own that reports ssh's last line. Without a terminal, `cmd` as it is.
 #[cfg(unix)]
 fn with_tty(mut cmd: Command, gen: u64, said: impl Fn(u64, String, bool) + Send + 'static) -> Prepared {
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -453,7 +411,6 @@ fn with_tty(mut cmd: Command, gen: u64, said: impl Fn(u64, String, bool) + Send 
     Prepared { cmd, stderr: Some(Stdio::from(slave)), tty: Some(Tty(std::fs::File::from(master))) }
 }
 
-/// The link's hold on an attempt's console: the person's keys go to it.
 #[cfg(windows)]
 struct Tty(Arc<Asking>);
 
@@ -464,9 +421,6 @@ impl Tty {
     }
 }
 
-/// `cmd` to be started on a console of its own, on the host `host` chooses: Windows' `ssh.exe` asks on its console
-/// and never on its standard handles, which stay the protocol's pipes and a pipe for its last words. The console has
-/// no window; it is opened where the command is started, off this thread.
 #[cfg(windows)]
 fn with_tty(
     cmd: Command,
@@ -483,21 +437,17 @@ fn with_tty(
     Prepared { cmd, stderr: None, tty: Some(Tty(asking.clone())), console: Some(asking) }
 }
 
-/// The size of ssh's console: as wide as a [`Line`] is long, so a question is one row.
 #[cfg(any(windows, test))]
 const COLUMNS: u16 = 200;
 #[cfg(any(windows, test))]
 const ROWS: u16 = 30;
 
-/// How long an ended `ssh.exe` is waited for before its console is closed anyway.
 #[cfg(windows)]
 const GONE: Duration = Duration::from_secs(10);
 
 #[cfg(windows)]
 type Said = Box<dyn Fn(u64, String, bool) + Send>;
 
-/// One attempt's `ssh.exe` and the console it asks on. The stream the protocol goes over ends both when it is shut
-/// down; an attempt given up before that ends them itself, and nothing starts on it afterwards.
 #[cfg(windows)]
 struct Asking {
     gen: u64,
@@ -509,17 +459,11 @@ struct Asking {
 #[cfg(windows)]
 #[derive(Default)]
 struct Held {
-    /// Given up or ended: nothing starts on this attempt any more.
     over: bool,
-    /// Where the person's keys are written, from the moment the console is open: its program may ask before the
-    /// attempt holds it as [`Running`], and a key sent then reaches it all the same.
     keys: Option<std::fs::File>,
     running: Option<Running>,
 }
 
-/// A started `ssh.exe` and its console. The console's host takes the end of the keys' pipe for the end of the
-/// console, so that end is closed with the console, after the program is gone, and never under a program that is
-/// still starting.
 #[cfg(windows)]
 struct Running {
     program: haetty_core::ConsoleProgram,
@@ -528,11 +472,6 @@ struct Running {
 
 #[cfg(windows)]
 impl Running {
-    /// Ends the program by its process handle, at once. Its console is closed after it is gone, and both the wait
-    /// for that and the close are a thread's of their own, never the caller's (the window's): the close alone leaves
-    /// an `ssh.exe` that waits at a question to its console host's five seconds, a console closed under a program
-    /// that is still starting fails that program's start, and the close itself may take its time on an older
-    /// console host (the PTY layer's note; not measured here).
     fn end(self, keys: Option<std::fs::File>) {
         self.program.end(Duration::ZERO);
         let waited = std::thread::Builder::new().name("haetty-link-end".into()).spawn(move || {
@@ -569,7 +508,6 @@ impl Asking {
         }
     }
 
-    /// Opens the console, reads it on a thread of its own and starts `cmd` on it. Without a console, `cmd` as it is.
     fn start(self: Arc<Self>, cmd: Command) -> std::io::Result<Spawned> {
         use haetty_core::{CommandSpec, Console, Piped, PtySize};
         let given_up = || std::io::Error::other("the attempt was given up");
@@ -632,8 +570,6 @@ impl Asking {
     }
 }
 
-/// `cmd` without a console: started from the window (a program without a console of its own), `ssh.exe` would get a
-/// new one, shown on the desktop.
 #[cfg(windows)]
 fn windowless(mut cmd: Command) -> std::io::Result<Spawned> {
     use std::os::windows::process::CommandExt;
@@ -641,9 +577,6 @@ fn windowless(mut cmd: Command) -> std::io::Result<Spawned> {
     Spawned::start_with(cmd, None)
 }
 
-/// A console's output on a small screen, for the line its program waits on. A pseudoconsole clears the screen, sets a
-/// title (Windows' own host in the middle of the first line) and moves the cursor where a space was written, all of
-/// which a [`Line`] alone would take for text or lose.
 #[cfg(any(windows, test))]
 struct Screen {
     engine: haetty_core::native::NativeEngine,
@@ -664,9 +597,6 @@ impl Screen {
         Screen { engine: haetty_core::native::NativeEngine::new(&init), last: (String::new(), false) }
     }
 
-    /// Takes more of the console's output. The rows down to the cursor's are read as a [`Line`] reads a terminal:
-    /// the line and whether it is open, when either changed. What the screen would answer the console is dropped:
-    /// nothing but the person's keys is written to it.
     fn feed(&mut self, bytes: &[u8]) -> Option<(String, bool)> {
         use haetty_core::vt::VtEngine;
         self.engine.feed(bytes);
@@ -688,8 +618,6 @@ impl Screen {
     }
 }
 
-/// The last line of a terminal's output as plain text (escape sequences and control characters left out): the open
-/// line while it has text (a question waits there), else the last finished one.
 #[derive(Default)]
 pub struct Line {
     done: String,
@@ -698,7 +626,6 @@ pub struct Line {
 }
 
 impl Line {
-    /// Takes more output; true when the line shown changed.
     pub fn feed(&mut self, bytes: &[u8]) -> bool {
         let before = self.shown();
         for ch in String::from_utf8_lossy(bytes).chars() {
@@ -725,7 +652,6 @@ impl Line {
         self.shown() != before
     }
 
-    /// The last line has not ended: a program waits on it.
     pub fn is_open(&self) -> bool {
         !self.open.trim().is_empty()
     }
@@ -739,9 +665,6 @@ impl Line {
     }
 }
 
-/// What a key sends to ssh's terminal while it asks: text, Enter, Backspace, Ctrl+C and, to a Unix terminal, Ctrl+D
-/// and Ctrl+U (the end of the input and the line taken back are the terminal's doing there; Windows' `ssh.exe` reads
-/// its console key by key and would take both for characters of the answer).
 pub fn key_bytes(key: &str, text: Option<&str>, ctrl: bool) -> Option<Vec<u8>> {
     match key {
         "enter" if !ctrl => Some(b"\r".to_vec()),
@@ -916,8 +839,6 @@ mod tests {
         assert!(l.due(Instant::now() + Duration::from_secs(2)));
     }
 
-    /// Windows: a link whose command asks on its console as `ssh.exe` does (`haetty_testkit::fake::asking`), on
-    /// Windows' own console host and on the one haetty ships.
     #[cfg(windows)]
     mod on_a_console {
         use super::super::*;
@@ -945,20 +866,16 @@ mod tests {
         const SECRET: &str = "correct horse battery";
         const MARKER: &str = "typed-marker-7f3a91";
 
-        /// The line of the fake's question number `n` (a second identical line would read as the first one still
-        /// waiting, as it does with the real `ssh.exe`).
         fn question(n: usize) -> String {
             format!("{QUESTION} ({n}):")
         }
 
-        /// What a link's two callbacks were told: ssh's line each time it changed, and the attempt's outcome.
         struct Told {
             lines: Arc<Mutex<Vec<(u64, String, bool)>>>,
             outcome: Receiver<(u64, Connected)>,
         }
 
         impl Told {
-            /// Whether question `n` was told as the open line, waiting at most `seconds` for it.
             fn asked_within(&self, n: usize, seconds: u64) -> bool {
                 let end = Instant::now() + Duration::from_secs(seconds);
                 let asked =
@@ -972,7 +889,6 @@ mod tests {
                 true
             }
 
-            /// Hands the link the last line told, as the window does when the line's event arrives.
             fn shown_on(&self, link: &mut Link) {
                 if let Some((gen, text, open)) = self.lines.lock().unwrap().last().cloned() {
                     if gen == link.gen {
@@ -1018,7 +934,6 @@ mod tests {
             link.answer(&key_bytes("enter", None, false).unwrap());
         }
 
-        /// The attempt's program, once it is started: its process id and a handle on that very process.
         struct Program {
             pid: u32,
             process: HANDLE,
@@ -1050,7 +965,6 @@ mod tests {
             }
         }
 
-        /// A daemon in this process, for a link to reach through its command's pipes.
         fn daemon(dir: &Path) -> Endpoint {
             let endpoint = Endpoint(haetty_testkit::platform::endpoint_path(dir));
             drop(haetty_daemon::spawn(haetty_daemon::Config {
@@ -1074,8 +988,6 @@ mod tests {
             count
         }
 
-        /// How many top-level windows the desktop shows now, after a check that none of them is the attempt's
-        /// program's or a console host's or an `ssh.exe`'s that this process started.
         fn windows_shown_and_none_for(program: &Program) -> usize {
             unsafe extern "system" fn each(window: HWND, told: isize) -> i32 {
                 let owners = &mut *(told as *mut Vec<u32>);
@@ -1098,8 +1010,6 @@ mod tests {
             owners.len()
         }
 
-        /// The file the window's own logger writes, every level, for the rest of this test process: set once, by
-        /// the first test that asks for it.
         fn window_log() -> &'static Path {
             static LOG: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
             LOG.get_or_init(|| {
@@ -1113,8 +1023,6 @@ mod tests {
             })
         }
 
-        /// What the window's log and the event log of the daemon in `dir` hold, after the line the window writes
-        /// when ssh asks was found in the first.
         fn written_in(dir: &Path, host: &str) -> String {
             let mut written = std::fs::read_to_string(window_log()).unwrap();
             assert!(written.contains(&format!("remote {host}: ssh asks a question on the tab's line")), "{written}");
@@ -1190,9 +1098,6 @@ mod tests {
             }
         }
 
-        /// `scripts\e2e\windows\link-sshd.ps1` as this test's child: a test sshd on 127.0.0.1 whose key the client
-        /// does not know and whose login key is locked by a passphrase. When the test leaves, the end of the script's
-        /// input stops the sshd.
         struct TestSshd {
             script: std::process::Child,
             says: Receiver<String>,
@@ -1200,8 +1105,6 @@ mod tests {
         }
 
         impl TestSshd {
-            /// Starts the script and reads what it names; `None`, with the script's own line printed, where there is
-            /// no PowerShell 7, no Git for Windows `sshd.exe` or no Windows `ssh.exe` to do it with.
             fn start() -> Option<TestSshd> {
                 use std::io::BufRead;
                 use std::os::windows::process::CommandExt;
@@ -1252,7 +1155,6 @@ mod tests {
                 self.named.iter().filter(|(n, _)| n == name).map(|(_, value)| value.as_str()).collect()
             }
 
-            /// Tells the script how many connections and logins the test made; its checks of the sshd's side.
             fn checked(mut self, connections: usize, logins: usize) -> Vec<String> {
                 use std::io::Write;
                 let mut input = self.script.stdin.take().unwrap();
@@ -1280,9 +1182,6 @@ mod tests {
             }
         }
 
-        /// Waits until ssh's open line starts with `question`, told after the first `told_before` lines; with
-        /// `or_after`, that long at most, and the wait's end counts (a question asked again in the same words may
-        /// arrive as the line that was there already).
         fn real_question(told: &Told, question: &str, told_before: usize, or_after: Option<Duration>) -> bool {
             let end = Instant::now() + or_after.unwrap_or(Duration::from_secs(60));
             loop {
@@ -1298,9 +1197,6 @@ mod tests {
             }
         }
 
-        /// Windows' own `ssh.exe` against the test sshd of [`TestSshd`], once on each console host, each time with a
-        /// client config whose known hosts are an empty file of their own. What it runs on the other side joins its
-        /// pipes with a daemon of this process.
         #[test]
         fn the_real_ssh_s_questions_wait_on_the_line() {
             let Some(sshd) = TestSshd::start() else { return };
@@ -1466,8 +1362,6 @@ mod tests {
             haetty_testkit::remove_dir_all(&dir);
         }
 
-        /// Run alone by `a_hundred_attempts_started_and_given_up_leave_nothing`, in a process of its own: the
-        /// processes it starts, its handles and its threads are then this test's and no other's.
         #[test]
         fn starts_and_gives_up_a_hundred_attempts() {
             let Some(dir) = std::env::var_os(ALONE).map(PathBuf::from) else { return };

@@ -1,7 +1,3 @@
-//! The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows of the active tab, clicks and the
-//! overlay's keys, an agent's record, and the background reads (a shell tab's git changes, the record) that never run
-//! on the UI thread. A child of `app.rs` (it reaches `Win`'s fields); the drawing is `crate::sidebar`.
-
 use std::time::{Duration, Instant};
 
 use crate::agentview::{self, AgentView};
@@ -14,30 +10,23 @@ use crate::ui::Greys;
 
 use super::{now_ms, SidebarEvent, UserEvent, Win};
 
-/// A shell tab's git changes are read again after this long (while it is shown).
 const GIT_EVERY: Duration = Duration::from_secs(10);
-/// The foreground check of a shell tab (Linux), and the Log's refresh while nothing else asks.
 const FG_EVERY: Duration = Duration::from_secs(2);
 const LOG_EVERY: Duration = Duration::from_secs(5);
 const WORKERS_EVERY: Duration = Duration::from_secs(3);
-/// The lessons file and the correction mark (two file times per check).
 const LESSONS_EVERY: Duration = Duration::from_secs(1);
 
 impl Win {
-    /// The sidebar is on screen (docked or over the terminal).
     pub(super) fn sidebar_visible(&self) -> bool {
         self.panel_cols() > 0 || self.overlay_cols() > 0
     }
 
-    /// The sidebar has the keyboard: over a narrow window, or docked after Ctrl+Shift+E.
     pub(super) fn sidebar_keys(&self) -> bool {
         self.diff.is_none()
             && !self.over_terminal()
             && (self.overlay_cols() > 0 || (self.sidebar_focus && self.panel_cols() > 0))
     }
 
-    /// Ctrl+Shift+E: the docked sidebar takes the keyboard, or gives it back; without a docked sidebar it opens over
-    /// the terminal (which has the keyboard while open).
     pub(super) fn focus_sidebar(&mut self) {
         if self.panel_cols() > 0 {
             self.sidebar_focus = !self.sidebar_focus;
@@ -56,7 +45,6 @@ impl Win {
         super::save_ui_state(&st);
     }
 
-    /// The sidebar's rows for the active tab and what its rows do.
     pub(super) fn sidebar_rows(
         &self,
         w: usize,
@@ -137,9 +125,6 @@ impl Win {
         (rows, hits)
     }
 
-    /// The task records of a machine as Workers rows, with the state its daemon's sessions give (the last read: a
-    /// host that cannot be reached keeps it, marked), each with the tab of that machine showing its worker (when this
-    /// window has one). `named` puts the machine's name at the row's end (rows on another machine's tab need none).
     fn host_worker_rows(&self, host: &str, named: bool) -> Vec<WorkerRow> {
         let Some(list) = self.host_tasks.get(host) else { return vec![] };
         let live = self.host_sessions.get(host).map(Vec::as_slice).unwrap_or(&[]);
@@ -169,14 +154,12 @@ impl Win {
             .collect()
     }
 
-    /// The Workers of every machine this window has task records of, after this machine's own.
     fn other_host_rows(&self) -> Vec<WorkerRow> {
         let mut hosts: Vec<&String> = self.host_tasks.keys().collect();
         hosts.sort();
         hosts.into_iter().flat_map(|h| self.host_worker_rows(h, true)).collect()
     }
 
-    /// Asks every machine whose bridge is up for its task records, and reads its sessions off the UI thread.
     fn ask_hosts(&mut self) {
         let hosts: Vec<String> = self.links.iter().filter(|l| l.up().is_some()).map(|l| l.host.clone()).collect();
         for h in hosts {
@@ -200,8 +183,6 @@ impl Win {
         }
     }
 
-    /// A host's session list arrived (`None`: it did not answer; the last one stays). Ids and state words are logged
-    /// when a task's state changes, never titles.
     pub(super) fn host_sessions_got(&mut self, host: String, list: Option<Vec<haetty_proto::SessionInfo>>) {
         self.host_reading.remove(&host);
         if let Some(v) = list {
@@ -213,7 +194,6 @@ impl Win {
         }
     }
 
-    /// Logs a worker's state word on a machine when it changes (ids and words only, never titles).
     pub(super) fn note_host_states(&mut self, host: &str) {
         let tasks = self.host_tasks.get(host).cloned().unwrap_or_default();
         let live = self.host_sessions.get(host).cloned().unwrap_or_default();
@@ -227,7 +207,6 @@ impl Win {
         }
     }
 
-    /// The Workers section: the orchestrator's tasks, each with the agents running in its worker tab.
     fn worker_rows(&self) -> Vec<WorkerRow> {
         let lines = self.worker_lines();
         self.tasks
@@ -260,9 +239,6 @@ impl Win {
             .collect()
     }
 
-    /// "All agents" (stage PH, H3): every tab's agents in one palette list — the tabs that wait for the person first,
-    /// the longest-waiting one at the top, then the others in tab order; each tab's agents running first. Enter goes to
-    /// the line's tab. It replaces P2's "key to the longest-waiting worker".
     pub(super) fn open_all_agents(&mut self) {
         let now = Instant::now();
         let mut order: Vec<usize> = (0..self.tabs.len()).filter(|&i| self.tabs[i].exited.is_none()).collect();
@@ -326,14 +302,11 @@ impl Win {
         self.recompose();
     }
 
-    /// The sidebar's column range on screen (docked or over the terminal), if shown.
     fn sidebar_cols(&self) -> Option<(u16, u16)> {
         let w = self.panel_cols().max(self.overlay_cols());
         (w > 0).then(|| (self.grid.cols - w, self.grid.cols))
     }
 
-    /// A left press: on the sidebar it is the sidebar's (a fold, an agent's record, a worker's tab, a file's diff)
-    /// and never reaches the program. True when taken.
     pub(super) fn sidebar_click(&mut self) -> bool {
         let Some((x0, _)) = self.sidebar_cols() else { return false };
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
@@ -402,8 +375,6 @@ impl Win {
         self.recompose();
     }
 
-    /// The sidebar's keys while it has the keyboard (over a narrow window, or docked after Ctrl+Shift+E): ↑/↓ select a
-    /// row, Enter acts, ←/→ fold, Esc closes the overlay or gives the keyboard back. Every other key is taken too.
     pub(super) fn sidebar_key(&mut self, chord: &Chord) -> bool {
         if !self.sidebar_keys() {
             return false;
@@ -429,7 +400,6 @@ impl Win {
                 }
             }
             "left" | "right" => {
-                // Fold the selected section title (or the section the selected row belongs to).
                 let y = self.sidebar_hits.get(sel).map_or(0, |(y, _)| *y);
                 let title = self
                     .sidebar_hits
@@ -450,7 +420,6 @@ impl Win {
         true
     }
 
-    /// Opens agent `id`'s record over the terminal; the transcript is read on a thread of its own.
     pub(super) fn open_agent(&mut self, id: &str) {
         let Some(info) = self.tab().claude.clone() else { return };
         let Some(agent) = info.workers.iter().find(|a| a.id == id).cloned() else { return };
@@ -482,7 +451,6 @@ impl Win {
         });
     }
 
-    /// A key while an agent's record is shown: nothing reaches the program. True when taken.
     pub(super) fn agent_key(&mut self, chord: &Chord) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let w = (self.grid.cols - self.panel_cols()) as usize;
@@ -530,10 +498,6 @@ impl Win {
         self.recompose();
     }
 
-    /// Timers of the sidebar: the elapsed times of running agents (a redraw each second; the damage tracking redraws
-    /// only the rows that changed), a shell tab's git changes and foreground check, the Log. The next wake, if any.
-    /// The task records again (a coordinator may have made one with `haetty task new`) and the worker sessions no
-    /// window shows; true when either changed.
     pub(super) fn refresh_workers(&mut self) -> bool {
         self.ask_hosts();
         let tasks = self.local_tasks();
@@ -612,7 +576,6 @@ impl Win {
                 next = min(next, self.tabs[i].fg_at.map(|t| t + FG_EVERY));
             }
         }
-        // The Log: asked when the tab's Claude Code state changed (`log_at` cleared), else now and then.
         if self.cfg.sidebar_log && self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY) {
             self.tabs[i].log_at = Some(now);
             if let Some(Ok(l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
@@ -625,7 +588,6 @@ impl Win {
         if self.cfg.sidebar_log {
             next = min(next, self.tabs[i].log_at.map(|t| t + LOG_EVERY));
         }
-        // Running agents: their elapsed times move each second.
         let running = self.tabs[i].claude.as_ref().is_some_and(|c| c.workers.iter().any(|a| a.ended_ms.is_none()));
         if running && self.cfg.sidebar_agents {
             let due = self.sidebar_second.is_none_or(|t| now >= t);
@@ -671,7 +633,6 @@ fn proxy_missing() -> bool {
     })
 }
 
-/// The glyph and the word of a task of another machine, from that machine's sessions as last read.
 fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) -> (&'static str, &'static str) {
     let s = crate::coord::task_session(t, live);
     let asks = s.is_some_and(|s| s.state == haetty_proto::SessionState::Running && s.attention == Attention::Ask);

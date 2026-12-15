@@ -1,15 +1,3 @@
-//! The reference engines of vtdiff, and how the differential names them.
-//!
-//! - `ghostty-main` (the default from F1): the newest Ghostty, pinned in `tools/ghostty-ref`. It runs as a helper
-//!   process (`ghostty-ref`, a C program on the static libghostty-vt of the pin) that speaks the line protocol in
-//!   `tools/ghostty-ref/README.md`. Because the helper is a separate process, the 0.2.2 crate and the newest
-//!   libghostty-vt never link into one binary (both are named `ghostty-vt`).
-//! - `ghostty-0.2.2` (E0–E5): libghostty-vt 0.2.2 in this process, through haetty-core's `GhosttyEngine`. Kept for the
-//!   side-by-side report; it is no longer the target.
-//!
-//! Both are `Ref`: the `VtEngine` calls of the differential, and `fresh`, a snapshot read through a new render state
-//! (haetty-core's `GhosttyEngine::snapshot_fresh`, which the differential compares at every checkpoint).
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -22,12 +10,9 @@ use haetty_core::{
     ScrollTo, Scrollbar, SessionEvent, Snapshot, TermColors, Underline, Width,
 };
 
-/// A reference engine, by the name the known lists and the command line use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefKind {
-    /// The newest Ghostty (the helper process). The default reference.
     Main,
-    /// libghostty-vt 0.2.2, in process.
     Old,
 }
 
@@ -48,9 +33,7 @@ impl RefKind {
     }
 }
 
-/// What the differential needs from a reference.
 pub trait Ref: VtEngine {
-    /// The screen read through a fresh render state, for every comparison.
     fn fresh(&mut self) -> Snapshot;
 }
 
@@ -60,7 +43,6 @@ impl Ref for GhosttyEngine {
     }
 }
 
-/// The reference of `kind`, started on `init` (the same settings as haetty's engine).
 pub fn make_ref(kind: RefKind, init: &VtInit) -> Result<Box<dyn Ref>, String> {
     match kind {
         RefKind::Old => Ok(Box::new(GhosttyEngine::new(init)?)),
@@ -68,8 +50,6 @@ pub fn make_ref(kind: RefKind, init: &VtInit) -> Result<Box<dyn Ref>, String> {
     }
 }
 
-/// The reference of the single-reference tools (`--probe`, `--diverge`, `--bisect`, `--bisect-dump`): set by
-/// `--ref`, ghostty-main otherwise.
 static DEFAULT: std::sync::OnceLock<RefKind> = std::sync::OnceLock::new();
 
 pub fn set_default_ref(kind: RefKind) {
@@ -80,7 +60,6 @@ pub fn default_ref() -> RefKind {
     DEFAULT.get().copied().unwrap_or(RefKind::Main)
 }
 
-/// The helper's binary: `HAETTY_GHOSTTY_REF`, else `target-ghostty-ref/ghostty-ref` in the haetty folder.
 pub fn helper_path() -> PathBuf {
     if let Some(p) = std::env::var_os("HAETTY_GHOSTTY_REF") {
         return PathBuf::from(p);
@@ -88,7 +67,6 @@ pub fn helper_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target-ghostty-ref/ghostty-ref")
 }
 
-/// The newest Ghostty as a helper process (see the module doc and `tools/ghostty-ref/README.md`).
 pub struct ProcRef {
     child: Child,
     to: ChildStdin,
@@ -109,8 +87,6 @@ fn unhex(s: &str) -> Result<Vec<u8>, String> {
         .collect()
 }
 
-/// A text field of the protocol: hex of UTF-8, or `-` for none. Invalid UTF-8 is replaced, as haetty's mapping
-/// does for hyperlink targets (`String::from_utf8_lossy` in `cell_link`).
 fn text_of(hexed: &str) -> Result<String, String> {
     if hexed == "-" {
         return Ok(String::new());
@@ -118,8 +94,6 @@ fn text_of(hexed: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&unhex(hexed)?).into_owned())
 }
 
-/// The title and the working directory: haetty's mapping takes them only when they are valid UTF-8, else empty
-/// (`term.title().unwrap_or("")`, where the crate returns an error for invalid UTF-8).
 fn strict_text(hexed: &str) -> Result<String, String> {
     if hexed == "-" {
         return Ok(String::new());
@@ -127,7 +101,6 @@ fn strict_text(hexed: &str) -> Result<String, String> {
     Ok(String::from_utf8(unhex(hexed)?).unwrap_or_default())
 }
 
-/// A colour field: six hex digits (RRGGBB), or `-` for none.
 fn rgb_of(s: &str) -> Result<Option<Rgb>, String> {
     if s == "-" {
         return Ok(None);
@@ -141,8 +114,6 @@ fn rgb_or_default(s: &str) -> Result<Rgb, String> {
 }
 
 impl ProcRef {
-    /// Starts the helper and gives it the settings of `init` (size, cells, scrollback; colours and the XTVERSION
-    /// answer are the helper's constants, which equal the ones vtdiff's `init()` sets).
     pub fn new(init: &VtInit) -> Result<ProcRef, String> {
         let path = helper_path();
         let mut child = Command::new(&path)
@@ -168,7 +139,6 @@ impl ProcRef {
         writeln!(self.to, "{line}").and_then(|_| self.to.flush()).map_err(|e| format!("helper: {e}"))
     }
 
-    /// One request whose answer is one line: `ok`, or a value line.
     fn call(&mut self, line: &str) -> Result<String, String> {
         self.send(line)?;
         let mut s = String::new();
@@ -274,7 +244,6 @@ impl ProcRef {
     }
 }
 
-/// One cell token: `flags:width:fg:bg:ul:ulk:ulc:text:link` (tools/ghostty-ref/README.md).
 fn parse_cell(tok: &str) -> Result<Cell, String> {
     let f: Vec<&str> = tok.split(':').collect();
     if f.len() != 9 {
@@ -320,7 +289,6 @@ impl VtEngine for ProcRef {
         }
     }
 
-    /// The differential does not compare events; the helper sends none.
     fn take_events(&mut self) -> Vec<SessionEvent> {
         Vec::new()
     }
@@ -380,7 +348,6 @@ impl VtEngine for ProcRef {
             DumpFormat::Vt => "vt",
             DumpFormat::Html => "html",
         };
-        // An empty dump is answered `dump` alone (the reply line is trimmed).
         match self.call(&format!("dump {f}")) {
             Ok(s) => match s.strip_prefix("dump") {
                 Some(rest) => String::from_utf8_lossy(&unhex(rest.trim_start()).unwrap_or_default()).into_owned(),
@@ -400,7 +367,6 @@ impl VtEngine for ProcRef {
         }
     }
 
-    /// The differential compares screens, not row reads; the helper has no such command.
     fn rows(&mut self, from: u64, _count: u32) -> haetty_core::TextRows {
         haetty_core::TextRows { first: from, rows: Vec::new() }
     }

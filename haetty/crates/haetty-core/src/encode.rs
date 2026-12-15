@@ -1,26 +1,13 @@
-//! Input encoders for the native engine (DESIGN.md §10.7): keys, mouse,
-//! paste. A port of libghostty-vt's input/key_encode.zig, function_keys.zig,
-//! kitty.zig, mouse_encode.zig and paste.zig, so both engines send the same
-//! bytes (`haetty-vtdiff --encoders` compares them).
-
 use crate::types::{Key, KeyAction, KeyInput, Mods, MouseAction, MouseButton, MouseInput};
 
-/// What the terminal state says about key encoding.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyOptions {
-    /// DECCKM (1).
     pub cursor_app: bool,
-    /// DECKPAM / mode 66.
     pub keypad_app: bool,
-    /// DECBKM (67): backspace sends BS.
     pub backarrow: bool,
-    /// Mode 1035.
     pub ignore_keypad_with_numlock: bool,
-    /// Mode 1036: Alt prefixes ESC.
     pub alt_esc_prefix: bool,
-    /// xterm modifyOtherKeys state 2 (`CSI > 4 ; 2 m`).
     pub modify_other_keys_2: bool,
-    /// Kitty keyboard flags (bits as `KittyKeyFlags`).
     pub kitty: u8,
 }
 
@@ -31,8 +18,6 @@ const REPORT_ALTERNATES: u8 = 0x04;
 const REPORT_ALL: u8 = 0x08;
 const REPORT_ASSOCIATED: u8 = 0x10;
 
-/// The modifiers that matter for bindings (shift, ctrl, alt, super), as a
-/// tuple that compares like libghostty's `binding().int()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 struct Bm {
     shift: bool,
@@ -55,7 +40,6 @@ impl Bm {
     }
 }
 
-/// function_keys.modifiers: the xterm modifier codes 2–16, in order.
 const MODIFIERS: [Bm; 15] = {
     [
         bm(true, false, false, false),
@@ -80,7 +64,6 @@ fn modifier_code(m: Bm) -> Option<usize> {
     MODIFIERS.iter().position(|x| *x == m).map(|i| i + 2)
 }
 
-/// A key's character on a US layout (`Key.codepoint()`).
 fn key_codepoint(k: Key) -> Option<char> {
     use Key::*;
     Some(match k {
@@ -149,9 +132,7 @@ enum Mode {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mok {
     Any,
-    /// Only without modifyOtherKeys 2.
     Set,
-    /// Only with it.
     SetOther,
 }
 
@@ -195,7 +176,6 @@ fn kp_keys(suffix: &str) -> Vec<Entry> {
     v
 }
 
-/// One modified-key table (backspace/tab/enter/escape): `(mods, mok, seq)`.
 fn table(rows: &[(Bm, Mok, &str)]) -> Vec<Entry> {
     rows.iter().map(|(m, k, s)| Entry { mods: *m, mok: *k, ..entry(*s) }).collect()
 }
@@ -204,7 +184,6 @@ const fn bm(shift: bool, alt: bool, ctrl: bool, sup: bool) -> Bm {
     Bm { shift, ctrl, alt, sup }
 }
 
-/// `function_keys.keys`: the entries for a key, in order.
 fn function_key_entries(k: Key) -> Vec<Entry> {
     use Key::*;
     let cat = |mut a: Vec<Entry>, b: Vec<Entry>| {
@@ -323,7 +302,6 @@ fn function_key_entries(k: Key) -> Vec<Entry> {
     }
 }
 
-/// `ESC [27;N;CODE~` rows for the given xterm modifier codes.
 fn modified_rows(code: u32, ns: &[usize], mok: Mok) -> Vec<Entry> {
     ns.iter().map(|&n| Entry { mods: MODIFIERS[n - 2], mok, ..entry(format!("\x1b[27;{n};{code}~")) }).collect()
 }
@@ -527,7 +505,6 @@ fn legacy(ev: &KeyInput, o: &KeyOptions, out: &mut Vec<u8>) {
     out.extend_from_slice(utf8.as_bytes());
 }
 
-/// kitty.zig: (key, code, final, modifier).
 fn kitty_entry(k: Key) -> Option<(u32, u8, bool)> {
     use Key::*;
     Some(match k {
@@ -616,7 +593,6 @@ fn kitty_entry(k: Key) -> Option<(u32, u8, bool)> {
     })
 }
 
-/// KittyMods (shift, alt, ctrl, super, hyper, meta, caps, num) + 1.
 fn kitty_mods(m: Mods) -> u32 {
     let b = |f: Mods, bit: u32| if m.contains(f) { bit } else { 0 };
     1 + b(Mods::SHIFT, 1)
@@ -641,7 +617,6 @@ fn kitty(ev: &KeyInput, o: &KeyOptions, out: &mut Vec<u8>) {
     let binding = Bm::of(effective_mods(ev));
     let unshifted = ev.unshifted.map_or(0, |c| c as u32);
     let entry = kitty_entry(ev.key).or(if unshifted > 0 { Some((unshifted, b'u', false)) } else { None });
-    // Preprocessing.
     if ev.composing {
         if !entry.is_some_and(|e| e.2) {
             return;
@@ -758,8 +733,6 @@ fn kitty(ev: &KeyInput, o: &KeyOptions, out: &mut Vec<u8>) {
     }
 }
 
-/// A key as libghostty's encoder sends it; plus, as `GhosttyEngine` does,
-/// the text of a key the encoder has no sequence for.
 pub fn key(ev: &KeyInput, o: &KeyOptions, out: &mut Vec<u8>) {
     let start = out.len();
     if o.kitty & 0x1f != 0 {
@@ -774,12 +747,9 @@ pub fn key(ev: &KeyInput, o: &KeyOptions, out: &mut Vec<u8>) {
     }
 }
 
-/// Mouse reporting state (`flags.mouse_event`, `flags.mouse_format`).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MouseOptions {
-    /// 0 none, 1 X10, 2 normal, 3 button, 4 any.
     pub event: u8,
-    /// 0 X10, 1 UTF-8, 2 SGR, 3 urxvt, 4 SGR pixels.
     pub format: u8,
     pub screen_w: u32,
     pub screen_h: u32,
@@ -789,8 +759,6 @@ pub struct MouseOptions {
     pub rows: u16,
 }
 
-/// A mouse report; `last` keeps the last reported cell (motion within one
-/// cell is not reported again).
 pub fn mouse(m: &MouseInput, o: &MouseOptions, last: &mut Option<(u32, u32)>, out: &mut Vec<u8>) {
     let should = match o.event {
         0 => false,
@@ -883,8 +851,6 @@ pub fn mouse(m: &MouseInput, o: &MouseOptions, last: &mut Option<(u32, u32)>, ou
     }
 }
 
-/// A paste (paste.zig): control characters that could act are replaced
-/// by spaces; bracketed, or with LF as CR.
 pub fn paste(text: &str, bracketed: bool, out: &mut Vec<u8>) {
     const STRIP: &[u8] =
         &[0x00, 0x08, 0x05, 0x04, 0x1b, 0x7f, 0x03, 0x1c, 0x15, 0x1a, 0x11, 0x13, 0x17, 0x16, 0x12, 0x0f];

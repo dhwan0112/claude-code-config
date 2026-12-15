@@ -1,7 +1,3 @@
-//! [`VtEngine`] on haetty's own engine (`haetty-vt`, feature `native`;
-//! DESIGN.md §10). Not used by sessions yet: the default engine stays
-//! libghostty-vt until the differential tests show no difference.
-
 use crate::types::*;
 use crate::vt::{VtEngine, VtInit, VtMode};
 use crate::{ColorSchemePref, DumpFormat, SessionEvent, TermColors};
@@ -11,7 +7,6 @@ pub struct NativeEngine {
 }
 
 impl NativeEngine {
-    /// See [`haetty_vt::Compat`]: for vtdiff's KNOWN check only.
     pub fn set_compat(&mut self, c: haetty_vt::Compat) {
         self.term.set_compat(c);
     }
@@ -91,7 +86,6 @@ impl VtEngine for NativeEngine {
         let t = &self.term;
         let (cols, rows) = t.size();
         let mut cells = Vec::with_capacity(cols as usize * rows as usize);
-        // One string per hyperlink in the snapshot, shared by its cells.
         let mut links: Vec<(u16, std::sync::Arc<str>)> = Vec::new();
         for y in 0..rows {
             for x in 0..cols {
@@ -223,9 +217,6 @@ impl VtEngine for NativeEngine {
             cols: gs.cols,
             rows: gs.rows,
         };
-        // No motion dedupe: GhosttyEngine sets the encoder's options and
-        // size before every event, and libghostty clears its last cell on
-        // both, so motion within a cell is reported there too.
         crate::encode::mouse(m, &o, &mut None, out);
     }
 
@@ -239,7 +230,6 @@ impl VtEngine for NativeEngine {
         }
     }
 
-    /// As the default engine: libghostty's formatter, whole screen, trimmed.
     fn dump(&mut self, fmt: DumpFormat) -> String {
         let kind = match fmt {
             DumpFormat::Plain => haetty_vt::Format::Plain,

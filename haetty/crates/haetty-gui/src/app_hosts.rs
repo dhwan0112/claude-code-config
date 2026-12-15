@@ -1,9 +1,3 @@
-//! The Hosts screen and SSH tabs in the window (stage P6): the list is read off the UI thread (`hosts::read_all`), a
-//! connection is the system's `ssh` in a new tab, and a tab whose `ssh` ended with its connection error (255) stays
-//! with "connection lost · Enter to reconnect", Enter starting the same connection again in its place. Stage T1:
-//! Tailscale's state on the screen; a change (`tailscale up`, `down`, `set --exit-node=…`) runs only by Enter, in a
-//! new tab where a `sudo` password is the person's to type, and `status` is read again when that tab's command ends.
-
 use super::app_remote::TsStart;
 use super::{SidebarEvent, TabSpec, UserEvent, Win};
 use crate::hosts::{self, Host};
@@ -12,7 +6,6 @@ use crate::keymap::Chord;
 use crate::tailnet::{self, Change};
 use crate::tsway::{self, First, Then};
 
-/// What Enter on a row started.
 enum Started {
     Tab,
     Trying,
@@ -80,7 +73,6 @@ impl Win {
         }
     }
 
-    /// The tab of a Tailscale change ended: whether it asked for root, then `status` again.
     pub(super) fn tailscale_change_ended(&mut self, i: usize, code: Option<u32>) {
         self.tailscale_change = None;
         let text = self.tabs[i].session.handle.snapshot().map(|s| s.text()).unwrap_or_default();
@@ -113,7 +105,6 @@ impl Win {
         Ok(())
     }
 
-    /// A key while the Hosts screen is shown: nothing reaches the program. True when taken.
     pub(super) fn host_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.host_view.as_mut() else { return false };
@@ -195,9 +186,6 @@ impl Win {
         self.open_spec(TabSpec { program: "ssh".into(), args, ..TabSpec::default() })
     }
 
-    /// The tailnet way of Enter ended (stage TS, decision 33b): a tab of that daemon over the tailnet when it
-    /// welcomed us; else the ssh bridge when the host has one, else the plain ssh tab of before when nothing
-    /// answered, else the daemon's refusal on a tab's line.
     pub(super) fn ts_tried(&mut self, host: Host, claude: bool, target: tsway::Target, tried: tsway::Tried) {
         self.ts_trying = None;
         let daemon = self.cfg.ssh_host(&host.name).daemon;
@@ -228,7 +216,6 @@ impl Win {
         self.recompose();
     }
 
-    /// The active tab's connection dropped: start the same `ssh` again in its place.
     pub(super) fn reconnect(&mut self) {
         let i = self.active;
         let spec = self.tabs[i].spec.clone();

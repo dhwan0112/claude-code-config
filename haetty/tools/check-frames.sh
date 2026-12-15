@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# A reference scene has its frame on both sides (RULES #142): every crates/haetty-gui/tests/reference/linux/NAME.ccrf
-# has windows/NAME.ccrf, or HANDOFF's PW list names it in backticks (the Windows PC then owes the frame). It is the
-# rule of reftest::every_scene_has_a_windows_frame_or_a_line_in_pw read from the files alone: that test is built on
-# Unix only, so tools\gate.ps1 runs this as a step of its own (Git Bash). Prints every frame that is missing; a Windows
-# frame without a Linux one belongs to a scene of the Windows build (tabs-console-host): listed, no failure.
-#   tools/check-frames.sh [REFERENCE_DIR [HANDOFF]]     (default: $HAETTY_REFERENCE_DIR or the repository's folder;
-#                                                       docs/HANDOFF.md)
 cd "$(dirname "$0")/.." || exit 2
 ref=${1:-${HAETTY_REFERENCE_DIR:-crates/haetty-gui/tests/reference}}
 handoff=${2:-docs/HANDOFF.md}

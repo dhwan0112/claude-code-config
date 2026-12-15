@@ -1,15 +1,7 @@
 #!/usr/bin/env bash
-# usage: scripts/e2e/xvfb.sh CMD [ARGS] — runs CMD with a private Xvfb display (96 dpi, 1600x1000, no window manager).
-# Xvfb from PATH when /tmp/.X11-unix is writable; else an Xvfb unpacked without root ($HAETTY_XROOT: a folder
-# holding usr/bin/Xvfb, usr/bin/xkbcomp, their libraries and misc fonts — see README.md here) inside a private mount
-# namespace where xkbcomp is overlaid on /usr/bin and /tmp/.X11-unix is writable. Exit 77: no Xvfb.
-# Test isolation: everything is written only in $HAETTY_RUN (scripts/test-guard.sh).
-[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../../tools/heavy.sh" --label "xvfb.sh $*" -- bash "$0" "$@"   # at most two heavy jobs (tools/heavy.sh)
+[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../../tools/heavy.sh" --label "xvfb.sh $*" -- bash "$0" "$@"
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
-# A display number nobody uses — also not as an abstract socket (@/tmp/.X11-unix/X<n>): those are per network
-# namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run
-# typed into a running soak). Started from this script's PID so that runs at the same time pick different ones.
 n=$((100 + $$ % 800))
 while [ -e /tmp/.X11-unix/X$n ] || [ -e /tmp/.X$n-lock ] || grep -q "@/tmp/.X11-unix/X$n\b" /proc/net/unix 2>/dev/null; do
   n=$((n + 1))

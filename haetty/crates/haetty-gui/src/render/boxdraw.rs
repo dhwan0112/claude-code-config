@@ -1,12 +1,7 @@
-//! Box drawing (U+2500–U+257F) and block elements (U+2580–U+259F) drawn
-//! procedurally so lines meet exactly at cell edges, whatever the font.
-
 use haetty_core::Rgb;
 
 use super::canvas::{Canvas, Rect};
 
-/// Arms of U+2500..=U+257F as "up right down left" weights: 0 none,
-/// 1 light, 2 heavy, 3 double; `x` = drawn by a special case.
 const ARMS: &str = "0101 0202 1010 2020 x x x x x x x x 0110 0210 0120 0220 \
 0011 0012 0021 0022 1100 1200 2100 2200 1001 1002 2001 2002 \
 1110 1210 2110 1120 2120 2210 1220 2220 1011 1012 2011 1021 2021 2012 1022 2022 \
@@ -28,8 +23,6 @@ fn arms(c: char) -> Option<[u8; 4]> {
     Some([b[0] - b'0', b[1] - b'0', b[2] - b'0', b[3] - b'0'])
 }
 
-/// Draw `c` into the cell `r`. `light` is the light stroke width in pixels.
-/// Returns false if the character is not handled here.
 pub fn draw(canvas: &mut Canvas, c: char, r: Rect, light: i32, fg: Rgb) -> bool {
     let cp = c as u32;
     if !(0x2500..=0x259F).contains(&cp) {
@@ -41,7 +34,6 @@ pub fn draw(canvas: &mut Canvas, c: char, r: Rect, light: i32, fg: Rgb) -> bool 
     }
     let light = light.max(1);
     match cp {
-        // Dashed lines: (count, heavy, vertical).
         0x2504..=0x250B | 0x254C..=0x254F => {
             let (n, heavy, vertical) = match cp {
                 0x2504 => (3, false, false),
@@ -86,20 +78,17 @@ fn thickness(weight: u8, light: i32) -> i32 {
     }
 }
 
-/// Start of a centred stroke of thickness `t` across a span of `len` pixels.
 fn centred(len: i32, t: i32) -> i32 {
     (len - t) / 2
 }
 
 fn lines(cv: &mut Canvas, r: Rect, [up, right, down, left]: [u8; 4], light: i32, fg: Rgb) {
-    // Thickness of the vertical and horizontal strokes through the centre;
-    // arms extend to cover the crossing stroke so joints have no gaps.
     let tv = thickness(up.max(down), light);
     let th = thickness(left.max(right), light);
     let vx = centred(r.w, tv.max(light));
     let hy = centred(r.h, th.max(light));
-    let v_end = vx + tv.max(light); // right edge of the vertical stroke
-    let h_end = hy + th.max(light); // bottom edge of the horizontal stroke
+    let v_end = vx + tv.max(light);
+    let h_end = hy + th.max(light);
 
     let hbar = |cv: &mut Canvas, w: u8, x0: i32, x1: i32| {
         let t = thickness(w, light);
@@ -143,10 +132,7 @@ fn dashes(cv: &mut Canvas, r: Rect, n: i32, t: i32, vertical: bool, fg: Rgb) {
     }
 }
 
-/// Rounded corners ╭╮╯╰: a quarter circle joining the centre lines, drawn
-/// with distance-based antialiasing.
 fn arc(cv: &mut Canvas, r: Rect, t: i32, cp: u32, fg: Rgb) {
-    // Canonical shape is ╭ (arms right and down); mirror for the others.
     let (mx, my) = match cp {
         0x256D => (false, false),
         0x256E => (true, false),
@@ -171,13 +157,10 @@ fn arc(cv: &mut Canvas, r: Rect, t: i32, cp: u32, fg: Rgb) {
                 fy = h - fy;
             }
             let d = if fx <= cx + rad && fy <= cy + rad && fx < ox && fy < oy {
-                // Quarter-circle region.
                 ((fx - ox).hypot(fy - oy) - rad).abs()
             } else if fy >= oy {
-                // Straight part going down.
                 (fx - cx).abs()
             } else {
-                // Straight part going right.
                 (fy - cy).abs()
             };
             let a = (half + 0.5 - d).clamp(0.0, 1.0);
@@ -235,7 +218,6 @@ fn block(cv: &mut Canvas, cp: u32, r: Rect, fg: Rgb) {
             cv.fill(Rect::new(r.x + x, r.y, r.w - x, r.h), fg);
         }
         _ => {
-            // Quadrants: bit 1 upper-left, 2 upper-right, 4 lower-left, 8 lower-right.
             let q = match cp {
                 0x2596 => 4,
                 0x2597 => 8,
@@ -295,8 +277,6 @@ mod tests {
     #[test]
     fn horizontal_line_spans_the_cell_edge_to_edge() {
         let cv = cell('─', 9, 18);
-        // Leftmost and rightmost columns are lit on the same row, so lines in
-        // neighbouring cells join without gaps.
         let row = (0..18).find(|&y| lit(&cv, 0, y)).expect("lit row");
         assert!(lit(&cv, 8, row));
         assert_eq!((0..18).filter(|&y| lit(&cv, 4, y)).count(), 1);
@@ -311,7 +291,6 @@ mod tests {
 
     #[test]
     fn corner_joins_line_positions() {
-        // ┌ must meet ─ (to its right) and │ (below) at the same pixels.
         let h = cell('─', 9, 18);
         let v = cell('│', 9, 18);
         let c = cell('┌', 9, 18);

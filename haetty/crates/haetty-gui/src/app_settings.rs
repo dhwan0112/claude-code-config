@@ -1,7 +1,3 @@
-//! The window's side of the settings (stage PS, DESIGN.md §2.4, §3.16): the settings button, the panel's keys,
-//! mouse and effects, writing a change into the config file and applying what applies while running. A child of
-//! `app.rs` (it reaches `Win`'s fields); the panel itself is `crate::settings`.
-
 use std::time::{Duration, Instant};
 
 use haetty_core::{Cell, TermColors};
@@ -17,10 +13,8 @@ use crate::render::Renderer;
 use crate::settings::{Effect, SettingsPanel, Source, UpdateCmd, UpdateView};
 use crate::ui;
 
-/// Changes that resize the grid (font, padding) reach the sessions once the person has stopped for this long.
 pub const RESIZE_QUIET: Duration = Duration::from_millis(150);
 
-/// What the panel reads: the settings in effect, the command line's keys, the theme and font lists.
 struct PanelSource<'a> {
     cfg: &'a Config,
     cli: &'a [(String, String)],
@@ -66,7 +60,6 @@ impl Source for PanelSource<'_> {
     }
 }
 
-/// The fonts of `family` (`None`: the platform's defaults); an error when the system does not have it.
 fn load_family(family: Option<&str>) -> Result<Fonts, String> {
     let f = Fonts::load(family)?;
     match family {
@@ -75,7 +68,6 @@ fn load_family(family: Option<&str>) -> Result<Fonts, String> {
     }
 }
 
-/// `key` back to its default in `c`.
 fn reset_key(c: &mut Config, key: &str) {
     match key {
         "font-family" => c.font_family = None,
@@ -88,7 +80,6 @@ fn reset_key(c: &mut Config, key: &str) {
 }
 
 impl Win {
-    /// Ctrl+, the palette's "Settings" and the button: open the panel, or close it.
     pub(super) fn toggle_settings(&mut self) {
         if self.settings_panel.is_some() {
             self.close_settings();
@@ -112,7 +103,6 @@ impl Win {
         self.recompose();
     }
 
-    /// The panel's grid for `recompose` (the screen area), and its text cursor.
     pub(super) fn draw_settings(&mut self, g: ui::Greys) -> Option<ui::PanelGrid> {
         let (cols, rows) = self.settings_area();
         let view = self.update_view();
@@ -129,14 +119,12 @@ impl Win {
         Some((grid, at))
     }
 
-    /// Columns and rows of the screen area (what the panel covers).
     fn settings_area(&self) -> (usize, usize) {
         let rows = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let cols = self.grid.cols.saturating_sub(self.panel_cols()) as usize;
         (cols, rows)
     }
 
-    /// A key while the panel is open: nothing reaches the program.
     pub(super) fn settings_key(&mut self, ev: &KeyEvent, chord: &Chord) {
         if self.keys.action(chord) == Some(Action::Settings) {
             self.close_settings();
@@ -155,7 +143,6 @@ impl Win {
         self.settings_effect(e);
     }
 
-    /// Text without a key name (an IME commit, Windows `VK_PACKET`) while the panel is open.
     pub(super) fn settings_text(&mut self, text: &str) {
         if let Some(p) = self.settings_panel.as_mut() {
             p.commit(text);
@@ -163,7 +150,6 @@ impl Win {
         self.recompose();
     }
 
-    /// A left press at a window cell while the panel is open.
     pub(super) fn settings_click(&mut self, col: u16, row: u16) {
         let (cols, rows) = self.settings_area();
         let Some(r) = row.checked_sub(self.top()).map(usize::from) else { return };
@@ -254,9 +240,6 @@ impl Win {
         self.recompose();
     }
 
-    /// Sets `key` (`None`: the default), checks what applies at once (a font the system lacks is refused before
-    /// anything is written), writes the config file, then applies. The message for the panel's bottom line, or why
-    /// nothing changed.
     pub(super) fn change_setting(&mut self, key: &'static str, value: Option<&str>) -> Result<String, String> {
         let mut next = self.cfg.clone();
         match value {
@@ -271,10 +254,8 @@ impl Win {
         let staged = next.font_family.clone();
         let w = self.cfg_file.write(key, value)?;
         self.config_mtime = config::file_mtime();
-        // Not the typed value: only the key goes into the log.
         log::info!("settings: {key} written ({})", if value.is_some() { "a value" } else { "the default" });
         let next = if w.changed_outside {
-            // Other lines changed elsewhere: what is in effect is the file as it is now.
             let (c, bad) = config::reread(&self.settings);
             for b in bad {
                 log::warn!("{}: {b} (ignored)", config::file_path().display());
@@ -283,7 +264,6 @@ impl Win {
         } else {
             next
         };
-        // A file changed elsewhere may name another family than the one loaded above.
         let fonts = if next.font_family == staged {
             fonts
         } else if next.font_family != self.cfg.font_family {
@@ -306,7 +286,6 @@ impl Win {
         Ok(note)
     }
 
-    /// The theme of `c` on the window and every tab (the SetTheme path), without changing what is in effect.
     fn show_theme(&mut self, c: &Config) {
         let (theme, msgs) = c.resolve_theme(&haetty_proto::paths::config_dir());
         for m in msgs {
@@ -326,10 +305,6 @@ impl Win {
         self.full = true;
     }
 
-    /// Makes `next` the settings in effect and applies what applies while running (`When::Live`): colours,
-    /// `minimum-contrast`, fonts (`fonts`: already loaded for a new family), padding, the settings button and the
-    /// status panel's numbers. A grid that changes size reaches the sessions after [`RESIZE_QUIET`]. Returns
-    /// whether anything shown changed.
     pub(super) fn apply_config(&mut self, next: Config, fonts: Option<Fonts>) -> bool {
         let old = std::mem::replace(&mut self.cfg, next);
         let c = self.cfg.clone();
@@ -381,8 +356,6 @@ impl Win {
         changed
     }
 
-    /// Where the settings button is: the last cell of the window (a Claude Code tab's status row, or over the last
-    /// screen cell of another tab while the pointer is near).
     pub(super) fn gear_place(&self) -> Option<(usize, usize)> {
         if self.cfg.settings_button == SettingsButton::Never || self.pending_start.is_some() || self.tabs.is_empty() {
             return None;
@@ -392,7 +365,6 @@ impl Win {
             return None;
         }
         let at = Some((rows - 1, cols - 1));
-        // A Claude Code tab's status row, or the docked sidebar's corner: haetty's own cell, always shown.
         if self.tab().integrated || self.panel_cols() > 0 {
             return at;
         }
@@ -402,7 +374,6 @@ impl Win {
             .flatten()
     }
 
-    /// The pointer moved: the button shows near the corner (other tabs) and lights up under the pointer.
     pub(super) fn gear_pointer(&mut self) {
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let (cols, rows) = (self.grid.cols, self.grid.rows);
@@ -419,7 +390,6 @@ impl Win {
         }
     }
 
-    /// The pointer left the window, or a key was typed: the button over a program's cell goes.
     pub(super) fn gear_away(&mut self, left: bool) {
         let hover = self.gear_hover && !left;
         if self.gear_near || hover != self.gear_hover {
@@ -429,7 +399,6 @@ impl Win {
         }
     }
 
-    /// A left press on the button opens the panel; true when it took the press.
     pub(super) fn gear_click(&mut self) -> bool {
         let Some((r, c)) = self.gear_place() else { return false };
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
@@ -440,7 +409,6 @@ impl Win {
         true
     }
 
-    /// The grid change of a font or padding change, once the changes stopped (`tick`).
     pub(super) fn settle_relayout(&mut self, now: Instant) -> Option<Instant> {
         match self.pending_relayout {
             Some(t) if now >= t => {
@@ -452,14 +420,10 @@ impl Win {
         }
     }
 
-    // ---- Updates (stage PU, DESIGN.md §2.4, §3.17) ------------------------------------------------------------
-
-    /// A newer version is out or installed and waiting (the button in the text colour).
     pub(super) fn update_pending(&self) -> bool {
         self.updater.release.is_some() || self.updater.done.is_some()
     }
 
-    /// The palette's "Updates": the panel at its Updates group.
     pub(super) fn open_updates(&mut self) {
         if self.settings_panel.is_none() {
             self.toggle_settings();
@@ -470,7 +434,6 @@ impl Win {
         self.recompose();
     }
 
-    /// What the Updates group shows now.
     pub(super) fn update_view(&self) -> UpdateView {
         let u = &self.updater;
         let current = format!("{} ({})", env!("HAETTY_BUILD_VERSION"), env!("HAETTY_BUILD_COMMIT"));
@@ -512,8 +475,6 @@ impl Win {
         }
     }
 
-    /// The person chose an update action in the panel (the only way one runs: keys and clicks reach the panel only
-    /// through `settings_key` / `settings_click`; no IPC message, command line or program input does).
     fn update_effect(&mut self, cmd: UpdateCmd) {
         match cmd {
             UpdateCmd::CheckNow => {
@@ -561,7 +522,6 @@ impl Win {
         }
     }
 
-    /// The updater's timers (`tick`): a new version confirmed after 20 s up, the daily check. The next deadline.
     pub(super) fn update_tick(&mut self, now: Instant) -> Option<Instant> {
         if let Some(t) = self.updater.confirm_at {
             if now >= t {

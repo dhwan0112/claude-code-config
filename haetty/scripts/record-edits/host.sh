@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Inside scripts/e2e/xvfb.sh: a dev instance window over a fresh test repository (mkrepo.py) for recording a real
-# Claude Code's edit blocks (stage PD's replay set; README.md here). Kept until $W/stop exists; drive.sh drives it.
-# usage: host.sh NAME COLS ROWS
 . "$(dirname "$0")/../e2e/lib.sh"
 N=$1 C=$2 R=$3 HERE=$(cd "$(dirname "$0")" && pwd)
 W=$HAETTY_RUN/$N; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/state $W/cfg $W/repo

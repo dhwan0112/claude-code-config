@@ -1,9 +1,3 @@
-//! The git queries of stage R3 for sessions whose folder is spelled in the ways a Windows machine spells it (stage
-//! PW5, item 15): backslashes or forward slashes, a lower-case drive letter, a trailing separator, a subfolder of the
-//! repository, a folder with a space and Hangul in its name, a linked worktree. Each is answered, and a file named
-//! the other way (the GUI's spelling) is not refused as outside the repository. One test function: it sets git's
-//! and Claude Code's variables for the daemon thread of this process.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

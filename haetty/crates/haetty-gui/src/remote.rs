@@ -1,6 +1,3 @@
-//! The local side of `haetty bridge` (design/14 §14.4, stage R1): the `ssh` command that starts it on a host, refused
-//! unless the person wrote `ssh-host.NAME.daemon = yes` (decision 17), and `haetty remote check HOST`.
-
 use std::process::Command;
 use std::time::Duration;
 
@@ -9,10 +6,6 @@ use haetty_proto::ObserverClient;
 
 use crate::config::{RemoteShell, SshHost};
 
-/// What ssh runs on the host: the haetty a remote install links (`~/.local/bin`, not always on a non-interactive
-/// `PATH`), else the one on `PATH`, without a display: a haetty older than 0.8.0 has no `bridge` and would take the
-/// word for a program to open a window for (with X forwarding, on this screen); without a display it ends at once.
-/// POSIX shell words; a Windows login shell: [`remote_bridge_in`]; a fish login shell is not served.
 pub fn remote_bridge(observe: bool) -> String {
     let opt = if observe { " --observe" } else { "" };
     format!(
@@ -20,10 +13,6 @@ pub fn remote_bridge(observe: bool) -> String {
     )
 }
 
-/// [`remote_bridge`]'s words for a host whose login shell is `shell`. A Windows host (Windows' own OpenSSH server runs
-/// the command through its `DefaultShell`, `cmd.exe` unless set) gets the same choice in its shell's words: the
-/// haetty that `tools\install-stable.ps1` installs (`%LOCALAPPDATA%\Programs\haetty\current`), else the one on
-/// `PATH`.
 pub fn remote_bridge_in(shell: RemoteShell, observe: bool) -> String {
     let opt = if observe { " --observe" } else { "" };
     match shell {
@@ -41,8 +30,6 @@ pub fn remote_bridge_in(shell: RemoteShell, observe: bool) -> String {
 const WINDOWS_INSTALL_UNDER_LOCALAPPDATA: &str = r"Programs\haetty\current\haetty.exe";
 const WINDOWS_INSTALL_CMD: &str = r"%LOCALAPPDATA%\Programs\haetty\current\haetty.exe";
 
-/// `ssh [haetty's config arguments] -T -- HOST <remote_bridge_in>`; refused, with the reason, on a host whose
-/// `ssh-host.NAME.daemon` is not `yes` and on one whose ssh config sets a `RemoteCommand` (ssh would refuse both).
 pub fn bridge_command(
     host: &str,
     set: &SshHost,
@@ -62,11 +49,8 @@ pub fn bridge_command(
     Ok(c)
 }
 
-/// How long [`check`] waits for the remote daemon's answer when ssh has no console window: a question of ssh's (a
-/// passphrase, a password, a new host key) would wait there for ever.
 const WITHOUT_WINDOW_FOR: Duration = Duration::from_secs(30);
 
-/// `haetty remote check HOST`: through the bridge as an observer, the remote daemon's protocol and its sessions.
 pub fn check(host: &str, set: &SshHost) -> (String, i32) {
     if let Err(e) = bridge_command(host, set, true, false) {
         return (e, 2);
@@ -178,10 +162,6 @@ mod tests {
         assert_eq!(last, remote_bridge_in(RemoteShell::Cmd, false));
     }
 
-    /// The words of each Windows login shell run by that shell as Windows' own OpenSSH server starts it (cmd:
-    /// `cmd.exe /c "WORDS"`; PowerShell: its `-c` argument) and the POSIX words by Git's bash, with stand-ins for
-    /// haetty that note their arguments, in folders with a space and Hangul in their names: the install place when it
-    /// holds haetty, else `PATH`; each starts exactly one haetty, with exactly `bridge` (`bridge --observe`).
     #[cfg(windows)]
     #[test]
     fn each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path() {

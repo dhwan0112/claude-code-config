@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/candidate-check.sh with fake steps and private heavy slots: the steps run in their order with
-# check-range last, every step runs while all heavy slots are held (nothing else can run beside run-all), a job
-# started during the check waits until it has ended, a failing step makes the result FAIL, and the slots are free
-# afterwards.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-candidate-check.sh
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 export HAETTY_HEAVY_DIR=$HAETTY_RUN/heavy HAETTY_HEAVY_SLOTS=2

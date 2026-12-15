@@ -1,6 +1,3 @@
-//! The editor server of one session (DESIGN.md §13.5, §13.9): a WebSocket listener on 127.0.0.1 for the session's
-//! whole life, its lock file, and the proposals waiting for the person's answer. The protocol is in `haetty_cc::ide`.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -144,7 +141,6 @@ fn send(conns: &Conns, conn: u64, text: &str) {
 }
 
 impl Server {
-    /// Binds a port, writes the lock file and starts accepting. Any failure: no server (the hook-based diff stays).
     pub fn start(sid: &SessionId, lock_dir: &Path, tx: Sender<Ev>) -> io::Result<Server> {
         let token = ide::token(|b| random(b))?;
         let listener = bind()?;
@@ -164,7 +160,6 @@ impl Server {
         Ok(Server { port, lock, closed, conns, pending: Vec::new(), next: 1 })
     }
 
-    /// The oldest proposal still waiting.
     pub fn current(&self) -> Option<IdeProposal> {
         self.pending.first().map(|p| IdeProposal {
             id: p.id,
@@ -174,7 +169,6 @@ impl Server {
         })
     }
 
-    /// A proposal from Claude Code; `false` when it cannot be shown (the file is not read: the terminal answers).
     pub fn open(&mut self, conn: u64, rpc: Json, path: String, new_text: String, tab: String) -> bool {
         if new_text.len() > ide::MAX_BYTES {
             return false;
@@ -187,7 +181,6 @@ impl Server {
         true
     }
 
-    /// The person's answer; `false` when that proposal is gone.
     pub fn answer(&mut self, id: u64, accept: bool) -> bool {
         let Some(i) = self.pending.iter().position(|p| p.id == id) else { return false };
         let p = self.pending.remove(i);
@@ -196,7 +189,6 @@ impl Server {
         true
     }
 
-    /// Drops proposals Claude Code closed; `true` when one went.
     pub fn close(&mut self, e: &IdeEv) -> bool {
         let n = self.pending.len();
         match e {

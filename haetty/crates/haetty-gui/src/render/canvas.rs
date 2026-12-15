@@ -1,5 +1,3 @@
-//! A 0RGB pixel buffer (softbuffer's format) with clipped fills and blending.
-
 use haetty_core::Rgb;
 
 pub fn pack(c: Rgb) -> u32 {
@@ -10,7 +8,6 @@ pub fn unpack(p: u32) -> Rgb {
     Rgb { r: (p >> 16) as u8, g: (p >> 8) as u8, b: p as u8 }
 }
 
-/// `a` over `b` with coverage `alpha` (0..=255).
 pub fn mix(a: Rgb, b: Rgb, alpha: u8) -> Rgb {
     let m = |x: u8, y: u8| ((x as u32 * alpha as u32 + y as u32 * (255 - alpha as u32) + 127) / 255) as u8;
     Rgb { r: m(a.r, b.r), g: m(a.g, b.g), b: m(a.b, b.b) }
@@ -66,7 +63,6 @@ impl Canvas {
         self.clip = self.bounds();
     }
 
-    /// Restrict all drawing to `r` (intersected with the canvas).
     pub fn set_clip(&mut self, r: Rect) {
         self.clip = r.intersect(self.bounds());
     }
@@ -89,7 +85,6 @@ impl Canvas {
         }
     }
 
-    /// Blend `color` onto pixel (x, y) with coverage `alpha`.
     #[inline]
     pub fn blend(&mut self, x: i32, y: i32, color: Rgb, alpha: u8) {
         let c = self.clip;
@@ -100,7 +95,6 @@ impl Canvas {
         self.pixels[i] = if alpha == 255 { pack(color) } else { pack(mix(color, unpack(self.pixels[i]), alpha)) };
     }
 
-    /// Outline of `r`, `t` pixels thick.
     pub fn frame(&mut self, r: Rect, t: i32, color: Rgb) {
         self.fill(Rect::new(r.x, r.y, r.w, t), color);
         self.fill(Rect::new(r.x, r.y + r.h - t, r.w, t), color);
@@ -108,7 +102,6 @@ impl Canvas {
         self.fill(Rect::new(r.x + r.w - t, r.y, t, r.h), color);
     }
 
-    /// Binary PPM (P6), for frame dumps.
     pub fn to_ppm(&self) -> Vec<u8> {
         let mut out = format!("P6\n{} {}\n255\n", self.width, self.height).into_bytes();
         out.reserve(self.pixels.len() * 3);

@@ -1,26 +1,16 @@
-//! The session browser (stage P4, DESIGN.md §2.1): Claude Code's conversations from their transcripts, grouped by
-//! project, most recent first. Grey only; nothing in it reaches the program. Bodies are never shown: the name (haetty's,
-//! Claude Code's, its generated title or the start of the first prompt) and numbers.
-
 use haetty_cc::convo::{folder_key, Conversation, Mark};
 use haetty_core::Cell;
 
 use crate::ui::{blank, fit, put, Greys};
 
-/// A group of rows: the host (none for this machine) and the project's folder key.
 type GroupKey = (Option<String>, String);
 
-/// A row as text, dim, strong, selected, and the dim host column's start and width in characters.
 pub type Line = (String, bool, bool, bool, Option<(usize, usize)>);
 
-/// Where a conversation is now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// In a tab of this window (its index) or of another window (None).
     Open(Option<usize>),
-    /// Running in the daemon without a window (its session id).
     Detached(String),
-    /// A claude without haetty's integration in a tab of this window (stage PH's line): found by its project.
     Unintegrated(Option<usize>),
     Closed,
 }
@@ -36,22 +26,17 @@ impl Place {
     }
 }
 
-/// One conversation as the list shows it.
 #[derive(Clone, Debug)]
 pub struct Item {
     pub conv: Conversation,
     pub mark: Mark,
     pub place: Place,
-    /// The conversation that made this one (a worker's coordinator), when it is in the list.
     pub parent: Option<String>,
-    /// Another machine's conversation (stage R4): its host, as `ssh-host.NAME` names it.
     pub host: Option<String>,
-    /// When that host's list was received (Unix ms), for a host without an open link: shown as `as of HH:MM`.
     pub as_of: Option<u64>,
 }
 
 impl Item {
-    /// The dim host column: the host's short name, and `as of HH:MM UTC` for a list that is not refreshed.
     pub fn host_label(&self) -> String {
         let Some(h) = &self.host else { return String::new() };
         let h = crate::hosts::short(h);
@@ -74,19 +59,15 @@ impl Item {
     }
 }
 
-/// What a key asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
     Close,
-    /// Go to the conversation's tab, or continue it in a new tab.
     Open(String),
-    /// Continue it as a new conversation (`--resume ID --fork-session`) in a new tab.
     Fork(String),
     Rename(String),
     Pin(String),
     Hide(String),
-    /// Its last file change in the diff screen.
     Diff(String),
 }
 
@@ -110,11 +91,9 @@ pub struct SessionView {
     unfolded: Vec<String>,
     pub note: Option<String>,
     pub now_ms: u64,
-    /// The first line's end: how many conversations and how long the read took.
     pub status: String,
 }
 
-/// "5m", "3h", "2d" since `ms`.
 pub fn ago(now: u64, ms: u64) -> String {
     let s = now.saturating_sub(ms) / 1000;
     match s {
@@ -125,7 +104,6 @@ pub fn ago(now: u64, ms: u64) -> String {
     }
 }
 
-/// 950, 12.3k, 4.5M.
 pub fn count(n: u64) -> String {
     let (v, unit) = match n {
         0..1000 => return n.to_string(),
@@ -146,7 +124,6 @@ fn short_model(m: &str) -> &str {
     m.strip_prefix("claude-").unwrap_or(m)
 }
 
-/// A folder with the home folder as `~`.
 pub fn home_short(p: &str) -> String {
     short_in(p, &homes(std::env::var("HOME").ok(), std::env::var("USERPROFILE").ok(), cfg!(windows)))
 }
@@ -174,7 +151,6 @@ fn words_match(q: &str, text: &str) -> bool {
     q.to_lowercase().split_whitespace().all(|w| l.contains(w))
 }
 
-/// The agents a conversation started (`<transcript stem>/subagents/agent-*.meta.json`): their kind, newest first.
 pub fn agent_lines(c: &Conversation, now: u64) -> Vec<String> {
     let dir = c.path.with_extension("").join("subagents");
     let Ok(rd) = std::fs::read_dir(&dir) else { return vec![] };
@@ -215,7 +191,6 @@ impl SessionView {
         v
     }
 
-    /// New items (a finished read, a changed mark); the selection stays on its conversation.
     pub fn set_items(&mut self, items: Vec<Item>) {
         let keep = self.current().map(|c| (c.host.clone(), c.conv.id.clone()));
         self.items = items;
@@ -343,7 +318,6 @@ impl SessionView {
         (first, second)
     }
 
-    /// One conversation's row text for a width of `w` cells.
     fn host_width(&self) -> usize {
         self.items.iter().map(|i| i.host_label().chars().count()).max().unwrap_or(0).min(28)
     }
@@ -395,7 +369,6 @@ impl SessionView {
         (format!("{}  {right}", fit_pad(&left, room)), span)
     }
 
-    /// The rows as (text, dim, strong, selected) for a width of `w` cells.
     pub fn lines(&self, w: usize) -> Vec<Line> {
         let (h1, h2) = self.head();
         self.rows
@@ -535,7 +508,6 @@ impl SessionView {
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(height));
     }
 
-    /// The view's rows over an area of `w` × `h`.
     pub fn draw(&self, w: usize, h: usize, g: Greys) -> Vec<Vec<Cell>> {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         let mut lines = self.lines(w.saturating_sub(4));

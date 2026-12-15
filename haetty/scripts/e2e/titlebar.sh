@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh (Xvfb, no window manager): decorations = integrated. The title row, hover, which window
-# calls the clicks make (no WM to carry them out: checked in the log), and the close button; then, with a listening
-# fake window manager (fake-wm.py), the buttons with the settings panel, the session browser or the palette open.
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/titlerun; haetty_guard $W; mkdir -p $W/rt $W/cfg $W/home $W/claude; chmod 700 $W/rt
@@ -12,16 +9,14 @@ logged() { grep -c "$1" $W/gui.log; }
 sizes() { HAETTY_LOG=warn $BIN status --json | python3 -I "$E2E/sizes.py"; }
 setsid $BIN --cols 60 --rows 10 --restore-tabs false --decorations integrated sh -c 'printf "$ ls\nCargo.toml  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
-eval $(xdotool getwindowgeometry --shell $GW)   # WIDTH HEIGHT
+eval $(xdotool getwindowgeometry --shell $GW)
 grep -q "decorations: Integrated on X11 -> Integrated" $W/gui.log && ok "integrated on request (X11)" || bad "decorations" "$(grep decorations: $W/gui.log)"
 grep -m1 "title buttons from" $W/gui.log | sed 's/^/  /'
 s=$(sizes); [ "$s" = "sh=60x10" ] && ok "the program keeps its 60x10 (the title row is extra)" || bad "size" "$s"
-# Geometry: 60 columns, 11 rows (title + 10), padding 10 / 6, balance.
 CW=$(( (WIDTH - 20) / 60 )); CH=$(( (HEIGHT - 12) / 11 )); OX=$(( (WIDTH - 60*CW) / 2 )); OY=$(( (HEIGHT - 11*CH) / 2 ))
-ty=$(( OY + CH/2 )); btn() { echo $(( OX + (60 - 9 + 3*$1 + 1) * CW + CW/2 )); }   # 0 minimize, 1 maximize, 2 close
+ty=$(( OY + CH/2 )); btn() { echo $(( OX + (60 - 9 + 3*$1 + 1) * CW + CW/2 )); }
 echo "  window ${WIDTH}x${HEIGHT}, cell ${CW}x${CH}, origin $OX,$OY"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-one-tab.png"
-# Hover: the close glyph turns from dim to the foreground colour.
 python3 -I - $W/f.ppm $(( OX + 57*CW )) $OY $(( 3*CW )) $CH > $W/h0 <<'EOF'
 import sys
 d = open(sys.argv[1], "rb").read(); p = d.split(maxsplit=4); w = int(p[1]); px = p[4]
@@ -37,7 +32,6 @@ print(sum(1 for y in range(y0, y0 + ch) for x in range(x0, x0 + cw) if px[(y*w +
 EOF
 [ "$(cat $W/h0)" = 0 ] && [ "$(cat $W/h1)" -gt 0 ] && ok "close glyph: dim, foreground colour under the pointer ($(cat $W/h1) px)" || bad "hover" "$(cat $W/h0) -> $(cat $W/h1)"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-hover-close.png"
-# Clicks (no window manager here: the calls are what can be checked).
 xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.5
 [ "$(logged 'maximize button -> maximized true')" -ge 1 ] && ok "maximize button: set_maximized(true)" || bad "maximize" "$(grep 'title bar' $W/gui.log | tail -2)"
 xdotool mousemove --window $GW $(btn 0) $ty click 1; sleep 0.5
@@ -55,18 +49,14 @@ xdotool mousemove --window $GW $(( WIDTH - 2 )) $(( HEIGHT - 2 )) click 1; sleep
 n0=$(grep -c 'title bar' $W/gui.log)
 xdotool mousemove --window $GW $(( OX + 30*CW )) $ty click 3; sleep 0.4
 [ "$(grep -c 'title bar' $W/gui.log)" = "$n0" ] && kill -0 $GP 2>/dev/null && ok "right click on the title row: no action ($n0 title-bar lines before and after)" || bad "right click" "$(grep 'title bar' $W/gui.log | tail -2)"
-# Two tabs: tab clicks still select.
 xdotool windowfocus $GW; sleep 0.3; xdotool key ctrl+shift+t; sleep 1.5
 xdotool mousemove --window $GW $(( OX + 2*CW )) $ty click 1; sleep 0.6
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-two-tabs.png"
 s=$(sizes); [ "$s" = "sh=60x10 sh=60x10" ] && ok "second tab: same 60x10, no resize of the first (the title row was already there)" || bad "two tabs" "$s"
-# Close button.
 xdotool mousemove --window $GW $(btn 2) $ty click 1
 for i in $(seq 1 20); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 kill -0 $GP 2>/dev/null && bad "close button" "window still there" || ok "close button: the window closed ($(logged 'title bar: close') close)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
-# An overlay open (the settings panel, the session browser, the palette): the title bar's buttons still act. A
-# listening fake window manager carries out maximize and minimize, so xprop and the map state show them.
 python3 -I "$E2E/fake-wm.py" > $W/wm.log 2>&1 & WMP=$!
 for _ in $(seq 50); do grep -q listening $W/wm.log && break; sleep 0.1; done
 for ov in settings:ctrl+comma sessions:ctrl+shift+o palette:ctrl+shift+p; do
@@ -92,7 +82,6 @@ done
 kill $WMP; haetty_reap 10 $WMP
 haetty_stop_daemon "$BIN"
 echo "TOTAL titlerun: $P passed, $F failed"
-# Buttons on the left (GNOME "close,minimize,maximize:"): a frame dump.
 HAETTY_TITLE_BUTTONS="close,minimize,maximize:" setsid $BIN --cols 60 --rows 6 --restore-tabs false --decorations integrated sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2
 grep "title buttons from" $W/gui.log | tail -1 | sed 's/^/  /'

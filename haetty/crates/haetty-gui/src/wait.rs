@@ -1,21 +1,3 @@
-//! `haetty wait`: waits for one thing and prints one line about it (stage G3).
-//!
-//! * `pid PID`: the process ends (Linux: `/proc`; Windows: the process handle).
-//! * `file PATH --contains TEXT`: the file has TEXT, counting from its start (so a text already there is found).
-//! * `file PATH --changed`: the file appears, or its size or time changes.
-//! * `screen SESSION --contains TEXT`: an observable tab's screen has TEXT (now or later).
-//! * `event SESSION --stop`: an observable tab's turn ends (Claude Code's Stop or StopFailure hook), after the wait
-//!   starts.
-//! * `event SESSION --permission`: an observable tab asks for a permission answer (attention `Ask`), now or after the
-//!   wait starts.
-//! * `worker ID|any [--until STATES]`: a task's worker state (`haetty workers`) changes, or is one of STATES.
-//!
-//! Exit 0 when the condition holds; 124 when `--timeout` (600 seconds by default) passes first; 3 when the tab is not
-//! observable (its screen and events are for observers only, as `haetty screen` and `haetty events`); 1 on another
-//! error, a tab without Claude Code's integration (no turn events come from it), or a session that exits or is closed
-//! before the event; 2 for a bad command line. The file, process and screen waits look again every 200 ms. The event
-//! waits are sent by the daemon as the events are written, so they never read the event log again.
-
 use haetty_proto::wire::{Attention, LogEvent, ScreenView};
 use haetty_proto::ObserverClient;
 use std::io::{Read, Seek, SeekFrom};
@@ -23,16 +5,13 @@ use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
 
-/// The exit code of a wait that timed out (as `timeout(1)`).
 pub const EXIT_TIMEOUT: i32 = 124;
-/// The exit code of a tab that is not observable.
 pub const EXIT_NOT_OBSERVABLE: i32 = 3;
 const POLL: Duration = Duration::from_millis(200);
 const WAIT_USAGE: &str = "error: usage: haetty wait pid PID | file PATH (--contains TEXT | --changed) | \
      screen SESSION --contains TEXT | event SESSION (--stop | --permission) | \
      worker (ID | any) [--until STATE[,STATE...]] [--timeout SECONDS]";
 
-/// What to wait for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cond {
     Pid(u32),
@@ -45,7 +24,6 @@ pub enum Cond {
 }
 
 impl Cond {
-    /// The condition in words, for the timeout line.
     fn describe(&self) -> String {
         match self {
             Cond::Pid(p) => format!("pid {p} ends"),
@@ -59,7 +37,6 @@ impl Cond {
     }
 }
 
-/// The condition from the command line, which has no `--timeout` in it (the caller takes that out).
 pub fn parse(args: &[String]) -> Result<Cond, String> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let cond = match a.as_slice() {
@@ -82,7 +59,6 @@ pub fn parse(args: &[String]) -> Result<Cond, String> {
     Ok(cond)
 }
 
-/// A failed check: the exit code and the line to print.
 struct Fail {
     code: i32,
     msg: String,
@@ -92,12 +68,10 @@ fn fail(code: i32, msg: impl Into<String>) -> Fail {
     Fail { code, msg: msg.into() }
 }
 
-/// The line of a met condition, with the time it took.
 fn met(what: &str, t0: Instant) -> (String, i32) {
     (format!("{what} after {:.1} s", t0.elapsed().as_secs_f64()), 0)
 }
 
-/// Whether the process has ended (or is a zombie waiting to be reaped).
 #[cfg(target_os = "linux")]
 pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
@@ -109,7 +83,6 @@ pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     }
 }
 
-/// Whether the process has ended: its handle is signalled, or there is no such process.
 #[cfg(windows)]
 pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ACCESS_DENIED, WAIT_OBJECT_0};
@@ -118,7 +91,6 @@ pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     unsafe {
         let h = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
         if h.is_null() {
-            // No such process (it ended), or one we may not open, which still runs.
             return Ok(GetLastError() != ERROR_ACCESS_DENIED);
         }
         let ended = WaitForSingleObject(h, 0) == WAIT_OBJECT_0;
@@ -127,13 +99,11 @@ pub(crate) fn pid_ended(pid: u32) -> Result<bool, String> {
     }
 }
 
-/// Other systems have no `/proc` here, so the wait is not supported there.
 #[cfg(all(not(windows), not(target_os = "linux")))]
 pub(crate) fn pid_ended(_pid: u32) -> Result<bool, String> {
     Err("haetty wait pid is supported on Linux and Windows only".into())
 }
 
-/// The bytes of `file` from `offset` on.
 fn read_from(file: &mut std::fs::File, offset: u64) -> std::io::Result<Vec<u8>> {
     file.seek(SeekFrom::Start(offset))?;
     let mut buf = Vec::new();
@@ -141,36 +111,30 @@ fn read_from(file: &mut std::fs::File, offset: u64) -> std::io::Result<Vec<u8>> 
     Ok(buf)
 }
 
-/// The length of the part of `bytes` that ends on a character boundary. The bytes after it start a UTF-8 character
-/// that the writer has not finished yet.
 fn complete_len(bytes: &[u8]) -> usize {
     let n = bytes.len();
     for back in 1..=n.min(4) {
         let b = bytes[n - back];
         if (b & 0xC0) == 0x80 {
-            continue; // a continuation byte: its lead byte is further back
+            continue;
         }
         let need = match b {
             0x00..=0x7F => 1,
             0xC0..=0xDF => 2,
             0xE0..=0xEF => 3,
             0xF0..=0xF7 => 4,
-            _ => 1, // not a lead byte: the lossy decoding deals with it
+            _ => 1,
         };
         return if need > back { n - back } else { n };
     }
     n
 }
 
-/// A file read from its start, piece by piece as it grows.
 struct FileText {
     path: PathBuf,
     text: String,
-    /// The bytes read so far.
     offset: u64,
-    /// The end of what was read, kept because a match may start there.
     tail: String,
-    /// Bytes at the end that are the start of a character not finished yet.
     pending: Vec<u8>,
 }
 
@@ -179,7 +143,6 @@ impl FileText {
         FileText { path, text, offset: 0, tail: String::new(), pending: Vec::new() }
     }
 
-    /// Reads what the file has grown by; true when the text is in the file now or was earlier.
     fn check(&mut self) -> Result<bool, Fail> {
         let mut file = match std::fs::File::open(&self.path) {
             Ok(f) => f,
@@ -187,7 +150,6 @@ impl FileText {
             Err(e) => return Err(fail(1, format!("haetty wait: {}: {e}", self.path.display()))),
         };
         if file.metadata().map(|m| m.len()).unwrap_or(0) < self.offset {
-            // The file was replaced or truncated: read it again from the start.
             self.offset = 0;
             self.tail.clear();
             self.pending.clear();
@@ -203,7 +165,6 @@ impl FileText {
         if seen.contains(&self.text) {
             return Ok(true);
         }
-        // A match can start only in the last `text` bytes of what was seen, so keep those.
         let mut cut = seen.len().saturating_sub(self.text.len());
         while !seen.is_char_boundary(cut) {
             cut += 1;
@@ -213,7 +174,6 @@ impl FileText {
     }
 }
 
-/// The size and time of a file, or None when there is no such file.
 fn meta_of(path: &std::path::Path) -> Option<(u64, Option<SystemTime>)> {
     std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
 }
@@ -222,7 +182,6 @@ fn observer() -> Result<ObserverClient, Fail> {
     crate::cli::observer("wait").map_err(|e| fail(1, format!("haetty wait: {e}")))
 }
 
-/// The failure of a read from the daemon: a tab that is not observable exits 3, anything else 1.
 fn read_error(session: &str, e: std::io::Error) -> Fail {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
         fail(EXIT_NOT_OBSERVABLE, format!("haetty wait: session {session} is not observable (observing it is off)"))
@@ -231,12 +190,10 @@ fn read_error(session: &str, e: std::io::Error) -> Fail {
     }
 }
 
-/// Reads the tab's screen, which the daemon gives only for a tab the person allowed to be observed.
 fn observed(client: &mut ObserverClient, session: &str) -> Result<ScreenView, Fail> {
     client.screen(session).map_err(|e| read_error(session, e))
 }
 
-/// A condition that is looked at again every `POLL`.
 enum Waiting {
     Pid(u32),
     Text(FileText),
@@ -261,7 +218,6 @@ impl Waiting {
         })
     }
 
-    /// `Some(what happened)` when the condition holds now.
     fn check(&mut self) -> Result<Option<String>, Fail> {
         match self {
             Waiting::Pid(pid) => {
@@ -285,12 +241,10 @@ impl Waiting {
     }
 }
 
-/// The timeout line and its exit code.
 fn timed_out(cond: &Cond, timeout: Duration) -> (String, i32) {
     (format!("timed out after {} s: {}", timeout.as_secs(), cond.describe()), EXIT_TIMEOUT)
 }
 
-/// Waits for `cond` until `timeout` has passed since `t0`; returns the one line to print and the exit code.
 pub fn wait(cond: &Cond, timeout: Duration) -> (String, i32) {
     let t0 = Instant::now();
     if let Cond::Worker(w) = cond {
@@ -330,20 +284,16 @@ pub fn wait(cond: &Cond, timeout: Duration) -> (String, i32) {
     }
 }
 
-/// Connects as an observer, checks that the tab is observable, and streams the tab's events written from now on. The
-/// daemon sends each one as it is written; the thread ends with the daemon, or when the receiver is dropped.
 fn watch_events(session: &str) -> Result<(ScreenView, Receiver<LogEvent>), Fail> {
     let mut client = observer()?;
     let view = observed(&mut client, session)?;
     let (tx, rx) = channel();
     std::thread::spawn(move || {
-        // Cursor u64::MAX: nothing written before now is sent, only what is written from now on.
         let _ = client.follow(u64::MAX, |e| tx.send(e.clone()).is_ok());
     });
     Ok((view, rx))
 }
 
-/// Waits for the first event of `events` that says what `cond` waits for; the timeout runs from `t0`.
 fn wait_events(events: &Receiver<LogEvent>, cond: &Cond, t0: Instant, timeout: Duration) -> (String, i32) {
     loop {
         let left = timeout.saturating_sub(t0.elapsed());
@@ -371,13 +321,10 @@ fn wait_events(events: &Receiver<LogEvent>, cond: &Cond, t0: Instant, timeout: D
     }
 }
 
-/// The value of field `key` of the event, if it has one.
 fn field<'a>(e: &'a LogEvent, key: &str) -> Option<&'a str> {
     e.fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
-/// What `e` says about the tab that `cond` waits for: its turn ended (`attention` with `event` Stop or StopFailure),
-/// or it asks for a permission answer (`attention` is `Ask`).
 fn event_hit(e: &LogEvent, cond: &Cond) -> Option<String> {
     let (session, stop) = match cond {
         Cond::EventStop(s) => (s.as_str(), true),
@@ -396,7 +343,6 @@ fn event_hit(e: &LogEvent, cond: &Cond) -> Option<String> {
     None
 }
 
-/// The session of `cond`, when `e` says that it ended (its process exited, or it was closed): its turn cannot end now.
 fn ended_session(e: &LogEvent, cond: &Cond) -> Option<String> {
     let session = match cond {
         Cond::EventStop(s) | Cond::EventPermission(s) => s,
@@ -457,12 +403,10 @@ mod tests {
         std::fs::write(&path, "first line\nsec").unwrap();
         let mut t = FileText::new(path.clone(), "second".into());
         assert!(!t.check().ok().unwrap());
-        // the word arrives in a second append: found once the second part is there
         let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
         std::io::Write::write_all(&mut f, b"ond\n").unwrap();
         drop(f);
         assert!(t.check().ok().unwrap());
-        // a text already there is found from the start
         let mut u = FileText::new(path.clone(), "first".into());
         assert!(u.check().ok().unwrap());
         haetty_testkit::remove_dir_all(&dir);
@@ -474,7 +418,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("u.txt");
-        // "é" takes two bytes; the first read stops between them
         let bytes = "a\u{e9}b\n".as_bytes();
         std::fs::write(&path, &bytes[..2]).unwrap();
         let mut t = FileText::new(path.clone(), "a\u{e9}b".into());
@@ -498,7 +441,6 @@ mod tests {
         assert!(w.check().ok().unwrap().is_none());
         std::fs::write(&path, "abc").unwrap();
         assert!(w.check().ok().unwrap().is_some());
-        // nothing ever contains the text: the wait gives up with 124
         let missing = Cond::FileContains { path: dir.join("never.txt"), text: "x".into() };
         let (msg, code) = wait(&missing, Duration::from_millis(400));
         assert_eq!(code, EXIT_TIMEOUT, "{msg}");

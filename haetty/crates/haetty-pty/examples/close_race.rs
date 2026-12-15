@@ -1,37 +1,3 @@
-//! What a console closed in its session's first moments leaves behind, on Windows (stage PW5's record). A
-//! measurement: the gates build it and never run it.
-//!
-//! ```text
-//! cargo run --release -p haetty-pty --example close_race --target x86_64-pc-windows-gnu -- \
-//!     [RUNS] [DELAYS_MS] [WAIT_MS] [each]
-//! ```
-//! For each delay of DELAYS_MS (comma separated; default 0,5,10,12,15,20,25,30,40,50,75,100) it starts
-//! `cmd.exe /c "ping -n 60 127.0.0.1 > nul"` in a session RUNS times (default 10), on Windows' own console host and
-//! then on the embedded one, and closes the session's console that long after `haetty_pty::spawn` returned, the way
-//! haetty closes a session: a thread reads the output to its end, the input's end goes, the console closes and the
-//! session gives its job up. WAIT_MS (default 1000) after each close it looks at what is there. One row per host
-//! and delay: `latest ms`, the latest a close really came; `took ms`, the longest a close call took; then the
-//! closes by what they left: `ended` (the program was ended by its console's close, 0xC000013A, nothing stays),
-//! `not started` (the console was gone before the program had connected to it: 0xC0000142, nothing stays), `close
-//! lost` (the program still runs), `child left` (the program ended, and a program it was starting or the console
-//! host stays), `other` (another exit code, nothing stays). `each` adds one line per close and names every process
-//! that close left, by PID and start time (a FILETIME number).
-//!
-//! What a close left is ended before the next session starts, through handles this program holds: the session's
-//! program, then what that started (a child names a parent whose handle is held, and started after it), then the
-//! console host if it has not left by itself within 3 s. The last lines say how many were ended and whether
-//! anything this run started still runs (exit code 1 then). A run cut off during a session leaves nothing (the
-//! session's job ends it); cut off while a lost close is looked at, it leaves that close's programs (measured once:
-//! its `cmd.exe` ended by itself 55 to 60 s later).
-//!
-//! It sets SEM_FAILCRITICALERRORS in its own error mode, which the session's programs inherit, and refuses to run
-//! without it: a program that fails to start then ends with 0xC0000142. Under an error mode without the bit (a
-//! haetty started from Explorer) that program waits behind a system "Application Error" dialog instead; this
-//! program never shows that dialog and does not measure it. The embedded console host is written to this run's
-//! test folder (`HAETTY_TEST_TMP`, default `%PUBLIC%\haetty-test`), never to an installed haetty's. It measures the
-//! PTY layer's close in a session's first moments: a close that haetty-core or the daemon holds back, and a
-//! program started later in a session's life, are not in it.
-
 #[cfg(not(windows))]
 fn main() {
     println!("close_race measures the Windows console host: there is nothing to run on this platform");

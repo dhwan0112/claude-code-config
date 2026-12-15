@@ -1,23 +1,14 @@
-//! The Connections screen (stage P5, DESIGN.md §2.1): what Claude Code has connected for the active tab's project —
-//! its MCP servers by scope, the numbers of skills, commands, subagents and plugins, the hook events (names only).
-//! Greys only. Nothing here edits a file: each row has Claude Code's own command, shown on the bottom line, and Enter
-//! runs it in a new tab. A server's state is "unknown" until the person checks it (`claude mcp get` / `list`).
-
 use haetty_cc::toolset::Toolset;
 use haetty_core::Cell;
 
 use crate::ui::{blank, fit, put, Greys};
 
-/// What a row's Enter does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Run {
-    /// Claude Code with these arguments, in a new tab in the project's folder.
     Claude(Vec<String>),
-    /// A shell tab in the project's folder with this text typed and not run.
     Type(String),
 }
 
-/// What a key asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
@@ -41,7 +32,6 @@ enum Row {
 pub struct ConnView {
     pub folder: String,
     tools: Option<Toolset>,
-    /// The arguments that register this haetty (`claude mcp add …`), and its server name.
     install: Vec<String>,
     name: String,
     rows: Vec<Row>,
@@ -49,7 +39,6 @@ pub struct ConnView {
     pub scroll: usize,
     pub filter: String,
     pub typing: bool,
-    /// `x` on a server: Enter now removes it.
     armed: bool,
     pub note: Option<String>,
 }
@@ -154,7 +143,6 @@ impl ConnView {
         matches!(self.rows.get(i), Some(Row::Server(_) | Row::Check | Row::Add | Row::Haetty))
     }
 
-    /// Claude Code's arguments for the selected row (and whether Enter types it instead of running it).
     pub fn command(&self) -> Option<Run> {
         let words = |w: &[&str]| w.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         Some(match self.rows.get(self.selected)? {
@@ -218,7 +206,6 @@ impl ConnView {
         }
     }
 
-    /// The rows as (text, dim, strong, selected) for a width of `w` cells.
     pub fn lines(&self, w: usize) -> Vec<(String, bool, bool, bool)> {
         self.rows
             .iter()
@@ -318,7 +305,6 @@ impl ConnView {
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(height));
     }
 
-    /// The view's rows over an area of `w` × `h`: the two head rows, the list, and the command on the last row.
     pub fn draw(&self, w: usize, h: usize, g: Greys) -> Vec<Vec<Cell>> {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         if h == 0 {

@@ -1,9 +1,3 @@
-//! Windows: the proxy folder's console `haetty.exe` (this program under that name, `haetty.path` beside it) started
-//! with pipes, as a client or a shell's redirection starts it: the arguments, the bytes in both directions and the
-//! exit code pass through, and the program it starts is not told of a terminal that is not there. With this file
-//! `cargo test` builds `haetty-headless.exe`, which haetty-gui's tests of the proxy folder (`tests/mcp_stdio.rs`,
-//! `tests/mcp_install.rs`) look for beside their `haetty.exe`.
-
 #![cfg(windows)]
 
 use std::io::Write as _;

@@ -1,8 +1,3 @@
-//! The git views (stage R3's answers to a remote tab) with what a Windows machine and odd names give them: names
-//! with spaces and Hangul, a rename in the index, CRLF working trees, a repository without a commit, a repository
-//! git refuses as owned by someone else, no git at all, and a git that does not end. One test function: it sets
-//! `PATH` and git's own variables for this process.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};

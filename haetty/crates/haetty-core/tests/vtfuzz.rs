@@ -1,16 +1,3 @@
-//! VT fuzzing (stage S4): deterministic random and mutated byte streams go
-//! through a real PTY into the real engine; afterwards the session must
-//! still work (a reset and an end marker show, a resize answers) — no
-//! panic, no hang. Seeds: generated escape-sequence grammar, random bytes,
-//! a Claude-Code-like stream, and recorded Claude Code output when
-//! `HAETTY_VT_CORPUS` names a folder of `*.raw` files (kept outside the
-//! repository; `recclaude.sh` in the session notes records them with an
-//! isolated home and a fake key). On Unix sh and cat write the stream. On
-//! Windows a Windows PowerShell script writes the bytes to the console of a
-//! ConPTY, whose own parser reads them first and passes them on (the
-//! embedded ConPTY 1.25: the query flood reaches the engine whole); nothing
-//! reads the console's input there, with a reader or without.
-
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -42,13 +29,9 @@ fn wait_text(s: &Session, text: &str, timeout: Duration, what: &str) {
     }
 }
 
-/// Feeds `data` through `cat` (stdin drained by a second reader unless
-/// `no_reader`), then a full reset and an end marker; the engine must get
-/// there and still resize.
 fn feed(dir: &Path, name: &str, data: &[u8], no_reader: bool) {
     let f = dir.join(format!("{name}.bin"));
     std::fs::write(&f, data).unwrap();
-    // CAN and ST end any sequence or string, RIS resets everything.
     let drain = if no_reader { "" } else { "cat > /dev/null & " };
     let script = format!(
         "stty raw -echo; {drain}cat '{}'; printf '\\030\\033\\\\\\033c__END_{name}__'; exec sleep 30",
@@ -84,15 +67,11 @@ fn random_and_mutated_streams_do_not_break_the_engine() {
             }
         }
     }
-    // `cargo test` builds libghostty in Zig Debug mode (safety checks on,
-    // ~200x slower): a few small streams there. HAETTY_VT_FUZZ=full (with
-    // `--release`) runs 48 sessions, ~2.4 MB.
     let full = std::env::var("HAETTY_VT_FUZZ").is_ok_and(|v| v == "full");
     let (cases_g, cases_m, per, scale) = if full { (24, 8, 16, 8 << 10) } else { (3, 1, 3, 1 << 10) };
     let t0 = Instant::now();
     let mut bytes = 0;
     let mut cases = 0;
-    // Grammar streams and plain random bytes, one session each.
     for i in 0..cases_g {
         let data = if i % 3 == 2 {
             (0..r.below(8 * scale)).map(|_| r.below(256) as u8).collect()
@@ -104,7 +83,6 @@ fn random_and_mutated_streams_do_not_break_the_engine() {
         cases += 1;
         feed(&dir, &format!("g{i}"), &data, false);
     }
-    // Mutated seeds: several mutants concatenated per session.
     for (k, (name, seed)) in seeds.iter().enumerate() {
         for j in 0..cases_m {
             let mut data = vec![];
@@ -121,8 +99,6 @@ fn random_and_mutated_streams_do_not_break_the_engine() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A child that floods queries and never reads its input (`cat` of a file
-/// with `ESC [6n` in it): the replies must not stall output processing.
 #[test]
 fn query_flood_with_a_child_that_never_reads() {
     let dir = haetty_testkit::run_dir("vtfuzz-flood");

@@ -1,9 +1,3 @@
-//! Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user
-//! named pipe on Windows. Both give a [`Stream`] (Read + Write, clonable so
-//! one thread reads while another writes) and a [`Listener`]. A [`Stream`]
-//! can also be a child's standard input and output (`ssh HOST haetty bridge`,
-//! design/14 §14.4) or any pair of pipes (tests).
-
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,11 +9,9 @@ pub use unix::*;
 #[cfg(windows)]
 pub use win::*;
 
-/// Result of trying to reach a daemon.
 #[derive(Debug)]
 pub enum Dial {
     Connected(Stream),
-    /// Nobody listens (no socket/pipe, or a stale socket).
     NotRunning,
     Failed(io::Error),
 }
@@ -74,8 +66,6 @@ mod unix {
     pub struct Listener(UnixListener, std::path::PathBuf);
 
     impl Listener {
-        /// Binds the socket. A stale socket file (nobody answers) is removed;
-        /// a live one means another daemon runs: `AddrInUse`.
         pub fn bind(ep: &Endpoint) -> io::Result<Listener> {
             if let Some(dir) = ep.0.parent() {
                 crate::paths::ensure_private_dir(dir)?;
@@ -133,8 +123,6 @@ mod win {
         }
     }
 
-    /// A pipe end and whether [`Local::shutdown`] was called on it (an operation started after the shutdown's
-    /// `CancelIoEx` cancels itself).
     #[derive(Clone)]
     pub struct Local(Arc<Handle>, Arc<AtomicBool>);
 
@@ -154,7 +142,6 @@ mod win {
         s.encode_wide().chain(Some(0)).collect()
     }
 
-    /// Runs one overlapped operation to completion.
     fn overlapped(h: HANDLE, closed: &AtomicBool, op: impl FnOnce(*mut OVERLAPPED) -> BOOL) -> io::Result<usize> {
         // SAFETY: the event and OVERLAPPED live until GetOverlappedResult
         // returned, i.e. until the operation is complete.
@@ -234,8 +221,6 @@ mod win {
         }
     }
 
-    /// Gives the file at `path` an access list of one entry, full access for the current user, and nothing from
-    /// its folder (`D:P(A;;FA;;;<sid>)`). Fails on a volume that keeps no access lists.
     pub fn owner_only(path: &std::path::Path) -> io::Result<()> {
         let sid = current_user_sid()?;
         let sddl = wide(std::ffi::OsStr::new(&format!("D:P(A;;FA;;;{sid})")));
@@ -259,7 +244,6 @@ mod win {
         }
     }
 
-    /// The current user's SID as a string (`S-1-5-21-…`).
     pub fn current_user_sid() -> io::Result<String> {
         // SAFETY: standard token query; buffers sized by the first call.
         unsafe {
@@ -336,8 +320,6 @@ mod win {
     }
 
     impl Listener {
-        /// Creates the first pipe instance (`FILE_FLAG_FIRST_PIPE_INSTANCE`:
-        /// fails if the name exists, i.e. a daemon runs or someone squats it).
         pub fn bind(ep: &Endpoint) -> io::Result<Listener> {
             let sid = current_user_sid()?;
             let sddl = wide(std::ffi::OsStr::new(&format!("D:P(A;;GA;;;{sid})")));
@@ -399,7 +381,6 @@ mod win {
             Ok(Handle(h))
         }
 
-        /// Waits for a client on the current instance and prepares the next.
         pub fn accept(&self) -> io::Result<Stream> {
             let h = match self.next.lock().unwrap().take() {
                 Some(h) => h,
@@ -439,7 +420,6 @@ mod win {
     }
 }
 
-/// A connection: the daemon's socket or named pipe, or a pair of pipes (a child's standard input and output).
 pub struct Stream(Inner);
 
 enum Inner {
@@ -453,7 +433,6 @@ type Writer = Mutex<Option<Box<dyn Write + Send>>>;
 struct Pipes {
     r: Reader,
     w: Writer,
-    /// Ends the program behind the pipes; taken when it ran.
     ender: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     pid: Option<u32>,
 }
@@ -481,14 +460,12 @@ impl From<Local> for Stream {
 }
 
 impl Stream {
-    /// Reads from `r` and writes to `w` (an in-process bridge in tests).
     pub fn pipes(r: impl Read + Send + 'static, w: impl Write + Send + 'static) -> Stream {
         let p =
             Pipes { r: Mutex::new(Box::new(r)), w: Mutex::new(Some(Box::new(w))), ender: Mutex::new(None), pid: None };
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
-    /// Speaks over a TCP connection; [`Stream::shutdown`] (or the last clone's drop) closes both directions.
     pub fn tcp(s: std::net::TcpStream) -> io::Result<Stream> {
         let (r, w, end) = (s.try_clone()?, s.try_clone()?, s);
         let ender: Box<dyn FnOnce() + Send> = Box::new(move || {
@@ -503,8 +480,6 @@ impl Stream {
         Ok(Stream(Inner::Pipes(Arc::new(p))))
     }
 
-    /// Speaks over a started child's standard output and input; [`Stream::shutdown`] (or the last clone's drop) ends
-    /// the child by its PID.
     pub fn child(mut c: std::process::Child) -> io::Result<Stream> {
         let (Some(w), Some(r)) = (c.stdin.take(), c.stdout.take()) else {
             let _ = c.kill();
@@ -518,9 +493,6 @@ impl Stream {
         }))
     }
 
-    /// Speaks over `r` and `w`, the standard output and input of the program `pid` that somebody else started (the
-    /// PTY layer, on a console of its own); [`Stream::shutdown`] (or the last clone's drop) closes `w` and then runs
-    /// `end` once, which ends that program.
     pub fn program(
         r: impl Read + Send + 'static,
         w: impl Write + Send + 'static,
@@ -537,7 +509,6 @@ impl Stream {
         Stream(Inner::Pipes(Arc::new(p)))
     }
 
-    /// The PID of the child this stream speaks over, if it is one.
     pub fn child_pid(&self) -> Option<u32> {
         match &self.0 {
             Inner::Pipes(p) => p.pid,
@@ -604,7 +575,6 @@ impl std::fmt::Debug for Stream {
 mod programs {
     use super::*;
 
-    /// A program's standard input that notes when it is closed.
     struct Input(Arc<Mutex<Vec<&'static str>>>);
 
     impl Write for Input {

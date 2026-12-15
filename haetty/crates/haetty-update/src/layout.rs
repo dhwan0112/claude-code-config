@@ -1,31 +1,14 @@
-//! The installed layout (DESIGN.md §3.15, §3.17), in Rust so that `tools/install-stable.sh` (through
-//! `haetty install-layout`) and the in-app update use the same code:
-//!
-//! - Linux: `<prefix>/.local/opt/haetty/<version>/` (read-only: files and folder 0555) and the link
-//!   `<prefix>/.local/bin/haetty` → `<version>/haetty`, switched atomically (a new link renamed over the old one).
-//! - Windows: `<prefix>\Programs\haetty\<version>\` (read-only attribute) and the junction `…\haetty\current` →
-//!   `<version>`; switched by making `current.new` and renaming it over `current` after removing the old junction
-//!   (a junction cannot be replaced in one step; a start in that instant finds no `current`).
-//!
-//! `<version>` = `<crate version>-<12-digit commit>`. Older versions stay (rollback); [`prune`] keeps the newest few.
-
 use std::path::{Path, PathBuf};
 
-/// How the running executable was installed (stage PU, U0).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// (a) A version folder and the link (`install-stable.sh`, `.ps1`, or an earlier update).
     Versioned { opt: PathBuf, link: PathBuf, current: String },
-    /// (b) One executable anywhere, in a folder this user may write.
     Single { exe: PathBuf },
-    /// (c) A dev instance or a cargo build: never updated.
     Dev(String),
-    /// (d) No write permission where it would have to write.
     NoWrite(String),
 }
 
 impl Form {
-    /// Why an update cannot be applied here (`None`: it can).
     pub fn refusal(&self) -> Option<String> {
         match self {
             Form::Versioned { .. } | Form::Single { .. } => None,
@@ -35,7 +18,6 @@ impl Form {
     }
 }
 
-/// The executable's name in a version folder.
 pub fn exe_name() -> &'static str {
     if cfg!(windows) {
         "haetty.exe"
@@ -44,7 +26,6 @@ pub fn exe_name() -> &'static str {
     }
 }
 
-/// `haetty-headless`'s name beside the executable (on Windows the claude proxy of shell tabs runs it).
 pub fn headless_name() -> &'static str {
     if cfg!(windows) {
         "haetty-headless.exe"
@@ -53,7 +34,6 @@ pub fn headless_name() -> &'static str {
     }
 }
 
-/// `0.3.2-622d629bb224`.
 pub fn version_name(version: &str, commit: &str) -> String {
     format!("{version}-{}", &commit[..commit.len().min(12)])
 }
@@ -69,26 +49,21 @@ fn writable(dir: &Path) -> bool {
     }
 }
 
-/// The link of a versioned layout whose versions are in `opt`.
 pub fn link_of(opt: &Path) -> Option<PathBuf> {
     if cfg!(windows) {
         Some(opt.join("current"))
     } else {
-        // <prefix>/.local/opt/haetty → <prefix>/.local/bin/haetty
         Some(opt.parent()?.parent()?.join("bin").join("haetty"))
     }
 }
 
-/// The version folder the link points to.
 pub fn active(link: &Path) -> Option<String> {
     let t = std::fs::read_link(link).ok()?;
     let t = if cfg!(windows) { t } else { t.parent()?.to_path_buf() };
     let name = t.file_name()?.to_string_lossy().into_owned();
-    // Windows junction targets may come back with a `\\?\` prefix: the last part is the name either way.
     Some(name)
 }
 
-/// What the running executable `exe` is (canonical path), for an instance named `instance`.
 pub fn detect(exe: &Path, instance: &str) -> Form {
     if !instance.is_empty() {
         return Form::Dev(format!("the {instance} instance"));
@@ -123,7 +98,6 @@ pub fn detect(exe: &Path, instance: &str) -> Form {
     Form::Single { exe }
 }
 
-/// What `INSTALLED` records.
 pub struct Installed<'a> {
     pub version: &'a str,
     pub reference: &'a str,
@@ -151,7 +125,7 @@ fn set_read_only(p: &Path, ro: bool) -> std::io::Result<()> {
     #[cfg(windows)]
     {
         if p.is_dir() {
-            return Ok(()); // Windows: the files carry the attribute (as install-stable.ps1 does)
+            return Ok(());
         }
         let mut perm = std::fs::metadata(p)?.permissions();
         perm.set_readonly(ro);
@@ -159,7 +133,6 @@ fn set_read_only(p: &Path, ro: bool) -> std::io::Result<()> {
     }
 }
 
-/// Removes a version folder (made read-only) completely.
 pub fn remove_version(opt: &Path, name: &str) -> std::io::Result<()> {
     let dir = opt.join(name);
     if !dir.exists() {
@@ -173,7 +146,6 @@ pub fn remove_version(opt: &Path, name: &str) -> std::io::Result<()> {
     std::fs::remove_dir_all(&dir)
 }
 
-/// The text of a version folder's `INSTALLED` file, stamped now.
 pub fn installed_text(info: &Installed) -> String {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     format!(
@@ -186,8 +158,6 @@ pub fn installed_text(info: &Installed) -> String {
     )
 }
 
-/// Writes `files` (plain names) as the version folder `opt/name`: into `opt/.name.partial` first, `INSTALLED`
-/// beside them, everything read-only, then renamed into place. An existing folder of that name is kept (an error).
 pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &Installed) -> Result<PathBuf, String> {
     if !crate::manifest::plain_name(name.trim_start_matches('.')) || name.contains('/') {
         return Err(format!("bad version name {name:?}"));
@@ -224,8 +194,6 @@ pub fn put_version(opt: &Path, name: &str, files: &[(String, Vec<u8>)], info: &I
     Ok(dest)
 }
 
-/// Windows refuses to rename a folder while a file in it is open (access denied or a sharing violation): a virus
-/// scanner, the search indexer or a reader of the versions folder; such readers are gone within milliseconds.
 #[cfg(windows)]
 fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
     const ACCESS_DENIED: i32 = 5;
@@ -249,7 +217,6 @@ fn rename_into_place(stage: &Path, dest: &Path) -> std::io::Result<()> {
     std::fs::rename(stage, dest)
 }
 
-/// Points the link at `opt/name`; returns the version it pointed at before.
 pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, String> {
     let target_dir = opt.join(name);
     if !target_dir.join(exe_name()).is_file() {
@@ -287,9 +254,6 @@ pub fn activate(opt: &Path, link: &Path, name: &str) -> Result<Option<String>, S
     Ok(prev.filter(|p| p != name))
 }
 
-/// An installed version: a real folder of the versions folder holding `INSTALLED`. Never the link (on Windows the
-/// junction `current` lies in the versions folder), another link, or a staging folder (`.<name>.partial`); only
-/// [`list`] makes one, so [`prune`] and a rollback target name versions only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
     name: String,
@@ -302,12 +266,10 @@ impl Version {
         &self.name
     }
 
-    /// Whether the link points at it.
     pub fn is_active(&self) -> bool {
         self.active
     }
 
-    /// The `installed=` time of its `INSTALLED` file.
     pub fn installed(&self) -> &str {
         &self.installed
     }
@@ -324,7 +286,6 @@ impl Version {
     }
 }
 
-/// The installed versions, newest first (by their `installed=` line), with the active one marked.
 pub fn list(opt: &Path, link: &Path) -> Vec<Version> {
     let cur = active(link);
     let mut v: Vec<Version> = std::fs::read_dir(opt)
@@ -334,7 +295,6 @@ pub fn list(opt: &Path, link: &Path) -> Vec<Version> {
     v
 }
 
-/// Removes old versions: keeps the active one, `also` (the rollback target) and the `keep` newest others.
 pub fn prune(opt: &Path, link: &Path, keep: usize, also: Option<&str>) -> Vec<String> {
     let mut removed = vec![];
     let mut kept = 0;
@@ -353,8 +313,6 @@ pub fn prune(opt: &Path, link: &Path, keep: usize, also: Option<&str>) -> Vec<St
     removed
 }
 
-/// (b): puts `new` in place of the running `exe`, the running file renamed to `<exe>.old` beside it (Windows lets a
-/// running executable be renamed, not removed: it goes at the next start, [`clean_old`]). Restored on failure.
 pub fn replace_single(exe: &Path, new: &[u8]) -> Result<(), String> {
     let old = exe.with_file_name(format!("{}.old", exe.file_name().unwrap_or_default().to_string_lossy()));
     let fresh = exe.with_file_name(format!("{}.new", exe.file_name().unwrap_or_default().to_string_lossy()));
@@ -377,13 +335,11 @@ pub fn replace_single(exe: &Path, new: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// (b): the file a single-file update left (`<exe>.old`), removed at the next start.
 pub fn clean_old(exe: &Path) {
     let old = exe.with_file_name(format!("{}.old", exe.file_name().unwrap_or_default().to_string_lossy()));
     let _ = std::fs::remove_file(old);
 }
 
-/// (b) rollback: the `.old` file back in place of the executable (the newer one kept as `.new`).
 pub fn rollback_single(exe: &Path) -> Result<(), String> {
     let name = exe.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let old = exe.with_file_name(format!("{name}.old"));
@@ -400,7 +356,6 @@ pub fn rollback_single(exe: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Windows directory junctions (mount-point reparse points), without a shell (CLAUDE.md: no shell at run time).
 #[cfg(windows)]
 pub mod junction {
     use std::os::windows::ffi::OsStrExt;
@@ -425,7 +380,6 @@ pub mod junction {
         std::fs::symlink_metadata(p).is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
     }
 
-    /// Makes `link` a junction to the folder `target`.
     pub fn create(target: &Path, link: &Path) -> std::io::Result<()> {
         let target = std::fs::canonicalize(target)?;
         let t = target.as_os_str().to_string_lossy().into_owned();
@@ -450,7 +404,6 @@ pub mod junction {
                 let _ = std::fs::remove_dir(link);
                 return Err(e);
             }
-            // REPARSE_DATA_BUFFER, MountPointReparseBuffer: tag, length, reserved, 4 offsets/lengths, paths.
             let path_bytes = (subst.len() + 1 + print.len() + 1) * 2;
             let mut buf: Vec<u8> = vec![];
             buf.extend(IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
@@ -525,7 +478,6 @@ mod tests {
         }
         assert_eq!(activate(&opt, &link, "0.3.5-dddddddddddd").unwrap().as_deref(), Some("0.3.2-aaaaaaaaaaaa"));
         assert!(activate(&opt, &link, "9.9.9-none").is_err());
-        // Detect: the active version's executable is form (a); a copy elsewhere is (b); a cargo path is (c).
         let exe = opt.join("0.3.5-dddddddddddd/haetty");
         assert_eq!(
             detect(&exe, ""),
@@ -540,7 +492,6 @@ mod tests {
         std::fs::create_dir_all(cargo.parent().unwrap()).unwrap();
         std::fs::write(&cargo, b"x").unwrap();
         assert!(matches!(detect(&cargo, ""), Form::Dev(_)));
-        // A folder this user cannot write: (d).
         let ro = base.join("ro");
         std::fs::create_dir_all(&ro).unwrap();
         std::fs::write(ro.join("haetty"), b"x").unwrap();
@@ -549,12 +500,10 @@ mod tests {
             assert!(matches!(detect(&ro.join("haetty"), ""), Form::NoWrite(_)));
         }
         std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
-        // Prune: the active one, the rollback target and one more stay.
         let removed = prune(&opt, &link, 1, Some("0.3.2-aaaaaaaaaaaa"));
         let left: Vec<String> = list(&opt, &link).into_iter().map(|v| v.name).collect();
         assert!(left.contains(&"0.3.5-dddddddddddd".to_string()) && left.contains(&"0.3.2-aaaaaaaaaaaa".to_string()));
         assert_eq!(left.len(), 3, "{left:?} (removed {removed:?})");
-        // A real file at the link's place is not replaced.
         std::fs::remove_file(&link).unwrap();
         std::fs::write(&link, b"mine").unwrap();
         assert!(activate(&opt, &link, "0.3.5-dddddddddddd").is_err());
@@ -577,7 +526,6 @@ mod tests {
         assert_eq!(std::fs::read(&exe).unwrap(), b"old");
         clean_old(&exe);
         assert!(!base.join("haetty.old").exists());
-        // A failure leaves the old file in place.
         let missing = base.join("nope/haetty");
         assert!(replace_single(&missing, b"x").is_err());
         haetty_testkit::remove_dir_all(&base);

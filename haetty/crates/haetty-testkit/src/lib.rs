@@ -1,24 +1,3 @@
-//! Test isolation (a dev-dependency only; never in the binary): every path a
-//! test writes or removes must lie inside this run's own temporary
-//! directory, and that directory must not be, or lie inside, the user's real
-//! home or configuration: `HOME` (Windows `USERPROFILE`), `~/.config`,
-//! `~/.local`, `~/.claude`, `XDG_{CONFIG,DATA,STATE}_HOME`, `%APPDATA%`,
-//! `%LOCALAPPDATA%`, and the real ones a test guard script kept in
-//! `HAETTY_REAL_*` before it moved those variables into its run folder.
-//! Anything else panics before a byte is written.
-//!
-//! The run directory is `<base>/haetty-test-<pid>-<time>/`, where `<base>` is
-//! `HAETTY_TEST_TMP` when set (empty or not absolute = refused: a relative
-//! base would land wherever the test happens to run, e.g. the repository),
-//! else the system temporary
-//! directory on Unix and `%PUBLIC%\haetty-test` on Windows (the Windows temp
-//! directory is under `%LOCALAPPDATA%`). The real home and configuration
-//! directories are taken from the environment at the first call, before a
-//! test points `HOME` or `XDG_*` elsewhere — so call [`run_dir`] first.
-//!
-//! The same rules for scripts: `scripts/test-guard.sh` (Linux, Git Bash) and
-//! `scripts/test-guard.ps1` (PowerShell).
-
 use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -33,9 +12,6 @@ struct Guard {
 
 static GUARD: OnceLock<Guard> = OnceLock::new();
 
-/// Lexically absolute and normalised (`.`/`..` resolved, no symlink
-/// lookups, so not-yet-existing paths work); on Windows lower-cased with
-/// `\` separators.
 fn norm(p: &Path) -> PathBuf {
     let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir().unwrap_or_default().join(p) };
     let mut out = PathBuf::new();
@@ -60,7 +36,6 @@ fn inside(p: &Path, dir: &Path) -> bool {
     p == dir || p.starts_with(&dir)
 }
 
-/// The directories no test may write in (from the current environment).
 pub fn protected_dirs() -> Vec<PathBuf> {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let mut v = vec![];
@@ -88,8 +63,6 @@ pub fn protected_dirs() -> Vec<PathBuf> {
     v
 }
 
-/// Why `path` may not be written, given the protected directories and the
-/// run directory; `None` when it may.
 pub fn refusal(path: &Path, root: &Path, protected: &[PathBuf]) -> Option<String> {
     if path.as_os_str().is_empty() {
         return Some("empty path".into());
@@ -103,8 +76,6 @@ pub fn refusal(path: &Path, root: &Path, protected: &[PathBuf]) -> Option<String
     None
 }
 
-/// Why `HAETTY_TEST_TMP` cannot be the base: empty, or not absolute
-/// (`C:foo` and `\foo` are not absolute on Windows either).
 pub fn base_refusal(base: &Path) -> Option<String> {
     if base.as_os_str().is_empty() {
         return Some("HAETTY_TEST_TMP is set but empty".into());
@@ -145,12 +116,10 @@ fn guard() -> &'static Guard {
     })
 }
 
-/// This run's directory (created).
 pub fn root() -> &'static Path {
     &guard().root
 }
 
-/// A fresh directory `<run dir>/<name>` for one test (emptied if it exists).
 pub fn run_dir(name: &str) -> PathBuf {
     let d = check(&guard().root.join(name)).to_path_buf();
     if d.exists() {
@@ -160,7 +129,6 @@ pub fn run_dir(name: &str) -> PathBuf {
     d
 }
 
-/// Panics unless `path` may be written or removed by a test.
 pub fn check(path: &Path) -> &Path {
     let g = guard();
     if let Some(why) = refusal(path, &g.root, &g.protected) {
@@ -169,15 +137,10 @@ pub fn check(path: &Path) -> &Path {
     path
 }
 
-/// `std::fs::remove_dir_all` after [`check`]; a missing directory is fine.
 pub fn remove_dir_all(path: &Path) {
     let _ = std::fs::remove_dir_all(check(path));
 }
 
-/// Makes `c` start its shell with nothing of the person's: `HOME` (and `ZDOTDIR`, `XDG_CONFIG_HOME`, `USERPROFILE`) in
-/// `dir`, `SHELL` the plain `/bin/sh`, `CLAUDE_CONFIG_DIR` in `dir`, and no `ENV` or `BASH_ENV`. A shell started by
-/// `script`, `bash` or `zsh` reads its start files from `HOME` (`.zshenv` always): the person's can put the folder of
-/// the installed claude first on `PATH`, and a test would then start the real Claude Code (pauli, 2026-12-12).
 pub fn isolated<'a>(c: &'a mut std::process::Command, dir: &Path) -> &'a mut std::process::Command {
     let home = check(&dir.join("home")).to_path_buf();
     std::fs::create_dir_all(&home).expect("test isolation: creating the isolated home");
@@ -195,8 +158,6 @@ pub fn isolated<'a>(c: &'a mut std::process::Command, dir: &Path) -> &'a mut std
     c
 }
 
-/// Waits for `child` at most `limit`; past it the child is killed and the test fails with `what`. A test that starts
-/// a program that may wait for input (a real Claude Code started by mistake) ends instead of hanging the gate.
 pub fn output_within(child: std::process::Child, limit: std::time::Duration, what: &str) -> std::process::Output {
     let id = child.id();
     let (tx, rx) = std::sync::mpsc::channel();
@@ -233,16 +194,12 @@ mod tests {
         assert!(refusal(&home.join(".local/share/applications/x.desktop"), &root, &protected).is_some());
         assert!(refusal(&home.join(".claude/settings.json"), &root, &protected).is_some());
         assert!(refusal(Path::new(""), &root, &protected).is_some(), "empty variable");
-        // The base itself: empty or relative (a path whose separators a
-        // shell ate, e.g. `C:UserssomeoneTemp`) is refused.
         assert!(base_refusal(Path::new("")).is_some());
         assert!(base_refusal(Path::new("C:UserssomeoneAppDataLocalTempx")).is_some());
         assert!(base_refusal(Path::new("haetty-test")).is_some());
         assert!(base_refusal(&root).is_none());
-        // A run directory inside the home is refused even for its own files.
         let bad_root = home.join("tmp/run");
         assert!(refusal(&bad_root.join("x"), &bad_root, &protected).is_some());
-        // Our own run directory works and is outside every protected one.
         let d = run_dir("self-test");
         std::fs::write(d.join("f"), "x").unwrap();
         assert!(protected_dirs().iter().all(|p| !inside(&d, p)));

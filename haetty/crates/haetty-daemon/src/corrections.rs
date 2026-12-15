@@ -1,7 +1,3 @@
-//! Correction candidates and "caught by" lines (stage PL, DESIGN.md §13): what the hooks already report, read once
-//! more for the moments the person probably corrected Claude. A candidate is a mark on the tab, never a record; the
-//! person's note is written by the GUI or `haetty lesson add`.
-
 use haetty_cc::correct::Candidate;
 use haetty_cc::json::Json;
 use haetty_cc::lessons;
@@ -9,9 +5,7 @@ use haetty_proto::wire::Correction;
 
 use crate::Daemon;
 
-/// A candidate's mark goes after this many further turns.
 const MARK_TURNS: u32 = 3;
-/// Files larger than this are not compared (a person's edit of them is not seen).
 const MAX_READ: u64 = 512 * 1024;
 
 fn read_small(path: &str) -> Option<String> {
@@ -26,7 +20,6 @@ fn wire(c: Candidate) -> Correction {
     Correction { kind: c.kind.as_str().to_string(), file: c.file, lines: c.lines, evidence: c.evidence, at_ms: c.at_ms }
 }
 
-/// Whether `name` occurs in `text` as a whole word (no letter, digit, `_`, `-`, `.` or `/` on either side).
 pub(crate) fn names(text: &str, name: &str) -> bool {
     let part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '/');
     !name.is_empty()
@@ -35,7 +28,6 @@ pub(crate) fn names(text: &str, name: &str) -> bool {
         })
 }
 
-/// The groups whose encoded lessons name a check that `text` names (L4: by the name only, never a guess).
 pub(crate) fn caught(book: &lessons::Book, text: &str) -> Vec<(String, String)> {
     let mut out: Vec<(String, String)> = vec![];
     for l in book.lessons().filter(|l| l.state == lessons::State::Encoded) {
@@ -49,7 +41,6 @@ pub(crate) fn caught(book: &lessons::Book, text: &str) -> Vec<(String, String)> 
 }
 
 impl Daemon {
-    /// After a hook event of `sid`: its correction signals, the mark's age, and a failed command's "caught by".
     pub(crate) fn corrections(&mut self, sid: &str, event: &str, json: &str, ts_ms: u64) {
         let Ok(j) = Json::parse(json) else { return };
         let Some(s) = self.sessions.get_mut(sid) else { return };

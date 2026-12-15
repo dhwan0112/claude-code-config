@@ -1,7 +1,3 @@
-//! Emoji presentation (UTS #51): whether a character is drawn as a colour
-//! emoji by default, and the variation selectors that override it.
-
-/// Text or emoji presentation of a character.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Presentation {
     Text,
@@ -9,10 +5,6 @@ pub enum Presentation {
 }
 
 impl Presentation {
-    /// Presentation of a cell's text: VS16 (U+FE0F) asks for emoji, VS15
-    /// (U+FE0E) for text, otherwise the first character's default
-    /// (`Emoji_Presentation`). libghostty-vt keeps the selector in the cell
-    /// text (`haetty-core` test `variation_selectors_stay_in_cell_text`).
     pub fn of(text: &str) -> Presentation {
         if text.contains('\u{fe0f}') {
             Presentation::Emoji
@@ -26,7 +18,6 @@ impl Presentation {
     }
 }
 
-/// `Emoji_Presentation=Yes`: drawn as emoji without a variation selector.
 pub fn emoji_by_default(c: char) -> bool {
     let c = c as u32;
     EMOJI_PRESENTATION
@@ -42,8 +33,6 @@ pub fn emoji_by_default(c: char) -> bool {
         .is_ok()
 }
 
-/// `Emoji_Presentation=Yes` ranges from Unicode 16.0 `emoji-data.txt`
-/// (289 entries merged into 80 ranges, 640 bytes).
 #[rustfmt::skip]
 const EMOJI_PRESENTATION: [(u32, u32); 80] = [
     (0x231A, 0x231B), (0x23E9, 0x23EC), (0x23F0, 0x23F0), (0x23F3, 0x23F3), (0x25FD, 0x25FE), (0x2614, 0x2615),
@@ -69,20 +58,17 @@ mod tests {
 
     #[test]
     fn defaults_and_variation_selectors() {
-        // Text by default — what Claude Code draws in its status line.
         for c in ['\u{23f8}', '\u{26a0}', '\u{2714}', '\u{2713}', '\u{25cf}', 'A', '한'] {
             assert!(!emoji_by_default(c), "{c}");
             assert_eq!(Presentation::of(&c.to_string()), Presentation::Text);
             assert_eq!(Presentation::of(&format!("{c}\u{fe0f}")), Presentation::Emoji);
         }
-        // Emoji by default.
         for c in ['\u{231a}', '\u{2705}', '\u{274c}', '\u{1f600}', '\u{1fae8}'] {
             assert!(emoji_by_default(c), "{c}");
             assert_eq!(Presentation::of(&c.to_string()), Presentation::Emoji);
             assert_eq!(Presentation::of(&format!("{c}\u{fe0e}")), Presentation::Text);
         }
         assert_eq!(Presentation::of(""), Presentation::Text);
-        // Sorted and disjoint, so the binary search is valid.
         assert!(EMOJI_PRESENTATION.windows(2).all(|w| w[0].1 < w[1].0));
         assert!(EMOJI_PRESENTATION.iter().all(|&(lo, hi)| lo <= hi));
     }

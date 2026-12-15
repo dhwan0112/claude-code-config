@@ -1,5 +1,3 @@
-# Sourced: isolated Claude Code environment (no login, onboarding done, project trusted).
-# Strips the parent's Claude Code markers so the child is not treated as a child session.
 for v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${v%=}"; done
 [ -n "${HAETTY_RUN:-}" ] || { echo "claude-home.sh: no HAETTY_RUN (scripts/test-guard.sh first)" >&2; exit 3; }
 export CCHOME=$HAETTY_RUN/cchome

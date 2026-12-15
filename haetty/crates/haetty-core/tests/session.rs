@@ -1,8 +1,3 @@
-//! End-to-end tests: a real child in a real PTY, the real libghostty-vt
-//! engine. The test programs are python3 and sh; on Windows the sh scripts
-//! have Windows PowerShell counterparts that run in a ConPTY; of the tests
-//! with the python3 probe, OSC 7501's has one too (`helpers/osc7501.ps1`).
-
 use std::time::{Duration, Instant};
 
 use haetty_core::*;
@@ -11,14 +6,10 @@ use haetty_testkit::platform::{os, shell};
 #[cfg(unix)]
 const PROBE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/helpers/probe.py");
 
-/// Windows: what every PowerShell script here starts with. `w` writes its text to the console as it is (escape
-/// sequences too), `val` gives a variable's value or `unset`; `$e`, `$a` and `$st` are ESC, BEL and ST.
 const PS: &str = "$e = [char]27; $a = [char]7; $st = \"$e\" + [char]92; \
      [Console]::OutputEncoding = [Text.Encoding]::UTF8; function w($t) { [Console]::Write($t) }; \
      function val($n) { $x = [Environment]::GetEnvironmentVariable($n); if ($null -eq $x) { 'unset' } else { $x } }; ";
 
-/// The command line of the script `unix` under `sh -c`; on Windows of `windows` under Windows PowerShell, after
-/// [`PS`].
 fn sh(unix: &str, windows: &str) -> Vec<String> {
     let (program, mut args) = shell(os(unix, &format!("{PS}{windows}")));
     args.insert(0, program);
@@ -29,7 +20,6 @@ fn command<S: AsRef<str>>(args: &[S]) -> CommandSpec {
     CommandSpec::new(args[0].as_ref()).args(args[1..].iter().map(|a| a.as_ref()))
 }
 
-/// A session's configuration whose ConPTY files (Windows) go to the test run's directory, not `%LOCALAPPDATA%`.
 fn config(command: CommandSpec) -> SessionConfig {
     let conpty_dir = cfg!(windows).then(|| haetty_testkit::root().join("conpty"));
     SessionConfig { pty: PtyOptions { conpty_dir, ..Default::default() }, ..SessionConfig::new(command) }
@@ -41,8 +31,6 @@ fn spawn<S: AsRef<str>>(args: &[S], cols: u16, rows: u16) -> Session {
     Session::spawn(cfg).expect("spawn")
 }
 
-/// Wait until the screen contains `text`, draining events. Returns the events
-/// seen while waiting.
 fn wait_text(s: &Session, text: &str, timeout: Duration) -> Vec<SessionEvent> {
     let end = Instant::now() + timeout;
     let mut seen = vec![];
@@ -73,25 +61,21 @@ fn line_with(s: &Session, prefix: &str) -> String {
         .unwrap_or_else(|| panic!("no line starting with {prefix:?}"))
 }
 
-/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
 #[cfg(unix)]
 #[test]
 fn answers_startup_queries() {
     let s = spawn(&["python3", PROBE, "queries"], 100, 30);
     wait_text(&s, "DONE", Duration::from_secs(20));
     assert_eq!(line_with(&s, "XTVERSION="), format!("XTVERSION=\\eP>|{XTVERSION}\\e\\"));
-    // Synchronized output is supported (2 = currently reset).
     assert_eq!(line_with(&s, "DECRQM_2026="), "DECRQM_2026=\\e[?2026;2$y");
     assert_eq!(line_with(&s, "KITTY_Q="), "KITTY_Q=\\e[?0u");
     assert_eq!(line_with(&s, "KITTY_AFTER_PUSH="), "KITTY_AFTER_PUSH=\\e[?1u");
     assert_eq!(line_with(&s, "SIZE_CELLS="), "SIZE_CELLS=\\e[8;30;100t");
     assert_eq!(line_with(&s, "COLOR_SCHEME="), "COLOR_SCHEME=\\e[?997;1n");
-    // The default theme's background (IBM 5153 CGA).
     assert_eq!(line_with(&s, "OSC11_BG="), "OSC11_BG=\\e]11;rgb:1414/1414/1414\\e\\");
     assert!(line_with(&s, "DA1=").starts_with("DA1=\\e[?62;"));
 }
 
-/// Unix: the probe is a python3 program on termios; the Windows counterpart follows.
 #[cfg(unix)]
 #[test]
 fn osc_7501_is_answered_and_reported_only_when_turned_on() {
@@ -126,10 +110,6 @@ fn osc_7501_is_answered_and_reported_only_when_turned_on() {
     }
 }
 
-/// Windows: the same through the embedded OpenConsole, the console host haetty ships: each record reaches the engine
-/// byte for byte (BEL and ST ends) and the probe's answer reaches the program ahead of DA1's. Windows' own console
-/// host passes the records too but answers DA1 itself and drops the answer (`docs/pitfalls.md`), so the test names
-/// the embedded host.
 #[cfg(windows)]
 #[test]
 fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when_turned_on() {
@@ -188,7 +168,6 @@ fn osc_7501_through_the_embedded_console_host_is_answered_and_reported_only_when
     }
 }
 
-/// Unix only: the probe is a python3 program on termios; it has no Windows counterpart here.
 #[cfg(unix)]
 #[test]
 fn encodes_keys_mouse_paste_focus() {
@@ -220,9 +199,6 @@ fn encodes_keys_mouse_paste_focus() {
     wait_text(&s, "DONE", Duration::from_secs(5));
 }
 
-/// Windows: a console program that reads keys (`Console.ReadKey`, as Claude Code's folder-trust question is answered)
-/// gets the keypad's navigation keys as the navigation keys, on both engines; a keypad digit that types nothing
-/// (Num Lock off, the physical key alone) reaches it as no key at all.
 #[cfg(windows)]
 #[test]
 fn keypad_navigation_keys_reach_a_console_program_as_navigation_keys() {
@@ -263,7 +239,6 @@ fn osc_events_title_notification_progress_bell() {
         r#"w "${e}]0;my title${a}${e}]9;needs input${a}${e}]777;notify;T;B${st}${e}]9;4;1;40${a}${a}"; 'end'"#;
     let s = spawn(&sh(script, windows), 40, 5);
     let evs = wait_text(&s, "end", Duration::from_secs(5));
-    // Give queued events a moment.
     let mut evs = evs;
     while let Ok(e) = s.events.recv_timeout(Duration::from_millis(200)) {
         evs.push(e);
@@ -283,10 +258,8 @@ fn osc_events_title_notification_progress_bell() {
     assert_eq!(s.handle.snapshot().unwrap().title, "my title");
 }
 
-/// Windows: the watch is longer, as Windows PowerShell starts slower than sh.
 #[test]
 fn synchronized_output_holds_wakeups() {
-    // Begin a synchronized update, draw, wait 400 ms, end it.
     let script = r#"sleep 0.3; printf '\033[?2026hhalf'; sleep 0.4; printf ' done\033[?2026l'; sleep 0.5"#;
     let windows = r#"Start-Sleep -Milliseconds 300; w "${e}[?2026hhalf"; Start-Sleep -Milliseconds 400; w " done${e}[?2026l"; Start-Sleep -Milliseconds 500"#;
     let s = spawn(&sh(script, windows), 40, 5);
@@ -295,8 +268,7 @@ fn synchronized_output_holds_wakeups() {
     while t0.elapsed() < Duration::from_millis(if cfg!(windows) { 4000 } else { 1100 }) {
         if let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(20)) {
             wakeups.push(t0.elapsed());
-            let snap = s.handle.snapshot().unwrap(); // re-arm
-                                                     // Never show the half-drawn frame through a wakeup.
+            let snap = s.handle.snapshot().unwrap();
             assert!(!(snap.contains("half") && !snap.contains("done")), "half frame exposed at {:?}", t0.elapsed());
         }
     }
@@ -304,12 +276,8 @@ fn synchronized_output_holds_wakeups() {
     assert!(!wakeups.is_empty());
 }
 
-/// Windows: the watch is longer, as Windows PowerShell starts slower than sh, and the child sleeps past it, so that
-/// a redraw at the child's end cannot count. PowerShell's start alone takes longer than the lower bound, which
-/// therefore says little there.
 #[test]
 fn sync_timeout_forces_redraw() {
-    // An application that never ends the update must not freeze the screen.
     let script = r#"printf '\033[?2026hstuck'; sleep 2"#;
     let mut cfg = config(command(&sh(script, r#"w "${e}[?2026hstuck"; Start-Sleep 8"#)));
     cfg.size = GridSize::new(40, 5);
@@ -335,7 +303,6 @@ fn resize_reaches_child() {
     let s = spawn(&sh("stty size; read x; stty size; sleep 0.2", windows), 50, 10);
     wait_text(&s, "10 50", Duration::from_secs(5));
     s.handle.resize(GridSize::new(70, 20));
-    // Let the resize land before the child asks again.
     let _ = s.handle.snapshot();
     s.handle.write(b"\r".to_vec());
     wait_text(&s, "20 70", Duration::from_secs(5));
@@ -358,12 +325,8 @@ fn cell_attributes_and_wide_chars() {
     assert_eq!(snap.cell(3, 0).unwrap().text, "x");
 }
 
-/// Variation selectors stay in the cell text (the renderer picks text or
-/// emoji presentation from them). Row 0 without, row 1 with grapheme
-/// clustering (mode 2027).
 #[test]
 fn variation_selectors_stay_in_cell_text() {
-    // ⏸ VS16, ⚠ VS15.
     let script = r#"printf 'A\342\217\270\357\270\217B\342\232\240\357\270\216C\n\033[?2027hA\342\217\270\357\270\217B\342\232\240\357\270\216C\nEND\n'; sleep 0.3"#;
     let windows = r#"$t = "A$([char]0x23F8)$([char]0xFE0F)B$([char]0x26A0)$([char]0xFE0E)C"; w "$t`n${e}[?2027h$t`nEND`n"; Start-Sleep -Milliseconds 300"#;
     let s = spawn(&sh(script, windows), 20, 4);
@@ -374,7 +337,6 @@ fn variation_selectors_stay_in_cell_text() {
         eprintln!("row {y}: {:?}", row.iter().map(|c| (c.text.clone(), c.width)).collect::<Vec<_>>());
         let pause = row.iter().find(|c| c.text.starts_with('\u{23f8}')).expect("⏸ cell");
         assert_eq!(pause.text, "\u{23f8}\u{fe0f}");
-        // VS16 widens the cell only with mode 2027 (libghostty-vt 0.2.2).
         assert_eq!(pause.width, if y == 0 { Width::Narrow } else { Width::Wide });
         let warn = row.iter().find(|c| c.text.starts_with('\u{26a0}')).expect("⚠ cell");
         assert_eq!(warn.text, "\u{26a0}\u{fe0e}");
@@ -386,7 +348,6 @@ fn reports_exit_and_strips_tmux_env() {
     let windows = r#""TMUX=$(val TMUX) TERM=$env:TERM"; exit 3"#;
     let spec = command(&sh("echo TMUX=${TMUX-unset} TERM=$TERM; exit 3", windows)).env("TMUX", "/tmp/fake,1,0");
     let mut cfg = config(spec);
-    // An explicit TMUX from the caller wins over the default removal...
     cfg.size = GridSize::new(60, 4);
     let s = Session::spawn(cfg).unwrap();
     let end = Instant::now() + Duration::from_secs(5);
@@ -399,7 +360,6 @@ fn reports_exit_and_strips_tmux_env() {
     assert_eq!(status.unwrap().code, Some(3));
     assert!(s.handle.snapshot().unwrap().contains("TMUX=/tmp/fake,1,0 TERM=xterm-256color"));
 
-    // ...and without it, TMUX is removed.
     std::env::set_var("TMUX", "/tmp/outer,1,0");
     let windows = r#""TMUX=$(val TMUX)"; Start-Sleep -Milliseconds 200"#;
     let s = spawn(&sh("echo TMUX=${TMUX-unset}; sleep 0.2", windows), 60, 4);
@@ -408,7 +368,6 @@ fn reports_exit_and_strips_tmux_env() {
 
 #[test]
 fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
-    // Inherited from the environment haetty runs in (a Claude Code shell): removed in the child...
     std::env::set_var("CLAUDE_CODE_CHILD_SESSION", "1");
     std::env::set_var("CLAUDE_PID", "1");
     let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)/$(val CLAUDE_PID)"; Start-Sleep -Milliseconds 200"#;
@@ -416,7 +375,6 @@ fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
     wait_text(&s, "M=unset/unset", Duration::from_secs(5));
     std::env::remove_var("CLAUDE_CODE_CHILD_SESSION");
     std::env::remove_var("CLAUDE_PID");
-    // ...and a value the caller sets itself wins, as TMUX does.
     let windows = r#""M=$(val CLAUDE_CODE_CHILD_SESSION)"; Start-Sleep -Milliseconds 200"#;
     let mut cfg = config(
         command(&sh("echo M=${CLAUDE_CODE_CHILD_SESSION-unset}; sleep 0.2", windows))
@@ -427,10 +385,8 @@ fn child_markers_of_a_claude_code_parent_are_not_passed_on() {
     wait_text(&s, "M=explicit", Duration::from_secs(5));
 }
 
-/// Windows: the shell is cmd (it starts fast enough for the three seconds) and the job a `ping` on the same console.
 #[test]
 fn exit_reported_even_if_pty_stays_open() {
-    // A background job inherits the PTY and outlives the shell.
     #[cfg(unix)]
     let s = spawn(&["sh", "-c", "sleep 5 & echo started; exit 7"], 40, 4);
     #[cfg(windows)]
@@ -445,9 +401,6 @@ fn exit_reported_even_if_pty_stays_open() {
     assert_eq!(status.expect("no exit event").code, Some(7));
 }
 
-/// A theme reaches the engine: OSC 4 (colours 0–15 from the theme, 16–255
-/// xterm's), OSC 10/11/12 answer with its values, and cells coloured by
-/// palette number (SGR 31/91, 38;5;N) come out in the theme's colours.
 #[test]
 fn theme_answers_colour_queries_and_colours_cells() {
     let t = theme::Theme::builtin("IBM 5153 CGA").unwrap();
@@ -504,9 +457,6 @@ fn theme_answers_colour_queries_and_colours_cells() {
     assert_eq!((snap.default_fg, snap.default_bg, snap.cursor_color), (t.foreground, t.background, t.cursor_color));
 }
 
-/// A theme change while the session runs: text already on the screen in
-/// palette colours takes the new colours, the default colours change, and
-/// queries after the change answer with the new values.
 #[test]
 fn theme_change_while_running() {
     let classic = theme::Theme::builtin("haetty classic").unwrap();

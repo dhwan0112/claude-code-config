@@ -1,15 +1,8 @@
-//! The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the right, the terminal's own
-//! background, a 1 px low-contrast line on its left, no boxes. Sections top to bottom: Lead (session, model and effort,
-//! context, limits, cost), Agents, Files, Workers, Log, and a footer (folder and branch, last update). A shell tab:
-//! its folder, branch and git change summary, then the same Workers and Log. Greys only; an agent waiting for a
-//! permission answer gets the colour-9 `?`, usage at 80 % / 95 % the state colours of §2.2. Nothing blinks.
-
 use haetty_core::{Cell, Rgb};
 use haetty_proto::wire::{ClaudeInfo, LogEvent, Worker};
 
 use crate::ui::{blank, fit, fit_left, put, width, Greys};
 
-/// A section that folds (the Lead and the footer do not).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Section {
     Agents,
@@ -51,33 +44,21 @@ impl Section {
     }
 }
 
-/// What a click on a sidebar row (or Enter on it in the overlay) does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Hit {
     Fold(Section),
-    /// The agent's record (its id).
     Agent(String),
-    /// The worker's tab (its session id).
     Worker(String),
-    /// The file's diff (its path).
     File(String),
-    /// The worker's open `haetty ask` (its session id): Enter writes the answer.
     Answer(String),
-    /// The correction mark: the note line (stage PL).
     Note,
-    /// The Lessons overlay (stage PL).
     Lessons,
-    /// A task's summary file, shown read-only (its path).
     Summary(String),
-    /// The session browser (stage P4): the top line.
     Sessions,
-    /// The Connections screen (stage P5).
     Connections,
-    /// The Processes overlay (stage TM).
     Processes,
 }
 
-/// One orchestrator task (DESIGN.md §8): its line, the agents running in its worker tab, its tab's session.
 #[derive(Clone, Debug, Default)]
 pub struct WorkerRow {
     pub text: String,
@@ -86,16 +67,11 @@ pub struct WorkerRow {
     pub blockers: Option<String>,
     pub next: Option<String>,
     pub tokens: Option<String>,
-    /// The first line of the worker's open `haetty ask`.
     pub question: Option<String>,
-    /// The summary a hand-over or an encode started from (its file).
     pub summary: Option<String>,
-    /// The machine of a worker made elsewhere (stage R7), shown dim at the row's end.
     pub host: Option<String>,
 }
 
-/// The Lessons section (stage PL): counts read from the files, the groups waiting to be encoded, the reasons of their
-/// workers that did not verify.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LessonsModel {
     pub summary: String,
@@ -107,45 +83,29 @@ pub use haetty_proto::query::GitSummary;
 
 pub struct Model<'a> {
     pub claude: Option<&'a ClaudeInfo>,
-    /// The tab's folder (`~` for the home folder) and git branch; `root` the folder as given (file paths under it are
-    /// shown relative to it).
     pub folder: String,
     pub root: String,
     pub branch: Option<String>,
     pub git: Option<&'a GitSummary>,
     pub workers: &'a [WorkerRow],
     pub log: &'a [LogEvent],
-    /// `claude` runs in the tab without haetty's integration (stage PH, H1).
     pub unintegrated: bool,
-    /// Windows: `haetty-headless.exe` is not beside `haetty.exe`, so shell tabs have no `claude` proxy (stage PW, W4).
     pub proxy_missing: bool,
     pub folded: &'a [Section],
-    /// Sections the settings turned off.
     pub hidden: &'a [Section],
     pub tokens: Option<&'a str>,
     pub now_ms: u64,
     pub lessons: Option<&'a LessonsModel>,
-    /// What Claude Code has connected for the tab's project (stage P5); None until read.
     pub tools: Option<&'a haetty_cc::toolset::Toolset>,
-    /// The tab has a correction candidate no note followed yet: a dim mark on its first line (stage PL).
     pub mark: bool,
-    /// The keyboard selection while the sidebar has the keyboard (over a narrow window, or docked after Ctrl+Shift+E):
-    /// an index into the returned hits, drawn as a `›` before the row and the row in the normal grey.
     pub selected: Option<usize>,
     pub keys: bool,
-    /// An SSH tab's host (stage P6): the lead names it, and that the remote program has no integration.
     pub host: Option<&'a str>,
-    /// The tab is a session of that host's haetty daemon (stage R2): the integration comes through the bridge.
     pub bridged: bool,
-    /// An SSH tab's program reported its state with OSC 7501 (stage T1·P-R1): its marks come from that.
     pub status_only: bool,
-    /// The tab's process count the Processes overlay last read (stage TM), and how long ago when it is closed.
     pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
-/// The docked sidebar's columns (with its line), or 0 (DESIGN.md §13.3): `sidebar = auto`, shown by the person, and a
-/// window of at least `min_cols` (and room for 40 terminal columns). Its inputs are the window and the settings only —
-/// never a tab or an event — so a tab's terminal size changes only when the person resizes the window or toggles it.
 pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> u16 {
     if auto && shown && window_cols >= min_cols.max(width + 40) {
         width.min(window_cols.saturating_sub(40))
@@ -154,10 +114,8 @@ pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, show
     }
 }
 
-/// Finished agents shown before "+ N earlier".
 pub const SHOWN_DONE: usize = 6;
 
-/// The model's short name: `claude-haiku-5-5` → `haiku`.
 pub fn short_model(m: &str) -> String {
     let m = m.strip_prefix("claude-").unwrap_or(m);
     m.split(['-', ' ', '[']).next().unwrap_or(m).to_ascii_lowercase()
@@ -185,7 +143,6 @@ impl Out {
         self.y < self.rows.len()
     }
 
-    /// One row: `left` at the content's start, `right` right-aligned; `None` when out of rows.
     fn line(&mut self, indent: usize, left: &[(&str, Rgb, bool)], right: Option<(&str, Rgb)>, hit: Option<Hit>) {
         if !self.room() {
             return;
@@ -219,7 +176,6 @@ impl Out {
     }
 }
 
-/// The sidebar's rows (`w` columns, the first is the line; `h` rows) and what each clickable row does.
 pub fn start(hits: &[(usize, Hit)]) -> usize {
     usize::from(hits.len() > 1 && matches!(hits.first(), Some((_, Hit::Sessions))))
 }
@@ -235,7 +191,6 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
     if w < 12 || h == 0 {
         return (o.rows, o.hits);
     }
-    // The footer takes the last rows: folder and branch, the last update.
     let footer = usize::from(h >= 8) + usize::from(m.claude.is_some_and(|c| c.updated_ms > 0) && h >= 12);
     let body = h - footer;
     o.rows.truncate(body);
@@ -360,8 +315,6 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
     }
     let mut rows = o.rows;
     let hits = o.hits;
-    // Footer.
-    // The last part keeps its room; earlier parts are cut on the left into what is left.
     let mut foot = |text: &[(&str, Rgb)]| {
         let mut r = vec![blank(g.normal, g.bg); w];
         r[0] = Cell { text: "│".into(), ..blank(g.bar, g.bg) };
@@ -391,14 +344,12 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
     (rows, hits)
 }
 
-/// The MCP servers listed by name in the Tools section; the rest are counted.
 const TOOLS_SHOWN: usize = 4;
 
 fn tools_empty(t: &haetty_cc::toolset::Toolset) -> bool {
     t.servers.is_empty() && t.skills + t.commands + t.agents + t.plugins == 0 && t.hooks.is_empty()
 }
 
-/// The Tools section's count: "3 MCP · 12 skills".
 pub fn tools_count(t: &haetty_cc::toolset::Toolset) -> String {
     format!("{} MCP · {} skills", t.servers.len(), t.skills)
 }
@@ -478,7 +429,6 @@ fn lead(o: &mut Out, c: &ClaudeInfo, m: &Model) {
     }
 }
 
-/// The inbox line of a Claude Code tab (stage PT), when there is something to say.
 pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
     let from = |s: &str| if s.is_empty() { String::new() } else { format!(" · from {s}") };
     if !m.receive {
@@ -493,7 +443,6 @@ pub fn inbox(m: &haetty_proto::wire::MessageMarks) -> Option<String> {
     (!m.last_from.is_empty()).then(|| format!("last from {}", m.last_from))
 }
 
-/// A shell tab's git changes, only inside a repository (a branch is known or files changed).
 fn git_line(o: &mut Out, m: &Model) {
     let g = o.g;
     if let Some(gs) = m.git.filter(|gs| m.branch.is_some() || !gs.files.is_empty()) {
@@ -548,7 +497,6 @@ fn shell_lead(o: &mut Out, m: &Model) {
     }
 }
 
-/// The Agents section: a header with the counts, running agents (tree order), the newest finished, "+ N earlier".
 fn agents(o: &mut Out, w: &[Worker], folded: bool, now_ms: u64) {
     let g = o.g;
     let tree = haetty_cc::agents::tree(w);
@@ -568,7 +516,6 @@ fn agents(o: &mut Out, w: &[Worker], folded: bool, now_ms: u64) {
     if folded {
         return;
     }
-    // Finished ones newest first (the table is), within their tree order only for the shown ones.
     let mut newest: Vec<&Worker> = done.clone();
     newest.sort_by_key(|a| std::cmp::Reverse(a.ended_ms));
     let shown: Vec<&str> = newest.iter().take(SHOWN_DONE).map(|a| a.id.as_str()).collect();
@@ -607,7 +554,6 @@ fn agent_row(o: &mut Out, a: &Worker, now_ms: u64) {
     if a.worktree {
         tags.push_str(" wt");
     }
-    // Running: the current tool and target, else the call's description; finished: its STATUS, else its calls.
     let detail = if a.ended_ms.is_none() {
         match (a.tool.is_empty(), a.target.is_empty()) {
             (true, _) => a.description.clone(),
@@ -622,9 +568,7 @@ fn agent_row(o: &mut Out, a: &Worker, now_ms: u64) {
         String::new()
     };
     let kc = if a.ended_ms.is_some() { g.dim } else { g.normal };
-    // The detail is cut from the left (a file name's end stays).
     let used = 2 + indent + width(tree) + 2 + width(kind) + 1 + width(&model) + width(&tags) + 1 + width(&elapsed) + 2;
-    // The tool's name stays; its target (or a description) is cut on the left into the room left.
     let room = o.w.saturating_sub(used + 1);
     let detail = if detail.is_empty() {
         detail
@@ -650,7 +594,6 @@ fn agent_row(o: &mut Out, a: &Worker, now_ms: u64) {
     );
 }
 
-/// A Log line: (what, how long ago).
 fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
     let f = |k: &str| e.fields.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str()).unwrap_or("");
     let t = match e.kind.as_str() {
@@ -821,15 +764,12 @@ mod tests {
         assert!(t.contains("src/very/long/path/main.rs") && t.contains("+12 -3"), "relative to the folder: {t}");
         assert!(t.contains("~/projects/demo:main"), "{t}");
         assert!(t.contains("updated 4s ago"), "{t}");
-        // The nested one right after its parent.
         let lines: Vec<&str> = t.lines().collect();
         let p = lines.iter().position(|l| l.contains("general-purpose")).unwrap();
         assert!(lines[p + 1].contains("└"), "{t}");
-        // Clickable: the section titles, the agents, the file.
         assert!(hits.iter().any(|(_, h)| *h == Hit::Fold(Section::Agents)));
         assert_eq!(hits.iter().filter(|(_, h)| matches!(h, Hit::Agent(_))).count(), 5);
         assert!(hits.iter().any(|(_, h)| matches!(h, Hit::File(p) if p.ends_with("main.rs"))));
-        // Every row is the sidebar's width.
         assert!(rows.iter().all(|r| r.len() == 42) && rows.len() == 30);
     }
 

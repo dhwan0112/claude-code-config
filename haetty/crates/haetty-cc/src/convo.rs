@@ -1,9 +1,3 @@
-//! Claude Code's conversations as a list (stage P4): one entry per transcript `<projects>/<key>/<id>.jsonl`, with
-//! what a row of the session browser shows. Transcripts are only read, and only what grew since the last read
-//! (keyed by size and modification time; a file that shrank is read again from the start). Of the content only the
-//! names and the start of the first prompt are kept. The transcript format is Claude Code's internal one: every field
-//! is optional, unknown records are skipped, a line that does not parse is counted.
-
 use crate::json::Json;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
@@ -33,20 +27,14 @@ pub struct Conversation {
     pub last_message: String,
     pub bad_lines: u32,
     pub agents: u32,
-    /// For a transcript that names no working directory: the one of the newest conversation in its folder that does
-    /// (filled by the index, never saved).
     pub folder_project: String,
 }
 
 impl Conversation {
-    /// The name Claude Code's own picker shows first: the name given with `/rename` or `-n`, the generated title,
-    /// else the start of the first prompt.
     pub fn name(&self) -> &str {
         [&self.custom_title, &self.ai_title, &self.prompt].into_iter().find(|s| !s.is_empty()).map_or("", |s| s)
     }
 
-    /// The project folder: the working directory the conversation started in, else that of its transcript folder's
-    /// other conversations, else the folder's key.
     pub fn project(&self) -> String {
         if !self.cwd.is_empty() {
             return self.cwd.clone();
@@ -57,7 +45,6 @@ impl Conversation {
         self.path.parent().and_then(|p| p.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
     }
 
-    /// The project as two conversations' projects are compared (`folder_key`).
     pub fn group_key(&self) -> String {
         folder_key(&self.project())
     }
@@ -131,7 +118,6 @@ impl Conversation {
         self.last_ms = self.last_ms.max(ms);
     }
 
-    /// Reads what was appended since `offset`, up to the last complete line.
     fn read_more(&mut self) -> std::io::Result<()> {
         let mut f = std::fs::File::open(&self.path)?;
         f.seek(SeekFrom::Start(self.offset))?;
@@ -149,9 +135,6 @@ impl Conversation {
     }
 }
 
-/// A folder path as two spellings of one folder are compared. A path that is a Windows path by its text, a drive
-/// path (`X:` then `\` or `/`) or a network path (`\\` first): ASCII lower case, `\` for every `/`, no separator at its
-/// end, so every byte keeps its place in `path` (`haetty_proto::paths::windows_folder_key`). Any other path: as it is.
 pub fn folder_key(path: &str) -> String {
     let b = path.as_bytes();
     let drive = b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/');
@@ -161,9 +144,6 @@ pub fn folder_key(path: &str) -> String {
     path.to_string()
 }
 
-/// The first thing the person typed: a `user` record of the main conversation that is not a tool result, not meta,
-/// not a compaction summary and not wrapped in a tag (slash commands, shell commands, messages from other programs);
-/// its first line, cut short.
 fn first_prompt(j: &Json) -> Option<String> {
     if j.get("isSidechain").and_then(Json::bool) == Some(true)
         || j.get("isMeta").and_then(Json::bool) == Some(true)
@@ -205,7 +185,6 @@ fn field_after<'a>(line: &'a str, key: &str) -> Option<&'a str> {
     Some(&rest[..rest.find('"')?])
 }
 
-/// `2026-12-02T10:11:12.345Z` (UTC, as Claude Code writes it) in Unix milliseconds.
 pub fn rfc3339_ms(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' {
@@ -234,8 +213,6 @@ pub fn rfc3339_ms(s: &str) -> Option<u64> {
     u64::try_from(t * 1000 + ms).ok()
 }
 
-/// A conversation's last file change, read from its transcript when asked (the `d` key): the file, its text before
-/// and after, and when.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub path: String,
@@ -246,8 +223,6 @@ pub struct Change {
 
 const CHANGE_TAIL: u64 = 32 << 20;
 
-/// The last Edit or Write result in the last 32 MiB of a transcript (`toolUseResult` with `filePath` and
-/// `originalFile`: Claude Code's own record of the file before, and the edit or the new content).
 pub fn last_change(transcript: &Path) -> Option<Change> {
     let mut f = std::fs::File::open(transcript).ok()?;
     let size = f.metadata().ok()?.len();
@@ -292,7 +267,6 @@ pub fn last_change(transcript: &Path) -> Option<Change> {
     Some(Change { path, before, after, at_ms })
 }
 
-/// What a refresh did, for the measurements.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Refresh {
     pub files: usize,
@@ -324,8 +298,6 @@ fn subagents(transcript: &Path) -> u32 {
 }
 
 impl Index {
-    /// Brings the index up to the transcripts under `projects` (`<claude dir>/projects`): new and grown files read
-    /// from where the last read stopped, shrunk or replaced ones from the start, gone ones dropped.
     pub fn refresh(&mut self, projects: &Path) -> Refresh {
         let mut st = Refresh::default();
         let mut old: HashMap<PathBuf, Conversation> = self.items.drain(..).map(|c| (c.path.clone(), c)).collect();
@@ -400,7 +372,6 @@ impl Index {
         self.items.iter().find(|c| c.id == id)
     }
 
-    /// The index as saved in haetty's state folder (one line per conversation; tabs and newlines escaped).
     pub fn to_text(&self) -> String {
         let mut out = format!("{HEADER}\n");
         for c in &self.items {
@@ -417,7 +388,6 @@ impl Index {
         out
     }
 
-    /// An index read back; a file of another version, or a broken line, counts as not indexed (read again).
     pub fn from_text(text: &str) -> Index {
         let mut lines = text.lines();
         if lines.next() != Some(HEADER) {
@@ -461,7 +431,6 @@ impl Index {
         std::fs::read_to_string(file).map(|t| Index::from_text(&t)).unwrap_or_default()
     }
 
-    /// Saves through a temporary file and a rename, so a reader never sees half of it.
     pub fn save(&self, file: &Path) -> std::io::Result<()> {
         if let Some(d) = file.parent() {
             std::fs::create_dir_all(d)?;
@@ -510,7 +479,6 @@ fn unesc(s: &str) -> String {
     out
 }
 
-/// What the person set for a conversation in haetty (never in Claude Code's files): a name, pinned, hidden.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mark {
     pub name: String,
@@ -558,7 +526,6 @@ impl Marks {
         std::fs::read_to_string(file).map(|t| Marks::from_text(&t)).unwrap_or_default()
     }
 
-    /// Reads the file, changes one conversation's mark, writes it back (temporary file and rename).
     pub fn update(file: &Path, id: &str, f: impl FnOnce(&mut Mark)) -> std::io::Result<Marks> {
         let mut m = Marks::load(file);
         f(m.0.entry(id.to_string()).or_default());

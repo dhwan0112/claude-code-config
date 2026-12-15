@@ -1,4 +1,3 @@
-# Sourced from bash: drive a host.sh window. usage: . drive.sh NAME   (then: typ TEXT, key KEYS, scr [ROWS], shot NAME)
 . "$HAETTY_TEST_TMP/record-$1.env"
 key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 typ() { xdotool type --delay 20 "$1"; sleep 0.3; key Return; }

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the GUI when its daemon dies (stage S4). Two tabs (a shell, a fake claude with a conversation and a
-# transcript); SIGKILL to the daemon by PID; then a fresh start restores the tabs. Isolation: $HAETTY_RUN only.
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/crashrun; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/proj; chmod 700 $W/rt $W/xrt
@@ -64,7 +62,6 @@ key alt+2; sleep 0.5
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/s4-daemon-gone-later.png"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 cmp -s $W/last-before.tsv $W/state/tabs/last.tsv && ok "closing the window keeps last" || bad "last after close" "$(cat $W/state/tabs/last.tsv)"
-# A fresh start: a new daemon, last → previous, both tabs back, the conversation resumed.
 setsid $BIN --cols 90 --rows 20 $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2.5
 n=$(J | python3 -Ic 'import json,sys; print(sum(1 for s in json.load(sys.stdin)["sessions"] if s["state"]=="running"))')

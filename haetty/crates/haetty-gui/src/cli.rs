@@ -1,12 +1,7 @@
-//! Subcommands that run without a window: `daemon` and `status`. They are
-//! dispatched before any font or windowing code runs (DESIGN.md §3.1).
-
 use haetty_proto::paths::Endpoint;
 use haetty_proto::wire::{DaemonHealth, HealthSample, LogEvent, ScreenView};
 use haetty_proto::{Client, ConnectError, ObserverClient, Role, SessionInfo, SessionState};
 
-/// `haetty daemon`: serve until idle. Another daemon already listening is
-/// not an error (two GUIs may start one at the same time).
 pub fn daemon() -> i32 {
     let cfg = match haetty_daemon::Config::default_for_user() {
         Ok(c) => c,
@@ -29,8 +24,6 @@ pub fn daemon() -> i32 {
     }
 }
 
-/// `haetty status [--json]`: the daemon's sessions, read-only (observe
-/// role). Never starts a daemon. Returns the text and the exit code.
 pub fn status(json: bool) -> (String, i32) {
     let ep = match Endpoint::default_for_user() {
         Ok(e) => e,
@@ -65,15 +58,11 @@ pub fn status(json: bool) -> (String, i32) {
     }
 }
 
-/// `haetty status`' line for the tailnet listener: what this machine's settings and tailscaled allow now (the daemon
-/// re-reads both every 30 s).
 fn tailnet_line() -> String {
     let settings = crate::config::reread(&[]).0.tailnet;
     haetty_daemon::tailnet::status_line(&settings, &haetty_daemon::tailnet::readiness(&settings))
 }
 
-/// `haetty status --screen ID`: the session's screen as plain text, read
-/// with the observe role (no input possible). For scripts and tests.
 pub fn screen(id: &str) -> (String, i32) {
     let ep = match Endpoint::default_for_user() {
         Ok(e) => e,
@@ -102,9 +91,6 @@ pub fn screen(id: &str) -> (String, i32) {
     (format!("haetty status: no screen from session {id}"), 1)
 }
 
-/// `haetty agents [--json] [SESSION]` (stage PH): the agent table of each observable Claude Code tab (or of SESSION, a
-/// session id or its start), as the sidebar shows it. An observe-only connection: a tab the person did not make
-/// observable is not listed (SESSION: exit 3). Derived fields only (types, models, tools, file names); no prompts.
 pub fn agents(tab: Option<&str>, json: bool) -> (String, i32) {
     let ep = match Endpoint::default_for_user() {
         Ok(e) => e,
@@ -176,7 +162,6 @@ pub fn agents(tab: Option<&str>, json: bool) -> (String, i32) {
     (t.trim_end().to_string(), 0)
 }
 
-/// An agent's glyph and state name (the sidebar's).
 fn agent_state(a: &haetty_proto::wire::Worker) -> (&'static str, &'static str) {
     if a.asking {
         ("?", "asking")
@@ -224,7 +209,6 @@ pub(crate) fn agents_json(id: &str, i: &haetty_proto::wire::ClaudeInfo) -> Strin
     )
 }
 
-/// An observer connection for `events` / `screen` (never starts a daemon).
 pub(crate) fn observer(cmd: &str) -> Result<ObserverClient, String> {
     let ep = Endpoint::default_for_user().map_err(|e| format!("haetty {cmd}: {e}"))?;
     ObserverClient::connect(&ep, cmd).map_err(|e| match e {
@@ -233,11 +217,6 @@ pub(crate) fn observer(cmd: &str) -> Result<ObserverClient, String> {
     })
 }
 
-/// `haetty events [--follow] [--json] [--since CURSOR]` (DESIGN.md §6.1):
-/// the event log after CURSOR, only events of sessions while they were
-/// observable — derived fields, never typed or shown text. One line per
-/// event (`--json`: one JSON object per line); `--follow` keeps printing new
-/// ones until the daemon ends.
 pub fn events(follow: bool, json: bool, since: u64, out: &mut dyn std::io::Write) -> Result<(), String> {
     let mut o = observer("events")?;
     let line = |e: &LogEvent| if json { event_json(e) } else { event_text(e) };
@@ -251,7 +230,6 @@ pub fn events(follow: bool, json: bool, since: u64, out: &mut dyn std::io::Write
             }
         })
         .map_err(|e| format!("haetty events: {e}"))?;
-        // A closed pipe (`| head`) ends quietly.
         return match failed {
             Some(e) if e.kind() != std::io::ErrorKind::BrokenPipe => Err(format!("haetty events: {e}")),
             _ => Ok(()),
@@ -287,8 +265,6 @@ fn event_text(e: &LogEvent) -> String {
     s
 }
 
-/// `haetty screen [--json] SESSION` (DESIGN.md §6.1): the screen text and
-/// state of a session the person made observable; refused otherwise.
 pub fn observe_screen(id: &str, json: bool) -> (String, i32) {
     let mut o = match observer("screen") {
         Ok(o) => o,
@@ -372,12 +348,9 @@ fn status_text(pid: u32, list: &[SessionInfo]) -> String {
     out
 }
 
-/// Under a session of `haetty status` that runs in Windows' own console host.
 const SYSTEM_CONSOLE_HOST_LINE: &str =
     "\n    console host: Windows' own (conhost.exe); the ConPTY haetty ships could not be written or loaded";
 
-/// `status --json` "health" (P1c): the daemon's own counts now and the largest since its start; `null` for a count
-/// the system did not give.
 pub fn health_json(h: &DaemonHealth) -> String {
     let one = |s: &HealthSample| {
         let o = |v: Option<u64>| v.map_or_else(|| "null".to_string(), |v| v.to_string());
@@ -430,9 +403,6 @@ pub fn status_json(pid: u32, list: &[SessionInfo]) -> String {
     format!(r#"{{"daemon_pid":{pid},"sessions":[{}]}}"#, sessions.join(","))
 }
 
-/// The orchestrator's tasks with their workers (DESIGN.md §8.3): the
-/// session in the task's worktree (a running one first), its state and its
-/// latest report.
 pub fn workers_json(tasks: &[crate::tasks::Task], list: &[SessionInfo]) -> String {
     let items: Vec<String> = tasks
         .iter()
@@ -463,7 +433,6 @@ pub fn workers_json(tasks: &[crate::tasks::Task], list: &[SessionInfo]) -> Strin
     format!("[{}]", items.join(","))
 }
 
-/// A JSON string literal.
 pub fn json_str(s: &str) -> String {
     let mut o = String::with_capacity(s.len() + 2);
     o.push('"');
@@ -482,11 +451,9 @@ pub fn json_str(s: &str) -> String {
     o
 }
 
-/// Unix milliseconds as an RFC 3339 UTC timestamp.
 pub fn rfc3339(ms: u64) -> String {
     let secs = (ms / 1000) as i64;
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;
@@ -629,8 +596,6 @@ mod tests {
     }
 }
 
-/// `haetty tokens`: the token use of Claude Code sessions, from their transcripts (`haetty_cc::transcript`). Read-only:
-/// the text and the exit code. With no PATH, the newest transcript under the Claude Code projects folder.
 pub fn tokens(top: usize, paths: &[std::path::PathBuf]) -> (String, i32) {
     let files = match transcript_files(paths) {
         Ok(f) => f,
@@ -661,8 +626,6 @@ pub fn tokens(top: usize, paths: &[std::path::PathBuf]) -> (String, i32) {
     (text.trim_end().to_string(), 0)
 }
 
-/// The transcripts to read: the files given, the `.jsonl` files in the folders given (recursively, sorted), or with
-/// no PATH the newest `.jsonl` under Claude Code's `projects` ([`projects_of`]).
 fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>, String> {
     if paths.is_empty() {
         let var = std::env::var_os;
@@ -688,8 +651,6 @@ fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathB
     Ok(out)
 }
 
-/// Claude Code's transcript folder: on Windows `projects` in [`haetty_cc::toolset::Places::of`]'s folder; on Unix
-/// `USERPROFILE`'s, else `HOME`'s `.claude/projects` (`CLAUDE_CONFIG_DIR` not read there).
 fn projects_of(
     config: Option<std::ffi::OsString>,
     home: Option<std::ffi::OsString>,
@@ -702,8 +663,6 @@ fn projects_of(
     Some(std::path::PathBuf::from(profile.or(home)?).join(".claude").join("projects"))
 }
 
-/// The `.jsonl` files under `dir` with their modification times; folders deeper than 8 levels are not searched, and
-/// a subfolder that cannot be read is skipped.
 fn collect_jsonl(
     dir: &std::path::Path,
     depth: u32,
@@ -724,7 +683,6 @@ fn collect_jsonl(
     Ok(())
 }
 
-/// The file modified last.
 fn newest(files: Vec<(std::path::PathBuf, std::time::SystemTime)>) -> Option<std::path::PathBuf> {
     files.into_iter().max_by_key(|(_, t)| *t).map(|(p, _)| p)
 }

@@ -1,7 +1,3 @@
-//! The conversations of the session browser and of `haetty sessions` (stage P4): the transcript index
-//! (`haetty_cc::convo`, kept in haetty's state folder), the person's marks, and where each conversation is now (the
-//! daemon's sessions, this window's tabs, the orchestrator's tasks).
-
 use crate::sessionview::{Item, Place};
 use haetty_cc::convo::{Index, Marks, Refresh};
 use haetty_proto::{SessionInfo, SessionState};
@@ -20,7 +16,6 @@ pub fn projects_dir() -> Option<PathBuf> {
     haetty_cc::resume::claude_dir().map(|d| d.join("projects"))
 }
 
-/// The saved index; then brought up to the transcripts and saved again.
 pub fn read_index() -> (Index, Refresh, Duration) {
     let t = Instant::now();
     let mut idx = Index::load(&index_file());
@@ -31,7 +26,6 @@ pub fn read_index() -> (Index, Refresh, Duration) {
     (idx, st, t.elapsed())
 }
 
-/// A tab of this window as the browser needs it.
 #[derive(Default)]
 pub struct TabLook {
     pub session: String,
@@ -50,7 +44,6 @@ fn same_folder(a: &str, b: &str) -> bool {
     !a.is_empty() && t(a) == t(b)
 }
 
-/// Every indexed conversation with its mark, where it is now and its parent (a worker's coordinator).
 pub fn items(
     idx: &Index,
     marks: &Marks,
@@ -92,8 +85,6 @@ pub fn items(
     out
 }
 
-/// Live shell sessions whose foreground program is a claude without the integration (Linux), as tabs without a
-/// window: for `haetty sessions`.
 pub fn unintegrated_sessions(live: &[SessionInfo]) -> Vec<TabLook> {
     live.iter()
         .filter(|s| s.state == SessionState::Running && s.claude_session.is_empty())
@@ -108,7 +99,6 @@ pub fn unintegrated_sessions(live: &[SessionInfo]) -> Vec<TabLook> {
         .collect()
 }
 
-/// One conversation of `haetty sessions --json`; `s` is the session it is open in.
 fn json_row(it: &Item, s: Option<&SessionInfo>) -> String {
     use crate::cli::{json_str, rfc3339};
     let sid = s.map_or("null".into(), |s| json_str(&s.id));
@@ -144,8 +134,6 @@ fn json_row(it: &Item, s: Option<&SessionInfo>) -> String {
     )
 }
 
-/// `haetty sessions [--json]` (Observe): every conversation of the transcripts with where it is now. A conversation
-/// open in a session that does not allow observing shows only its id and that it is open.
 pub fn cli(json: bool) -> (String, i32) {
     use crate::cli::json_str;
     let (idx, st, took) = read_index();

@@ -1,8 +1,3 @@
-//! Daemon integration: a real daemon on a temporary socket (a named pipe on
-//! Windows), real sessions: `sh -c` scripts on Unix, the same as Windows
-//! PowerShell scripts on Windows; the fake `claude` is a sh script or a copy
-//! of powershell.exe named claude.exe (`haetty_testkit::fake`).
-
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -47,9 +42,6 @@ fn sleeping() -> CreateSpec {
     spec(os("sleep 30", "Start-Sleep 30"))
 }
 
-/// A session with Claude Code's integration that sleeps: on Unix a shell tab (the proxy folder makes it one); on
-/// Windows a fake claude.exe, as a daemon there makes no proxy folder without `haetty-headless.exe` beside its
-/// executable (here the test executable).
 fn integrated(dir: &std::path::Path) -> CreateSpec {
     #[cfg(unix)]
     let mut sp = {
@@ -69,7 +61,6 @@ fn integrated(dir: &std::path::Path) -> CreateSpec {
     sp
 }
 
-/// The file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
 fn assert_private(path: &std::path::Path) {
     #[cfg(unix)]
     {
@@ -107,7 +98,6 @@ fn spec(script: &str) -> CreateSpec {
     }
 }
 
-/// Waits (via Wakeup + snapshot) until the screen satisfies `ok`.
 fn wait_screen(s: &RemoteSession, what: &str, ok: impl Fn(&haetty_core::Snapshot) -> bool) -> haetty_core::Snapshot {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
@@ -142,7 +132,6 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let s = c.attach(&id, None).unwrap();
     let first = wait_screen(&s, "line5", |sn| last_counter(sn) >= 5);
     let (seq1, n1) = (first.seq, last_counter(&first));
-    // The client dies; the program keeps printing.
     c.disconnect();
     drop(s);
     drop(c);
@@ -154,14 +143,12 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let again = wait_screen(&s2, "a full frame", |sn| sn.rows == 8);
     assert!(again.seq > seq1, "seq continues: {} after {seq1}", again.seq);
     assert!(last_counter(&again) > n1 + 20, "output went on while detached: {} after {n1}", last_counter(&again));
-    // Frames keep coming after the reattach.
     let later = wait_screen(&s2, "more output", |sn| last_counter(sn) > last_counter(&again));
     assert!(later.seq > again.seq);
     c2.close(&id).unwrap();
     drop(s2);
     c2.disconnect();
     drop(c2);
-    // Idle exit: no sessions, no clients.
     let end = Instant::now() + Duration::from_secs(8);
     while !daemon.is_finished() {
         assert!(Instant::now() < end, "daemon did not exit when idle");
@@ -185,11 +172,9 @@ fn observe_and_report_clients_cannot_send_input_or_create() {
         .create(spec(os("read x; echo got:$x; sleep 30", "$x = [Console]::ReadLine(); \"got:$x\"; Start-Sleep 30")))
         .unwrap();
     let obs = Client::connect(&ep, Role::Observe, "status").unwrap();
-    // Observe may list and watch...
     assert_eq!(obs.list_sessions().unwrap().len(), 1);
     let watched = obs.attach(&id, None).unwrap();
     wait_screen(&watched, "first frame", |sn| sn.rows == 8);
-    // ...but not type.
     let k = WireKey::from(&KeyInput::parse("x").unwrap());
     obs.send(&ClientMsg::Key { session: id.clone(), origin: Origin::Human, key: k.clone() }).unwrap();
     obs.send(&ClientMsg::Paste { session: id.clone(), origin: Origin::Human, text: Secret("evil\n".into()) }).unwrap();
@@ -203,7 +188,6 @@ fn observe_and_report_clients_cannot_send_input_or_create() {
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     rep.send(&ClientMsg::Create { req: 1, spec: spec(os("true", "exit 0")) }).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(3)), Some(DaemonMsg::Denied { .. })));
-    // The session got nothing: it still waits for its line; control input works.
     std::thread::sleep(Duration::from_millis(300));
     let s = ctl.attach(&id, None).unwrap();
     let snap = wait_screen(&s, "frame", |sn| sn.rows == 8);
@@ -214,11 +198,6 @@ fn observe_and_report_clients_cannot_send_input_or_create() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A fake `claude` (a shell script of that name) gets haetty's `--settings`
-/// file; hook and status-line reports from a Report client update the
-/// session's Claude Code state, which the GUI client receives; a pending
-/// permission question blocks Program input but not Human input; the
-/// settings file goes with the session.
 #[test]
 fn claude_reports_reach_the_client_and_gate_program_input() {
     let dir = tmp("claude");
@@ -300,8 +279,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     hook("PermissionRequest", r#"{"tool_name":"Bash"}"#, 10);
     wait_info("ask", &|i| i.attention == Attention::Ask);
 
-    // Program input is refused while the question is open, through every
-    // input method of the client library; Human input passes.
     s.handle.write(Origin::Program, "robot-write\n");
     s.handle.paste(Origin::Program, "robot-paste\n");
     s.handle.key(Origin::Program, KeyInput::parse("x").unwrap());
@@ -316,7 +293,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     let has = |sn: &haetty_core::Snapshot, t: &str| (0..sn.rows).any(|y| sn.row_text(y).contains(t));
     wait_screen(&s, "human input", |sn| has(sn, "human"));
     assert!(!has(&s.handle.snapshot().unwrap(), "robot"));
-    // Not the role of Control or Observe to report hooks (DESIGN.md §3.7).
     gui.send(&ClientMsg::Hook {
         session: Some(id.clone()),
         event: "PostToolUse".into(),
@@ -343,12 +319,9 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     .unwrap();
     assert!(matches!(obs.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     assert!(gui.sync(Duration::from_secs(5)));
-    // The person's answer cleared the mark at once; the hold stays until the turn ends. The session's update arrives as
-    // an event, so wait for it instead of reading the cache.
     wait_info("answered", &|i| i.attention == Attention::None && i.asking);
     assert!(s.handle.claude().unwrap().asking, "denied reports changed nothing");
 
-    // A tool's end is not the end of the turn: program input stays refused.
     hook("PostToolUse", r#"{"tool_name":"Bash"}"#, 20);
     s.handle.write(Origin::Program, "robot-held\n");
     match gui.next_reply(Duration::from_secs(5)) {
@@ -356,7 +329,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
         other => panic!("expected Denied while the turn runs, got {other:?}"),
     }
     assert!(!has(&s.handle.snapshot().unwrap(), "robot-held"));
-    // The turn's end releases it: program input passes again.
     hook("Stop", "{}", 30);
     wait_info("released", &|i| i.attention == Attention::Wait && !i.asking);
     s.handle.write(Origin::Program, "robot-after\n");
@@ -364,7 +336,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     gui.clear_attention(&id).unwrap();
     wait_info("cleared", &|i| i.attention == Attention::None);
 
-    // A report for a session without the integration is ignored.
     let plain = gui.create(sleeping()).unwrap();
     rep.send(&ClientMsg::Hook {
         session: Some(plain.clone()),
@@ -375,7 +346,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     })
     .unwrap();
     assert!(rep.sync(Duration::from_secs(5)));
-    // Report clients cannot send input.
     rep.send(&ClientMsg::Write { session: id.clone(), origin: Origin::Human, bytes: Secret(b"x".to_vec()) }).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
 
@@ -386,12 +356,6 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Friction log (DESIGN.md §3.8): a key whose screen change comes after the
-/// 16 ms budget gives `slow_input`; closing a session writes its latency
-/// summary; a GUI friction report becomes a `gui_*` line; a Report client
-/// cannot send one. No typed text in the log.
-/// The native installer keeps Claude Code as `…/claude/versions/X.Y.Z` (on Windows too: a program whose name has no
-/// `.exe`). A tab started with that path is a Claude Code tab: the program starts and gets haetty's `--settings`.
 #[test]
 fn a_claude_started_by_its_versions_path_starts_and_gets_the_settings() {
     let dir = tmp("claude-versions");
@@ -431,7 +395,6 @@ fn friction_reaches_the_event_log() {
     let dir = tmp("friction");
     let (ep, _h) = start(&dir, Duration::from_secs(30));
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
-    // No echo: the first screen change after the key is the late answer.
     let id = gui
         .create(spec(os(
             "stty -echo; printf ready; read x; sleep 0.08; echo answered; sleep 30",
@@ -478,10 +441,6 @@ fn friction_reaches_the_event_log() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A theme change for running sessions (`SetTheme`): the attached client
-/// sees the program's palette text and the default colours change; a client
-/// that attaches afterwards (a restarted GUI reattaching) gets the new
-/// colours; Observe and Report clients are refused and change nothing.
 #[test]
 fn set_theme_recolours_running_sessions_control_only() {
     use haetty_core::theme::Theme;
@@ -503,7 +462,6 @@ fn set_theme_recolours_running_sessions_control_only() {
     let s = ctl.attach(&id, None).unwrap();
     let red = |sn: &haetty_core::Snapshot| sn.cell(0, 0).and_then(|c| c.fg);
     wait_screen(&s, "red text in classic", |sn| red(sn) == Some(classic.palette[1]));
-    // Observe and Report may not change it.
     let obs = Client::connect(&ep, Role::Observe, "status").unwrap();
     let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
     for (cl, name) in [(&obs, "Observe"), (&rep, "Report")] {
@@ -516,11 +474,9 @@ fn set_theme_recolours_running_sessions_control_only() {
     std::thread::sleep(Duration::from_millis(300));
     let snap = s.handle.snapshot().unwrap();
     assert_eq!((red(&snap), snap.default_bg), (Some(classic.palette[1]), classic.background), "unchanged");
-    // Control: the open tab takes the new colours.
     s.handle.set_colors(TermColors::of(&cga));
     let snap = wait_screen(&s, "red text in CGA", |sn| red(sn) == Some(cga.palette[1]));
     assert_eq!((snap.default_fg, snap.default_bg), (cga.foreground, cga.background));
-    // A GUI that comes back (new connection) attaches and sees them too.
     drop(s);
     ctl.disconnect();
     drop(ctl);
@@ -528,7 +484,6 @@ fn set_theme_recolours_running_sessions_control_only() {
     let s2 = ctl2.attach(&id, None).unwrap();
     let snap = wait_screen(&s2, "reattached frame", |sn| sn.rows == 8);
     assert_eq!((red(&snap), snap.default_bg), (Some(cga.palette[1]), cga.background));
-    // ... and can change them again.
     s2.handle.set_colors(TermColors::of(&black));
     wait_screen(&s2, "red text in CGA Black", |sn| {
         red(sn) == Some(black.palette[1]) && sn.default_bg == black.background
@@ -537,7 +492,6 @@ fn set_theme_recolours_running_sessions_control_only() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Unix only: the run directory follows the folder of a socket; a Windows pipe has no folder (the next test).
 #[cfg(unix)]
 #[test]
 fn a_socket_of_its_own_gives_its_own_run_dir() {
@@ -556,8 +510,6 @@ fn a_pipe_keeps_the_shared_run_dir() {
     assert_eq!(haetty_daemon::instance_run_dir(&dev, shared.clone()), shared);
 }
 
-/// A program's own exit code is what the session's client and the session list get, 255 among them: an SSH tab reads
-/// that one as its lost connection (haetty-gui's `hosts::LOST`).
 #[test]
 fn a_program_s_exit_code_reaches_its_client_and_the_list() {
     let dir = tmp("exit-code");
@@ -585,8 +537,6 @@ fn a_program_s_exit_code_reaches_its_client_and_the_list() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// P-R1: a program's OSC 7501 record reaches an attached client as its state (the tab mark's input) only when the
-/// session was created with `program_status`; its `msg` never travels.
 #[test]
 fn a_program_s_osc_7501_record_reaches_the_client_only_with_program_status() {
     let dir = tmp("program-status");
@@ -647,7 +597,6 @@ fn a_program_s_osc_7501_record_reaches_the_client_only_with_program_status() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Stage PW: a session names the PTY backend it runs on (protocol 24).
 #[test]
 fn a_session_names_its_pty_backend() {
     let dir = tmp("pty-backend");
@@ -667,8 +616,6 @@ fn a_session_names_its_pty_backend() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Windows: a daemon that cannot write the ConPTY it ships (a file is where its folder would be) runs its sessions
-/// in Windows' own console host; the session says so (the tab's dim mark, `haetty status`) and its program runs.
 #[cfg(windows)]
 #[test]
 fn a_session_in_windows_own_console_host_says_so_and_runs() {
@@ -692,9 +639,6 @@ fn a_session_in_windows_own_console_host_says_so_and_runs() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// P1c: the daemon's own counts — `GetHealth` for observe and control clients (not report), the `health` line at its
-/// interval (shortened here), and the idle exit without the old polling tick: not before its time after the last
-/// client leaves.
 #[test]
 fn health_counts_the_hourly_line_and_the_idle_exit() {
     let dir = tmp("health");
@@ -725,7 +669,6 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     rep.send(&ClientMsg::GetHealth).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     drop(rep);
-    // The interval passes: health lines in the log, no session text in them.
     std::thread::sleep(Duration::from_millis(1600));
     let log = std::fs::read_to_string(dir.join("state/events.log")).unwrap();
     let lines: Vec<&str> = log.lines().filter(|l| l.split('\t').nth(2) == Some("health")).collect();
@@ -735,7 +678,6 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     assert!(gui.sync(Duration::from_secs(5)));
     let h2 = obs.health().unwrap();
     assert_eq!((h2.now.sessions, h2.max.sessions), (0, 1), "the largest stays: {h2:?}");
-    // The last client leaves: the daemon waits its idle time (2 s), then ends.
     drop(gui);
     drop(obs);
     let gone = Instant::now();
@@ -751,9 +693,6 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only
-/// with `haetty-headless.exe` beside its executable (here the test executable). Windows runs the same test against
-/// a real `haetty daemon` with that file beside it: `tests/proxy.rs` of haetty-gui.
 #[cfg(unix)]
 #[test]
 fn the_proxys_claude_arguments_come_from_report_only_and_reach_the_claude_state() {

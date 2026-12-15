@@ -1,17 +1,6 @@
 #!/usr/bin/env bash
-# The Linux candidate check of a release (P1c rule): run-all, the short soak on both engines and its verdict test, the
-# install test from the previous release, release.sh as a dry run, then check-range PREVIOUS..COMMIT — one after
-# another, and alone: it holds every heavy slot (tools/heavy.sh) from start to end, so no gate, check-range or e2e of
-# this or another session runs beside run-all (0.6.1's, the PW merge's and 0.7.0's first checks failed run-all's
-# leftovers step on a check-range started beside it). The stable instance's PIDs are compared before and after.
-#
-#   tools/candidate-check.sh PREVIOUS-TAG COMMIT OUTDIR      e.g. haetty-v0.6.1 58298cf /tmp/…/cand
-#
-# OUTDIR gets steps.txt (each step, its exit code and times; the last line "CANDIDATE <commit>: PASS" or "FAIL: …")
-# and one log per step. COMMIT must be the checked-out HEAD, with no change in the tree.
-# Tests: CANDIDATE_CHECK_STEPS=CMD runs "CMD STEP-NAME" instead of each step (tools/test-candidate-check.sh).
 set -u
-[ $# = 3 ] || { sed -n '2,12p' "$0"; exit 2; }
+[ $# = 3 ] || { printf '%s\n' 'usage: tools/candidate-check.sh PREVIOUS-TAG COMMIT OUTDIR    (e.g. haetty-v0.9.0 147fbb4 /var/tmp/…/cand)' 'details: docs/code/tools.md'; exit 2; }
 prev=$1 commit=$2 O=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here" || exit 2

@@ -1,26 +1,15 @@
-//! A pseudoconsole that carries no session (design/14 §14.8, decision 20): the console of a program whose standard
-//! input, output and error are pipes. `ssh.exe` asks for a password, a passphrase or a host-key answer on its console
-//! and never on its standard handles, so the `ssh.exe` of a bridge needs both. The console shows no window and the
-//! process that opens it is not attached to it. Closing it ends the programs that are still on it by its host's
-//! rules: one that does not leave when told (`ssh.exe` waiting at a question) is ended five seconds later. A program
-//! that is to go at once is ended by its handle first ([`ConsoleProgram::end`]) and its console closed after it.
-
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
 
 use super::*;
 
-/// A pseudoconsole and nothing else. Dropping it closes the console.
 pub struct Console {
     pc: PseudoConsole,
     describe: String,
 }
 
 impl Console {
-    /// Opens a console of `size` on the host `opts` chooses, as a session's is chosen. With it come what its programs
-    /// write on it (to be read to its end: its host waits for a reader) and where the keys for them are written
-    /// (to be kept open: its host takes the end of that pipe for the end of the console).
     pub fn open(size: PtySize, opts: &PtyOptions) -> io::Result<(Console, File, File)> {
         let api = ConPtyApi::load(opts)?;
         let (mut in_r, mut in_w) = pipe()?;
@@ -40,13 +29,10 @@ impl Console {
         Ok((Console { pc, describe }, reader, writer))
     }
 
-    /// The host in use, as [`PtyControl::describe`] names a session's.
     pub fn describe(&self) -> &str {
         &self.describe
     }
 
-    /// Starts `spec` on this console with three new pipes as its standard input, output and error. Of this process's
-    /// handles it inherits those three ends and no other.
     pub fn start(&self, spec: &CommandSpec) -> io::Result<Piped> {
         let env = merged_env(&spec.env);
         let program = resolve_program(&spec.program, &env)?;
@@ -72,7 +58,6 @@ impl Console {
     }
 }
 
-/// A program on a [`Console`] and this side's ends of its standard handles.
 pub struct Piped {
     pub program: ConsoleProgram,
     pub stdin: File,
@@ -80,7 +65,6 @@ pub struct Piped {
     pub stderr: File,
 }
 
-/// A program on a [`Console`], held by its process handle: the same process whatever became of its PID.
 pub struct ConsoleProgram(WinChild);
 
 impl ConsoleProgram {
@@ -88,19 +72,16 @@ impl ConsoleProgram {
         self.0.pid
     }
 
-    /// Ends the program and waits until it is gone, at most `wait`. Whether it is gone.
     pub fn end(&self, wait: Duration) -> bool {
         unsafe { TerminateProcess(self.0.process, 1) };
         self.gone_within(wait)
     }
 
-    /// Whether the program has ended, waiting at most `wait` for it.
     pub fn gone_within(&self, wait: Duration) -> bool {
         let ms = u32::try_from(wait.as_millis()).unwrap_or(INFINITE - 1).min(INFINITE - 1);
         unsafe { WaitForSingleObject(self.0.process, ms) == WAIT_OBJECT_0 }
     }
 
-    /// The exit code of the program once it has ended.
     pub fn exit_code(&self) -> Option<u32> {
         if !self.gone_within(Duration::ZERO) {
             return None;
@@ -123,7 +104,6 @@ mod tests {
     const ALONE: &str = "HAETTY_TEST_CONSOLES_ALONE";
     const QUESTION: &str = "passphrase for key";
 
-    /// What a console wrote so far, read to its end by a thread of its own, and whether its output has ended.
     #[derive(Clone)]
     struct Shown(Arc<Mutex<Vec<u8>>>, Arc<AtomicBool>);
 
@@ -162,9 +142,6 @@ mod tests {
         }
     }
 
-    /// The characters a console painted, without its sequences and without white space: a console paints a line in
-    /// as many pieces as it was written in, with sequences of its own (a title, the cursor shown) between them, and it
-    /// may paint a space as a move of the cursor.
     fn plain(bytes: &[u8]) -> Vec<u8> {
         let mut out = Vec::with_capacity(bytes.len());
         let mut i = 0;
@@ -196,7 +173,6 @@ mod tests {
         out
     }
 
-    /// The next `count` bytes of `from` (fewer at its end), or nothing when they do not come within `seconds`.
     fn next(from: &File, count: usize, seconds: u64) -> Option<Vec<u8>> {
         let mut from = from.try_clone().unwrap();
         let (got, wait) = std::sync::mpsc::channel();
@@ -215,7 +191,6 @@ mod tests {
         wait.recv_timeout(Duration::from_secs(seconds)).ok()
     }
 
-    /// Windows' own console host, and the one haetty ships (written into `dir`).
     fn hosts(dir: &Path) -> [PtyOptions; 2] {
         let own = PtyOptions { conpty_sideload: false, conpty_embedded: false, ..PtyOptions::default() };
         let shipped =
@@ -223,8 +198,6 @@ mod tests {
         [own, shipped]
     }
 
-    /// A program on a console that is ended by its handle when the test lets go of it, a failed test too: the
-    /// console's close does not end a program whose host is gone.
     struct Ending(ConsoleProgram);
 
     impl std::ops::Deref for Ending {
@@ -241,7 +214,6 @@ mod tests {
         }
     }
 
-    /// [`Piped`] with its program held as [`Ending`].
     struct Started {
         program: Ending,
         stdin: File,
@@ -249,18 +221,12 @@ mod tests {
         stderr: File,
     }
 
-    /// Starts `spec` on `console` as no program of this test process starts: a program started in that moment would
-    /// keep the new program's pipes open ([`haetty_testkit::platform::starting`]).
     fn start(console: &Console, spec: &CommandSpec) -> Started {
         let Piped { program, stdin, stdout, stderr } =
             haetty_testkit::platform::starting(|| console.start(spec)).unwrap();
         Started { program: Ending(program), stdin, stdout, stderr }
     }
 
-    /// What became of a question `shown` did not show within 20 s, for the failure's message: whether it came within
-    /// a minute more, the program's state, its note with the note's age against `started` (a note written before
-    /// the start is an earlier program's, whose process id Windows gave to this one), whether the console's output
-    /// has ended, and the programs this process started that still run (a console's host among them while it lives).
     fn not_asked(shown: &Shown, exe: &Path, program: &ConsoleProgram, started: SystemTime) -> String {
         let waited = Instant::now();
         let came = if shown.shows(QUESTION, 1, 60) {
@@ -387,8 +353,6 @@ mod tests {
         haetty_testkit::remove_dir_all(&dir);
     }
 
-    /// Run alone by `consoles_opened_and_closed_in_a_row_leave_nothing`, in a process of its own: the processes it
-    /// starts and its handles are then this test's and no other's.
     #[test]
     fn opens_and_closes_consoles_in_a_row() {
         let Some(dir) = std::env::var_os(ALONE).map(PathBuf::from) else { return };

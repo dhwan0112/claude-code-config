@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Heavy jobs — builds, the gate, check-range, end-to-end and soak runs, fuzzing, installer self-tests, WSL builds
-# for Windows — run in at most $HAETTY_HEAVY_SLOTS (default 2) slots at a time, Linux and Windows together (this
-# machine's memory: two at once, never three). A slot is a lock file held with flock(1).
-#
-#   tools/heavy.sh [--label TEXT] [--] CMD [ARGS]   run CMD in a slot; waits while all slots are taken
-#   tools/heavy.sh --hold TEXT                      take a slot, print "SLOT n WAITED s", keep it until stdin closes
-#                                                   (tools/heavy.ps1: Windows jobs hold a slot through WSL)
-#   tools/heavy.sh --status                         the slots and who holds them; exit status = slots in use
-#
-# Inside a slot $HAETTY_HEAVY_SLOT is set, and a nested heavy.sh (run-all.sh → xvfb.sh, c.sh → gate.sh, a Windows
-# job's WSL build through WSLENV) runs its command directly: one job, one slot, no deadlock.
-# Every start and end goes to $HAETTY_HEAVY_DIR/heavy.log (default /tmp/haetty-heavy): time, slot, seconds
-# waited for it, label; a job that has to wait says so on stderr. The command does not inherit the lock: a
-# daemon it leaves behind cannot keep a slot. If heavy.sh itself is killed, its slot is free again at once.
-# In a worktree someone claimed (tools/worktree-claim.sh) a job runs only under the holder's name, HAETTY_CLAIM=NAME:
-# under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at
-# its outer one; --hold and --status are not asked. A worktree without a claim: nothing changes.
 set -u
 dir=${HAETTY_HEAVY_DIR:-/tmp/haetty-heavy} slots=${HAETTY_HEAVY_SLOTS:-2}
 mode=run label=
@@ -25,7 +8,7 @@ while [ $# -gt 0 ]; do
     --hold) mode=hold label=$2; shift 2 ;;
     --status) mode=status; shift ;;
     --) shift; break ;;
-    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h|--help) printf '%s\n' 'usage: tools/heavy.sh [--label TEXT] [--] CMD [ARGS]' '       tools/heavy.sh --hold TEXT' '       tools/heavy.sh --status' 'details: docs/code/tools.md'; exit 0 ;;
     *) break ;;
   esac
 done

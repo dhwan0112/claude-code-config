@@ -1,6 +1,3 @@
-//! SHA-256 (FIPS 180-4), here because the Windows build has no crypto crate to borrow it from (Schannel does its
-//! TLS) and one function does not justify a dependency. Checked against the standard's test vectors below.
-
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98,
     0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
@@ -80,7 +77,6 @@ mod tests {
             sha256_hex(&vec![b'a'; 1_000_000]),
             "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
         );
-        // Every length around a block's end.
         for n in 50..70 {
             assert_eq!(sha256_hex(&vec![0u8; n]).len(), 64);
         }

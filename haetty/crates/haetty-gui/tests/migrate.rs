@@ -1,11 +1,3 @@
-//! Migration from the former name (DESIGN.md §3.9), with the real binary:
-//! the old config file and tab sets are copied when haetty has none (the
-//! originals stay, an existing haetty file is never overwritten); a daemon
-//! of the old name that is running is reported and left alone. On Windows
-//! all of it happens in an instance named after this test process: the
-//! stable instance's pipes (`haetty-<SID>`, `ccterm-<SID>`) are the person's
-//! own wherever the folders point.
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -40,7 +32,6 @@ fn daemon(env: &[(&str, &Path)]) -> Child {
     c.spawn().unwrap()
 }
 
-/// Unix: `dir` with mode 0700, as the folder of a daemon's socket must be.
 #[cfg(unix)]
 fn private_dir(dir: &Path) {
     use std::os::unix::fs::PermissionsExt;
@@ -48,8 +39,6 @@ fn private_dir(dir: &Path) {
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).unwrap();
 }
 
-/// Where the daemon called `name` (`haetty`, or `ccterm` with the instance's suffix) listens by default: its socket
-/// in the runtime folder `rt`, on Windows this user's pipe.
 fn default_endpoint(rt: &Path, name: &str) -> PathBuf {
     #[cfg(unix)]
     {
@@ -64,7 +53,6 @@ fn default_endpoint(rt: &Path, name: &str) -> PathBuf {
 
 #[test]
 fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
-    // First, before HOME is pointed elsewhere: the guard takes the real home now.
     let tmp: PathBuf = haetty_testkit::run_dir("migrate");
     let rt = tmp.join("rt");
     #[cfg(unix)]
@@ -96,7 +84,6 @@ fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
     assert_eq!(haetty_proto::paths::state_dir(), new_state);
     assert_eq!(haetty_proto::paths::config_dir().join("config"), new_cfg);
 
-    // What ccterm left: a config file and tab sets.
     let old_cfg = tmp.join("config").join(&old_name).join("config");
     let old_tabs = tmp.join("state").join(&old_name).join("tabs");
     std::fs::create_dir_all(old_cfg.parent().unwrap()).unwrap();
@@ -105,8 +92,6 @@ fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
     std::fs::write(old_tabs.join("last.tsv"), "# ccterm tabs \"last\"\nn\t/tmp\tbash\t\t\t1\n").unwrap();
     std::fs::write(old_tabs.join("saved.tsv"), "# ccterm tabs \"saved\"\nm\t/tmp\tclaude\t\tabc-1\t0\n").unwrap();
 
-    // An old daemon still running at the old socket (played by this binary
-    // with its own directories, so that it does not migrate anything itself).
     let old_sock = default_endpoint(&rt, &old_name);
     #[cfg(unix)]
     private_dir(&rt.join("ccterm"));
@@ -137,7 +122,6 @@ fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
         })
         .unwrap();
 
-    // First start of haetty (the daemon runs the same migration as the GUI).
     let mut new = daemon(&[]);
     let new_sock = default_endpoint(&rt, &new_name);
     let new_client = wait_for(&new_sock);
@@ -150,12 +134,10 @@ fn old_settings_are_copied_and_an_old_daemon_is_left_alone() {
     let log = std::fs::read_to_string(new_state.join("daemon.log")).unwrap();
     assert!(log.contains("copied from ccterm"), "{log}");
     assert!(log.contains("daemon of the old name (ccterm) is running"), "{log}");
-    // The old daemon was left alone: its session runs, it still answers.
     let list = old_client.list_sessions().unwrap();
     assert_eq!(list.iter().map(|s| s.id.clone()).collect::<Vec<_>>(), vec![old_session.clone()]);
     assert!(new_client.list_sessions().unwrap().is_empty(), "the new daemon has its own sessions");
 
-    // A second start never overwrites what haetty has now.
     drop(new_client);
     new.kill().unwrap();
     let _ = new.wait();

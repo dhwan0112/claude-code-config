@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/worktree-claim.sh and of the door in tools/heavy.sh, on a throwaway repository of the test run with
-# one linked worktree, a space in its path (copies of both scripts under haetty/tools, as in the real tree; no real
-# worktree is claimed): a worktree without a claim behaves as before; the holder's name passes; a second name and no
-# name are refused, and the refusal says since when it is claimed and how it is taken over, but never the holder's name
-# (only status shows it), not even to a replaced start that comes back after a take-over; a linked worktree has a
-# claim of its own; a claim not seen for three hours is reported as stale and still lets nobody else in; a take-over
-# needs a reason and logs it with the old holder, and the replaced start is refused when it comes back; a release
-# frees the worktree; a name an earlier start used is refused. The door: heavy.sh refuses a job under another name or
-# none (exit 3, the job does not run), runs the holder's and passes its exit code on, does not ask a nested job or
-# --status, and runs as before in an unclaimed worktree, outside any repository, without worktree-claim.sh beside it
-# and when that script fails without refusing. Where flock is missing (Git Bash) a stand-in that always gets the lock
-# is used: the door is what is tested, not the slots.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-worktree-claim.sh
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 unset GIT_DIR GIT_WORK_TREE HAETTY_CLAIM HAETTY_CLAIM_STALE_MIN HAETTY_HEAVY_SLOT

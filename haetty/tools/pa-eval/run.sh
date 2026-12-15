@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# PA evaluation, step 2: one real Claude Code run of a task under a condition, in the slot's sandbox (common.sh).
-#   tools/pa-eval/run.sh SLOT-NAME TASK COND N      TASK: osc7 | lesson-rule; COND: A (PA's text) | C (safety lines only)
-# A: the base commit with PA's text laid over it (CLAUDE.md, the docs in PA's scope, skills/, agents/; lessons.rs's
-# real-file test follows RULES.md's moved "Where"), the person's skills available. C: CLAUDE.md = the "Not deleted"
-# section only, the docs in scope, skills/ and agents/ removed except docs/RULES.md (compiled into a test) and a
-# HANDOFF.md holding only the PW list (read by a reference test), skills off (--disable-slash-commands).
-# Output in $PA_EVAL_ROOT/runs/TASK-COND-N: out.json (claude's result, usage, cost, time), reads.txt (the Read hook's
-# paths), diff.patch (everything the run changed against the base), log.txt. Approved runs only (STAGES "PA").
-# PA_DRY=1: prepare the tree and show what the run would see, without starting a model.
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../heavy.sh" --label "pa-eval run $*" -- bash "$0" "$@"
 . "$(dirname "$0")/common.sh"
 S=$PA_ROOT/$1 TASK=$2 COND=$3 N=$4

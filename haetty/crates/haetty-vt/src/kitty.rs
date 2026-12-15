@@ -1,36 +1,14 @@
-//! Kitty graphics protocol commands (`ESC _ G … ESC \`), ported from
-//! libghostty (`src/terminal/kitty/graphics_*.zig`): parsing, the replies,
-//! the images and placements of each screen, deletion, and the cursor
-//! movement after a placement. Images are never drawn: only their metadata
-//! is kept (ids, numbers, sizes, placements).
-//!
-//! As libghostty-vt (the `lib` build): only the direct medium (`t=d`) loads,
-//! and there is no PNG decoder, so a complete PNG answers "unsupported
-//! format".
-
 use std::collections::BTreeMap;
 
 use crate::Terminal;
 
-/// As libghostty: the largest width or height of an image (from Kitty).
 const MAX_DIMENSION: u32 = 10_000;
-/// As libghostty: the most data one image may hold while it loads, and the
-/// most a zlib payload may inflate to.
 const MAX_SIZE: usize = 400 * 1024 * 1024;
-/// As libghostty's APC handler: the most payload bytes one command carries.
 pub(crate) const MAX_PAYLOAD: usize = 65 * 1024 * 1024;
-/// libghostty-vt's storage limit for a new terminal (the library default).
 const LIMIT_START: usize = 10 * 1000 * 1000;
-/// The storage limit after a full reset: libghostty resets the storage to
-/// its own default, which is higher.
 pub(crate) const LIMIT_RESET: usize = 320 * 1000 * 1000;
-/// As libghostty: automatic image ids start half-way through the range.
 const FIRST_AUTO_ID: u32 = 2_147_483_647;
-/// Not in libghostty: at most this many line feeds after a placement, so a
-/// huge `r=` cannot stall the terminal.
 const MAX_FEEDS: u32 = 1 << 20;
-
-// ------------------------------------------------------------- commands
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Quiet {
@@ -50,7 +28,6 @@ enum Format {
 #[derive(Clone, Copy, Debug, Default)]
 struct Transmission {
     format: Format,
-    /// `t=`: b'd' direct, b'f' file, b't' temporary file, b's' shared memory.
     medium: u8,
     width: u32,
     height: u32,
@@ -72,7 +49,6 @@ struct Display {
     y_offset: u32,
     columns: u32,
     rows: u32,
-    /// `C=1`: the cursor stays.
     cursor_stays: bool,
     virtual_placement: bool,
     parent_id: u32,
@@ -101,7 +77,6 @@ enum Control {
     TransmitDisplay(Transmission, Display),
     Display(Display),
     Delete(Delete),
-    /// `a=f`, `a=a`, `a=c`: parsed, not done.
     Animation,
 }
 
@@ -120,8 +95,6 @@ impl Command {
     }
 }
 
-/// The keys and values of the control part, as libghostty keeps them: a
-/// single non-digit character is its code, anything else a number.
 struct Kv([Option<u32>; 256]);
 
 impl Kv {
@@ -130,8 +103,6 @@ impl Kv {
     }
 }
 
-/// As libghostty's `std.fmt.parseInt` (base 10): an optional sign, digits
-/// with `_` between them, within `min..=max`.
 fn parse_int(b: &[u8], min: i64, max: i64) -> Option<i64> {
     let (neg, digits) = match b.first()? {
         b'+' => (false, &b[1..]),
@@ -167,8 +138,6 @@ fn parse_int(b: &[u8], min: i64, max: i64) -> Option<i64> {
     Some(acc)
 }
 
-/// The command after `G`, or `None` where libghostty drops it without a
-/// reply (bad syntax, a bad value, bad base64, too much data).
 fn parse(body: &[u8]) -> Option<Command> {
     #[derive(PartialEq)]
     enum St {
@@ -182,8 +151,6 @@ fn parse(body: &[u8]) -> Option<Command> {
     let (mut temp, mut len, mut key) = ([0u8; 11], 0usize, 0u8);
     let mut st = St::Key;
     let mut data: &[u8] = &[];
-    // As libghostty: a value is a single non-digit character (its code) or
-    // a number; z, H and V are signed.
     let finish = |kv: &mut Kv, temp: &[u8], key: u8| -> Option<()> {
         let v = if temp.len() == 1 && !temp[0].is_ascii_digit() {
             temp[0] as u32
@@ -195,8 +162,6 @@ fn parse(body: &[u8]) -> Option<Command> {
         kv.0[key as usize] = Some(v);
         Some(())
     };
-    // As libghostty: a key or value too long for its 11-byte buffer is
-    // dropped, and so is everything up to the data.
     let accumulate = |c: u8, temp: &mut [u8; 11], len: &mut usize, st: &mut St, overflow: St| {
         if *len >= temp.len() {
             *st = overflow;
@@ -316,7 +281,6 @@ fn transmission(kv: &Kv) -> Option<Transmission> {
         }
         t.zlib = true;
     }
-    // As libghostty (and Kitty): `m` counts only for the direct medium.
     if t.medium == b'd' {
         t.more = kv.get(b'm').is_some_and(|v| v > 0);
     }
@@ -375,9 +339,6 @@ fn delete(kv: &Kv) -> Option<Delete> {
     })
 }
 
-/// As libghostty's base64 (simdutf, forgiving): ASCII whitespace is
-/// skipped, padding is optional but checked when there, a single last
-/// character is an error, extra bits in the last character are not.
 fn base64(input: &[u8]) -> Option<Vec<u8>> {
     let s: Vec<u8> = input.iter().copied().filter(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)).collect();
     let pad = s.iter().rev().take_while(|&&c| c == b'=').count();
@@ -410,8 +371,6 @@ fn base64(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
-// ------------------------------------------------------------- replies
-
 #[derive(Clone, Copy, Debug)]
 struct Response {
     id: u32,
@@ -439,7 +398,6 @@ impl Response {
         self.id == 0 && self.number == 0
     }
 
-    /// As libghostty: nothing without an image id or number.
     fn encode(&self) -> Option<String> {
         if self.empty() {
             return None;
@@ -483,23 +441,18 @@ impl Error {
     }
 }
 
-// ------------------------------------------------------------- storage
-
 #[derive(Clone, Copy, Debug)]
 struct Image {
     id: u32,
     number: u32,
     width: u32,
     height: u32,
-    /// Bytes of pixel data it would hold.
     len: usize,
-    /// When it was stored (newer is larger), as libghostty's generation.
     generation: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum PlacementId {
-    /// Given by the terminal (`p=0`): each display adds one.
     Internal(u32),
     External(u32),
 }
@@ -508,8 +461,6 @@ enum PlacementId {
 struct Placement {
     image_id: u32,
     id: PlacementId,
-    /// Absolute row (see `Storage::top_row`) and column; `None` for a
-    /// virtual placement (`U=1`).
     pin: Option<(u64, u16)>,
     x_offset: u32,
     y_offset: u32,
@@ -520,18 +471,15 @@ struct Placement {
     z: i32,
 }
 
-/// An image whose chunks are still coming (`m=1`).
 #[derive(Clone, Debug)]
 struct Loading {
     image: Image,
     format: Format,
     zlib: bool,
-    /// The payload so far: kept only to inflate it; otherwise counted.
     data: Vec<u8>,
     len: usize,
     display: Option<Display>,
     quiet: Quiet,
-    /// The terminal gave the id: no reply (as libghostty's `implicit_id`).
     implicit: bool,
 }
 
@@ -559,8 +507,6 @@ impl Loading {
             quiet: cmd.quiet,
             implicit: false,
         };
-        // As libghostty-vt: files and shared memory are not allowed (and
-        // never read here).
         if t.medium != b'd' {
             return Err(Error::UnsupportedMedium);
         }
@@ -582,7 +528,6 @@ impl Loading {
         Ok(())
     }
 
-    /// Checks the image as libghostty does once the last chunk is in.
     fn complete(&self) -> Result<Image, Error> {
         let mut img = self.image;
         let mut len = self.len as u64;
@@ -608,12 +553,6 @@ impl Loading {
     }
 }
 
-/// How many bytes a zlib stream inflates to, as libghostty's decoder (Zig's
-/// `std.compress.flate`) takes it: the header's method must be deflate with
-/// a window of at most 32 KiB (its check bits and dictionary flag are not
-/// looked at), and four bytes of Adler-32 must follow the data (their value
-/// is not checked either); anything after them is ignored. `None`: it does
-/// not inflate.
 fn inflated_len(data: &[u8]) -> Option<u64> {
     use miniz_oxide::inflate::core::inflate_flags::TINFL_FLAG_USING_NON_WRAPPING_OUTPUT_BUF;
     use miniz_oxide::inflate::core::{decompress, DecompressorOxide};
@@ -623,10 +562,6 @@ fn inflated_len(data: &[u8]) -> Option<u64> {
         return None;
     }
     let mut d = DecompressorOxide::new();
-    // A wrapping window: only the length is wanted. Until the window is full
-    // it is not wrapping, so that miniz refuses a match reaching back before
-    // the start of the output (as libghostty's decoder: E4's "z-far-dist";
-    // in a wrapping window miniz would read the window's zeros).
     let mut out = vec![0u8; 32 * 1024];
     let (mut input, mut pos, mut total) = (rest, 0usize, 0u64);
     loop {
@@ -647,11 +582,9 @@ fn inflated_len(data: &[u8]) -> Option<u64> {
     (input.len() >= 4).then_some(total)
 }
 
-/// One screen's images and placements (libghostty's `ImageStorage`).
 #[derive(Clone, Debug)]
 pub(crate) struct Storage {
     images: BTreeMap<u32, Image>,
-    /// By image id and placement id.
     placements: BTreeMap<(u32, PlacementId), Placement>,
     loading: Option<Box<Loading>>,
     next_image_id: u32,
@@ -659,9 +592,6 @@ pub(crate) struct Storage {
     total_bytes: usize,
     pub(crate) limit: usize,
     generation: u64,
-    /// The absolute row of the screen's top line: lines scrolled into the
-    /// scrollback so far. A placement keeps its absolute row, so it moves up
-    /// with the text, as libghostty's pins do.
     pub(crate) top_row: u64,
 }
 
@@ -699,8 +629,6 @@ impl Storage {
         Ok(())
     }
 
-    /// As libghostty: the oldest images go, unused ones first, until more
-    /// than `req` bytes are free; false if that is not reached.
     fn evict(&mut self, req: usize) -> bool {
         let mut order: Vec<(bool, u64, u32)> =
             self.images.values().map(|i| (self.used(i.id), i.generation, i.id)).collect();
@@ -724,7 +652,6 @@ impl Storage {
         self.placements.range(all).next().is_some()
     }
 
-    /// The newest image with this number.
     fn by_number(&self, number: u32) -> Option<Image> {
         self.images.values().filter(|i| i.number == number).max_by_key(|i| i.generation).copied()
     }
@@ -759,8 +686,6 @@ impl Storage {
         }
     }
 
-    /// Removes the placements `hit` picks; with `delete`, their images too
-    /// once unused.
     fn delete_where(&mut self, delete: bool, mut hit: impl FnMut(&Placement, &Image) -> bool) {
         let mut gone = Vec::new();
         let images = &self.images;
@@ -779,16 +704,12 @@ impl Storage {
         }
     }
 
-    /// The lines placements are on, counted from the top of the scrollback
-    /// (which holds `hist` lines).
     pub(crate) fn pin_lines(&self, hist: usize) -> Vec<usize> {
         let first = self.top_row as i64 - hist as i64;
         let pins = self.placements.values().filter_map(|p| p.pin);
         pins.filter_map(|(row, _)| usize::try_from(row as i64 - first).ok()).collect()
     }
 
-    /// The screen's lines moved by `rows` into (or out of) the scrollback
-    /// and its width is now `cols`.
     pub(crate) fn resized(&mut self, rows: i64, cols: u16) {
         self.top_row = self.top_row.saturating_add_signed(rows);
         for p in self.placements.values_mut() {
@@ -798,8 +719,6 @@ impl Storage {
         }
     }
 
-    /// The scrollback was erased: placements in it go to the screen's top
-    /// left corner, as libghostty's pins do.
     pub(crate) fn history_erased(&mut self) {
         let top = self.top_row;
         for p in self.placements.values_mut() {
@@ -812,7 +731,6 @@ impl Storage {
     }
 }
 
-/// The cell size and screen size placements are measured in.
 #[derive(Clone, Copy)]
 struct Geometry {
     cell: (u32, u32),
@@ -825,7 +743,6 @@ impl Geometry {
         Geometry { cell: (t.cell.0 as u32, t.cell.1 as u32), cols: t.cols, rows: t.rows }
     }
 
-    /// As libghostty's `Placement.pixelSize`.
     fn pixel_size(&self, p: &Placement, img: &Image) -> (u32, u32) {
         let w = if p.source_width > 0 { p.source_width } else { img.width };
         let h = if p.source_height > 0 { p.source_height } else { img.height };
@@ -844,7 +761,6 @@ impl Geometry {
         }
     }
 
-    /// As libghostty's `Placement.gridSize`: columns and rows, rounded up.
     fn grid_size(&self, p: &Placement, img: &Image) -> (u32, u32) {
         if p.columns > 0 && p.rows > 0 {
             return (p.columns, p.rows);
@@ -854,8 +770,6 @@ impl Geometry {
         (div(w.wrapping_add(p.x_offset), self.cell.0), div(h.wrapping_add(p.y_offset), self.cell.1))
     }
 
-    /// As libghostty's `Placement.rect`: the top left and bottom right
-    /// cells (absolute row, column); `None` for a virtual placement.
     fn rect(&self, p: &Placement, img: &Image, top_row: u64) -> Option<((u64, u32), (u64, u32))> {
         let (cols, rows) = self.grid_size(p, img);
         let (row, x) = p.pin?;
@@ -866,8 +780,6 @@ impl Geometry {
     }
 }
 
-/// As libghostty's `Pin.isBetween` (within one page): rows after the top
-/// row count up to the bottom row whatever their column.
 fn between(at: (u64, u32), top: (u64, u32), bottom: (u64, u32)) -> bool {
     if at.0 < top.0 {
         return false;
@@ -881,9 +793,6 @@ fn between(at: (u64, u32), top: (u64, u32), bottom: (u64, u32)) -> bool {
     at.0 < bottom.0 || (at.0 == bottom.0 && at.1 <= bottom.1)
 }
 
-// ------------------------------------------------------------- execution
-
-/// Runs an APC string (`G` and what follows) and replies as libghostty.
 pub(crate) fn apc(t: &mut Terminal, apc: &[u8]) {
     let Some(body) = apc.strip_prefix(b"G") else { return };
     let Some(cmd) = parse(body) else { return };
@@ -896,8 +805,6 @@ pub(crate) fn apc(t: &mut Terminal, apc: &[u8]) {
             Response::default()
         }
         Control::Transmit(_) | Control::TransmitDisplay(..) => {
-            // As libghostty: a later chunk without `q` keeps the first
-            // chunk's; one with it sets it for the rest.
             if let Some(l) = &mut t.scr().gfx.loading {
                 match cmd.quiet {
                     Quiet::No => quiet = l.quiet,
@@ -920,7 +827,6 @@ pub(crate) fn apc(t: &mut Terminal, apc: &[u8]) {
     }
 }
 
-/// As libghostty: tries to load the image without keeping it.
 fn query(tr: &Transmission) -> Response {
     if tr.image_id == 0 {
         return Response::error("EINVAL: image ID required");
@@ -949,8 +855,6 @@ fn transmit(t: &mut Terminal, cmd: &Command) -> Response {
         d.image_id = load.id;
         r = display_image(t, &d);
     }
-    // No reply while chunks are still coming, nor for an image the terminal
-    // gave its id.
     if load.more || load.implicit {
         return Response::default();
     }
@@ -971,7 +875,6 @@ fn load_and_add(t: &mut Terminal, cmd: &Command) -> Result<Loaded, Error> {
     let more = |l: &Loading| Loaded { id: l.image.id, implicit: l.implicit, more: true, display: None };
     let mut loading = match s.loading.take() {
         Some(mut l) => {
-            // A later chunk: only its data counts (and its `m`).
             if let Err(e) = l.add(&cmd.data) {
                 s.loading = Some(l);
                 return Err(e);
@@ -1039,8 +942,6 @@ fn display_image(t: &mut Terminal, d: &Display) -> Response {
         z: d.z,
     };
     s.add_placement(p, d.placement_id);
-    // As libghostty: the cursor goes to the image's last row (line feeds
-    // scroll as IND does), one column after its right edge.
     if let (Some((_, x)), false) = (pin, d.cursor_stays) {
         let (cols, rows) = geo.grid_size(&p, &img);
         for _ in 0..rows.min(MAX_FEEDS) {
@@ -1052,8 +953,6 @@ fn display_image(t: &mut Terminal, d: &Display) -> Response {
     r
 }
 
-/// As libghostty's `setCursorPos`: 1-based, inside the region with origin
-/// mode.
 fn set_cursor_pos(t: &mut Terminal, row: u64, col: u64) {
     let (y_off, y_max) = if t.modes.origin { (t.top as u64, t.bottom as u64 + 1) } else { (0, t.rows as u64) };
     let x = col.max(1).min(t.cols as u64) - 1;
@@ -1072,7 +971,6 @@ fn delete_placements(t: &mut Terminal, d: Delete) {
     };
     let s = &mut t.scr().gfx;
     let top = s.top_row;
-    // A cell of the screen (0-based) as an absolute position, if on it.
     let cell = |x: u32, y: u32| (x < geo.cols as u32 && y < geo.rows as u32).then_some((top + y as u64, x));
     let hits = move |at: (u64, u32)| {
         move |p: &Placement, img: &Image| geo.rect(p, img, top).is_some_and(|(a, b)| between(at, a, b))
@@ -1121,27 +1019,17 @@ fn delete_placements(t: &mut Terminal, d: Delete) {
             }
         }
         Delete::Z { delete, z } => s.delete_where(delete, |p, _| p.pin.is_some() && p.z == z),
-        // As libghostty, whose test is `id >= first or id <= last`: every
-        // placement goes.
         Delete::Range { delete, first, last } => {
             if first > 0 && last > 0 {
                 s.delete_where(delete, |_, _| true);
             }
         }
-        // Not supported, as in libghostty: nothing to delete.
         Delete::Frames => {}
     }
 }
 
-/// The scroll region scrolled up by `n` lines that did not go to the
-/// scrollback. As libghostty's pins: after IND at its bottom (`index`) the
-/// placements in the region move up a row, except on the screen's first row
-/// where they go to the first column; after SU only those of the alternate
-/// screen's full-screen region move, and not off the first row.
 pub(crate) fn region_scrolled(t: &mut Terminal, n: u16, index: bool) {
     let (top, bottom, alt) = (t.top as u64, t.bottom as u64, t.modes.alt_screen);
-    // The primary screen's region from the top scrolls into the scrollback
-    // (`top_row`).
     let to_scrollback = top == 0 && !alt;
     if to_scrollback || (!index && !(alt && top == 0 && bottom == t.rows as u64 - 1)) {
         return;
@@ -1161,8 +1049,6 @@ pub(crate) fn region_scrolled(t: &mut Terminal, n: u16, index: bool) {
     }
 }
 
-/// The screen is erased (ED 2, ED 22, entering 1049, leaving 1047): its
-/// placements go and the images they leave unused (as libghostty).
 pub(crate) fn screen_erased(t: &mut Terminal) {
     delete_placements(t, Delete::All(true));
 }
@@ -1184,7 +1070,6 @@ mod tests {
         })
     }
 
-    /// The replies and the cursor after `input` on a 20x4 screen.
     fn run(input: &str) -> (String, (u16, u16)) {
         let mut t = term(20, 4);
         t.feed(input.as_bytes());
@@ -1194,8 +1079,6 @@ mod tests {
     fn replies(input: &str) -> String {
         run(input).0
     }
-
-    // The expected bytes below are libghostty-vt's, from `haetty-vtdiff --probe`.
 
     #[test]
     fn transmit_and_errors() {
@@ -1247,10 +1130,8 @@ mod tests {
         ] {
             assert_eq!(replies(input), "", "{input:?}");
         }
-        // Whitespace in the payload is skipped; CAN ends the string and it runs.
         assert_eq!(replies("\x1b_Ga=q,i=1;AA\nAA\x1b\\"), "\x1b_Gi=1;OK\x1b\\");
         assert_eq!(replies("\x1b_Ga=q,i=1;AA\x18"), "\x1b_Gi=1;OK\x1b\\");
-        // SOS and PM strings are read as APC ones.
         assert_eq!(replies("\x1bXGa=q,i=1;AAAA\x1b\\"), "\x1b_Gi=1;OK\x1b\\");
         assert_eq!(replies("\x1b_Ga=q,i=1_0\x1b\\"), "\x1b_Gi=10;OK\x1b\\");
         assert_eq!(replies("\x1b_Ga=q,i=x\x1b\\"), "\x1b_Gi=120;OK\x1b\\");
@@ -1263,7 +1144,6 @@ mod tests {
         let quiet = "\x1b_Ga=t,i=1,s=2,v=1,f=24,m=1,q=1;AAAA\x1b\\";
         assert_eq!(replies(&format!("{quiet}\x1b_Gm=0;AAAA\x1b\\")), "");
         assert_eq!(replies(&format!("{quiet}\x1b_Gi=1,m=0;AA\x1b\\")), "\x1b_Gi=1;EINVAL: invalid data\x1b\\");
-        // An error reply names the last chunk's id only.
         assert_eq!(replies(&format!("{first}\x1b_Gm=0;AA\x1b\\")), "");
         let t = "\x1b_Ga=T,i=13,s=2,v=1,f=24,m=1,c=3,r=2;AAAA\x1b\\\x1b_Gm=0;AAAA\x1b\\";
         assert_eq!(run(t), ("\x1b_Gi=13;OK\x1b\\".into(), (3, 1)));
@@ -1271,10 +1151,8 @@ mod tests {
         assert_eq!(replies(t), "\x1b_Gi=13,p=4;OK\x1b\\");
         let t = "\x1b_Ga=t,I=13,s=2,v=1,f=24,m=1;AAAA\x1b\\\x1b_Gm=0;AAAA\x1b\\";
         assert_eq!(replies(t), "\x1b_Gi=2147483647;OK\x1b\\");
-        // A query between chunks is its own command.
         let t = format!("{first}\x1b_Ga=q,i=7;AAAA\x1b\\\x1b_Gm=0,i=13;AAAA\x1b\\");
         assert_eq!(replies(&t), "\x1b_Gi=7;OK\x1b\\\x1b_Gi=13;OK\x1b\\");
-        // Each screen has its own.
         let t = format!("{first}\x1b[?1049h\x1b_Gm=0;AAAA\x1b\\\x1b[?1049l\x1b_Gm=0;AAAA\x1b\\");
         assert_eq!(replies(&t), "\x1b_Gi=13;OK\x1b\\");
     }
@@ -1333,18 +1211,15 @@ mod tests {
             let r = replies(&format!("{placed}{del}\x1b_Ga=p,i=22\x1b\\"));
             assert_eq!(r, format!("{ok}{want}"), "{del:?}");
         }
-        // Rows after the top row of the image count whatever their column.
         let wide = "\x1b[1;3H\x1b_Ga=T,i=11,c=5,r=3,s=1,v=1,f=24,C=1;AAAA\x1b\\";
         let r = replies(&format!("{wide}\x1b[3;10H\x1b_Ga=d,d=C\x1b\\\x1b_Ga=p,i=11\x1b\\"));
         assert!(r.ends_with("ENOENT: image not found\x1b\\"), "{r:?}");
-        // A placement moves up with the text.
         let r = replies(&format!("{placed}\n\n\n\n\x1b[1;1H\x1b_Ga=d,d=C\x1b\\\x1b_Ga=p,i=22\x1b\\"));
         assert_eq!(r, format!("{ok}{ok}"));
     }
 
     #[test]
     fn storage_limit_and_eviction() {
-        // 1500x1000 RGBA zeros, 6 MB: two of them pass the 10 MB limit.
         let six = deflate_zeros(1500 * 1000 * 4);
         let t6 = |id: u32| format!("\x1b_Ga=t,i={id},s=1500,v=1000,f=32,o=z;{six}\x1b\\");
         let r = replies(&format!("{}{}\x1b_Ga=p,i=1,C=1\x1b\\\x1b_Ga=p,i=2,C=1\x1b\\", t6(1), t6(2)));
@@ -1355,7 +1230,6 @@ mod tests {
         assert_eq!(replies(&format!("\x1bc{t16}")), "\x1b_Gi=1;OK\x1b\\", "after RIS the limit is 320 MB");
     }
 
-    /// `n` zero bytes as base64 zlib (stored blocks), for the tests.
     fn deflate_zeros(n: usize) -> String {
         let mut z = vec![0x78, 0x01];
         let mut left = n;
@@ -1367,7 +1241,6 @@ mod tests {
             z.extend_from_slice(&(!(k as u16)).to_le_bytes());
             z.resize(z.len() + k, 0);
         }
-        // Adler-32 of zeros: a = 1, b = n mod 65521.
         let b = (n % 65521) as u32;
         z.extend_from_slice(&((b << 16) | 1).to_be_bytes());
         tests_b64(&z)

@@ -1,7 +1,3 @@
-//! A tab's own name (Ctrl+Shift+R), kept per session in the state directory (`tab-names.tsv`: the session id, a tab, and
-//! the name). A window that reattaches the session, or a new window that takes it over, shows the name again. Before K3b
-//! the name lived in the window only, so a detach and an attach lost it (kramers 2026-11-09).
-
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -9,12 +5,10 @@ fn path() -> PathBuf {
     haetty_proto::paths::state_dir().join("tab-names.tsv")
 }
 
-/// The own names by session id.
 pub fn load() -> BTreeMap<String, String> {
     from_tsv(&std::fs::read_to_string(path()).unwrap_or_default())
 }
 
-/// Sets the own name of a session, or with `None` clears it. The name is a convenience: a failed write is logged only.
 pub fn set(session: &str, name: Option<&str>) {
     let mut names = load();
     match name {

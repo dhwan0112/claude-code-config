@@ -1,7 +1,3 @@
-//! Commands for a coordinating session (stage P2b): `haetty workers`, `haetty task new` and `haetty wait worker`.
-//! They read the task records and the daemon's session list; `task new` also makes a task and its worker session,
-//! which stays detached until the person opens it in the window (DESIGN.md §8.1).
-
 use std::time::{Duration, Instant};
 
 use haetty_cc::orch::WorkerState;
@@ -12,7 +8,6 @@ use haetty_proto::{Client, ConnectError, Role, SessionInfo, SessionState};
 use crate::cli::json_str;
 use crate::tasks::{self, Task};
 
-/// The session in the task's worktree: a running one first, then the newest.
 pub fn task_session<'a>(t: &Task, list: &'a [SessionInfo]) -> Option<&'a SessionInfo> {
     let mut mine: Vec<&SessionInfo> = list.iter().filter(|s| t.owns(&crate::app::osc7_path(&s.cwd), &s.id)).collect();
     mine.sort_by_key(|s| (s.state != SessionState::Running, std::cmp::Reverse(s.created_ms)));
@@ -25,7 +20,6 @@ pub fn task_state(s: Option<&SessionInfo>) -> WorkerState {
         .with_background(alive, s.map_or(0, |s| s.background))
 }
 
-/// One worker as `haetty workers` and `haetty wait worker` see it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub id: String,
@@ -35,12 +29,10 @@ pub struct Row {
     pub session: Option<String>,
     pub state: WorkerState,
     pub attention: Attention,
-    /// A running worker session that no window shows.
     pub detached: bool,
 }
 
 impl Row {
-    /// The state word, `asks` while a permission question waits.
     pub fn word(&self) -> &'static str {
         if self.attention == Attention::Ask {
             "asks"
@@ -120,7 +112,6 @@ fn sessions(name: &str) -> Result<Vec<SessionInfo>, String> {
     }
 }
 
-/// `haetty workers [--json]`: one line per task — id, state, session, title.
 pub fn workers(as_json: bool) -> (String, i32) {
     match sessions("workers") {
         Ok(list) => {
@@ -131,13 +122,10 @@ pub fn workers(as_json: bool) -> (String, i32) {
     }
 }
 
-/// What `haetty wait worker` waits for: one task's or any task's state word changes, or reaches one of `until`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkerWait {
-    /// `None`: any task.
     pub task: Option<String>,
     pub until: Vec<String>,
-    /// `--host HOST`: the wait runs on that machine (stage R7).
     pub host: Option<String>,
 }
 
@@ -168,7 +156,6 @@ impl WorkerWait {
         }
     }
 
-    /// Looks at the rows once: `Some(line)` when the wait is over. `seen` holds each task's word from the first look.
     pub fn check(&self, rows: &[Row], seen: &mut Vec<(String, &'static str)>) -> Result<Option<String>, String> {
         let watched: Vec<&Row> = rows.iter().filter(|r| self.task.as_ref().is_none_or(|t| *t == r.id)).collect();
         if let (Some(t), true) = (&self.task, watched.is_empty()) {
@@ -191,7 +178,6 @@ impl WorkerWait {
     }
 }
 
-/// Waits for `w`, looking once a second; the line to print and the exit code (0, 124 on timeout, 1 on an error).
 pub fn wait_worker(w: &WorkerWait, timeout: Duration) -> (String, i32) {
     if let Some(h) = &w.host {
         return crate::hostrun::wait_worker(w, h, timeout);
@@ -216,7 +202,6 @@ pub fn wait_worker(w: &WorkerWait, timeout: Duration) -> (String, i32) {
     }
 }
 
-/// `haetty task new`'s answers.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewTask {
     pub draft: tasks::Draft,
@@ -224,9 +209,7 @@ pub struct NewTask {
     pub repo: Option<String>,
     pub base: Option<String>,
     pub json: bool,
-    /// The session that made the task (`haetty handoff --to worktree`); else this process's tab, when it has one.
     pub parent: Option<String>,
-    /// `--host HOST`: made on that machine by its own haetty (stage R7).
     pub host: Option<String>,
 }
 
@@ -282,8 +265,6 @@ pub(crate) fn read_brief(path: &str) -> Result<String, String> {
     Ok(s)
 }
 
-/// The worker's environment: this process's, without a Claude Code parent's markers and without the `claude` proxy of
-/// the tab it runs in, so the worker is not a child of the coordinator.
 pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
     use haetty_cc::proxy;
     let dir = inherited.iter().find(|(k, _)| k == proxy::DIR_ENV).map(|(_, v)| v.clone());
@@ -305,9 +286,6 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
     crate::config::child_env(env, saving)
 }
 
-/// `haetty task new`: the task (worktree, branch, record) and its worker session, as the palette's "New task" makes
-/// them, but detached: no window changes; the person opens it from the sidebar's Workers or "Attach detached sessions".
-/// Never starts a daemon.
 pub fn task_new(n: &NewTask) -> (String, i32) {
     if let Some(h) = &n.host {
         return crate::hostrun::task_new(n, h);
@@ -383,8 +361,6 @@ pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
     Ok((t, sid, observable))
 }
 
-/// A worker session as the GUI would make it (theme, scrollback, engine, integration, saving mode from the config),
-/// with the coordinating session for `haetty ask`; and whether workers start observable.
 pub fn spec(
     cfg: &crate::config::Config,
     program: &str,
@@ -420,13 +396,11 @@ pub fn spec(
     (spec, cfg.observe_workers)
 }
 
-/// A new window of this executable that shows only the session `sid` (it must be detached first).
 pub fn open_window(sid: &str) -> Result<(), String> {
     let exe = haetty_proto::product::exe_path();
     start_window(window_command(&exe, sid)).map_err(|e| format!("a new window did not start: {e}"))
 }
 
-/// How `exe` is started as a window of the one session `sid`.
 fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
     let mut c = std::process::Command::new(exe);
     c.arg("gui")
@@ -438,10 +412,6 @@ fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
     c
 }
 
-/// Starts a window's process, which outlives this one. Windows hands a new process every inheritable handle of
-/// its parent, and the standard streams this process was started with are inheritable: left so, the window would
-/// hold the pipe a caller reads this command's output from (`$(haetty handoff --to new-window …)`), and the caller
-/// would wait until the window closes.
 fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
     #[cfg(windows)]
     haetty_proto::client::keep_standard_handles();
@@ -603,7 +573,6 @@ mod tests {
     #[cfg(windows)]
     const REPORT: &str = "HAETTY_TEST_EXE_REPORT";
 
-    /// The path Windows keeps for this process's image file, as the file was found when the process started.
     #[cfg(windows)]
     fn image_file() -> String {
         #[link(name = "kernel32")]
@@ -626,9 +595,6 @@ mod tests {
         String::from_utf16_lossy(&name[..size as usize])
     }
 
-    /// Run alone by `a_haetty_started_through_the_install_s_junction_names_the_junction`, as a copy of this test
-    /// program in a made-up install: it writes what it takes for its own executable, waits until the test has
-    /// pointed the junction at another version, and writes it again.
     #[cfg(windows)]
     #[test]
     fn reports_its_own_executable() {
@@ -655,8 +621,6 @@ mod tests {
         std::fs::write(report.with_extension("2"), facts()).unwrap();
     }
 
-    /// The stable install on Windows runs `…\Programs\haetty\current\haetty.exe`, where `current` is a junction to
-    /// the version's folder that an update points at the next version while the old one still runs.
     #[cfg(windows)]
     #[test]
     fn a_haetty_started_through_the_install_s_junction_names_the_junction() {
@@ -759,8 +723,6 @@ mod tests {
         exe
     }
 
-    /// Run alone by `the_reader_of_the_command_that_opens_a_window_does_not_wait_for_the_window`, in a process whose
-    /// output that test reads: it starts the stand-in the way `open_window` starts a window.
     #[test]
     fn starts_the_stand_in_for_a_window() {
         let Some(exe) = std::env::var_os(STAND_IN) else { return };

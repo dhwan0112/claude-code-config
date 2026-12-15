@@ -1,6 +1,3 @@
-//! [`VtEngine`] on libghostty-vt (the default engine). The code is what
-//! `engine.rs` did directly before stage E1; it moved here unchanged.
-
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -20,8 +17,6 @@ use crate::types::*;
 use crate::vt::{VtEngine, VtInit, VtMode};
 use crate::{ColorSchemePref, DumpFormat, SessionEvent, TermColors};
 
-/// Things libghostty callbacks produce while `vt_write` runs. They are queued
-/// and handed out after the call returns, never from inside a callback.
 #[derive(Default)]
 struct Pending {
     replies: Vec<u8>,
@@ -40,56 +35,29 @@ pub struct GhosttyEngine {
     key_ev: key::Event<'static>,
     mouse_enc: mouse::Encoder<'static>,
     mouse_ev: mouse::Event<'static>,
-    /// How snapshots read the render state (DESIGN.md §10.8).
     refresh: Refresh,
-    /// A character that may have joined a cell already drawn was fed since
-    /// the last snapshot (`Refresh::Joined`).
     joined: bool,
-    /// UTF-8 decoding across `feed` calls for that check: the code point so
-    /// far and the continuation bytes still expected.
     utf8: (u32, u8),
     pub stats: SnapStats,
-    /// The first row of the primary screen's active area when rows were last counted, and its row then.
     anchor: Option<(TrackedGridRef, u32)>,
     dropped: u64,
 }
 
-/// How a snapshot reads libghostty's render state. Its incremental update
-/// copies only rows the terminal marked dirty, and libghostty does not mark
-/// a row when a combining mark, variation selector or ZWJ joins a cell
-/// already there (outside mode 2027), so such a row would stay stale until
-/// something else changes it (DESIGN.md §10.7 finding 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refresh {
-    /// Incremental only (stale rows possible; for measurements).
     Incremental,
-    /// A new render state for every snapshot: every row copied each time.
-    /// The default (DESIGN.md §10.8).
     Always,
-    /// A new render state only after a character that can join a drawn
-    /// cell: zero width, or above U+00FF under mode 2027. Cheaper, but
-    /// misses libghostty's other unmarked rows (§10.8); kept for
-    /// `vtdiff --refresh`.
     Joined,
 }
 
-/// Counters for choosing a `Refresh` (DESIGN.md §10.8).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SnapStats {
     pub snapshots: u64,
-    /// Snapshots taken from a new render state.
     pub fresh: u64,
-    /// Rows the render state copied: all of them for a fresh one, the dirty
-    /// ones otherwise.
     pub rows_copied: u64,
 }
 
 impl GhosttyEngine {
-    /// A snapshot from a new render state, so every row is read again.
-    /// The incremental one misses a row whose only change is a combining
-    /// mark, variation selector or ZWJ joining a cell already drawn:
-    /// libghostty does not mark that row dirty (DESIGN.md §10.7).
-    /// `haetty-vtdiff` compares with this one; sessions use `snapshot`.
     pub fn snapshot_fresh(&mut self) -> Snapshot {
         if let Ok(rs) = RenderState::new() {
             self.render = rs;
@@ -101,7 +69,6 @@ impl GhosttyEngine {
         self.refresh = r;
     }
 
-    /// Notes whether `bytes` hold a character that can join a drawn cell.
     fn scan_joiners(&mut self, bytes: &[u8]) {
         let cluster = self.term.mode(Mode::GRAPHEME_CLUSTER).unwrap_or(false);
         let (mut cp, mut need) = self.utf8;
@@ -137,8 +104,6 @@ impl GhosttyEngine {
 
     pub fn new(init: &VtInit) -> Result<GhosttyEngine, String> {
         let gs = init.size.clamped();
-        // Leaked once per session: the XTVERSION callback must return a &str
-        // that outlives the call, and the string never changes.
         let xtversion: &'static str = Box::leak(init.xtversion.clone().into_boxed_str());
         let mut term = Terminal::new(TerminalOptions {
             cols: gs.cols.max(1),
@@ -174,9 +139,6 @@ impl GhosttyEngine {
         })
     }
 
-    /// Counts the rows dropped from the top of the scrollback since the last count: the anchor row moved up by
-    /// them. An anchor that was dropped itself (more output than the scrollback holds between two counts) makes
-    /// the count jump past every row number given out before.
     fn count_dropped(&mut self) {
         if let Some((a, y)) = &self.anchor {
             match a.point(PointSpace::Screen) {
@@ -267,7 +229,6 @@ impl VtEngine for GhosttyEngine {
 
     fn set_color_scheme(&mut self, s: ColorSchemePref, out: &mut Vec<u8>) {
         self.scheme.set(s);
-        // Report the change to applications that asked for it (mode 2031).
         if self.term.mode(Mode::COLOR_SCHEME_REPORT).unwrap_or(false) {
             if let Some(cs) = to_scheme(s) {
                 let mut buf = [0u8; 16];
@@ -289,8 +250,6 @@ impl VtEngine for GhosttyEngine {
             .set_utf8(k.text.clone());
         self.key_ev.set_unshifted_codepoint(k.unshifted.unwrap_or('\0'));
         let _ = self.key_enc.set_options_from_terminal(&self.term).encode_to_vec(&self.key_ev, out);
-        // Keys the encoder does not map but that carry text (e.g. a character
-        // from a key code we do not know) still have to reach the application.
         if out.len() == start && !k.composing && k.action != KeyAction::Release {
             if let Some(t) = &k.text {
                 out.extend_from_slice(t.as_bytes());
@@ -383,8 +342,6 @@ impl VtEngine for GhosttyEngine {
     }
 }
 
-/// Default fg/bg, colours 0–15 (16–255 stay libghostty-vt's: xterm's cube
-/// and grey ramp; `None` = its built-in 0–15 too) and the cursor colour.
 fn set_colors(term: &mut Terminal<'static, 'static>, c: &TermColors) {
     let rgb = |c: Rgb| libghostty_vt::style::RgbColor { r: c.r, g: c.g, b: c.b };
     let _ = term.set_default_fg_color(Some(rgb(c.default_fg)));
@@ -434,7 +391,6 @@ fn install_callbacks(
 
     let p = pending.clone();
     term.on_clipboard_write(move |_t, w| {
-        // Prefer text/plain; take the first representation otherwise.
         let mut chosen: Option<String> = None;
         for c in w.contents() {
             if chosen.is_none() || c.mime.starts_with("text/plain") {
@@ -493,8 +449,6 @@ fn build_snapshot(e: &mut GhosttyEngine, fresh: bool) -> Snapshot {
         ..Default::default()
     };
     snap.modes = Modes {
-        // The screen shown, not the mode flags: 47, 1047 and 1049 can be
-        // left set while the primary screen is back.
         alt_screen: term.active_screen().is_ok_and(|s| s == libghostty_vt::screen::Screen::Alternate),
         mouse_tracking: term.is_mouse_tracking().unwrap_or(false),
         sgr_mouse: term.mode(Mode::SGR_MOUSE).unwrap_or(false),
@@ -528,7 +482,6 @@ fn build_snapshot(e: &mut GhosttyEngine, fresh: bool) -> Snapshot {
             StyleColor::Palette(i) => palette.as_ref().map(|p| p[i.0 as usize].into()),
         }
     };
-    // One string per hyperlink target in the snapshot, shared by its cells.
     let mut links: Vec<std::sync::Arc<str>> = Vec::new();
     let mut uri = vec![0u8; 256];
     if rs.cursor_visible().unwrap_or(false) {
@@ -550,7 +503,6 @@ fn build_snapshot(e: &mut GhosttyEngine, fresh: bool) -> Snapshot {
         while let Some(row) = row_it.next() {
             let row_links = row.raw_row().and_then(|r| r.has_hyperlink()).unwrap_or(false);
             let mut x: u16 = 0;
-            // Counted, then cleared: nothing else reads the row flags.
             if fresh || row.dirty().unwrap_or(true) {
                 e.stats.rows_copied += 1;
             }
@@ -625,7 +577,6 @@ fn build_snapshot(e: &mut GhosttyEngine, fresh: bool) -> Snapshot {
                     snap.cells.push(out);
                 }
             }
-            // Keep the grid rectangular even if a row came back short.
             let got = snap.cells.len() - start;
             for _ in got..cols as usize {
                 snap.cells.push(Cell::default());
@@ -639,7 +590,6 @@ fn build_snapshot(e: &mut GhosttyEngine, fresh: bool) -> Snapshot {
     snap
 }
 
-/// The screen row `y` (scrollback and active area together) as text, read through grid references.
 fn screen_row(term: &Terminal<'static, 'static>, y: u32, cols: u16, buf: &mut Vec<char>) -> Option<TextRow> {
     let mut row = TextRow { cells: Vec::with_capacity(cols as usize), wrapped: false };
     for x in 0..cols {
@@ -665,8 +615,6 @@ fn screen_row(term: &Terminal<'static, 'static>, y: u32, cols: u16, buf: &mut Ve
     Some(row)
 }
 
-/// The hyperlink target of the viewport cell (x, y), shared with the cells
-/// before it that have the same one.
 fn cell_link(
     term: &Terminal<'static, 'static>,
     x: u16,
@@ -694,9 +642,6 @@ fn cell_link(
     links.push(a.clone());
     Some(a)
 }
-
-// haetty-core's key and mouse types have libghostty-vt's numbering
-// (`keys.rs`, generated from it), so these are casts.
 
 impl From<libghostty_vt::style::RgbColor> for Rgb {
     fn from(c: libghostty_vt::style::RgbColor) -> Self {
@@ -728,7 +673,6 @@ fn lg_mouse_button(b: MouseButton) -> mouse::Button {
 mod keys_match_libghostty {
     use super::*;
 
-    /// Every variant converts to the libghostty one with the same name.
     #[test]
     fn same_numbering() {
         for k in Key::ALL {

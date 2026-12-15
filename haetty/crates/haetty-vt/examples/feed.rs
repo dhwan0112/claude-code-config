@@ -1,7 +1,3 @@
-//! Feeding speed of haetty-vt alone, for the cases of `scripts/e2e/measure.sh`
-//! (plain lines, long wrapped lines, SGR-heavy): `cargo run --release -p
-//! haetty-vt --example feed [CASE]`. Reads of 64 KiB, 80x24, the default
-//! scrollback limit.
 use haetty_vt::{Colors, Options, Terminal, DEFAULT_16};
 use std::time::Instant;
 

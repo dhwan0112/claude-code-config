@@ -1,16 +1,7 @@
-//! Hyperlinks (OSC 8) the person opens with Ctrl+click (DESIGN.md §2.2):
-//! only `http`, `https` and `file` targets, with the operating system's
-//! default program, never through a shell. A link's text and its target can
-//! differ, so the GUI shows the target (`ui::link_row`) before a click can
-//! open it. Targets are shown text: never logged (only their scheme is).
-
 use std::io;
 
-/// The schemes that open.
 pub const SCHEMES: [&str; 3] = ["http", "https", "file"];
 
-/// The target's scheme, lower case (RFC 3986: a letter, then letters,
-/// digits, `+`, `-`, `.`, up to the colon).
 pub fn scheme(uri: &str) -> Option<String> {
     let (s, _) = uri.split_once(':')?;
     let mut cs = s.chars();
@@ -19,8 +10,6 @@ pub fn scheme(uri: &str) -> Option<String> {
         .then(|| s.to_ascii_lowercase())
 }
 
-/// Whether the target may be opened: an allowed scheme and no control
-/// characters. `Err` holds what to tell the person.
 pub fn check(uri: &str) -> Result<(), String> {
     match scheme(uri) {
         Some(s) if SCHEMES.contains(&s.as_str()) => {
@@ -34,8 +23,6 @@ pub fn check(uri: &str) -> Result<(), String> {
     }
 }
 
-/// Opens an allowed target with the default program. `HAETTY_LINK_OPENER`
-/// (tests) names a program run with the target as its only argument instead.
 pub fn open(uri: &str) -> io::Result<()> {
     check(uri).map_err(io::Error::other)?;
     if let Some(p) = std::env::var_os("HAETTY_LINK_OPENER").filter(|p| !p.is_empty()) {
@@ -47,7 +34,6 @@ pub fn open(uri: &str) -> io::Result<()> {
 fn spawn(cmd: &mut std::process::Command) -> io::Result<()> {
     use std::process::Stdio;
     let mut child = cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
-    // Reaped in the background: the opener may wait for the program.
     std::thread::spawn(move || {
         let _ = child.wait();
     });
@@ -75,7 +61,6 @@ fn open_default(uri: &str) -> io::Result<()> {
     }
     let w = |s: &str| std::ffi::OsStr::new(s).encode_wide().chain([0]).collect::<Vec<u16>>();
     let (op, file) = (w("open"), w(uri));
-    // SW_SHOWNORMAL; a result above 32 is success.
     let r = unsafe {
         ShellExecuteW(std::ptr::null_mut(), op.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1)
     };
@@ -112,7 +97,6 @@ mod tests {
 
     #[test]
     fn refused_targets_are_not_run() {
-        // A refused target fails before any program starts.
         assert!(open("ssh://host").is_err());
         assert!(open("javascript:alert(1)").is_err());
     }

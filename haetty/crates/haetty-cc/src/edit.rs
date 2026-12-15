@@ -1,13 +1,7 @@
-//! Edits made by Claude Code's file tools (after ccx's `apply_edit`): the
-//! file is copied before the tool runs (PreToolUse, in the hook process)
-//! and the text after is rebuilt from the copy and the tool's input, so the
-//! diff shows exactly that edit even if the file changed since.
-
 use haetty_proto::wire::{PreSnapshot, Secret, SnapStatus};
 
 use crate::json::Json;
 
-/// Larger files are not copied, and edits that would exceed it not rebuilt.
 pub const MAX_BYTES: u64 = 2 << 20;
 
 pub const EDIT_TOOLS: &[&str] = &["Write", "Edit", "MultiEdit", "NotebookEdit"];
@@ -16,13 +10,10 @@ pub fn is_edit_tool(name: &str) -> bool {
     EDIT_TOOLS.contains(&name)
 }
 
-/// The file a tool input names.
 pub fn target(tool_input: &Json) -> Option<&str> {
     tool_input.get("file_path").or_else(|| tool_input.get("notebook_path")).and_then(Json::str)
 }
 
-/// Paths haetty never reads, even when Claude Code edits them: credential,
-/// key and token files (DESIGN.md §3.13).
 pub fn looks_secret(path: &str) -> bool {
     let p = path.replace('\\', "/").to_ascii_lowercase();
     let name = p.rsplit('/').next().unwrap_or(&p);
@@ -54,7 +45,6 @@ pub fn looks_secret(path: &str) -> bool {
         || name.contains("secret")
 }
 
-/// The file before an edit tool runs.
 pub fn snapshot(path: &str) -> PreSnapshot {
     let snap = |status, text| PreSnapshot { path: path.to_string(), status, text: Secret(text) };
     if looks_secret(path) {
@@ -77,7 +67,6 @@ pub fn snapshot(path: &str) -> PreSnapshot {
     }
 }
 
-/// The text before, as far as the snapshot tells: a new file is empty.
 pub fn base(s: &PreSnapshot) -> Option<&str> {
     match s.status {
         SnapStatus::New => Some(""),
@@ -86,8 +75,6 @@ pub fn base(s: &PreSnapshot) -> Option<&str> {
     }
 }
 
-/// The text after the tool, rebuilt from `base` and the tool input; `None`
-/// when it cannot be known (no base, the old text is not there, notebooks).
 pub fn apply_edit(tool: &str, input: &Json, base: Option<&str>) -> Option<String> {
     let after = match tool {
         "Write" => input.get("content").and_then(Json::str).map(str::to_string),
@@ -117,7 +104,6 @@ fn one_edit(base: &str, e: &Json) -> Option<String> {
     Some(if all { base.replace(old, new) } else { base.replacen(old, new, 1) })
 }
 
-/// Lines added and removed between two texts.
 pub fn line_counts(before: &str, after: &str) -> (u32, u32) {
     let diff = similar::TextDiff::from_lines(before, after);
     let (mut added, mut removed) = (0u32, 0u32);

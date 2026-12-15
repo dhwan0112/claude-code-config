@@ -1,15 +1,7 @@
-//! `haetty remote tailnet-setup` (stage TS, decision 33d): a systemd user unit that starts this machine's `haetty
-//! daemon` at login, so the tailnet listener (`tailnet-listen`) runs with no window open. It shows what it would do and
-//! runs only on a bare Enter, and only what belongs to the person's own user: the unit file under
-//! `~/.config/systemd/user/`, `systemctl --user daemon-reload` and `systemctl --user enable --now`. Machine settings
-//! such as `loginctl enable-linger` are printed as a step the person runs; haetty never runs them, and it writes
-//! nothing into the config file. Windows (a Task Scheduler entry at logon) is not written yet.
-
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The unit's name: one per instance, so a dev instance never touches the stable one's unit.
 pub fn unit_name(instance: &str) -> String {
     if instance.is_empty() {
         "haetty-daemon.service".to_string()
@@ -18,7 +10,6 @@ pub fn unit_name(instance: &str) -> String {
     }
 }
 
-/// `~/.config/systemd/user` (`$XDG_CONFIG_HOME/systemd/user` when that is set).
 pub fn unit_dir(home: &Path, xdg_config: Option<&Path>) -> PathBuf {
     xdg_config.map_or_else(|| home.join(".config"), Path::to_path_buf).join("systemd").join("user")
 }
@@ -37,7 +28,6 @@ fn quoted(word: &str) -> String {
     format!("\"{escaped}\"")
 }
 
-/// The unit file's text for the daemon `exe` of `instance`.
 pub fn unit_text(exe: &Path, instance: &str) -> String {
     let which = if instance.is_empty() { String::new() } else { format!(" ({instance} instance)") };
     let env = if instance.is_empty() { String::new() } else { format!("Environment=HAETTY_INSTANCE={instance}\n") };
@@ -47,7 +37,6 @@ pub fn unit_text(exe: &Path, instance: &str) -> String {
     )
 }
 
-/// What is shown before Enter.
 pub fn plan_text(unit: &Path, name: &str, text: &str, existing: Option<&str>) -> String {
     let replaces = match existing {
         None => String::new(),
@@ -61,7 +50,6 @@ pub fn plan_text(unit: &Path, name: &str, text: &str, existing: Option<&str>) ->
     )
 }
 
-/// The steps that are the person's own, on each machine; haetty never runs them.
 pub fn machine_steps(config: &Path) -> String {
     format!(
         "Steps that are yours (haetty runs none of them):\n  1. Add to {}:\n       tailnet-listen = on\n       tailnet-allow = NODE-NAME ...   (the nodes that may connect; empty accepts nobody)\n  2. So the daemon starts at boot without a login session: loginctl enable-linger $USER\n  3. `haetty status` shows whether it listens and why not.\n",
@@ -91,7 +79,6 @@ fn run_systemctl(args: &[&str], out: &mut dyn Write) -> bool {
     }
 }
 
-/// Runs the setup against `input` and `out`; returns the exit code.
 pub fn run(input: &mut dyn BufRead, out: &mut dyn Write) -> i32 {
     if cfg!(windows) {
         let _ = writeln!(

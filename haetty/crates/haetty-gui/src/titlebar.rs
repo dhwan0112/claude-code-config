@@ -1,12 +1,3 @@
-//! `decorations = integrated` (DESIGN.md §2.2, §3.12): haetty's own title
-//! row. The tab-bar row is the title bar; it stays with one tab and then
-//! shows the window title, dim. The window buttons are single-colour glyphs
-//! on the cell grid — dim, the normal text colour under the pointer, close
-//! included (no accent) — on the side(s) GNOME's `button-layout` names
-//! (right when it cannot be read). This module is the row's layout (one
-//! function for drawing and hit testing), its cells, the button layout and
-//! the window-edge test for resizing.
-
 use std::ops::Range;
 
 use haetty_core::{Cell, Rgb};
@@ -24,7 +15,6 @@ impl Button {
     fn glyph(self, maximized: bool) -> &'static str {
         match self {
             Button::Minimize => "–",
-            // A filled square while maximized: "restore".
             Button::Maximize if maximized => "■",
             Button::Maximize => "□",
             Button::Close => "×",
@@ -32,7 +22,6 @@ impl Button {
     }
 }
 
-/// Which buttons on which side, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ButtonLayout {
     pub left: Vec<Button>,
@@ -40,22 +29,16 @@ pub struct ButtonLayout {
 }
 
 impl Default for ButtonLayout {
-    /// Right: minimize, maximize, close (when the desktop's setting cannot be read).
     fn default() -> Self {
         ButtonLayout { left: vec![], right: vec![Button::Minimize, Button::Maximize, Button::Close] }
     }
 }
 
 impl ButtonLayout {
-    /// No buttons (the tab bar of a natively decorated window).
     pub fn none() -> Self {
         ButtonLayout { left: vec![], right: vec![] }
     }
 
-    /// GNOME's `org.gnome.desktop.wm.preferences button-layout`, e.g.
-    /// `appmenu:minimize,maximize,close` or `close,minimize,maximize:` (quotes
-    /// allowed; `appmenu`, `menu`, `icon`, `spacer` are ignored). `None` when
-    /// there is no `:`.
     #[cfg_attr(windows, allow(dead_code))]
     pub fn parse(s: &str) -> Option<ButtonLayout> {
         let s = s.trim().trim_matches(['\'', '"']);
@@ -77,10 +60,6 @@ impl ButtonLayout {
         Some(ButtonLayout { left: side(l), right: side(r) })
     }
 
-    /// xfwm4's `/general/button_layout`, e.g. `O|HMC`: one letter per
-    /// button, `|` is the title (left of it the left side). `H` hide
-    /// (minimize), `M` maximize, `C` close; the others (`O` menu, `S` shade,
-    /// `T` stick) are ignored. `None` when there is no `|`.
     #[cfg_attr(windows, allow(dead_code))]
     pub fn parse_xfwm(s: &str) -> Option<ButtonLayout> {
         let (l, r) = s.trim().split_once('|')?;
@@ -102,18 +81,11 @@ impl ButtonLayout {
     }
 }
 
-/// Xfce: `XDG_CURRENT_DESKTOP` names it (a `:`-separated list, any case).
 #[cfg_attr(windows, allow(dead_code))]
 fn is_xfce(current_desktop: &str) -> bool {
     current_desktop.split(':').any(|d| d.trim().eq_ignore_ascii_case("xfce"))
 }
 
-/// The button layout: `HAETTY_TITLE_BUTTONS` (GNOME's syntax, e.g.
-/// `close,minimize,maximize:`) when set, else the desktop's — on Xfce
-/// xfwm4's `button_layout` (`xfconf-query`; GNOME's key is unused there and
-/// keeps its default `appmenu:close`), then the settings portal
-/// (`dbus-send`, as winit's own Adwaita frame does), else `gsettings`, each
-/// at most `timeout` — else the default (right).
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn read_system(timeout: std::time::Duration) -> (ButtonLayout, &'static str) {
     if let Some(l) = haetty_proto::product::env("TITLE_BUTTONS").as_deref().and_then(ButtonLayout::parse) {
@@ -145,8 +117,6 @@ pub fn read_system(timeout: std::time::Duration) -> (ButtonLayout, &'static str)
     (ButtonLayout::default(), "default")
 }
 
-/// Runs a program (no shell) and returns its stdout if it ends within
-/// `timeout`; a program still running then is killed (our own child).
 #[cfg(all(unix, not(target_os = "macos")))]
 fn run(argv: &[&str], timeout: std::time::Duration) -> Option<String> {
     use std::process::{Command, Stdio};
@@ -178,13 +148,10 @@ fn run(argv: &[&str], timeout: std::time::Duration) -> Option<String> {
     }
 }
 
-/// Cells of a button (glyph with a space on each side).
 pub const BUTTON_W: usize = 3;
 
-/// Where things are in the title row of `cols` cells.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TitleLayout {
-    /// Cells for the tabs (or the title).
     pub tabs: Range<usize>,
     pub buttons: Vec<(Button, Range<usize>)>,
 }
@@ -206,13 +173,11 @@ pub fn layout(cols: usize, b: &ButtonLayout) -> TitleLayout {
             buttons.push((k, x..x + BUTTON_W));
         }
     }
-    // One blank cell between the buttons and the tabs on each side that has buttons.
     let start = if lw > 0 { lw + 1 } else { 0 };
     let end = if rw > 0 { r0.saturating_sub(1) } else { cols };
     TitleLayout { tabs: start..end.max(start), buttons }
 }
 
-/// What a click at column `col` of the title row hits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hit {
     Tab(usize),
@@ -234,8 +199,6 @@ pub fn hit(t: &TitleLayout, col: usize, tabs: usize) -> Hit {
     Hit::Empty
 }
 
-/// The title row: tabs (two or more) or the window title (dim), and the
-/// buttons — dim, `g.strong` for the one under the pointer.
 #[allow(clippy::too_many_arguments)]
 pub fn row(
     tabs: &[TabView],
@@ -263,8 +226,6 @@ pub fn row(
     row
 }
 
-/// The window edge (or corner) under a pointer at (x, y) in a window of
-/// `w` × `h` physical pixels, with a grab zone of `border` pixels.
 pub fn edge_at(x: f64, y: f64, w: u32, h: u32, border: f64) -> Option<winit::window::ResizeDirection> {
     use winit::window::ResizeDirection as D;
     let (w, h) = (w as f64, h as f64);
@@ -365,7 +326,6 @@ mod tests {
             (glyph("h"), glyph("–"), glyph("□"), glyph("×")),
             (Some(g.dim), Some(g.dim), Some(g.dim), Some(g.strong))
         );
-        // Maximized: the restore glyph; two tabs: the tab bar in the tab area.
         let two = [
             one[0].clone(),
             TabView {

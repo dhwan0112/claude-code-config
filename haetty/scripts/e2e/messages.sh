@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: messages between sessions (stage PT). A GUI whose tab runs a fake `claude` (C, the coordinator) and
-# a worker t1 made with `haetty task new` (S, detached); every fake records the bytes it reads. `haetty send` queues and
-# the daemon delivers after the turn ends (never during a permission question), `--list`, `--cancel`, `haetty ask`
-# from the worker answered by `haetty send` and by the person in the sidebar, "Stop messages to this tab", `haetty
-# handoff` (a message to itself, then a new session with the summary), "Move tab to new window". Writes only in
-# $HAETTY_RUN.
-# usage: messages.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/msgrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/in
@@ -50,13 +43,11 @@ GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 
 C=$(q "s['cwd'].rstrip('/')=='$R'" id)
 [ -n "$C" ] && ok "coordinator tab: session $C" || bad "coordinator" "$(J)"
 hk $C SessionStart "{\"session_id\":\"c-$C\"}"; sub $C; stop $C
-# 1. A worker made from the coordinator's tab knows its coordinator.
 out=$(as $C task new --title "Port the tests" 2>&1)
 WT=$W/proj-tasks/t1-port-the-tests; sleep 1; S=$(q "s['cwd'].rstrip('/')=='$WT'" id)
 [ -n "$S" ] && echo "$out" | grep -q "^t1 on " && ok "task new: worker $S" || bad "task new" "$out"
 grep -qx "HAETTY_COORDINATOR=$C" "$W/in/$(pid $S).env" && ok "worker environment: HAETTY_COORDINATOR is the coordinator's session" || bad "coordinator env" "$(cat $W/in/*.env)"
 grep -q "^parent=$C$" $W/state/tasks/t1.task && ok "task record: parent is the coordinator" || bad "parent" "$(cat $W/state/tasks/t1.task)"
-# 2. send: queued before the worker's first turn; nothing during a question; delivered whole when its turn ends.
 out=$(as $C send t1 "Start with the parser tests." 2>&1)
 echo "$out" | grep -qE "^message 1 queued for $S: delivered when its turn ends" && ok "send t1: queued (no turn yet)" || bad "send queued" "$out"
 as $C send --list | grep -qE "^1 message queued $C → $S: Start with the parser tests\.$" && ok "send --list: the waiting message" || bad "list" "$(as $C send --list)"
@@ -68,13 +59,11 @@ sleep 0.5; [ -z "$(inof $S)" ] && ok "0 bytes while a permission question waits"
 stop $S; sleep 0.8
 inof $S | grep -q "^\[haetty: message 1 from $C; answer with: haetty send $C" && inof $S | grep -qx "Start with the parser tests." && ok "delivered after the turn: header and text" || bad "delivery" "$(inof $S | head -5)"
 [ "$(cat "$W/in/$(pid $S).in" | tr -cd '\r' | wc -c)" = 2 ] && ok "one paste (its newline) and one Enter" || bad "enter" "$(od -c "$W/in/$(pid $S).in" | tail -3)"
-# 3. cancel.
 sub $S
 out=$(as $C send $S "never" 2>&1); id=$(echo "$out" | awk '{print $2}')
 as $C send --cancel $id | grep -qx "message $id withdrawn" && ok "send --cancel $id" || bad "cancel" "$out"
 stop $S; sleep 0.8
 inof $S | grep -q never && bad "cancelled" "arrived" || ok "a withdrawn message never arrives"
-# 4. ask from the worker: the question to the coordinator, the answer by send.
 HAETTY_COORDINATOR=$C as $S ask --timeout 20 "Which branch is the base?" > $W/ask1.out & AP=$!
 sleep 1.2
 inof $C | grep -q "^\[haetty: question [0-9]* from t1, waiting for your answer; answer with: haetty send $S" && ok "ask: the question reaches the coordinator's tab, from t1" || bad "question" "$(inof $C | head -5)"
@@ -82,7 +71,6 @@ as $C send t1 "main" | grep -q "answered the question of $S" && ok "send to an a
 haetty_reap 40 $AP; rc=$?
 [ $rc = 0 ] && [ "$(cat $W/ask1.out)" = main ] && ok "haetty ask printed the answer, exit 0" || bad "ask result" "$rc $(cat $W/ask1.out)"
 inof $S | grep -qx main && bad "answer pasted" "the answer reached the worker's input" || ok "the answer is not pasted into the worker"
-# 5. ask answered by the person in the sidebar (Workers: "? t1 … · asks", Enter writes the answer).
 sub $C
 HAETTY_COORDINATOR=$C as $S ask --timeout 30 "Run the slow tests too?" > $W/ask2.out & AP=$!
 sleep 4; shot pt-1-sidebar-asks
@@ -98,7 +86,6 @@ as $S ask --timeout 2 "Anyone?" > $W/ask3.out 2>&1; rc=$?
 [ $rc = 124 ] && grep -q "no answer within 2 s" $W/ask3.out && ok "ask: no answer: exit 124, withdrawn" || bad "ask timeout" "$rc $(cat $W/ask3.out)"
 as $C send --list | grep -q "Anyone" && bad "timeout" "still listed" || ok "a timed-out question is not listed"
 stop $C
-# 6. Stop messages to this tab (the coordinator's, from the palette).
 sub $C
 as $S send $C "status: halfway" > /dev/null
 sleep 0.5; shot pt-3-inbox-waiting
@@ -109,7 +96,6 @@ stop $C; sleep 0.5
 inof $C | grep -q halfway && bad "stop" "delivered" || ok "nothing delivered after Stop messages"
 shot pt-4-inbox-stopped
 pal "receive messages"; sleep 0.3
-# 7. handoff: a message to itself, then (with the summary) a new detached session, a task whose parent is the tab.
 out=$(as $C handoff --model haiku 2>&1)
 echo "$out" | grep -q "this session writes the hand-over summary to $W/state/handoffs/" && ok "handoff: asked this session for the summary" || bad "handoff ask" "$out"
 sleep 0.8; inof $C | grep -q "^haetty handoff --summary $W/state/handoffs/.* --to new-tab --model haiku" && ok "the request reached the idle tab (a message to itself)" || bad "handoff request" "$(inof $C | tail -3)"
@@ -124,7 +110,6 @@ HAETTY_LOG=warn $BIN wait --timeout 20 worker t2 --until needs_review > $W/w.out
 sleep 1.5; hk $S2 SessionStart "{\"session_id\":\"c-$S2\"}"; sub $S2; stop $S2 'STATUS: needs_review\nEVIDENCE: cargo test'
 haetty_reap 40 $WP; rc=$?; [ $rc = 0 ] && grep -q "^t2 is needs_review" $W/w.out && ok "the original receives the new session's report: wait worker t2" || bad "wait t2" "$rc $(cat $W/w.out)"
 sleep 3.5; shot pt-5-sidebar-handoff
-# 8. Move tab to new window: t1 opened here (Attach detached sessions), then moved; a second window shows it.
 pal "attach detached"; sleep 1
 n0=$(q "s['id']=='$S'" attached)
 xdotool key --clearmodifiers alt+2; sleep 0.5; pal "move tab to new window"; sleep 3

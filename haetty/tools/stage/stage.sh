@@ -1,7 +1,3 @@
-# Stage helper.  stage.sh start NAME "remaining work"   — on main: commit the HANDOFF "In progress" line (gated),
-#                                                        push; then a worktree + branch haetty/NAME from main.
-#                stage.sh finish                         — fast-forward main to the stage branch, push, mirror,
-#                                                        remove the worktree.
 set -e
 S=$(cd "$(dirname "$0")" && pwd); . "$S/../machine.sh"; M=$HAETTY_REPO; WTROOT=$HAETTY_WTROOT; W=$HAETTY_WORK; mkdir -p "$W"
 case "$1" in

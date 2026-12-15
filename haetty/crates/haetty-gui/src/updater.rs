@@ -1,12 +1,3 @@
-//! The window's updater (stage PU, DESIGN.md §2.4, §3.17): one background thread that checks, downloads and installs
-//! when asked, and reports back through the event loop (`UserEvent::Update`). It never runs the network on the
-//! window's thread, so a slow or absent network changes neither the start nor a key's way to the screen.
-//!
-//! Automatic checks: 30 s after the window opens, then once a day (`state::Check`), only for an installed build of
-//! the stable instance with `update-check` on — never a dev instance, a cargo build or a test run
-//! (`HAETTY_TEST_TMP`), unless a test build (`update-test`) is asked to (`HAETTY_UPDATE_TEST=1`). A download starts
-//! only from the person's press in the panel.
-
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Sender};
 use std::time::{Duration, Instant};
@@ -16,24 +7,20 @@ use haetty_update::layout::{self, Form};
 use haetty_update::state::{self, Check};
 use haetty_update::version::Version;
 
-/// The first automatic check after the window opens.
 pub const FIRST_CHECK: Duration = Duration::from_secs(30);
 
 pub fn current() -> Version {
     Version::parse(env!("HAETTY_BUILD_VERSION")).unwrap_or(Version { major: 0, minor: 0, patch: 0, pre: vec![] })
 }
 
-/// `<state>/update/`.
 pub fn dir() -> PathBuf {
     flow::dir(&haetty_proto::paths::state_dir())
 }
 
-/// How this executable is installed.
 pub fn form() -> Form {
     layout::detect(&haetty_proto::product::exe_path(), &haetty_proto::product::instance())
 }
 
-/// Whether automatic checks run here (see the module text).
 pub fn may_check(form: &Form) -> bool {
     let test_asked = cfg!(feature = "update-test") && std::env::var_os("HAETTY_UPDATE_TEST").is_some_and(|v| v == "1");
     if test_asked {
@@ -42,7 +29,6 @@ pub fn may_check(form: &Form) -> bool {
     !matches!(form, Form::Dev(_)) && haetty_proto::product::env_os("TEST_TMP").is_none()
 }
 
-/// This version's name in the start guard: its version folder, or `single`.
 pub fn my_name(form: &Form) -> Option<String> {
     match form {
         Form::Versioned { current, .. } => Some(current.clone()),
@@ -51,7 +37,6 @@ pub fn my_name(form: &Form) -> Option<String> {
     }
 }
 
-/// What the thread reports.
 #[derive(Debug)]
 pub enum Event {
     Checked(Result<Found, String>),
@@ -60,33 +45,21 @@ pub enum Event {
 }
 
 enum Cmd {
-    Check {
-        url: String,
-    },
-    /// Download, check and install the release found last.
-    Install {
-        keep: usize,
-    },
+    Check { url: String },
+    Install { keep: usize },
 }
 
-/// The window's handle on the thread.
 pub struct Updater {
     tx: Sender<Cmd>,
     pub form: Form,
-    /// The newer release found by the last check.
     pub release: Option<Release>,
-    /// Installed, waiting for a restart.
     pub done: Option<Done>,
     pub busy: bool,
     pub progress: Option<String>,
     pub last: Check,
-    /// When the next automatic check is due.
     pub next_check: Option<Instant>,
-    /// A new version's first start: confirm it at this time (`state::CONFIRM_AFTER`).
     pub confirm_at: Option<Instant>,
-    /// After an automatic rollback.
     pub note: Option<String>,
-    /// A test build's shortened first check runs whatever the daily schedule says (`HAETTY_UPDATE_TEST_FIRST_MS`).
     force_first: bool,
 }
 
@@ -110,7 +83,6 @@ impl Updater {
                             if let Ok(Found::Newer(rel)) = &r {
                                 release = Some((**rel).clone());
                             }
-                            // The release URL's query (download tokens) never reaches the log.
                             log::info!(
                                 "update check: {}",
                                 match &r {
@@ -156,11 +128,9 @@ impl Updater {
             .expect("updater thread");
         let last = Check::load(&dir());
         let note = state::take_note(&dir());
-        // Called while the window is made (`Win` is built after it): this version got as far as its window.
         if let Some(me) = my_name(&form) {
             state::mark_up(&dir(), &me);
         }
-        // A test build may shorten the first wait (scripts/e2e/update.sh).
         let test_first: Option<u64> = std::env::var("HAETTY_UPDATE_TEST_FIRST_MS")
             .ok()
             .filter(|_| cfg!(feature = "update-test"))
@@ -200,7 +170,6 @@ impl Updater {
         let _ = self.tx.send(Cmd::Install { keep });
     }
 
-    /// The thread's report.
     pub fn handle(&mut self, ev: Event) {
         let now = haetty_update::now_ms();
         match ev {
@@ -249,7 +218,6 @@ impl Updater {
         }
     }
 
-    /// The automatic check is due (`tick`): returns the next deadline.
     pub fn due(&mut self, now: Instant, enabled: bool) -> Option<bool> {
         let t = self.next_check?;
         if now < t {
@@ -268,7 +236,6 @@ impl Updater {
         Some(true)
     }
 
-    /// The version a rollback goes back to.
     pub fn rollback_target(&self) -> Option<String> {
         match &self.form {
             Form::Versioned { opt, link, current } => {
@@ -282,7 +249,6 @@ impl Updater {
         }
     }
 
-    /// Why this build cannot install `rel`.
     pub fn blocked(&self, rel: &Release) -> Option<String> {
         if let Some(b) = &rel.blocked {
             return Some(b.clone());
@@ -294,8 +260,6 @@ impl Updater {
     }
 }
 
-/// At start (before the window): a new version's start guard. Returns whether to watch this start, or rolls back and
-/// starts the version before in this process's place (it does not return then).
 pub fn start_guard() -> bool {
     let form = form();
     let Some(me) = my_name(&form) else { return false };
@@ -331,7 +295,6 @@ pub fn start_guard() -> bool {
     }
 }
 
-/// Starts `launcher` with this process's arguments in its place.
 pub fn relaunch(launcher: &std::path::Path) -> ! {
     let args: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(unix)]
@@ -348,7 +311,6 @@ pub fn relaunch(launcher: &std::path::Path) -> ! {
     }
 }
 
-/// The executable a restart starts: the link of a versioned install (it follows updates), else this executable.
 pub fn launcher(form: &Form) -> PathBuf {
     match form {
         Form::Versioned { link, .. } if cfg!(windows) => link.join(layout::exe_name()),
@@ -357,11 +319,7 @@ pub fn launcher(form: &Form) -> PathBuf {
     }
 }
 
-/// "Restart now", after the window closed: waits for this instance's daemon to end (its sessions are closed; it
-/// exits 10 s after the last window), starts the new version detached, and watches it for 20 s. If it ends that
-/// soon, the link goes back to `previous` and the version before starts instead (it shows why).
 pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u32) {
-    // Watched by its PID: a connection to ask would keep it busy, and it would never become idle.
     let deadline = Instant::now() + Duration::from_secs(15);
     while Instant::now() < deadline && !crate::wait::pid_ended(daemon_pid).unwrap_or(true) {
         std::thread::sleep(Duration::from_millis(250));
@@ -370,7 +328,6 @@ pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u3
         log::warn!("restart: the daemon {daemon_pid} still runs after 15 s (another window?); starting anyway");
     }
     let exe = launcher(form);
-    // The version that starts now (the pending install's), to tell "could not start" from "its window closed".
     let new_name = std::fs::read_to_string(state::pending_path(&dir()))
         .ok()
         .and_then(|t| t.lines().find_map(|l| l.strip_prefix("new=").map(str::to_string)))
@@ -426,8 +383,6 @@ pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u3
     }
 }
 
-/// The message for a new window that met an older daemon (protocol mismatch): how many sessions it still runs,
-/// asked through the version before's own `status --json` when it is installed beside this one.
 pub fn old_daemon_note(form: &Form) -> Option<String> {
     let Form::Versioned { opt, link, current } = form else { return None };
     let prev = layout::list(opt, link).into_iter().find(|v| v.name() != current)?.name().to_string();
@@ -442,7 +397,6 @@ pub fn old_daemon_note(form: &Form) -> Option<String> {
     ))
 }
 
-/// A started window is its own process group on Unix (it outlives the process that started it).
 trait Detach {
     fn process_group_if_unix(&mut self) -> &mut Self;
 }

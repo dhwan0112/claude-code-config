@@ -1,11 +1,3 @@
-//! Windows: `haetty.exe` in a shell tab's proxy folder is a link or copy of this console program. It runs the GUI-
-//! subsystem `haetty.exe` the folder belongs to (named in `haetty.path` beside it) with the same arguments, and gives
-//! the tab what a console program would: its output on the tab's console, its exit code, and an end on Ctrl+C. A
-//! GUI-subsystem program cannot write to a console it was handed without being attached to it, so output meant for
-//! the console goes through pipes this program copies; pipes and files are passed on as they are. A terminal as input
-//! cannot be passed on either: the program gets no input and is told so (`haetty_cc::proxy::CONSOLE_INPUT_ENV`), so
-//! the one command that asks the person (`haetty mcp install`) can read the answer from this console.
-
 use std::io::{IsTerminal as _, Read, Write};
 use std::process::{Command, Stdio};
 

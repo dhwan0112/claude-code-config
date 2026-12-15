@@ -1,33 +1,14 @@
-//! Screen dumps: plain text, VT sequences or HTML, byte for byte as
-//! libghostty-vt's formatter (`formatter.zig`) writes them with the options
-//! haetty's default engine uses: the whole active screen (its scrollback and
-//! its rows), no extras (no palette, modes, cursor), no unwrapping, palette
-//! colours as indexes.
-//!
-//! Underline kinds and colours are in VT and HTML dumps, hyperlinks in HTML
-//! (`<a href>`) only, as libghostty (its VT dump has no OSC 8 for cells).
-//! What haetty-vt does not keep cannot be dumped: the rows libghostty keeps
-//! above the alternate screen after `CSI 22 J` (hidden there, but dumped).
-
 use crate::{flags, underline, Color, Line, Style, Terminal, Wide};
 
-/// The output format (libghostty's `Format`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Plain,
-    /// SGR sequences for the styles, `\r\n` between rows.
     Vt,
-    /// Inline styles in `<div>`s, `\n` between rows.
     Html,
 }
 
-/// Bits a standard page has for its rows and cells (libghostty's
-/// `availableBitsForGrid` of `std_capacity`), measured with the reference.
 const GRID_BITS: usize = 3_002_112;
 
-/// Rows in one page of libghostty's page list at this width
-/// (`initialCapacity`): a row costs 64 bits of metadata and 64 per cell.
-/// Too wide for a standard page, a page holds the standard 215 rows.
 pub(crate) fn rows_per_page(cols: u16) -> usize {
     match GRID_BITS / (64 * (cols as usize + 1)) {
         0 => 215,
@@ -35,14 +16,11 @@ pub(crate) fn rows_per_page(cols: u16) -> usize {
     }
 }
 
-/// A cell's style as libghostty's formatter sees it (the hyperlink is not
-/// part of it).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Look {
     fg: Color,
     bg: Color,
     flags: u16,
-    /// [`underline`] kinds.
     underline: u8,
     ul: Color,
 }
@@ -62,27 +40,20 @@ impl Look {
     }
 }
 
-/// The formatter's state across rows and pages.
 struct Writer {
     kind: Format,
     trim: bool,
     out: String,
-    /// Blank rows and cells not written yet: written only when text follows
-    /// (as libghostty's trailing state, kept from page to page).
     blank_rows: usize,
     blank_cells: usize,
 }
 
 impl Terminal {
-    /// The active screen as libghostty-vt's formatter writes it with
-    /// `trim` (trailing spaces dropped from plain text rows).
     pub fn format(&self, kind: Format, trim: bool) -> String {
         let screen = self.screen_ref();
         let history = if self.modes.alt_screen { None } else { Some(&self.scrollback) };
         let lines: Vec<&Line> = history.into_iter().flatten().chain(screen.lines.iter()).collect();
         let mut w = Writer { kind, trim, out: String::new(), blank_rows: 0, blank_cells: 0 };
-        // One page at a time, as libghostty: each starts in the default
-        // style, and in HTML has its own wrapper.
         for page in lines.chunks(rows_per_page(self.cols)) {
             w.page(self, page);
         }
@@ -100,20 +71,15 @@ impl Writer {
             self.out.push_str("<div style=\"font-family: monospace; white-space: pre;\">");
         }
         let mut look = Look::default();
-        // The open `<a>` (HTML), by link number; each page closes its own.
         let mut link = 0u16;
         let cols = t.cols as usize;
         for line in lines {
-            // Scrollback lines keep no trailing blanks: past their end a
-            // cell is blank.
             let cells = &line.cells[..line.cells.len().min(cols)];
             if cells.iter().all(|c| c.is_empty()) {
                 self.blank_rows += 1;
                 continue;
             }
             if self.blank_rows > 0 {
-                // Back to the default style first, so that no background
-                // runs into the next row (as libghostty).
                 if !look.is_default() {
                     self.close();
                     look = Look::default();
@@ -132,10 +98,6 @@ impl Writer {
                 }
                 let text = t.text(c);
                 let st = t.style(c);
-                // A cell with neither text nor style is blank; in plain text
-                // a space is too when trimming. Blanks are written only when
-                // something follows them on the row. A hyperlink is not style
-                // (libghostty's `hasStyling`).
                 let styled_cell = self.styled() && (!c.is_empty() || Style { link: 0, ..st } != Style::default());
                 if !styled_cell && (c.is_empty() || (self.trim && text.starts_with(' '))) {
                     self.blank_cells += 1;
@@ -150,8 +112,6 @@ impl Writer {
                 if self.styled() {
                     let l = Look::of(&st);
                     if l != look {
-                        // VT closes only to go back to the default: an
-                        // opening sequence starts with a reset anyway.
                         if !look.is_default() && (self.kind == Format::Html || l.is_default()) {
                             self.close();
                         }
@@ -161,7 +121,6 @@ impl Writer {
                         }
                     }
                 }
-                // After the style, as libghostty: `<div …><a href=…>`.
                 if self.kind == Format::Html && st.link != link {
                     if link != 0 {
                         self.out.push_str("</a>");
@@ -169,7 +128,6 @@ impl Writer {
                     link = 0;
                     if let Some(l) = t.link(st.link) {
                         link = st.link;
-                        // Byte by byte, each as a character (as libghostty).
                         self.out.push_str("<a href=\"");
                         for &b in l.uri.iter() {
                             self.char(b as char);
@@ -178,7 +136,6 @@ impl Writer {
                     }
                 }
                 if c.is_empty() {
-                    // Only a background: a space keeps it.
                     self.out.push(' ');
                 } else {
                     for ch in text.chars() {
@@ -203,8 +160,6 @@ impl Writer {
             self.out.push(ch);
             return;
         }
-        // As libghostty: the five special characters as entities, and
-        // everything outside ASCII as a numeric one.
         match ch {
             '<' => self.out.push_str("&lt;"),
             '>' => self.out.push_str("&gt;"),
@@ -230,8 +185,6 @@ impl Writer {
         }
     }
 
-    /// As libghostty's `Style.formatterVt`: a reset, then one sequence per
-    /// attribute.
     fn open_vt(&mut self, l: &Look) {
         let o = &mut self.out;
         o.push_str("\x1b[0m");
@@ -266,7 +219,6 @@ impl Writer {
         }
     }
 
-    /// As libghostty's `Style.formatterHtml`, in an inline `<div>`.
     fn open_html(&mut self, l: &Look) {
         let o = &mut self.out;
         o.push_str("<div style=\"display: inline;");
@@ -337,10 +289,6 @@ mod tests {
 
     const DIV: &str = "<div style=\"font-family: monospace; white-space: pre;\">";
 
-    // The expected bytes below are libghostty-vt 0.2.2's, from
-    // `haetty-vtdiff --probe`.
-
-    /// Blank rows and cells, trailing spaces, background-only cells.
     #[test]
     fn blanks_and_trimming() {
         let t = term(8, 6, "  a  \r\n\r\n   \r\n\x1b[44m\x1b[K\r\nb \x1b[1;31mc\x1b[0m d\x1b[45m\x1b[K");
@@ -361,7 +309,6 @@ mod tests {
         );
     }
 
-    /// Every attribute, RGB and palette colours, a style kept across cells.
     #[test]
     fn attributes_and_colours() {
         let t =
@@ -384,8 +331,6 @@ mod tests {
         );
     }
 
-    /// Underline kinds and colours; a hyperlink in HTML (after the style's
-    /// `<div>`, closed when the link changes), not in VT.
     #[test]
     fn underlines_and_hyperlinks() {
         let t = term(
@@ -409,7 +354,6 @@ mod tests {
         );
     }
 
-    /// HTML escapes, wide characters, clusters; the scrollback is dumped too.
     #[test]
     fn escapes_wide_clusters_and_scrollback() {
         let t = term(8, 2, "<&>\"' \u{4e2d} e\u{301}\r\n1\r\n2\r\n3");
@@ -418,7 +362,6 @@ mod tests {
         assert_eq!(t.format(Html, true), format!("{DIV}&lt;&amp;&gt;&quot;&#39; &#20013;\n e&#769;\n1\n2\n3</div>"));
     }
 
-    /// The alternate screen alone, without the primary's rows.
     #[test]
     fn alternate_screen() {
         let t = term(8, 2, "main\r\n\x1b[?1049halt");
@@ -427,8 +370,6 @@ mod tests {
         assert_eq!(t.format(Html, true), format!("{DIV}\nalt</div>"));
     }
 
-    /// At 215 columns a page holds 217 rows: HTML wraps each page, the
-    /// style closes at its end and the newline waits for the next page.
     #[test]
     fn html_pages() {
         let t = term(215, 3, &format!("\x1b[31m{}y", "x\r\n".repeat(218)));

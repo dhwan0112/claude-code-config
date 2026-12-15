@@ -1,10 +1,5 @@
-//! Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is
-//! the first check of a press): an overlay open over the terminal (settings, diff, session browser, Hosts,
-//! Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
-
 use haetty_core::MouseButton;
 
-/// The overlays a window can have open over its terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlay {
     None,
@@ -35,7 +30,6 @@ impl Overlay {
     ];
 }
 
-/// What the press before this release armed.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Armed {
     pub title_button: bool,
@@ -46,7 +40,6 @@ pub struct Armed {
     pub middle_selection: bool,
 }
 
-/// The release's one destination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
     TitleButton,

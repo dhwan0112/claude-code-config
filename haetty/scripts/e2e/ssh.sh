@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: SSH tabs and the Hosts screen (stage P6) against an isolated sshd: a temporary port on 127.0.0.1,
-# temporary host and user keys, a temporary known_hosts, an SSH config of its own (HAETTY_SSH_CONFIG, so ssh gets -F
-# and never reads ~/.ssh), and the remote session's HOME, ZDOTDIR and SHELL inside the run folder (sshd's SetEnv), so
-# no real shell startup file is read. tailscale is a fake that prints a status. Checks: `haetty ssh --list` (Include,
-# a wildcard left out, Match, the merge with tailscale), the Hosts screen from the palette, Enter connecting in a new
-# tab with the host in the tab name, the remote shell's COLORTERM, TERM_PROGRAM and TERM, a 24-bit colour on the
-# screen, Hangul's width, `c` running the host's command, the drop (the connection's sshd killed by PID) and Enter
-# reconnecting, a saved tab set reconnecting once, `haetty ssh HOST`, and ssh's arguments (no forwarding).
-# usage: ssh.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 SSHD=/usr/sbin/sshd
@@ -97,7 +88,6 @@ scr() { HAETTY_LOG=warn $BIN status --screen "${1:-$(newest)}"; }
 waitscr() { local n=0; until scr "$2" | grep -qF -- "$1"; do n=$((n+1)); [ $n -gt 60 ] && return 1; sleep 0.25; done; }
 last_args() { tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)" | sed 's/ $//'; }
 
-# 1. The list: Include followed, the wildcard host left out, Match applied, the tailscale device merged.
 L=$(HAETTY_LOG=warn $BIN ssh --list --json)
 python3 -Ic '
 import json, sys
@@ -108,7 +98,6 @@ assert h["test-b"]["address"] == sys.argv[2] + "@127.0.0.1:" + sys.argv[3], h["t
 assert h["far.t.ts.net"]["source"] == "tailscale" and h["far.t.ts.net"]["online"] is False
 ' "$L" "$(id -un)" "$PORT" && ok "ssh --list: Include, no wildcard host, Match, both aliases of the tailscale device merged with it" || bad "list" "$L"
 
-# 2. The window; the Hosts screen; Enter connects test-a in a new tab, in its folder.
 setsid $BIN --cols 120 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 N0=$(n_sessions)
@@ -136,7 +125,6 @@ shot p6-e2e-2-connected
 xdotool type --delay 20 "printf '\\033]52;c;%s\\a' \$(printf osc52-over-ssh | base64)"; key Return; sleep 0.5
 [ "$(timeout 3 xclip -o -selection clipboard 2>/dev/null)" = osc52-over-ssh ] && ok "OSC 52 from the remote shell reaches the (Xvfb) clipboard" || bad "osc52" "$(timeout 3 xclip -o -selection clipboard 2>&1)"
 
-# 3. The drop: the connection's own sshd process killed by its PID; the tab stays; Enter reconnects.
 SID=$(newest)
 CH=$(pgrep -P $SP | head -1)
 [ -n "$CH" ] && kill $CH
@@ -148,11 +136,9 @@ waitlog "hosts: tab [0-9]* reconnected" && ok "Enter reconnected" || bad "reconn
 waitscr "remote\$" && ok "a remote shell again" || bad "again" "$(scr)"
 J | grep -q "\"$SID\"" && bad "old session" "still listed" || ok "the dropped session was closed"
 
-# 4. c on test-b: the host's command (ssh-host.test-b.command).
 pal "SSH: connect"; waitlog "hosts: 3 rows" 2; key c
 waitscr "ran on b: haetty" && ok "c: ssh-host.test-b.command on the host, with TERM_PROGRAM" || bad "c" "$(scr | tail -3); $(last_args); $(grep -E 'hosts:|action' $W/gui.log | tail -4)"
 
-# 5. A saved tab set reconnects once.
 pal "Save tabs"; sleep 1
 grep -rqs "test-b" $W/state/tabs && ok "the connection is in the saved tab set" || bad "saved" "$(ls $W/state/tabs 2>&1)"
 N1=$(ls $W/in/*.args | wc -l)
@@ -160,7 +146,6 @@ pal "Open saved tabs"; sleep 3
 [ "$(ls $W/in/*.args | wc -l)" -ge $((N1 + 2)) ] && ok "opening the set started ssh once per connection tab" || bad "restore" "$N1 -> $(ls $W/in/*.args | wc -l); $(grep -iE 'tab set|palette|action' $W/gui.log | tail -4)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 
-# 6. haetty ssh HOST: a window whose tab is that connection.
 setsid $BIN ssh test-a > /dev/null 2>&1 < /dev/null & GP=$!
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null
 waitscr "remote\$" && ok "haetty ssh test-a: a window with the connection" || bad "haetty ssh" "$(scr)"

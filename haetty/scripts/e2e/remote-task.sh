@@ -1,16 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: work sent to another machine (stage R7, design/14 §14.10). The same isolated sshd as remote.sh
-# (127.0.0.1, its own keys, HAETTY_SSH_CONFIG) whose logins are a second haetty instance ("the remote": its own
-# socket, state, config and HOME under the run folder) with a fake `claude`, never the real one. Checks: refusals made
-# before anything runs (a host without `daemon = yes`, another version, no repository, no commit: nothing is made and
-# the line names what is missing with the fetch command); `task new --host` makes the worktree and record on the
-# remote and none here, a title with quotes and substitutions arrives as one word; the local sidebar's Workers has the
-# remote's workers (the log names the state each time it changes) and keeps them while the host is unreachable; a
-# drop (sshd's connections killed by PID) during the work: the fake keeps writing, `wait worker --host` reconnects and
-# returns the state; a timeout is 124; `handoff --host` keeps the summary in the remote's handoffs folder; a Program
-# paste (`ssh HOST haetty send`) to a remote worker that asks a permission question is held, 0 bytes delivered.
-# Writes only in $HAETTY_RUN.
-# usage: remote-task.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 SSHD=/usr/sbin/sshd
@@ -113,7 +101,6 @@ host_tab() { pal "SSH: connect"; waitlog "hosts: .* rows" "$1"; key slash; typ "
 cd $W/home/projects/repo
 T() { HAETTY_LOG=warn $BIN task new "$@" 2>&1; }
 
-# 1. Refusals before anything runs: no daemon line, no repository, no commit, another version.
 NA=$(ls $W/in/*.args 2>/dev/null | wc -l)
 out=$(T --host test-n --title x)
 echo "$out" | grep -q "ssh-host.test-n.daemon = yes" && [ "$(ls $W/in/*.args 2>/dev/null | wc -l)" = "$NA" ] && ok "a host without daemon = yes: refused, no ssh run" || bad "no daemon line" "$out"
@@ -135,7 +122,6 @@ rm $RH; mv $RH.real $RH
 out=$(T --host test-r --title x --brief)
 echo "$out" | grep -q "needs a value" && ok "--host with a bad command line: usage before anything" || bad "usage" "$out"
 
-# 2. A local window with a tab of the remote daemon (the bridge starts it and the tab keeps it running).
 setsid $BIN --cols 150 --rows 30 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
@@ -143,7 +129,6 @@ host_tab 1 test-r
 waitlog "remote test-r: connected" && ok "a tab of test-r's daemon: the bridge is up" || bad "bridge" "$(grep remote $W/gui.log | tail -3)"
 key alt+1
 
-# 3. task new --host: the remote makes the worktree and record; the title is one word; the brief came on stdin.
 TITLE="it's; touch $PWN \$(touch ${PWN}2) \`touch ${PWN}3\`"
 out=$(HAETTY_LOG=warn $BIN task new --host test-r --title "$TITLE" --brief $W/brief.md --model haiku --json 2>&1); rc=$?
 echo "$out" | python3 -Ic "import json,sys; d=json.load(sys.stdin); assert d['id']=='t1' and d['branch'].startswith('task/t1-') and d['worktree'].startswith('$W/rhome/projects/repo-tasks/t1-'), d" && [ $rc = 0 ] && ok "task new --host --json: the remote's own answer, exit 0 (t1)" || bad "task new" "$rc $out"
@@ -158,7 +143,6 @@ echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "forwarding" "$A" || ok 
 n=0; until grep -q "^t1 " $W/rhome/fake.log 2>/dev/null || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
 grep -q "^t1 [0-9]* $WT\$" $W/rhome/fake.log && ok "the fake claude on the remote runs in the worktree" || bad "fake" "$(cat $W/rhome/fake.log 2>&1)"
 
-# 4. Workers: the local sidebar has the remote worker; the report (STATUS) reaches it.
 waitlog "remote test-r: worker t1 is running" 1 60 && ok "the local window reads t1 on test-r as running" || bad "running" "$(grep 'remote test-r' $W/gui.log | tail -4)"
 echo verified > $W/rhome/go/t1
 waitlog "remote test-r: worker t1 is verified" 1 60 && ok "the fake's report (STATUS: verified) reached the local Workers" || bad "report" "$(grep 'remote test-r' $W/gui.log | tail -4) $(rbin workers)"
@@ -170,7 +154,6 @@ out=$(HAETTY_LOG=warn $BIN wait worker t1 --host test-r --until blocked --timeou
 out=$(HAETTY_LOG=warn $BIN wait worker t9 --host test-r --timeout 3 2>&1); rc=$?
 [ $rc = 1 ] && echo "$out" | grep -q "no task t9" && ok "wait worker --host: an unknown task is exit 1, the remote's line" || bad "wait unknown" "$rc $out"
 
-# 5. A drop during the work: the fake keeps writing, the wait reconnects, the report is there after.
 out=$(T --host test-r --title "second")
 echo "$out" | grep -q "^t2 on task/t2-second in $W/rhome/projects/repo-tasks/t2-second: session" && ok "task new --host (text output): t2" || bad "t2" "$out"
 waitlog "remote test-r: worker t2 is running" 1 60 || bad "t2 running" "$(grep 'remote test-r' $W/gui.log | tail -3)"
@@ -190,7 +173,6 @@ haetty_reap 60 $WP; rc=$?
 [ $rc = 0 ] && grep -q "^t2 is verified after" $W/wait2.out && ok "after the reconnect the wait read the report: t2 is verified" || bad "wait after drop" "$rc $(cat $W/wait2.out)"
 waitlog "remote test-r: worker t2 is verified" 1 120 && ok "the local Workers have the report after the reconnect" || bad "t2 verified" "$(grep 'remote test-r' $W/gui.log | tail -4)"
 
-# 6. handoff --host: the summary stays on the remote as <state>/handoffs/<task>.md.
 out=$(HAETTY_LOG=warn $BIN handoff --host test-r --summary $W/sum.md --to new-tab 2>&1); rc=$?
 HT=$(echo "$out" | sed -n 's/^\(t[0-9]*\): session.*/\1/p')
 [ $rc = 0 ] && [ -n "$HT" ] && [ -f $W/rstate/handoffs/$HT.md ] && grep -q "Continue the parser" $W/rstate/handoffs/$HT.md && ok "handoff --host: the summary is the remote's handoffs/$HT.md" || bad "handoff" "$rc $out $(ls $W/rstate/handoffs 2>&1)"
@@ -198,7 +180,6 @@ HT=$(echo "$out" | sed -n 's/^\(t[0-9]*\): session.*/\1/p')
 out=$(HAETTY_LOG=warn $BIN handoff --host test-r --summary $W/sum.md --to new-window 2>&1)
 echo "$out" | grep -q "new-window is for this machine" && ok "handoff --host --to new-window is refused" || bad "new-window" "$out"
 
-# 7. A Program paste to a remote worker that asks: held, 0 bytes delivered.
 out=$(T --host test-r --title "asks")
 AT=$(echo "$out" | sed -n 's/^\(t[0-9]*\) on .*/\1/p')
 echo ask > $W/rhome/go/$AT

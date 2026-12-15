@@ -1,10 +1,3 @@
-//! The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of the person's `~/.ssh/config` and the devices of
-//! `tailscale status` in one list, one row per machine. Greys only, the frame and keys of the other overlays. Enter
-//! connects in a new tab (the system's `ssh`), `c` connects and runs Claude Code there (`ssh-host.NAME.command` when
-//! set). With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state,
-//! when an offline device was last seen, `p` pings a device (the answer in its row), `u` arms `tailscale up` or
-//! `down` and `x` lists the exit nodes; the armed command stands on the last row and only Enter runs it.
-
 use std::collections::HashMap;
 
 use haetty_core::Cell;
@@ -13,19 +6,12 @@ use crate::hosts::{Host, Source};
 use crate::tailnet::{self, Change, Tailnet};
 use crate::ui::{blank, fit, put, Greys};
 
-/// What a key asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
     Close,
-    /// A new tab with `ssh` to this host; `claude`: running the host's command (Claude Code by default).
-    Connect {
-        host: Host,
-        claude: bool,
-    },
-    /// `tailscale ping` this device (a read, off the UI thread); the answer goes to [`HostView::pinged`].
+    Connect { host: Host, claude: bool },
     Ping(String),
-    /// Run this change in a new tab.
     Run(Change),
 }
 
@@ -50,17 +36,12 @@ pub struct HostView {
     pub filter: String,
     pub typing: bool,
     pub note: Option<String>,
-    /// Hosts with `ssh-host.NAME.daemon = yes`: Enter opens a tab of their haetty (stage R2).
     pub daemon_hosts: Vec<String>,
-    /// Hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
     pub ts_hosts: Vec<String>,
     tailnet: Option<Tailnet>,
-    /// The last change said it needs root: the next one is shown and run with `sudo` (Linux).
     pub sudo: bool,
     armed: Option<Change>,
-    /// `x`: the exit-node list is shown instead of the hosts (the selection inside it).
     exits: Option<usize>,
-    /// The host row selected when the exit-node list opened.
     back: usize,
     pings: HashMap<String, String>,
 }
@@ -102,7 +83,6 @@ impl HostView {
         self.fill();
     }
 
-    /// The tailnet's state from the same read (`None`: `tailscale` is not installed).
     pub fn set_tailnet(&mut self, t: Option<Tailnet>) {
         let shift = t.is_some() as usize;
         let before = self.tailnet.is_some() as usize;
@@ -112,12 +92,10 @@ impl HostView {
         self.fill();
     }
 
-    /// A ping's answer for the device `name`.
     pub fn pinged(&mut self, name: &str, text: String) {
         self.pings.insert(name.to_string(), text);
     }
 
-    /// The command Enter runs now, if one is armed or picked in the exit-node list.
     pub fn armed(&self) -> Option<String> {
         self.pending().map(|c| c.line(self.sudo))
     }
@@ -139,7 +117,6 @@ impl HostView {
         rows
     }
 
-    /// The rows' hosts.
     #[cfg(test)]
     pub fn hosts(&self) -> &[Host] {
         self.list()
@@ -198,7 +175,6 @@ impl HostView {
         matches!(self.rows.get(i), Some(Row::Host(_) | Row::Exit(_)))
     }
 
-    /// The selected host.
     pub fn host(&self) -> Option<&Host> {
         match self.rows.get(self.selected)? {
             Row::Host(i) => self.list().get(*i),
@@ -267,7 +243,6 @@ impl HostView {
         }
     }
 
-    /// The rows as (text, dim, strong, selected) for a width of `w` cells.
     pub fn lines(&self, w: usize) -> Vec<(String, bool, bool, bool)> {
         self.rows
             .iter()
@@ -436,7 +411,6 @@ impl HostView {
         self.scroll = self.scroll.min(self.rows.len().saturating_sub(height));
     }
 
-    /// The view's rows over an area of `w` × `h`: the two head rows, the list, and the command on the last row.
     pub fn draw(&self, w: usize, h: usize, g: Greys) -> Vec<Vec<Cell>> {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         if h == 0 {

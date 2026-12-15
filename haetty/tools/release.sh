@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# Make a release's assets, sign the manifest and upload a draft (stage PU; docs/SELF-HOSTING.md, "Releases").
-#
-#   tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V]   the person, in their own terminal
-#   tools/release.sh COMMIT --out DIR                                  a dry run: assets and manifest only
-#
-# 1. Builds the tag's commit in a clean temporary worktree with the dist profile for x86_64-unknown-linux-gnu and
-#    x86_64-pc-windows-gnu (haetty and haetty-headless), SOURCE_DATE_EPOCH = the commit's time.
-# 2. Packs haetty-<ver>-x86_64-linux.tar.gz (ustar, owner 0, the commit's time, sorted, `gzip -n`) and
-#    haetty-<ver>-x86_64-windows.zip (fixed times, sorted), each with LICENSE and THIRD-PARTY-NOTICES.md: the same
-#    commit gives the same bytes (checked in stage PU: docs/history/2026-11-16-pu-update.md).
-# 3. Writes manifest.json with the built binary (`haetty release-manifest`, the same code that reads it): version,
-#    commit, build date, protocol, the lowest version that may update in-app, each asset's name, size and sha256, the
-#    CHANGELOG section of the version.
-# 4. Signs manifest.json with YOUR minisign (or rsign2) and YOUR key: the tool asks for the password on the terminal.
-#    This script never reads, copies or prints a key, and takes no password. Set HAETTY_MINISIGN_KEY to the secret
-#    key's path if it is not the tool's default (~/.minisign/minisign.key).
-# 5. `gh release create TAG … --draft`: you look at the draft on GitHub and publish it yourself.
-# Inside a Claude Code session (CLAUDECODE / CLAUDE_CODE_* set) steps 4 and 5 are not run: the script stops after
-# the manifest and says what to run yourself. A dry run (a commit, not a tag) never signs or uploads.
 set -euo pipefail
 die() { echo "release: $*" >&2; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd); PROJECT=$(cd "$HERE/.." && pwd)
@@ -29,7 +10,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT=${2:?}; shift 2 ;;
     --min-update-from) MIN=${2:?}; shift 2 ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    -h|--help) printf '%s\n' 'usage: tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V]' '       tools/release.sh COMMIT --out DIR    (a dry run: assets and manifest only)' 'details: docs/code/tools.md'; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$REF" ] || die "one REF only"; REF=$1; shift ;;
   esac
@@ -59,7 +40,6 @@ for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-gnu; do
       nice -n 5 cargo build --locked --profile dist --target "$triple" -p haetty-gui -p haetty-headless --bin haetty --bin haetty-headless )
 done
 LIN=$TARGET_DIR/x86_64-unknown-linux-gnu/dist WIN=$TARGET_DIR/x86_64-pc-windows-gnu/dist
-# A release never trusts the tests' key or CA (`update-test` / `test-support` builds only).
 for b in "$LIN/haetty" "$WIN/haetty.exe"; do
   if grep -aqE 'TEST-ONLY|RWRURVNUT05M' "$b"; then die "$b holds the TEST-ONLY key or CA: not a release build"; fi
 done
@@ -67,14 +47,12 @@ HAETTY_SHAPE_ELF="$LIN/haetty $LIN/haetty-headless" HAETTY_SHAPE_EXE="$WIN/haett
   bash "$PROJECT/tools/check-build-shape.sh" "$TARGET_DIR" || die "the release's build shape or glibc floor failed"
 DOCS="LICENSE THIRD-PARTY-NOTICES.md"
 
-# Linux: ustar, owner 0, the commit's time, sorted names, gzip without a name or time.
 S=$WT/lin; mkdir -p "$S"
 cp "$LIN/haetty" "$LIN/haetty-headless" "$S/"; for f in $DOCS; do cp "$SRC/$f" "$S/"; done
 chmod 0755 "$S/haetty" "$S/haetty-headless"; chmod 0644 "$S/LICENSE" "$S/THIRD-PARTY-NOTICES.md"
 LTAR=haetty-$VERSION-x86_64-linux.tar.gz
 ( cd "$S" && tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" --sort=name \
     -cf - haetty haetty-headless $DOCS ) | gzip -n -9 > "$OUT/$LTAR"
-# Windows: a zip with fixed times, sorted (Python's zipfile: a build tool here, never at run time).
 S=$WT/win; mkdir -p "$S"
 cp "$WIN/haetty.exe" "$WIN/haetty-headless.exe" "$S/"; for f in $DOCS; do cp "$SRC/$f" "$S/"; done
 WZIP=haetty-$VERSION-x86_64-windows.zip
@@ -91,13 +69,9 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr(i, open(f"{src}/{n}", "rb").read())
 PY
 
-# The CHANGELOG section of this version (from "## VERSION" to the next "## ").
 awk -v v="$VERSION" 'index($0, "## " v " ") == 1 || $0 == "## " v {f=1; next} f && /^## / {exit} f' \
   "$SRC/docs/CHANGELOG.md" > "$WT/notes.md"
 PROTO=$(sed -n 's/^pub const VERSION: u32 = \([0-9]*\);.*/\1/p' "$SRC/crates/haetty-proto/src/wire.rs")
-# The built binary writes the manifest. It must have the subcommand (a commit before PU would take the word for a
-# program and open a window), and it runs with no display and an instance of its own, so it can never reach the
-# person's running haetty or its daemon.
 hb() { env -u DISPLAY -u WAYLAND_DISPLAY HAETTY_INSTANCE=release "$LIN/haetty" "$@"; }
 hb --help 2>&1 | grep -q "release-manifest" || die "$REF's haetty has no release-manifest (a commit before stage PU): no release from it"
 hb release-manifest --version "$VERSION" --commit "$COMMIT" --built "$(date -u -d "@$EPOCH" +%Y-%m-%dT%H:%M:%SZ)" \

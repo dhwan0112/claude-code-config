@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Self-test of tools/stage/msg-check.sh (RULES #43): co-author and generator lines are refused, another author is
-# refused, a plain message by the configured user passes. Runs in a scratch repository in the run directory.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-msg-check.sh
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 unset GIT_DIR GIT_WORK_TREE GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 pass=0 fail=0
 r=$HAETTY_RUN/repo; git init -q "$r" && git -C "$r" config user.name t && git -C "$r" config user.email t@example.invalid
-judge() { # WANT_EXIT DESC MESSAGE [ENV…]
+judge() {
   local want=$1 desc=$2 msg=$3; shift 3
   printf '%s\n' "$msg" > "$HAETTY_RUN/m.txt"
   (cd "$r" && env "$@" bash "$here/stage/msg-check.sh" "$HAETTY_RUN/m.txt") > "$HAETTY_RUN/out.txt" 2>&1; local got=$?

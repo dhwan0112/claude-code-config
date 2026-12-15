@@ -1,18 +1,3 @@
-//! Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in
-//! the state directory, `tabs/<NAME>.tsv`. One line per tab in order:
-//! `name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts`, tab-separated
-//! (`custom` 1: the name was given by the person — older files lack it; `claude_args`: the arguments a `claude` typed
-//! in a shell tab was started with, kept for resuming it — older files lack it; `host` and `remote_session`: a tab of
-//! another machine's daemon and its session there, stage R2 — older files lack them; `ts`: the device's Tailscale address
-//! when that host was reached through the tailnet, stage TS — a reopen tries that way first);
-//! args are joined with U+001F; tabs, newlines and backslashes in fields are
-//! escaped. A `#` header line says what the file is.
-//!
-//! `last` follows the open tabs; when a window starts, `last` becomes
-//! `previous` and its tabs are reopened after the requested one (config
-//! `restore-tabs = false` or `--restore-tabs false` turns that off).
-//! Environment variables are never stored (DESIGN.md §3.6).
-
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -24,28 +9,18 @@ pub struct SavedTab {
     pub cwd: String,
     pub program: String,
     pub args: Vec<String>,
-    /// Claude Code session id (UUID), for `--resume` (milestone 3).
     pub claude_session: String,
     pub active: bool,
-    /// `name` was given by the person (Rename tab), not made up by haetty.
     pub custom: bool,
-    /// A shell tab: the arguments its `claude` was started with, as kept for resuming (`haetty_cc::launch::kept`).
     pub claude_args: Vec<String>,
-    /// A tab of another machine's daemon: the host as the SSH config names it (stage R2).
     pub host: String,
-    /// That daemon's session id, reattached when it still runs there.
     pub remote_id: String,
-    /// The device's Tailscale address when the tab's host was reached through the tailnet (stage TS): a reopen tries
-    /// that way first.
     pub ts: String,
 }
 
-/// Closed tabs kept for "Reopen a closed tab" (newest first).
 pub const CLOSED: &str = "closed";
 pub const CLOSED_MAX: usize = 20;
 
-/// Puts a tab closed on purpose first in the set [`CLOSED`] (at most
-/// [`CLOSED_MAX`]; an older entry for the same conversation goes).
 pub fn push_closed(dir: &Path, mut tab: SavedTab) -> io::Result<()> {
     tab.active = false;
     let mut v = load(dir, CLOSED).unwrap_or_default();
@@ -55,7 +30,6 @@ pub fn push_closed(dir: &Path, mut tab: SavedTab) -> io::Result<()> {
     save(dir, CLOSED, &v)
 }
 
-/// Removes `tab` (reopened) from [`CLOSED`].
 pub fn remove_closed(dir: &Path, tab: &SavedTab) -> io::Result<()> {
     let mut v = load(dir, CLOSED).unwrap_or_default();
     if let Some(i) = v.iter().position(|t| t == tab) {
@@ -151,8 +125,6 @@ pub fn parse(text: &str) -> Vec<SavedTab> {
         .collect()
 }
 
-/// Writes atomically (temporary file + rename); an unchanged body is not
-/// rewritten.
 pub fn save(dir: &Path, name: &str, tabs: &[SavedTab]) -> io::Result<()> {
     std::fs::create_dir_all(dir)?;
     let p = path(dir, name);
@@ -179,11 +151,6 @@ fn plain_dir(p: &str) -> String {
     haetty_proto::paths::osc7_folder(p).trim_end_matches('/').to_string()
 }
 
-/// The saved tabs that are not running in the daemon (DESIGN.md §3.8): a
-/// Claude Code tab is there when a live session has its conversation id;
-/// any other tab when a live session runs the same program with the same
-/// arguments (resume requests aside) in the same folder — each live
-/// session counts for one saved tab.
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
     let mut out = vec![];
@@ -212,7 +179,6 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     out
 }
 
-/// At start: `last` becomes `previous` (returned) and `last` is removed.
 pub fn rotate_last(dir: &Path) -> Vec<SavedTab> {
     let Some(tabs) = load(dir, "last") else { return vec![] };
     if !tabs.is_empty() {
@@ -274,7 +240,6 @@ mod tests {
         assert!(text.starts_with("# haetty tabs \"last\": 3 tab(s)"));
         assert_eq!(parse(&text), tabs);
         assert!(parse("# x\nbad line\n\t\t\t\t\t1\n").is_empty());
-        // Files written before the `custom` column: automatic names.
         let old = "n\t/p\tclaude\t\tsid\t1\n";
         assert!(!parse(old)[0].custom);
         assert!(parse(&text)[1].custom);
@@ -335,9 +300,7 @@ mod tests {
             tab("bash", "/home", ""),
         ];
         let live = vec![
-            // Conversation aaa runs (resumed earlier: its args say so).
             live("claude", &["--resume", "aaa"], "file://host/p/", "aaa", true),
-            // One bash in /home runs; an exited one does not count.
             live("bash", &[], "file://host/home", "", true),
             live("bash", &[], "/home", "", false),
         ];
@@ -361,7 +324,6 @@ mod tests {
         assert_eq!(v.len(), CLOSED_MAX);
         assert_eq!((v[0].name.as_str(), v[19].name.as_str()), ("t24", "t5"));
         assert!(v.iter().all(|t| !t.active));
-        // The same conversation closed again: one entry, first.
         let mut again = t("t10 again", false);
         again.claude_session = "s10".into();
         push_closed(&d, again.clone()).unwrap();

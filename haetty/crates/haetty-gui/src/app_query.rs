@@ -1,9 +1,3 @@
-//! The window's questions about a machine's files (stage R3, design/14 §14.6): task records, the conversation index,
-//! a tab's toolset, git, lessons and tokens come from the daemon of the machine the tab runs on, a local tab's from
-//! the local daemon, so a remote tab shows its own machine's and the window reads none of these files itself. Timed
-//! questions go out without waiting and their answers come back as `UserEvent::Answer`; a question the person's key
-//! asked (the diff view) waits for its answer. A child of `app.rs` (it reaches `Win`'s fields).
-
 use std::time::{Duration, Instant};
 
 use haetty_proto::query::{Answer, Collected, GitAnswer, GitScope, Query, Task};
@@ -12,12 +6,9 @@ use winit::event_loop::EventLoopProxy;
 
 use super::{UserEvent, Win};
 
-/// How long a waited-for question may take (git's own limit is 3 s, a remote's link adds its round trips).
 const ASK_WAIT: Duration = Duration::from_secs(8);
-/// How often the token totals are asked again while shown.
 pub(super) const TOKENS_EVERY: Duration = Duration::from_secs(2);
 
-/// Sends the client's answers into the event loop, with the host they came from (`None`: this machine).
 pub(super) fn answers_to(client: &Client, proxy: &EventLoopProxy<UserEvent>, host: Option<String>) {
     let proxy = proxy.clone();
     client.on_answer(move |_, a| {
@@ -26,12 +17,10 @@ pub(super) fn answers_to(client: &Client, proxy: &EventLoopProxy<UserEvent>, hos
 }
 
 impl Win {
-    /// The machine tab `i` runs on: its host, `None` for this one.
     pub(super) fn host_of(&self, i: usize) -> Option<String> {
         self.tabs.get(i)?.remote.as_ref().map(|r| r.host.clone())
     }
 
-    /// The local daemon's task records (a waited-for `ListTasks`; nothing when it does not answer).
     pub(super) fn local_tasks(&self) -> Vec<Task> {
         match self.client.ask(Query::ListTasks, ASK_WAIT) {
             Ok(Answer::Tasks(v)) => v,
@@ -46,12 +35,10 @@ impl Win {
         }
     }
 
-    /// Asks the daemon of tab `i` without waiting; false when its machine cannot be reached now.
     pub(super) fn ask_tab(&self, i: usize, q: Query) -> bool {
         self.client_of(i).is_some_and(|c| c.query(q).is_ok())
     }
 
-    /// A git view of tab `i`'s repository, from the daemon of its machine (waited for: the person asked).
     pub(super) fn git_files(&self, i: usize, scope: GitScope) -> Result<Collected, String> {
         let session = self.tabs[i].session.id.clone();
         let c = self.client_of(i).ok_or("the tab's machine is not connected")?;
@@ -69,8 +56,6 @@ impl Win {
         self.tabs.iter().position(|t| t.session.id == session && t.remote.as_ref().map(|r| &r.host) == host.as_ref())
     }
 
-    /// The token totals of the tabs whose token line is shown (the active one, the workers'), asked again every
-    /// [`TOKENS_EVERY`].
     pub(super) fn ask_tokens(&mut self, now: Instant) {
         if self.tokens_at.is_some_and(|t| now.duration_since(t) < TOKENS_EVERY) {
             return;
@@ -92,7 +77,6 @@ impl Win {
         }
     }
 
-    /// An answer from the daemon of `host` (`None`: this machine).
     pub(super) fn answered(&mut self, host: Option<String>, a: Answer) {
         match a {
             Answer::Tasks(v) => {

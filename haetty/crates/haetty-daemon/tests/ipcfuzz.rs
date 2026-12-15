@@ -1,12 +1,3 @@
-//! IPC fuzzing (stage S4): raw connections send bad length prefixes,
-//! broken postcard, unknown messages, wrong magic or version, truncated and
-//! mutated frames. The daemon must survive and drop only that connection: a
-//! session keeps producing output to an attached client, and new clients
-//! connect and list sessions. Deterministic (fixed seed). The session's
-//! program takes typed control characters as plain input and never reads it
-//! (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`); the
-//! raw connections are the Unix socket's, on Windows the named pipe's.
-
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
@@ -42,8 +33,6 @@ fn hello(role: Role, version: u32, magic: [u8; 4]) -> Vec<u8> {
     frame(&postcard::to_stdvec(&m).unwrap())
 }
 
-/// Sends `bytes` on a fresh connection, reads whatever comes back for a
-/// moment, closes. Never panics on the daemon's behaviour.
 #[cfg(unix)]
 fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     let Ok(mut s) = std::os::unix::net::UnixStream::connect(&ep.0) else { return vec![] };
@@ -60,8 +49,6 @@ fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Windows: the same on the named pipe. A pipe read has no timeout, so a second thread reads, and the pipe's
-/// shutdown ends its read; the connection closes when both ends of it here are dropped.
 #[cfg(windows)]
 fn poke(ep: &Endpoint, bytes: &[u8]) -> Vec<u8> {
     let Dial::Connected(mut s) = dial(ep, Duration::from_secs(5)) else { return vec![] };
@@ -112,8 +99,6 @@ fn spec() -> CreateSpec {
     }
 }
 
-/// The daemon still serves: a new client lists the session, the attached
-/// victim still gets fresh output.
 fn alive(ep: &Endpoint, s: &haetty_proto::RemoteSession, what: &str) {
     let c = Client::connect(ep, Role::Observe, "check").unwrap_or_else(|e| panic!("{what}: daemon gone: {e}"));
     let list = c.list_sessions().unwrap_or_else(|e| panic!("{what}: list: {e}"));
@@ -156,14 +141,12 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     let mut r = Rng(0x0000_ddb1_a5e5);
     let t0 = Instant::now();
 
-    // 1. Length prefixes: huge, over the cap, zero, short then close.
     for len in [u32::MAX, (32 << 20) + 1, 0, 3] {
         poke(&ep, &len.to_le_bytes());
     }
     poke(&ep, &[0x10, 0, 0]);
     alive(&ep, &s, "bad length prefixes");
 
-    // 2. Wrong magic, old and future versions: refused with a reason.
     for (v, m) in [(VERSION - 1, MAGIC), (VERSION + 1, MAGIC), (u32::MAX, MAGIC), (VERSION, *b"XXXX")] {
         let got = poke(&ep, &hello(Role::Control, v, m));
         let reply: DaemonMsg = read_msg(&mut got.as_slice()).expect("a Refused reply");
@@ -171,7 +154,6 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     }
     alive(&ep, &s, "version mismatch");
 
-    // 3. Random bodies as the first frame, then after a valid Hello.
     for i in 0..300 {
         let body: Vec<u8> = (0..r.below(2048)).map(|_| r.below(256) as u8).collect();
         let mut bytes = if i % 2 == 0 { vec![] } else { hello(Role::Control, VERSION, MAGIC) };
@@ -180,7 +162,6 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     }
     alive(&ep, &s, "random frames");
 
-    // 4. Unknown message kinds (variant numbers past the last) and truncated frames.
     for v in [23u8, 24, 100, 127, 255] {
         let mut bytes = hello(Role::Control, VERSION, MAGIC);
         bytes.extend(frame(&[v, 1, 2, 3]));
@@ -192,8 +173,6 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     poke(&ep, &cut);
     alive(&ep, &s, "unknown kinds and truncated frames");
 
-    // 5. Valid messages for the live session with mutated payloads (the
-    //    variant byte is kept, so no Create or Close is ever made up).
     let base: Vec<ClientMsg> = vec![
         ClientMsg::Paste { session: id.clone(), text: Secret("hello".into()), origin: Origin::Program },
         ClientMsg::Write { session: id.clone(), bytes: Secret(b"abc".to_vec()), origin: Origin::Program },
@@ -223,7 +202,6 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
         poke(&ep, &bytes);
     }
     alive(&ep, &s, "mutated messages");
-    // Extreme sizes through a proper client: refused or clamped, never a panic.
     let c = Client::connect(&ep, Role::Control, "sizes").unwrap();
     let h = c.attach(&id, None).unwrap();
     for (cols, rows) in [(0u16, 0u16), (1, 1), (u16::MAX, u16::MAX), (1000, 3)] {
@@ -232,7 +210,6 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     h.handle.resize(haetty_core::GridSize::new(40, 8));
     alive(&ep, &s, "extreme sizes");
     eprintln!("ipcfuzz: {} connections in {:?}", 4 + 1 + 4 + 300 + 6 + 600, t0.elapsed());
-    // A valid client still works end to end.
     let Dial::Connected(mut ok) = dial(&ep, Duration::from_secs(5)) else { panic!("no connection to the daemon") };
     ok.write_all(&hello(Role::Observe, VERSION, MAGIC)).unwrap();
     let w: DaemonMsg = read_msg(&mut ok).unwrap();

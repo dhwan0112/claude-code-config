@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the tailnet way to a remote daemon (stage TS, design/14 §14.14). The remote is a second haetty
-# instance (its own socket, state, config and HOME in the run folder) whose daemon runs with `tailnet-listen = on`
-# on 127.0.0.2; a fake LocalAPI (a Unix socket, python3) stands for tailscaled and answers `status` and `whois`
-# (the node's name comes from a file, so one case is "not allowed"); a fake `tailscale` on PATH gives the Hosts
-# screen its device rows (every device's address is 127.0.0.x); a TCP relay stands for a network that drops. No real
-# tailscale or tailscaled, and the isolated sshd of remote.sh for the ssh fallback. Checks: a device row without an
-# ssh host (Enter): a tab over the tailnet, the host marked `ts` in the tab set, typed keys reach the remote shell,
-# nothing ran ssh; the remote's log names the node and not its address; a node `tailnet-allow` does not name: the
-# refusal stays on the tab's line (`refused by HOST: not allowed`), the retries stop, Enter tries again; decision
-# 33b: the same refusal on a host with `ssh-host.NAME.daemon = yes` goes to the ssh bridge; a device whose daemon
-# does not listen and has no ssh daemon line gets the plain ssh tab of before; a drop (the relay closes every
-# connection, then goes silent): `connection lost · reconnecting`, keys typed meanwhile never arrive, the same
-# session and rows again; a window started again reconnects the `ts` tabs by itself the same way.
-# Writes only in $HAETTY_RUN.
-# usage: tailnet.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 SSHD=/usr/sbin/sshd
@@ -212,7 +197,6 @@ conn_args() { grep -Lx -e '-G' $W/in/*.args 2> /dev/null; }
 nargs() { conn_args | wc -l; }
 lastargs() { tr '\n' ' ' < "$(ls -t $(conn_args) | head -1)"; }
 
-# 1. Enter on a device row without an ssh host: a tab over the tailnet.
 start --restore-tabs false
 L0=$(lcount) A0=$(nargs)
 host_tab lone
@@ -227,7 +211,6 @@ grep -qE '127\.0\.0\.1|someone@example|Someone' $W/rdaemon.log && bad "log" "the
 grep -h 'lone.t.ts.net' $W/state/tabs/last.tsv 2> /dev/null | grep -q '127.0.0.2$' && ok "the tab set keeps the tailnet address of the host" || bad "tab set" "$(cat $W/state/tabs/last.tsv 2>&1 | head -3)"
 shot tsn-1-ts-tab
 
-# 2. A node tailnet-allow does not name: the refusal on the tab's line, no retries, Enter tries again.
 printf 'stranger\n' > $W/whois
 RN=$(rcount)
 host_tab solo
@@ -242,7 +225,6 @@ printf 'kramers\n' > $W/whois
 key Return
 waitlog "remote solo.t.ts.net: connected over the tailnet" && ok "allowed again: Enter connects over the tailnet" || bad "allowed" "$(grep -E 'remote solo' $W/gui.log | tail -3)"
 
-# 3. Decision 33b: refused by the tailnet, the host has an ssh bridge: ssh.
 if [ $SSHD_UP = 1 ]; then
   printf 'stranger\n' > $W/whois
   A0=$(nargs)
@@ -257,7 +239,6 @@ if [ $SSHD_UP = 1 ]; then
   printf 'kramers\n' > $W/whois
 fi
 
-# 4. A device whose daemon does not listen and that has no ssh daemon line: the plain ssh tab of before.
 if [ $SSHD_UP = 1 ]; then
   A0=$(nargs)
   host_tab idle
@@ -267,7 +248,6 @@ if [ $SSHD_UP = 1 ]; then
   echo "$A" | grep -q bridge && bad "plain" "a bridge: $A" || { [ "$(nargs)" -gt "$A0" ] && ok "a plain ssh tab as before, no bridge ($A)" || bad "plain" "no ssh ran"; }
 fi
 
-# 5. A drop on the way: the relay closes every connection, then forwards again.
 host_tab viaq
 waitlog "remote viaq.t.ts.net: connected over the tailnet" && ok "a device behind the relay: connected over the tailnet" || bad "relay" "$(grep -E 'remote viaq' $W/gui.log | tail -3)"
 RV=$(rnewest)
@@ -289,7 +269,6 @@ sleep 1
 typ 'echo after-$((6*7))'; key Return
 waitrscr "after-42" "$RV" && ok "the same rows and input again after the reconnect" || bad "rows" "$(rscr "$RV" | tail -3)"
 
-# 6. A silent connection (the relay stops forwarding): the 15 s ping unanswered for 45 s.
 printf 'freeze\n' > $W/relay.mode
 waitlog "remote viaq.t.ts.net: no answer for 45 s" 1 320 && ok "a silent connection is lost after 45 s without any frame" || bad "silence" "$(grep 'remote viaq' $W/gui.log | tail -3)"
 typ "touch $W/typed-while-silent"; key Return
@@ -299,7 +278,6 @@ sleep 1
 [ ! -e $W/typed-while-silent ] && [ "$(rnewest)" = "$RV" ] && ok "nothing typed while lost arrived; the same session" || bad "silent" "$(ls $W/typed-while-silent 2>&1)"
 shot tsn-4-after-silence
 
-# 7. A window started again reconnects the tabs over the same way by itself (decision 20).
 kill $GP; haetty_reap 20 $GP
 grep -h 'viaq.t.ts.net' $W/state/tabs/*.tsv 2> /dev/null | grep -q '127.0.0.7$' && ok "the tab set keeps the way: the tailnet address of viaq" || bad "set" "$(cat $W/state/tabs/*.tsv | head -4)"
 N2=$(logn "remote lone.t.ts.net: connected over the tailnet") N3=$(logn "remote viaq.t.ts.net: connected over the tailnet")

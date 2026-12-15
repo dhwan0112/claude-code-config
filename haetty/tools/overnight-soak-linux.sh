@@ -1,27 +1,4 @@
 #!/usr/bin/env bash
-# The Linux night run: `night` runs it; check, build, soak and clean are its steps. (Until 2026-12-03 the Windows
-# PC's tools/overnight-soak.ps1 also called the steps in WSL; it runs natively without this script now.)
-#   overnight-soak-linux.sh check                        other heavy work running? (prints it; exit 1 if so)
-#   overnight-soak-linux.sh build COMMIT WINOUT          a checkout of COMMIT, its release build for Linux and
-#                                                        Windows; haetty.exe copied to WINOUT\bin (a Windows path)
-#   overnight-soak-linux.sh soak MINUTES XROOT WINOUT [ENGINE]
-#                                                        the Linux soak v2 (this checkout's scripts/e2e/soak.sh —
-#                                                        the current harness — under Xvfb) with the commit's build;
-#                                                        output and CSV to WINOUT;
-#                                                        XROOT (HAETTY_XROOT) relative to $HOME unless absolute;
-#                                                        ENGINE `native`: every session on haetty's own engine
-#                                                        (scripts/e2e/engine-gui.sh, as run-all.sh's E2E_ENGINE)
-#   overnight-soak-linux.sh clean                        removes the checkout and the test files (keeps the target)
-#   overnight-soak-linux.sh night COMMIT [MINUTES] [ENGINE] [OUT]
-#                                                        a Linux machine alone: check, both heavy slots, the Linux
-#                                                        build of COMMIT, the soak, clean; the verdict is the first
-#                                                        line of OUT/latest.txt ("RESULT LINUX PASS|FAIL|NOT-RUN …",
-#                                                        a copy of OUT/result-<stamp>.txt); OUT defaults to
-#                                                        $HAETTY_NIGHT_DIR/out. Keep the machine awake around it:
-#                                                        systemd-inhibit --what=sleep:idle (docs/dev-commands.md)
-# The checkout (wt) and the build (target, kept for the next night) live in $HAETTY_NIGHT_DIR (tools/machine.sh,
-# default /tmp/haetty-overnight); the test runs in /tmp/haetty-overnight/test (a short path: Unix sockets).
-# WINOUT: a Linux folder (a Windows path is still converted with wslpath, from the WSL days).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(git -C "$here" rev-parse --show-toplevel) || exit 2
@@ -32,7 +9,7 @@ case "${1:-}" in
 check)
   busy=$(ps -eo pid=,comm=,args= | awk '$2 ~ /^(cargo|rustc|zig|Xvfb|cc1|ld|x86_64-w64-mingw)/ { print "  " $1 " " substr($0, index($0, $3), 100) }')
   slots=$("$here/heavy.sh" --status); n=$?
-  [ -z "${HAETTY_HEAVY_SLOT:-}" ] || n=0   # our own holds (overnight-soak.ps1 takes both slots first)
+  [ -z "${HAETTY_HEAVY_SLOT:-}" ] || n=0
   if [ -n "$busy" ] || [ "$n" != 0 ]; then echo "other heavy work is running:"; [ "$n" = 0 ] || echo "  $slots"; [ -z "$busy" ] || echo "$busy"; exit 1; fi
   echo "no other heavy work"
   ;;
@@ -42,7 +19,7 @@ build)
   git -C "$top" worktree add -q --detach $B/wt "$commit" || exit 2
   echo "commit $commit = $(git -C "$top" rev-parse --short=12 "$commit")"
   src=$(ls -d "$top"/haetty/target/*/build/libghostty-vt-sys-*/out/ghostty-src 2> /dev/null | head -1)
-  [ -n "$src" ] && export GHOSTTY_SOURCE_DIR=$src   # no network
+  [ -n "$src" ] && export GHOSTTY_SOURCE_DIR=$src
   export CARGO_TARGET_DIR=$B/target
   cd $B/wt/haetty || exit 2
   cargo build -q --release -p haetty-gui -p haetty-headless 2>&1 | tail -3
@@ -78,7 +55,7 @@ night)
     chk=$(bash "$0" check) || { printf 'RESULT LINUX NOT-RUN (other heavy work running)\n%s\n' "$chk" > "$out/latest.txt"; cat "$out/latest.txt"; exit 1; }
     exec "$here/heavy.sh" --label "night run $commit" -- bash "$0" night "$commit" "$min" "$engine" "$out"
   fi
-  coproc HOLD { "$here/heavy.sh" --hold "night run $commit (2/2)"; }   # the second slot too: nothing else heavy
+  coproc HOLD { "$here/heavy.sh" --hold "night run $commit (2/2)"; }
   read -r -u "${HOLD[0]}" _
   stamp=$(date +%Y%m%d-%H%M); log=
   ver=$(HAETTY_NIGHT_LINUX_ONLY=1 bash "$0" build "$commit" "$out" 2>&1)
@@ -102,5 +79,5 @@ night)
   head -2 "$out/latest.txt"
   [ "$lin" = PASS ]
   ;;
-*) sed -n '2,22p' "$0"; exit 2 ;;
+*) printf '%s\n' 'usage: overnight-soak-linux.sh check | build COMMIT WINOUT | soak MINUTES XROOT WINOUT [ENGINE] | clean' '       overnight-soak-linux.sh night COMMIT [MINUTES] [ENGINE] [OUT]' 'details: docs/code/tools.md'; exit 2 ;;
 esac

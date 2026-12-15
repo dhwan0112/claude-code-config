@@ -1,6 +1,3 @@
-//! Claude Code's edit blocks found on the screen and matched to the edits the hooks reported (stage PD, DESIGN.md
-//! §2.5). A block is drawn side by side only when every visible row of it matches one edit exactly.
-
 use haetty_core::{Cell, Rgb, Snapshot, Width};
 
 use crate::ui::{fit, mix, put, Greys};
@@ -12,7 +9,6 @@ pub enum Tag {
     Ins,
 }
 
-/// One hunk as Claude Code shows it: lines with their tags, numbered from `old_start` and `new_start`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hunk {
     pub old_start: u32,
@@ -20,7 +16,6 @@ pub struct Hunk {
     pub lines: Vec<(Tag, String)>,
 }
 
-/// One edit of a Claude Code session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Patch {
     pub id: String,
@@ -29,7 +24,6 @@ pub struct Patch {
 }
 
 impl Hunk {
-    /// Parses `structuredPatch` lines (`" x"`, `"-x"`, `"+x"`); other lines are skipped.
     pub fn from_lines(old_start: u32, new_start: u32, lines: &[&str]) -> Hunk {
         let lines = lines
             .iter()
@@ -84,19 +78,14 @@ impl Patch {
     }
 }
 
-/// A row that looks like a line of an edit block: a right-aligned line number, a space, the mark and the text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub y: u16,
-    /// Screen rows the line takes (a long line goes on in the next rows, with the number column blank).
     pub h: u16,
     pub num: u32,
     pub tag: Tag,
-    /// The text of each screen row, trailing blanks dropped.
     pub segs: Vec<String>,
-    /// The column of the mark.
     pub mark: u16,
-    /// The background of the mark's cell.
     pub bg: Option<Rgb>,
 }
 
@@ -164,7 +153,6 @@ fn continues(s: &Snapshot, r: &Row, y: u16) -> Option<String> {
     (same && s.cell(r.mark, y).and_then(|c| c.bg) == r.bg && !text.is_empty()).then_some(text)
 }
 
-/// Groups of consecutive diff rows with the same mark column and at least one coloured line.
 pub fn candidates(s: &Snapshot) -> Vec<Vec<Row>> {
     let mut out: Vec<Vec<Row>> = vec![];
     let mut cur: Vec<Row> = vec![];
@@ -202,7 +190,6 @@ pub fn candidates(s: &Snapshot) -> Vec<Vec<Row>> {
     out
 }
 
-/// A block matched to one hunk of one patch: the visible rows are the hunk's lines from `start` on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Found {
     pub rows: Vec<Row>,
@@ -266,8 +253,6 @@ fn unique(rows: &[Row], patches: &[Patch]) -> Option<Found> {
     })
 }
 
-/// The blocks on the screen that match exactly one patch. A first or last row that does not match (cut, or covered
-/// by Claude Code's own label) is left out, and the rest must match.
 pub fn find(s: &Snapshot, patches: &[Patch]) -> Vec<Found> {
     candidates(s)
         .into_iter()
@@ -281,7 +266,6 @@ pub fn find(s: &Snapshot, patches: &[Patch]) -> Vec<Found> {
         .collect()
 }
 
-/// A block drawn side by side: where, the line of each side per screen row (for a copy), and the mark.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drawn {
     pub id: String,
@@ -291,12 +275,9 @@ pub struct Drawn {
     pub y1: u16,
     pub x0: u16,
     pub x1: u16,
-    /// Columns of the left side; the dim line is at `x0 + half`.
     pub half: u16,
     pub lines: Vec<(Option<String>, Option<String>)>,
-    /// The `⇄` mark: column and row (a click turns the block back).
     pub mark: Option<(u16, u16)>,
-    /// The header row and the columns of the file's name in it (a click opens the diff overlay).
     pub file: Option<(u16, u16, u16)>,
 }
 
@@ -351,7 +332,6 @@ fn header(s: &Snapshot, y0: u16, x1: u16, path: &str) -> (Mark, FileName) {
     (None, None)
 }
 
-/// Where and what to draw for a matched block; `None` when it does not fit in the rows the block took.
 pub fn layout(s: &Snapshot, f: &Found, p: &Patch) -> Option<Drawn> {
     let hunk = p.hunks.get(f.hunk)?;
     let lines: Vec<_> = hunk.numbered().skip(f.start).take(f.rows.len()).collect();
@@ -406,8 +386,6 @@ fn side(
     }
 }
 
-/// Draws a block side by side into a frame whose program screen starts at row `dy`, inside the block's rows and
-/// columns only.
 pub fn paint(s: &mut Snapshot, dy: u16, d: &Drawn, f: &Found, p: &Patch, g: Greys) {
     let Some(hunk) = p.hunks.get(d.hunk) else { return };
     let lines: Vec<_> = hunk.numbered().skip(f.start).take(f.rows.len()).collect();
@@ -463,7 +441,6 @@ mod tests_support {
         pub cols: u16,
         pub rows: u16,
         pub chunks: Vec<Vec<u8>>,
-        /// The output paused at least 50 ms after this chunk (a whole frame is on the screen).
         pub settled: Vec<bool>,
         pub post: Vec<Patch>,
         pub pre: Vec<Patch>,
@@ -723,7 +700,6 @@ mod tests {
     const DEL: Rgb = Rgb { r: 61, g: 1, b: 0 };
     const INS: Rgb = Rgb { r: 2, g: 40, b: 0 };
 
-    /// A screen with Claude Code's block shape: `(mark, number, text)` rows from row 1 under a header.
     fn block_screen(rows: &[(char, u32, &str)]) -> Snapshot {
         let (cols, h) = (120u16, 12u16);
         let mut cells = vec![Cell::default(); cols as usize * h as usize];

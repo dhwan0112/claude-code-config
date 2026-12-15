@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: stage S3 orchestrator end to end (GUI). A fake worker `claude` logs its folder and arguments and
-# records every byte it reads. Test isolation: writes only in $HAETTY_RUN; HOME and CLAUDE_CONFIG_DIR inside it.
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/orchrun; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg; chmod 700 $W/rt $W/xrt
@@ -35,8 +33,7 @@ $G init -q -b main; echo one > $R/a.txt; $G add .; $G commit -qm one
 cd $R
 setsid $BIN --cols 110 --rows 26 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
-# 1. New task through the palette: title, description, the prefilled repository and branch.
-pal "new task"; typ "Fix the parser"; key Return; typ "Handle CRLF"; key Return; for _ in 1 2 3 4; do key Return; done; shot s3-1-new-task-place; key Return; sleep 1.5   # steps 3-6 (scope, related, model, effort) are optional: Enter skips
+pal "new task"; typ "Fix the parser"; key Return; typ "Handle CRLF"; key Return; for _ in 1 2 3 4; do key Return; done; shot s3-1-new-task-place; key Return; sleep 1.5
 WT=$W/proj-tasks/t1-fix-the-parser
 [ -d $WT ] && [ "$(git -C $WT branch --show-current)" = task/t1-fix-the-parser ] && ok "worktree beside the repository on task/t1-fix-the-parser" || bad "worktree" "$(ls $W/proj-tasks 2>&1)"
 [ -f $W/state/tasks/t1.task ] && ok "task file tasks/t1.task" || bad "task file" "$(ls $W/state/tasks 2>&1)"
@@ -46,18 +43,15 @@ head -1 $W/worker-args.log | grep -qF "[haetty task t1: Fix the parser" &&! grep
 grep -q "STATUS: verified | blocked | needs_review" $W/worker-args.log && ok "the prompt asks for the report" || bad "prompt" "-"
 S=$(J | python3 -Ic "import json,sys; print([s['id'] for s in json.load(sys.stdin)['sessions'] if s['cwd'].rstrip('/')=='$WT'][0])")
 [ "$(wk state)" = "no report" ] && [ "$(wk session)" = "$S" ] && ok "status --json: worker t1, its session, no report yet" || bad "status json" "$(J)"
-# 2. States from hooks.
 hk $S SessionStart '{"session_id":"cc-1"}'; hk $S UserPromptSubmit '{"session_id":"cc-1"}'; sleep 0.5
 [ "$(wk state)" = running ] && ok "UserPromptSubmit → running" || bad "running" "$(wk state)"
 key alt+1; key alt+2
 lastw | cut -f1 | grep -qx '… Fix the parser' && ok "tab name: … Fix the parser" || bad "tab name running" "$(lastw | cut -f1)"
 [ -z "$(lastw | cut -f4)" ] && ok "tab set stores no task prompt as arguments" || bad "saved args" "$(lastw | cut -f4 | head -c 80)"
-# A new tab next to the worker opens in its worktree (Claude Code reports no folder; the tab's own one counts).
 key alt+2; key ctrl+shift+t; sleep 1.5
 ncwd=$(J | python3 -Ic "import json,sys; s=json.load(sys.stdin)['sessions']; print(max(s, key=lambda x: x['created_ms'])['cwd'].rstrip('/'))")
 [ "$ncwd" = "$WT" ] && ok "a new tab next to the worker opens in its worktree" || bad "new tab folder" "$ncwd"
 key ctrl+shift+w; key ctrl+shift+w; sleep 0.8; key alt+2
-# 3. A question: the orchestrator holds; the person's keys are not touched.
 hk $S PermissionRequest '{"session_id":"cc-1","tool_name":"Bash"}'; sleep 0.4
 pal "message"; sleep 0.3
 grep -q "palette" /dev/null; sz0=$(stat -c %s $W/worker-in.log 2>/dev/null || echo 0)
@@ -70,13 +64,11 @@ key alt+1; key alt+2; sleep 0.8; ng=$(python3 -I "$E2E/nongrey.py" $W/f.ppm)
 [ "$ng" = 0 ] && ok "§2.3: idle worker tab showing ✓ (active, seen): 0 non-grey pixels" || bad "nongrey verified" "$ng"
 key ctrl+shift+s; shot s3-2-worker-verified; key ctrl+shift+s
 lastw | cut -f1 | grep -qx '✓ Fix the parser' && ok "tab name: ✓ Fix the parser" || bad "tab name verified" "$(lastw | cut -f1)"
-# 4. Ready: the message goes as one paste and Enter.
 pal "message"; typ "please add tests"; key Return; sleep 0.6
 grep -q 'please add tests' $W/worker-in.log && [ "$(tail -c 1 $W/worker-in.log | od -An -c | tr -d ' ')" = '\r' ] && ok "message delivered (text + Enter)" || bad "message" "$(od -c $W/worker-in.log | head -3)"
 grep -q "message to worker t1 sent" $W/gui.log && ok "logged without the text" || bad "send log" "-"
 for t in "Fix the parser" "Handle CRLF" "please add tests"; do grep -q "$t" $W/gui.log && bad "log" "typed text in the log: $t"; done
 ok "no task title, description or message in the debug log"
-# 5. Blocked, then cleanup on command only.
 hk $S UserPromptSubmit '{"session_id":"cc-1"}'; hk $S Stop '{"session_id":"cc-1","last_assistant_message":"STATUS: blocked\nBLOCKERS: no network"}'; sleep 0.5
 [ "$(wk state)" = blocked ] && ok "→ blocked" || bad "blocked" "$(wk state)"
 shot s3-3-worker-blocked

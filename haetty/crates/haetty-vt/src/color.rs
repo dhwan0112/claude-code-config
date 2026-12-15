@@ -1,12 +1,5 @@
-//! Colour specifications as libghostty-vt reads them (`RGB.parse` in
-//! terminal/color.zig): `#rgb`, `#rrggbb`, `#rrrgggbbb`, `#rrrrggggbbbb`,
-//! `rgb`/`rrggbb` without `#`, `rgb:R/G/B` (1–4 hex digits each),
-//! `rgbi:R/G/B` (0.0–1.0) and the X11 colour names. OSC 4/10/11/12 and the
-//! theme files use the same syntax.
-
 use crate::x11_colors::X11;
 
-/// One component: 1–4 hex digits scaled to a byte, truncating (as libghostty).
 fn hex(v: &str) -> Option<u8> {
     if v.is_empty() || v.len() > 4 {
         return None;
@@ -57,8 +50,6 @@ pub fn parse_color(value: &str) -> Option<[u8; 3]> {
     Some([scale(r)?, scale(g)?, scale(b)?])
 }
 
-/// A palette entry in Ghostty's config syntax, `N=COLOR` (N 0–255, decimal
-/// or `0x`/`0o`/`0b`).
 pub fn parse_palette_entry(value: &str) -> Option<(u8, [u8; 3])> {
     let (n, c) = value.split_once('=')?;
     let n = n.trim_matches([' ', '\t']);

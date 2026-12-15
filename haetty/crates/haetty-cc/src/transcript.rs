@@ -1,19 +1,10 @@
-//! Token use of Claude Code sessions, read from their transcripts (`~/.claude/projects/**/*.jsonl`).
-//!
-//! An API response is written as one or more `assistant` records (one per content block), each repeating the
-//! response's `usage`, so a response is counted once, by `message.id`. Its usage is attributed to the tool call whose
-//! result came right before it; `NO_TOOL` when a prompt or nothing came before. What is kept of the content is sizes,
-//! counts, and the identifiers the report prints: a command, a path or a pattern, cut short. Nothing else.
-
 use crate::json::Json;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::BufRead;
 
-/// The attribution key of responses that follow no tool result.
 pub const NO_TOOL: &str = "(no tool result)";
 
-/// Token counts of responses: the input side with its two cache counts, and the output.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tokens {
     pub input: u64,
@@ -30,12 +21,10 @@ impl Tokens {
         self.cache_read = self.cache_read.saturating_add(o.cache_read);
     }
 
-    /// Everything counted: input, output, cache write and cache read.
     pub fn sum(&self) -> u64 {
         self.input.saturating_add(self.output).saturating_add(self.cache_write).saturating_add(self.cache_read)
     }
 
-    /// The share of the input side served from the cache: cache read / (input + cache write + cache read).
     pub fn hit_ratio(&self) -> Option<f64> {
         let side = self.input.saturating_add(self.cache_write).saturating_add(self.cache_read);
         if side == 0 {
@@ -46,14 +35,12 @@ impl Tokens {
     }
 }
 
-/// The responses attributed to one tool (or to `NO_TOOL`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ByTool {
     pub responses: u64,
     pub tokens: Tokens,
 }
 
-/// One tool result: the tool, the call's identifier (command, path or pattern) and the result's size in bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultSize {
     pub tool: String,
@@ -61,7 +48,6 @@ pub struct ResultSize {
     pub bytes: u64,
 }
 
-/// What one transcript (or several, merged) says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Report {
     pub name: String,
@@ -70,17 +56,13 @@ pub struct Report {
     pub responses: u64,
     pub tool_calls: u64,
     pub totals: Tokens,
-    /// The context the latest response had: its input side (input, cache read and cache write); 0 before one.
     pub context: u64,
     pub by_tool: BTreeMap<String, ByTool>,
     pub results: Vec<ResultSize>,
 }
 
-/// The longest identifier printed for a call.
 const TARGET_CHARS: usize = 120;
 
-/// The identifier of a call that the report prints: the command, the file path or the pattern (or a subagent's
-/// description). Control characters become spaces; long values are cut with an ellipsis. Other tools: empty.
 fn target(name: &str, input: &Json) -> String {
     let field = |k: &str| input.get(k).and_then(Json::str).unwrap_or("");
     let raw = match name {
@@ -101,7 +83,6 @@ fn target(name: &str, input: &Json) -> String {
     }
 }
 
-/// The size of a tool result in bytes: a string's length, or the summed length of an array's text parts.
 fn result_bytes(content: Option<&Json>) -> u64 {
     match content {
         Some(Json::Str(s)) => s.len() as u64,
@@ -115,11 +96,8 @@ fn result_bytes(content: Option<&Json>) -> u64 {
 #[derive(Default)]
 struct Reader {
     report: Report,
-    /// tool_use id -> (tool, identifier), from the assistant records seen so far
     calls: HashMap<String, (String, String)>,
-    /// message ids already counted
     seen: HashSet<String>,
-    /// the tool of the latest result, until the next response takes it
     last_result: Option<String>,
 }
 
@@ -154,7 +132,7 @@ impl Reader {
         }
         let Some(id) = msg.get("id").and_then(Json::str) else { return };
         if !self.seen.insert(id.to_string()) {
-            return; // another content block of a response already counted
+            return;
         }
         let Some(u) = msg.get("usage") else { return };
         let n = |k: &str| u.get(k).and_then(Json::num).map(|x| x as u64).unwrap_or(0);
@@ -192,7 +170,6 @@ impl Reader {
                     self.last_result = None;
                 }
             }
-            // a prompt typed by the user: the next response follows no tool result
             _ => self.last_result = None,
         }
     }
@@ -203,7 +180,6 @@ impl Reader {
     }
 }
 
-/// One transcript, read line by line; `name` is what the report calls it (usually the file name).
 pub fn analyze_reader(name: &str, reader: impl BufRead) -> std::io::Result<Report> {
     let mut rd = Reader::default();
     for line in reader.lines() {
@@ -212,7 +188,6 @@ pub fn analyze_reader(name: &str, reader: impl BufRead) -> std::io::Result<Repor
     Ok(rd.finish(name))
 }
 
-/// The same for text already in memory.
 pub fn analyze_str(name: &str, text: &str) -> Report {
     let mut rd = Reader::default();
     for line in text.lines() {
@@ -221,7 +196,6 @@ pub fn analyze_str(name: &str, text: &str) -> Report {
     rd.finish(name)
 }
 
-/// Several reports as one: totals and tools added up, the results of all of them.
 pub fn merge(name: &str, reports: &[Report]) -> Report {
     let mut m = Report { name: name.to_string(), ..Report::default() };
     for r in reports {
@@ -240,12 +214,10 @@ pub fn merge(name: &str, reports: &[Report]) -> Report {
     m
 }
 
-/// The totals of a transcript, as the window shows them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Summary {
     pub responses: u64,
     pub totals: Tokens,
-    /// The context of the latest response (see [`Report`]'s `context`).
     pub context: u64,
 }
 
@@ -273,8 +245,6 @@ impl From<haetty_proto::query::TokenTotals> for Summary {
     }
 }
 
-/// A transcript read as it grows. [`Tracker::refresh`] reads the lines appended since the last call, complete lines
-/// only (a line still being written waits for its newline); a file that became shorter starts again.
 pub struct Tracker {
     path: std::path::PathBuf,
     offset: u64,
@@ -286,7 +256,6 @@ impl Tracker {
         Tracker { path: path.into(), offset: 0, reader: Reader::default() }
     }
 
-    /// Reads what was appended. A file that does not exist (yet) counts as empty.
     pub fn refresh(&mut self) -> std::io::Result<()> {
         use std::io::{Seek, SeekFrom};
         let mut file = match std::fs::File::open(&self.path) {
@@ -312,7 +281,6 @@ impl Tracker {
         Ok(())
     }
 
-    /// The totals read so far.
     pub fn summary(&self) -> Summary {
         Summary {
             responses: self.reader.report.responses,
@@ -322,7 +290,6 @@ impl Tracker {
     }
 }
 
-/// A number with thousands separators (`1,234,567`).
 pub fn grouped(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -335,7 +302,6 @@ pub fn grouped(n: u64) -> String {
     out
 }
 
-/// The report as text: the totals, the tools (most tokens first), and the `top` largest tool results.
 pub fn render(r: &Report, top: usize) -> String {
     let mut o = String::new();
     let bad = if r.bad_lines > 0 { format!(", {} unreadable lines", r.bad_lines) } else { String::new() };
@@ -415,7 +381,6 @@ mod tests {
         assert_eq!(r.responses, 2);
         assert_eq!(r.tool_calls, 1);
         assert_eq!(r.totals, Tokens { input: 13, output: 9, cache_write: 100, cache_read: 3000 });
-        // m1 came after the prompt: no tool result; m2 came after the Bash result
         let none = r.by_tool[NO_TOOL];
         assert_eq!((none.responses, none.tokens.input, none.tokens.cache_read), (1, 10, 1000));
         let bash = r.by_tool["Bash"];
@@ -489,7 +454,6 @@ mod tracker_tests {
         t.refresh().unwrap();
         assert_eq!(t.summary().responses, 1);
         assert_eq!(t.summary().totals, Tokens { input: 2, output: 3, cache_write: 4, cache_read: 5 });
-        // a line without its newline is read once the newline comes
         let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
         write!(f, "{}", line.replace("\"m\"", "\"n\"")).unwrap();
         drop(f);
@@ -501,7 +465,6 @@ mod tracker_tests {
         t.refresh().unwrap();
         assert_eq!(t.summary().responses, 2);
         assert_eq!(t.summary().totals.input, 4);
-        // a file that became shorter starts again
         std::fs::write(&path, format!("{line}\n")).unwrap();
         t.refresh().unwrap();
         assert_eq!(t.summary().responses, 1);

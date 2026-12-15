@@ -1,9 +1,3 @@
-//! The update's cases against a local HTTPS release server (stage PU, U6): each one checks what the updater does
-//! and that the installed layout (the version folders and the link) did not change unless the case installs.
-//! Needs the `test-support` feature (the test key, the test CA): `cargo test -p haetty-update --features test-support`.
-//! The release is this platform's: a `.tar.gz` holding `haetty` (a sh script) on Unix, a `.zip` holding `haetty.exe`
-//! (`haetty_testkit::fake::printing_exe`) on Windows. The client is each platform's own (rustls; Schannel on
-//! Windows) and trusts the test CA.
 #![cfg(feature = "test-support")]
 
 use std::path::{Path, PathBuf};
@@ -26,7 +20,6 @@ fn init() {
     ONCE.call_once(|| std::env::set_var("HAETTY_UPDATE_TEST_ROOT", CA_PATH));
 }
 
-/// The fake new version: prints the commit like `haetty --version`.
 #[cfg(unix)]
 fn new_exe(commit: &str) -> Vec<u8> {
     format!("#!/bin/sh\necho 'haetty 0.4.0 (commit {}, built 2026-11-20, instance stable)'\n", &commit[..12])
@@ -41,13 +34,11 @@ fn new_exe(commit: &str) -> Vec<u8> {
     ))
 }
 
-/// This platform's asset of `version`.
 fn asset_file(version: &str) -> String {
     let ext = if cfg!(windows) { "zip" } else { "tar.gz" };
     format!("haetty-{version}-{}.{ext}", haetty_update::manifest::this_target())
 }
 
-/// This platform's archive of `entries`; with `link` the first entry is a symbolic link.
 fn pack(entries: &[(&str, &[u8])], link: bool) -> Vec<u8> {
     if cfg!(windows) {
         let e: Vec<(&str, u32, &[u8])> =
@@ -83,7 +74,6 @@ fn manifest(version: &str, min: &str, asset: &[u8], sha: Option<String>, size: O
     }
 }
 
-/// A server with a signed release `m` and its asset.
 fn serve(srv: &Server, m: &Manifest, asset: &[u8]) {
     let text = m.to_json();
     srv.set("/r/manifest.json", Route::Bytes(text.clone().into_bytes()));
@@ -99,7 +89,6 @@ struct Env {
     form: Form,
 }
 
-/// An installed 0.3.2 in a run directory: version folder and link.
 fn env(tag: &str) -> Env {
     let base = haetty_testkit::run_dir(tag);
     let opt = base.join("p/.local/opt/haetty");
@@ -114,7 +103,6 @@ fn env(tag: &str) -> Env {
     Env { base, opt, link, state, form }
 }
 
-/// The layout as it is: the folders and the link's target.
 fn snapshot(e: &Env) -> (Vec<String>, Option<String>) {
     let mut v: Vec<String> = layout::list(&e.opt, &e.link).into_iter().map(|v| v.name().to_string()).collect();
     v.sort();
@@ -161,7 +149,6 @@ fn a_newer_signed_release_installs_and_switches_the_link() {
     assert_eq!(layout::active(&e.link).as_deref(), Some("0.4.0-0123456789ab"));
     assert!(e.opt.join("0.3.2-aaaaaaaaaaaa").join(layout::exe_name()).is_file(), "the old version stays");
     assert_eq!(haetty_update::state::begin_start(&e.state, "0.4.0-0123456789ab"), haetty_update::state::Start::Watch);
-    // Only the release's files were asked for, with haetty's User-Agent only (checked by the server's log of paths).
     let seen: Vec<String> = srv.knobs.lock().unwrap().seen.iter().map(|s| s.0.clone()).collect();
     assert_eq!(
         seen,
@@ -170,7 +157,6 @@ fn a_newer_signed_release_installs_and_switches_the_link() {
     done(e);
 }
 
-/// Every refusal: (case, what to break) → an error or "not newer", and the layout unchanged.
 #[test]
 fn every_bad_release_leaves_the_layout_unchanged() {
     let srv = Server::start();
@@ -296,8 +282,6 @@ fn every_bad_release_leaves_the_layout_unchanged() {
 fn a_broken_download_resumes_and_slow_or_absent_servers_fail_in_time() {
     let srv = Server::start();
     let e = env("upd-resume");
-    // A larger asset, cut once after 5000 bytes.
-    // Incompressible bytes, so the asset is large.
     let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
     let big: Vec<u8> = (0..200_000)
         .map(|_| {
@@ -322,7 +306,6 @@ fn a_broken_download_resumes_and_slow_or_absent_servers_fail_in_time() {
     flow::download(&h, &rel, &e.state, &mut |_, _| {}).expect("resumed");
     let ranges: Vec<Option<String>> = srv.knobs.lock().unwrap().seen.iter().map(|s| s.1.clone()).collect();
     assert!(ranges.contains(&Some(format!("bytes={kept}-"))), "{ranges:?}");
-    // Slow: the server waits 3 s, the client gives up after 1 s.
     {
         srv.knobs.lock().unwrap().delay = Duration::from_secs(3);
         let t = std::time::Instant::now();
@@ -330,7 +313,6 @@ fn a_broken_download_resumes_and_slow_or_absent_servers_fail_in_time() {
         assert!(flow::check(&slow, &origin, &current(), &keys()).is_err());
         assert!(t.elapsed() < Duration::from_secs(3), "timed out in time: {:?}", t.elapsed());
     }
-    // No server: a closed port fails at once.
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = closed.local_addr().unwrap().port();
     drop(closed);
@@ -339,7 +321,6 @@ fn a_broken_download_resumes_and_slow_or_absent_servers_fail_in_time() {
     let t = std::time::Instant::now();
     assert!(flow::check(&h2, &none, &current(), &keys()).is_err());
     assert!(t.elapsed() < Duration::from_secs(5));
-    // Plain http and other hosts are refused before any connection.
     let h3 = Https::new(vec!["localhost".into()], Duration::from_secs(5));
     use haetty_update::flow::Fetch;
     assert!(h3.get("http://localhost/x", 10).unwrap_err().contains("https"));
@@ -356,7 +337,6 @@ fn a_full_disk_or_a_read_only_folder_installs_nothing() {
     let h = https(&srv, Duration::from_secs(10));
     let origin = Origin::of(&srv.url("/r"));
     let Found::Newer(rel) = flow::check(&h, &origin, &current(), &keys()).unwrap() else { panic!() };
-    // Disk full: the download's file is /dev/full.
     #[cfg(unix)]
     {
         let e = env("upd-full");
@@ -370,7 +350,6 @@ fn a_full_disk_or_a_read_only_folder_installs_nothing() {
         }
         done(e);
     }
-    // Read-only: the versions folder cannot be written (form d) — refused before anything is written.
     let e = env("upd-ro");
     read_only(&e.opt, true);
     let form = layout::detect(&e.opt.join("0.3.2-aaaaaaaaaaaa").join(layout::exe_name()), "");
@@ -384,14 +363,11 @@ fn a_full_disk_or_a_read_only_folder_installs_nothing() {
     read_only(&e.opt, false);
     assert_eq!(layout::active(&e.link).as_deref(), Some("0.3.2-aaaaaaaaaaaa"));
     done(e);
-    // A dev instance and a cargo build are never updated.
     assert!(
         flow::install(&Form::Dev("a cargo build".into()), &rel, &files_of(&a), Path::new("/nonexistent"), 2).is_err()
     );
 }
 
-/// Makes `dir` not writable (mode 0555; on Windows an entry denying everyone to add files or folders) or writable
-/// again.
 fn read_only(dir: &Path, on: bool) {
     #[cfg(unix)]
     {
@@ -410,8 +386,6 @@ fn files_of(a: &[u8]) -> Vec<(String, Vec<u8>)> {
     haetty_update::archive::extract(&asset_file("0.4.0"), a, &[layout::exe_name().into(), "LICENSE".into()]).unwrap()
 }
 
-/// The single-file form (b): the executable replaced, the old one beside it; a new version that reports another
-/// commit is refused before anything is replaced.
 #[test]
 fn a_single_executable_is_replaced_and_a_bad_one_is_not() {
     let base = haetty_testkit::run_dir("upd-single");
@@ -423,7 +397,6 @@ fn a_single_executable_is_replaced_and_a_bad_one_is_not() {
     let state = base.join("state");
     let form = layout::detect(&exe, "");
     assert_eq!(form, Form::Single { exe: std::fs::canonicalize(&exe).unwrap() });
-    // The new executable reports another commit: refused, nothing replaced.
     let wrong = files_of(&archive("bbbbbbbbbbbb0000000000000000000000000000"));
     assert!(flow::install(&form, &rel, &wrong, &state, 2).is_err());
     assert_eq!(std::fs::read(&exe).unwrap(), b"old");

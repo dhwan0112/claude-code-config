@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: `haetty remote install HOST [--activate]` (stage R5, design/14 §14.8) against an isolated sshd
-# (127.0.0.1, its own keys, known_hosts and ssh config through HAETTY_SSH_CONFIG) whose logins start in a fake remote
-# HOME under the run folder, with a fake `uname` first in the remote PATH. The installing haetty is a test build
-# (`--features update-test`: it trusts the TEST-ONLY key and CA) that reports 0.90.1 at a known commit; a local HTTPS
-# release server serves that exact release, signed. Checks: Linux x86_64 with Enter copies the files into
-# ~/.local/opt/haetty/<version>-<commit>/ of the fake home (sha256 equal, INSTALLED, read-only folder) and sets the
-# link; a second run over another link leaves it; --activate moves it; aarch64 and a Windows answer are refused with
-# nothing copied; end of input instead of Enter copies nothing; a host without `daemon = yes` is refused before any
-# ssh runs; a release of another version or commit is refused; no remote daemon was started or touched.
-# Writes only in $HAETTY_RUN.
-# usage: remote-install.sh
 . "$(dirname "$0")/lib.sh"
 SSHD=/usr/sbin/sshd
 [ -x $SSHD ] || { echo "SKIP remote-install.sh: no $SSHD"; echo "TOTAL remoteinstall: 0 passed, 0 failed"; exit 0; }
@@ -106,7 +95,6 @@ copied() { ls $OPTD 2>/dev/null | tr '\n' ' '; }
 nargs() { ls $W/in 2>/dev/null | wc -l; }
 rsock() { find $W/rrt $W/rstate -mindepth 1 | wc -l; }
 
-# 1. Linux x86_64, Enter: the copy, the sha256, INSTALLED, the link.
 OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -qE "glibc:   host 99\.0, needs [0-9.]+" && ok "the plan shows the host's and the needed glibc" || bad "glibc line" "$OUT"
 echo "$OUT" | grep -q "release: $NAME" && echo "$OUT" | grep -q "into:    ~/.local/opt/haetty/$NAME/" && ok "the plan names the release and the folder before Enter" || bad "plan" "$OUT"
@@ -122,7 +110,6 @@ echo "$OUT" | grep -q "ssh " && bad "output" "the output shows an ssh command li
 A=$(for f in $W/in/*.args; do sed '/^--$/q' $f; done | tr '\n' ' ')
 echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "ssh options" "$A" || ok "no ssh option of haetty's own; no forwarding"
 
-# 2. The folder exists, the link is another one: left alone without --activate, moved with it.
 rm -f $LINK; ln -s /bin/true $LINK
 OUT=$(printf '\n' | inst test-r)
 [ "$(readlink $LINK)" = /bin/true ] && echo "$OUT" | grep -q -- "--activate" && ok "an existing other link stays; the hint names --activate" || bad "kept" "$(readlink $LINK) / $OUT"
@@ -134,7 +121,6 @@ printf '\n' | inst test-r > /dev/null
 [ -f $LINK ] && [ ! -L $LINK ] && ok "a plain file where the link goes is left alone too" || bad "file" "$(ls -l $LINK)"
 rm -f $LINK
 
-# 3. Refusals: nothing is copied.
 chmod -R u+w $OPTD; rm -rf $OPTD; N0=$(nargs)
 echo "Linux aarch64" > $W/uname-answer
 OUT=$(printf '\n' | inst test-r)
@@ -144,7 +130,6 @@ OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -q "a Windows remote: not yet (PW)" && [ -z "$(copied)" ] && ok "a Windows answer is refused as not yet (PW)" || bad "windows" "$OUT"
 echo "Linux x86_64" > $W/uname-answer
 
-# 3b. A host whose glibc is older than the binary needs: refused before the plan's Enter, nothing copied.
 echo "glibc 2.1" > $W/getconf-answer
 OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -qE "^test-r: glibc 2\.1 on the host, this haetty needs [0-9.]+: nothing is installed$" && ! echo "$OUT" | grep -q "Enter installs" && [ -z "$(copied)" ] && [ ! -e $LINK ] && ok "an old glibc is refused before the plan; nothing copied" || bad "old glibc" "$OUT / $(copied)"
@@ -156,7 +141,6 @@ rm -f $W/rbin/ldd
 printf '#!/bin/sh\ncat %s/getconf-answer\n' "$W" > $W/rbin/getconf
 echo "glibc 99.0" > $W/getconf-answer
 
-# 4. Not Enter: nothing copied. End of input, a letter, a space.
 OUT=$(inst test-r < /dev/null)
 echo "$OUT" | grep -q "cancelled" && [ -z "$(copied)" ] && [ ! -e $LINK ] && ok "end of input instead of Enter: nothing copied, no link" || bad "eof" "$OUT / $(copied)"
 OUT=$(printf 'y\n' | inst test-r)
@@ -164,12 +148,10 @@ OUT=$(printf 'y\n' | inst test-r)
 OUT=$(printf ' \n' | inst test-r)
 [ -z "$(copied)" ] && ok "a space and Enter: nothing copied" || bad "space" "$(copied)"
 
-# 5. A host without daemon = yes (and one with daemon = no): refused before any ssh runs.
 N1=$(nargs)
 OUT=$(printf '\n' | inst test-n); OUT2=$(printf '\n' | inst unknown-host)
 [ "$(nargs)" = "$N1" ] && echo "$OUT" | grep -q "ssh-host.test-n.daemon = yes" && echo "$OUT2" | grep -q "daemon = yes" && ok "a host without daemon = yes is refused before any ssh" || bad "daemon" "$OUT / $(nargs) vs $N1"
 
-# 6. A release of another commit, and another version: refused after uname, nothing copied.
 sed -i "s/$COMMIT/cccccccccccc0000000000000000000000000000/" $W/srv/manifest.json; touch $W/srv/reload; sleep 0.8
 OUT=$(printf '\n' | inst test-r)
 echo "$OUT" | grep -q "is commit cccccccccccc, this haetty is commit bbbbbbbbbbbb" && [ -z "$(copied)" ] && ok "a release of another commit is refused" || bad "commit" "$OUT"
@@ -177,7 +159,6 @@ sed -i "s/\"version\":\"$VER\"/\"version\":\"0.90.2\"/" $W/srv/manifest.json; to
 OUT=$(printf '\n' | inst test-r)
 [ -z "$(copied)" ] && ok "a release whose manifest changed after signing or another version is refused" || bad "version" "$OUT"
 
-# 7. No remote daemon started or touched.
 [ "$(rsock)" = 0 ] && ok "no remote daemon: no socket and no state folder content" || bad "daemon touched" "$(ls -A $W/rrt $W/rstate)"
 [ "$(find $W/rhome/.local -mindepth 1 | wc -l)" = 2 ] && ok "nothing else appeared under the remote ~/.local (opt was removed by this test)" || bad "extra" "$(find $W/rhome/.local)"
 

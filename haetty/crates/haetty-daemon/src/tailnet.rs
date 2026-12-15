@@ -1,6 +1,3 @@
-//! The daemon on the tailnet (stage TS, design/14 §14.14): the settings, what makes this node ready to listen, and
-//! the rule for who is accepted. Off by default.
-
 mod admit;
 mod listener;
 mod localapi;
@@ -12,26 +9,20 @@ pub use listener::Provider;
 pub(crate) use listener::{start, Door, Handle};
 pub use localapi::{whois, ApiError, Status, Whois};
 
-/// `tailnet-listen`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
     #[default]
     Off,
-    /// Control and Observe.
     On,
-    /// Observe only.
     Observe,
 }
 
-/// The default of `tailnet-port` (decision 33a).
 pub const DEFAULT_PORT: u16 = 47501;
 
-/// `tailnet-listen`, `tailnet-port` and `tailnet-allow`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
     pub mode: Mode,
     pub port: u16,
-    /// Node names, lower case; empty accepts nobody (decision 33c).
     pub allow: Vec<String>,
 }
 
@@ -41,7 +32,6 @@ impl Default for Settings {
     }
 }
 
-/// `tailnet-allow` as written: names separated by commas or spaces, lower case, without a final dot.
 pub fn parse_allow(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .split(|c: char| c == ',' || c.is_whitespace())
@@ -53,7 +43,6 @@ pub fn parse_allow(text: &str) -> Vec<String> {
     v
 }
 
-/// An environment variable of the tests, read only when `HAETTY_TEST_TMP` is set.
 pub(crate) fn test_var(name: &str) -> Option<String> {
     test_var_in(|k| std::env::var(k).ok(), name)
 }
@@ -63,12 +52,10 @@ fn test_var_in(get: impl Fn(&str) -> Option<String>, name: &str) -> Option<Strin
     get(name).filter(|v| !v.is_empty())
 }
 
-/// Whether a peer must lie in the tailnet's ranges (not under the test override of the addresses).
 pub(crate) fn ranges_apply() -> bool {
     test_addrs().is_none()
 }
 
-/// The addresses a test puts in place of the status's (`HAETTY_TEST_TAILNET_ADDRS`, space or comma separated).
 fn test_addrs() -> Option<Vec<IpAddr>> {
     addrs_of(test_var("HAETTY_TEST_TAILNET_ADDRS")?)
 }
@@ -77,8 +64,6 @@ fn addrs_of(v: String) -> Option<Vec<IpAddr>> {
     Some(v.split([',', ' ']).filter_map(|a| a.trim().parse().ok()).filter(|a: &IpAddr| !a.is_unspecified()).collect())
 }
 
-/// The addresses a listener may bind: this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`,
-/// loopback or an address of another interface.
 pub fn bind_list(status: &Status) -> Vec<IpAddr> {
     let mut v: Vec<IpAddr> = vec![];
     for ip in &status.self_ips {
@@ -89,21 +74,13 @@ pub fn bind_list(status: &Status) -> Vec<IpAddr> {
     v
 }
 
-/// Whether this node may listen now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Readiness {
     Off,
-    /// Why not; one line, without any address or name of a peer.
     NotReady(String),
-    Ready {
-        addrs: Vec<IpAddr>,
-        status: Status,
-    },
+    Ready { addrs: Vec<IpAddr>, status: Status },
 }
 
-/// The readiness for `settings` given what `fetch` reads from tailscaled: listening needs `tailnet-allow` not empty,
-/// `BackendState = Running`, `TUN = true` and an untagged node with an address in the tailnet's ranges. `addrs`
-/// replaces the status's addresses (and their range check) under the test override.
 pub fn readiness_of(
     settings: &Settings,
     fetch: impl FnOnce() -> Result<Status, ApiError>,
@@ -140,12 +117,10 @@ pub fn readiness_of(
     Readiness::Ready { addrs, status }
 }
 
-/// [`readiness_of`] with tailscaled's LocalAPI and the test override.
 pub fn readiness(settings: &Settings) -> Readiness {
     readiness_of(settings, localapi::status, test_addrs())
 }
 
-/// `haetty status`'s line for the listener.
 pub fn status_line(settings: &Settings, readiness: &Readiness) -> String {
     match readiness {
         Readiness::Off => "tailnet listener: off".to_string(),

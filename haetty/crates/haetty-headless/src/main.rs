@@ -1,48 +1,3 @@
-//! `haetty-headless`: run a program in a haetty session without a window.
-//!
-//! ```text
-//! haetty-headless [options] -- PROGRAM [ARGS...]
-//!   --cols N --rows N         grid size (default 120x36)
-//!   --script FILE             steps, one per line ('#' comments)
-//!   -e STEP                   a step on the command line (repeatable, after --script)
-//!   --raw-log FILE            append all PTY output bytes to FILE
-//!   --trace                   print replies to terminal queries and events to stderr
-//!   --dump plain|vt|html|grid|none   final output on stdout (default plain)
-//!   --timeout SECONDS         overall limit (default 60)
-//!   --env K=V                 extra environment variable (repeatable)
-//!   --cwd DIR
-//!   --theme NAME|FILE         colours: a built-in theme ("IBM 5153 CGA", …) or a
-//!                             Ghostty theme file (default: haetty's default theme)
-//!
-//! Steps:
-//!   sleep MS                  wait
-//!   wait-text TEXT [MS]       until TEXT is on screen (default 10000 ms), else fail
-//!   wait-title TEXT [MS]      until the window title (OSC 0/2) contains TEXT
-//!   wait-idle MS [MAX_MS]     until no screen change for MS
-//!   wait-exit [MS]            until the program exits
-//!   type TEXT                 send TEXT as key presses (\n \t \e \\ escapes)
-//!   send TEXT                 send raw bytes (same escapes), no encoding
-//!   key SPEC                  e.g. Enter, shift+Enter, ctrl+c, ArrowDown, F5
-//!   paste TEXT                bracketed paste if the application enabled it
-//!   wheel up|down N COL ROW   mouse wheel at a cell
-//!   click COL ROW             left click at a cell
-//!   drag C1 R1 C2 R2          left button down at C1 R1, move with the button held, release at C2 R2
-//!   focus in|out
-//!   resize COLS ROWS
-//!   expect TEXT               fail unless TEXT is on screen
-//!   expect-not TEXT
-//!   print                     print the screen to stderr
-//!   modes                     print terminal modes to stderr
-//!   save FILE                 write the screen text to FILE
-//! ```
-//! Exit status: 0 when every step passed, 1 when a step failed, 2 on usage errors.
-//!
-//! ```text
-//! haetty-headless --version
-//! haetty-headless claude-proxy ARGS...   the claude proxy of a shell tab on Windows (`claude.cmd` in the proxy
-//!                                        folder): a console program, so the real claude gets the tab's console
-//! ```
-
 #[cfg(windows)]
 mod shim;
 
@@ -176,14 +131,12 @@ struct Runner {
     size: GridSize,
     trace: bool,
     exited: Option<ExitStatus>,
-    /// Last title set by the program (OSC 0/2).
     title: String,
     deadline: Instant,
     last_change: Instant,
 }
 
 impl Runner {
-    /// Handle events for up to `wait`; returns true if the screen changed.
     fn pump(&mut self, wait: Duration) -> bool {
         let mut changed = false;
         let end = Instant::now() + wait;
@@ -199,7 +152,6 @@ impl Runner {
                 SessionEvent::Wakeup => {
                     changed = true;
                     self.last_change = Instant::now();
-                    // Taking a snapshot re-arms the next wakeup.
                     let _ = self.session.handle.snapshot();
                 }
                 SessionEvent::Exited(s) => {
@@ -344,7 +296,6 @@ impl Runner {
                 };
                 h.mouse(at(MouseAction::Press, p[0], p[1], true));
                 self.pump(Duration::from_millis(30));
-                // Move cell by cell, as a real drag reports motion.
                 let steps = p[0].abs_diff(p[2]).max(p[1].abs_diff(p[3])).max(1);
                 for i in 1..=steps {
                     let lerp = |a: u16, b: u16| (a as i32 + (b as i32 - a as i32) * i as i32 / steps as i32) as u16;
@@ -393,7 +344,6 @@ impl Runner {
     }
 }
 
-/// Key event for one typed character, as a keyboard would produce it.
 fn key_for_char(ch: char) -> KeyInput {
     match ch {
         '\n' | '\r' => KeyInput::press(Key::Enter),
@@ -412,7 +362,6 @@ fn key_for_char(ch: char) -> KeyInput {
                 k.text = Some(c.to_string());
                 k
             }
-            // Non-ASCII (e.g. Hangul): committed IME text, no key code.
             None => KeyInput::press(Key::Unidentified).with_text(c.to_string()),
         },
     }

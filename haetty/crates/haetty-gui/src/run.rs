@@ -1,16 +1,3 @@
-//! `haetty run` and `haetty log`: a command run quietly, its output kept in a run log, and the log read in parts.
-//!
-//! `haetty run [--summary-lines N] -- COMMAND [ARGS...]` runs COMMAND with an empty standard input. Its standard output
-//! and standard error go to a new log under `<state dir>/runs/`, in the order they arrive. The terminal gets the
-//! command's own exit code, the time, the log's path, the error and warning lines (the first ten), and the last N lines
-//! (ten by default). `haetty log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` reads a log in parts: the lines that
-//! contain TEXT, the lines A to B (1-based, inclusive), or the last N of what was selected (the last 50 by default).
-//! Without FILE it lists the saved logs, newest first.
-//!
-//! The logs are kept for 14 days and at most 50 of them; each run removes the older ones. A log holds what the command
-//! printed and its command line. A password or token that a program prints, or takes in its arguments, is in the log:
-//! keep that in mind before sharing one.
-
 use haetty_cc::transcript::grouped;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
@@ -19,25 +6,19 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-/// The logs kept, and their age limit in days.
 pub const KEEP_LOGS: usize = 50;
 pub const KEEP_DAYS: u64 = 14;
-/// The error-like lines shown, the default number of last lines of a run, and of `haetty log`.
 const ERROR_LINES_SHOWN: usize = 10;
 pub const DEFAULT_SUMMARY_LINES: usize = 10;
 const DEFAULT_LOG_TAIL: usize = 50;
-/// Lines are cut at this many characters in the terminal (a log keeps them whole).
 const SHOW_CHARS: usize = 200;
-/// The length of the time at the start of a log's name (milliseconds since the Unix epoch).
 const STAMP_LEN: usize = 13;
 
-/// Words that make a line look like an error or a warning (cargo, rustc, pytest and most tools), in any case.
 const ERROR_WORDS: &[&str] = &["error", "warning", "failed", "failure", "panicked", "traceback", "fatal", "exception"];
 
 pub const RUN_USAGE: &str = "usage: haetty run [--summary-lines N] -- COMMAND [ARGS...]";
 pub const LOG_USAGE: &str = "usage: haetty log [FILE] [--grep TEXT] [--lines A:B] [--tail N]";
 
-/// Whether a line looks like an error or a warning.
 pub fn looks_like_error(line: &str) -> bool {
     let l = line.to_ascii_lowercase();
     ERROR_WORDS.iter().any(|w| l.contains(w))
@@ -56,12 +37,10 @@ fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-/// The folder of the run logs: `runs` under the state directory.
 pub fn runs_dir() -> PathBuf {
     haetty_proto::paths::state_dir().join("runs")
 }
 
-/// The time a log was started, from the first 13 characters of its name.
 fn stamp(p: &Path) -> Option<u64> {
     let name = p.file_name()?.to_str()?;
     let digits = name.get(..STAMP_LEN)?;
@@ -72,12 +51,10 @@ fn stamp(p: &Path) -> Option<u64> {
     }
 }
 
-/// Whether a file is a run log (named `<13-digit time>-<pid>-<command>.log`).
 fn is_log(p: &Path) -> bool {
     p.extension().is_some_and(|e| e == "log") && stamp(p).is_some()
 }
 
-/// The run logs in `dir`, oldest first.
 fn logs_in(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut logs: Vec<PathBuf> =
         std::fs::read_dir(dir)?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| is_log(p)).collect();
@@ -85,7 +62,6 @@ fn logs_in(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     Ok(logs)
 }
 
-/// Removes the logs older than `KEEP_DAYS` and all but the `KEEP_LOGS` newest. Returns how many were removed.
 pub fn prune(dir: &Path, now: u64) -> std::io::Result<usize> {
     let logs = logs_in(dir)?;
     let n = logs.len();
@@ -93,7 +69,6 @@ pub fn prune(dir: &Path, now: u64) -> std::io::Result<usize> {
     let mut removed = 0;
     for (i, p) in logs.iter().enumerate() {
         let started = stamp(p).unwrap_or(0);
-        // `n - i` logs are this one and the newer ones: more than KEEP_LOGS means it is not among the newest.
         let too_many = n - i > KEEP_LOGS;
         let too_old = now.saturating_sub(started) > max_age;
         if (too_many || too_old) && std::fs::remove_file(p).is_ok() {
@@ -117,7 +92,6 @@ fn exit_code(s: &ExitStatus) -> i32 {
     1
 }
 
-/// Reads a pipe line by line into the channel; the newline (and a carriage return before it) is not sent.
 fn pump(pipe: impl Read, tx: mpsc::Sender<Vec<u8>>) {
     let mut r = BufReader::new(pipe);
     let mut buf = Vec::new();
@@ -140,7 +114,6 @@ fn pump(pipe: impl Read, tx: mpsc::Sender<Vec<u8>>) {
     }
 }
 
-/// The terminal's summary of a run.
 fn summary_text(
     code: i32,
     secs: f64,
@@ -167,7 +140,6 @@ fn summary_text(
     o.trim_end().to_string()
 }
 
-/// Runs `argv` quietly, its output kept in a new log in `dir`. Returns the terminal text and the command's exit code.
 pub fn run_in(dir: &Path, summary_lines: usize, argv: &[String]) -> (String, i32) {
     if argv.is_empty() {
         return (RUN_USAGE.to_string(), 2);
@@ -253,8 +225,6 @@ pub fn run_in(dir: &Path, summary_lines: usize, argv: &[String]) -> (String, i32
     (summary_text(code, secs, &log_path, lines, &errors, error_count, &tail), code)
 }
 
-/// The lines of a log that the options select, with their line numbers (1-based): those in the range `lines`, those
-/// containing `grep`, and the last `tail` of them.
 pub fn select<'a>(
     text: &'a str,
     grep: Option<&str>,
@@ -275,7 +245,6 @@ pub fn select<'a>(
     sel
 }
 
-/// `haetty log`: the saved logs in `dir` (no FILE), or the selected lines of one log. FILE is a path, or a name in `dir`.
 pub fn log_in(
     dir: &Path,
     file: Option<&Path>,
@@ -306,7 +275,6 @@ pub fn log_in(
         Err(e) => return (format!("haetty log: {}: {e}", path.display()), 1),
     };
     let text = String::from_utf8_lossy(&bytes);
-    // Without a selection, the last lines.
     let tail = if grep.is_none() && lines.is_none() && tail.is_none() { Some(DEFAULT_LOG_TAIL) } else { tail };
     let sel = select(&text, grep, lines, tail);
     let mut o = String::new();
@@ -316,12 +284,10 @@ pub fn log_in(
     (o.trim_end().to_string(), 0)
 }
 
-/// `haetty run` in the runs folder of the state directory.
 pub fn run(summary_lines: usize, argv: &[String]) -> (String, i32) {
     run_in(&runs_dir(), summary_lines, argv)
 }
 
-/// `haetty log` in the runs folder of the state directory.
 pub fn log(
     file: Option<&Path>,
     grep: Option<&str>,

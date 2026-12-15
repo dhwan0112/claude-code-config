@@ -1,12 +1,3 @@
-//! System clipboard via copypasta: Win32 on Windows; on Linux the Wayland
-//! clipboard through the window's own `wl_display` (smithay-clipboard, works
-//! on GNOME, which has no data-control protocol), else X11 (x11rb, no libxcb).
-//!
-//! One instance lives as long as the window: on X11 the owner of a selection
-//! has to keep serving it, so dropping the context would lose the contents.
-//! Linux also has the primary selection (a mouse selection, pasted with a
-//! middle click): X11's PRIMARY, Wayland's primary-selection protocol.
-
 use copypasta::ClipboardProvider;
 use winit::window::Window;
 

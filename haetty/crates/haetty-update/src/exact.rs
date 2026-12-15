@@ -1,29 +1,20 @@
-//! The release of one exact version and commit (stage R5, `haetty remote install`): the same signed `manifest.json`
-//! and the same keys as the update's `flow::check`, but the manifest must be this build's own version and commit
-//! (not a newer one), and the asset is the one of a named target (the remote's, not this machine's).
-
 use std::path::Path;
 
 use crate::flow::{self, Fetch, Origin};
 use crate::manifest::{Asset, Manifest};
 use crate::version::Version;
 
-/// A release that is exactly the wanted one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exact {
     pub manifest: Manifest,
     pub asset: Asset,
-    /// Where the assets are.
     pub base: String,
 }
 
-/// GitHub's release list entry of one version's tag.
 pub fn github_tag_api(version: &Version) -> String {
     flow::GITHUB_API.replace("/releases/latest", &format!("/releases/tags/haetty-v{version}"))
 }
 
-/// `manifest` is `version` at `commit` (the manifest's 40 hex digits start with the build's short commit) and has an
-/// asset for `target`.
 pub fn accept(
     manifest: Manifest,
     base: String,
@@ -47,7 +38,6 @@ pub fn accept(
     Ok(Exact { manifest, asset, base })
 }
 
-/// The signed release of exactly `version` and `commit` from `origin`, its signature checked against `keys`.
 pub fn fetch(
     f: &dyn Fetch,
     origin: &Origin,
@@ -63,7 +53,6 @@ pub fn fetch(
     accept(Manifest::parse(&text)?, base, version, commit, target)
 }
 
-/// The asset downloaded into `dir`, checked against the manifest's size and sha256, the named files taken out.
 pub fn download(
     f: &dyn Fetch,
     e: &Exact,

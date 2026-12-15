@@ -1,37 +1,18 @@
-//! `manifest.json`: what a release is (DESIGN.md §3.17). Written by `tools/release.sh` (through
-//! `haetty release-manifest`, so one implementation writes and reads it) and signed with minisign; the updater trusts
-//! nothing in it before the signature is checked.
-//!
-//! ```json
-//! {"format":1,"name":"haetty","version":"0.4.0","commit":"<40 hex>","built":"2026-11-16T00:00:00Z",
-//!  "protocol":12,"min_update_from":"0.3.2",
-//!  "assets":[{"target":"x86_64-linux","file":"haetty-0.4.0-x86_64-linux.tar.gz","size":123,
-//!             "sha256":"<64 hex>","files":["haetty","haetty-headless","LICENSE","THIRD-PARTY-NOTICES.md"]}],
-//!  "notes":"the CHANGELOG section","next_keys":[]}
-//! ```
-
 use haetty_cc::json::Json;
 
 use crate::version::Version;
 
-/// The format this build reads; a manifest of another format is refused.
 pub const FORMAT: u64 = 1;
-/// Longest CHANGELOG section kept (characters).
 pub const NOTES_MAX: usize = 8000;
-/// Largest asset accepted (bytes).
 pub const ASSET_MAX: u64 = 256 * 1024 * 1024;
-/// Most files in an asset.
 pub const FILES_MAX: usize = 16;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Asset {
-    /// `x86_64-linux` or `x86_64-windows`.
     pub target: String,
     pub file: String,
     pub size: u64,
-    /// Lower-case hex.
     pub sha256: String,
-    /// The plain file names the archive must hold; only these are taken out.
     pub files: Vec<String>,
 }
 
@@ -44,11 +25,9 @@ pub struct Manifest {
     pub min_update_from: Version,
     pub assets: Vec<Asset>,
     pub notes: String,
-    /// Key rotation (design only, DESIGN.md §3.17): public keys the next releases may be signed with.
     pub next_keys: Vec<String>,
 }
 
-/// This build's asset target.
 pub fn this_target() -> &'static str {
     if cfg!(windows) {
         "x86_64-windows"
@@ -61,7 +40,6 @@ fn hex_of(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// A plain file name: no folder, no `..`, nothing a file system could read as a path or a device.
 pub fn plain_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 128
@@ -141,7 +119,6 @@ impl Manifest {
         Ok(Manifest { version, commit, built, protocol: protocol as u32, min_update_from, assets, notes, next_keys })
     }
 
-    /// The asset of this build's target.
     pub fn asset(&self) -> Option<&Asset> {
         self.assets.iter().find(|a| a.target == this_target())
     }
@@ -225,7 +202,6 @@ mod tests {
         assert!(plain_name("haetty.exe") && !plain_name("a/b") && !plain_name("a\\b") && !plain_name(".hidden"));
     }
 
-    /// Any bytes: no panic, and what parses round-trips.
     #[test]
     fn arbitrary_input_never_panics() {
         let base = sample().to_json().into_bytes();

@@ -1,15 +1,8 @@
-//! Plain, `Send` data exchanged with the engine thread. libghostty-vt objects
-//! are `!Send`, so nothing from that crate crosses the thread boundary except
-//! `Copy` enums and bitflags.
-
 pub use crate::keys::{Key, KeyAction, KittyKeyFlags, Mods, MouseAction, MouseButton};
 
 pub const MAX_COLS: u16 = 4096;
 pub const MAX_ROWS: u16 = 2048;
 
-/// Grid size plus the cell size in pixels the frontend draws with. The pixel
-/// values feed size reports (CSI 14/16/18 t), mouse pixel→cell conversion and
-/// the PTY's winsize.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GridSize {
     pub cols: u16,
@@ -20,11 +13,8 @@ pub struct GridSize {
 
 impl GridSize {
     pub fn new(cols: u16, rows: u16) -> Self {
-        // A nominal cell for headless use; GUI frontends pass real metrics.
         Self { cols, rows, cell_width: 9, cell_height: 18 }
     }
-    /// Within what a session accepts: 1..=[`MAX_COLS`] by 1..=[`MAX_ROWS`]
-    /// (stage S4: a 65535 x 65535 resize from a client ended the engine).
     pub fn clamped(self) -> Self {
         Self { cols: self.cols.clamp(1, MAX_COLS), rows: self.rows.clamp(1, MAX_ROWS), ..self }
     }
@@ -42,7 +32,6 @@ pub struct Rgb {
     pub b: u8,
 }
 
-/// Cell attribute bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct CellFlags(pub u16);
 
@@ -57,13 +46,7 @@ impl CellFlags {
     pub const BLINK: u16 = 1 << 7;
     pub const OVERLINE: u16 = 1 << 8;
     pub const SELECTED: u16 = 1 << 9;
-    /// Drawn by haetty itself (tab bar, status row, panels, palette, hints),
-    /// not by the program: set by the GUI when it composes the window, never
-    /// by the engine. The renderer leaves these colours as they are
-    /// (`minimum-contrast` applies to the program's cells only).
     pub const HAETTY_UI: u16 = 1 << 10;
-    /// The active tab in haetty's tab bar: the renderer draws a thin line
-    /// in the text colour along the cell's bottom edge (set by the GUI only).
     pub const TAB_ACTIVE: u16 = 1 << 11;
     pub fn has(self, bit: u16) -> bool {
         self.0 & bit != 0
@@ -74,13 +57,10 @@ impl CellFlags {
 pub enum Width {
     #[default]
     Narrow,
-    /// First cell of a double-width character.
     Wide,
-    /// Second half of a wide character; draw nothing.
     Spacer,
 }
 
-/// The underline's kind (SGR 4:x, 21), when `CellFlags::UNDERLINE` is set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Underline {
     #[default]
@@ -92,7 +72,6 @@ pub enum Underline {
 }
 
 impl Underline {
-    /// SGR 4:N's number (1 to 5); anything else is single.
     pub fn from_sgr(n: u8) -> Underline {
         match n {
             2 => Underline::Double,
@@ -115,19 +94,13 @@ impl Underline {
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Cell {
-    /// Grapheme cluster as UTF-8; empty for a blank cell.
     pub text: String,
-    /// `None` means the default foreground/background.
     pub fg: Option<Rgb>,
     pub bg: Option<Rgb>,
     pub flags: CellFlags,
     pub width: Width,
-    /// Meaningful with `CellFlags::UNDERLINE` only.
     pub underline: Underline,
-    /// `None`: the underline takes the text's colour (SGR 59).
     pub underline_color: Option<Rgb>,
-    /// The hyperlink's target (OSC 8), as the program sent it. Shown text:
-    /// never logged.
     pub link: Option<std::sync::Arc<str>>,
 }
 
@@ -147,7 +120,6 @@ pub struct Cursor {
     pub blinking: bool,
 }
 
-/// Terminal modes a frontend or the status panel cares about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Modes {
     pub alt_screen: bool,
@@ -166,17 +138,13 @@ pub struct Scrollbar {
     pub total: u64,
     pub offset: u64,
     pub len: u64,
-    /// Rows dropped from the top of the scrollback since the session started: the row `y` of the viewport is
-    /// row `dropped + offset + y` of the session, a number that stays with the row while output pushes it up.
     pub dropped: u64,
 }
 
-/// A complete, self-contained picture of the viewport.
 #[derive(Clone, Debug, Default)]
 pub struct Snapshot {
     pub cols: u16,
     pub rows: u16,
-    /// Row-major, `rows * cols` cells.
     pub cells: Vec<Cell>,
     pub cursor: Option<Cursor>,
     pub default_fg: Rgb,
@@ -186,9 +154,7 @@ pub struct Snapshot {
     pub pwd: String,
     pub modes: Modes,
     pub scrollbar: Scrollbar,
-    /// Per viewport row: the row goes on in the next one (a soft wrap). Empty when the engine does not say.
     pub wrapped: Vec<bool>,
-    /// Engine-side counter, increases with every snapshot.
     pub seq: u64,
 }
 
@@ -200,7 +166,6 @@ impl Snapshot {
         self.cells.get(y as usize * self.cols as usize + x as usize)
     }
 
-    /// One row as text (wide-char spacers skipped, trailing blanks trimmed).
     pub fn row_text(&self, y: u16) -> String {
         let mut s = String::new();
         for x in 0..self.cols {
@@ -215,7 +180,6 @@ impl Snapshot {
         s
     }
 
-    /// The viewport as plain text, one line per row, trailing blank rows removed.
     pub fn text(&self) -> String {
         let mut lines: Vec<String> = (0..self.rows).map(|y| self.row_text(y)).collect();
         while lines.last().is_some_and(|l| l.is_empty()) {
@@ -232,7 +196,6 @@ impl Snapshot {
         self.wrapped.get(y as usize).copied().unwrap_or(false)
     }
 
-    /// The viewport row `y` as a [`TextRow`].
     pub fn text_row(&self, y: u16) -> TextRow {
         let start = y as usize * self.cols as usize;
         let cells = self.cells[start..start + self.cols as usize].iter().map(|c| (c.text.clone(), c.width)).collect();
@@ -240,35 +203,26 @@ impl Snapshot {
     }
 }
 
-/// One row's text, cell by cell (for selections that reach into the scrollback): each cell's text (empty for a
-/// blank cell) and width, and whether the row goes on in the next one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextRow {
     pub cells: Vec<(String, Width)>,
     pub wrapped: bool,
 }
 
-/// Rows of a session by their number (`Scrollbar::dropped`): `first` is the number of `rows[0]`, which is later than
-/// the one asked for when the rows before it were dropped.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextRows {
     pub first: u64,
     pub rows: Vec<TextRow>,
 }
 
-/// A key event in terms the libghostty key encoder understands. Frontends map
-/// their platform key codes to [`Key`] (physical key) plus the produced text.
 #[derive(Clone, Debug)]
 pub struct KeyInput {
     pub key: Key,
     pub action: KeyAction,
     pub mods: Mods,
-    /// Modifiers already accounted for in `text` (e.g. Shift for 'A').
     pub consumed_mods: Mods,
     pub text: Option<String>,
-    /// The character the key produces without modifiers (kitty protocol).
     pub unshifted: Option<char>,
-    /// True while an IME composition is in progress.
     pub composing: bool,
 }
 
@@ -297,8 +251,6 @@ impl KeyInput {
         self
     }
 
-    /// Parse names like `Enter`, `shift+Enter`, `ctrl+c`, `ArrowUp`, `F5`.
-    /// Single printable characters produce text as well.
     pub fn parse(spec: &str) -> Option<Self> {
         let mut mods = Mods::empty();
         let mut parts: Vec<&str> = spec.split('+').collect();
@@ -383,17 +335,13 @@ fn key_from_name(name: &str) -> Option<(Key, Option<char>)> {
     Some((key, Some(lc)))
 }
 
-/// A mouse event at a cell position (frontends with pixel positions use
-/// [`MouseInput::at_pixel`]).
 #[derive(Clone, Copy, Debug)]
 pub struct MouseInput {
     pub action: MouseAction,
     pub button: Option<MouseButton>,
     pub mods: Mods,
-    /// Position in pixels relative to the grid origin.
     pub x: f32,
     pub y: f32,
-    /// Whether any button is held (drag vs plain motion).
     pub any_pressed: bool,
 }
 
@@ -401,7 +349,6 @@ impl MouseInput {
     pub fn at_pixel(action: MouseAction, button: Option<MouseButton>, x: f32, y: f32) -> Self {
         Self { action, button, mods: Mods::empty(), x, y, any_pressed: false }
     }
-    /// Centre of cell (col, row) for the given grid metrics.
     pub fn at_cell(action: MouseAction, button: Option<MouseButton>, col: u16, row: u16, size: GridSize) -> Self {
         let x = (col as f32 + 0.5) * size.cell_width as f32;
         let y = (row as f32 + 0.5) * size.cell_height as f32;
@@ -409,7 +356,6 @@ impl MouseInput {
     }
 }
 
-/// How to move the viewport through scrollback.
 #[derive(Clone, Copy, Debug)]
 pub enum ScrollTo {
     Top,
@@ -417,7 +363,6 @@ pub enum ScrollTo {
     Delta(isize),
 }
 
-/// Text dump formats (libghostty-vt formatter).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DumpFormat {
     Plain,

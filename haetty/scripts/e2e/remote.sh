@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: remote-daemon tabs (stage R2, design/14 §14.8–§14.9) against an isolated sshd (127.0.0.1, its own
-# keys, known_hosts and ssh config through HAETTY_SSH_CONFIG) whose logins are a second haetty instance ("the remote":
-# its own socket, state, config and HOME under the run folder, the same build as ~/.local/bin/haetty there). Checks:
-# Enter on the Hosts screen for a host with `ssh-host.NAME.daemon = yes` opens a tab of the remote daemon (not an ssh
-# tab), the host in the tab name, a fake claude there reports through the remote's hooks and the local sidebar shows
-# it; the drop (the connection's sshd killed by PID, the listener stopped): the remote session and its program keep
-# running, the tab says `connection lost · reconnecting`, a key typed meanwhile never arrives; sshd back on the same
-# port: the tab reconnects by itself to the same session and rows; a window started again reattaches the remote
-# session from the tab set (decision 20); a passphrase question waits on the tab's line and the typed answer logs in;
-# a host without `daemon = yes` still gets a plain ssh tab and no bridge. Stage R3: the remote tab's sidebar gets
-# the remote machine's task records, tools and git changes, not this machine's (each side has its own fixtures; the
-# remote logins start in the remote's HOME, so nothing reads this machine's real home).
-# Writes only in $HAETTY_RUN.
-# usage: remote.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 SSHD=/usr/sbin/sshd
@@ -127,7 +113,6 @@ start() {
   for _ in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 }
 
-# 1. A window; Enter on test-r (daemon = yes) on the Hosts screen: a tab of the remote daemon, not an ssh tab.
 start
 L0=$(lcount)
 host_tab 1 test-r
@@ -146,7 +131,6 @@ waitlog "remote test-r: the tab's tools came from there: 2 MCP server(s), 0 skil
 waitlog "git (on test-r): 1 changed" 1 60 && ok "R3: the remote tab's git line is the remote repository's" || bad "remote git" "$(grep -E 'git' $W/gui.log | tail -3)"
 shot r3-e2e-remote-sidebar
 
-# 2. The remote program keeps running while the connection is down; the tab says so; keys typed then never arrive.
 typ "while :; do date +%s%N > $W/tick; sleep 0.2; done & echo \$! > $W/tick.pid"; key Return; sleep 1
 RPID=$(rfield "$RS" pid)
 CH=$(pgrep -P $SP)
@@ -166,8 +150,6 @@ sleep 1
 typ 'echo after-$((6*7))'; key Return
 waitrscr "after-42" "$RS" && rscr "$RS" | grep -q "T=haetty" && ok "the same rows and input again after the reconnect" || bad "rows" "$(rscr "$RS" | tail -3)"
 
-# 3. A fake claude in a remote tab (c): it reports to the remote daemon through the remote's hooks; the sidebar here
-#    follows it through the bridge.
 host_tab 2 test-r c
 waitrscr "fake claude on the remote" "$(rnewest)" && ok "c: the host's command (claude) in a remote tab" || bad "c" "$(rscr "$(rnewest)" | tail -3)"
 RC=$(rnewest)
@@ -177,7 +159,6 @@ waitlog "Claude Code reported its conversation (on test-r)" 1 40 && ok "the wind
 sleep 1
 shot r2-e2e-3-remote-claude
 
-# 4. The window started again: the tab set reattaches the remote sessions (decision 20: by itself).
 kill $GP; haetty_reap 20 $GP
 grep -q "test-r" $W/state/tabs/last.tsv 2>/dev/null || grep -q "test-r" $W/state/tabs/previous.tsv 2>/dev/null
 grep -h "test-r" $W/state/tabs/*.tsv | grep -q "$RS" && ok "the tab set keeps the host and the remote session id" || bad "set" "$(cat $W/state/tabs/*.tsv | head -5)"
@@ -189,7 +170,6 @@ sleep 1.5
 grep -q "has no session there any more" $W/gui.log && bad "gone" "a session was started again" || ok "each saved remote session was found"
 kill $GP; haetty_reap 20 $GP
 
-# 5. A passphrase question waits on the tab's line; the person's typed answer logs in.
 rm -f $W/state/tabs/last.tsv
 start --restore-tabs false
 host_tab 3 test-p
@@ -200,16 +180,12 @@ waitlog "remote test-p: connected" 1 60 && ok "the typed answer logged in; the t
 grep -q "pass-r2" $W/gui.log $W/state/*.log $W/rstate/*.log 2>/dev/null && bad "logged" "the answer is in a log" || ok "the answer is in no log"
 grep -q "Enter passphrase" $W/gui.log && bad "logged" "the question is in the log" || ok "ssh's question is in no log"
 
-# 6. A host without daemon = yes: a plain ssh tab, no bridge.
 NA=$(ls $W/in/*.args | wc -l)
 host_tab 4 test-n
 sleep 2
 A=$(tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)")
 echo "$A" | grep -q bridge && bad "bridge" "$A" || ok "test-n (no daemon line): a plain ssh tab, no bridge ($A)"
 
-# 7. Stage R4: the session browser across machines. Each side has its own transcript; the browser shows this
-#    machine's rows and the connected host's (its list kept for later); Enter on the host's row continues it there
-#    with --resume; a window not connected to the host shows its last list as of the time it came, with no ssh run.
 LID=11111111-2222-4333-8444-555555555555 RID=aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee
 for side in "home $LID local-only-talk" "rhome $RID remote-only-talk"; do
   set -- $side; mkdir -p $W/$1/.claude/projects/-t

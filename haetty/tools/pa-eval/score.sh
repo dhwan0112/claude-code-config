@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# PA evaluation, step 3: score a run by its diff only, on a fresh copy of the base commit in the slot (no PA text, no
-# condition): fmt, clippy on both targets, the task's crates' tests, the tests added by the real commit then, and the
-# hidden tests (tools/pa-eval/hidden/, never visible to a run). Writes RUN/score.txt.
-#   tools/pa-eval/score.sh SLOT-NAME RUN-FOLDER      (RUN-FOLDER: $PA_EVAL_ROOT/runs/TASK-COND-N, or base / ref)
-# "base" scores the untouched base commit, "ref" the real fix (each a control of the hidden tests).
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../heavy.sh" --label "pa-eval score $*" -- bash "$0" "$@"
 . "$(dirname "$0")/common.sh"
 S=$PA_ROOT/$1 O=$2

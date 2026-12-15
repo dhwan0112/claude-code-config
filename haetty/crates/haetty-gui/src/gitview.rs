@@ -8,8 +8,6 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A repository in a fresh test folder (`git` with no user or system
-    /// config); `None` when git is not installed.
     pub fn repo(name: &str) -> Option<PathBuf> {
         let base = haetty_testkit::run_dir(name).join("repo");
         std::fs::create_dir_all(&base).ok()?;
@@ -36,8 +34,6 @@ pub(crate) mod tests {
         std::fs::write(p, s).unwrap();
     }
 
-    /// Timing of the tree view on a large change (run by hand:
-    /// `cargo test -p haetty-gui --bin haetty gitview -- --ignored --nocapture`).
     #[test]
     #[ignore]
     fn measure_tree_view() {

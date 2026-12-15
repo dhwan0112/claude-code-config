@@ -1,25 +1,17 @@
-//! haetty as Claude Code's editor (DESIGN.md §13.5, §13.9; unofficial protocol, pinned to Claude Code 2.1.329): the
-//! WebSocket handshake and frames, the JSON-RPC answers and the lock file. No sockets here: the daemon owns them.
-
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::json::{obj, s, Json};
 
-/// Claude Code connects at start to the editor on this port.
 pub const SSE_PORT_ENV: &str = "CLAUDE_CODE_SSE_PORT";
-/// A shell tab's editor port, set by the daemon; the `claude` proxy hands it to the real claude as [`SSE_PORT_ENV`].
 pub const PORT_ENV: &str = "HAETTY_IDE_PORT";
-/// The lock file's `ideName`.
 pub const IDE_NAME: &str = "haetty";
-/// The largest frame or proposal taken (the edit snapshot's limit).
 pub const MAX_BYTES: usize = crate::edit::MAX_BYTES as usize;
 
 const TOKEN_HEADER: &str = "x-claude-code-ide-authorization";
 const PROTOCOL_VERSION: &str = "2024-11-05";
 const HEADER_LIMIT: usize = 16 << 10;
 
-/// `<claude config>/ide`: `$CLAUDE_CONFIG_DIR/ide`, else `~/.claude/ide`.
 pub fn lock_dir(config_dir: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Option<PathBuf> {
     match config_dir.filter(|d| !d.is_empty()) {
         Some(d) => Some(PathBuf::from(d).join("ide")),
@@ -27,7 +19,6 @@ pub fn lock_dir(config_dir: Option<&std::ffi::OsStr>, home: Option<&Path>) -> Op
     }
 }
 
-/// The lock file's text: no workspace folder, so only the `claude` started with the port connects.
 pub fn lock_json(pid: u32, token: &str) -> String {
     obj([
         ("pid", Json::Num(pid as f64)),
@@ -39,7 +30,6 @@ pub fn lock_json(pid: u32, token: &str) -> String {
     .to_string()
 }
 
-/// A lock file haetty wrote whose daemon is gone.
 pub fn stale_lock(text: &str, alive: impl Fn(u32) -> bool) -> bool {
     let Ok(j) = Json::parse(text) else { return false };
     if j.get("ideName").and_then(Json::str) != Some(IDE_NAME) {
@@ -48,7 +38,6 @@ pub fn stale_lock(text: &str, alive: impl Fn(u32) -> bool) -> bool {
     j.get("pid").and_then(Json::num).is_none_or(|p| !alive(p as u32))
 }
 
-/// A new 128-bit token, hex.
 pub fn token(random: impl FnOnce(&mut [u8; 16]) -> io::Result<()>) -> io::Result<String> {
     let mut b = [0u8; 16];
     random(&mut b)?;
@@ -113,13 +102,10 @@ pub fn base64(data: &[u8]) -> String {
     out
 }
 
-/// `Sec-WebSocket-Accept` for a `Sec-WebSocket-Key` (RFC 6455 §4.2.2).
 pub fn accept_key(key: &str) -> String {
     base64(&sha1(format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes()))
 }
 
-/// Reads an HTTP request head (up to the blank line) and answers the upgrade: `Ok` with the response to send when the
-/// request is a WebSocket upgrade with the session's token, `Err` with a refusal otherwise.
 pub fn handshake(r: &mut impl Read, token: &str) -> io::Result<Result<String, String>> {
     let mut head = Vec::new();
     let mut b = [0u8; 1];
@@ -157,7 +143,6 @@ fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// A message from the client.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Frame {
     Text(String),
@@ -166,7 +151,6 @@ pub enum Frame {
     Close,
 }
 
-/// Reads one message (continuations joined); binary messages are skipped.
 pub fn read_frame(r: &mut impl Read) -> io::Result<Frame> {
     let mut msg: Vec<u8> = Vec::new();
     let mut text = false;
@@ -225,7 +209,6 @@ pub fn read_frame(r: &mut impl Read) -> io::Result<Frame> {
     }
 }
 
-/// Writes one unmasked frame (a server's frames are never masked, RFC 6455 §5.1).
 pub fn write_frame(w: &mut impl Write, op: u8, payload: &[u8]) -> io::Result<()> {
     let mut out = vec![0x80 | op];
     match payload.len() {
@@ -249,22 +232,15 @@ pub const OP_CLOSE: u8 = 0x8;
 pub const OP_PING: u8 = 0x9;
 pub const OP_PONG: u8 = 0xA;
 
-/// What a JSON-RPC message from Claude Code asks.
 #[derive(Debug, PartialEq)]
 pub enum Call {
-    /// Send this answer now.
     Reply(String),
-    /// A notification: no answer.
     Quiet,
-    /// An edit proposal: answered later with [`accepted`] or [`rejected`], or never.
     OpenDiff { id: Json, path: String, new_text: String, tab: String },
-    /// Claude Code closed a proposal (answered in the terminal): close it; the answer is in `reply`.
     CloseTab { tab: String, reply: String },
-    /// The start of a user turn: close every proposal.
     CloseAll { reply: String },
 }
 
-/// Answers one message (DESIGN.md §13.9: what Claude Code 2.1.329 calls).
 pub fn call(text: &str, version: &str) -> Call {
     let Ok(m) = Json::parse(text) else { return Call::Reply(error(&Json::Null, -32700, "parse error")) };
     let Some(id) = m.get("id").cloned() else { return Call::Quiet };
@@ -292,7 +268,6 @@ pub fn call(text: &str, version: &str) -> Call {
                     }
                     _ => Call::Reply(error(&id, -32602, "openDiff needs new_file_path and new_file_contents")),
                 },
-                // claudecode.nvim's and VS Code's answer; Claude Code ignores the text.
                 "close_tab" => {
                     Call::CloseTab { tab: arg("tab_name").unwrap_or_default(), reply: tool_text(&id, &["TAB_CLOSED"]) }
                 }
@@ -352,12 +327,10 @@ fn tool_text(id: &Json, texts: &[&str]) -> String {
     result(id, obj([("content", content)]))
 }
 
-/// The person accepted: Claude Code writes `text` (an unchanged text counts as a rejection there).
 pub fn accepted(id: &Json, text: &str) -> String {
     tool_text(id, &["FILE_SAVED", text])
 }
 
-/// The person rejected.
 pub fn rejected(id: &Json, tab: &str) -> String {
     tool_text(id, &["DIFF_REJECTED", tab])
 }

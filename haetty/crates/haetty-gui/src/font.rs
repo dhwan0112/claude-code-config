@@ -1,15 +1,3 @@
-//! Font discovery and per-character face resolution.
-//!
-//! Faces are found with `fontdb` (no fontconfig, `memmap` feature: the
-//! start-up scan maps each file instead of reading it into the heap) and
-//! memory-mapped once per file when used (`make_shared_face_data`), so a large
-//! CJK collection only costs the pages that are actually read. A character is
-//! looked up in the primary face for its style, then the primary regular face
-//! (with synthetic bold/italic), then the fallback list, then — once per
-//! character — every other installed face. Colour (emoji) faces are passed
-//! over for text presentation unless nothing else has the glyph, and
-//! preferred for emoji presentation ([`pick`]).
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -24,7 +12,6 @@ const PRIMARY_DEFAULTS: &[&str] = &["Cascadia Mono", "Consolas", "Lucida Console
 const PRIMARY_DEFAULTS: &[&str] =
     &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono", "Hack", "Fira Mono"];
 
-/// Tried in order after the primary font. Hangul/CJK first, then symbols.
 #[cfg(windows)]
 const FALLBACK_DEFAULTS: &[&str] =
     &["Malgun Gothic", "Segoe UI Symbol", "Segoe UI", "Cambria Math", "MS Gothic", "Segoe UI Emoji"];
@@ -34,7 +21,6 @@ const FALLBACK_DEFAULTS: &[&str] = &[
     "Noto Sans CJK KR",
     "NanumGothicCoding",
     "NanumGothic",
-    // Debian/Ubuntu fonts-noto-core 20201225 names it "Noto Sans Symbols2".
     "Noto Sans Symbols 2",
     "Noto Sans Symbols2",
     "Noto Sans Symbols",
@@ -55,16 +41,13 @@ impl Style {
     }
 }
 
-/// Font file contents shared by all faces of the file (a memory map).
 type FontData = Arc<dyn AsRef<[u8]> + Send + Sync>;
 
-/// A face ready for swash: mapped file data plus the table offset.
 pub struct Face {
     data: FontData,
     offset: u32,
     key: CacheKey,
     pub name: String,
-    /// Colour glyphs (CBDT, sbix, COLR or SVG table): an emoji font.
     pub color: bool,
 }
 
@@ -74,7 +57,6 @@ impl Face {
     }
 }
 
-/// Where a character is drawn from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Resolved {
     pub face: usize,
@@ -87,17 +69,13 @@ pub struct Fonts {
     db: Database,
     faces: Vec<Face>,
     by_id: HashMap<fontdb::ID, usize>,
-    /// Faces for regular, bold, italic, bold italic (index = `Style::index`).
     primary: [Option<usize>; 4],
     fallback: Vec<usize>,
     lookup: HashMap<(char, Style, Presentation), Option<Resolved>>,
-    /// Faces not yet tried in the last-resort scan.
     unscanned: Option<Vec<fontdb::ID>>,
 }
 
 impl Fonts {
-    /// Loads the system font list and picks the primary family: `family` if
-    /// installed, else the platform defaults, else any monospaced face.
     pub fn load(family: Option<&str>) -> Result<Fonts, String> {
         let mut db = Database::new();
         db.load_system_fonts();
@@ -151,7 +129,6 @@ impl Fonts {
         }
         let (name, regular) = chosen.ok_or("no usable font found on this system")?;
         f.primary[0] = Some(regular);
-        // Real bold/italic faces of the same family, when installed.
         let want = [
             (Weight::BOLD, FdStyle::Normal, 1),
             (Weight::NORMAL, FdStyle::Italic, 2),
@@ -186,9 +163,6 @@ impl Fonts {
         Ok(f)
     }
 
-    /// The chosen faces as the start-up log line names them (primary, bold
-    /// and italic availability, fallback list). Reference-frame tests keep
-    /// it next to their images: other faces mean other pixels.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn fingerprint(&self) -> String {
         let regular = self.primary[0].map_or("", |i| self.faces[i].name.as_str());
@@ -201,12 +175,10 @@ impl Fonts {
         )
     }
 
-    /// The system has the family `name` (`Fonts::load` falls back to the defaults when it does not).
     pub fn has_family(&self, name: &str) -> bool {
         self.query(name, Weight::NORMAL, FdStyle::Normal).is_some()
     }
 
-    /// The monospaced families the system has, sorted, each once (the settings panel's font list).
     pub fn monospace_families(&self) -> Vec<String> {
         let mut v: Vec<String> = self
             .db
@@ -219,14 +191,12 @@ impl Fonts {
         v
     }
 
-    /// A face draws `c` as a single-colour text glyph (no face, or only a colour one: false).
     pub fn text_glyph(&mut self, c: char) -> bool {
         self.resolve(c, Style::default(), Presentation::Text).is_some_and(|r| !self.faces[r.face].color)
     }
 
     fn query(&self, name: &str, weight: Weight, style: FdStyle) -> Option<fontdb::ID> {
         let id = self.db.query(&Query { families: &[Family::Name(name)], weight, stretch: Stretch::Normal, style })?;
-        // fontdb matches family names case-insensitively; keep it that way.
         Some(id)
     }
 
@@ -252,8 +222,6 @@ impl Fonts {
         Some(i)
     }
 
-    /// Open faces, mapped files and lookup cache, for the log. Mapped font
-    /// files count as file-backed memory, not anonymous.
     pub fn memory(&self) -> String {
         let mut files = HashSet::new();
         let mut mapped = 0;
@@ -281,7 +249,6 @@ impl Fonts {
         &self.faces[self.primary[0].expect("primary face")]
     }
 
-    /// Whether `face` is one of the primary family's faces (any style).
     pub fn is_primary(&self, face: usize) -> bool {
         self.primary.contains(&Some(face))
     }
@@ -290,8 +257,6 @@ impl Fonts {
         self.faces[face].font().charmap().map(c)
     }
 
-    /// The face and glyph for `c` in `style` and presentation `pres`; `None`
-    /// when no installed face has the character.
     pub fn resolve(&mut self, c: char, style: Style, pres: Presentation) -> Option<Resolved> {
         if let Some(r) = self.lookup.get(&(c, style, pres)) {
             return *r;
@@ -301,10 +266,6 @@ impl Fonts {
         r
     }
 
-    /// Candidates in priority order — the primary face for the style, the
-    /// primary regular face (synthetic bold/italic), the fallback list, then
-    /// every other installed face (opened lazily, once per character; a face
-    /// that has the glyph joins the fallback list) — chosen by [`pick`].
     fn resolve_uncached(&mut self, c: char, style: Style, pres: Presentation) -> Option<Resolved> {
         let regular = self.primary[0].expect("primary face");
         let mut fixed: Vec<(usize, bool)> = self.primary[style.index()].map(|f| (f, false)).into_iter().collect();
@@ -344,12 +305,6 @@ impl Fonts {
     }
 }
 
-/// Chooses from `(item, colour face, has the glyph)` candidates in priority
-/// order. Text presentation takes the first monochrome face with the glyph
-/// and a colour (emoji) face only when no monochrome face has it — a colour
-/// glyph beats a missing one. Emoji presentation is the reverse. Stops at
-/// the first preferred hit, so later candidates (the installed-font scan)
-/// are only consumed when needed.
 pub fn pick<T>(pres: Presentation, cands: impl IntoIterator<Item = (T, bool, bool)>) -> Option<T> {
     let want_color = pres == Presentation::Emoji;
     let mut other = None;
@@ -369,8 +324,6 @@ pub fn pick<T>(pres: Presentation, cands: impl IntoIterator<Item = (T, bool, boo
 mod tests {
     use super::*;
 
-    /// Candidates are (name, colour face, has glyph); the iterator records
-    /// how many were consumed.
     fn run(pres: Presentation, cands: &[(&'static str, bool, bool)]) -> (Option<&'static str>, usize) {
         let mut n = 0;
         let r = pick(pres, cands.iter().inspect(|_| n += 1).copied());
@@ -380,23 +333,16 @@ mod tests {
     #[test]
     fn fallback_order_by_presentation() {
         use Presentation::{Emoji, Text};
-        // ⏸ with Noto Color Emoji before a symbol font: text presentation
-        // skips the colour face and takes the monochrome one.
         let cands =
             [("primary", false, false), ("emoji", true, true), ("symbols2", false, true), ("scan", false, true)];
         assert_eq!(run(Text, &cands), (Some("symbols2"), 3));
-        // No monochrome face has it: colour beats tofu.
         assert_eq!(
             run(Text, &[("primary", false, false), ("emoji", true, true), ("x", false, false)]).0,
             Some("emoji")
         );
-        // Emoji presentation (default or VS16): colour first, even after a
-        // monochrome hit, which stays the fallback.
         assert_eq!(run(Emoji, &[("primary", false, true), ("emoji", true, true)]), (Some("emoji"), 2));
         assert_eq!(run(Emoji, &[("symbols2", false, true), ("x", false, false)]).0, Some("symbols2"));
-        // Nothing has it.
         assert_eq!(run(Text, &[("a", false, false), ("b", true, false)]).0, None);
-        // A monochrome hit in the primary face ends the search at once.
         assert_eq!(run(Text, &[("primary", false, true), ("emoji", true, true)]), (Some("primary"), 1));
     }
 }

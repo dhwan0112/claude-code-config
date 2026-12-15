@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The new look in the real window: a shell tab and a (fake) Claude Code tab. Usage: lookdump.sh TAG OUTDIR [x11|wayland]
-# x11 (inside xvfb.sh): dumps of both tabs, the Claude Code tab before and after its first status line, then 20 tab
-# switches with the sessions' sizes compared. wayland (WSLg, no input injection): start and status-line dumps only.
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 TAG=$1 OUT=$2 MODE=${3:-x11}

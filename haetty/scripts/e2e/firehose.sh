@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: does a firehose tab (`yes`) delay the daemon for everyone? `haetty status` latency, idle vs firehose.
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 W=$HAETTY_RUN/fh; haetty_guard $W; mkdir -p $W/rt $W/xrt; chmod 700 $W/rt $W/xrt

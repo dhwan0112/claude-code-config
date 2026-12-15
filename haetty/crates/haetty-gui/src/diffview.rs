@@ -1,14 +1,3 @@
-//! The diff view (DESIGN.md §3.13, §13.4), drawn over the tab's screen (the
-//! program keeps its size and keeps running). Three views, `m`/Tab cycles:
-//! the last edit Claude Code made in the active tab (before against after),
-//! that file against git `HEAD`, and the whole working tree against `HEAD`
-//! (untracked files included, so changes made by Bash show) — the git views
-//! from `gitview.rs`, with its limits. Side by side or stacked (removed lines
-//! above the added ones), by width. Hidden by default, never opens by itself.
-//! Keys: j/k ↓/↑ line, Space/PageDown and b/PageUp page, g/Home and
-//! G/End ends, ]/[ next and previous hunk, n/p next and previous file (the
-//! caller loads it), v layout, m/Tab next view, r reread, Esc or q closes.
-
 use haetty_cc::similar::{ChangeTag, TextDiff};
 use haetty_core::{Cell, Rgb};
 use haetty_proto::wire::{EditView, SnapStatus};
@@ -16,7 +5,6 @@ use haetty_proto::wire::{EditView, SnapStatus};
 use crate::gitview::Collected;
 use crate::ui::{fit, put, Greys};
 
-/// Which view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Edit,
@@ -42,28 +30,19 @@ impl Mode {
     }
 }
 
-/// What a key asks of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
     Close,
-    /// Show the next view.
     Next,
-    /// Build this view again.
     Refresh,
-    /// Load the next file of the list.
     NextFile,
-    /// Load the previous file of the list.
     PrevFile,
-    /// Switch between side by side and stacked.
     ToggleLayout,
-    /// The person accepts the editor proposal shown.
     Accept,
-    /// The person rejects it.
     Reject,
 }
 
-/// How the rows are laid out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Split,
@@ -79,7 +58,6 @@ impl Layout {
     }
 }
 
-/// The `diff-view` setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffLayoutPref {
     Auto,
@@ -97,7 +75,6 @@ impl From<crate::config::DiffViewSetting> for DiffLayoutPref {
     }
 }
 
-/// A file of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiffFile {
     pub path: String,
@@ -105,7 +82,6 @@ pub struct DiffFile {
     pub removed: usize,
 }
 
-/// The rectangle `draw` fills: columns `x..x + w`, rows `y..y + h` of the grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rect {
     pub x: usize,
@@ -119,10 +95,8 @@ enum Kind {
     Same,
     Del,
     Add,
-    /// A pair: removed on the left, added on the right.
     Change,
     Hunk,
-    /// A file's name (git views).
     File,
 }
 
@@ -144,7 +118,6 @@ struct Built {
 pub struct DiffView {
     pub mode: Mode,
     header: String,
-    /// Time the git view took to collect.
     elapsed: Option<std::time::Duration>,
     note: Option<String>,
     unified: Vec<Row>,
@@ -156,12 +129,10 @@ pub struct DiffView {
     pref: DiffLayoutPref,
     split_cols: usize,
     root: String,
-    /// An editor proposal waiting for the person's answer (DESIGN.md §13.9).
     proposal: Option<u64>,
     pub scroll: usize,
 }
 
-/// One line of text for a cell row: tabs as 4 spaces, no control characters.
 fn clean(s: &str) -> String {
     s.trim_end_matches(['\n', '\r']).replace('\t', "    ").chars().filter(|c| !c.is_control()).collect()
 }
@@ -212,8 +183,6 @@ impl DiffView {
         }
     }
 
-    /// An Edit or Write Claude Code proposes through the editor connection: answered with `a` or `d`, Esc keeps it
-    /// waiting for Claude Code's own dialog.
     pub fn proposal(id: u64, path: &str, before: &str, after: &str) -> DiffView {
         let mut b = Built::default();
         diff_rows(before, after, &mut b);
@@ -238,7 +207,6 @@ impl DiffView {
         }
     }
 
-    /// The editor proposal this view shows.
     pub fn proposal_id(&self) -> Option<u64> {
         self.proposal
     }
@@ -263,7 +231,6 @@ impl DiffView {
         }
     }
 
-    /// A git view: [`Mode::Head`] (one file) or [`Mode::Tree`].
     pub fn git(mode: Mode, c: Result<Collected, String>) -> DiffView {
         let c = match c {
             Ok(c) => c,
@@ -290,7 +257,6 @@ impl DiffView {
                     added += fa;
                     removed += fd;
                     if fa + fd == 0 {
-                        // Only a mode or line-ending change git sees.
                         format!("{} · no text change", f.path)
                     } else {
                         format!("{} · +{fa} -{fd}", f.path)
@@ -360,7 +326,6 @@ impl DiffView {
         }
     }
 
-    /// How long the git view took to collect (`None` for the edit view).
     pub fn collect_time(&self) -> Option<std::time::Duration> {
         self.elapsed
     }
@@ -369,7 +334,6 @@ impl DiffView {
         self.rows(self.layout(cols, DiffLayoutPref::Auto, DEFAULT_SPLIT_COLS)).len()
     }
 
-    /// The layout the view is drawn with: the setting (or the person's override) and the width for auto.
     pub fn set_layout(&mut self, pref: DiffLayoutPref, split_cols: usize) {
         self.pref = pref;
         self.split_cols = split_cols;
@@ -383,12 +347,10 @@ impl DiffView {
         self.split_cols
     }
 
-    /// The files of the list.
     pub fn files(&self) -> &[DiffFile] {
         &self.files
     }
 
-    /// The index of the shown file in [`DiffView::files`].
     pub fn current_file(&self) -> usize {
         self.current
     }
@@ -397,12 +359,10 @@ impl DiffView {
         self.files.len()
     }
 
-    /// Marks file `i` of the list as the shown one (the caller loaded it).
     pub fn set_current(&mut self, i: usize) {
         self.current = i.min(self.files.len().saturating_sub(1));
     }
 
-    /// The folder the header's file names are shown relative to: the repository's for a git view.
     pub fn root(&self) -> &str {
         &self.root
     }
@@ -411,13 +371,11 @@ impl DiffView {
         self.root = root.trim_end_matches(['/', '\\']).to_string();
     }
 
-    /// Replaces the list of files (the conversation's or git's) and marks file `current`.
     pub fn set_files(&mut self, files: Vec<DiffFile>, current: usize) {
         self.files = files;
         self.set_current(current);
     }
 
-    /// Marks file `i` and, when the rows hold the file titles (the working tree), scrolls to its title.
     pub fn show_file(&mut self, i: usize, layout: Layout, height: usize) {
         self.set_current(i);
         let at = self.rows(layout).iter().enumerate().filter(|(_, r)| r.kind == Kind::File).nth(self.current);
@@ -427,7 +385,6 @@ impl DiffView {
         self.scroll = self.scroll.min(self.rows(layout).len().saturating_sub(body_rows(height)));
     }
 
-    /// Side by side when `setting` says so, or when it is auto and the view is `split_cols` wide.
     pub fn layout(&self, cols: usize, setting: DiffLayoutPref, split_cols: usize) -> Layout {
         match setting {
             DiffLayoutPref::Split => Layout::Split,
@@ -438,7 +395,6 @@ impl DiffView {
     }
 }
 
-/// The width from which the auto layout is side by side.
 pub const DEFAULT_SPLIT_COLS: usize = 100;
 
 fn push_changes(b: &mut Built, dels: &mut Vec<Row>, adds: &mut Vec<Row>) {
@@ -454,9 +410,7 @@ fn lf(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Unified and side-by-side rows of `before` → `after`, 3 lines of context.
 fn diff_rows(before: &str, after: &str, b: &mut Built) {
-    // Pathological inputs give up on the exact diff after this long.
     let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(before, after);
     for (gi, group) in diff.grouped_ops(3).iter().enumerate() {
         b.hunks_u.push(b.unified.len());
@@ -531,7 +485,6 @@ impl DiffView {
         }
     }
 
-    /// A key while the view is open (`height`: the rectangle's rows).
     pub fn key(&mut self, key: &str, shift: bool, height: usize, layout: Layout) -> Key {
         let n = self.rows(layout).len();
         let page = body_rows(height);
@@ -571,12 +524,10 @@ impl DiffView {
         Key::Stay
     }
 
-    /// Keeps the scroll position of `old` (the same view read again).
     pub fn keep_scroll(&mut self, old: &DiffView, height: usize, layout: Layout) {
         self.scroll = old.scroll.min(self.rows(layout).len().saturating_sub(body_rows(height)));
     }
 
-    /// Draws into `area` of `grid` and touches nothing outside it.
     pub fn draw(&self, grid: &mut [Vec<Cell>], area: Rect, g: Greys, pref: DiffLayoutPref, split_cols: usize) {
         let Some(first) = grid.get(area.y) else { return };
         let x = area.x.min(first.len());
@@ -633,7 +584,7 @@ impl DiffView {
         let del_bg = mix(g.bg, g.removed, 55);
         let rows = self.rows(layout);
         let split = layout == Layout::Split;
-        let nw = 5; // line-number width
+        let nw = 5;
         for (y, r) in rows.iter().skip(self.scroll).take(height - 2).enumerate() {
             let line = &mut grid[area.y + 1 + y][x..x + cols];
             if r.kind == Kind::Hunk {

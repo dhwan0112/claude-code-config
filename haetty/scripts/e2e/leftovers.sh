@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# run-all's first and last step (stage PK): nothing the tests started is left, and the stable instance is as it was.
-#   leftovers.sh before STATE-DIR        notes the time, the stable processes and the test folders
-#   leftovers.sh after STATE-DIR FAILED  FAIL for a test process still running, a stable process whose PID or start
-#                                        time (since boot, not the wall clock) changed, and, when no script FAILED
-#                                        (a failed one keeps its run directory), a test folder left in
-#                                        $HAETTY_TEST_TMP or a haetty folder left in /tmp
-# HAETTY_STABLE_OPT (default ~/.local/opt/haetty) names the stable install folder.
 mode=$1 st=$2 failed=${3:-0}
 mkdir -p "$st"
 base=${HAETTY_TEST_TMP:-/tmp/haetty-test}

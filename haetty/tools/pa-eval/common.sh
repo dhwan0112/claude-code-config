@@ -1,7 +1,3 @@
-# Sourced by run.sh, score.sh and prep.sh of tools/pa-eval (stage PA's evaluation): paths, tasks and the sandbox.
-# The sandbox (bwrap): the root read-only, the person's home hidden behind a tmpfs except the toolchains, a private
-# /tmp and /run/user, the slot folder writable; Claude Code's config folder is the person's (its login only), with
-# its settings, skills, agents, plugins, history and projects hidden or read-only (pa_sandbox's binds).
 PA_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PA_SRC=${PA_SRC:-$(git -C "$PA_HERE" rev-parse --show-toplevel)}
 PA_ROOT=${PA_EVAL_ROOT:-$HOME/build/pa-eval}

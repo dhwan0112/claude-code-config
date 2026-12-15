@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh, after update.sh built its test binaries: the window's start time and its draw time while typing,
-# with the update check off and with the check running against a server that never answers (a TCP listener that
-# accepts and stays silent: the TLS handshake hangs until the 30 s timeout). The check runs on the updater's own
-# thread, so both numbers should not move (stage PU, U2). usage: update-timing.sh
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 W=$HAETTY_RUN/updtiming; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/state $W/cfg; chmod 700 $W/rt $W/xrt
@@ -21,7 +17,7 @@ while True:
     c, _ = s.accept(); held.append(c)
 " & SP=$!
 for i in $(seq 50); do [ -s $W/port ] && break; sleep 0.1; done
-run() { # SLUG LABEL CONFIG-LINE
+run() {
   echo "$3" > $W/cfg/config
   local starts=() t0 t1
   for n in 1 2 3 4 5; do
@@ -38,7 +34,7 @@ run() { # SLUG LABEL CONFIG-LINE
   local nd; nd=$(echo "$draws" | grep -c .)
   local med; med=$(echo "$draws" | sed -n "$(( (nd + 1) / 2 ))p")
   local p95; p95=$(echo "$draws" | sed -n "$(( (nd * 95 + 99) / 100 ))p")
-  local checking; checking=$(grep -c 'update check' $W/$1-1.log)  # "asking" when it started, the result when done
+  local checking; checking=$(grep -c 'update check' $W/$1-1.log)
   printf '%-28s start ms: %s (median %s)  draw us: median %s p95 %s (%s frames)  check lines in log: %s\n' "$2" \
     "${starts[*]}" "$(printf '%s\n' "${starts[@]}" | sort -n | sed -n 3p)" "$med" "$p95" "$nd" "$checking"
 }

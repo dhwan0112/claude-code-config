@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the sidebar and the claude proxy (stage PH, H1 and H2; DESIGN.md §13). A shell tab in a wide window;
-# `claude` typed in it runs through the proxy (a fake claude that records its arguments and sends recorded-shape
-# hooks: SessionStart, a prompt, five agents of which one nested and one in the background, a question of one agent),
-# the tab becomes a Claude Code tab with the sidebar's Agents, `haetty agents` lists them, the grid never changes, a
-# `q` ends it and the tab is a shell again; the tab set keeps the conversation and a restart resumes it in the shell.
-# A narrow window: the sidebar over the terminal (Ctrl+Shift+S), an agent's record (Enter). Idle CPU with five agents
-# running. A zsh whose .zshrc puts ~/.local/bin first (the shell integration); the docked sidebar from the keyboard
-# (Ctrl+Shift+E). Frame dumps (docs/look/ph-*) when a PNG
-# folder is given. Writes only in $HAETTY_RUN.
-# usage: sidebar.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/sidebarrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/work
@@ -30,7 +20,6 @@ cat > $W/claude/projects/$KEY/$SID/subagents/agent-a1.jsonl <<'EOF'
 {"type":"assistant","timestamp":"2026-11-17T12:00:09.000Z","message":{"content":[{"type":"text","text":"The parser crate has 4 files; parser.rs holds the loop."}],"usage":{"input_tokens":1,"output_tokens":40}}}
 EOF
 printf 'observe-new-tabs = true\n' > $W/cfg/config
-# The fake real claude: its arguments to a file, then hooks in Claude Code's order, in steps (files), then waits for a line.
 cat > $W/bin/claude <<EOF
 #!/bin/sh
 printf '%s\n' "\$@" > $W/claude-args
@@ -75,12 +64,11 @@ start() {
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 }
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
-cpu() { # ticks of PID over $2 seconds -> percent of one core
+cpu() {
   local a b; a=$(awk '{print $14+$15}' /proc/$1/stat); sleep $2; b=$(awk '{print $14+$15}' /proc/$1/stat)
   python3 -Ic "print(round(($b-$a)*100/$(getconf CLK_TCK)/$2, 2))"
 }
 
-# --- A wide window: a shell tab with the sidebar ------------------------------------------------------------------
 start --cols 130 --rows 30
 cols0=$(sess cols); rows0=$(sess rows); [ -n "$cols0" ] && [ "$cols0" -le 90 ] && ok "a shell tab with the sidebar docked: $cols0 terminal columns of 130" || bad "docked" "cols=$cols0"
 shot 4-shell-tab
@@ -102,7 +90,6 @@ assert ids['a5']['state']=='background' and ids['a1']['tool']=='Read' and ids['a
 T=$(HAETTY_LOG=warn $BIN agents); echo "$T" | grep -q "◌ Explore haiku" && ok "haetty agents (text): $(echo "$T" | wc -l) lines" || bad "agents text" "$T"
 [ "$(sess cols)x$(sess rows)" = "${cols0}x$rows0" ] && ok "agents starting changed no grid" || bad "grid" "$(sess cols)x$(sess rows)"
 shot 2-claude-agents-nested
-# Idle CPU with five agents running (the sidebar redraws their elapsed times once a second).
 c_gui=$(cpu $GP 10)
 DP=$(J | sed -n 's/.*"daemon_pid":\([0-9]*\).*/\1/p'); c_d=$(cpu $DP 5)
 echo "INFO idle CPU with 5 agents running: GUI ${c_gui}% (10 s), daemon ${c_d}% (5 s)"
@@ -110,12 +97,10 @@ python3 -Ic "import sys; sys.exit(0 if $c_gui < 3.0 else 1)" && ok "GUI idle CPU
 touch $W/step3; sleep 1.2
 [ "$(sess attention)" = Ask ] && ok "an agent's question: the tab asks (attention Ask)" || bad "ask" "$(sess attention)"
 shot 3-claude-agent-asks
-# Back to a shell: the fake reads a line and ends.
 typ "q"; sleep 1.2
 [ -z "$(sess claude_session)" ] && ok "claude ended: a shell tab again" || bad "shell again" "$(sess claude_session)"
 [ "$(sess cols)x$(sess rows)" = "${cols0}x$rows0" ] && ok "back to a shell: the grid unchanged" || bad "grid" "$(sess cols)x$(sess rows)"
 shot 5-back-to-shell
-# The tab set keeps a running conversation: start it again, leave it running, restart haetty.
 rm -f $W/step2 $W/step3
 printf "%s\n" "claude --model haiku --add-dir '/w/my dir 한글' --permission-mode=acceptEdits --api-key=sk-ant-0000 --dangerously-skip-permissions 'fix the parser'" > $W/start-claude
 typ ". $W/start-claude"; sleep 1.5
@@ -139,7 +124,6 @@ touch $W/step2; sleep 1
 stop
 printf 'observe-new-tabs = true\n' > $W/cfg/config
 
-# --- A narrow window: the sidebar over the terminal, an agent's record ----------------------------------------------
 rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
 start --cols 100 --rows 30 --restore-tabs false
 c0=$(sess cols); [ "$c0" = 100 ] && ok "narrow: no sidebar, the terminal has all 100 columns" || bad "narrow" "$c0"
@@ -152,7 +136,6 @@ shot 7-agent-record
 key Escape
 key ctrl+shift+s
 stop
-# --- zsh whose .zshrc puts ~/.local/bin first (stage PI, I1): claude typed in the tab still goes through the proxy ---
 rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv $W/claude-args
 ZSH=$(command -v zsh) || bad "zsh" "not installed (the shell integration needs it)"
 mkdir -p $W/zhome/.local/bin; cp $W/bin/claude $W/zhome/.local/bin/claude
@@ -165,8 +148,6 @@ touch $W/step2; sleep 1.5
 N=$(HAETTY_LOG=warn $BIN agents --json | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)['sessions'][0]['agents']))" 2>/dev/null)
 [ "$N" = 5 ] && ok "zsh: the sidebar's Agents (5)" || bad "zsh agents" "$N"
 shot 9-zsh-local-bin-first
-# The docked sidebar from the keyboard (stage PI, I2): Ctrl+Shift+E takes it, typing stays out of the program, Esc
-# gives it back.
 SID2=$(sess id)
 key ctrl+shift+e
 xdotool type --delay 20 "zzqq"; key Down; key Down
@@ -176,7 +157,6 @@ key Escape
 xdotool type --delay 20 "yyww"; sleep 0.5
 HAETTY_LOG=warn $BIN screen $SID2 | grep -q yyww && ok "Esc: the terminal has the keyboard again" || bad "sidebar unfocus" "$(HAETTY_LOG=warn $BIN screen $SID2 | tail -3)"
 stop
-# Themes: the wide Claude Code tab with agents in the two other bundled themes.
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
   printf 'observe-new-tabs = true\ntheme = %s\n' "$th" > $W/cfg/config

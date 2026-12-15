@@ -1,11 +1,3 @@
-//! Command lines of the updates (stage PU, DESIGN.md §3.17):
-//!
-//! - `haetty update --check [--json]`: asks the release server once and prints what it found. There is no command
-//!   line that downloads, applies or rolls back an update: only the person's input in the settings panel does.
-//! - `haetty install-layout put|activate|list|prune …`: the installed layout (`haetty_update::layout`), the engine of
-//!   `tools/install-stable.sh` — the same code the in-app update uses. It never downloads anything.
-//! - `haetty release-manifest …`: writes a release's `manifest.json` for `tools/release.sh`.
-
 use std::path::{Path, PathBuf};
 
 use haetty_update::layout::{self, Installed};
@@ -20,7 +12,6 @@ fn need(args: &[String], name: &str) -> Result<String, String> {
     flag(args, name).ok_or_else(|| format!("{name} is needed"))
 }
 
-/// A test (`HAETTY_TEST_TMP` or `HAETTY_RUN` set) may only write inside its run directory.
 fn guard(p: &Path) -> Result<(), String> {
     let base = haetty_proto::product::env_os("RUN").or_else(|| haetty_proto::product::env_os("TEST_TMP"));
     if let Some(b) = base {
@@ -127,7 +118,6 @@ pub fn release_manifest(args: &[String]) -> Result<String, String> {
     Ok(text)
 }
 
-/// `haetty update --check [--json]`: one request (or, with `update-check = false`, none), the answer printed.
 pub fn check(json: bool) -> String {
     let (cfg, _) = crate::config::reread(&[]);
     let current = crate::updater::current();

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/known-gate-judge.sh: a line naming one test covers that test's failure only; another failing
-# test, a build error or a missing result, and every other step stay uncovered; a plain step covers as before.
-#   tools/test-known-gate-judge.sh
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/known-gate-judge.sh"
 pass=0 fail=0

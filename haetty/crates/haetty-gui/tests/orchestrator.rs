@@ -1,11 +1,3 @@
-//! The orchestrator's safety boundary (DESIGN.md §8.4), end to end: a real
-//! daemon, the real `haetty hook` reporter, a fake `claude` that records
-//! every byte it reads, and `haetty_cc::orch::send` — the only way the
-//! orchestrator writes to a worker. Checked on the bytes that reach the
-//! program, not only on the replies. Linux (a raw `cat`) and Windows (T5: a
-//! copy of powershell.exe named claude.exe reading keys with
-//! `[Console]::ReadKey` through the pseudo console).
-
 mod common;
 
 use std::io::Write;
@@ -33,8 +25,6 @@ fn hook(ep: &Endpoint, session: &str, event: &str, json: &str) {
     assert!(c.wait().unwrap().success());
 }
 
-/// The worker's state as this client sees it, once `ok` holds (pushed by
-/// the daemon after the hook; at most 5 s).
 fn claude_until(h: &RemoteHandle, ok: impl Fn(&ClaudeInfo) -> bool) -> ClaudeInfo {
     let end = Instant::now() + Duration::from_secs(5);
     loop {
@@ -50,14 +40,11 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_default()
 }
 
-/// What the program has read after `settle` (nothing more arrives late).
 fn settled(p: &Path, settle: Duration) -> String {
     std::thread::sleep(settle);
     read(p)
 }
 
-/// Linux: raw terminal, every byte read is appended. python3, not `stty raw; cat`: the `cat` of uutils coreutils
-/// 0.8.0 (Ubuntu 26.04) forwards the first read from a raw terminal and then nothing more.
 #[cfg(unix)]
 fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
     let fake = dir.join("bin/claude");
@@ -78,8 +65,6 @@ fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
     (fake, vec![])
 }
 
-/// Windows: powershell.exe copied as claude.exe runs a script that appends
-/// each key's character (no echo, no line editing).
 #[cfg(windows)]
 fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
     let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
@@ -123,8 +108,6 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
             Err(e) => panic!("daemon: {e}"),
         }
     };
-    // A fake Claude Code (the integration applies to programs named claude):
-    // every byte it reads appended to a file.
     let got = dir.join("read.bin");
     let (fake, args) = fake_claude(&dir, &got);
     let id = client
@@ -154,38 +137,31 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
         assert!(Instant::now() < end, "the fake claude did not start");
         std::thread::sleep(Duration::from_millis(10));
     }
-    std::thread::sleep(Duration::from_millis(300)); // past `stty` / into ReadKey
+    std::thread::sleep(Duration::from_millis(300));
     let quiet = Duration::from_millis(300);
 
-    // 1. Nothing reported yet (Claude Code may show a start-up dialog).
     let r = orch::send(h, h.claude().as_deref(), "T1");
     assert!(matches!(r, Err(Hold::Unknown | Hold::NoTurnYet)), "{r:?}");
-    // 2. A hook ran (hooks may run before the trust dialog is answered): still held.
     hook(&ep, &id, "SessionStart", r#"{"session_id":"c-1"}"#);
     let i = claude_until(h, |i| i.claude_session == "c-1");
     assert_eq!(orch::send(h, Some(&i), "T2"), Err(Hold::NoTurnYet));
-    // 3. A turn runs: held.
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"c-1"}"#);
     let i = claude_until(h, |i| i.busy);
     assert_eq!(orch::send(h, Some(&i), "T3"), Err(Hold::Busy));
-    // 4. A permission question: held, and the daemon refuses program input
-    //    whatever a caller saw (a raw program paste and Enter: refused).
     hook(&ep, &id, "PermissionRequest", r#"{"session_id":"c-1","tool_name":"Bash"}"#);
     let i = claude_until(h, |i| i.attention == Attention::Ask);
     assert_eq!(orch::send(h, Some(&i), "T4"), Err(Hold::Asking));
-    let stale = ClaudeInfo { turns: 1, ..Default::default() }; // a caller with an old view
+    let stale = ClaudeInfo { turns: 1, ..Default::default() };
     assert_eq!(orch::send(h, Some(&stale), "T5"), Ok(()), "the old view says ready …");
     h.paste(Origin::Program, "T6");
     h.write(Origin::Program, b"y\r".to_vec());
     assert_eq!(settled(&got, quiet), "", "… but no program byte reaches a session that asks");
-    // The person's own key still reaches it (the check above is not a dead pipe).
     h.write(Origin::Human, b"1".to_vec());
     let end = Instant::now() + Duration::from_secs(3);
     while read(&got) != "1" {
         assert!(Instant::now() < end, "the person's answer did not arrive: {:?}", read(&got));
         std::thread::sleep(Duration::from_millis(10));
     }
-    // 5. Answered, the turn ends with a report: ready, one paste and one Enter.
     hook(&ep, &id, "PostToolUse", r#"{"session_id":"c-1","tool_name":"Bash"}"#);
     let stop = r#"{"session_id":"c-1","last_assistant_message":"Done.\nSTATUS: needs_review\nEVIDENCE: ran it"}"#;
     hook(&ep, &id, "Stop", stop);
@@ -199,14 +175,12 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(settled(&got, quiet), want, "control characters dropped; nothing else");
-    // 6. The next turn: busy again → held.
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"c-1"}"#);
     let i = claude_until(h, |i| i.busy);
     assert_eq!(orch::send(h, Some(&i), "T7"), Err(Hold::Busy));
     assert!(i.report.is_none(), "the old report is not this turn's");
     assert_eq!(settled(&got, quiet), want);
 
-    // The orchestrator code cannot send as the person.
     let src = include_str!("../../haetty-cc/src/orch.rs");
     assert!(!src.contains("Origin::Human"), "orch.rs must not send Human input");
     let app = include_str!("../src/app.rs");

@@ -1,8 +1,3 @@
-//! The Processes overlay (stage TM, DESIGN.md §2.1, design/16 §16.5): the processes of the active tab's session, read
-//! by the daemon of its machine only while this screen is open (once a second), and one key that ends the selected one
-//! for the person. Greys only. The model holds no clock and sends nothing: the window passes the time in and does the
-//! asking.
-
 use std::collections::HashMap;
 
 use haetty_core::Cell;
@@ -11,22 +6,17 @@ use haetty_proto::wire::EndSignal;
 
 use crate::ui::{blank, fit, put, Greys};
 
-/// How often the list is read while the screen is open.
 pub const EVERY_MS: u64 = 1000;
-/// How long the daemon waits for a second request before it sends KILL.
 pub const KILL_WITHIN_MS: u64 = 5000;
-/// A question without an answer is asked again after this long.
 const GIVE_UP_MS: u64 = 5000;
 
 const INDENT_MAX: usize = 6;
 const NAME_W: usize = 22;
 
-/// What a key asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
     Close,
-    /// End this process (its id and start time) for the person.
     End(u32, u64),
 }
 
@@ -108,7 +98,6 @@ fn cpu_text(c: Option<u32>) -> String {
 }
 
 impl ProcView {
-    /// `at_once`: ending is `TerminateProcess` (Windows), with no TERM first.
     pub fn new(key: String, session: String, host: Option<String>, title: String, at_once: bool) -> ProcView {
         ProcView {
             key,
@@ -131,7 +120,6 @@ impl ProcView {
         }
     }
 
-    /// The list is due now: nothing is asked while an answer is awaited, and then once per [`EVERY_MS`].
     pub fn due(&self, now_ms: u64) -> bool {
         match self.asked_at {
             None => true,
@@ -140,7 +128,6 @@ impl ProcView {
         }
     }
 
-    /// Whether to ask now: `false` for a closed screen (`None`), so nothing is read then.
     pub fn due_now(view: Option<&ProcView>, now_ms: u64) -> bool {
         view.is_some_and(|v| v.due(now_ms))
     }
@@ -156,7 +143,6 @@ impl ProcView {
         self.reads += 1;
     }
 
-    /// The next time the screen wants the window to wake: the next read, or the end of a TERM note.
     pub fn next_ms(&self) -> u64 {
         let read = self.asked_at.map_or(0, |t| t + if self.waiting { GIVE_UP_MS } else { EVERY_MS });
         match self.note {
@@ -266,7 +252,6 @@ impl ProcView {
         }
     }
 
-    /// The daemon's answer to the last `End`: the signal it sent, or why it sent none.
     pub fn ended(&mut self, result: Result<EndSignal, String>, now_ms: u64) {
         let (pid, name) = self.asked.take().map(|(p, _, n)| (p, n)).unwrap_or_default();
         self.note = Some(match result {

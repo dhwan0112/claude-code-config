@@ -1,26 +1,4 @@
 #!/usr/bin/env bash
-# One helper per worktree (RULES #21), as far as a file can hold it: a claim on the worktree this checkout is, kept in
-# that worktree's own git directory (haetty-claim and haetty-claim.log: never committed, one per worktree, gone with
-# `git worktree remove`). Whoever starts helpers claims a worktree once per start, under a name of that start's own,
-# and hands the name over in the start prompt; the helper's commands carry it as HAETTY_CLAIM=NAME. The door is
-# tools/heavy.sh and tools/heavy.ps1: in a claimed worktree a heavy job under another name, or under none, is refused
-# (exit 3). A worktree without a claim behaves as it always did.
-#   tools/worktree-claim.sh claim NAME [NOTE]        take a free worktree; refused (exit 1) while it is claimed, and
-#                                                    for a name an earlier start used here
-#   tools/worktree-claim.sh check [NAME]             NAME (default $HAETTY_CLAIM) is the holder's: exit 0, and the claim
-#                                                    counts as seen now; another name or none: exit 1 with since when
-#                                                    it is claimed; no claim: exit 0 and silent
-#   tools/worktree-claim.sh release NAME             the holder gives it back
-#   tools/worktree-claim.sh take-over NAME REASON    NAME replaces the holder and the reason goes to the log: the
-#                                                    decision of the session that started the helpers or of the person,
-#                                                    never a helper's
-#   tools/worktree-claim.sh status                   free, or who holds it since when and when it was last seen: the
-#                                                    only output that names the holder (no refusal does)
-# A claim not seen for $HAETTY_CLAIM_STALE_MIN minutes (default 120; a gate or a soak is one job, seen at its start) is
-# called stale: its holder may have been cut off. That is a label for whoever decides a take-over; age lets nobody in.
-# Held: another helper or session, the starting session in a helper's worktree, a replaced start that comes back.
-# Not held: two copies of one helper (one name, one prompt), a party that reads the holder's name from status, the
-# claim file or its log, file edits and plain git commands (they pass no door).
 set -u
 here=$(cd "$(dirname "$0")" && pwd) || exit 2
 limit=${HAETTY_CLAIM_STALE_MIN:-120}

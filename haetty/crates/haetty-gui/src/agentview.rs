@@ -1,9 +1,3 @@
-//! An agent's record (stage PH, H2): a read-only view over the terminal area, opened from the sidebar's Agents
-//! section — the prompt's first line, the tool calls with their times, errors, tokens, the last message. Read from
-//! the agent's transcript (`<session>/subagents/agent-<id>.jsonl`, written by Claude Code a little after its hooks)
-//! off the UI thread, the last 1 MiB only; before the file exists, what the hooks gave. Shown, never logged.
-//! Keys: j/k ↓/↑, Space/PageDown, b/PageUp, g/Home, G/End, r reread, Esc or q closes.
-
 use std::path::{Path, PathBuf};
 
 use haetty_cc::json::Json;
@@ -12,14 +6,11 @@ use haetty_proto::wire::Worker;
 
 use crate::ui::{blank, fit, put, Greys};
 
-/// The most of a transcript read (its end).
 const TAIL: u64 = 1 << 20;
 
-/// What the transcript holds, as text for the screen.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Record {
     pub prompt: String,
-    /// (time `HH:MM:SS`, tool, target).
     pub calls: Vec<(String, String, String)>,
     pub errors: Vec<String>,
     pub last: String,
@@ -28,7 +19,6 @@ pub struct Record {
     pub cut: bool,
 }
 
-/// The transcript of agent `id` beside the conversation's `transcript` (`<dir>/<session>.jsonl`).
 pub fn transcript_of(transcript: &str, id: &str) -> Option<PathBuf> {
     let t = Path::new(transcript);
     let stem = t.file_stem()?.to_str()?;
@@ -44,12 +34,10 @@ fn first_line(s: &str) -> String {
 }
 
 fn time_of(j: &Json) -> String {
-    // `2026-11-17T12:03:01.123Z` → `12:03:01` (UTC, as Claude Code writes it).
     let t = j.get("timestamp").and_then(Json::str).unwrap_or("");
     t.get(11..19).unwrap_or("").to_string()
 }
 
-/// Parses transcript text (one JSON object per line; a cut first line is skipped).
 pub fn parse(text: &str, cut: bool) -> Record {
     let mut r = Record { cut, ..Default::default() };
     for line in text.lines() {
@@ -121,7 +109,6 @@ pub fn parse(text: &str, cut: bool) -> Record {
     r
 }
 
-/// Reads the end of `path` (at most [`TAIL`]).
 pub fn read(path: &Path) -> std::io::Result<Record> {
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path)?;
@@ -152,7 +139,6 @@ pub struct AgentView {
 
 impl AgentView {
     pub fn lines(&self, w: usize, now_ms: u64) -> Vec<(String, bool, bool)> {
-        // (text, dim, strong)
         let a = &self.agent;
         let mut out = vec![];
         let state = if a.failed {
@@ -244,7 +230,6 @@ impl AgentView {
         Key::Stay
     }
 
-    /// The view's rows over an area of `w` × `h`.
     pub fn draw(&self, w: usize, h: usize, g: Greys, now_ms: u64) -> Vec<Vec<Cell>> {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         let lines = self.lines(w.saturating_sub(4), now_ms);

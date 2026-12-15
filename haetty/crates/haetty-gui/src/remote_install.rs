@@ -1,10 +1,3 @@
-//! `haetty remote install HOST [--activate]` (stage R5, design/14 §14.8): copies this haetty's own release (its
-//! version and commit, the signed manifest checked here with the update's keys) into `~/.local/opt/haetty/<version>-
-//! <commit>/` of a host that has `ssh-host.HOST.daemon = yes`, and links `~/.local/bin/haetty` there when no haetty is
-//! linked yet or with `--activate`. Only on the person's Enter; no sudo; no daemon is stopped; nothing outside
-//! `~/.local/opt/haetty/` and that one link is touched. The ssh runs are the person's own ssh (`hosts::config_args`,
-//! no `-o`); their command lines, the files' bytes and any password are never printed or logged.
-
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 
@@ -15,10 +8,8 @@ use haetty_update::manifest::plain_name;
 
 use crate::config::SshHost;
 
-/// The only asset target a remote install copies.
 pub const TARGET: &str = "x86_64-linux";
 
-/// What `uname -sm` said.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Uname {
     LinuxX86,
@@ -26,7 +17,6 @@ pub enum Uname {
     Other(String),
 }
 
-/// The first line of `uname -sm`'s output.
 pub fn parse_uname(out: &str) -> Uname {
     let line = out.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
     let mut w = line.split_whitespace();
@@ -41,7 +31,6 @@ pub fn parse_uname(out: &str) -> Uname {
     Uname::Other(line.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// Why `host` is not installed to, when it is not.
 pub fn refusal(host: &str, u: &Uname) -> Option<String> {
     match u {
         Uname::LinuxX86 => None,
@@ -53,7 +42,6 @@ pub fn refusal(host: &str, u: &Uname) -> Option<String> {
 
 pub type Ver = [u32; 3];
 
-/// `2.39` or `2.2.5` as numbers; anything else (`PRIVATE`, `2.x`) is none.
 pub fn parse_ver(s: &str) -> Option<Ver> {
     let mut v = [0; 3];
     for (n, part) in s.trim().split('.').enumerate() {
@@ -73,8 +61,6 @@ pub fn ver_text(v: &Ver) -> String {
     }
 }
 
-/// The glibc the host's answer names: the line after `uname -sm`'s, `glibc 2.39` (getconf) or the first line of
-/// `ldd --version`. None for musl or anything else.
 pub fn parse_glibc(out: &str) -> Option<Ver> {
     let line = out.lines().map(str::trim).filter(|l| !l.is_empty()).nth(1)?;
     if let Some(v) = line.strip_prefix("glibc ") {
@@ -138,7 +124,6 @@ fn scan_verneed(b: &[u8]) -> Option<Option<Ver>> {
     Some(best)
 }
 
-/// The highest `GLIBC_x.y` an ELF64 little-endian file needs (its `.gnu.version_r`), none when it needs no glibc.
 pub fn glibc_needed(bytes: &[u8]) -> Result<Option<Ver>, String> {
     if bytes.get(..4) != Some(b"\x7fELF") || bytes.get(4) != Some(&2) || bytes.get(5) != Some(&1) {
         return Err("not an ELF64 little-endian file".into());
@@ -146,7 +131,6 @@ pub fn glibc_needed(bytes: &[u8]) -> Result<Option<Ver>, String> {
     scan_verneed(bytes).ok_or_else(|| "the version table of the ELF file cannot be read".into())
 }
 
-/// The glibc the release's binaries need: the highest over its ELF files, which must include `haetty`.
 pub fn release_glibc(files: &[(String, Vec<u8>)]) -> Result<Option<Ver>, String> {
     let mut best = None;
     let mut main = false;
@@ -163,13 +147,11 @@ pub fn release_glibc(files: &[(String, Vec<u8>)]) -> Result<Option<Ver>, String>
     }
 }
 
-/// The plan's glibc line.
 pub fn glibc_line(host: Option<Ver>, needs: Option<Ver>) -> String {
     let t = |v: Option<Ver>, none: &str| v.map_or(none.to_string(), |v| ver_text(&v));
     format!("host {}, needs {}", t(host, "unknown"), t(needs, "none"))
 }
 
-/// Why a host whose glibc is `host` cannot run a binary that needs `needs`.
 pub fn glibc_refusal(host_name: &str, host: Option<Ver>, needs: Option<Ver>) -> Option<String> {
     let needs = needs?;
     match host {
@@ -186,12 +168,10 @@ pub fn glibc_refusal(host_name: &str, host: Option<Ver>, needs: Option<Ver>) -> 
     }
 }
 
-/// `0.8.0-1a2b3c4d5e6f`, the remote's folder.
 pub fn folder_name(e: &Exact) -> String {
     layout::version_name(&e.manifest.version.to_string(), &e.manifest.commit)
 }
 
-/// What will be done, shown before Enter.
 pub fn plan_text(host: &str, e: &Exact, activate: bool, glibc: &str) -> String {
     let name = folder_name(e);
     let files = e.asset.files.join(", ");
@@ -215,34 +195,28 @@ fn safe_word(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
-/// The remote command that tells whether the final folder exists (exit 0).
 pub fn cmd_exists(name: &str) -> String {
     format!("test -d \"{OPT}/{name}\"")
 }
 
-/// Makes an empty `NAME.part` (an earlier unfinished one is removed).
 pub fn cmd_prepare(name: &str) -> String {
     format!(
         "p=\"{OPT}/{name}.part\"; mkdir -p \"{OPT}\" && {{ chmod -R u+w \"$p\" 2>/dev/null; rm -rf \"$p\"; }} && mkdir \"$p\""
     )
 }
 
-/// Stores standard input as one file of `NAME.part`.
 pub fn cmd_put(name: &str, file: &str) -> String {
     format!("cat > \"{OPT}/{name}.part/{file}\"")
 }
 
-/// Makes the files executable.
 pub fn cmd_executable(name: &str, files: &[String]) -> String {
     format!("cd \"{OPT}/{name}.part\" && chmod 755 -- {}", files.join(" "))
 }
 
-/// `sha256sum` of the files, where they are.
 pub fn cmd_sums(name: &str, files: &[String]) -> String {
     format!("cd \"{OPT}/{name}.part\" && sha256sum -- {}", files.join(" "))
 }
 
-/// Read-only files and folder as `layout::put_version` leaves them, then the rename into place.
 pub fn cmd_finish(name: &str, files: &[String]) -> String {
     format!(
         "d=\"{OPT}/{name}\"; p=\"$d.part\"; cd \"$p\" && chmod 555 -- {} INSTALLED && cd .. && chmod 555 \"$p\" && [ ! -e \"$d\" ] && mv \"$p\" \"$d\"",
@@ -250,12 +224,10 @@ pub fn cmd_finish(name: &str, files: &[String]) -> String {
     )
 }
 
-/// Removes this run's own unfinished folder.
 pub fn cmd_discard(name: &str) -> String {
     format!("p=\"{OPT}/{name}.part\"; chmod -R u+w \"$p\" 2>/dev/null; rm -rf \"$p\"")
 }
 
-/// The link step; prints `set`, `kept` or `notfile`.
 pub fn cmd_link(name: &str, activate: bool) -> String {
     let t = format!("d=\"{OPT}/{name}\"; l=\"{LINK}\"");
     if activate {
@@ -269,7 +241,6 @@ pub fn cmd_link(name: &str, activate: bool) -> String {
     }
 }
 
-/// What the `INSTALLED` file of the remote folder says (the layout's own text).
 pub fn installed_file(e: &Exact) -> String {
     let name = folder_name(e);
     layout::installed_text(&Installed {
@@ -280,7 +251,6 @@ pub fn installed_file(e: &Exact) -> String {
     })
 }
 
-/// `sha256sum`'s `hash  name` lines as (name, hash).
 pub fn parse_sums(out: &str) -> Vec<(String, String)> {
     out.lines()
         .filter_map(|l| {
@@ -328,7 +298,6 @@ fn step(host: &str, what: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answe
     }
 }
 
-/// Whether the person's answer is a bare Enter (`bytes_read` 0 is the end of the input).
 pub fn is_enter(line: &str, bytes_read: usize) -> bool {
     bytes_read > 0 && (line == "\n" || line == "\r\n")
 }
@@ -390,7 +359,6 @@ fn link(host: &str, e: &Exact, activate: bool, out: &mut dyn Write) -> Result<()
     Ok(())
 }
 
-/// The command: returns the exit code; every line goes to `out`.
 pub fn run(
     host: &str,
     set: &SshHost,

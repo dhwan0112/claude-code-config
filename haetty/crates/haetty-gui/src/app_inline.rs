@@ -21,7 +21,6 @@ pub(super) struct Inline {
 pub(super) struct TabPatches {
     pub gen: u64,
     pub list: Vec<Patch>,
-    /// Blocks the person turned back to Claude Code's own shape (patch id, hunk).
     pub off: std::collections::HashSet<(String, usize)>,
 }
 
@@ -55,8 +54,6 @@ impl Win {
         h.finish()
     }
 
-    /// Redraws the active tab's matched edit blocks side by side (`inline-diff = split`), cached by the screen's
-    /// content; `self.inline` holds the result for drawing, clicks and copies.
     pub(super) fn inline_update(&mut self) {
         let on = self.cfg.inline_split && self.tab().claude.is_some();
         if !on {
@@ -104,8 +101,6 @@ impl Win {
         }
     }
 
-    /// Paints the redrawn blocks into the composed frame (the program's screen from row `top`); not while an overlay
-    /// covers the screen.
     pub(super) fn inline_paint(&self, frame: &mut Snapshot) {
         let Some(c) = self.inline.as_ref().filter(|c| !c.drawn.is_empty()) else { return };
         if self.overlay_open() || self.palette.is_some() || self.settings_panel.is_some() {
@@ -118,8 +113,6 @@ impl Win {
         }
     }
 
-    /// A press at a cell of the program's screen: the `⇄` mark turns its block back to Claude Code's shape, the
-    /// file's name opens the diff overlay on that file. Returns whether it was one of them.
     pub(super) fn inline_click(&mut self, x: u16, y: u16) -> bool {
         let Some(c) = self.inline.as_ref() else { return false };
         if let Some(d) = c.drawn.iter().find(|d| d.mark == Some((x, y))) {
@@ -137,8 +130,6 @@ impl Win {
         false
     }
 
-    /// A selection over the screen that crosses a redrawn block: on the block's rows the side the drag is on gives
-    /// its whole lines (no line numbers, no dim line; a side's empty row gives nothing), the other rows as usual.
     pub(super) fn inline_copy(&self, b: (Point, Point), rect: bool, top: u64, rows: &[TextRow]) -> Option<String> {
         let c = self.inline.as_ref()?;
         let r0 = u16::try_from(b.0.row.checked_sub(top)?).ok()?;
@@ -167,7 +158,6 @@ impl Win {
 }
 
 impl Win {
-    /// A left press over the program's screen, before a selection starts: see [`Win::inline_click`].
     pub(super) fn inline_press(&mut self) -> bool {
         let ((col, row), inside) = self.pointer_cell();
         if !inside || self.overlay_open() || self.palette.is_some() || self.settings_panel.is_some() {

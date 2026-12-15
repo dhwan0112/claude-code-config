@@ -1,12 +1,3 @@
-//! The engine thread. It owns the terminal engine ([`VtEngine`]; libghostty-vt's
-//! is `!Send`).
-//! Every byte for the child — replies to terminal queries and encoded user
-//! input alike — goes, in the order it was produced, through one queue to
-//! the session's PTY writer thread ([`Out`]): the engine never blocks on a
-//! child that does not read its input (stage S4: a query flood from such a
-//! child filled the PTY's input buffer, the engine blocked in `write`, and
-//! every snapshot request — the daemon's too — waited for ever).
-
 use std::fs::File;
 use std::io::Write;
 use std::time::{Duration, Instant};
@@ -22,23 +13,14 @@ use crate::{ColorSchemePref, SessionEvent};
 
 const EXIT_GRACE: Duration = Duration::from_millis(500);
 
-/// Output chunks (each up to 64 KiB) taken between looks at the frontends'
-/// commands.
 const DATA_PER_TURN: usize = 16;
 
-/// Replies to terminal queries waiting for the child beyond this are
-/// dropped (a child that floods queries and does not read gets no more
-/// answers until it reads).
 pub(crate) const REPLY_CAP: usize = 64 << 10;
-/// Input (keys, paste, mouse) waiting for the child beyond this is dropped,
-/// with an error event.
 pub(crate) const INPUT_CAP: usize = 64 << 20;
 
-/// The queue to the PTY writer thread.
 struct Out {
     tx: Option<Sender<Vec<u8>>>,
     queued: std::sync::Arc<std::sync::atomic::AtomicUsize>,
-    /// The session ends: the writer discards what is left.
     stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     events: Sender<SessionEvent>,
     dropped_replies: u64,
@@ -55,18 +37,12 @@ impl Out {
         let spawned = std::thread::Builder::new().name("haetty-pty-writer".into()).spawn(move || {
             let mut failed = false;
             for b in rx {
-                // At most 4 KiB per write, the stop flag checked between
-                // them: once the session ends and the terminal's queues are
-                // flushed (`PtyControl::hangup`), a blocked write completes
-                // and nothing more is written.
                 for chunk in b.chunks(4096) {
                     if failed || st.load(Ordering::Relaxed) {
                         break;
                     }
                     if let Err(e) = writer.write_all(chunk).and_then(|_| writer.flush()) {
-                        failed = true; // the child is gone; drain the rest
-                                       // After the session's end a failed write is expected
-                                       // (the terminal was closed under it): no error then.
+                        failed = true;
                         if !st.load(Ordering::Relaxed) {
                             let _ = ev.send(SessionEvent::Error(format!("pty write: {e}")));
                         }
@@ -96,7 +72,6 @@ impl Out {
         }
     }
 
-    /// Encoded user input: in order, up to [`INPUT_CAP`] waiting.
     fn input(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
@@ -113,8 +88,6 @@ impl Out {
         self.push(bytes);
     }
 
-    /// Answers to the child's queries: dropped while more than
-    /// [`REPLY_CAP`] bytes wait (it is not reading).
     fn reply(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
@@ -152,7 +125,6 @@ pub(crate) enum Cmd {
 
 pub(crate) struct EngineConfig {
     pub size: GridSize,
-    /// Bytes (libghostty-vt `max_scrollback`).
     pub scrollback_limit: usize,
     pub color_scheme: ColorSchemePref,
     pub default_fg: Rgb,
@@ -219,23 +191,14 @@ pub(crate) fn run(
     let mut exit: Option<ExitStatus> = None;
     let mut exit_seen: Option<Instant> = None;
     let mut output_closed = false;
-    // The child's exit was seen (its pid may be reused after that).
     let mut child_gone = false;
-    // The PTY reader and the child waiter still send.
     let mut data_open = true;
 
     loop {
-        // While the application holds synchronized output, wait no longer
-        // than the timeout before forcing a redraw; after the child exited,
-        // no longer than the grace period for the last output.
         let deadline = [st.sync_since.map(|t0| t0 + cfg.sync_timeout), exit_seen.map(|t| t + EXIT_GRACE)]
             .into_iter()
             .flatten()
             .min();
-        // Commands from frontends (snapshots, input, resizes, shutdown) come
-        // before queued output: a session busy with output (a firehose, or a
-        // slow stream) answers a snapshot after at most DATA_PER_TURN output
-        // chunks, and nobody blocks sending to it (stage S4 follow-up).
         let first = match rx.try_recv() {
             Ok(c) => Some(c),
             Err(TryRecvError::Disconnected) => break,
@@ -258,7 +221,7 @@ pub(crate) fn run(
                     Some(op) => match op.recv(&data) {
                         Ok(c) => Some(c),
                         Err(_) => {
-                            data_open = false; // reader and waiter are done
+                            data_open = false;
                             None
                         }
                     },
@@ -267,9 +230,6 @@ pub(crate) fn run(
         };
 
         let mut batch: Vec<Cmd> = first.into_iter().collect();
-        // Drain what is queued: all commands, and output so a burst costs one
-        // wakeup — at most DATA_PER_TURN chunks before commands are looked at
-        // again.
         let mut data_taken = 0;
         while batch.len() < 256 {
             if let Ok(c) = rx.try_recv() {
@@ -294,7 +254,6 @@ pub(crate) fn run(
 
         let mut shutdown = false;
         for cmd in batch {
-            // Dropped: no more work on queued output.
             if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 shutdown = true;
                 break;
@@ -338,7 +297,6 @@ pub(crate) fn run(
                     log_key_bytes(&k, &buf);
                     out.input(&buf);
                     st.out_buf = buf;
-                    // Typing returns the viewport to the live screen.
                     if k.action != KeyAction::Release {
                         term.scroll_viewport(ScrollTo::Bottom);
                     }
@@ -357,9 +315,6 @@ pub(crate) fn run(
                     if term.mode(VtMode::MouseTracking) {
                         let btn = if lines < 0 { MouseButton::Four } else { MouseButton::Five };
                         st.out_buf.clear();
-                        // Wheel "buttons" are reported as presses only, as
-                        // xterm and Ghostty do; a release would read as a
-                        // second notch to some applications.
                         for _ in 0..lines.unsigned_abs() {
                             let mut m = MouseInput::at_cell(MouseAction::Press, Some(btn), col, row, gs);
                             m.mods = mods;
@@ -396,7 +351,6 @@ pub(crate) fn run(
                             pixel_height: gs.rows.saturating_mul(gs.cell_height),
                         });
                         st.dirty = true;
-                        // A resize may answer an in-band size report (mode 2048).
                         flush_pending(term.as_mut(), &mut out, &events, cfg.trace_replies);
                     }
                 }
@@ -419,7 +373,6 @@ pub(crate) fn run(
                 }
                 Cmd::SetColors(c) => {
                     term.set_colors(&c);
-                    // Everything is drawn anew in the new colours.
                     st.dirty = true;
                 }
                 Cmd::SetColorScheme(s) => {
@@ -432,8 +385,6 @@ pub(crate) fn run(
             }
         }
 
-        // Synchronized output (mode 2026): hold redraws while it is set, up
-        // to the timeout.
         if st.dirty {
             let sync = term.mode(VtMode::SyncOutput);
             let now = Instant::now();
@@ -457,8 +408,6 @@ pub(crate) fn run(
             st.sync_since = None;
         }
 
-        // Report the exit once the output is drained, or after a grace period
-        // if something else (a background grandchild) keeps the PTY open.
         let grace_over = exit_seen.is_some_and(|t| t.elapsed() >= EXIT_GRACE);
         if exit.is_some() && (output_closed || grace_over) {
             let _ = events.send(SessionEvent::Exited(exit.take().unwrap()));
@@ -468,10 +417,6 @@ pub(crate) fn run(
             break;
         }
     }
-    // Bytes still wait for a child that does not read: the PTY writer
-    // thread may be blocked in `write`, holding the terminal open, so the
-    // child would never get its hangup. Give it the hangup directly (stage
-    // S4 follow-up: closed sessions had kept their child and four threads).
     out.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     if !child_gone && out.queued() > 0 {
         log::debug!("session ends with {} bytes unread by the child: hangup", out.queued());
@@ -501,8 +446,6 @@ fn flush_pending(term: &mut dyn VtEngine, out: &mut Out, events: &Sender<Session
     }
 }
 
-/// Debug log of what a key sent to the PTY — only for keys that do not type
-/// text (no text, or with Ctrl/Alt/Super), so typed text never reaches a log.
 fn log_key_bytes(k: &KeyInput, bytes: &[u8]) {
     if !log::log_enabled!(log::Level::Debug) || !is_shortcut_or_special(k) {
         return;
@@ -511,9 +454,6 @@ fn log_key_bytes(k: &KeyInput, bytes: &[u8]) {
     log::debug!("key {:?} {:?} mods={:?} -> [{}]", k.key, k.action, k.mods, hex.join(" "));
 }
 
-/// A key whose encoding does not carry typed text: no text and no
-/// unshifted character (Enter, arrows, F-keys…), or a Ctrl/Alt/Super
-/// combination.
 pub(crate) fn is_shortcut_or_special(k: &KeyInput) -> bool {
     k.mods.intersects(Mods::CTRL | Mods::ALT | Mods::SUPER) || (k.text.is_none() && k.unshifted.is_none())
 }

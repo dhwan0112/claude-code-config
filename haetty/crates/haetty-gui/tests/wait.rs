@@ -1,8 +1,3 @@
-//! `haetty wait` against a real daemon (stage G3). A session the person allowed to observe ends a screen wait when the
-//! text is on it; a session nobody allowed exits 3 at once; a wait that never sees its condition exits 124. The event
-//! waits take the hooks of a session with Claude Code's integration (a fake `claude` program: Unix only), sent by a
-//! `Report` client as the `haetty hook` process does.
-
 mod common;
 
 use std::io::Write;
@@ -11,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use common::*;
 
-/// The `haetty` command line against the test daemon (as observe.rs does).
 fn cli(dir: &std::path::Path, ep: &haetty_proto::paths::Endpoint) -> Command {
     let mut c = Command::new(bin());
     c.env("HAETTY_INSTANCE", "dev").env("HAETTY_SOCKET", &ep.0).env("HAETTY_STATE_DIR", dir.join("state"));
@@ -21,13 +15,11 @@ fn cli(dir: &std::path::Path, ep: &haetty_proto::paths::Endpoint) -> Command {
     c
 }
 
-/// Runs the command; its exit code and everything it printed.
 fn run(cmd: &mut Command) -> (Option<i32>, String) {
     let out = cmd.output().unwrap();
     (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
-/// A program that prints `marker` and then waits.
 fn marked(marker: &str) -> haetty_proto::wire::CreateSpec {
     #[cfg(unix)]
     {
@@ -39,7 +31,6 @@ fn marked(marker: &str) -> haetty_proto::wire::CreateSpec {
     }
 }
 
-/// A child process that runs for about `secs` seconds.
 fn sleeper(secs: u32) -> Child {
     #[cfg(unix)]
     {
@@ -119,7 +110,6 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
     c.set_observable(&shown, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
 
-    // Not allowed: refused at once with exit 3, not after the timeout.
     let t0 = Instant::now();
     let (code, text) = run(cli(&dir, &ep).args([
         "wait",
@@ -134,7 +124,6 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
     assert!(text.contains("is not observable"), "{text}");
     assert!(t0.elapsed() < Duration::from_secs(15), "refused late: {:?}", t0.elapsed());
 
-    // Allowed, and the text is on the screen: exit 0.
     let (code, text) = run(cli(&dir, &ep).args([
         "wait",
         "screen",
@@ -147,12 +136,10 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("shows \"wait-shown-marker\" after"), "{text}");
 
-    // Allowed, and the text never comes: exit 124.
     let (code, text) =
         run(cli(&dir, &ep).args(["wait", "screen", shown.as_str(), "--contains", "never-shown", "--timeout", "1"]));
     assert_eq!(code, Some(124), "{text}");
 
-    // A session without Claude Code's integration has no turn events: refused at once with exit 1.
     let t0 = Instant::now();
     let (code, text) = run(cli(&dir, &ep).args(["wait", "event", shown.as_str(), "--stop", "--timeout", "20"]));
     assert_eq!(code, Some(1), "{text}");
@@ -165,7 +152,6 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A turn end and a permission ask of an observed session, through the hooks the daemon gives Claude Code's sessions.
 #[cfg(unix)]
 #[test]
 fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
@@ -181,7 +167,6 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
     let mut d = daemon(&dir, &ep);
     let c = connect(&ep, "test-control");
 
-    // A program named `claude` gets Claude Code's integration; this one only prints a line and waits.
     let bin_dir = dir.join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let claude = bin_dir.join("claude");
@@ -193,8 +178,6 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
     c.set_observable(&id, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
 
-    // The hooks come from a Report client, as `haetty hook` sends them. Each has a later time than the one before,
-    // so a Stop after an Ask is not taken as older than the Ask.
     let hooks = Client::connect(&ep, Role::Report, "test-hooks").unwrap();
     let mut ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
     let mut hook = |event: &str| {
@@ -210,7 +193,6 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
             .unwrap();
     };
 
-    // A turn end: the wait sees only events from its start, so hooks go on until it has seen one.
     let deadline = Instant::now() + Duration::from_secs(25);
     let stop_out = dir.join("wait-stop.txt");
     let mut wait_stop = cli(&dir, &ep)
@@ -223,15 +205,14 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
             break st;
         }
         assert!(Instant::now() < deadline, "the --stop wait never saw the turn end");
-        hook("PermissionRequest"); // Wait -> Ask
-        hook("Stop"); // Ask -> Wait: a turn end
+        hook("PermissionRequest");
+        hook("Stop");
         std::thread::sleep(Duration::from_millis(100));
     };
     let text = std::fs::read_to_string(&stop_out).unwrap();
     assert_eq!(status.code(), Some(0), "{text}");
     assert!(text.contains("ends its turn after"), "{text}");
 
-    // A permission ask: the same, with the Ask as the event.
     let deadline = Instant::now() + Duration::from_secs(25);
     let ask_out = dir.join("wait-ask.txt");
     let mut wait_ask = cli(&dir, &ep)
@@ -244,15 +225,14 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
             break st;
         }
         assert!(Instant::now() < deadline, "the --permission wait never saw the ask");
-        hook("Stop"); // Ask -> Wait
-        hook("PermissionRequest"); // Wait -> Ask: the permission wait
+        hook("Stop");
+        hook("PermissionRequest");
         std::thread::sleep(Duration::from_millis(100));
     };
     let text = std::fs::read_to_string(&ask_out).unwrap();
     assert_eq!(status.code(), Some(0), "{text}");
     assert!(text.contains("waits for a permission answer after"), "{text}");
 
-    // Already asking when the wait starts: it counts at once.
     hook("PermissionRequest");
     assert!(hooks.sync(Duration::from_secs(5)));
     let t0 = Instant::now();

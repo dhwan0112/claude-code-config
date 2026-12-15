@@ -1,20 +1,11 @@
-//! The daemon's own resource counts in everyday use (P1c): one `health` line in the event log every hour — the
-//! daemon's only timer besides the idle exit — the current and largest counts for `haetty status --json`, and one
-//! `health_warning` line when threads or descriptors keep growing while the sessions and clients stay the same.
-//! The counts are the soak's (`scripts/e2e/soak.sh`): threads, descriptors, anonymous memory.
-
 use std::time::Duration;
 
 use haetty_proto::wire::{DaemonHealth, HealthSample};
 
-/// How often the daemon writes its `health` line.
 pub const EVERY: Duration = Duration::from_secs(3600);
 
-/// Hourly lines in a row with more threads or descriptors (and neither fewer) at the same sessions and clients before
-/// the warning: three hours of growth. One warning per run of growth; it may come again after the run breaks.
 pub const RISES_TO_WARN: u32 = 3;
 
-/// The daemon's counts now, with the sessions and clients it holds.
 pub fn sample(sessions: u32, clients: u32) -> HealthSample {
     let (threads, fds, anon_kb) = counts();
     HealthSample { threads, fds, anon_kb, sessions, clients }
@@ -24,7 +15,6 @@ pub fn sample(sessions: u32, clients: u32) -> HealthSample {
 fn counts() -> (Option<u32>, Option<u32>, Option<u64>) {
     let entries = |d: &str| std::fs::read_dir(d).ok().map(|r| r.count() as u32);
     let threads = entries("/proc/self/task");
-    // The listing's own descriptor is open while it is read: not one of the daemon's.
     let fds = entries("/proc/self/fd").map(|n| n.saturating_sub(1));
     let anon_kb = std::fs::read_to_string("/proc/self/status").ok().and_then(|s| {
         s.lines()
@@ -84,7 +74,6 @@ fn max_opt<T: Ord>(a: Option<T>, b: Option<T>) -> Option<T> {
     }
 }
 
-/// The largest counts since the start, and the run of hourly growth.
 pub struct Health {
     started_ms: u64,
     max: HealthSample,
@@ -98,7 +87,6 @@ impl Health {
         Health { started_ms, max: HealthSample::default(), last_hourly: None, rises: 0, warned: false }
     }
 
-    /// A count taken now (hourly, after a session start, for `GetHealth`): the largest values follow it.
     pub fn seen(&mut self, s: &HealthSample) {
         let m = &mut self.max;
         m.threads = max_opt(m.threads, s.threads);
@@ -108,13 +96,11 @@ impl Health {
         m.clients = m.clients.max(s.clients);
     }
 
-    /// The answer to `GetHealth`.
     pub fn report(&mut self, now: HealthSample) -> DaemonHealth {
         self.seen(&now);
         DaemonHealth { now, max: self.max, started_ms: self.started_ms }
     }
 
-    /// The hourly count. Returns the number of hourly rises in a row when the warning is due (once per run).
     pub fn hourly(&mut self, s: HealthSample) -> Option<u32> {
         self.seen(&s);
         let rose = self.last_hourly.is_some_and(|p| {
@@ -167,9 +153,9 @@ mod tests {
     fn growth_with_more_sessions_or_clients_or_a_fall_is_not_counted() {
         let mut h = Health::new(5);
         h.hourly(s(10, 20, 2, 1));
-        h.hourly(s(14, 28, 3, 1)); // a new session
-        h.hourly(s(16, 30, 3, 2)); // a new client
-        h.hourly(s(17, 25, 3, 2)); // threads up, fds down
+        h.hourly(s(14, 28, 3, 1));
+        h.hourly(s(16, 30, 3, 2));
+        h.hourly(s(17, 25, 3, 2));
         assert_eq!(h.hourly(s(18, 26, 3, 2)), None, "one rise only");
         assert_eq!(h.hourly(s(19, 27, 3, 2)), None, "two");
         assert_eq!(h.hourly(s(20, 28, 3, 2)), Some(3));
@@ -198,7 +184,6 @@ mod tests {
         drop(f);
         t.join().unwrap();
         assert!(a.anon_kb.is_some_and(|k| k > 0), "{a:?}");
-        // Other tests of this binary may start or end threads and files at the same time: at least the one more.
         assert!(b.fds.unwrap() >= 1 && b.threads.unwrap() >= 2, "{a:?} {b:?}");
         let fds_here = std::fs::read_dir("/proc/self/fd").unwrap().count() as u32 - 1;
         let now = sample(0, 0).fds.unwrap();

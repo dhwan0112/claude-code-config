@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the diff overlay (stage PM, P3b; DESIGN.md §13.4). A Claude Code tab (a fake claude sending the hooks
-# of two edits in a git repository) in a wide window with the sidebar docked: a click on a file of the sidebar's Files
-# opens the overlay over the terminal (side by side from diff-split-cols), the keys n/p ]/[ v m j/k move and switch,
-# Esc closes and the frame is the one before; the grid never changes. diff-after-edit opens it on an edit by itself.
-# A narrow window: the sidebar over the terminal, Enter on a file; top and bottom. Frame dumps (docs/look/p3b-*) when
-# a PNG folder is given. Writes only in $HAETTY_RUN.
-# usage: diff.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/diffrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/work/src
@@ -24,8 +17,6 @@ for i in $(seq 1 60); do echo "pub fn u$i() {}"; done > $R/src/util.rs
 $G add .; $G commit -qm base
 KEY=$(echo "$R" | sed 's/[^A-Za-z0-9]/-/g'); TP=$W/claude/projects/$KEY/$SID.jsonl
 mkdir -p $(dirname $TP); echo '{"type":"user","message":{"content":"hi"}}' > $TP
-# The fake real claude: SessionStart, a prompt, two edits (the files change between PreToolUse and PostToolUse, as
-# Claude Code's Edit does), then a third edit on step2, and waits for a line.
 cat > $W/bin/claude <<EOS
 #!/bin/sh
 h() { printf '%s' "\$2" | $BIN hook \$1 > /dev/null 2>&1; }
@@ -71,12 +62,12 @@ start() {
 }
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
 cd $R
-cells() { # the window's cell grid, as links.sh computes it
+cells() {
   CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 ))
 }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 click() { xdotool mousemove --window $GW $(cx $1) $(cy $2); sleep 0.3; xdotool click 1; sleep 1; }
-same() { # the terminal area ($TC columns from the left) of two frames, byte for byte: the docked sidebar's ages tick
+same() {
   python3 -I - $W/$1.ppm $W/$2.ppm $(( OX + TC*CW )) <<'EOP'
 import sys
 def rows(f, w0):
@@ -87,14 +78,12 @@ EOP
 }
 grid() { echo "$(sess cols)x$(sess rows)"; }
 
-# --- A wide window: the sidebar docked, the overlay side by side -------------------------------------------------
 start --cols 170 --rows 34 --restore-tabs false; cells 170 34
 typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}
 [ "$(sess claude_session)" = "$SID" ] && ok "a Claude Code tab with edits of three files (grid $g0)" || bad "claude tab" "$(sess claude_session)"
 frame before
 [ "$(ng)" = 0 ] && ok "§2.3: the idle tab with the sidebar has 0 non-grey pixels" || bad "idle grey" "$(ng)"
-# The sidebar: Lead (row 0), a blank row, Files (2), src/main.rs (3), src/lib.rs (4), src/util.rs (5).
 click 140 4; frame split
 n=$(ng); [ "$n" -gt 0 ] && ok "a click on src/lib.rs in the sidebar's Files opens the overlay (diff colours: $n px)" || bad "click open" "$n"
 [ "$(grid)" = "$g0" ] && ok "the overlay open: the grid unchanged ($g0)" || bad "grid open" "$(grid)"
@@ -130,7 +119,6 @@ key g; frame top
 same tree top && ok "g: the top again, the same frame" || bad "g" "frames differ"
 shot tree
 key Escape
-# diff-after-edit: an edit opens the overlay by itself.
 printf 'diff-after-edit = true\nrestore-tabs = false\n' > $W/cfg/config
 key ctrl+shift+p; xdotool type --delay 20 "reload config"; sleep 0.3; key Return; sleep 0.5
 touch $W/step2; sleep 2
@@ -141,7 +129,6 @@ key Escape
 grep -qE "C10|C3: u32|f5\(\)" $W/gui.log && bad "log" "file contents in the debug log" || ok "no file contents in the debug log"
 stop
 
-# --- A narrow window: the sidebar over the terminal, Enter on a file, top and bottom ------------------------------
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
 start --cols 90 --rows 30 --restore-tabs false; cells 90 30
 typ "claude"; sleep 2
@@ -154,7 +141,6 @@ shot narrow
 key Escape; frame nafter
 same nbefore nafter && ok "narrow: Esc leaves the frame as before" || bad "narrow close" "frames differ"
 stop
-# Themes: the side-by-side view in the two other bundled themes.
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv
   printf 'restore-tabs = false\ntheme = %s\n' "$th" > $W/cfg/config

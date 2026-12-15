@@ -1,28 +1,12 @@
-//! Side-channel scanner for OSC sequences that libghostty-vt parses but does
-//! not surface through `Terminal` callbacks: desktop notifications (OSC 9,
-//! OSC 777;notify, OSC 99), ConEmu-style progress (OSC 9;4) and the Program
-//! Status Protocol (OSC 7501, revision 0.4: the state of a program's own
-//! record, never its `msg` or `title`).
-//!
-//! The scanner only observes the byte stream; the same bytes still go to the
-//! terminal. It is streaming: sequences split across reads are reassembled.
-
-/// Progress reported with OSC 9;4 (ConEmu / Windows Terminal convention).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Progress {
-    /// `9;4;0` — remove the indicator.
     Clear,
-    /// `9;4;1;N` — normal, N percent.
     Normal(u8),
-    /// `9;4;2;N` — error state.
     Error(u8),
-    /// `9;4;3` — indeterminate.
     Indeterminate,
-    /// `9;4;4;N` — paused/warning.
     Paused(u8),
 }
 
-/// `state` of an OSC 7501 record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusState {
     Idle,
@@ -33,7 +17,6 @@ pub enum StatusState {
     Clear,
 }
 
-/// `kind` of a `blocked` OSC 7501 record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StatusKind {
     Permission,
@@ -41,7 +24,6 @@ pub enum StatusKind {
     Auth,
 }
 
-/// A program's top-level OSC 7501 record (one without an `id`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ProgramStatus {
     pub state: StatusState,
@@ -59,7 +41,6 @@ impl StatusKind {
 }
 
 impl ProgramStatus {
-    /// From the protocol's names of `state` and `kind`; `None` for a state it does not define.
     pub fn from_names(state: &str, kind: Option<&str>) -> Option<ProgramStatus> {
         let state = match state {
             "idle" => StatusState::Idle,
@@ -126,7 +107,6 @@ impl OscScanner {
         Self::default()
     }
 
-    /// Feed output bytes; returns events completed in this chunk.
     pub fn feed(&mut self, data: &[u8]) -> Vec<OscEvent> {
         let mut out = Vec::new();
         for &b in data {
@@ -135,8 +115,6 @@ impl OscScanner {
                     if b == 0x1b {
                         self.state = State::Esc;
                     } else if b == 0x9d {
-                        // C1 OSC is only valid outside UTF-8 text; libghostty
-                        // treats input as UTF-8, so ignore it here as well.
                     }
                 }
                 State::Esc => {
@@ -156,7 +134,7 @@ impl OscScanner {
                         self.state = State::Ground;
                     }
                     0x1b => self.state = State::OscEsc,
-                    0x18 | 0x1a => self.state = State::Ground, // CAN / SUB abort
+                    0x18 | 0x1a => self.state = State::Ground,
                     _ => self.push(b),
                 },
                 State::OscEsc => {
@@ -164,7 +142,6 @@ impl OscScanner {
                         self.finish(&mut out);
                         self.state = State::Ground;
                     } else if b == b']' {
-                        // ESC ] inside an unterminated OSC: start a new one.
                         self.buf.clear();
                         self.overflow = false;
                         self.state = State::Osc;
@@ -203,8 +180,6 @@ fn parse(s: &str) -> Option<OscEvent> {
             if let Some(p) = rest.strip_prefix("4;").or(if rest == "4" { Some("") } else { None }) {
                 return parse_progress(p).map(OscEvent::Progress);
             }
-            // Other ConEmu 9;N subcommands are numeric; a notification body
-            // never is a bare small number followed by ';'.
             if let Some((first, _)) = rest.split_once(';') {
                 if !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) {
                     return None;
@@ -222,8 +197,6 @@ fn parse(s: &str) -> Option<OscEvent> {
             Some(OscEvent::Notification { title: Some(title).filter(|t| !t.is_empty()), body })
         }
         "99" => {
-            // Kitty: OSC 99 ; metadata ; payload. Only the simple, unchunked
-            // form is handled: p=title or p=body (default body).
             let (meta, payload) = rest.split_once(';')?;
             let mut part = "title";
             let mut done = true;
@@ -239,7 +212,7 @@ fn parse(s: &str) -> Option<OscEvent> {
                         }
                     }
                     Some(("d", "0")) => done = false,
-                    Some(("e", "1")) => return None, // base64 payloads not handled yet
+                    Some(("e", "1")) => return None,
                     _ => {}
                 }
             }

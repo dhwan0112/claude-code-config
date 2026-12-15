@@ -1,9 +1,3 @@
-//! haetty as Claude Code's editor (DESIGN.md §13.9, stage P3c): a real `haetty daemon`, a fake `claude` that records
-//! its `CLAUDE_CODE_SSE_PORT`, and this test as Claude Code on the WebSocket, as Claude Code 2.1.329 speaks it. Proposals
-//! reach a Control client and are answered only by a person's input; the lock file lives as long as the session.
-//! The fake claude: a sh script on Unix, `haetty_testkit::fake::named` on Windows, where the daemon runs from
-//! `common::proxy_layout` so shell tabs get the proxy folder.
-
 mod common;
 
 use std::io::{Read, Write};
@@ -32,9 +26,6 @@ impl Drop for Daemon {
     }
 }
 
-/// `dir` as a Windows profile folder: with `AppData/Local` in it. A program that asks Windows for its local profile
-/// folder (PowerShell, for its module cache) gets an empty path when `%USERPROFILE%/AppData/Local` does not exist and
-/// then writes relative to its working folder, here the crate's source folder.
 fn profile(dir: &Path) -> &Path {
     std::fs::create_dir_all(dir.join("AppData").join("Local")).unwrap();
     dir
@@ -86,7 +77,6 @@ const FAKE_CLAUDE: &str = "$p = $env:CLAUDE_CODE_SSE_PORT; if ($null -eq $p) { $
      Move-Item -Force -LiteralPath \"$env:HOME\\port.new\" -Destination \"$env:HOME\\port\"\n\
      Start-Sleep 600\n";
 
-/// The fake claude of a case's home `h`.
 fn claude(h: &Path) -> PathBuf {
     h.join("bin").join(if cfg!(windows) { "claude.exe" } else { "claude" })
 }
@@ -101,7 +91,6 @@ fn home(d: &Daemon, case: &str) -> PathBuf {
     h
 }
 
-/// The lock file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
 fn assert_private(path: &Path) {
     #[cfg(unix)]
     {

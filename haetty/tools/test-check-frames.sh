@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Self-test of tools/check-frames.sh on folders made in the test run: a Linux frame without its Windows frame fails
-# (0.4.5 and 0.5.0 failed the Windows gate for such a scene: RULES #142) unless HANDOFF's PW list names it in
-# backticks, as a whole name and inside the list; a Windows-only frame is listed and passes; a HANDOFF without the PW
-# list and a folder without Linux frames fail. Then the repository's own frames: as they are they pass, a copy with
-# one Windows frame taken away fails.
-#   HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-frames.sh
 here=$(cd "$(dirname "$0")" && pwd)
 top=$(cd "$here/.." && pwd)
 . "$top/scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3

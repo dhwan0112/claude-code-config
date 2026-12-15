@@ -1,6 +1,3 @@
-//! The processes of a session (stage TM, design/16 §16.5) against a real daemon: the tree and the marker find a
-//! child that left the tree, Observe gets only observable sessions and no command line, and `EndProcess` is the
-//! person's alone, checked again by the daemon, SIGTERM first and SIGKILL on a second request.
 #![cfg(target_os = "linux")]
 
 mod common;

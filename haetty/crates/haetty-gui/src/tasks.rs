@@ -1,7 +1,3 @@
-//! Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task
-//! in the state directory (`key=value` lines, `\`, newline and tab escaped),
-//! the worktree made and removed with git commands only.
-
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -14,12 +10,10 @@ use crate::gitview;
 use haetty_proto::query::parse_task as parse;
 pub use haetty_proto::query::{format_task as format, load_tasks as load_all, Task};
 
-/// A worker's first prompt: the task, its briefing, its branch.
 pub fn prompt(t: &Task) -> String {
     orch::prompt(&t.id, &t.title, &briefing_text(t), &t.branch, &t.base)
 }
 
-/// A worker's start arguments without the task prompt (it is given once).
 pub fn is_prompt_arg(a: &str) -> bool {
     (a.starts_with("haetty task ") || a.starts_with("haetty handoff "))
         && a.contains("\nSTATUS: verified | blocked | needs_review\n")
@@ -29,7 +23,6 @@ pub fn dir() -> PathBuf {
     haetty_proto::paths::state_dir().join("tasks")
 }
 
-/// What the person typed for a new task. The optional answers may be blank.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Draft {
     pub title: String,
@@ -40,8 +33,6 @@ pub struct Draft {
     pub effort: String,
 }
 
-/// A model or effort value, given to Claude Code as the argument of its flag: letters, digits and `. - _ : /`, up to
-/// 64 characters, not starting with `-`. Blank is no value.
 pub fn flag_value(v: &str) -> Result<String, String> {
     let v = v.trim();
     let ok = v.len() <= 64
@@ -54,8 +45,6 @@ pub fn flag_value(v: &str) -> Result<String, String> {
     }
 }
 
-/// The briefing in a worker's first prompt and in the task's briefing file: the title, the scope, the related files
-/// and when the task is done. A blank answer says so.
 pub fn briefing_text(t: &Task) -> String {
     let or = |s: &str, none: &str| if s.trim().is_empty() { none.to_string() } else { s.trim().to_string() };
     format!(
@@ -78,8 +67,6 @@ pub fn briefing_text(t: &Task) -> String {
     )
 }
 
-/// The launch arguments of a worker: the `worker-command` arguments, with the task's model and effort (when it has
-/// them) in place of any the command already sets. They are arguments only: no settings file changes.
 pub fn worker_args(base: &[String], t: &Task) -> Vec<String> {
     let set = |flag: &str| match flag {
         "--model" => !t.model.is_empty(),
@@ -123,10 +110,6 @@ fn git(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     gitview::run_git(top, args, Instant::now() + Duration::from_secs(10))
 }
 
-/// Makes the task: checks, the worktree on a new branch, the file. The
-/// worker tab is opened by the caller.
-/// Makes a task: a branch and a worktree beside the repository, the record, and the briefing file. The model and effort
-/// are checked before anything is made.
 pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<Task, String> {
     let title = draft.title.trim();
     if title.is_empty() {
@@ -183,8 +166,6 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
     Ok(t)
 }
 
-/// The person's cleanup: `git worktree remove` (no `--force`: a worktree
-/// with changes is refused), then the task file. The branch stays.
 pub fn remove(dir: &Path, t: &Task) -> Result<(), String> {
     if Path::new(&t.worktree).exists() {
         git(Path::new(&t.repo), &["worktree", "remove", &t.worktree])?;
@@ -228,7 +209,6 @@ mod tests {
         assert!(t.is_folder("/r-tasks/t12-fix-parser/") && !t.is_folder("/r-tasks/t1"));
         assert!(is_prompt_arg(&prompt(&t)) && !is_prompt_arg("haetty task t1: x"));
         assert!(prompt(&t).contains("## Scope\n\nparser.rs only\n") && !prompt(&t).contains("/state/tasks/"));
-        // A task file from before the optional answers has them blank.
         let old = parse("id=t3\ntitle=Old\nworktree=/w\n").unwrap();
         assert_eq!((old.scope.as_str(), old.model.as_str(), old.briefing.as_str()), ("", "", ""));
     }
@@ -287,8 +267,6 @@ mod tests {
         assert!(text.contains("## Scope\n\nparser.rs only\n") && text.contains("## Done when\n\ncargo test passes\n"));
     }
 
-    /// The palette's "New task" builds its worker tab from the same two steps (`app.rs`, `new_task`): the words of
-    /// `worker-command`, then `worker_args`; the prompt is typed into the tab once, not given as an argument.
     #[test]
     fn a_quoted_windows_program_of_worker_command_is_the_tab_s_program() {
         let mut c = crate::config::Config::default();
@@ -342,7 +320,6 @@ mod tests {
         assert!(brief.contains("## Scope\n\nparser.rs\n") && brief.contains("CRLF"), "{brief}");
         let t2 = create(&d, &draft("Fix the parser"), rs, "main").unwrap();
         assert_eq!(t2.id, "t2");
-        // A worktree with changes is not removed (no --force), and its briefing stays with it.
         std::fs::write(Path::new(&t.worktree).join("new.txt"), "x").unwrap();
         assert!(remove(&d, &t).is_err());
         assert!(Path::new(&t.worktree).exists() && load_all(&d).len() == 2 && Path::new(&t.briefing).exists());
@@ -350,7 +327,6 @@ mod tests {
         remove(&d, &t).unwrap();
         assert!(!Path::new(&t.worktree).exists() && !Path::new(&t.briefing).exists());
         assert_eq!(load_all(&d), vec![t2]);
-        // The branch stays.
         assert!(sh(&r, &["rev-parse", "--verify", "-q", "refs/heads/task/t1-fix-the-parser"]));
     }
 }

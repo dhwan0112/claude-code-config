@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the Connections screen (stage P5). A fake Claude Code configuration (CLAUDE_CONFIG_DIR, an isolated
-# HOME): a local, a project and a user MCP server, skills, a subagent, hooks. The palette opens the screen; Enter runs
-# Claude Code's own command (a recording fake claude first on PATH) in a new tab without haetty's settings: `mcp get`,
-# `mcp list`, `x` then Enter `mcp remove … --scope`, haetty's own `mcp add`; `Add a server…` types the command in a
-# shell tab and runs nothing; no command tab is saved in a tab set; Claude Code's files are never written; `haetty mcp
-# install --print` names the same command. Writes only in $HAETTY_RUN.
-# usage: connections.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/connrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/in $W/p/proj/.git
@@ -48,11 +41,9 @@ waitlog() { local n=0; until [ "$(grep -c "$1" $W/gui.log 2>/dev/null)" -ge "${2
 last_args() { local n=0; until [ "$(ls $W/in/*.args 2>/dev/null | wc -l)" -ge "$1" ]; do n=$((n+1)); [ $n -gt 40 ] && return 1; sleep 0.25; done; tr '\n' ' ' < "$(ls -t $W/in/*.args | head -1)" | sed 's/ $//'; }
 opened() { pal "Connections"; waitlog "connections: opened" "$1" || bad "open $1" "$(grep -c 'connections: opened' $W/gui.log)"; }
 
-# 1. haetty mcp install --print: the same command the screen runs.
 PRINTED=$(HAETTY_LOG=warn $BIN mcp install --print)
 [ "$PRINTED" = "$W/bin/claude mcp add --scope user haetty-dev -e HAETTY_INSTANCE=dev -- $(readlink -f $BIN) mcp" ] && ok "mcp install --print: $PRINTED" || bad "print" "$PRINTED"
 
-# 2. The window: a shell tab in the project; the screen from the palette.
 cd $PROJ
 setsid $BIN --cols 150 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
@@ -62,7 +53,6 @@ opened 1
 shot p5-e2e-2-screen
 N0=$(n_sessions)
 
-# 3. Enter on the first server (the local one): `claude mcp get NAME` in a new tab, no --settings.
 key Return
 A=$(last_args 1)
 [ "$A" = "mcp get aa-local" ] && ok "Enter on a server: claude $A" || bad "get" "$A"
@@ -70,27 +60,22 @@ A=$(last_args 1)
 grep -q -- "--settings" $W/in/*.args && bad "integration" "a command tab got haetty's settings" || ok "the command tab got no --settings"
 grep -q "secret-value" $W/gui.log && bad "log" "a server's value in the log" || ok "no server value in the log"
 
-# 4. Check every server's state: `claude mcp list`.
 opened 2; key Down Down Down; key Return
 A=$(last_args 2); [ "$A" = "mcp list" ] && ok "Check every server's state: claude $A" || bad "list" "$A"
 
-# 5. x arms a removal; Esc disarms; x then Enter removes with the scope.
 opened 3; key Down; key x; shot p5-e2e-3-armed; key Escape; key Return
 A=$(last_args 3); [ "$A" = "mcp get mm-project" ] && ok "Esc disarms: Enter gets again" || bad "disarm" "$A"
 opened 4; key Down Down; key x; key Return
 A=$(last_args 4); [ "$A" = "mcp remove zz-user --scope user" ] && ok "x then Enter: claude $A" || bad "remove" "$A"
 
-# 6. Install haetty's server: the same arguments as mcp install.
 opened 5; key End; key Return
 A=$(last_args 5); [ "$A" = "${PRINTED#$W/bin/claude }" ] && ok "Install haetty's server: claude $A" || bad "install" "$A"
 
-# 7. Add a server…: a shell tab with the command typed, nothing run.
 opened 6; key Down Down Down Down; key Return; sleep 1.5
 S=$(HAETTY_LOG=warn $BIN status --screen "$(newest)")
 echo "$S" | grep -q "claude mcp add --scope local" && ok "Add a server…: the command typed in a new shell tab" || bad "add typed" "$S"
 [ "$(ls $W/in/*.args | wc -l)" = 5 ] && ok "and not run" || bad "add ran" "$(ls $W/in)"
 
-# 8. Esc closes; the filter; nothing of Claude Code's written; no command tab in the saved tab set.
 opened 7; key slash; typ "proj"; key Return; shot p5-e2e-4-filter; key Return
 A=$(last_args 6); [ "$A" = "mcp get mm-project" ] && ok "/ filters the servers" || bad "filter" "$A"
 opened 8; key Escape; sleep 0.3

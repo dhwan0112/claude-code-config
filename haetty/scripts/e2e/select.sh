@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: text selection and copy (stage PX; DESIGN.md §2.1, §3.7). A zsh tab: drag then Ctrl+Shift+C into
-# the clipboard; copy-on-select into the primary selection; a wide character from either cell; double click (a word),
-# triple click (the whole wrapped line), Shift+click, Alt+drag (a rectangle); Esc and typing clear it; a middle click
-# pastes the primary selection; a drag onto the tab bar scrolls into the scrollback. A program with mouse reporting on
-# the alternate screen gets a plain drag, not a Shift+drag, and a selection goes when it rewrites the row. A selection
-# inside the diff overlay. OSC 52 still reaches the clipboard. The grid never changes while selecting. Only Xvfb's
-# clipboard is used. Frame dumps (docs/look/px-real-*) when a PNG folder is given. Writes only in $HAETTY_RUN.
-# usage: select.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/selrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/work/src
@@ -55,7 +47,7 @@ setclip() { printf '%s' "$2" | xclip -i -selection "$1"; sleep 0.3; }
 cells() { CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 )); }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 to() { xdotool mousemove --window $GW $(cx $1) $(cy $2); sleep 0.15; }
-drag() { # col row col row [modifier]
+drag() {
   [ -n "${5:-}" ] && xdotool keydown $5
   to $1 $2; xdotool mousedown 1; sleep 0.15; to $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); to $3 $4; xdotool mouseup 1
   [ -n "${5:-}" ] && xdotool keyup $5

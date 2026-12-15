@@ -1,14 +1,3 @@
-//! Build information for `haetty --version`: the commit
-//! (`HAETTY_BUILD_COMMIT`, else `git rev-parse --short=12 HEAD`, else
-//! "unknown") and the UTC build date (`SOURCE_DATE_EPOCH`, else now), as
-//! `HAETTY_BUILD_COMMIT` / `HAETTY_BUILD_DATE` for `env!`. Re-run when the
-//! checkout's HEAD or branch moves (not for uncommitted edits: a dev build
-//! names the commit it is based on).
-//!
-//! Windows: links the application icon (`assets/icon/haetty.ico`, committed,
-//! see `assets/icon/README.md`) into the executable as icon resource 1, so
-//! Explorer, the taskbar, shortcuts and the window (`icon.rs`) show it.
-
 use std::path::Path;
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -17,7 +6,6 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
     (out.status.success() && !s.is_empty()).then_some(s)
 }
 
-/// `YYYY-MM-DD` of a Unix time (UTC; days-to-civil after H. Hinnant).
 fn date(secs: u64) -> String {
     let z = (secs / 86_400) as i64 + 719_468;
     let era = z.div_euclid(146_097);
@@ -41,8 +29,6 @@ fn build_info(manifest: &Path) {
         .unwrap_or_else(|| "unknown".into());
     let commit: String = commit.chars().take(12).collect();
     println!("cargo:rustc-env=HAETTY_BUILD_COMMIT={commit}");
-    // The version the binary reports and the updater compares (stage PU): the crate's, unless a test build asks for
-    // another (`scripts/e2e/update.sh` makes a 0.x.0 and a 0.x.1 from one tree). Releases never set it.
     println!("cargo:rerun-if-env-changed=HAETTY_BUILD_VERSION");
     let version = std::env::var("HAETTY_BUILD_VERSION")
         .ok()
@@ -53,7 +39,6 @@ fn build_info(manifest: &Path) {
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
     });
     println!("cargo:rustc-env=HAETTY_BUILD_DATE={}", date(secs));
-    // HEAD, the branch it points to, packed refs (worktrees have their own HEAD).
     let mut watch = vec!["HEAD".to_string(), "packed-refs".to_string()];
     if let Some(r) = git(manifest, &["symbolic-ref", "-q", "HEAD"]) {
         watch.push(r);
@@ -77,7 +62,7 @@ fn main() {
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if os != "windows" || env != "gnu" {
-        return; // (an MSVC build would use rc.exe; not set up)
+        return;
     }
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let ico = ico.canonicalize().expect("assets/icon/haetty.ico");

@@ -1,24 +1,16 @@
-//! The Lessons overlay (stage PL, DESIGN.md §2.1 and §13): the person's correction notes by group, and a read-only
-//! view of a text file (a hand-over or encode summary). Grey only; nothing in it reaches the program.
-
 use haetty_cc::lessons::{Book, Group, Lesson, Rules, State};
 use haetty_core::Cell;
 
 use crate::ui::{blank, fit, put, Greys};
 
-/// What a key asks of the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Key {
     Stay,
     Close,
     Refresh,
-    /// Open the lesson's evidence (its id).
     Evidence(String),
-    /// Hand the group to a worker that makes its check (L3).
     Encode(String),
-    /// Mark the lesson dropped (its id).
     Drop(String),
-    /// Move the lesson to another group (its id).
     Move(String),
 }
 
@@ -32,7 +24,6 @@ enum Row {
 
 pub enum Mode {
     List,
-    /// A file shown read-only: its title and lines.
     Text(String, Vec<String>),
 }
 
@@ -73,7 +64,6 @@ fn group_line(g: &Group, reason: &Option<String>) -> String {
 }
 
 impl LessonView {
-    /// The list of `book` by group; `reasons` are a group's worker report when it is not verified (L3).
     pub fn list(book: &Book, rules: Option<&Rules>, reasons: &[(String, String)]) -> LessonView {
         let mut v = LessonView { mode: Mode::List, rows: vec![], selected: 0, scroll: 0, note: None };
         v.fill(book, rules, reasons);
@@ -138,7 +128,6 @@ impl LessonView {
         }
     }
 
-    /// The rows as (text, dim, strong, selected).
     pub fn lines(&self) -> Vec<(String, bool, bool, bool)> {
         match &self.mode {
             Mode::Text(title, lines) => {
@@ -217,7 +206,6 @@ impl LessonView {
         k
     }
 
-    /// The view's rows over an area of `w` × `h`.
     pub fn draw(&self, w: usize, h: usize, g: Greys) -> Vec<Vec<Cell>> {
         let mut rows = vec![vec![blank(g.normal, g.bg); w]; h];
         let mut lines = self.lines();

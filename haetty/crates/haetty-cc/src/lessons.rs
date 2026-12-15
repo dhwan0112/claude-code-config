@@ -1,7 +1,3 @@
-//! Lessons: one-line notes the person writes when they corrected the AI by hand,
-//! grouped, which a worker later turns into a check. Stored in the repository's
-//! `.haetty/lessons.tsv`; `docs/RULES.md` (rows and counts) is read and one row can be changed.
-
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -9,7 +5,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::orch;
 
-/// The first line of the file.
 pub const HEADER: &str = "# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident";
 
 const FIELDS: usize = 10;
@@ -17,7 +12,6 @@ const LOCK_RETRY: Duration = Duration::from_millis(20);
 const LOCK_WAIT: Duration = Duration::from_secs(3);
 const LOCK_STALE: Duration = Duration::from_secs(10);
 
-/// Where a lesson stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Open,
@@ -44,27 +38,20 @@ impl State {
     }
 }
 
-/// One note.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Lesson {
     pub id: String,
-    /// UTC, like `2026-12-01T10:44:10Z`.
     pub time: String,
-    /// `path/in/repo:12-18`, `path` or empty.
     pub location: String,
-    /// A kind name (`rejected`, `interrupted`, `person-edit`, `repeated-failure`, `re-edited`) or `note`.
     pub signal: String,
     pub note: String,
     pub group: String,
     pub state: State,
-    /// A RULES.md row as `#93` and/or a check name; empty when none.
     pub link: String,
-    /// A commit hash or an edit-snapshot id; empty when none.
     pub evidence: String,
     pub incident: bool,
 }
 
-/// Unix ms to `2026-12-01T10:44:10Z` (UTC).
 pub fn utc(ms: u64) -> String {
     let secs = ms / 1000;
     let days = (secs / 86_400) as i64;
@@ -154,27 +141,22 @@ enum Line {
     Raw(String),
 }
 
-/// A lessons file: lessons and lines kept verbatim, in order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Book {
     lines: Vec<Line>,
 }
 
-/// The lessons of one group.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Group {
-    /// Empty for the lessons without a group.
     pub name: String,
     pub open: usize,
     pub encoded: usize,
     pub dropped: usize,
     pub incident_open: bool,
-    /// The first non-empty link among the group's lessons.
     pub link: String,
 }
 
 impl Group {
-    /// `encode: <group>` is shown for it.
     pub fn waiting(&self) -> bool {
         self.open >= 2 || (self.incident_open && self.open >= 1)
     }
@@ -234,13 +216,11 @@ impl Book {
         self.lines.push(Line::Lesson(l));
     }
 
-    /// `L<n>` with n one above the highest numeric suffix in use.
     pub fn next_id(&self) -> String {
         let max = self.lessons().filter_map(|l| l.id.strip_prefix('L')?.parse::<u64>().ok()).max().unwrap_or(0);
         format!("L{}", max + 1)
     }
 
-    /// Groups in first-seen order.
     pub fn groups(&self) -> Vec<Group> {
         let mut out: Vec<Group> = Vec::new();
         for l in self.lessons() {
@@ -274,7 +254,6 @@ impl Book {
         out
     }
 
-    /// Sets the state of every open lesson of `group` (and its link when `link` is not empty); returns how many.
     pub fn set_state(&mut self, group: &str, state: State, link: &str) -> usize {
         let mut n = 0;
         for l in self.lessons_mut().filter(|l| l.group == group && l.state == State::Open) {
@@ -287,7 +266,6 @@ impl Book {
         n
     }
 
-    /// Puts a lesson into a group; false when the id is unknown.
     pub fn move_to(&mut self, id: &str, group: &str) -> bool {
         match self.get_mut(id) {
             Some(l) => {
@@ -299,12 +277,10 @@ impl Book {
     }
 }
 
-/// The directory holding a `.git` entry, searching `dir` and its parents.
 pub fn repo_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors().find(|d| d.join(".git").exists()).map(Path::to_path_buf)
 }
 
-/// `<repo root>/.haetty/lessons.tsv`, else `<state_dir>/lessons.tsv`.
 pub fn path_for(dir: &Path, state_dir: &Path) -> PathBuf {
     match repo_root(dir) {
         Some(r) => r.join(".haetty").join("lessons.tsv"),
@@ -312,7 +288,6 @@ pub fn path_for(dir: &Path, state_dir: &Path) -> PathBuf {
     }
 }
 
-/// The `docs/RULES.md` nearest to `dir`, looking up to the repository's top (a project can be a folder of it).
 pub fn rules_file(dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
     let root = root?;
     let mut at = Some(dir);
@@ -326,7 +301,6 @@ pub fn rules_file(dir: &Path, root: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
-/// Reads the book; a missing file is an empty book.
 pub fn read(path: &Path) -> io::Result<Book> {
     match fs::read(path) {
         Ok(b) => Ok(Book::parse(&String::from_utf8_lossy(&b))),
@@ -383,7 +357,6 @@ impl Drop for Lock {
     }
 }
 
-/// Reads the book under a lock, runs `f`, and writes it back (temp file, then rename).
 pub fn update<R>(path: &Path, f: impl FnOnce(&mut Book) -> R) -> io::Result<R> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
@@ -402,7 +375,6 @@ pub fn update<R>(path: &Path, f: impl FnOnce(&mut Book) -> R) -> io::Result<R> {
 
 pub use haetty_proto::query::RuleCounts as Rules;
 
-/// Byte spans of the cells of a table line, split on `|` not preceded by a backslash.
 fn cell_spans(line: &str) -> Vec<(usize, usize)> {
     let b = line.as_bytes();
     let mut spans = Vec::new();
@@ -421,7 +393,6 @@ fn body(line: &str) -> &str {
     line.trim_end_matches(['\n', '\r'])
 }
 
-/// A data row: its number and the spans of rule, enforcement and where.
 type Row = (u32, [(usize, usize); 3]);
 
 fn parse_row(line: &str) -> Option<Row> {
@@ -441,7 +412,6 @@ fn cell(line: &str, span: (usize, usize)) -> &str {
     line[span.0..span.1].trim()
 }
 
-/// Total, `none` and `Partial` rows of the table.
 pub fn rules_summary(text: &str) -> Rules {
     let mut r = Rules::default();
     for line in text.lines() {
@@ -455,7 +425,6 @@ pub fn rules_summary(text: &str) -> Rules {
     r
 }
 
-/// The rule, enforcement and where cells of row `n`, trimmed.
 pub fn rule_row(text: &str, n: u32) -> Option<(String, String, String)> {
     text.lines().find_map(|line| {
         let (k, [a, b, c]) = parse_row(line)?;
@@ -466,8 +435,6 @@ pub fn rule_row(text: &str, n: u32) -> Option<(String, String, String)> {
 const NONE_HEADING: &str = "## Rules without an enforcement";
 const NONE_COUNT: &str = "Rows whose enforcement is `none`";
 
-/// Changes the enforcement cell of row `n` and recomputes the count and list lines of the
-/// "Rules without an enforcement" section; every other byte stays as it was.
 pub fn set_enforcement(text: &str, n: u32, enforcement: &str) -> Result<String, String> {
     if enforcement.contains(['\n', '\r']) {
         return Err("the enforcement must be one line".to_string());
@@ -517,7 +484,6 @@ pub fn set_enforcement(text: &str, n: u32, enforcement: &str) -> Result<String, 
     Ok(lines.concat())
 }
 
-/// The prompt of the worker that turns a group of lessons into a check.
 pub fn encode_prompt(group: &str, items: &[&Lesson], rules: &[(u32, String)], summary_path: &str) -> String {
     let mut p = format!("[haetty: lesson group \"{group}\"; the summary file: {summary_path}]\n\nThe lessons:\n");
     for l in items {
@@ -551,7 +517,6 @@ pub fn encode_prompt(group: &str, items: &[&Lesson], rules: &[(u32, String)], su
     p
 }
 
-/// The name after `CHECK:` in a worker's ARTIFACT text, up to `;`, `, ` or the line end.
 pub fn check_name(artifact: &str) -> Option<String> {
     let lower = artifact.to_ascii_lowercase();
     let mut from = 0;
@@ -859,7 +824,6 @@ mod tests {
         assert_eq!(ids.len(), 80);
     }
 
-    /// The "N of M." of the file's own "Rules without an enforcement" section.
     fn footer(text: &str) -> (usize, usize) {
         let line = text.lines().find(|l| l.starts_with(NONE_COUNT)).expect("the count line");
         let tail = &line[line.rfind(": ").unwrap() + 2..];

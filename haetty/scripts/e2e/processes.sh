@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the Processes overlay (stage TM). A shell tab whose program starts `sleep 4711` and becomes
-# `sleep 4712` (the session's own program). The palette and Ctrl+Shift+K open the overlay; it lists the child; `x` on
-# the child sends TERM (the child ends, the list shrinks); `x` on the top row ends nothing; Esc closes it and the window
-# logs no further processes line (it asks nothing while the screen is closed). Command lines are in no log. Writes only
-# in $HAETTY_RUN.
-# usage: processes.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/procsrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/home $W/claude $W/state $W/cfg

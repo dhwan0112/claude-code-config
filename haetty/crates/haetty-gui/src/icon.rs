@@ -1,19 +1,6 @@
-//! The application icon (DESIGN.md §3.12): the user's design
-//! `assets/icon/haetty.svg` and the files generated from it, all committed
-//! (`assets/icon/README.md` says how they were made), so building needs no
-//! conversion tool. Embedded here:
-//! - Linux: the hicolor PNGs and the SVG for `haetty install-desktop`, and
-//!   the 64 px image as raw RGBA for the X11 window icon (no PNG decoder at
-//!   run time);
-//! - Windows: nothing here — the window icons are loaded from the `.exe`'s
-//!   icon resource (`build.rs` links `assets/icon/haetty.ico`), so Windows
-//!   picks the right size from the `.ico` itself.
-
-/// The master drawing (hicolor `scalable/apps`).
 #[cfg(not(windows))]
 pub const SVG: &str = include_str!("../../../assets/icon/haetty.svg");
 
-/// hicolor sizes and their PNGs.
 #[cfg(not(windows))]
 pub const HICOLOR: &[(u32, &[u8])] = &[
     (16, include_bytes!("../../../assets/icon/png/haetty-16.png")),
@@ -26,16 +13,12 @@ pub const HICOLOR: &[(u32, &[u8])] = &[
     (512, include_bytes!("../../../assets/icon/png/haetty-512.png")),
 ];
 
-/// The window icon on X11 (`_NET_WM_ICON`): 64×64 RGBA.
 #[cfg(not(windows))]
 pub fn window_icon() -> Option<winit::window::Icon> {
     const RGBA: &[u8] = include_bytes!("../../../assets/icon/rgba/haetty-64.rgba");
     winit::window::Icon::from_rgba(RGBA.to_vec(), 64, 64).ok()
 }
 
-/// Windows: the icon resource of the executable (ordinal 1, `build.rs`) at
-/// the system's small and large icon sizes (`SM_CXSMICON`, `SM_CXICON`);
-/// Windows takes the matching image from the `.ico`.
 #[cfg(windows)]
 pub fn window_icons() -> (Option<winit::window::Icon>, Option<winit::window::Icon>) {
     use winit::platform::windows::IconExtWindows;
@@ -82,7 +65,6 @@ mod tests {
         }
         assert!(!SVG.contains("<metadata") && !SVG.contains("Gradient"));
         assert!(window_icon().is_some());
-        // The Windows icon file: 8 images, PNG entries, sizes as asked.
         let ico: &[u8] = include_bytes!("../../../assets/icon/haetty.ico");
         assert_eq!(&ico[..6], &[0, 0, 1, 0, 8, 0]);
         let sizes: Vec<u32> = (0..8).map(|i| ico[6 + 16 * i] as u32).map(|b| if b == 0 { 256 } else { b }).collect();

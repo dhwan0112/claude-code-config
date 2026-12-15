@@ -1,8 +1,3 @@
-//! The window's side of the lessons (stage PL, DESIGN.md §13): the active tab's lessons file as the daemon of its
-//! machine reads it when it changes (`Query::GetLessons`, stage R3; another machine's are shown, not changed), the
-//! correction mark, the note line, the Lessons overlay and its keys, a worker's report turning its group encoded. A
-//! child of `app.rs` (it reaches `Win`'s fields); the files are `haetty_cc::lessons`, the drawing `crate::lessonview`.
-
 use std::path::{Path, PathBuf};
 
 use haetty_cc::lessons::{self, Book, Rules, State};
@@ -17,17 +12,12 @@ use crate::ui::Palette;
 
 use super::{now_ms, Win};
 
-/// The largest text file the read-only view shows.
 const MAX_VIEW: u64 = 1 << 20;
 
-/// The active tab's lessons: its file, the repository and `docs/RULES.md`'s counts, asked again each second and
-/// answered in full when a file changed.
 #[derive(Clone, Default)]
 pub(super) struct LessonsState {
-    /// The tab they belong to (`Tab::key`).
     key: String,
     dir: String,
-    /// Another machine's lessons: shown, never written from here.
     host: Option<String>,
     pub(super) path: PathBuf,
     pub(super) root: Option<PathBuf>,
@@ -48,7 +38,6 @@ fn git_text(root: &Path, spec: &str) -> Option<String> {
 }
 
 impl Win {
-    /// An overlay over the terminal has the keyboard: an agent's record, the Lessons or a summary.
     pub(super) fn over_terminal(&self) -> bool {
         self.agent_view.is_some()
             || self.lesson_view.is_some()
@@ -58,8 +47,6 @@ impl Win {
             || self.host_view.is_some()
     }
 
-    /// Asks the daemon of the active tab's machine for its lessons (in full when a file changed since the last
-    /// answer); a tab other than the last one's starts empty. True when anything shown changed now.
     pub(super) fn refresh_lessons(&mut self) -> bool {
         let i = self.active;
         let key = self.tabs[i].key();
@@ -77,13 +64,11 @@ impl Win {
         changed
     }
 
-    /// Reads the lessons again at once (after a change made here).
     fn reread_lessons(&mut self) {
         self.lessons.stamp = 0;
         self.refresh_lessons();
     }
 
-    /// The daemon's answer for the active tab; true when anything shown changed.
     pub(super) fn lessons_answered(&mut self, session: &str, answer: Option<Box<Lessons>>) -> bool {
         if self.tab().session.id != session || self.tab().key() != self.lessons.key {
             return false;
@@ -114,7 +99,6 @@ impl Win {
         true
     }
 
-    /// The lessons shown are another machine's: a change is refused with a hint. True when refused.
     fn lessons_elsewhere(&mut self) -> bool {
         let Some(h) = self.lessons.host.clone() else { return false };
         let note = format!("the lessons of {} are shown only: change them on that machine", crate::hosts::short(&h));
@@ -126,8 +110,6 @@ impl Win {
         true
     }
 
-    /// The sidebar's timer: the files again, and a line in the log when the mark or the waiting groups change (ids and
-    /// counts only). True when anything shown changed.
     pub(super) fn lessons_tick(&mut self) -> bool {
         let mut changed = self.refresh_lessons();
         let mark = self.open_candidate().is_some();
@@ -144,7 +126,6 @@ impl Win {
         changed
     }
 
-    /// The workers that encode a group (L3): a verified report turns it encoded; the others' reasons are shown.
     pub(super) fn sync_lessons(&mut self, list: &[haetty_proto::SessionInfo]) -> bool {
         let elsewhere = self.lessons.host.is_some();
         if elsewhere || self.lessons.path.as_os_str().is_empty() || !self.tasks.iter().any(|t| !t.lesson.is_empty()) {
@@ -157,7 +138,6 @@ impl Win {
         changed
     }
 
-    /// The sidebar's Lessons section: shown when the repository has lessons or a `docs/RULES.md`.
     pub(super) fn lessons_model(&self) -> Option<LessonsModel> {
         let l = &self.lessons;
         if l.book.lessons().next().is_none() && l.rules.is_none() {
@@ -173,13 +153,11 @@ impl Win {
         Some(LessonsModel { summary, waiting, reasons: l.reasons.clone() })
     }
 
-    /// The active tab's correction candidate, when no note was written since it appeared.
     pub(super) fn open_candidate(&self) -> Option<Correction> {
         let c = self.tab().claude.as_ref()?.correction.clone()?;
         lessoncli::candidate_open(&c, &self.lessons.book).then_some(c)
     }
 
-    /// The note line (L1): Ctrl+Shift+N, the palette's "Note a correction", or the mark in the sidebar.
     pub(super) fn open_note(&mut self) {
         self.refresh_lessons();
         let desc = match self.open_candidate() {
@@ -239,7 +217,6 @@ impl Win {
         self.recompose();
     }
 
-    /// A text file read-only over the terminal: a hand-over's or an encode's summary (PT's proposal, built in PL).
     pub(super) fn open_text_file(&mut self, path: &str) {
         let text = match std::fs::metadata(path) {
             Ok(m) if m.len() > MAX_VIEW => format!("({} bytes: too large to show here)", m.len()),
@@ -262,7 +239,6 @@ impl Win {
         }
     }
 
-    /// A key while the Lessons overlay is shown: nothing reaches the program. True when taken.
     pub(super) fn lesson_key(&mut self, chord: &Chord) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let Some(v) = self.lesson_view.as_mut() else { return false };
@@ -305,7 +281,6 @@ impl Win {
         self.reread_lessons();
     }
 
-    /// Enter on a lesson: its evidence in the diff overlay — an edit snapshot the daemon still keeps, or a commit.
     fn open_evidence(&mut self, id: &str) {
         if self.lessons_elsewhere() {
             return;

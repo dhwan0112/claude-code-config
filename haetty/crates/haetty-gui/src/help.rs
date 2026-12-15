@@ -1,11 +1,5 @@
-//! Help texts and shell completions, from one table of subcommands and the
-//! settings table ([`crate::config::SETTINGS`]): `haetty --help`, `haetty
-//! SUBCOMMAND --help` and `haetty completions bash|zsh|fish|powershell` say
-//! the same things. No dependency: the scripts are plain text.
-
 use crate::config::SETTINGS;
 
-/// A subcommand: its usage line, one line about it, its options.
 pub struct Sub {
     pub name: &'static str,
     pub usage: &'static str,
@@ -13,7 +7,6 @@ pub struct Sub {
     pub options: &'static [(&'static str, &'static str)],
 }
 
-/// The window's own options (`haetty [gui] …`), besides the settings.
 pub const GUI_OPTIONS: &[(&str, &str)] = &[
     ("--font FAMILY", "short for --font-family"),
     ("--cols N", "columns of the first window (default 120)"),
@@ -263,7 +256,6 @@ pub const SUBS: &[Sub] = &[
     },
 ];
 
-/// Reserved subcommand names (they end with an error, see `main.rs`).
 pub const RESERVED: &[&str] = &["run", "headless"];
 pub const SHELLS: &[&str] = &["bash", "zsh", "fish", "powershell"];
 
@@ -272,7 +264,6 @@ fn opt_lines(opts: &[(&str, &str)]) -> String {
     opts.iter().map(|(o, d)| format!("  {o:<w$}  {d}\n")).collect()
 }
 
-/// `haetty --help`.
 pub fn main_help() -> String {
     let w = SUBS.iter().map(|s| s.name.len()).max().unwrap_or(0);
     let subs: String = SUBS.iter().map(|s| format!("  {:<w$}  {}\n", s.name, s.about.replace('`', ""))).collect();
@@ -289,7 +280,6 @@ pub fn main_help() -> String {
     )
 }
 
-/// `haetty SUBCOMMAND --help` (`gui` gives the main help).
 pub fn sub_help(name: &str) -> Option<String> {
     if name == "gui" {
         return Some(main_help());
@@ -306,8 +296,6 @@ fn capital(s: &str) -> String {
     c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
 }
 
-/// The option words of a list (`--since CURSOR` → `--since`; `--follow, -f`
-/// → both).
 fn words(opts: &[(&str, &str)]) -> Vec<String> {
     opts.iter()
         .flat_map(|(o, _)| o.split(", ").map(|w| w.split(' ').next().unwrap_or("").to_string()))
@@ -315,8 +303,6 @@ fn words(opts: &[(&str, &str)]) -> Vec<String> {
         .collect()
 }
 
-/// Words after `haetty` when no subcommand is given: subcommands, the
-/// window's options and every setting as `--KEY`.
 fn top_words() -> Vec<String> {
     let mut v: Vec<String> = SUBS.iter().map(|s| s.name.to_string()).collect();
     v.extend(words(GUI_OPTIONS));
@@ -324,12 +310,10 @@ fn top_words() -> Vec<String> {
     v
 }
 
-/// The window's options and settings (after `haetty gui`, or after options).
 fn gui_words() -> Vec<String> {
     top_words().into_iter().filter(|w| w.starts_with('-')).collect()
 }
 
-/// Words after `haetty SUB`.
 fn sub_words(s: &Sub) -> Vec<String> {
     if s.name == "completions" {
         return SHELLS.iter().map(|x| x.to_string()).collect();
@@ -339,7 +323,6 @@ fn sub_words(s: &Sub) -> Vec<String> {
     v
 }
 
-/// `haetty completions SHELL`.
 pub fn completions(shell: &str) -> Option<String> {
     let subs: Vec<&Sub> = SUBS.iter().filter(|s| s.name != "gui").collect();
     Some(match shell {

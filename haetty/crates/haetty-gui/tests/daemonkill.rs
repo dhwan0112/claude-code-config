@@ -1,15 +1,3 @@
-//! Windows: what a daemon that is killed leaves of its shell tabs, and what must stay as it was. The counterpart of
-//! `scripts/e2e/daemon-kill-shells.sh` without a window: a real `haetty daemon` (started from
-//! `common::proxy_layout`, so shell tabs get the claude proxy) runs a cmd tab, a Windows PowerShell tab and a Git
-//! Bash tab; each starts a background program and `claude`, typed at its prompt, which goes through the proxy to a
-//! fake real claude that starts a child of its own. The daemon is ended by its PID and nothing below it may stay:
-//! the shells, their background programs, the proxied claudes, their children and the console hosts.
-//!
-//! The rows that stay (`docs/history/2026-12-04-pw3.md`, "A killed daemon"): a client that goes leaves the sessions
-//! and their programs; a closed session ends what its console holds and leaves what left that console, also when the
-//! daemon then exits by itself; a new daemon on the same pipe and state folder runs sessions again. One row changed
-//! with the job: a program that asks to leave it (as the daemon of another instance does) is refused, starts inside
-//! it and ends with a killed daemon.
 #![cfg(windows)]
 
 mod common;
@@ -26,7 +14,6 @@ use haetty_proto::Client;
 
 const LEAVE_ENV: &str = "HAETTY_TEST_LEAVES_THE_JOB";
 
-/// The test's daemon. When the test ends, however it ends, the daemon and everything below it are stopped by PID.
 struct Daemon(Child);
 
 impl Daemon {
@@ -77,7 +64,6 @@ fn home(dir: &Path, case: &str) -> PathBuf {
     h
 }
 
-/// A fake real claude in the home's `.local\bin`: it notes how it was started, starts a child and waits.
 fn fake_claude(h: &Path) {
     let q = |p: PathBuf| p.display().to_string().replace('\'', "''");
     haetty_testkit::fake::named(
@@ -125,8 +111,6 @@ fn tab(h: &Path, program: &str, args: &[&str], extra_path: &[String], shell_inte
     }
 }
 
-/// Types `line` at the tab's prompt until `file`, which the line writes, is there: a shell that is still starting
-/// drops what is typed.
 fn type_until(client: &Client, id: &str, line: &str, file: &Path) {
     let s = client.attach(id, None).unwrap();
     let end = Instant::now() + Duration::from_secs(40);
@@ -287,8 +271,6 @@ fn a_killed_daemon_leaves_nothing_of_its_shell_tabs() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// The programs a tab starts while its daemon dies: each tab starts one background program after the other, all
-/// with the number 611 on their command line, and the daemon is ended in the middle of it.
 #[test]
 fn a_daemon_killed_while_its_tabs_start_programs_leaves_nothing() {
     let started = || -> Vec<Proc> {
@@ -419,8 +401,6 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// The other row that changed with the job: a program with a console of its own outlives its tab when the tab is
-/// closed (the test above), but ends with a daemon that is killed while its tab is open.
 #[test]
 fn a_program_with_a_console_of_its_own_ends_with_a_daemon_killed_while_its_tab_is_open() {
     let dir = haetty_testkit::run_dir("daemonown");
@@ -489,8 +469,6 @@ fn a_program_that_asks_to_leave_the_job_stays_in_it_and_ends_with_a_killed_daemo
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// Run by the test above as a tab's program (`LEAVE_ENV` names the file for its answer); alone it does nothing.
-/// The flags and the second try are `haetty_proto::client::spawn_daemon`'s.
 #[test]
 fn starts_a_program_outside_the_job() {
     let Some(note) = std::env::var_os(LEAVE_ENV) else { return };

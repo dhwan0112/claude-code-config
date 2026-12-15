@@ -1,10 +1,3 @@
-//! The `claude` proxy (stage PH, H1): haetty started under the name `claude` from the proxy folder runs the real
-//! claude with the same arguments plus the session's `--settings`, only when a person runs a conversation in a
-//! terminal. A fake real claude records what it got. The terminal is `script`'s on Unix and a ConPTY session on
-//! Windows. There the proxy is the test's `haetty.exe` under the name `claude.exe` (a console program in a test
-//! build; a daemon's proxy folder holds `haetty-headless.exe` under that name, which runs the same
-//! `haetty_cc::proxy::main`), and the fake real claude is a `haetty_testkit::fake::named` program.
-
 #[cfg(windows)]
 mod common;
 
@@ -23,8 +16,6 @@ struct Setup {
     out: PathBuf,
 }
 
-/// A proxy folder and the folder of a fake real claude, which writes its pid, the recursion marker, its `PATH` and
-/// its arguments, one per line, and exits with 7.
 fn setup(name: &str) -> Setup {
     let dir = haetty_testkit::run_dir(name);
     let proxy = dir.join("rt").join("bin");
@@ -62,7 +53,6 @@ fn setup(name: &str) -> Setup {
 }
 
 impl Setup {
-    /// `PATH` with the proxy folder first, then the real claude's folder and the system's.
     fn path(&self) -> String {
         let (proxy, real) = (self.proxy.display(), self.real.display());
         if cfg!(windows) {
@@ -73,8 +63,6 @@ impl Setup {
         }
     }
 
-    /// Runs `claude ARGS` through the proxy; `tty` runs it with a terminal on stdout. Returns the exit code and the
-    /// fake's record. The run has no session id, so the proxy reports to no daemon.
     fn run(&self, args: &[&str], tty: bool, settings: bool, extra: &[(&str, &str)]) -> (i32, Vec<String>) {
         let _ = std::fs::remove_file(&self.out);
         let text = |p: &Path| p.to_string_lossy().into_owned();
@@ -91,7 +79,6 @@ impl Setup {
         (code, rec)
     }
 
-    /// `claude ARGS` as a shell finds it on `PATH`, under `script` (a terminal on stdout) when `tty`.
     #[cfg(unix)]
     fn claude(&self, args: &[&str], tty: bool, env: &[(&str, Option<String>)]) -> i32 {
         let quoted: Vec<String> = args.iter().map(|a| format!("'{}'", a.replace('\'', "'\\''"))).collect();
@@ -122,8 +109,6 @@ impl Setup {
         out.status.code().unwrap_or(-1)
     }
 
-    /// The proxy folder's `claude.exe` with `ARGS`: in a ConPTY session of its own when `tty`, else with a pipe on
-    /// stdout.
     #[cfg(windows)]
     fn claude(&self, args: &[&str], tty: bool, env: &[(&str, Option<String>)]) -> i32 {
         use std::time::{Duration, Instant};
@@ -174,7 +159,6 @@ fn injects_the_settings_into_a_conversation_and_passes_the_rest() {
     let path = rec.iter().find_map(|l| l.strip_prefix("path=")).unwrap();
     assert!(!std::env::split_paths(path).any(|p| p == s.proxy), "the proxy folder is off PATH: {path}");
 
-    // Not injected: non-interactive, a subcommand, not a terminal, integration off, inside a proxied claude.
     for (args, tty, settings, extra) in [
         (vec!["-p", "hi"], true, true, vec![]),
         (vec!["mcp", "list"], true, true, vec![]),
@@ -190,9 +174,6 @@ fn injects_the_settings_into_a_conversation_and_passes_the_rest() {
     haetty_testkit::remove_dir_all(&s.dir);
 }
 
-/// Unix: the merged file has mode 0600, and the real claude replaces the proxy (`exec`: the same pid, so signals and
-/// the exit code are its own). Windows has neither a mode nor `exec`: the real claude is the proxy's child, and its
-/// arguments and exit code are checked.
 #[test]
 fn merges_the_users_settings_and_execs_the_real_claude() {
     let s = setup("proxy-merge");
@@ -239,16 +220,11 @@ fn a_missing_real_claude_is_command_not_found() {
         .unwrap();
     assert_eq!(st.status.code(), Some(127));
     assert_eq!(String::from_utf8_lossy(&st.stderr).trim(), "haetty: claude: command not found");
-    // The proxy never finds itself: a PATH with only the proxy folder (even under another name) has no claude.
     let st = Command::new(s.proxy.join(CLAUDE)).env("PATH", &s.proxy).output().unwrap();
     assert_eq!(st.status.code(), Some(127));
     haetty_testkit::remove_dir_all(&s.dir);
 }
 
-/// Windows: the arguments the proxy reports for resuming come from Report only and reach the Claude Code state. On
-/// Unix `tests/daemon.rs` of haetty-daemon checks it with a daemon inside the test process; a daemon on Windows makes
-/// the proxy folder, which makes a shell tab count, only with `haetty-headless.exe` beside its executable, so this
-/// one is a real `haetty daemon` started from `common::proxy_layout`.
 #[cfg(windows)]
 #[test]
 fn the_proxys_claude_arguments_come_from_report_only_and_reach_the_claude_state() {

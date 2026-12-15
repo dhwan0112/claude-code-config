@@ -1,11 +1,6 @@
 #!/usr/bin/env bash
-# Which Zig optimize mode libghostty-vt-sys builds with, per cargo profile — from the zig command itself: a `zig`
-# shim first on PATH logs its arguments and runs the real zig. Each profile builds libghostty-vt-sys afresh in its
-# own target directory under $HAETTY_RUN (the Ghostty checkout is reused through GHOSTTY_SOURCE_DIR: no network).
-#   HAETTY_TEST_TMP=/tmp/haetty-test scripts/zig-mode.sh [PROFILE...]   (default: dev test release dist)
-# Takes a few minutes per profile (Zig builds Ghostty's libghostty-vt each time).
 set -u
-[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../tools/heavy.sh" --label "zig-mode.sh $*" -- bash "$0" "$@"   # at most two heavy jobs (tools/heavy.sh)
+[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/../tools/heavy.sh" --label "zig-mode.sh $*" -- bash "$0" "$@"
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 . "$REPO/scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 . "$HOME/.cargo/env" 2>/dev/null

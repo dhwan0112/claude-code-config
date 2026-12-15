@@ -1,17 +1,10 @@
-//! Correction candidates (stage PL, L1): moments where the person probably corrected Claude, found from the hook
-//! events haetty already receives. A candidate only makes haetty show a dim mark; nothing is recorded. No prompt
-//! text, command string or conversation is kept: commands only as a 64-bit hash in memory, file texts only in memory
-//! and only for edited files that do not look secret.
-
 use std::collections::{HashMap, VecDeque};
 
 use crate::edit;
 use crate::json::Json;
 use crate::settings::PRE_ALL;
 
-/// Files whose text after Claude's edit is kept.
 const KEEP_FILES: usize = 8;
-/// Larger files are not kept.
 const KEEP_BYTES: usize = 512 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,11 +31,8 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub kind: Kind,
-    /// Absolute path as in the hook, or empty.
     pub file: String,
-    /// 1-based, inclusive.
     pub lines: Option<(u32, u32)>,
-    /// The `tool_use_id`, or empty.
     pub evidence: String,
     pub at_ms: u64,
 }
@@ -81,7 +71,6 @@ fn is_quiet(tool: &str) -> bool {
     edit::is_edit_tool(tool) || matches!(tool, "Read" | "Glob" | "Grep")
 }
 
-/// The changed line ranges of an edit's `structuredPatch`; a `Write` without one counts as the whole content.
 fn patch_ranges(j: &Json, tool: &str) -> Vec<(u32, u32)> {
     let hunks = j.at(&["tool_response", "structuredPatch"]).and_then(Json::arr).unwrap_or_default();
     let mut out: Vec<(u32, u32)> = hunks
@@ -100,8 +89,6 @@ fn patch_ranges(j: &Json, tool: &str) -> Vec<(u32, u32)> {
     out
 }
 
-/// First to last differing line of the new text, by trimming the common prefix and suffix lines; a pure deletion
-/// is the line where it happened.
 fn changed_lines(old: &str, new: &str) -> (u32, u32) {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -114,7 +101,6 @@ fn changed_lines(old: &str, new: &str) -> (u32, u32) {
 }
 
 impl Signals {
-    /// A hook event; returns the correction candidates it reveals.
     pub fn hook(&mut self, event: &str, j: &Json, ts_ms: u64, read: &dyn Fn(&str) -> Option<String>) -> Vec<Candidate> {
         if j.get("agent_id").and_then(Json::str).is_some_and(|a| !a.is_empty()) {
             return vec![];

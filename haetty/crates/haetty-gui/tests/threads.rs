@@ -1,19 +1,9 @@
-//! Sessions leave no threads behind (stage S4 added a PTY writer thread per
-//! session): 60 sessions opened and closed in a real `haetty daemon`
-//! process — a third whose program floods terminal queries and never reads
-//! its input (the writer may sit in a blocked `write`), a third still
-//! printing, a third already ended — and the daemon's thread count returns
-//! to where it was. Linux and Windows (T5): on Windows the count may differ
-//! by the system's own pool threads, so up to 3 more are allowed there (a
-//! leak would be 20 or more).
-
 mod common;
 
 use std::time::{Duration, Instant};
 
 use common::{connect, daemon, endpoint, spec, thread_names, threads};
 
-/// (program, args) for the three kinds of session.
 fn programs() -> [(&'static str, Vec<&'static str>); 3] {
     #[cfg(unix)]
     {
@@ -54,8 +44,6 @@ fn closed_sessions_leave_no_threads() {
     let client = connect(&ep, "threads-test");
     let pid = d.id();
     let slack = if cfg!(windows) { 3 } else { 0 };
-    // One session opened and closed first: lazily started threads count in
-    // the baseline.
     let (wp, wa) = &programs()[2];
     let warm = client.create(spec(wp, wa)).unwrap();
     client.close(&warm).unwrap();

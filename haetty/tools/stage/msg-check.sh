@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# usage: msg-check.sh MSGFILE — refuses a commit message that names an AI co-author or generator, and a commit whose
-# author would not be the repository's configured user (RULES #43; c.sh runs it before the gate).
 f=${1:?usage: msg-check.sh MSGFILE}
 grep -q "[^[:space:]]" "$f" 2>/dev/null || { echo "NOT COMMITTED: empty or missing message file $f"; exit 1; }
 if grep -qiE 'co-authored|claude-session|generated with|noreply@anthropic' "$f"; then

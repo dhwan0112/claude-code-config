@@ -1,11 +1,3 @@
-//! Instances (DESIGN.md §3.9): a stable and a `HAETTY_INSTANCE=dev` daemon
-//! (the real `haetty` binary) run at the same time without touching each
-//! other — separate sockets, state directories, sessions; ending one leaves
-//! the other serving. On Windows the two daemons are two instances named
-//! after this test process instead: the pipes of the stable instance and of
-//! `dev` carry only the user's SID, so they are the person's own wherever the
-//! folders point. Their names are compared here and never opened.
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -88,7 +80,6 @@ fn events(dir: &Path) -> String {
     std::fs::read_to_string(dir.join("events.log")).unwrap_or_default()
 }
 
-/// The two instances whose daemons run: the stable one and `dev`; on Windows two of this test process (module doc).
 fn pair() -> [String; 2] {
     if cfg!(windows) {
         let pid = std::process::id();
@@ -98,8 +89,6 @@ fn pair() -> [String; 2] {
     }
 }
 
-/// Where `instance` listens and keeps its state, after checking every name it goes by against the folders under
-/// `tmp`; nothing is opened. Its config folder is its own too: the settings panel writes only `config_dir()/config`.
 fn names(tmp: &Path, instance: &str) -> (Endpoint, PathBuf) {
     if !instance.is_empty() {
         std::env::set_var("HAETTY_INSTANCE", instance);
@@ -126,7 +115,6 @@ fn names(tmp: &Path, instance: &str) -> (Endpoint, PathBuf) {
 
 #[test]
 fn stable_and_dev_instances_do_not_interfere() {
-    // First, before HOME is pointed elsewhere: the guard takes the real home now.
     let tmp: PathBuf = haetty_testkit::run_dir("instances");
     // SAFETY of the env changes: this test binary has this one test; the
     // daemons inherit the same environment.
@@ -165,17 +153,14 @@ fn stable_and_dev_instances_do_not_interfere() {
     assert_ne!(first.daemon_pid, second.daemon_pid, "two daemons");
     let a = first.create(spec()).unwrap();
     let b = second.create(spec()).unwrap();
-    // Each daemon has only its own session; children know their instance.
     let ids = |c: &Client| c.list_sessions().unwrap().into_iter().map(|s| s.id).collect::<Vec<_>>();
     assert_eq!(ids(&first), vec![a.clone()]);
     assert_eq!(ids(&second), vec![b.clone()]);
     assert!(screen_has(&first, &a, &format!("instance=[{one}]")));
     assert!(screen_has(&second, &b, &format!("instance=[{two}]")));
-    // `status` follows HAETTY_INSTANCE.
     let out = Command::new(BIN).args(["status", "--json"]).env("HAETTY_INSTANCE", &two).output().unwrap();
     let json = String::from_utf8_lossy(&out.stdout);
     assert!(json.contains(&b) && !json.contains(&a), "{json}");
-    // Separate event logs.
     let (e1, e2) = (events(&first_state), events(&second_state));
     assert!(e1.contains(&a) && !e1.contains(&b), "the first instance's log: {e1}");
     assert!(e2.contains(&b) && !e2.contains(&a), "the second instance's log: {e2}");

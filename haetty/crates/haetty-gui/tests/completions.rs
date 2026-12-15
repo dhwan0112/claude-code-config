@@ -1,7 +1,3 @@
-//! `haetty completions SHELL` driven by the real shells: bash on Unix (the
-//! completion function called as bash would), PowerShell's `TabExpansion2`
-//! on Windows. Skipped when the shell is missing.
-
 mod common;
 
 use std::process::Command;
@@ -12,7 +8,6 @@ fn script(shell: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// (words typed so far, the last one being completed) → expected candidates.
 const CASES: &[(&str, &str)] = &[
     ("haetty ev", "events"),
     ("haetty events --f", "--follow"),
@@ -59,8 +54,6 @@ fn powershell_completes() {
     let dir = haetty_testkit::run_dir("completions");
     let f = dir.join("haetty.ps1");
     std::fs::write(&f, script("powershell")).unwrap();
-    // pwsh 7 when there is one; Windows PowerShell 5.1 calls no native
-    // completer for a bare `-` / `--` (its own limit), so that case is skipped.
     let pwsh = Command::new("pwsh").args(["-NoProfile", "-Command", "exit 0"]).status().is_ok_and(|s| s.success());
     let exe = if pwsh { "pwsh" } else { "powershell.exe" };
     for (line, want) in CASES {

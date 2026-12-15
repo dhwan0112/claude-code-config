@@ -1,11 +1,3 @@
-//! `minimum-contrast` as Ghostty does it (`src/renderer/shaders`:
-//! `contrasted_color`): when text and its background have a WCAG 2.0
-//! contrast ratio below the minimum, the text becomes white or black,
-//! whichever contrasts more with that background. 1 (the default) changes
-//! nothing. Graphics characters (box drawing, block elements, legacy
-//! computing symbols, Powerline) are left alone, as in Ghostty
-//! (`noMinContrast`); colour emoji ignore the text colour anyway.
-
 use haetty_core::Rgb;
 
 const WHITE: Rgb = Rgb { r: 255, g: 255, b: 255 };
@@ -20,18 +12,15 @@ fn linear(c: u8) -> f64 {
     }
 }
 
-/// WCAG 2.0 relative luminance (sRGB, linearised).
 pub fn luminance(c: Rgb) -> f64 {
     0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
 }
 
-/// WCAG 2.0 contrast ratio, 1–21.
 pub fn ratio(a: Rgb, b: Rgb) -> f64 {
     let (x, y) = (luminance(a), luminance(b));
     (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
-/// The text colour to draw `fg` on `bg` with at least `min` contrast.
 pub fn contrasted(fg: Rgb, bg: Rgb, min: f32) -> Rgb {
     if min <= 1.0 || ratio(fg, bg) >= min as f64 {
         return fg;
@@ -43,7 +32,6 @@ pub fn contrasted(fg: Rgb, bg: Rgb, min: f32) -> Rgb {
     }
 }
 
-/// Cells `minimum-contrast` leaves alone (Ghostty's `isGraphicsElement`).
 pub fn exempt(text: &str) -> bool {
     text.chars()
         .next()
@@ -74,8 +62,6 @@ mod tests {
         "Bright White",
     ];
 
-    /// The table in assets/themes/README.md is this test's output
-    /// (`cargo test -p haetty-gui contrast -- --nocapture`).
     #[test]
     fn cga_contrast_against_its_background() {
         let t = Theme::builtin("IBM 5153 CGA").unwrap();
@@ -104,11 +90,9 @@ mod tests {
         }
         let fg = ratio(t.foreground, t.background);
         println!("| – | foreground | `#cecece` | {fg:.2} | unchanged | unchanged |");
-        // The figures the user quoted: Blue 1.85, Bright Black 2.21.
         assert_eq!(format!("{:.2}", r[4]), "1.85");
         assert_eq!(format!("{:.2}", r[8]), "2.21");
         assert_eq!(format!("{:.2}", r[0]), "1.00", "colour 0 is the background");
-        // Selection: #141414 on the #4e4e4e fill-in, and the cell's own text.
         assert_eq!(format!("{:.2}", ratio(t.background, Rgb { r: 0x4e, g: 0x4e, b: 0x4e })), "2.21");
         assert_eq!(format!("{:.2}", ratio(t.foreground, Rgb { r: 0x4e, g: 0x4e, b: 0x4e })), "5.29");
         assert_eq!(format!("{:.2}", ratio(BLACK, Rgb { r: 0x4e, g: 0x4e, b: 0x4e })), "2.52");

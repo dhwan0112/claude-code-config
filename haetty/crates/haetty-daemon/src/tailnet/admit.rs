@@ -1,11 +1,7 @@
-//! Who a tailnet connection may be (design/14 §14.14.4, "Who is accepted", steps 1 to 6): a pure function of what
-//! tailscaled said and the settings. Step 7, the `Hello` and its version, is the listener's.
-
 use std::net::IpAddr;
 
 use super::localapi::{ApiError, Status, Whois};
 
-/// Why a connection was refused; [`Reason::text`] is what the `Refused` message and the log line say.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     Tagged,
@@ -31,24 +27,19 @@ impl Reason {
     }
 }
 
-/// A refusal: the reason, and the peer's node name when whois gave one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Denied {
     pub reason: Reason,
     pub node: Option<String>,
 }
 
-/// What the rule needs besides the peer.
 pub struct Policy<'a> {
     pub status: &'a Status,
     pub allow: &'a [String],
-    /// The addresses the listener is bound to.
     pub bound: &'a [IpAddr],
-    /// Whether the peer must lie in the tailnet's ranges (off only under the test override).
     pub ranges: bool,
 }
 
-/// Whether `ip` is one of the tailnet's addresses: `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
 pub fn in_tailnet(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(a) => {
@@ -63,8 +54,6 @@ fn denied(reason: Reason, node: Option<&str>) -> Denied {
     Denied { reason, node: node.map(str::to_string) }
 }
 
-/// The node name (without the tailnet suffix) of the peer `peer`, which connected to `local`; or why not. `whois` is
-/// asked only when step 1 holds.
 pub fn admit(
     p: &Policy,
     local: IpAddr,

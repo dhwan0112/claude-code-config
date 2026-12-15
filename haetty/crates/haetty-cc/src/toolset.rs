@@ -1,9 +1,3 @@
-//! What Claude Code has connected for a project folder (stage P5): the MCP servers of its three scopes, the skills,
-//! commands and subagents, the enabled plugins and the hook events. Read from Claude Code's own files, never written
-//! (adding and removing go through `claude mcp`). Only names, scopes and transports are kept: no command line, URL,
-//! header or environment value, which can hold keys. Whether a server connects cannot be known without starting it,
-//! so its state is left to `claude mcp list` (Claude Code 2.1.334 starts every approved server to check it).
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -12,8 +6,6 @@ use crate::winpath::same_folder_with_or_without_prefix;
 
 pub use haetty_proto::query::{Scope, Server, Toolset};
 
-/// Claude Code's configuration folder and its `.claude.json`: `CLAUDE_CONFIG_DIR` when set, else `~/.claude` and
-/// `~/.claude.json` ([`Places::of`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Places {
     pub config_dir: PathBuf,
@@ -26,10 +18,6 @@ impl Places {
         Places::of(var("CLAUDE_CONFIG_DIR"), var("HOME"), var("USERPROFILE"), cfg!(windows))
     }
 
-    /// From the values of `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE`: `CLAUDE_CONFIG_DIR` itself, with
-    /// `.claude.json` inside it; else the home folder's `.claude` and `.claude.json`. The home folder on Windows is
-    /// `USERPROFILE` (Claude Code's documented `~`), `HOME` only without one, an empty value counting as missing; on
-    /// Unix `HOME`, else `USERPROFILE`, and none when the one taken is empty.
     pub fn of(
         config: Option<OsString>,
         home: Option<OsString>,
@@ -47,17 +35,14 @@ impl Places {
     }
 }
 
-/// Whether two paths name one folder or file: equal as paths, or on Windows in another spelling (`crate::winpath`).
 fn same_place(a: &Path, b: &Path) -> bool {
     a == b || same_folder_with_or_without_prefix(a, &b.to_string_lossy())
 }
 
-/// The git top folder of `dir` (a `.git` folder or file), else `dir`.
 pub fn project_root(dir: &Path) -> PathBuf {
     dir.ancestors().find(|d| d.join(".git").exists()).unwrap_or(dir).to_path_buf()
 }
 
-/// `dir` and its parents up to `root` (`dir` first).
 fn up_to<'a>(dir: &'a Path, root: &'a Path) -> impl Iterator<Item = &'a Path> {
     let mut done = false;
     dir.ancestors().take_while(move |d| {
@@ -100,14 +85,11 @@ fn servers_of(map: Option<&Json>, scope: Scope, out: &mut Vec<Server>) {
     }
 }
 
-/// The `SKILL.md` files one level under `dir`.
 fn skills_in(dir: &Path) -> usize {
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     rd.flatten().filter(|e| e.path().join("SKILL.md").is_file()).count()
 }
 
-/// Markdown files under `dir`, at most `depth` folders down; `agent`: only those whose front matter has a name and a
-/// description (Claude Code skips the others).
 fn markdown_in(dir: &Path, depth: usize, agent: bool) -> usize {
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     let mut n = 0;
@@ -134,7 +116,6 @@ fn is_agent(p: &Path) -> bool {
     has("name") && has("description")
 }
 
-/// Reads what Claude Code has connected for the folder `dir` (a tab's folder).
 pub fn scan(places: &Places, dir: &Path) -> Toolset {
     let root = project_root(dir);
     let mut t = Toolset { root: root.clone(), ..Toolset::default() };

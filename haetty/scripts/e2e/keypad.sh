@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: the keypad's bytes in a tab (02649c6). With Num Lock off the keypad's 2, 8, 4, 6, 7, 1, 9, 3, 0, the
-# decimal key and 5 are Down, Up, Left, Right, Home, End, Page Up, Page Down, Insert, Delete and Begin, and a tab gets
-# the navigation key's bytes (before 02649c6: nothing, the physical key was a digit without text). With Num Lock on
-# they are digits, in the normal keypad mode (DECKPNM) and in the application keypad mode (DECKPAM, ESC =), as before
-# 02649c6 (measured with 837457d's build: the same bytes). The keypad's 5 with Num Lock off (KP_Begin) sends nothing,
-# as before: winit 0.30.13 gives that keysym no named key on X11 and Wayland (Windows: Clear, so Begin there). The
-# keys go through the X server (xdotool, XTest) with its Num Lock state, so winit's own keysym lookup decides.
-# usage: keypad.sh
 . "$(dirname "$0")/lib.sh"
 haetty_claude_isolated
 W=$HAETTY_RUN/keypad; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/cfg $W/k; chmod 700 $W/rt
@@ -22,7 +14,6 @@ for i in $(seq 1 50); do [ -e $W/k/ready ] && break; sleep 0.2; done
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 [ -e $W/k/ready ] && ok "the recording program runs in the tab" || bad "start" "no $W/k/ready"
 echo "INFO window: $(tr '\0' ' ' < /proc/$GP/cmdline | cut -c1-120)"
-# One key, then z as a fence; the bytes between two fences are that key's. Prints them as hex (empty: nothing).
 sent() {
   local before after
   before=$(stat -c %s $W/k/keys.bin 2>/dev/null || echo 0)

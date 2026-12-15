@@ -1,90 +1,49 @@
-//! Application shortcuts (DESIGN.md §3.11): actions, key chords, the default
-//! bindings and `keybind = CHORD=ACTION` lines from the config file.
-//! Defaults avoid everything Claude Code binds (its interactive-mode
-//! reference): plain Ctrl+letters, Alt+M/P/T/O/Y/B/F/D/V, Shift+Tab, Tab, Esc.
-
 use std::fmt;
 
-/// Something the window can do; every action is in the command palette.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     NewTab,
     CloseTab,
     NextTab,
     PreviousTab,
-    /// 1-based tab number.
     GotoTab(u8),
     CommandPalette,
     Paste,
-    /// The selection to the clipboard (nothing without one).
     Copy,
-    /// Save the open tabs as the tab set "saved".
     SaveTabs,
-    /// Open the tabs of the set "saved".
     OpenSavedTabs,
-    /// Open the tabs of the previous run (set "previous").
     OpenPreviousTabs,
-    /// Claude Code tabs: the last edit's diff over the screen.
     DiffView,
-    /// Claude Code tabs: the status panel on the right.
     StatusPanel,
     StatusPanelWider,
     StatusPanelNarrower,
-    /// Attach the daemon's sessions that no window shows (a crashed GUI).
     AttachDetached,
-    /// Read the config file again and apply its theme and colours to every
-    /// tab (also done when the window gets focus and the file changed).
     ReloadConfig,
-    /// Give the active tab a name of one's own (empty: the automatic name).
     RenameTab,
-    /// Pick one of the last 20 closed tabs to open again.
     ReopenClosedTab,
-    /// Take the active tab out of the window; its session keeps running
-    /// (`AttachDetached` brings it back).
     DetachTab,
-    /// The active tab in a window of its own (stage PT).
     MoveTabToNewWindow,
-    /// The active tab's message queue emptied and further messages refused (stage PT).
     StopMessages,
     ReceiveMessages,
-    /// Orchestrator (DESIGN.md §8): a task → a worker tab in a worktree.
     NewTask,
-    /// A task on another machine (stage R7): its host, then its title; the tab that opens runs `haetty task new --host`.
     NewTaskOnHost,
-    /// Send a message to the active worker (as a program, when it is ready).
     MessageWorker,
-    /// `git worktree remove` for a task whose worker is closed.
     RemoveTaskWorktree,
-    /// The note line for a correction (stage PL).
     NoteCorrection,
-    /// The Lessons overlay (stage PL).
     Lessons,
-    /// Allow or stop observe-only readers (`haetty screen`, `haetty events`)
-    /// for the active tab (DESIGN.md §6.1).
     ToggleObserve,
-    /// `inline-diff`: Claude Code's edit blocks side by side, or as Claude Code draws them (stage PD).
     ToggleInlineDiff,
-    /// The settings panel (DESIGN.md §2.4): open or close.
     Settings,
-    /// The settings panel at its Updates group (stage PU).
     Updates,
-    /// Every tab's agents in one list, the tab that waited longest first; Enter goes to its tab (stage PH, H3).
     AllAgents,
-    /// The session browser (stage P4): Claude Code's conversations from their transcripts.
     Sessions,
-    /// The Connections screen (stage P5): Claude Code's MCP servers, skills, subagents and hooks for the tab's project.
     Connections,
-    /// The Hosts screen (stage P6): the hosts of `~/.ssh/config` and the Tailscale devices; Enter connects in a new tab.
     Hosts,
-    /// The Processes overlay (stage TM): the active tab's session's processes, `x` ends the selected one.
     Processes,
-    /// The docked sidebar takes the keyboard (↑/↓, ←/→, Enter, Esc); over a narrow window it opens over the terminal
-    /// (stage PI, I2).
     FocusSidebar,
 }
 
 impl Action {
-    /// Config-file name (`keybind = ctrl+shift+t=new_tab`).
     pub fn name(self) -> String {
         match self {
             Action::NewTab => "new_tab".into(),
@@ -129,7 +88,6 @@ impl Action {
         }
     }
 
-    /// Palette label.
     pub fn label(self) -> String {
         match self {
             Action::NewTab => "New tab".into(),
@@ -224,7 +182,6 @@ impl Action {
         })
     }
 
-    /// Every action, in palette order.
     pub fn all() -> Vec<Action> {
         let mut v = vec![
             Action::NewTab,
@@ -273,8 +230,6 @@ impl Action {
     }
 }
 
-/// A key with modifiers. `key` is the key without modifiers, lower case:
-/// a character (`t`, `1`, `-`) or a name (`tab`, `insert`, `enter`, `f5`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Chord {
     pub ctrl: bool,
@@ -307,7 +262,6 @@ impl Chord {
 }
 
 impl fmt::Display for Chord {
-    /// Display form for the palette: `Ctrl+Shift+T`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut parts = vec![];
         if self.ctrl {
@@ -350,30 +304,19 @@ impl Default for Keymap {
             b(&format!("alt+{n}"), Action::GotoTab(n));
         }
         b("ctrl+shift+p", Action::CommandPalette);
-        // Ctrl+, opens the settings, as in many editors. Claude Code binds no Ctrl+comma; a program that wants it:
-        // `keybind = ctrl+,=unbind` (README, "Settings").
         b("ctrl+,", Action::Settings);
-        // Claude Code binds Ctrl+D (exit) and Ctrl+S (stash), not these.
         b("ctrl+shift+d", Action::DiffView);
         b("ctrl+shift+s", Action::StatusPanel);
-        // Claude Code binds Ctrl+A (line start), not this.
         b("ctrl+shift+a", Action::AllAgents);
-        // Claude Code binds Ctrl+O (transcript view), not this.
         b("ctrl+shift+o", Action::Sessions);
         b("ctrl+shift+k", Action::Processes);
-        // Claude Code binds Ctrl+E (line end), not this.
         b("ctrl+shift+e", Action::FocusSidebar);
-        // Claude Code binds Ctrl+R (history search), not this.
         b("ctrl+shift+r", Action::RenameTab);
-        // Claude Code binds Ctrl+N (next history line), not this.
         b("ctrl+shift+n", Action::NoteCorrection);
-        // Claude Code binds Ctrl+C (interrupt), not this.
         b("ctrl+shift+c", Action::Copy);
         b("ctrl+shift+v", Action::Paste);
         b("shift+insert", Action::Paste);
-        b("paste", Action::Paste); // a keyboard's Paste key
-                                   // Windows Terminal convention; on Linux plain Ctrl+V reaches the
-                                   // application (Claude Code pastes images with it).
+        b("paste", Action::Paste);
         if cfg!(windows) {
             b("ctrl+v", Action::Paste);
         }
@@ -382,7 +325,6 @@ impl Default for Keymap {
 }
 
 impl Keymap {
-    /// Applies `keybind` values: `CHORD=ACTION` or `CHORD=unbind`.
     pub fn apply(&mut self, value: &str) -> Result<(), String> {
         let (chord, action) = value.rsplit_once('=').ok_or_else(|| format!("keybind {value:?}: want CHORD=ACTION"))?;
         let chord = Chord::parse(chord).ok_or_else(|| format!("keybind {value:?}: bad key {chord:?}"))?;
@@ -399,7 +341,6 @@ impl Keymap {
         self.binds.iter().find(|(c, _)| c == chord).map(|(_, a)| *a)
     }
 
-    /// First chord bound to `a` (for hints and the palette).
     pub fn chord_for(&self, a: Action) -> Option<&Chord> {
         self.binds.iter().find(|(_, x)| *x == a).map(|(c, _)| c)
     }
@@ -417,7 +358,6 @@ mod tests {
         assert_eq!(k.action(&ch("Ctrl+Shift+T")), Some(Action::NewTab));
         assert_eq!(k.action(&ch("alt+3")), Some(Action::GotoTab(3)));
         assert_eq!(k.action(&ch("ctrl+shift+tab")), Some(Action::PreviousTab));
-        // Claude Code's own keys stay free.
         assert_eq!(k.action(&ch("ctrl+shift+d")), Some(Action::DiffView));
         assert_eq!(k.action(&ch("ctrl+shift+r")), Some(Action::RenameTab));
         assert_eq!(k.action(&ch("ctrl+r")), None);

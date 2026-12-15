@@ -1,8 +1,3 @@
-//! Claude Code integration (DESIGN.md §3.13): the `--settings` injected into
-//! Claude Code tabs, the `hook` and `statusline` reporters, the per-session
-//! state the daemon keeps from them, edit snapshots and diffs, resume.
-//! No GUI code; used by the daemon and the GUI.
-
 pub mod agents;
 pub mod convo;
 pub mod correct;

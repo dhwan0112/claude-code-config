@@ -1,7 +1,3 @@
-//! The last answers by machine and folder (stage R4, the person's condition of 2026-12-07): a tab that has no
-//! answer of its own yet shows the last one given for its folder, and its own answer replaces it (decision 5's way,
-//! for the sidebar sections R3 moved to the daemons: Tools, the git line, Lessons).
-
 use super::app_lessons::LessonsState;
 use super::Win;
 use crate::sidebar::GitSummary;
@@ -18,11 +14,9 @@ pub(super) struct Last {
     tools: HashMap<Place, Arc<Toolset>>,
     git: HashMap<Place, (GitSummary, Option<String>)>,
     lessons: HashMap<Place, LessonsState>,
-    /// Each host's last conversation list and when it came (Unix ms).
     convos: HashMap<String, (Index, u64)>,
 }
 
-/// The file a host's last conversation list is kept in, beside the local one (`conversations-on-HOST.idx`).
 pub(super) fn convos_file(host: &str) -> PathBuf {
     let name: String =
         host.chars().map(|c| if c.is_ascii_alphanumeric() || "-_.@".contains(c) { c } else { '_' }).collect();
@@ -34,7 +28,6 @@ impl Win {
         Some((self.host_of(i), self.tabs.get(i)?.place()?))
     }
 
-    /// Tab `i`'s Tools and git line from the last answers for its folder, where it has none yet.
     pub(super) fn fill_from_last(&mut self, i: usize) {
         let Some(at) = self.last_place(i) else { return };
         let t = &mut self.tabs[i];
@@ -61,12 +54,10 @@ impl Win {
         }
     }
 
-    /// The lessons last shown for tab `i`'s folder, for a tab that has none yet.
     pub(super) fn last_lessons(&self, i: usize) -> Option<LessonsState> {
         self.last.lessons.get(&self.last_place(i)?).cloned()
     }
 
-    /// A host's conversation list as it came: kept, and saved for the next start.
     pub(super) fn keep_host_convos(&mut self, host: &str, idx: Index) {
         if let Err(e) = idx.save(&convos_file(host)) {
             log::warn!("sessions: the list of {} not saved: {e}", crate::hosts::short(host));
@@ -74,8 +65,6 @@ impl Win {
         self.last.convos.insert(host.to_string(), (idx, super::now_ms()));
     }
 
-    /// The hosts whose conversations the browser shows: those answered before (here or in a saved list) among the
-    /// hosts with `ssh-host.NAME.daemon = yes`, with their lists and when they came.
     pub(super) fn host_convos(&mut self) -> Vec<(String, Index, u64)> {
         let hosts: Vec<String> = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
         let mut out = vec![];

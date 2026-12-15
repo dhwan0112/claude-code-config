@@ -1,7 +1,3 @@
-//! `haetty ps [--json] [SESSION]` (stage TM): the processes of the running sessions of the local daemon, asked of it
-//! as Control (the person's own command line gets command lines; the MCP tool and Observe never do). Nothing is
-//! read until the command runs.
-
 use haetty_proto::query::{Answer, ProcessRow, Query};
 use haetty_proto::wire::{SessionInfo, SessionState};
 use haetty_proto::{Client, ConnectError, Role};

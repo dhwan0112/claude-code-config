@@ -1,11 +1,3 @@
-//! Windows: `haetty sessions --json` over made-up transcripts in a `.claude` folder inside the run directory (the
-//! PW3 merge's `daf2d50`, never run on Windows). A transcript that names no folder is listed in the project of its
-//! transcript folder's newest conversation, with a drive path, a Hangul folder and a UNC path; alone in its folder
-//! it keeps the folder's name. And which `.claude` haetty reads when `HOME` (Git Bash sets it, and Claude Code's own
-//! shell on Windows is Git Bash) and `USERPROFILE` name different folders: `haetty sessions`, `haetty tokens` and
-//! the daemon's Connections and conversation list all take `CLAUDE_CONFIG_DIR`, else `USERPROFILE`'s (the
-//! documented `~` of Claude Code on Windows), and `HOME`'s only without a `USERPROFILE`. Which one Claude Code
-//! itself uses when the two differ is not known from a run here.
 #![cfg(windows)]
 
 mod common;
@@ -39,7 +31,6 @@ fn without_folder() -> String {
     line(obj([("type", s("summary")), ("summary", s("cut short")), ("leafUuid", s("x"))]))
 }
 
-/// Writes `<home>\.claude\projects\<folder>\<id>.jsonl`.
 fn transcript(home: &Path, folder: &str, id: &str, text: &str) {
     let dir = home.join(".claude").join("projects").join(folder);
     std::fs::create_dir_all(&dir).unwrap();
@@ -67,7 +58,6 @@ fn ran(c: &mut Command) -> (Option<i32>, String, String) {
     (o.status.code(), text(&o.stdout), text(&o.stderr))
 }
 
-/// `haetty sessions --json`: the projects folder it read and each conversation's id and project.
 fn listed(c: &mut Command) -> (PathBuf, Vec<(String, String)>) {
     let (code, out, err) = ran(c.args(["sessions", "--json"]));
     assert_eq!(code, Some(0), "{out} {err}");
@@ -115,8 +105,6 @@ fn a_transcript_without_a_folder_is_listed_in_its_project_with_windows_paths() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// What one Claude Code folder holds: a transcript of the project `C:\w\p` and a user MCP server in its
-/// `.claude.json` (inside the folder for `CLAUDE_CONFIG_DIR`, beside its `.claude` for a home folder).
 fn claude_folder(at: &Path, config: bool, id: &str, server: &str) {
     let (projects, json) = if config {
         (at.join("projects"), at.join(".claude.json"))
@@ -129,8 +117,6 @@ fn claude_folder(at: &Path, config: bool, id: &str, server: &str) {
     std::fs::write(json, format!(r#"{{"mcpServers":{{"{server}":{{"command":"x"}}}}}}"#)).unwrap();
 }
 
-/// What each reader saw with only `env` of the three variables: `haetty sessions`' projects folder and ids, the
-/// transcript `haetty tokens` took, and a daemon's Connections (its user MCP servers) and conversation list.
 #[derive(Debug, PartialEq)]
 struct Seen {
     sessions: (PathBuf, Vec<String>),

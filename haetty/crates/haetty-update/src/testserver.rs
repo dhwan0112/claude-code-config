@@ -1,9 +1,3 @@
-//! TEST ONLY (feature `test-support`): a small HTTPS release server on 127.0.0.1 with the TEST-ONLY certificate
-//! (`tests/TEST-ONLY-server.pem`, signed by `tests/TEST-ONLY-ca.pem`), for the update tests and the end-to-end
-//! scripts (`examples/fake_release_server.rs`). It serves files by path, honours `Range`, and can redirect, answer
-//! late, or break a download off once. It listens on 127.0.0.1 and, where it can, on ::1 with the same port: a
-//! Windows client resolves `localhost` to ::1 first and waits two seconds on a closed port before it tries 127.0.0.1.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -15,13 +9,11 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 
 const CERT: &str = include_str!("../tests/TEST-ONLY-server.pem");
 const KEY: &str = include_str!("../tests/TEST-ONLY-server.key");
-/// The CA the client must trust (`HAETTY_UPDATE_TEST_ROOT`).
 pub const CA_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/TEST-ONLY-ca.pem");
 
 #[derive(Clone, Debug)]
 pub enum Route {
     Bytes(Vec<u8>),
-    /// 302 to this URL.
     Redirect(String),
     Status(u16),
 }
@@ -29,11 +21,8 @@ pub enum Route {
 #[derive(Default)]
 pub struct Knobs {
     pub routes: HashMap<String, Route>,
-    /// Wait this long before every answer.
     pub delay: Duration,
-    /// Break the next full-file answer off after this many body bytes (once).
     pub cut_once: Option<usize>,
-    /// Requests seen (path and the Range header), for the tests.
     pub seen: Vec<(String, Option<String>)>,
 }
 

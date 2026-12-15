@@ -1,18 +1,7 @@
-//! The updater's files in the instance's state folder (`<state>/update/`): when the last check ran and what it
-//! found, and the start guard of a freshly installed version (DESIGN.md §3.17).
-//!
-//! - `check`: `last_ms=`, `failures=`, `latest=` (a newer version found, or empty), `note=` (one line).
-//! - `pending`: written when an update is installed: `new=` (the version folder, or `single`), `previous=`,
-//!   `starts=`. A start of the new version adds one; staying up for [`CONFIRM_AFTER`] removes the file. A start that
-//!   finds a start before it never confirmed rolls back (the new version died within the first seconds).
-//! - `note`: the line the panel shows after an automatic rollback, until the person has seen it.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// Between two checks.
 pub const EVERY: Duration = Duration::from_secs(24 * 3600);
-/// A new version that stays up this long is kept.
 pub const CONFIRM_AFTER: Duration = Duration::from_secs(20);
 
 fn read_kv(p: &Path) -> Vec<(String, String)> {
@@ -65,7 +54,6 @@ impl Check {
         )
     }
 
-    /// When the next check is due (ms since the epoch): a day after the last; after failures 2, 4, then 8 days.
     pub fn next_due_ms(&self) -> u64 {
         if self.last_ms == 0 {
             return 0;
@@ -75,14 +63,10 @@ impl Check {
     }
 }
 
-/// What a start of a freshly installed version does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Start {
-    /// Not an update's first starts: nothing.
     Normal,
-    /// The first start of the new version: confirm it after [`CONFIRM_AFTER`].
     Watch,
-    /// The start before this one did not stay up: go back to `previous`.
     RollBack { new: String, previous: String },
 }
 
@@ -90,12 +74,10 @@ pub fn pending_path(dir: &Path) -> PathBuf {
     dir.join("pending")
 }
 
-/// Written when an update is installed (`new`: the version folder, or `single`).
 pub fn set_pending(dir: &Path, new: &str, previous: &str) -> std::io::Result<()> {
     write_kv(&pending_path(dir), &[("new", new.into()), ("previous", previous.into()), ("starts", "0".into())])
 }
 
-/// At start, for the version `me` (its folder name, or `single`).
 pub fn begin_start(dir: &Path, me: &str) -> Start {
     let p = pending_path(dir);
     let kv = read_kv(&p);
@@ -112,18 +94,14 @@ pub fn begin_start(dir: &Path, me: &str) -> Start {
     Start::Watch
 }
 
-/// The new version stayed up: keep it.
 pub fn confirm(dir: &Path) {
     let _ = std::fs::remove_file(pending_path(dir));
 }
 
-/// The window of version `name` is up (written once the window exists): the restart's watch then knows a quick end
-/// was the window closing (its last tab ended), not a version that cannot start.
 pub fn mark_up(dir: &Path, name: &str) {
     let _ = write_kv(&dir.join("up"), &[("name", name.into())]);
 }
 
-/// Whether version `name` got as far as its window (`mark_up`), and forget the mark.
 pub fn take_up(dir: &Path, name: &str) -> bool {
     let p = dir.join("up");
     let up = read_kv(&p).into_iter().any(|(k, v)| k == "name" && v == name);
@@ -135,7 +113,6 @@ pub fn set_note(dir: &Path, note: &str) {
     let _ = write_kv(&dir.join("note"), &[("note", note.into())]);
 }
 
-/// The rollback note, once.
 pub fn take_note(dir: &Path) -> Option<String> {
     let p = dir.join("note");
     let kv = read_kv(&p);
@@ -160,7 +137,6 @@ mod tests {
         c.note = "a\nb".into();
         c.save(&d).unwrap();
         assert_eq!(Check::load(&d), Check { note: "a b".into(), ..c });
-        // Start guard: first start watched, a second unconfirmed start rolls back; a confirmed one is normal.
         set_pending(&d, "0.4.0-aaaaaaaaaaaa", "0.3.2-bbbbbbbbbbbb").unwrap();
         assert_eq!(begin_start(&d, "0.3.2-bbbbbbbbbbbb"), Start::Normal);
         assert_eq!(begin_start(&d, "0.4.0-aaaaaaaaaaaa"), Start::Watch);

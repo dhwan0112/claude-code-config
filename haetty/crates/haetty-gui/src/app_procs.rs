@@ -1,8 +1,3 @@
-//! The Processes overlay in the window (stage TM, design/16 §16.5): opened by the palette, its key or the sidebar's
-//! line, it asks the daemon of the active tab's machine for the session's processes once a second while it is open and
-//! never otherwise; `x` asks the same daemon to end the selected one, as the person's own key (`Origin::Human`). A child
-//! of `app.rs` (it reaches `Win`'s fields); the model and the drawing are `crate::procview`.
-
 use std::time::{Duration, Instant};
 
 use haetty_proto::query::{ProcessRow, Query};

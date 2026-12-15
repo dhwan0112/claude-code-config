@@ -35,19 +35,8 @@ pub(crate) fn spawn(spec: &CommandSpec, size: PtySize) -> io::Result<Spawned> {
     }
 
     let child = pair.slave.spawn_command(cmd).map_err(err)?;
-    // Close the slave side in the parent, or the master never sees EOF after
-    // the child exits.
     drop(pair.slave);
 
-    // Our own reader and writer on copies of the master descriptor, not
-    // portable-pty's: its writer writes "\n" and EOF in `Drop` with a
-    // blocking `write_all`, which never returns once the child is gone and
-    // left its input queue full (a closed session kept its writer thread,
-    // stage P1). The master is non-blocking; both wait in `poll` on it and
-    // on the close pipe, whose write end the control holds: when the control
-    // is dropped (the session ended), a waiting read returns end-of-file and
-    // a waiting write fails, the master's last descriptor closes and the
-    // kernel hangs up the child's terminal.
     let mfd = pair.master.as_raw_fd().ok_or_else(|| err("the PTY master has no descriptor"))?;
     let (close_r, close_w) = close_pipe()?;
     let close_r = Arc::new(close_r);
@@ -76,7 +65,6 @@ fn dup_cloexec(fd: RawFd) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(n) })
 }
 
-/// O_NONBLOCK on the master's open file (shared by all its copies).
 fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     // SAFETY: F_GETFL / F_SETFL on our own open descriptor.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
@@ -86,7 +74,6 @@ fn set_nonblocking(fd: RawFd) -> io::Result<()> {
     Ok(())
 }
 
-/// (read end, write end), both close-on-exec.
 fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     let mut p = [0 as RawFd; 2];
     // SAFETY: pipe2 fills `p` with two new descriptors on success.
@@ -97,8 +84,6 @@ fn close_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     Ok(unsafe { (OwnedFd::from_raw_fd(p[0]), OwnedFd::from_raw_fd(p[1])) })
 }
 
-/// Waits until `fd` is ready for `events` (or has an error or hangup to
-/// report) — `true` — or the close pipe's write end is gone — `false`.
 fn wait_ready(fd: &OwnedFd, events: libc::c_short, closed: &OwnedFd) -> io::Result<bool> {
     let mut p = [
         libc::pollfd { fd: fd.as_raw_fd(), events, revents: 0 },
@@ -135,7 +120,7 @@ impl io::Read for MasterReader {
                 io::ErrorKind::Interrupted => {}
                 io::ErrorKind::WouldBlock => {
                     if !wait_ready(&self.fd, libc::POLLIN, &self.closed)? {
-                        return Ok(0); // the session ended
+                        return Ok(0);
                     }
                 }
                 _ => return Err(e),
@@ -179,10 +164,7 @@ impl io::Write for MasterWriter {
 
 struct UnixControl {
     master: Box<dyn MasterPty + Send>,
-    /// Sends the child SIGHUP (portable-pty's `ChildKiller`).
     killer: std::sync::Mutex<Box<dyn portable_pty::ChildKiller + Send + Sync>>,
-    /// The close pipe's write end: dropped with the control, it releases the
-    /// reader and the writer.
     _close: OwnedFd,
 }
 
@@ -196,9 +178,6 @@ impl PtyControl for UnixControl {
     fn hangup(&self) {
         let mut k = self.killer.lock().unwrap_or_else(|p| p.into_inner());
         let _ = k.kill();
-        // Discard what the child never read. A write waiting for room also
-        // ends when the control is dropped (the close pipe); this flush only
-        // spares the child a queue of stale input.
         if let Some(fd) = self.master.as_raw_fd() {
             // SAFETY: tcflush on our own open master descriptor.
             unsafe { libc::tcflush(fd, libc::TCIOFLUSH) };
@@ -243,7 +222,6 @@ mod tests {
         spawn(&spec, PtySize { cols: 80, rows: 24, pixel_width: 0, pixel_height: 0 }).unwrap()
     }
 
-    /// Output still arrives and input still reaches the child.
     #[test]
     fn input_and_output_pass() {
         let s = sh("stty -echo; read l; echo got-$l");
@@ -261,18 +239,11 @@ mod tests {
         child.wait().unwrap();
     }
 
-    /// The regression of stage P1: a write blocked on a child that never
-    /// reads — here a child already gone — and the writer's drop return once
-    /// the session's control is dropped. With portable-pty's writer both
-    /// blocked for good (`closed_sessions_leave_no_threads` kept a writer
-    /// thread).
     #[test]
     fn dropped_control_releases_a_blocked_writer() {
         let s = sh("stty raw -echo; echo ready; exec sleep 30");
         let mut child = s.child;
         let mut w = s.writer;
-        // Raw mode first: a canonical-mode terminal discards input it has no
-        // room for instead of making the writer wait.
         let mut r = s.reader;
         let mut seen = Vec::new();
         let mut buf = [0u8; 256];
@@ -287,7 +258,6 @@ mod tests {
             drop(w);
             let _ = tx.send(res);
         });
-        // The writer fills the child's input queue and waits.
         assert!(rx.recv_timeout(Duration::from_millis(500)).is_err(), "the write did not wait");
         child.kill().unwrap();
         child.wait().unwrap();
@@ -298,9 +268,6 @@ mod tests {
         drop(r);
     }
 
-    /// A read waiting on a child that prints nothing returns end-of-file once
-    /// the control is dropped, and the child then gets its hangup (the last
-    /// master descriptor closes).
     #[test]
     fn dropped_control_releases_the_reader_and_hangs_up() {
         let s = sh("exec sleep 30");
@@ -312,7 +279,7 @@ mod tests {
             let n = loop {
                 match r.read(&mut buf) {
                     Ok(0) | Err(_) => break 0,
-                    Ok(_) => {} // the shell's start-up output, if any
+                    Ok(_) => {}
                 }
             };
             drop(r);

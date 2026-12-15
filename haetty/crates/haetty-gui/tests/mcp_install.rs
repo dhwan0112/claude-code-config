@@ -1,10 +1,3 @@
-//! Windows: `haetty mcp install` / `uninstall` (stage P5's Windows lines, PW4), with a recording fake claude first on
-//! `PATH` (never the real one): the line `--print` shows is pasted into cmd, Windows PowerShell 5.1, PowerShell 7 and
-//! Git Bash (each hidden) and must start claude with the same arguments in all of them, also when haetty's own path
-//! has a space or Hangul; Enter runs `claude.exe` and an npm-style `claude.cmd` with those arguments; the program
-//! named is the `haetty.exe` on `PATH` behind the install's `current` junction and never a `\\?\` path; and in a tab
-//! (the proxy folder's console `haetty.exe` in a terminal of its own, no window) Enter reaches the question.
-
 #![cfg(windows)]
 
 mod common;
@@ -25,7 +18,6 @@ fn system() -> PathBuf {
     std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
 }
 
-/// `PATH` for a run: `first`, then the system's folders (no other claude and no other haetty can be on it).
 fn path_of(first: &[&Path]) -> OsString {
     let system = system();
     let dirs = first.iter().map(|p| p.to_path_buf()).chain([system.join("System32"), system.clone()]);
@@ -54,7 +46,6 @@ fn haetty(exe: &Path, state: &Path, path: &OsString) -> Command {
     c
 }
 
-/// `exe mcp ARGS` with `input` on its standard input; both outputs are pipes (a windowed program writes there).
 fn mcp(mut c: Command, args: &[&str], input: &str) -> Ran {
     c.arg("mcp").args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().expect("haetty mcp");
@@ -66,7 +57,6 @@ fn mcp(mut c: Command, args: &[&str], input: &str) -> Ran {
     Ran { code, out: String::from_utf8(out).expect("UTF-8 output"), err: String::from_utf8_lossy(&err).into_owned() }
 }
 
-/// What the fake claude recorded (its arguments, one per line) since `args` was last removed.
 fn recorded(args: &Path) -> Option<Vec<String>> {
     let text = std::fs::read_to_string(args).ok()?;
     let _ = std::fs::remove_file(args);
@@ -78,7 +68,6 @@ fn install_args(scope: &str, exe: &Path) -> Vec<String> {
     ["mcp", "add", "--scope", scope, NAME, "-e", "HAETTY_INSTANCE=dev", "--", &exe, "mcp"].map(String::from).into()
 }
 
-/// Runs `line` as a person who pasted it into `shell` would; the shell's own output for a failure's message.
 fn pasted(shell: &str, program: &Path, line: &str, dir: &Path, path: &OsString) -> String {
     let work = dir.join(format!("paste-{shell}"));
     std::fs::create_dir_all(haetty_testkit::check(&work)).unwrap();
@@ -293,8 +282,6 @@ fn the_program_named_is_the_one_on_path_and_never_a_verbatim_path() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// In a tab `haetty` is the proxy folder's console program, which starts the windowed `haetty.exe` without the
-/// terminal as its input: the question must still get the person's Enter.
 #[test]
 fn enter_in_a_tab_reaches_the_question() {
     let built = bin();

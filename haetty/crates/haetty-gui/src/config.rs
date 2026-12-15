@@ -1,51 +1,22 @@
-//! Settings. Each key can be given on the command line as `--KEY VALUE` or
-//! `--KEY=VALUE`, or in the config file (Linux `$XDG_CONFIG_HOME/haetty/config`,
-//! Windows `%APPDATA%\haetty\config`) as `key = value` lines like Ghostty's,
-//! `#` comments; the command line wins. `keybind = CHORD=ACTION` (file only)
-//! changes shortcuts (`crate::keymap`). Bad lines are skipped and logged.
-//!
-//! The keys, their types, ranges, defaults and texts are [`SETTINGS`] — the one
-//! place they are described: the parser checks values with [`Setting::check`],
-//! the settings panel (`settings.rs`) lists them, and `haetty --help` and
-//! README.md's table are generated from it (a unit test fails when README.md
-//! differs).
-//!
-//! The colour keys and theme files use Ghostty's theme file format; they are
-//! applied after the theme wherever they stand in the file.
-
 use std::path::Path;
 
 use haetty_core::theme::{self, Theme};
 
-/// Colour of the padding around the grid (Ghostty's `window-padding-color`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaddingColor {
-    /// The terminal's default background.
     Background,
-    /// The background of the nearest cell. Vertically (top/bottom padding)
-    /// this is skipped on the primary screen when the nearest row has a cell
-    /// with the default background or a powerline glyph.
     Extend,
-    /// Like `Extend`, without the heuristics.
     ExtendAlways,
 }
 
-/// Window decorations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decorations {
-    /// `Native` where the system can colour its title bar to the theme,
-    /// `Integrated` where it cannot ([`Decorations::effective`]).
     Auto,
-    /// The platform's title bar and frame (coloured to match on Windows 11).
     Native,
-    /// haetty's own title row (`titlebar.rs`): the tab bar row with the
-    /// window buttons; Linux only for now (Windows: `Native`).
     Integrated,
-    /// No title bar or frame.
     None,
 }
 
-/// The window system a window runs on, for [`Decorations::effective`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowSystem {
     Windows,
@@ -54,12 +25,6 @@ pub enum WindowSystem {
 }
 
 impl Decorations {
-    /// What the setting means on `ws` (DESIGN.md §3.12). `Auto`: native where
-    /// the title bar takes the theme's colour — Windows 11 (DWM caption and
-    /// border colours) and X11 (the window manager draws it; GNOME's mutter
-    /// follows `_GTK_THEME_VARIANT=dark`) — integrated on Wayland, where winit
-    /// draws its own Adwaita frame with fixed colours. `Integrated` is not
-    /// implemented on Windows yet (snap layouts): native there.
     pub fn effective(self, ws: WindowSystem) -> Decorations {
         match (self, ws) {
             (Decorations::Auto, WindowSystem::Wayland) => Decorations::Integrated,
@@ -70,68 +35,47 @@ impl Decorations {
     }
 }
 
-/// The settings button (`settings-button`, DESIGN.md §2.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsButton {
-    /// Claude Code tabs: always, in the status row's last column; other tabs: drawn over the last cell only while the
-    /// pointer is near the bottom-right corner.
     Auto,
-    /// As `Auto` in Claude Code tabs; other tabs draw it too whenever the pointer is in the window.
     Always,
-    /// No button (the shortcut and the palette entry stay).
     Never,
 }
 
-/// The diff overlay's layout (`diff-view`, DESIGN.md §13.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffViewSetting {
-    /// Side by side from `diff-split-cols` columns on, else stacked.
     Auto,
     Split,
     Stacked,
 }
 
-/// The login shell of an SSH host, which runs the command that starts `haetty bridge` there
-/// (`ssh-host.NAME.shell`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RemoteShell {
-    /// sh, bash, zsh and the like: Linux, macOS, an MSYS or Cygwin sshd.
     #[default]
     Posix,
-    /// `cmd.exe`: Windows' own OpenSSH server without a `DefaultShell`.
     Cmd,
-    /// Windows PowerShell or PowerShell 7 as Windows' own OpenSSH server's `DefaultShell`.
     PowerShell,
 }
 
-/// One SSH host's settings (stage P6); empty: not set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub dir: String,
     pub command: String,
-    /// `ssh-host.NAME.daemon = yes` (decision 17, default no): haetty may start `haetty bridge` there.
     pub daemon: bool,
-    /// `ssh-host.NAME.shell` (default posix).
     pub shell: RemoteShell,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
-    /// Minimum padding left/right and top/bottom, logical pixels.
     pub window_padding_x: f64,
     pub window_padding_y: f64,
     pub padding_balance: bool,
     pub padding_color: PaddingColor,
     pub decorations: Decorations,
-    /// Bytes ([`haetty_core::SessionConfig::scrollback_limit`]).
     pub scrollback_limit: usize,
-    /// Reopen the previous run's tabs (tab set "previous") at start.
     pub restore_tabs: bool,
-    /// `restore-claude = resume`: a restored shell tab resumes the conversation that ran in it (stage PH, H1).
     pub restore_claude: bool,
-    /// `restore-claude-args = saved`: a resumed `claude` gets the arguments it was started with.
     pub restore_claude_args: bool,
-    /// The sidebar (stage PH, H2): `sidebar = auto`, its width, the window width it docks from, the sections shown.
     pub sidebar_auto: bool,
     pub sidebar_width: u16,
     pub sidebar_min_cols: u16,
@@ -139,68 +83,37 @@ pub struct Config {
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
     pub sidebar_log: bool,
-    /// New tabs start observable (DESIGN.md §6.1).
     pub observe_new_tabs: bool,
-    /// Worker tabs start observable (`observe-workers`, DESIGN.md §8.1).
     pub observe_workers: bool,
-    /// The status panel shows the tokens of the tab and of each worker (`token-status`, DESIGN.md §8.3).
     pub token_status: bool,
-    /// The share of a worker's context (percent of `context_window`) past which its tab shows a dim `/clear`; 0 is off.
     pub clear_hint: u8,
-    /// Saving mode (`saving-mode`): Claude Code sessions start with the output limits of `SAVING_ENV`.
     pub saving_mode: bool,
-    /// The context window in tokens, for `clear_hint`.
     pub context_window: u64,
-    /// Claude Code tabs get haetty's hooks and status line.
     pub claude_integration: bool,
-    /// `shell-integration = auto`: a zsh or bash tab keeps the `claude` proxy first on `PATH` (DESIGN.md §13.8).
     pub shell_integration: bool,
-    /// `ide-integration = true`: haetty acts as Claude Code's editor in new tabs (DESIGN.md §13.9).
     pub ide_integration: bool,
-    /// `program-status = on`: new tabs answer OSC 7501's probe and mark an SSH tab from its program's record
-    /// (stage T1·P-R1, docs/upstream/rex-program-status.md §4).
     pub program_status: bool,
-    /// What a finished mouse selection is copied to (`copy-on-select`).
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
-    /// Characters that end a word for a double click, besides whitespace.
     pub selection_word_chars: String,
-    /// The orchestrator's worker command (DESIGN.md §8.1).
     pub worker_command: String,
-    /// Per SSH host (stage P6): `ssh-host.NAME.dir` and `ssh-host.NAME.command`, by host name.
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub notifications: bool,
-    /// `theme =`: a name or a path ([`theme::find`]).
     pub theme: String,
-    /// Colour keys (`palette`, `background`, …) in the order given, applied
-    /// after the theme.
     pub colors: Vec<(String, String)>,
-    /// 1–21 (Ghostty's `minimum-contrast`; 1 = off).
     pub minimum_contrast: f32,
-    /// The terminal engine of new tabs (DESIGN.md §10.4).
     pub engine: haetty_core::vt::EngineKind,
-    /// `font-family` (`--font`): `None` is the platform's defaults (`font.rs`).
     pub font_family: Option<String>,
-    /// `font-size`, points (4–96).
     pub font_size: f64,
     pub settings_button: SettingsButton,
-    /// Stage PU (DESIGN.md §3.17): look for a newer release once a day.
     pub update_check: bool,
-    /// Where releases are asked for; empty: the GitHub repository.
     pub update_url: String,
-    /// Older versions kept beside the active one and the rollback target.
     pub update_keep: u8,
-    /// The diff overlay's layout (`diff-view`).
     pub diff_view: DiffViewSetting,
-    /// The width from which `diff-view = auto` shows the diff side by side (`diff-split-cols`).
     pub diff_split_cols: usize,
-    /// Open the diff of a file as soon as Claude Code edits it (`diff-after-edit`).
     pub diff_after_edit: bool,
-    /// Claude Code's edit blocks redrawn side by side in place (`inline-diff = split`; stage PD).
     pub inline_split: bool,
-    /// The program area's width from which the inline diff is drawn (`inline-diff-min-cols`).
     pub inline_min_cols: u16,
-    /// `tailnet-listen`, `tailnet-port` and `tailnet-allow` (stage TS): this machine's daemon on the tailnet.
     pub tailnet: haetty_daemon::tailnet::Settings,
 }
 
@@ -259,7 +172,6 @@ impl Default for Config {
     }
 }
 
-/// The settings panel's groups, in their order (DESIGN.md §2.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Appearance,
@@ -267,10 +179,8 @@ pub enum Group {
     Window,
     Terminal,
     Claude,
-    /// Stage PH: the sidebar (DESIGN.md §13.3).
     Sidebar,
     Advanced,
-    /// Stage PU: first when a newer version is out, else last (`SettingsPanel::new`).
     Updates,
 }
 
@@ -300,69 +210,39 @@ impl Group {
     }
 }
 
-/// A setting's value type, its range and how the panel edits it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
-    /// `true/yes/1`, `false/no/0`.
     Bool,
     Choice(&'static [&'static str]),
-    /// A number in `min..=max`; outside it the file's value is `clamp`ed (as Ghostty does) or rejected. `int`: whole
-    /// numbers only; `_` separators allowed (`scrollback-limit`). `step`: the panel's ←/→.
-    Number {
-        min: f64,
-        max: f64,
-        step: f64,
-        int: bool,
-        clamp: bool,
-    },
-    /// Free text (non-empty unless `empty_ok`).
-    Text {
-        empty_ok: bool,
-    },
-    /// A font family the system has (picked from its monospaced ones); empty = the platform's.
+    Number { min: f64, max: f64, step: f64, int: bool, clamp: bool },
+    Text { empty_ok: bool },
     Font,
-    /// A theme name (built in or in the themes folder) or a path.
     Theme,
-    /// A colour (`#rrggbb`, `rrggbb`, an X11 name); empty = the theme's.
     Color,
-    /// May repeat (`palette`, `keybind`): file only, not in the panel.
     Repeat,
 }
 
-/// When a changed value takes effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum When {
-    /// At once, in every open tab.
     Live,
-    /// Read when the window is made: the next start.
     NextStart,
 }
 
-/// One setting: the one place its key, type, range, default and text are written. The parser checks values with
-/// [`Setting::check`], the settings panel lists them, `haetty --help` and README.md's table are generated from them.
 pub struct Setting {
     pub key: &'static str,
     pub kind: Kind,
-    /// The default as the file writes it; "" when it comes from elsewhere (the theme, the platform).
     pub default: &'static str,
-    /// README's "Default" text when it is not just `default` in backticks.
     pub default_note: Option<&'static str>,
-    /// README's and `--help`'s "Values" text (Markdown).
     pub doc: &'static str,
-    /// The panel's one-line description.
     pub line: &'static str,
     pub group: Group,
     pub when: When,
-    /// Shown in the settings panel. Not: keys that may repeat, the `window-padding` shorthand, and keys that change
-    /// what Claude Code does (`saving-mode`, `worker-command`).
     pub panel: bool,
-    /// `--KEY` on the command line too.
     pub cli: bool,
 }
 
 const BOOL: Kind = Kind::Bool;
 
-/// Ghostty's `selection-word-chars` without the space and tab, which always end a word here.
 pub const DEFAULT_WORD_CHARS: &str = "'\"│`|:;,()[]{}<>$";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,7 +251,6 @@ pub enum CopyOnSelect {
     Primary,
     Both,
 }
-/// No upper limit (`u64`).
 const U64_MAX: f64 = u64::MAX as f64;
 const fn num(min: f64, max: f64, step: f64, int: bool, clamp: bool) -> Kind {
     Kind::Number { min, max, step, int, clamp }
@@ -380,7 +259,6 @@ const fn num(min: f64, max: f64, step: f64, int: bool, clamp: bool) -> Kind {
 const PADDING_DOC: &str = "the same, left/right or top/bottom only";
 const COLOR_DOC: &str = "a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme";
 
-/// Every setting, in the panel's order within each group.
 pub const SETTINGS: &[Setting] = &[
     Setting {
         key: "window-padding",
@@ -1077,13 +955,11 @@ const fn color(key: &'static str, line: &'static str) -> Setting {
     }
 }
 
-/// A value checked against its setting's kind.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Bool(bool),
     Choice(&'static str),
     Number(f64),
-    /// A whole number (`int` kinds), exact.
     Int(u64),
     Text(String),
 }
@@ -1093,8 +969,6 @@ impl Setting {
         SETTINGS.iter().find(|s| s.key == key)
     }
 
-    /// The value checked against the kind and range: the one place they are applied. A clamping number outside its
-    /// range is clamped (the file's rule); [`Setting::check_strict`] rejects it (the panel's).
     pub fn check(&self, value: &str) -> Result<Value, String> {
         let bad = || format!("invalid value {value:?} for {}", self.key);
         Ok(match self.kind {
@@ -1131,7 +1005,6 @@ impl Setting {
         })
     }
 
-    /// A number's text as parsed: trimmed; `_` separators dropped where allowed (`scrollback-limit`, as Ghostty).
     fn number_text(&self, value: &str) -> String {
         let t = value.trim();
         if self.key == "scrollback-limit" {
@@ -1141,7 +1014,6 @@ impl Setting {
         }
     }
 
-    /// [`Setting::check`] without clamping, and with the range in the message: the panel's input.
     pub fn check_strict(&self, value: &str) -> Result<Value, String> {
         if let Kind::Number { min, max, .. } = self.kind {
             match self.number_text(value).parse::<f64>() {
@@ -1156,7 +1028,6 @@ impl Setting {
         self.check(value)
     }
 
-    /// "between 0 and 200", "a whole number from 1000"…
     pub fn range_text(&self) -> String {
         match self.kind {
             Kind::Number { min, max, int, .. } if max >= U64_MAX => {
@@ -1169,7 +1040,6 @@ impl Setting {
         }
     }
 
-    /// README's "Default" cell.
     pub fn shown_default(&self) -> String {
         match self.default_note {
             Some(n) => n.to_string(),
@@ -1178,7 +1048,6 @@ impl Setting {
     }
 }
 
-/// A number as the config file writes it: no `.0` on whole numbers.
 pub fn fmt_num(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         format!("{}", v as i64)
@@ -1195,18 +1064,15 @@ fn fmt_f32(v: f32) -> String {
     }
 }
 
-/// The keys the parser knows, from [`SETTINGS`].
 #[cfg(test)]
 pub fn keys() -> impl Iterator<Item = &'static str> {
     SETTINGS.iter().map(|s| s.key)
 }
 
-/// A key `--KEY` may set.
 pub fn is_cli_key(key: &str) -> bool {
     Setting::find(key).is_some_and(|s| s.cli)
 }
 
-/// The settings as README.md's Markdown table (checked by a test): neighbours with the same text share a row.
 #[cfg(test)]
 pub fn markdown_table() -> String {
     let mut s = String::from("| Key | Values | Default |\n|---|---|---|\n");
@@ -1226,9 +1092,7 @@ pub fn markdown_table() -> String {
     s
 }
 
-/// The settings for `haetty --help`: `--KEY` and the values, one per line.
 pub fn help_lines() -> String {
-    // No Markdown in a terminal: no backticks, links as their text.
     let plain = |t: &str| {
         let mut o = String::new();
         let mut rest = t;
@@ -1265,9 +1129,6 @@ pub fn help_lines() -> String {
     s
 }
 
-/// One line for the person when `worker-command` is a single word with a space in it that names no file: a value
-/// quoted as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a
-/// worker cannot start. Said where the worker is started, so it does not fail without a reason.
 pub fn worker_words_note(words: &[String]) -> Option<String> {
     one_word_note(words, |w| std::path::Path::new(w).exists() || crate::hosts::on_path(w))
 }
@@ -1283,8 +1144,6 @@ fn one_word_note(words: &[String], exists: impl Fn(&str) -> bool) -> Option<Stri
 }
 
 impl Config {
-    /// `worker-command` as a program and its arguments: words split at spaces and tabs, where a part in double or
-    /// single quotes keeps its spaces (the quotes go; a backslash is a plain character, as in a Windows path).
     pub fn worker_words(&self) -> Vec<String> {
         let mut words = vec![];
         let (mut word, mut quote, mut started) = (String::new(), None, false);
@@ -1436,8 +1295,6 @@ impl Config {
             }
             "update-keep" => self.update_keep = int() as u8,
             k if theme::KEYS.contains(&k) => {
-                // Checked now (bad lines are reported with their number),
-                // applied after the theme.
                 Theme::base().set(k, value)?;
                 self.colors.push((k.to_string(), value.to_string()));
             }
@@ -1446,8 +1303,6 @@ impl Config {
         Ok(())
     }
 
-    /// The value of `key` as the config file would write it; "" for one that comes from elsewhere (the theme's
-    /// colour, the platform's font). `None` for keys that may repeat.
     pub fn value(&self, key: &str) -> Option<String> {
         let b = |v: bool| v.to_string();
         Some(match key {
@@ -1540,9 +1395,6 @@ impl Config {
         })
     }
 
-    /// The theme `theme` names (in `config_dir/themes` or built in), then the
-    /// colour keys on top, in order. An unknown or unreadable theme falls back
-    /// to the default theme. Returns messages for what was skipped.
     pub fn resolve_theme(&self, config_dir: &Path) -> (Theme, Vec<String>) {
         let mut msgs = vec![];
         let mut t = match theme::load(&self.theme, Some(config_dir), Some(&config_dir.join("themes"))) {
@@ -1594,15 +1446,12 @@ impl Config {
         Ok(())
     }
 
-    /// The settings of SSH host `name` (empty when none).
     pub fn ssh_host(&self, name: &str) -> SshHost {
         self.ssh_hosts.get(name).cloned().unwrap_or_default()
     }
 
-    /// Applies a config file's text; returns one message per skipped line.
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
         let mut bad = vec![];
-        // The same line syntax as theme files (haetty_core::theme::lines).
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
@@ -1617,28 +1466,20 @@ impl Config {
     }
 }
 
-/// The value of line `line` (from 1) of a config file for a setting whose quotes belong to its words
-/// (`worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word, not a quoted value): as written, where
-/// the line syntax would take a pair of double quotes off its ends. A value in two pairs, as the settings writer
-/// writes one that starts and ends with a quote, loses the outer pair.
 fn words_as_written(text: &str, line: usize) -> Option<&str> {
     let v = text.lines().nth(line.checked_sub(1)?)?.split_once('=')?.1.trim();
     let doubled = v.len() >= 4 && v.starts_with("\"\"") && v.ends_with("\"\"");
     Some(if doubled { &v[1..v.len() - 1] } else { v })
 }
 
-/// The config file's path (`config_dir()/config`).
 pub fn file_path() -> std::path::PathBuf {
     haetty_proto::paths::config_dir().join("config")
 }
 
-/// The config file's modification time (`None`: no file).
 pub fn file_mtime() -> Option<std::time::SystemTime> {
     std::fs::metadata(file_path()).and_then(|m| m.modified()).ok()
 }
 
-/// The config file read again, with the command line's `settings` on top
-/// (key bindings are not re-read); messages for skipped lines.
 pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
     let mut c = Config::default();
     let mut bad = vec![];
@@ -1651,17 +1492,8 @@ pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
     (c, bad)
 }
 
-/// Variables of a Claude Code session that mark it as a child of another one, or belong to that parent. haetty does not
-/// pass them on: a tab started from inside Claude Code would turn transcript saving off ("inherited
-/// CLAUDE_CODE_CHILD_SESSION marker") and could not be resumed. The names were read from a Claude Code session's
-/// environment on 2026-11-09 (the values are never printed). CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_EXECPATH and
-/// CLAUDE_EFFORT are not here: they are not child markers. docs/history/2026-11-09-k2-child-markers.md has the test.
 pub const CHILD_MARKERS: [&str; 8] = haetty_core::CHILD_MARKERS;
 
-/// The environment of a new session: the inherited variables without the child markers and without the terminal's
-/// own variables (`haetty_core::TERMINAL_ENV`: the daemon sets those, and an inherited `TERM` or `TMUX` from the
-/// terminal the window was started in would win over them), then the saving mode's limits when `saving` is on (the
-/// caller decides that: a Claude Code program in saving mode).
 pub fn child_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = inherited
         .into_iter()
@@ -1674,11 +1506,8 @@ pub fn child_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String,
     env
 }
 
-/// Saving mode's environment: the Bash output read back into a result, and the MCP tool output in tokens. The values
-/// are from the G1 measurement (docs/tokens/README.md, "Saving mode"); the meanings are the official ones.
 pub const SAVING_ENV: [(&str, &str); 2] = [("BASH_MAX_OUTPUT_LENGTH", "12000"), ("MAX_MCP_OUTPUT_TOKENS", "12000")];
 
-/// Sets saving mode's variables in a session's environment, replacing a value the environment already has.
 pub fn saving_env(env: &mut Vec<(String, String)>) {
     for (key, value) in SAVING_ENV {
         match env.iter_mut().find(|(k, _)| k == key) {
@@ -1729,8 +1558,6 @@ mod tests {
         assert_eq!(one_word_note(&[], none), None);
     }
 
-    /// SETTINGS and the parser know the same keys; each default, set through the parser, gives `Config::default()`;
-    /// `Config::value` writes back what `set` read.
     #[test]
     fn settings_table_and_parser_agree() {
         let mut seen = std::collections::HashSet::new();
@@ -1762,7 +1589,6 @@ mod tests {
                 s.key
             );
         }
-        // Each panel key round-trips through value() and set().
         let mut c2 = Config::default();
         for (k, v) in [
             ("window-padding-x", "12.5"),
@@ -1783,7 +1609,6 @@ mod tests {
         assert_eq!(c2.value("scrollback-limit").as_deref(), Some("4000000"));
         assert_eq!(c2.value("minimum-contrast").as_deref(), Some("4.5"));
         assert!(c.set("keybind", "x").unwrap_err().starts_with("unknown setting"), "keybind is the file's own");
-        // The panel's strict check: no clamping, the range in the message.
         let mc = Setting::find("minimum-contrast").unwrap();
         assert_eq!(mc.check("40"), Ok(Value::Number(21.0)), "the file clamps, as Ghostty");
         assert_eq!(mc.check_strict("40").unwrap_err(), "a number from 1 to 21");
@@ -1803,14 +1628,9 @@ mod tests {
         );
     }
 
-    /// README.md's table is generated from SETTINGS; a difference fails here
-    /// (the gate). `HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table`
-    /// writes it.
     #[test]
     fn readme_config_table_is_generated() {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../README.md");
-        // A test binary run away from its source tree (Windows, built in WSL):
-        // nothing to compare; the Linux gate checks it.
         let Ok(readme) = std::fs::read_to_string(path) else {
             eprintln!("SKIP: {path} not found");
             return;
@@ -1858,8 +1678,6 @@ mod tests {
         assert!(c.set("diff-after-edit", "maybe").is_err());
     }
 
-    /// S1 (stage PS): the schema rewrite reads every existing config file as before. The defaults are written out
-    /// here field by field, and files of the shapes people have are read to a whole `Config`.
     #[test]
     fn existing_config_files_read_as_before() {
         let defaults = Config {
@@ -1918,7 +1736,6 @@ mod tests {
             let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
             (c, bad)
         };
-        // A file with every older key, quotes, comments, CRLF, `yes`/`0` booleans, `_` in bytes.
         let (c, bad) = read(
             "# mine\r\nwindow-padding = 8\r\nwindow-padding-y = 3\r\nwindow-padding-balance = no\r\n\
              window-padding-color = background\r\ndecorations = \"integrated\"\r\nscrollback-limit = 4_000_000\r\n\
@@ -1961,7 +1778,6 @@ mod tests {
             ..defaults.clone()
         };
         assert_eq!(c, want);
-        // The window-padding family: the last line wins, the shorthand sets both.
         let pad = |t: &str| {
             let c = read(t).0;
             (c.window_padding_x, c.window_padding_y)
@@ -1971,7 +1787,6 @@ mod tests {
         assert_eq!(pad("window-padding-y = 0\n"), (10.0, 0.0));
         assert_eq!(read("window-padding = 201\n").1.len(), 1, "out of range: skipped, reported");
         assert_eq!(pad("window-padding = 201\n"), (10.0, 6.0));
-        // Old values that were refused stay refused.
         for line in [
             "clear-hint = 101",
             "context-window = 999",
@@ -1984,18 +1799,14 @@ mod tests {
         ] {
             assert_eq!(read(line).1.len(), 1, "{line}");
         }
-        // The colour keys apply after the theme, the last of a key wins (theme test above for the files).
         let (c, _) = read("background = #000001\ntheme = haetty classic\nbackground = #000002\n");
         assert_eq!(c.value("background").as_deref(), Some("#000002"));
         assert_eq!(c.colors.len(), 2);
     }
 
-    /// The old `CCTERM_*` variables are not read (since K3b): `CCTERM_CONFIG_DIR` does not move the config file;
-    /// `HAETTY_CONFIG_DIR` does (`haetty_proto::paths::config_dir`, read by `file_path`).
     #[test]
     fn old_ccterm_variables_do_not_move_the_config_file() {
         let dir = haetty_testkit::run_dir("config-ccterm");
-        // Nothing else reads CCTERM_*: setting it cannot disturb a test running beside this one.
         std::env::set_var("CCTERM_CONFIG_DIR", &dir);
         let path = file_path();
         std::env::remove_var("CCTERM_CONFIG_DIR");
@@ -2040,7 +1851,6 @@ mod tests {
         c.set("minimum-contrast", "0").unwrap();
         assert_eq!(c.minimum_contrast, 1.0);
         assert!(c.set("minimum-contrast", "high").is_err() && c.set("minimum-contrast", "NaN").is_err());
-        // Config file: comments, quotes, keybind, bad lines reported.
         let mut keys = crate::keymap::Keymap::default();
         let mut c = Config::default();
         let bad = c.apply_file(
@@ -2185,12 +1995,10 @@ mod tests {
         let themes = dir.join("themes");
         std::fs::create_dir_all(&themes).unwrap();
         std::fs::write(themes.join("Mine"), "background = #010203\npalette = 3=#aa0000\nbogus = 1\n").unwrap();
-        // A user file named like a built-in theme wins over it.
         std::fs::write(themes.join("IBM 5153 CGA"), "background = #050505\n").unwrap();
         std::fs::write(dir.join("by-path"), "foreground = #0a0b0c\n").unwrap();
         let mut keys = crate::keymap::Keymap::default();
         let mut c = Config::default();
-        // A colour line before `theme =` still overrides the theme.
         let bad = c.apply_file(
             "background = #102030\ntheme = \"IBM 5153 CGA (Black)\"\npalette = 1=#ff0000\npalette = 99=#ffffff\nforeground = nope\n",
             &mut keys,
@@ -2201,7 +2009,6 @@ mod tests {
         let black = Theme::builtin("IBM 5153 CGA (Black)").unwrap();
         assert_eq!((t.background, t.palette[1]), (rgb(0x102030), rgb(0xff0000)));
         assert_eq!((t.foreground, t.palette[2]), (black.foreground, black.palette[2]));
-        // A theme in <config>/themes by name; its bad line is reported.
         c.set("theme", "Mine").unwrap();
         let (t, msgs) = c.resolve_theme(&dir);
         assert_eq!((t.palette[3], t.background), (rgb(0xaa0000), rgb(0x102030)), "the config's background still wins");
@@ -2209,10 +2016,8 @@ mod tests {
         c.colors.clear();
         c.set("theme", "IBM 5153 CGA").unwrap();
         assert_eq!(c.resolve_theme(&dir).0.background, rgb(0x050505), "user file over the built-in");
-        // A path, relative to the config directory.
         c.set("theme", "./by-path").unwrap();
         assert_eq!(c.resolve_theme(&dir).0.foreground, rgb(0x0a0b0c));
-        // Unknown: the default theme and a message.
         c.set("theme", "No Such Theme").unwrap();
         let (t, msgs) = c.resolve_theme(&dir);
         assert_eq!(t, Theme::default());
@@ -2246,9 +2051,6 @@ mod tests {
         assert_eq!(saved.len(), 3, "HOME and the two limits");
     }
 
-    /// A window started inside tmux (or another terminal) must not give its tabs that terminal's variables: the
-    /// session's own (`TERM=xterm-256color`, no `TMUX`) are set by the daemon, and an inherited value would win over
-    /// them as if the window had chosen it (R2's candidate check, run inside tmux: an SSH tab got `tmux-256color`).
     #[test]
     fn the_outer_terminal_s_variables_are_not_passed_on() {
         let outer = [

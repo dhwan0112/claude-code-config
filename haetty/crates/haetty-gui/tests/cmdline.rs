@@ -1,8 +1,3 @@
-//! The exit code and the line of a command line that cannot be used, as a program that started `haetty` with pipes
-//! gets them (the PW3 merge's `16dee2f`): the real executable, not the parser. Every command line here is one the
-//! parser refuses, so nothing connects, starts a daemon or opens a window. On Windows a release build's `haetty.exe`
-//! is a GUI-subsystem program (a debug build's is a console program): the test prints which one it ran.
-
 mod common;
 
 use std::process::{Command, Stdio};
@@ -26,7 +21,6 @@ fn run(dir: &std::path::Path, args: &[&str]) -> (Option<i32>, String, String) {
     (o.status.code(), text(&o.stdout), text(&o.stderr))
 }
 
-/// The subsystem a Windows executable was linked for: 2 a window program, 3 a console program.
 #[cfg(windows)]
 fn subsystem(exe: &std::path::Path) -> u16 {
     let b = std::fs::read(exe).unwrap();

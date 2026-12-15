@@ -1,11 +1,5 @@
-//! Which rows changed between two snapshots.
-
 use haetty_core::Snapshot;
 
-/// Per-row dirty flags for `next` relative to `prev`. Everything is dirty
-/// when there is no previous frame or the grid size or default colours
-/// changed. Rows holding the old or new cursor are dirty when the cursor
-/// moved or changed shape.
 pub fn dirty_rows(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<bool> {
     let rows = next.rows as usize;
     let Some(prev) = prev else { return vec![true; rows] };
@@ -30,7 +24,6 @@ pub fn dirty_rows(prev: Option<&Snapshot>, next: &Snapshot) -> Vec<bool> {
     dirty
 }
 
-/// OR `more` into `acc` (frames merged before a redraw happens).
 pub fn merge(acc: &mut Vec<bool>, more: &[bool]) {
     if acc.len() != more.len() {
         *acc = more.to_vec();

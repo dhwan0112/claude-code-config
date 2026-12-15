@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Inside xvfb.sh: haetty as Claude Code's editor (stage P3c; DESIGN.md §13.9). ide-integration = true; `claude` typed in
-# the shell tab goes through the proxy to a fake claude (ide-client.py) that speaks Claude Code's side of the editor
-# connection. Each proposal opens the diff overlay by itself over the terminal (the grid never changes): `a` answers
-# FILE_SAVED, `d` DIFF_REJECTED, Esc closes it without an answer and it does not open again; Claude Code's close_tab
-# then gives TAB_CLOSED. The lock file goes with the tab. Frame dump docs/look/p3c-proposal.png when a PNG folder is
-# given. Writes only in $HAETTY_RUN.
-# usage: ide.sh [PNG-DIR]
 . "$(dirname "$0")/lib.sh"
 OUT=${1:-}
 W=$HAETTY_RUN/iderun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state $W/cfg $W/work

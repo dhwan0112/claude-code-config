@@ -1,9 +1,3 @@
-//! The observe-only interface (DESIGN.md §6.1) against a real daemon:
-//! a session nobody allowed is invisible (screen denied, no events), an
-//! allowed one is visible; an Observe connection cannot type or change
-//! observability; following the event log delivers only allowed events; a
-//! cursor continues where it stopped, also across a daemon restart.
-
 mod common;
 
 use std::io::ErrorKind;
@@ -13,8 +7,6 @@ use common::*;
 use haetty_proto::wire::{ClientMsg, DaemonMsg, LogEvent, Origin, Secret};
 use haetty_proto::{Client, ObserverClient, Role};
 
-/// A program that prints `marker` and then waits (Unix: copies its input
-/// to `input`, so typed bytes would show there).
 fn marked(marker: &str, input: &std::path::Path) -> haetty_proto::wire::CreateSpec {
     #[cfg(unix)]
     {
@@ -38,7 +30,6 @@ fn wait_screen(o: &mut ObserverClient, id: &str, needle: &str) -> String {
     }
 }
 
-/// The `haetty` command line against the test daemon.
 fn cli(dir: &std::path::Path, ep: &haetty_proto::paths::Endpoint) -> std::process::Command {
     let mut c = std::process::Command::new(bin());
     c.env("HAETTY_INSTANCE", "dev").env("HAETTY_SOCKET", &ep.0).env("HAETTY_STATE_DIR", dir.join("state"));
@@ -75,19 +66,15 @@ fn observe_only_interface() {
     assert!(c.sync(Duration::from_secs(5)));
 
     let mut o = ObserverClient::connect(&ep, "test-observer").unwrap();
-    // Not allowed: no screen.
     let e = o.screen(&a).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::PermissionDenied, "{e}");
-    // Allowed: the screen and its state.
     assert!(wait_screen(&mut o, &b, "shown-b").contains("shown-b"));
     let v = o.screen(&b).unwrap();
     assert_eq!((v.id.as_str(), v.claude.is_none()), (b.as_str(), true));
-    // The session list says which.
     let list = o.sessions().unwrap();
     let flag = |id: &str| list.iter().find(|s| s.id == id).map(|s| s.observable);
     assert_eq!((flag(&a), flag(&b)), (Some(false), Some(true)));
 
-    // The command line: `screen` refuses A, shows B; `events` lists B only.
     let out = cli(&dir, &ep).args(["screen", "--json", &a]).output().unwrap();
     assert_eq!(out.status.code(), Some(3), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("is not observable"), "{out:?}");
@@ -104,13 +91,11 @@ fn observe_only_interface() {
         "{lines:?}"
     );
 
-    // Events: only B's, and only from the moment it was allowed.
     let (ev, cursor) = o.events(0).unwrap();
     assert!(!ev.is_empty() && ev.iter().all(|e| e.session == b), "{:?}", kinds(&ev));
     assert_eq!(kinds(&ev[..1]), [format!("{b}:observe:on=1")], "B's creation came before it was allowed");
     assert!(cursor >= ev.last().unwrap().seq);
 
-    // An Observe connection cannot type, resize, close or allow observing.
     let raw = Client::connect(&ep, Role::Observe, "test-raw-observer").unwrap();
     let tries = [
         ClientMsg::Paste { session: b.clone(), origin: Origin::Human, text: Secret("typed-by-observer\n".into()) },
@@ -125,7 +110,6 @@ fn observe_only_interface() {
             other => panic!("{m:?}: expected Denied, got {other:?}"),
         }
     }
-    // A Control connection cannot use the observer's requests either.
     c.send(&ClientMsg::GetScreen { session: b.clone() }).unwrap();
     assert!(matches!(c.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     std::thread::sleep(Duration::from_millis(500));
@@ -133,8 +117,6 @@ fn observe_only_interface() {
     assert_eq!(std::fs::read_to_string(&b_in).unwrap_or_default(), "", "nothing reached the program");
     assert!(o.screen(&a).is_err(), "A is still not observable");
 
-    // Following: B stopped, A and B closed, D allowed — the follower gets B's
-    // "observe off" and D's "observe on", nothing of A, nothing of B after off.
     let (tx, rx) = std::sync::mpsc::channel();
     let ep2 = ep.clone();
     let follower = std::thread::spawn(move || {
@@ -144,7 +126,6 @@ fn observe_only_interface() {
             !(e.kind == "observe" && e.fields.iter().any(|(k, v)| k == "on" && v == "1"))
         })
     });
-    // …and the same through `haetty events --follow --json --since CURSOR`.
     let mut fcli = cli(&dir, &ep)
         .args(["events", "--follow", "--json", "--since", &cursor.to_string()])
         .stdout(std::process::Stdio::piped())
@@ -180,13 +161,10 @@ fn observe_only_interface() {
     assert!(followed[0].contains(&format!(r#""session":"{b}","fields":{{"on":"0"}}"#)), "{followed:?}");
     assert!(followed[1].contains(&format!(r#""session":"{dd}","fields":{{"on":"1"}}"#)), "{followed:?}");
 
-    // The cursor continues: only what came after it.
     let (after, cursor2) = o.events(cursor).unwrap();
     assert_eq!(kinds(&after), kinds(&got));
     assert!(o.events(cursor2).unwrap().0.is_empty());
 
-    // A daemon restart: the log continues; what was allowed in the old run is
-    // not shown by the new one; a session allowed now is.
     drop(o);
     drop(raw);
     drop(c);
@@ -255,7 +233,6 @@ fn an_observer_sees_a_hidden_session_only_as_its_id() {
     haetty_testkit::remove_dir_all(&dir);
 }
 
-/// A connection as `haetty bridge` makes it: `Hello` with `via: Bridge` and the bridge's environment.
 fn bridged(
     ep: &haetty_proto::paths::Endpoint,
     role: Role,

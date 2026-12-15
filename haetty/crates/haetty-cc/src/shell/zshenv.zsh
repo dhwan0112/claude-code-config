@@ -1,4 +1,3 @@
-# haetty's zsh startup file (DESIGN.md §13.8): written by haetty's daemon into its run folder for zsh tabs.
 if [[ -n ${HAETTY_ZSH_ZDOTDIR+set} ]]; then
   builtin export ZDOTDIR=$HAETTY_ZSH_ZDOTDIR
   builtin unset HAETTY_ZSH_ZDOTDIR

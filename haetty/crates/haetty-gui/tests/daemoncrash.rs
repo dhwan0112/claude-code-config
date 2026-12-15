@@ -1,18 +1,9 @@
-//! A daemon that dies (killed by its own PID — stage S4): the client
-//! notices (`is_lost`, then `Exited` for every session it shows) and the
-//! sessions' programs end with it — the child and a grandchild — so no
-//! orphan keeps running. The real `haetty daemon` binary in a test run
-//! directory. Linux (SIGKILL; the closed PTY hangs the programs up) and
-//! Windows (TerminateProcess; the pseudo console closes) — T5.
-
 mod common;
 
 use std::time::{Duration, Instant};
 
 use common::{alive, children, connect, daemon, endpoint, spec};
 
-/// (program, args) of a session whose program starts a grandchild, and the
-/// grandchild's PID once it runs.
 #[cfg(unix)]
 fn session(dir: &std::path::Path) -> (String, Vec<String>, std::path::PathBuf) {
     let gpid = dir.join("grandchild.pid");
@@ -59,10 +50,9 @@ fn a_killed_daemon_is_noticed_and_leaves_no_orphans() {
     let grandchild = grandchild(child, &gpid);
     assert!(alive(child) && alive(grandchild));
     assert!(!client.is_lost());
-    // Everything the daemon started (Windows: also the console host).
     let started: Vec<u32> = children(d.id());
 
-    d.kill().unwrap(); // this daemon's own PID
+    d.kill().unwrap();
     let _ = d.wait();
 
     let end = Instant::now() + Duration::from_secs(10);
