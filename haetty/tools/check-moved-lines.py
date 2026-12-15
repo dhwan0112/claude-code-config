@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a restructured document lost nothing: every non-blank line of OLD must still exist,
-character for character (trailing spaces ignored), as a line of one of the NEW files.
 
-    tools/check-moved-lines.py OLD NEW [NEW ...]
-    git show HEAD:haetty/docs/HANDOFF.md > /tmp/old.md
-    tools/check-moved-lines.py /tmp/old.md docs/HANDOFF.md docs/history/*.md
-
-Prints the counts — lines checked, found in each file — and every missing line with its line number in OLD;
-exits 1 if any is missing. Lines that only mark the progress of a running stage ("> **In progress:** …") are
-not required (they are removed on purpose when a stage ends).
-"""
 import sys
 from collections import Counter
 from pathlib import Path
@@ -21,7 +11,7 @@ def lines(p):
 
 def main(argv):
     if len(argv) < 3:
-        print(__doc__.strip(), file=sys.stderr)
+        print("usage: tools/check-moved-lines.py OLD NEW [NEW ...]\ndetails: docs/code/tools.md", file=sys.stderr)
         return 2
     old, news = argv[1], argv[2:]
     where = {}

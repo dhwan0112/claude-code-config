@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Test tooling for bridge-measure.sh: the median and the range over the passes of every figure in the results file.
 
-usage: bridge-summary.py RESULTS (lines `RUN<TAB>NAME<TAB>VALUE`). Writes nothing.
-"""
 import statistics
 import sys
 

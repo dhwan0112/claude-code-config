@@ -155,3 +155,7 @@ tools/gen-x11-colors.py RGB_TXT [OUT]
 ```
 
 `RGB_TXT` is libghostty-vt's `src/terminal/res/rgb.txt` (in the `libghostty-vt-sys` build output, `out/ghostty-src/`). `OUT` defaults to this file's path. Names are matched ignoring ASCII case, as libghostty does (DESIGN.md §10.7).
+
+### `crates/haetty-vt/Cargo.toml`
+
+`miniz_oxide`: zlib inflate for kitty graphics payloads (`o=z`); pure Rust, no allocation.

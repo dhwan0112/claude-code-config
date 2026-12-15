@@ -1,9 +1,3 @@
-"""Minimal PNG reader/writer (Python standard library only).
-
-Reads 8-bit non-interlaced PNGs of colour type 6 (RGBA) or 2 (RGB),
-which covers resvg's output. Writes 8-bit RGBA PNGs.
-"""
-
 import struct
 import zlib
 
@@ -23,7 +17,6 @@ def _chunks(data):
 
 
 def png_size(data):
-    """Return (width, height, bit_depth, colour_type) from the IHDR chunk."""
     for ctype, body in _chunks(data):
         if ctype == b"IHDR":
             w, h, depth, ctype_ = struct.unpack(">IIBB", body[:10])
@@ -32,7 +25,6 @@ def png_size(data):
 
 
 def read_png(path):
-    """Return (width, height, rows) where rows[y] is a list of (r, g, b, a)."""
     with open(path, "rb") as f:
         data = f.read()
     idat = b""
@@ -79,7 +71,6 @@ def read_png(path):
 
 
 def write_png(path, w, h, rows):
-    """Write rows (list of lists of (r, g, b, a)) as an 8-bit RGBA PNG."""
     raw = bytearray()
     for row in rows:
         raw.append(0)

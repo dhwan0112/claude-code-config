@@ -1,5 +1,3 @@
-# Stage PD: put one recording into the replay set: the raw output and its timing, the edit tools' hook input reduced
-# to what the inline diff uses, personal strings replaced by filler of the same length. usage: pack.py SRC DST COLS ROWS RENDERER
 import json, os, re, sys
 src, dst, cols, rows, renderer = sys.argv[1:6]
 os.makedirs(dst, exist_ok=True)

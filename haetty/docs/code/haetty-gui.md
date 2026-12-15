@@ -1146,3 +1146,20 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
 
 - `given`: the session's arguments as `through` hands them on, then the settings file the daemon adds for a program named claude.
 - Network path (`\\server\share\folder`) as a session's folder and a task's repository, using this PC's own share of the drive (`\\localhost\C$\a\b`) when reachable without a question (else the test says so and checks nothing). `cmd.exe` takes no network path as its folder, so the program behind a batch file starts in Windows' own folder unless the person turned that check off. Through the administrative share a folder made by a non-administrator is owned by the Administrators group, which git refuses; the test sets `safe.directory` for this test's programs only.
+
+### `crates/haetty-gui/Cargo.toml`
+
+- The X11 and Wayland client libraries are loaded at run time (dlopen), so the binary links no windowing library.
+  Wayland window decorations: `docs/HANDOFF.md` (size trade-off).
+- `fontdb`: font discovery without fontconfig; the font files are memory-mapped by haetty.
+- Clipboard (`copypasta`): Win32; X11 via `x11rb` (pure Rust); Wayland via `smithay-clipboard` (shares
+  `smithay-client-toolkit` with `winit`), `libwayland-client` dlopen'ed.
+- `smithay-clipboard` is not used directly. It pins `copypasta`'s Wayland clipboard to the release that shares
+  `smithay-client-toolkit` 0.19 with `winit` 0.30; 0.7.3 pulls in 0.20, a second copy of sctk and calloop (+89 KB
+  stripped).
+- `windows-sys`: the process handle of `haetty wait pid`; already in the tree through `haetty-pty`, the same version.
+- Feature `ghostty` (default) forwards to the engine features of `haetty-core`, `haetty-proto`, `haetty-daemon` and
+  `haetty-cc`.
+- Feature `update-test`: test builds only (`scripts/e2e/update.sh`). It trusts the test key and test CA, and checks under
+  `HAETTY_TEST_TMP` when `HAETTY_UPDATE_TEST=1`. Never in a release: `tools/release.sh` builds without it and
+  `crates/haetty-update/tests/update.rs` checks the binary.

@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-# PA evaluation: one table row per run under $PA_EVAL_ROOT/runs (default ~/build/pa-eval/runs): wall time, cost,
-# tokens and tool calls summed over the run, the scores, the documents it opened through Read/Grep/Glob or named in a
-# Bash command.
-#   python3 -I tools/pa-eval/table.py [--json]
 import json, os, sys, re
 from pathlib import Path
 R = Path(os.environ.get("PA_EVAL_ROOT", Path.home() / "build/pa-eval")) / "runs"

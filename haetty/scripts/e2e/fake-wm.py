@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-# The two window-manager answers titlebar.sh checks, under Xvfb without a window manager (libX11 through ctypes,
-# nothing to install): a _NET_WM_STATE client message to the root window sets the window's _NET_WM_STATE property
-# (add, remove, toggle; what `xprop` then reads), and WM_CHANGE_STATE IconicState unmaps the window and sets WM_STATE
-# Iconic (minimized). It only listens (SubstructureNotify on the root): windows map as without it.
-# usage: fake-wm.py (runs until killed by its PID)
 import ctypes
 import ctypes.util
 import sys

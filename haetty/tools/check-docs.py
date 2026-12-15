@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""The text a session reads stays small and its pointers stay true (stage PA; RULES #48 and the rows of PA).
 
-    python3 -I tools/check-docs.py [--list]      (the gate runs it; --list prints the reading table of PA's A1)
-
-Fails when docs/HANDOFF.md has 400 lines or more, when CLAUDE.md is larger than CLAUDE_MAX bytes, when what a
-session always reads (CLAUDE.md and the files under its heading "Always read") is larger than ALWAYS_MAX bytes,
-and when a link or a backticked repository path in a file of ALWAYS or POINTED no longer exists.
-"""
 import re
 import sys
 from pathlib import Path

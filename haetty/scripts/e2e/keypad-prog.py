@@ -1,7 +1,3 @@
-# A program for keypad.sh: every byte it reads goes to DIR/keys.bin. It starts in the normal keypad mode (DECKPNM);
-# when DIR/app appears it asks for the application keypad (DECKPAM, ESC =) and the application cursor keys stay off,
-# then makes DIR/app-on; DIR/quit ends it. DIR/ready is made once its first screen is written.
-# usage: python3 -I keypad-prog.py DIR
 import os
 import sys
 import termios

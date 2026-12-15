@@ -481,3 +481,195 @@ scripts/e2e/xvfb.sh CMD [ARGS]
 ```
 
 Runs `CMD` with a private Xvfb display (96 dpi, 1600x1000, no window manager). Xvfb comes from PATH when `/tmp/.X11-unix` is writable; otherwise an Xvfb unpacked without root (`$HAETTY_XROOT`: a folder holding `usr/bin/Xvfb`, `usr/bin/xkbcomp`, their libraries and misc fonts; see `scripts/e2e/README.md`) is used inside a private mount namespace where xkbcomp is overlaid on `/usr/bin` and `/tmp/.X11-unix` is writable. Exit 77: no Xvfb. Runs in a heavy-job slot (`tools/heavy.sh`). The display number is `100 + PID % 800`, chosen so nobody uses it, also not as an abstract socket (`@/tmp/.X11-unix/X<n>`): those are per network namespace, so a second private Xvfb on the same number would let X clients reach the first one (T4: an e2e run typed into a running soak). It starts from this script's PID so runs at the same time pick different ones.
+
+### `scripts/e2e/bridge-bytes.py`
+
+Test tooling for `bridge-measure.sh`: rates and compression of one captured daemon-to-client stream.
+
+```text
+bridge-bytes.py NAME RUN CAPTURE STATS
+```
+
+- Prints `RUN<TAB>NAME.METRIC<TAB>VALUE` lines on standard output (what `bridge-measure.sh` appends to its results) and a
+  readable summary on standard error.
+- The bytes after the first `STEADY_FROM` seconds are the steady part (the first full frame and the program's start are
+  not).
+- Writes nothing.
+
+### `scripts/e2e/bridge-relay.py`
+
+Test tooling for `bridge-measure.sh` (stage R6, design/14 section 14.9): a relay between a client and a command.
+
+```text
+bridge-relay.py --listen SOCK [--delay-ms D] [--capture FILE] [--stats FILE] -- COMMAND [ARGS...]
+```
+
+- Listens on a Unix socket; for each connection starts `COMMAND` (`haetty bridge`, or ssh running it) and copies bytes
+  both ways.
+- `DELAY_MS` is added to every chunk in each direction, so a round trip gains twice as much.
+- Counts the bytes of each direction at the relay. With `--capture`, keeps the command's output (daemon to client) and the
+  size and time of each chunk of it in `CAPTURE.chunks`.
+- One JSON line per connection goes to `--stats` when it ends.
+- Writes only the files it is given.
+
+### `scripts/e2e/bridge-summary.py`
+
+Test tooling for `bridge-measure.sh`: the median and the range over the passes of every figure in the results file.
+
+```text
+bridge-summary.py RESULTS      (lines `RUN<TAB>NAME<TAB>VALUE`)
+```
+
+Writes nothing.
+
+### `scripts/e2e/fake-transcripts.py`
+
+```text
+python3 -I fake-transcripts.py PROJECTS-DIR COUNT BIG-MB BASE
+```
+
+Fake Claude Code transcripts for the session browser (stage P4): `COUNT` conversations over five projects, each with a
+generated title, a first prompt, assistant responses with usage and a few subagents. Besides these:
+- one of `BIG-MB` megabytes (its id is printed);
+- one with broken lines;
+- one in progress (its last line unfinished);
+- one without any name;
+- one named with `/rename`;
+- one with an Edit result.
+
+The conversations ran in `BASE/alpha` … `BASE/epsilon` and `BASE/big`. Ids are fixed (uuid5 of the index) so a run can
+name them.
+
+### `scripts/e2e/fake-wm.py`
+
+```text
+fake-wm.py       (runs until killed by its PID)
+```
+
+The two window-manager answers `titlebar.sh` checks, under Xvfb without a window manager (libX11 through ctypes, nothing
+to install):
+- a `_NET_WM_STATE` client message to the root window sets the window's `_NET_WM_STATE` property (add, remove, toggle;
+  what `xprop` then reads);
+- `WM_CHANGE_STATE` `IconicState` unmaps the window and sets `WM_STATE` Iconic (minimized).
+
+It only listens (`SubstructureNotify` on the root): windows map as without it.
+
+### `scripts/e2e/ide-client.py`
+
+```text
+ide-client.py WORKDIR FILE
+```
+
+Claude Code's side of the editor connection, as Claude Code 2.1.329 speaks it (DESIGN.md §13.9), for `scripts/e2e/ide.sh`.
+- Connects to `$CLAUDE_CODE_SSE_PORT` with the lock file's token.
+- For each step N = 1, 2, 3: waits for `WORKDIR/stepN`, sends `openDiff` on `FILE` and writes the answer's texts to
+  `WORKDIR/answerN`. Step 3's answer is Claude Code's `close_tab`, after `WORKDIR/close`.
+- Logs to `WORKDIR/client.log`; its PID is in `WORKDIR/client.pid`.
+
+### `scripts/e2e/inline-claude.py`
+
+```text
+inline-claude.py BIN DIR FILE
+```
+
+Stage PD's fake claude for `inline-diff.sh`: edit blocks in Claude Code 2.1.330's shape (a number column from column 6,
+the mark, the line backgrounds over 108 columns) and the edit tools' hooks through `haetty hook`, step by step on files
+in `DIR`. Counts the bytes it receives into `DIR/input`.
+
+### `scripts/e2e/keypad-prog.py`
+
+```text
+python3 -I keypad-prog.py DIR
+```
+
+A program for `keypad.sh`: every byte it reads goes to `DIR/keys.bin`.
+- It starts in the normal keypad mode (DECKPNM).
+- When `DIR/app` appears it asks for the application keypad (DECKPAM, `ESC =`); the application cursor keys stay off.
+  It then makes `DIR/app-on`.
+- `DIR/quit` ends it; `DIR/ready` is made once its first screen is written.
+
+### `scripts/e2e/mkcfg.py`
+
+```text
+mkcfg.py OUT_FILE PROJ_DIR [PROJ_DIR...]
+```
+
+Writes a minimal Claude Code config that skips onboarding, trusts each `PROJ_DIR`, and approves the dummy key.
+
+### `scripts/e2e/select-prog.py`
+
+```text
+python3 -I select-prog.py DIR
+```
+
+A program for `select.sh`: the alternate screen with mouse reporting (SGR), as vim or Claude Code's full-screen renderer
+would have it. Every byte it reads goes to `DIR/mouse.bin`; when `DIR/rewrite` appears it redraws its first row;
+`DIR/quit` ends it.
+
+### `scripts/e2e/soak-cases/check.py`
+
+Runs the Linux soak verdict (`scripts/e2e/soak-verdict.py`) on the synthetic series of this folder and compares each
+result with `expect.txt`. Exit 1 on any mismatch. The Windows twin is `windows/test-soak-verdict.ps1`.
+
+### `scripts/e2e/soak-cases/make.py`
+
+```text
+python3 make.py        (run from scripts/e2e/soak-cases)
+```
+
+Writes the synthetic soak series that the verdicts (`soak-verdict.py`, `windows/soak-verdict.ps1`) must judge, and
+`expect.txt` with the verdict each one gets. The committed files are its output.
+
+- The hour: samples every 300 s over 3600 s (13 samples).
+- The short soak (`short-*`, `soak-short.sh`): every 60 s over 600 s (11 samples); its scrollback fills within 3 min
+  (`short_sessions`: b full at 60 s, s at 180 s). The judged window is at least 300 s (half the run) and the counts are
+  scaled (33/8/3/2).
+- `ghostty-*`: the slow (s) and burst (b) tabs of the three one-hour runs on libghostty in stage R2 (2026-12-06), at
+  their own sample times, the extra end sample included, with their daemon's anonymous memory: `8017f64` (passed),
+  `e47b335` twice (failed on the growth rule only, ending at 725 and 736 rows on the sawtooth), and the same sawtooth
+  climbing by 60 rows a sample from 1804 s. The cases cover the computed band, the first half's band, and growth alone.
+- `expect.txt`: name, verdict, the run's length in s, and for the ghostty cases the engine, the scrollback limit and the
+  grid (`-`: not given).
+- Sessions: b = the burst tab (fills at 2 439 rows, as the 800 kB limit does for its coloured lines), s = the slow tab
+  (fills at 4 761 rows, as it does for its ticks), c = a tab that fills and closes, w1..w12 = one-line workers. Idle
+  sessions never grow.
+
+### `scripts/e2e/soak-verdict.py`
+
+```text
+soak-verdict.py SERIES.csv DUR ALIVE(yes|no) [ENGINE [LIMIT [COLSxROWS]]]
+```
+
+The verdict of a Linux soak series (`scripts/e2e/soak.sh`). The same rule is in `scripts/e2e/windows/soak-verdict.ps1`;
+`scripts/e2e/soak-cases` holds synthetic series both must judge alike.
+
+Rule (F0, 2026-11-08; the libghostty band, 2026-12-06):
+- threads, fds, descendants, sessions: the last sample equals the first; task worktrees are 0 at the end.
+- Full, per session: a session is full from the first sample from which its scrollback rows no longer grow by more than
+  `max(100 rows, 1 %)` over the sample it is at (samples where it is alive). A session that never grew by more than 100
+  rows does not count. Baseline = the latest full time over the sessions that grew: from then on every session's
+  scrollback has stopped growing. A session still growing at the last sample: no baseline.
+- ENGINE `ghostty`: libghostty keeps whole pages, so a full session's rows go up and down by a page (a sawtooth) and
+  never settle. Such a session is judged by a band instead of by growth.
+  - It FAILS only when a sample, the extra end sample included, lies more than `max(100 rows, 1 %)` above the band's top.
+  - It is full from the first sample that reaches the band's bottom (or from which it no longer grows, as above).
+  - The band comes from the engine and the scrollback setting (`LIMIT` bytes, the sessions' `COLSxROWS`; `ghostty_band`)
+    when this pin of libghostty-vt has the numbers for them. Otherwise it comes from the run's first half: per session,
+    after its first drop of more than 100 rows, its lowest sample up to its highest sample plus the largest drop seen
+    there. A session with no such drop in the first half is judged by growth.
+  - Every other ENGINE (`native`, or none given) is judged by growth alone.
+- From the baseline on, the window must be at least half the run, at most 1800 s (1800 s for the hour, 300 s for the
+  short soak of 600 s, P1c), and the GUI's and the daemon's anonymous memory at the last sample at most 4 MB above their
+  values at the baseline sample (`BAR_KB`).
+- Operations: the counts of the run are done (200/50/20/10 at 3600 s, scaled as soak.sh scales them); the window and the
+  daemon are alive at the end.
+- A series without the `sessions_rows` column predates this rule: not judged, FAIL.
+
+libghostty-vt 0.2.2 band, measured with `crates/haetty-core/examples/mem.rs` (2026-12-06):
+- a standard page is 401 408 bytes (`GHOSTTY_PAGE`) and holds 387 rows at 120 columns;
+- a row costs 8 bytes plus 8 per column, so the page's bytes for rows and cells lie in `GHOSTTY_GRID` (the range that
+  gives 387 rows at 120 columns);
+- the engine keeps `max(LIMIT, the pages the screen needs + 1) // page bytes` pages and drops the oldest page when it
+  needs a new one;
+- the band applies only when `ghostty_pin` (read from the workspace `Cargo.toml`) equals `GHOSTTY_PIN`; otherwise
+  `ghostty_band` returns None with the reason.

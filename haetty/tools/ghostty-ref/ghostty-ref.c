@@ -1,11 +1,3 @@
-/*
- * ghostty-ref: text-protocol reference engine on libghostty-vt, built from the
- * Ghostty checkout pinned in build.sh (commit e035beb).
- *
- * It mirrors haetty-core's ghostty.rs (libghostty-vt 0.2.2, Ghostty a887df4)
- * so that haetty-vtdiff can use it as its reference engine. The protocol, the
- * mapping and every deviation are documented in README.md.
- */
 #define _POSIX_C_SOURCE 200809L
 
 #include <ghostty/vt.h>
@@ -20,7 +12,6 @@
 #include <string.h>
 #include <sys/types.h>
 
-/* haetty-core's CellFlags bits (crates/haetty-core/src/types.rs). */
 enum {
   CF_BOLD = 1u << 0,
   CF_ITALIC = 1u << 1,
@@ -34,7 +25,6 @@ enum {
   CF_SELECTED = 1u << 9,
 };
 
-/* haetty's terminal setup (crates/haetty-vtdiff/src/main.rs, init()). */
 static const GhosttyColorRgb kFg = {0xcc, 0xcc, 0xcc};
 static const GhosttyColorRgb kBg = {0x14, 0x14, 0x14};
 static const char kXtversion[] = "haetty(0.3.0)";
@@ -44,15 +34,12 @@ static void die(const char *what) {
   exit(1);
 }
 
-/* ---- growable byte buffers ---- */
-
 struct buf {
   unsigned char *p;
   size_t len;
   size_t cap;
 };
 
-/* Makes room for at least `cap` bytes. */
 static void buf_reserve(struct buf *b, size_t cap) {
   size_t n;
   unsigned char *p;
@@ -97,7 +84,6 @@ static void buf_f(struct buf *b, const char *fmt, ...) {
   b->len += (size_t)n;
 }
 
-/* Lowercase hex of n bytes. */
 static void buf_hex(struct buf *b, const void *data, size_t n) {
   static const char digits[] = "0123456789abcdef";
   const unsigned char *p = data;
@@ -109,7 +95,6 @@ static void buf_hex(struct buf *b, const void *data, size_t n) {
   }
 }
 
-/* RRGGBB, lowercase, or "-" when the colour is absent. */
 static void buf_color(struct buf *b, bool have, GhosttyColorRgb c) {
   unsigned char t[3];
   if (!have) {
@@ -122,25 +107,21 @@ static void buf_color(struct buf *b, bool have, GhosttyColorRgb c) {
   buf_hex(b, t, 3);
 }
 
-/* ---- the one terminal this process serves ---- */
-
 struct srv {
-  GhosttyTerminal term; /* NULL until a successful init */
+  GhosttyTerminal term;
   GhosttyRenderStateRowIterator rows;
   GhosttyRenderStateRowCells cells;
-  uint16_t cols;   /* stored size, clamped as haetty's GridSize::clamped */
+  uint16_t cols;
   uint16_t nrows;
-  uint16_t cell_w; /* pixel size of a cell, at least 1 */
+  uint16_t cell_w;
   uint16_t cell_h;
-  struct buf replies; /* bytes the terminal wrote to the pty, not yet reported */
-  struct buf text;    /* scratch: one cell's grapheme cluster */
-  struct buf link;    /* scratch: one hyperlink URI */
-  struct buf out;     /* one response, written with one fwrite */
+  struct buf replies;
+  struct buf text;
+  struct buf link;
+  struct buf out;
 };
 
 static struct srv S;
-
-/* ---- terminal callbacks (installed in srv_init, see README) ---- */
 
 static void on_write_pty(GhosttyTerminal t, void *ud, const uint8_t *data, size_t len) {
   (void)t;
@@ -178,8 +159,6 @@ static bool on_color_scheme(GhosttyTerminal t, void *ud, GhosttyColorScheme *out
   return true;
 }
 
-/* 0.2.2's reply: VT220 with 132 columns, selective erase, ANSI colour and
- * clipboard; secondary type VT220, firmware 1, ROM 0; unit ID 0. */
 static bool on_device_attributes(GhosttyTerminal t, void *ud, GhosttyDeviceAttributes *out) {
   (void)t;
   (void)ud;
@@ -196,14 +175,11 @@ static bool on_device_attributes(GhosttyTerminal t, void *ud, GhosttyDeviceAttri
   return true;
 }
 
-/* Writes are not answered: the 0.2.2 engine never reported OSC 5522 writes. */
 static void on_clipboard_write(GhosttyTerminal t, void *ud, const GhosttyClipboardWrite *w) {
   (void)t;
   (void)ud;
   (void)w;
 }
-
-/* ---- lifecycle ---- */
 
 static uint16_t clamp16(unsigned long long v, unsigned lo, unsigned hi) {
   if (v < lo) return (uint16_t)lo;
@@ -221,8 +197,6 @@ static void srv_free(struct srv *s) {
   s->replies.len = 0;
 }
 
-/* NULL on success, else a message. Order as GhosttyEngine::new: callbacks,
- * colours, resize; the caller then drops any replies made so far. */
 static const char *srv_init(struct srv *s, unsigned long long cols, unsigned long long rows,
                             unsigned long long cw, unsigned long long ch,
                             unsigned long long scrollback) {
@@ -252,13 +226,9 @@ static const char *srv_init(struct srv *s, unsigned long long cols, unsigned lon
   ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE,
                        (const void *)on_clipboard_write);
 
-  /* New default is 10,000 bytes; 0.2.2 took the byte count the caller gave. */
   max_bytes = (size_t)scrollback;
   ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &max_bytes);
-  /* Title report (CSI 21 t) and the glyph protocol stay at main's defaults, which are off: haetty answers
-   * neither, so the reference must not either (tools/ghostty-ref/README.md). */
 
-  /* TermColors: fg, bg, the built-in 256 palette (palette: None), no cursor colour. */
   ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &kFg);
   ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &kBg);
   ghostty_color_palette_default(palette);
@@ -275,8 +245,6 @@ static const char *srv_init(struct srv *s, unsigned long long cols, unsigned lon
   return NULL;
 }
 
-/* ---- snapshot ---- */
-
 static int shape_of(GhosttyCursorStyle st) {
   switch (st) {
     case GHOSTTY_CURSOR_STYLE_BAR:
@@ -286,7 +254,7 @@ static int shape_of(GhosttyCursorStyle st) {
     case GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW:
       return 3;
     default:
-      return 0; /* BLOCK */
+      return 0;
   }
 }
 
@@ -298,8 +266,6 @@ static bool term_mode(GhosttyTerminal t, GhosttyMode m, bool dflt) {
   return c.value;
 }
 
-/* Resize. Main's core ends synchronized output (mode 2026) on every valid resize, and so did 0.2.2's C API
- * (c/terminal.zig: "Disable synchronized output mode so that we show changes immediately"). Nothing is put back. */
 static void srv_resize(struct srv *s, uint16_t cols, uint16_t rows, uint16_t cw, uint16_t ch) {
   s->cols = cols;
   s->nrows = rows;
@@ -308,7 +274,6 @@ static void srv_resize(struct srv *s, uint16_t cols, uint16_t rows, uint16_t cw,
   ghostty_terminal_resize(s->term, cols, rows, cw, ch);
 }
 
-/* Rows of the viewport that are not in the scrollback: total - rows. */
 static uint64_t sbrows_of(struct srv *s) {
   GhosttyTerminalScrollbar sb;
   memset(&sb, 0, sizeof sb);
@@ -316,7 +281,6 @@ static uint64_t sbrows_of(struct srv *s) {
   return sb.total > s->nrows ? sb.total - s->nrows : 0;
 }
 
-/* The URI of the hyperlink at viewport cell (x, y); 0 when there is none. */
 static size_t link_uri(struct srv *s, uint16_t x, uint32_t y) {
   GhosttyGridRef ref;
   GhosttyPoint pt;
@@ -336,7 +300,6 @@ static size_t link_uri(struct srv *s, uint16_t x, uint32_t y) {
   return got;
 }
 
-/* One cell token: flags:width:fg:bg:ul:ulk:ulc:text:link (see README). */
 static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool row_links,
                       uint16_t x, uint32_t y) {
   GhosttyRenderStateRowCells c = s->cells;
@@ -356,7 +319,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
   memset(&ulc, 0, sizeof ulc);
   memset(&st, 0, sizeof st);
 
-  /* Text: the whole grapheme cluster as UTF-8; empty for a blank cell. */
   if (ghostty_render_state_row_cells_get(c, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_GRAPHEMES_LEN,
                                          &glen) == GHOSTTY_SUCCESS &&
       glen > 0) {
@@ -381,7 +343,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
     }
   }
 
-  /* Resolved colours; NO_VALUE means the cell uses the default. */
   if (ghostty_render_state_row_cells_get(c, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &fg) ==
       GHOSTTY_SUCCESS)
     have_fg = true;
@@ -389,7 +350,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
       GHOSTTY_SUCCESS)
     have_bg = true;
 
-  /* Attributes and underline: only for a styled cell, as in ghostty.rs. */
   if (ghostty_render_state_row_cells_get(c, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING,
                                          &has_styling) == GHOSTTY_SUCCESS &&
       has_styling &&
@@ -441,7 +401,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
     }
   }
 
-  /* Raw cell: wide-character state and the hyperlink flag. */
   if (ghostty_render_state_row_cells_get(c, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_RAW, &raw) ==
       GHOSTTY_SUCCESS)
     have_raw = true;
@@ -460,7 +419,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
       selected)
     flags |= CF_SELECTED;
 
-  /* Link: only when the row and the cell both carry the hyperlink flag. */
   if (row_links && have_raw) {
     bool hl = false;
     if (ghostty_cell_get(raw, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &hl) == GHOSTTY_SUCCESS && hl) {
@@ -469,7 +427,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
     }
   }
 
-  /* The token. */
   buf_c(o, ' ');
   buf_f(o, "%u:%u:", flags, width);
   buf_color(o, have_fg, fg);
@@ -490,8 +447,6 @@ static void snap_cell(struct srv *s, const GhosttyRenderStateColors *col, bool r
     buf_c(o, '-');
 }
 
-/* One full snapshot into s->out. NULL on success, else a message (the caller
- * then discards s->out). A fresh render state each time, as snapshot_fresh. */
 static const char *snap(struct srv *s) {
   GhosttyRenderState rs = NULL;
   GhosttyRenderStateColors colors = GHOSTTY_INIT_SIZED(GhosttyRenderStateColors);
@@ -522,7 +477,6 @@ static const char *snap(struct srv *s) {
   ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_COLORS, &colors);
   ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cur);
 
-  /* Terminal-side state. The title and pwd are copied out right away. */
   ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
   ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse);
   ghostty_terminal_get(t, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kitty);
@@ -559,14 +513,12 @@ static const char *snap(struct srv *s) {
   buf_f(o, "scroll %llu %llu %llu\n", (unsigned long long)sb.total,
         (unsigned long long)sb.offset, (unsigned long long)sb.len);
 
-  /* The cursor only when the mode shows it and it is inside the viewport. */
   if (cur.visible && cur.viewport_has_value)
     buf_f(o, "cursor %u %u %d %d\n", (unsigned)cur.viewport_x, (unsigned)cur.viewport_y,
           shape_of(cur.visual_style), cur.blinking ? 1 : 0);
   else
     buf_s(o, "cursor none\n");
 
-  /* Rows: exactly `rows` lines, each padded or cut to `cols` cells. */
   if (ghostty_render_state_get(rs, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &s->rows) !=
       GHOSTTY_SUCCESS) {
     err = "row iterator";
@@ -605,8 +557,6 @@ static const char *snap(struct srv *s) {
   return err;
 }
 
-/* ---- dump ---- */
-
 static const char *dump_of(struct srv *s, GhosttyFormatterFormat fmt) {
   GhosttyFormatter f = NULL;
   GhosttyFormatterExtras extras = GHOSTTY_FORMATTER_EXTRAS_NONE;
@@ -620,7 +570,6 @@ static const char *dump_of(struct srv *s, GhosttyFormatterFormat fmt) {
   ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EMIT, &fmt);
   ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap);
   ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_TRIM, &trim);
-  /* 0.2.2 zeroed every extra; the new default (palette, style, hyperlink) is off. */
   ghostty_formatter_set(f, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras);
 
   r = ghostty_formatter_format_buf(f, NULL, 0, &need);
@@ -630,15 +579,12 @@ static const char *dump_of(struct srv *s, GhosttyFormatterFormat fmt) {
     if (r == GHOSTTY_SUCCESS) buf_hex(&s->out, s->text.p, written);
     else err = "format";
   } else if (r == GHOSTTY_SUCCESS) {
-    /* Empty output. */
   } else {
     err = "format";
   }
   ghostty_formatter_free(f);
   return err;
 }
-
-/* ---- protocol ---- */
 
 static void flush_out(struct srv *s) {
   if (s->out.len) fwrite(s->out.p, 1, s->out.len, stdout);
@@ -686,7 +632,6 @@ static int hex_val(int c) {
   return -1;
 }
 
-/* Decodes hex into s->text (scratch). Returns the byte count, or -1. */
 static long hex_decode(struct srv *s, const char *h) {
   size_t n = strlen(h), i;
   if (n % 2) return -1;
@@ -699,7 +644,6 @@ static long hex_decode(struct srv *s, const char *h) {
   return (long)(n / 2);
 }
 
-/* The next space-delimited word; *pp moves past it. "" when none is left. */
 static char *next_word(char **pp) {
   char *p = *pp, *start;
   while (*p == ' ' || *p == '\t') p++;
@@ -715,7 +659,6 @@ static bool only_spaces(const char *p) {
   return *p == '\0';
 }
 
-/* Handles one request line. Returns true for quit. */
 static bool handle(char *line) {
   struct srv *s = &S;
   char *p = line;
@@ -735,7 +678,7 @@ static bool handle(char *line) {
     } else {
       const char *e = srv_init(s, v[0], v[1], v[2], v[3], v[4]);
       if (e) {
-        srv_free(s); /* a failed init leaves no terminal behind */
+        srv_free(s);
         reply_err(s, e);
       } else {
         buf_s(&s->out, "ok\n");

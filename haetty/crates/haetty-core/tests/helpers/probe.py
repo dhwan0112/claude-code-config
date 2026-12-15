@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Terminal capability probe used by haetty's integration tests.
 
-Modes:
-  status       send OSC 7501's probe and DA1 (as Claude Code does), print the
-               whole reply as STATUS=REPLY, then report state=blocked
-               (kind=permission) and state=done
-  queries      send the queries Claude Code and other TUIs use at start-up and
-               print each reply (escaped) on its own line: NAME=REPLY
-  echo-input   put the tty in raw mode, enable the modes given as arguments
-               (e.g. 1006 1003 2004 1004 kitty=1), print READY, then print
-               every byte received, escaped, one read per line, until 'q'.
-"""
 import os, select, sys, termios, tty
 
 def esc(b):
@@ -59,7 +48,6 @@ def queries(fd):
     for name, q, done in qs:
         os.write(1, q)
         emit("%s=%s" % (name, esc(read_reply(fd, 1.0, done))))
-    # Kitty keyboard push, then query again.
     os.write(1, b"\x1b[>1u")
     os.write(1, b"\x1b[?u")
     emit("KITTY_AFTER_PUSH=%s" % esc(read_reply(fd, 1.0, lambda b: b.endswith(b"u"))))

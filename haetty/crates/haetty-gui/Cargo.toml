@@ -17,9 +17,6 @@ haetty-daemon.workspace = true
 haetty-cc.workspace = true
 haetty-update.workspace = true
 log.workspace = true
-# X11 and Wayland client libraries are loaded at run time (dlopen), so the
-# binary links no windowing library. Wayland window decorations: see
-# docs/HANDOFF.md (size trade-off).
 winit = { version = "0.30.13", default-features = false, features = [
   "rwh_06",
   "x11",
@@ -34,24 +31,17 @@ softbuffer = { version = "0.4.8", default-features = false, features = [
   "wayland-dlopen",
 ] }
 swash = { version = "0.2.10", default-features = false, features = ["std", "scale", "render"] }
-# Font discovery without fontconfig; files are memory-mapped by us.
 fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs", "memmap"] }
 unicode-width = { version = "0.2", default-features = false }
-# Clipboard: Win32; X11 via x11rb (pure Rust); Wayland via smithay-clipboard
-# (shares smithay-client-toolkit with winit), libwayland-client dlopen'ed.
 copypasta = { version = "0.10.2", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-# Not used directly: pins copypasta's Wayland clipboard to the release that
-# shares smithay-client-toolkit 0.19 with winit 0.30 (0.7.3 pulls in 0.20,
-# a second copy of sctk and calloop, +89 KB stripped).
 smithay-clipboard = { version = "=0.7.2", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-# The process handle of `haetty wait pid` (already in the tree through haetty-pty, the same version).
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [dev-dependencies]
@@ -60,6 +50,4 @@ haetty-testkit.workspace = true
 [features]
 default = ["ghostty"]
 ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-daemon/ghostty", "haetty-cc/ghostty"]
-# Test builds only (scripts/e2e/update.sh): trust the test key and test CA, check under HAETTY_TEST_TMP when
-# HAETTY_UPDATE_TEST=1. Never in a release (tools/release.sh builds without it; tests/update.rs checks the binary).
 update-test = ["haetty-update/test-support"]

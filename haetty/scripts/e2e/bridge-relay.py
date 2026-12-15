@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""Test tooling for bridge-measure.sh (stage R6, design/14 section 14.9): a relay between a client and a command.
 
-Listens on a Unix socket; for each connection starts COMMAND (`haetty bridge`, or ssh running it) and copies bytes both
-ways. DELAY_MS is added to every chunk in each direction, so a round trip gains twice as much. Counts the bytes of each
-direction at the relay; with --capture, keeps the command's output (daemon to client) and the size and time of each
-chunk of it in CAPTURE.chunks. One JSON line per connection goes to --stats when it ends.
-
-usage: bridge-relay.py --listen SOCK [--delay-ms D] [--capture FILE] [--stats FILE] -- COMMAND [ARGS...]
-Writes only the files it is given.
-"""
 import argparse
 import json
 import os

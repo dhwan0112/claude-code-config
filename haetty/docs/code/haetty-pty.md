@@ -96,3 +96,9 @@ ConPTY backend. It talks to the documented pseudoconsole API directly so that ha
 - `build_cmdline`: batch files (npm installs `claude.cmd`) cannot be started directly; they go through `cmd.exe /e:ON /v:OFF /d /s /c "..."`, each word written for `cmd.exe` by `quote_batch_arg`.
 - `quote_batch_arg`: a batch word is read twice, by `cmd.exe`, then by the program the batch file hands it to (`%*`). A word with anything but letters, digits and `#$*+-./:?@\_` goes in quotes, where `cmd.exe` takes `& | < > ^ ( )` as text. A quote in it is doubled. A `%` is written as `%%cd:~,%` (an empty piece of a variable that always exists, then the sign), so no variable's value takes its place. A line break ends `cmd.exe`'s command and cannot be written in a batch file's line at all: a run of them is given as one space.
 - `ENDED_BY_ITS_CONSOLE` (0xC000013A) is the exit code of a program ended by its console's close (`STATUS_CONTROL_C_EXIT`).
+
+### `crates/haetty-pty/Cargo.toml`
+
+- `libc` is already in the tree through `portable-pty` (same version); it is used for `tcflush` in `hangup()`.
+- Feature `embedded-conpty` (default, Windows): ships Microsoft's out-of-band `conpty.dll` and `OpenConsole.exe` inside
+  the binary and uses them instead of the in-box console host.

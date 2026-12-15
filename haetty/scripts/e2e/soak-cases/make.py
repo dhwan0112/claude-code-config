@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Writes the synthetic soak series that the verdicts (soak-verdict.py, windows/soak-verdict.ps1) must judge, and
-expect.txt with the verdict each one gets. Run from this folder: python3 make.py. The committed files are its output.
 
-The hour: samples every 300 s over 3600 s (13 samples); the short soak (`short-*`, soak-short.sh): every 60 s over
-600 s (11 samples), its scrollback filling within 3 min. `ghostty-*`: the slow (s) and burst (b) tabs of the three
-one-hour runs on libghostty in stage R2 (2026-12-06), at their own sample times, the extra end sample included, with
-their daemon's anonymous memory:
-8017f64 (passed), e47b335 twice (failed on the growth rule only, ending at 725 and 736 rows on the sawtooth), and the
-same sawtooth climbing by 60 rows a sample from 1804 s. expect.txt: name, verdict, the run's length in s, and for the
-ghostty cases the engine, the scrollback limit and the grid (`-`: not given). Sessions: b = the burst tab (fills at 2 439 rows, as the 800 kB limit
-does for its coloured lines), s = the slow tab (fills at 4 761 rows, as it does for its ticks), c = a tab that fills
-and closes, w1..w12 = one-line workers, idle sessions never grow.
-"""
 import os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,7 +10,6 @@ LEGACY = "t_s,gui_threads,gui_fds,gui_anon_kb,daemon_threads,daemon_fds,daemon_a
 
 
 def short_sessions(t):
-    """The short soak's tabs: b full at 60 s, s at 180 s (a limit that fills within 3 min, soak-short.sh)."""
     return {"b": 760 if t >= 60 else 0, "s": min(760, round(760 * t / 180))}
 
 
@@ -55,7 +42,6 @@ def case(name, expect, s_fn=sessions, daemon=lambda t: 20000 + 5 * min(t, 1200),
 
 
 def r2(run, climb=False):
-    """The libghostty run `run` of stage R2: (sample times, s_fn) with its slow and burst tabs' rows."""
     ts, b, s, d = R2[run]
     if climb:
         s = [v + 60 * max(0, k - 6) for k, v in enumerate(s)]
@@ -115,7 +101,6 @@ CASES = [
                                              "s": {0: 0, 300: 300, 600: 507, 900: 300}.get(t, 507)}),
     case("ops-short", "FAIL", ops=(199, 50, 20, 10)),
     case("no-growth", "PASS", s_fn=lambda t: {"b": 0, "s": 0}, daemon=lambda t: 20000),
-    # The short soak: 600 s, the judged window at least 300 s (half the run), the counts scaled (33/8/3/2).
     case("short-full-early", "PASS", s_fn=short_sessions, daemon=lambda t: 20000 + 10 * min(t, 180), ops=SHORT_OPS,
          dur=600),
     case("short-full-late", "FAIL", s_fn=lambda t: {"b": 760 if t >= 60 else 0, "s": min(760, round(760 * t / 360))},
@@ -123,7 +108,6 @@ CASES = [
     case("short-grow-after-full", "FAIL", s_fn=short_sessions,
          daemon=lambda t: 20000 + 10 * min(t, 180) + (6000 if t >= 420 else 0), ops=SHORT_OPS, dur=600),
     case("short-ops-short", "FAIL", s_fn=short_sessions, ops=(33, 8, 2, 2), dur=600),
-    # libghostty's sawtooth (the band, 2026-12-06): the computed band, the first half's band, and growth alone.
     r2_case("ghostty-8017f64", "PASS", "8017f64", GHOSTTY),
     r2_case("ghostty-e47b335-1", "PASS", "e47b335-1", GHOSTTY),
     r2_case("ghostty-e47b335-2", "PASS", "e47b335-2", GHOSTTY),

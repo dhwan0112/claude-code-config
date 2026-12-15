@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Joins two vtdiff outcome files (`haetty-vtdiff --outcomes FILE`, one per reference) and prints the side-by-side
-report: per reference the verdicts, and how the two references' results relate.
 
-usage: vtdiff-sides.py MAIN.tsv OLD.tsv
-
-Each run is one (input, cutting) pair. The classes, with main = ghostty-main and old = ghostty-0.2.2:
-- agree: both identical, or both differ from haetty-vt.
-- 0.2.2 defect: haetty-vt equals main on the run (main identical) and 0.2.2 differs: the difference is 0.2.2's.
-- native follows 0.2.2: haetty-vt equals 0.2.2 on the run (0.2.2 identical) and main differs: a difference to fix
-  (or to explain) under main.
-- other: both differ from haetty-vt.
-"""
 import collections
 import re
 import sys
@@ -38,7 +27,7 @@ def verdict_class(v):
 
 def main():
     if len(sys.argv) != 3:
-        print(__doc__, file=sys.stderr)
+        print("usage: vtdiff-sides.py MAIN.tsv OLD.tsv\ndetails: docs/code/tools.md", file=sys.stderr)
         sys.exit(2)
     main_rows = load(sys.argv[1])
     old_rows = load(sys.argv[2])

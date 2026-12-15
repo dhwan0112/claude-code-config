@@ -183,3 +183,20 @@ VT fuzzing (stage S4): deterministic random and mutated byte streams go through 
 - On Unix `sh` and `cat` write the stream (stdin drained by a second reader unless `no_reader`; CAN and ST end any sequence or string, RIS resets everything). On Windows a Windows PowerShell script writes the bytes to the console of a ConPTY, whose own parser reads them first and passes them on (the embedded ConPTY 1.25: the query flood reaches the engine whole); nothing reads the console's input there.
 - `cargo test` builds libghostty in Zig Debug mode (safety checks on, about 200x slower), so only a few small streams run. `HAETTY_VT_FUZZ=full` (with `--release`) runs 48 sessions, about 2.4 MB.
 - A child that floods queries and never reads its input (`cat` of a file with `ESC [6n` in it): the replies must not stall output processing.
+
+### `crates/haetty-core/tests/helpers/probe.py`
+
+Terminal capability probe used by haetty's integration tests. Modes:
+- `status`: sends OSC 7501's probe and DA1 (as Claude Code does), prints the whole reply as `STATUS=REPLY`, then reports
+  `state=blocked` (`kind=permission`) and `state=done`.
+- `queries`: sends the queries Claude Code and other TUIs use at start-up and prints each reply (escaped) on its own
+  line: `NAME=REPLY`. After the first round it pushes the Kitty keyboard flags (`ESC [ > 1 u`) and queries again.
+- `echo-input`: puts the tty in raw mode, enables the modes given as arguments (e.g. `1006 1003 2004 1004 kitty=1`),
+  prints `READY`, then prints every byte received, escaped, one read per line, until `q`.
+
+### `crates/haetty-core/Cargo.toml`
+
+- `bitflags` is already in the tree (libghostty-vt, winit): the key modifier and kitty flag types.
+- Feature `ghostty` (default): libghostty-vt, the default engine (needs Zig to build). haetty's own engine (`haetty-vt`)
+  is always there; without this feature it is the only one.
+- Feature `native` is kept for builds that name it; the native engine needs no feature.

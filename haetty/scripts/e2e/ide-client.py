@@ -1,7 +1,3 @@
-# usage: ide-client.py WORKDIR FILE — Claude Code's side of the editor connection, as Claude Code 2.1.329 speaks it
-# (DESIGN.md §13.9), for scripts/e2e/ide.sh: connects to $CLAUDE_CODE_SSE_PORT with the lock file's token, then for
-# each step N = 1, 2, 3 waits for WORKDIR/stepN, sends openDiff on FILE and writes the answer's texts to
-# WORKDIR/answerN; step 3's answer is Claude Code's close_tab after WORKDIR/close. Logs to WORKDIR/client.log, its PID in WORKDIR/client.pid.
 import base64, json, os, socket, struct, sys, time
 
 work, path = sys.argv[1], sys.argv[2]

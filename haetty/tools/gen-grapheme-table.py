@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""Writes haetty-vt's grapheme break table (crates/haetty-vt/src/grapheme_table.rs).
 
-usage: tools/gen-grapheme-table.py UCD_DIR [OUT]
-
-UCD_DIR is the Unicode Character Database libghostty-vt builds with: the ucd/
-folder of the uucode package in Zig's cache (libghostty-vt 0.2.2 uses
-uucode-0.2.0, Unicode 17.0), e.g.
-~/.cache/zig/p/uucode-0.2.0-ZZjBPqZVVABQepOqZHR7vV_NcaN-wats0IB6o-Exj6m9/ucd.
-The classes are derived as uucode derives its `grapheme_break` (build/
-tables.zig): emoji modifier, emoji modifier base and extended pictographic
-first, then Indic_Conjunct_Break, then the plain property (DESIGN.md §10.7).
-"""
 import pathlib
 import re
 import sys
@@ -29,7 +18,6 @@ ORIGINAL = {
 
 
 def ranges(path, prop_re):
-    """(start, end, value) for every line of a UCD property file."""
     out = []
     for line in pathlib.Path(path).read_text(encoding="utf-8").splitlines():
         line = line.split("#", 1)[0].strip()

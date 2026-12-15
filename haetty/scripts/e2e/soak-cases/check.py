@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Runs the Linux soak verdict (scripts/e2e/soak-verdict.py) on the synthetic series of this folder and compares
-each result with expect.txt. Exit 1 on any mismatch. The Windows twin is windows/test-soak-verdict.ps1."""
 import importlib.util
 import os
 import sys

@@ -1,10 +1,3 @@
-/* Draft 03 (docs/upstream/03-render-state-unmarked-rows.md) on the pinned Ghostty (e035beb):
- * one render state kept across updates (the incremental path) against a fresh render state read from the same
- * terminal. Prints, per case, the row as the kept state has it and as a fresh state has it.
- *
- * Build, after tools/ghostty-ref/build.sh (PREFIX = its install folder, the one with lib/ and include/):
- *   zig cc -std=c11 -O2 -DGHOSTTY_STATIC -I $PREFIX/include repro03.c $PREFIX/lib/libghostty-vt.a -o repro03
- */
 #include <ghostty/vt.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -22,7 +15,7 @@
 
 typedef struct {
   GhosttyTerminal term;
-  GhosttyRenderState kept; /* updated again and again: the incremental path */
+  GhosttyRenderState kept;
   GhosttyRenderStateRowIterator rows;
   GhosttyRenderStateRowCells cells;
 } Screen;
@@ -42,7 +35,6 @@ static void update(GhosttyRenderState rs, GhosttyTerminal t) {
   CHECK(ghostty_render_state_update(rs, t));
 }
 
-/* Row y of render state rs: its text (blank cells as spaces) and its dirty flag. */
 static void row_text(Screen *s, GhosttyRenderState rs, int y, char *out, size_t cap, bool *dirty) {
   int i = 0;
   size_t n = 0;
@@ -72,7 +64,6 @@ static void row_text(Screen *s, GhosttyRenderState rs, int y, char *out, size_t 
   out[n] = 0;
 }
 
-/* The width attribute of cell x of row y. */
 static GhosttyCellWide wide_at(Screen *s, GhosttyRenderState rs, int y, int x) {
   int i = 0;
   int col = 0;
@@ -103,11 +94,9 @@ static const char *wide_name(GhosttyCellWide w) {
   }
 }
 
-/* Reads the row as the kept state and as a fresh state have it, after the terminal's current contents. */
 static int compare_row(Screen *s, int y, const char *title) {
   char inc[256], fresh_text[256];
   bool dirty = false, fresh_dirty = false;
-  /* The kept state is read before anything else touches the terminal. */
   row_text(s, s->kept, y, inc, sizeof inc, &dirty);
   GhosttyRenderState fresh;
   CHECK(ghostty_render_state_new(NULL, &fresh));
@@ -120,8 +109,6 @@ static int compare_row(Screen *s, int y, const char *title) {
   return stale;
 }
 
-/* A consumer renders the kept state and then marks it consumed (ghostty_render_state_clean), as a frame
- * renderer does, so each update's row dirty flags are its own. */
 static void render_and_clean(Screen *s) {
   char buf[256];
   bool d = false;
@@ -129,8 +116,6 @@ static void render_and_clean(Screen *s) {
   CHECK(ghostty_render_state_clean(s->kept));
 }
 
-/* Base in one read, the mark in a later read (with an update in between, as an application that
- * updates once per frame does). */
 static int join_case(const char *title, const char *base, size_t nb, const char *mark, size_t nm) {
   Screen s;
   screen_new(&s, 20, 4);
@@ -153,10 +138,10 @@ static int same_write_case(void) {
 static int split_fe0f_case(void) {
   Screen s;
   screen_new(&s, 20, 4);
-  feed(&s, "\xe2\x9d\xa4", 3); /* U+2764 */
+  feed(&s, "\xe2\x9d\xa4", 3);
   update(s.kept, s.term);
   render_and_clean(&s);
-  feed(&s, "\xef\xb8", 2); /* the first two bytes of U+FE0F */
+  feed(&s, "\xef\xb8", 2);
   update(s.kept, s.term);
   render_and_clean(&s);
   feed(&s, "\x8f", 1);
@@ -164,19 +149,17 @@ static int split_fe0f_case(void) {
   return compare_row(&s, 0, "U+2764, then U+FE0F split over two writes");
 }
 
-/* Case 2 of the draft: row 1 (0-based) holds a spacer_head at column 79 after an emoji wraps; the next
- * write overwrites the emoji's first cell and the spacer goes back to narrow in the terminal. */
 static int spacer_case(void) {
   Screen s;
   screen_new(&s, 80, 4);
   feed(&s, "\x1b[2;1H", 6);
   for (int i = 0; i < 79; i++) feed(&s, "w", 1);
-  feed(&s, "\xf0\x9f\x98\x80", 4); /* U+1F600: does not fit in column 80 */
+  feed(&s, "\xf0\x9f\x98\x80", 4);
   update(s.kept, s.term);
   render_and_clean(&s);
   feed(&s, "\x1b[3;1Hx", 7);
   update(s.kept, s.term);
-  GhosttyCellWide a = wide_at(&s, s.kept, 1, 79); /* the kept state, read before anything else */
+  GhosttyCellWide a = wide_at(&s, s.kept, 1, 79);
   GhosttyRenderState fresh;
   CHECK(ghostty_render_state_new(NULL, &fresh));
   update(fresh, s.term);

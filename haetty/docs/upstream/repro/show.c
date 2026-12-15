@@ -1,5 +1,3 @@
-/* show COLS ROWS BYTES: writes BYTES to a terminal of COLS x ROWS and prints every non-blank row (0-based index),
- * as a fresh render state has it, with each character's column (1-based). Used for drafts 01 and 02. */
 #include <ghostty/vt.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -27,7 +25,7 @@ int main(int argc, char **argv) {
       }
       x++;
     }
-    if (!any) { /* blank row: nothing printed */ }
+    if (!any) {}
     y++;
   }
   return 0;

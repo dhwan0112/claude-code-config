@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""Ways a test breaks where it was not written (PW2, RULES #140, #141, #151), found in the Rust sources.
-
-json-path: a path from `to_str()`, `display()` or `to_string_lossy()` put between quotes into JSON made with format!:
-  a Windows path's backslashes are no JSON. Write it with `{name:?}` or build the JSON with serde_json.
-shell-claude: `claude_integration` on a session whose program is a shell, with a daemon that is not
-  `common::proxy_layout`'s (`haetty-headless.exe` beside it): a Windows daemon gives such a tab Claude Code's state
-  only with that file beside its executable. Use a program named claude (a fake), the daemon of `proxy_layout`, or
-  `#[cfg(unix)]`.
-shell-home: a test that starts `script`, bash, zsh or fish without `haetty_testkit::isolated` in the same function:
-  that shell reads the person's start files from the real `HOME` (`.zshenv` always; `script` runs `$SHELL`), which can
-  put the installed claude first on `PATH`, so the test starts the real Claude Code (pauli, 2026-12-12; RULES #151).
-
-usage: tools/check-test-portability.py [ROOT]   (ROOT: the haetty folder; default this script's parent)
-"""
 
 import os
 import re

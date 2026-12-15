@@ -139,3 +139,20 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/zig-mode.sh [PROFILE...]   (default: de
 ```
 
 Reports which Zig optimize mode `libghostty-vt-sys` builds with, per cargo profile, from the zig command itself: a `zig` shim first on PATH logs its arguments and runs the real zig. Each profile builds `libghostty-vt-sys` afresh in its own target directory under `$HAETTY_RUN`; the Ghostty checkout is reused through `GHOSTTY_SOURCE_DIR` (no network). Takes a few minutes per profile. It runs in a heavy-job slot (`tools/heavy.sh`).
+
+### `scripts/record-edits/mkrepo.py`
+
+```text
+mkrepo.py DIR HOOKLOG
+```
+
+Stage PD: makes the test repository for the real Claude Code recordings (synthetic content only).
+
+### `scripts/record-edits/pack.py`
+
+```text
+pack.py SRC DST COLS ROWS RENDERER
+```
+
+Stage PD: puts one recording into the replay set: the raw output and its timing, and the edit tools' hook input reduced
+to what the inline diff uses, with personal strings replaced by filler of the same length.

@@ -1,4 +1,3 @@
-# Stage PD: the test repository for the real Claude Code recordings (synthetic content only). usage: mkrepo.py DIR HOOKLOG
 import json, os, sys
 d, hooklog = sys.argv[1], sys.argv[2]
 def w(p, t):

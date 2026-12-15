@@ -1,4 +1,3 @@
-"""Write the 16.9 MB synthetic stream used in docs/DESIGN.md §4 to stress.bin."""
 import random
 random.seed(1)
 words = ["alpha", "beta", "감마", "델타", "epsilon", "│", "─", "╭", "╮", "✔", "❯", "日本語", "emoji😀", "ok"]

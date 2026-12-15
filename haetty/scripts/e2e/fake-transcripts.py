@@ -1,10 +1,3 @@
-# usage: python3 -I fake-transcripts.py PROJECTS-DIR COUNT BIG-MB BASE
-# Fake Claude Code transcripts for the session browser (stage P4): COUNT conversations over five projects, each with a
-# generated title, a first prompt, assistant responses with usage and a few subagents; plus one of BIG-MB megabytes,
-# one with broken lines, one in progress (its last line unfinished), one without any name, one named with /rename
-# and one with an Edit result.
-# The conversations ran in BASE/alpha … BASE/epsilon and BASE/big. Ids are fixed (uuid5 of the index) so a run can
-# name them; the big one's id is printed.
 import json
 import os
 import sys

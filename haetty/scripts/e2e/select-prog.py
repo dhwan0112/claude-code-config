@@ -1,7 +1,3 @@
-# A program for select.sh: the alternate screen with mouse reporting (SGR), as vim or Claude Code's full-screen
-# renderer would have it. Every byte it reads goes to DIR/mouse.bin; when DIR/rewrite appears it redraws its first
-# row; DIR/quit ends it.
-# usage: python3 -I select-prog.py DIR
 import os
 import sys
 import termios

@@ -1,6 +1,3 @@
-# Stage PD's fake claude for inline-diff.sh: edit blocks in Claude Code 2.1.330's shape (a number column from column 6,
-# the mark, the line backgrounds over 108 columns) and the edit tools' hooks through `haetty hook`, step by step on
-# files in DIR; counts the bytes it receives into DIR/input. usage: inline-claude.py BIN DIR FILE
 import json, os, subprocess, sys, termios, threading, time, tty
 
 BIN, DIR, FILE = sys.argv[1:4]

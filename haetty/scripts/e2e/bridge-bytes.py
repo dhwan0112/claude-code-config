@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""Test tooling for bridge-measure.sh: rates and compression of one captured daemon -> client stream.
 
-usage: bridge-bytes.py NAME RUN CAPTURE STATS. Prints `RUN<TAB>NAME.METRIC<TAB>VALUE` lines on standard output (what
-bridge-measure.sh appends to its results) and a readable summary on standard error. The bytes after the first STEADY_FROM
-seconds are the steady part (the first full frame and the program's start are not). Writes nothing.
-"""
 import json
 import resource
 import subprocess

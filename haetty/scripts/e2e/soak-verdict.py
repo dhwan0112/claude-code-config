@@ -1,30 +1,5 @@
 #!/usr/bin/env python3
-"""The verdict of a Linux soak series (scripts/e2e/soak.sh). The same rule is in
-scripts/e2e/windows/soak-verdict.ps1; scripts/e2e/soak-cases holds synthetic series both must judge alike.
 
-usage: soak-verdict.py SERIES.csv DUR ALIVE(yes|no) [ENGINE [LIMIT [COLSxROWS]]]
-
-Rule (F0, 2026-11-08; the libghostty band, 2026-12-06):
-- threads, fds, descendants, sessions: the last sample equals the first; task worktrees 0 at the end.
-- Full, per session: a session is full from the first sample from which its scrollback rows no longer grow by
-  more than max(100 rows, 1 %) over the sample it is at (samples where it is alive). A session that never grew
-  by more than 100 rows does not count. Baseline = the latest full time over the sessions that grew: from then
-  on every session's scrollback has stopped growing. A session still growing at the last sample: no baseline.
-- ENGINE ghostty: libghostty keeps whole pages, so a full session's rows go up and down by a page (a sawtooth) and
-  never settle. Such a session is judged by a band instead of by growth: it FAILS only when a sample, the extra end
-  sample included, lies more than max(100 rows, 1 %) above the band's top; it is full from the first sample that
-  reaches the band's bottom (or from which it no longer grows, as above). The band comes from the engine and the
-  scrollback setting (LIMIT bytes, the sessions' COLSxROWS; ghostty_band) when this pin of libghostty-vt has the
-  numbers for them; otherwise from the run's first half: per session, after its first drop of more than 100 rows,
-  its lowest sample up to its highest sample plus the largest drop seen there. A session with no such drop in the
-  first half is judged by growth. Every other ENGINE (native, or none given) is judged by growth alone.
-- From the baseline on, the window must be at least half the run, at most 1800 s (1800 s for the hour, 300 s for
-  the short soak of 600 s, P1c), and the GUI's and the daemon's anonymous memory at
-  the last sample at most 4 MB above their values at the baseline sample.
-- Operations: the counts of the run are done (200/50/20/10 at 3600 s, scaled as soak.sh scales them); the
-  window and the daemon are alive at the end.
-A series without the sessions_rows column predates this rule: not judged, FAIL.
-"""
 import csv
 import os
 import re
@@ -36,10 +11,6 @@ WINDOW_MAX_S = 1800
 BAR_KB = 4096
 OPS = [("tabs_done", 200), ("detach_done", 50), ("tasks_done", 20), ("themes_done", 10)]
 
-# libghostty-vt 0.2.2, measured with crates/haetty-core/examples/mem.rs (2026-12-06): a standard page is 401 408
-# bytes and holds 387 rows at 120 columns; a row costs 8 bytes plus 8 per column, so the page's bytes for rows and
-# cells lie in GHOSTTY_GRID (the range that gives 387 rows at 120 columns). The engine keeps
-# max(LIMIT, the pages the screen needs + 1) // page bytes pages and drops the oldest page when it needs a new one.
 GHOSTTY_PIN = "0.2.2"
 GHOSTTY_PAGE = 401408
 GHOSTTY_GRID = (387 * 968, 388 * 968 - 1)
@@ -84,7 +55,6 @@ def ghostty_pin():
 
 
 def ghostty_band(limit, grid):
-    """((bottom, top), note): the scrollback rows libghostty holds once full, or (None, why not)."""
     pin = ghostty_pin()
     if pin != GHOSTTY_PIN:
         return None, f"libghostty-vt pin {pin}, the page numbers are for {GHOSTTY_PIN}"
@@ -104,7 +74,6 @@ def ghostty_band(limit, grid):
 
 
 def early_band(rows, idx, vals, dur):
-    """(bottom, top) from the first half's samples of a session, or None when they show no drop."""
     early = [v for i, v in zip(idx, vals) if rows[i]["t_s"] <= dur // 2]
     drops = [(k, early[k - 1] - early[k]) for k in range(1, len(early)) if early[k - 1] - early[k] > TOL_ROWS]
     if not drops:
@@ -114,8 +83,6 @@ def early_band(rows, idx, vals, dur):
 
 
 def baseline(rows, engine=None, limit=0, grid="", dur=3600):
-    """(t_b, notes): t_b in seconds, or None when a session is still growing at the last sample or lies above its
-    band."""
     ids = []
     for r in rows:
         for sid in r["sessions_rows"]:
@@ -194,7 +161,7 @@ def verdict(cols, rows, dur, alive, engine=None, limit=0, grid=""):
 
 def main(argv):
     if len(argv) < 4:
-        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        print("usage: soak-verdict.py SERIES.csv DUR ALIVE(yes|no) [ENGINE [LIMIT [COLSxROWS]]]", file=sys.stderr)
         return 2
     cols, rows = load(argv[1])
     engine = argv[4] if len(argv) > 4 else None

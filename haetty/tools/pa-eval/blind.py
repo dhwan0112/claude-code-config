@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-# PA evaluation: copies each run's diff.patch, commits.txt and score.txt into OUT/TASK/LETTER, the letters shuffled
-# with a fixed seed, and the task text into OUT/TASK/TASK.txt; the key goes to OUT.key (not into OUT). A session that
-# did not run the tasks then reads OUT with the prompt in tools/pa-eval/blind-review.md.
-#   python3 -I tools/pa-eval/blind.py OUT
 import os, random, shutil, sys
 from pathlib import Path
 out = Path(sys.argv[1])

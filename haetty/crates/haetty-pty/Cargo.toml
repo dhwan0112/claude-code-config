@@ -10,7 +10,6 @@ rust-version.workspace = true
 log.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-# Already in the tree through portable-pty (same version): tcflush for hangup().
 libc = "0.2"
 portable-pty.workspace = true
 
@@ -33,6 +32,4 @@ haetty-testkit.workspace = true
 
 [features]
 default = ["embedded-conpty"]
-# Windows: ship Microsoft's out-of-band conpty.dll + OpenConsole.exe inside the
-# binary and use them instead of the in-box console host.
 embedded-conpty = ["dep:conpty-bin-vendored"]

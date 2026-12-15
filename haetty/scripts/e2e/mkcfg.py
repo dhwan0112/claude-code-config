@@ -1,5 +1,3 @@
-"""Write a minimal Claude Code config that skips onboarding, trusts PROJ, approves the dummy key.
-usage: mkcfg.py OUT_FILE PROJ_DIR [PROJ_DIR...]"""
 import json, sys
 
 out, projs = sys.argv[1], sys.argv[2:]

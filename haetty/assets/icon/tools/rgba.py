@@ -1,14 +1,8 @@
-"""Raw RGBA (row-major, 4 bytes per pixel, no header) of a PNG, for the X11
-window icon: haetty embeds it so it needs no PNG decoder at run time.
-
-    python3 tools/rgba.py png/haetty-64.png rgba/haetty-64.rgba
-"""
-
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pngio import read_png  # noqa: E402
+from pngio import read_png
 
 
 def main():

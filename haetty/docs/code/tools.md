@@ -868,3 +868,128 @@ The Linux linker for a release that runs on an older glibc (design/16 item 29): 
 
 - `HAETTY_GLIBC` picks the version (default 2.35).
 - It is the Linux linker of every build: `.cargo/config.toml`.
+
+### `tools/check-docs.py`
+
+Keeps what a session reads small and its pointers true (stage PA; RULES #48).
+
+```text
+python3 -I tools/check-docs.py [--list]      (the gate runs it; --list prints the reading table of PA's A1)
+```
+
+Fails when:
+- `docs/HANDOFF.md` has 400 lines or more;
+- `CLAUDE.md` is larger than `CLAUDE_MAX` bytes;
+- what a session always reads (`CLAUDE.md` and the files under its heading "Always read") is larger than `ALWAYS_MAX` bytes;
+- a link or a backticked repository path in a file of `ALWAYS` or `POINTED` no longer exists.
+
+### `tools/check-moved-lines.py`
+
+Checks that a restructured document lost nothing: every non-blank line of `OLD` must still exist, character for
+character (trailing spaces ignored), as a line of one of the `NEW` files.
+
+```text
+tools/check-moved-lines.py OLD NEW [NEW ...]
+git show HEAD:haetty/docs/HANDOFF.md > /tmp/old.md
+tools/check-moved-lines.py /tmp/old.md docs/HANDOFF.md docs/history/*.md
+```
+
+- Prints the counts (lines checked, found in each file) and every missing line with its line number in `OLD`.
+- Exits 1 if any line is missing.
+- Lines that only mark the progress of a running stage (`> **In progress:** …`) are not required: they are removed on
+  purpose when a stage ends.
+
+### `tools/check-test-portability.py`
+
+Finds, in the Rust sources, three ways a test breaks where it was not written (PW2; RULES #140, #141, #151).
+
+```text
+tools/check-test-portability.py [ROOT]   (ROOT: the haetty folder; default this script's parent)
+```
+
+- `json-path`: a path from `to_str()`, `display()` or `to_string_lossy()` put between quotes into JSON made with
+  `format!`. A Windows path's backslashes are no JSON. Write it with `{name:?}` or build the JSON with `serde_json`.
+- `shell-claude`: `claude_integration` on a session whose program is a shell, with a daemon that is not
+  `common::proxy_layout`'s (`haetty-headless.exe` beside it). A Windows daemon gives such a tab Claude Code's state only
+  with that file beside its executable. Use a program named claude (a fake), the daemon of `proxy_layout`, or
+  `#[cfg(unix)]`.
+- `shell-home`: a test that starts `script`, bash, zsh or fish without `haetty_testkit::isolated` in the same function.
+  That shell reads the person's start files from the real `HOME` (`.zshenv` always; `script` runs `$SHELL`), which can
+  put the installed claude first on `PATH`, so the test starts the real Claude Code (pauli, 2026-12-12).
+
+### `tools/ghostty-ref/ghostty-ref.c`
+
+The reference engine of `haetty-vtdiff`: a line-protocol server on libghostty-vt, built by `tools/ghostty-ref/build.sh`
+from the Ghostty checkout pinned there (commit `e035beb`). It mirrors `crates/haetty-core/src/ghostty.rs`
+(libghostty-vt 0.2.2, Ghostty `a887df4`). The protocol, the mapping and every deviation are in
+`tools/ghostty-ref/README.md`.
+
+- `CellFlags` bits follow `crates/haetty-core/src/types.rs`; the terminal setup (colours `kFg` and so on) follows
+  `init()` in `crates/haetty-vtdiff/src/main.rs`.
+- Callbacks are installed in `srv_init`, in the order of `GhosttyEngine::new`: callbacks, colours, resize; the caller
+  then drops any replies made so far. `srv_init` returns NULL on success, else a message.
+- Device attributes (`on_device_attributes`) answer as 0.2.2 did: VT220 with 132 columns, selective erase, ANSI colour
+  and clipboard; secondary type VT220, firmware 1, ROM 0; unit ID 0.
+- Clipboard writes are not answered (`on_clipboard_write`): the 0.2.2 engine never reported OSC 5522 writes.
+- The title report (CSI 21 t) and the glyph protocol stay at main's defaults, which are off: haetty answers neither,
+  so the reference must not either.
+- Scrollback: main's default is 10,000 bytes; 0.2.2 took the byte count the caller gave, so the given count is passed on.
+- `srv_resize`: main's core ends synchronized output (mode 2026) on every valid resize, and so did 0.2.2's C API
+  (`c/terminal.zig`). Nothing is put back.
+- Snapshot (`snap`): a fresh render state each time, as `snapshot_fresh` does. It returns NULL on success, else a message,
+  and the caller then discards `s->out`.
+  - Rows: exactly `rows` lines, each padded or cut to `cols` cells.
+  - The cursor is reported only when the mode shows it and it is inside the viewport.
+  - A cell token is `flags:width:fg:bg:ul:ulk:ulc:text:link`. Text is the whole grapheme cluster as UTF-8, empty for a
+    blank cell. Colours are resolved; `NO_VALUE` means the cell uses the default. Attributes and underline are given
+    only for a styled cell, as in `ghostty.rs`. A link is given only when the row and the cell both carry the hyperlink
+    flag. `link_uri` returns 0 when a cell has none.
+  - `sbrows_of` counts the rows of the viewport that are not in the scrollback: total minus rows.
+- Dump: 0.2.2 zeroed every formatter extra; the new default (palette, style, hyperlink) is off.
+- `handle` takes one request line and returns true for quit. `hex_decode` returns the byte count, or -1. A failed init
+  leaves no terminal behind.
+
+### `tools/pa-eval/blind.py`
+
+```text
+python3 -I tools/pa-eval/blind.py OUT
+```
+
+PA evaluation: copies each run's `diff.patch`, `commits.txt` and `score.txt` into `OUT/TASK/LETTER`, the letters shuffled
+with a fixed seed, and the task text into `OUT/TASK/TASK.txt`. The key goes to `OUT.key`, not into `OUT`. A session that
+did not run the tasks then reads `OUT` with the prompt in `tools/pa-eval/blind-review.md`.
+
+### `tools/pa-eval/table.py`
+
+```text
+python3 -I tools/pa-eval/table.py [--json]
+```
+
+PA evaluation: one table row per run under `$PA_EVAL_ROOT/runs` (default `~/build/pa-eval/runs`): wall time, cost,
+tokens and tool calls summed over the run, the scores, and the documents it opened through Read/Grep/Glob or named in a
+Bash command.
+
+### `tools/vtdiff-sides.py`
+
+Joins two vtdiff outcome files (`haetty-vtdiff --outcomes FILE`, one per reference) and prints the side-by-side report:
+per reference the verdicts, and how the two references' results relate.
+
+```text
+tools/vtdiff-sides.py MAIN.tsv OLD.tsv
+```
+
+Each run is one (input, cutting) pair. With main = `ghostty-main` and old = `ghostty-0.2.2`, the classes are:
+- agree: both identical, or both differ from `haetty-vt`;
+- 0.2.2 defect: `haetty-vt` equals main on the run (main identical) and 0.2.2 differs, so the difference is 0.2.2's;
+- native follows 0.2.2: `haetty-vt` equals 0.2.2 on the run (0.2.2 identical) and main differs, so it is a difference to
+  fix (or to explain) under main;
+- other: both differ from `haetty-vt`.
+
+### `tools/zsh-start-time.py`
+
+```text
+python3 -I tools/zsh-start-time.py DIR crates/haetty-cc/src/shell/zshenv.zsh
+```
+
+Times zsh to the first prompt with and without the shell integration (stage PI): 200 runs each, interleaved, in a PTY,
+in an isolated home under `DIR` (a `.zshrc` that puts `~/.local/bin` first). Writes only in `DIR`.

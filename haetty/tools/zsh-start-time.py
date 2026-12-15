@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# zsh to the first prompt with and without the shell integration (stage PI): 200 runs each, interleaved, in a PTY,
-# in an isolated home under DIR (a .zshrc that puts ~/.local/bin first). Writes only in DIR.
-# usage: python3 -I tools/zsh-start-time.py DIR crates/haetty-cc/src/shell/zshenv.zsh
 import os, pty, time, sys, statistics, shutil
 base = sys.argv[1]
 home = os.path.join(base, "home"); zd = os.path.join(base, "rt/zsh"); proxy = os.path.join(base, "rt/bin")

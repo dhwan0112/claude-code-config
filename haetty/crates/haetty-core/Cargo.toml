@@ -10,7 +10,6 @@ rust-version.workspace = true
 haetty-pty.workspace = true
 libghostty-vt = { workspace = true, optional = true }
 haetty-vt.workspace = true
-# Already in the tree (libghostty-vt, winit): the key modifier and kitty flag types.
 bitflags = "2"
 crossbeam-channel.workspace = true
 log.workspace = true
@@ -20,8 +19,5 @@ haetty-testkit.workspace = true
 
 [features]
 default = ["ghostty"]
-# libghostty-vt, the default engine (needs Zig to build). haetty's own engine
-# (haetty-vt) is always there; without this feature it is the only one.
 ghostty = ["dep:libghostty-vt"]
-# Kept for builds that name it; the native engine needs no feature.
 native = []

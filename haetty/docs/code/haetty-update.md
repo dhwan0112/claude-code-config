@@ -167,3 +167,16 @@ cargo test -p haetty-update --features test-support
   - a dev instance and a cargo build are never updated;
   - the single-file form (b): the executable replaced, the old one beside it; a new version that reports another commit is refused before anything is replaced.
 - `read_only` makes a folder not writable (mode 0555; on Windows an entry denying everyone to add files or folders) or writable again.
+
+### `crates/haetty-update/Cargo.toml`
+
+- Feature `test-support`: tests only, never in a shipped build. It holds the archive writers, the test signing key and its
+  trust, the test CA (`HAETTY_UPDATE_TEST_ROOT`) and the fake release server. `tests/update.rs` checks that a dist binary
+  holds none of it. The server is rustls on both platforms; on Windows rustls (with ring) is in the graph only through
+  this feature.
+- The tests always run with the test key and server: the dev-dependency on the crate itself enables `test-support`
+  (`cargo test` in the gate and `check-range` too).
+- `miniz_oxide` is already in the binary (the PNG encoder's inflate): gzip and zip without an archive crate.
+- `minisign-verify`: minisign signatures (ed25519, prehashed), pure Rust, verify only.
+- HTTP (U0, `docs/history/2026-11-16-pu-update.md`): one client, ureq 3, on each platform's smallest TLS that adds no
+  library. Linux: rustls on ring with the system trust store. Windows: the system's Schannel (`native-tls`).
