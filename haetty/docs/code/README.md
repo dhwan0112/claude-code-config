@@ -1,7 +1,7 @@
 # Code reference
 
-The code carries no comments: no `//`, `///`, `//!` or `/* */` in Rust, no `#` in shell scripts, no `#` or `<# #>` in
-PowerShell. The exceptions are a shebang line, a PowerShell `#Requires` line, and a `// SAFETY:` comment directly above
+The code carries no comments: no `//`, `///`, `//!` or `/* */` in Rust and C, no `#` in shell scripts and TOML, no `#`
+or `<# #>` in PowerShell, no `#` and no docstring in Python. The exceptions are a shebang line, a PowerShell `#Requires` line, and a `// SAFETY:` comment directly above
 an `unsafe` block. `tools/check-comments.sh` enforces this in the gate (RULES #33). What those comments used to tell a
 caller, a user or a maintainer is kept here instead, one section per source file:
 - the purpose of the file;
@@ -31,8 +31,11 @@ A commit that adds a source file, renames one, or changes its usage or contract 
 | [scripts-e2e-windows.md](scripts-e2e-windows.md) | `scripts/e2e/windows/`: the Windows end-to-end tests |
 | [tools.md](tools.md) | `tools/`: development, check, release and stage tools |
 | [bench.md](bench.md) | `bench/` |
+| [build.md](build.md) | `Cargo.toml`, `.cargo/config.toml`, `rustfmt.toml`: profiles, features, linking |
+| [assets.md](assets.md) | `assets/icon/tools/` |
+| [docs-upstream.md](docs-upstream.md) | `docs/upstream/repro/`: repro programs for upstream reports |
 
-`tools/check-comments.sh` checks every tracked or untracked, not ignored, `.rs`, `.sh`, `.zsh`, `.ps1` and `.psm1`
-file. It reads them with `tools/comments.awk`, a lexer that skips strings, raw strings, char literals, heredocs and
-here-strings. It prints `FILE:LINE: TEXT` for each comment and exits 1 when there is one. Its self-test is
+`tools/check-comments.sh` checks every tracked or untracked, not ignored, `.rs`, `.c`, `.h`, `.sh`, `.zsh`, `.ps1`,
+`.psm1`, `.py` and `.toml` file. It reads them with `tools/comments.awk`, a lexer that skips strings, raw strings, char literals, heredocs and
+here-strings; in Python a string that is a statement of its own (a docstring) counts as a comment. It prints `FILE:LINE: TEXT` for each comment and exits 1 when there is one. Its self-test is
 `tools/test-check-comments.sh`, which runs in the gate.

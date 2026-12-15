@@ -1,5 +1,7 @@
 function langof(f) {
-  if (f ~ /\.rs$/) return "rs"
+  if (f ~ /\.(rs|c|h)$/) return "rs"
+  if (f ~ /\.py$/) return "py"
+  if (f ~ /\.toml$/) return "toml"
   if (f ~ /\.(sh|zsh)$/) return "sh"
   if (f ~ /\.(ps1|psm1)$/) return "ps"
   return ""
@@ -191,11 +193,96 @@ function psline(line,   n, i, c, p, txt) {
   if (st == "blk") found(bs, 0, 0)
 }
 
-FNR == 1 { lang = langof(FILENAME); st = "n"; depth = 0; nhd = 0; sp = 0; safeline = -1 }
+function report(ln, s, e, text) {
+  if (mode == "spans") { printf "%s\t%d\t%d\t%d\n", FILENAME, ln, s, e; return }
+  if (lastreport != FILENAME ":" ln) printf "%s:%d: %s\n", FILENAME, ln, text
+  lastreport = FILENAME ":" ln
+  count++
+}
+
+function pystart(line, i,   j, c) {
+  if (isid(substr(line, i - 1, 1))) return 0
+  j = i
+  while (j < i + 2 && substr(line, j, 1) ~ /[rRbBuUfF]/) j++
+  c = substr(line, j, 1)
+  if (c != "'" && c != "\"") return 0
+  pq = c
+  if (substr(line, j, 3) == c c c) { ptri = 1; return j + 3 - i }
+  ptri = 0
+  return j + 1 - i
+}
+
+function pyend(line, i,   k, s0) {
+  if (!cand) return
+  cand = 0
+  if (!onlyspace(substr(line, i)) && substr(line, i) !~ /^[ \t]*#/) { np = 0; return }
+  for (k = 1; k <= np; k++) report(pl[k], ps[k], 0, pt[k])
+  np = 0
+  s0 = FNR == csl ? csc : 1
+  report(FNR, s0, i - 1, substr(line, s0, i - s0))
+}
+
+function pyline(line,   n, i, c, k, lstart, first, cont) {
+  n = length(line); i = 1
+  if (FNR == 1 && substr(line, 1, 2) == "#!") return
+  lstart = st == "n" && pdep == 0 && !pcont
+  first = 1; cont = 0
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (st == "q") {
+      if (c == "\\") { i += 2; continue }
+      if (ptri && substr(line, i, 3) == pq pq pq) { i += 3; st = "n"; pyend(line, i); continue }
+      if (!ptri && c == pq) { i++; st = "n"; pyend(line, i); continue }
+      i++; continue
+    }
+    if (c == " " || c == "\t") { i++; continue }
+    if (c == "#") { found(i, 0, 0); break }
+    if (c == "\\" && i == n) { cont = 1; i++; continue }
+    k = pystart(line, i)
+    if (k) {
+      cand = first && lstart
+      if (cand) { csl = FNR; csc = i; np = 0 }
+      first = 0; st = "q"; i += k; continue
+    }
+    first = 0
+    if (c == "(" || c == "[" || c == "{") pdep++
+    else if ((c == ")" || c == "]" || c == "}") && pdep > 0) pdep--
+    i++
+  }
+  if (st == "q" && cand) { np++; pl[np] = FNR; ps[np] = FNR == csl ? csc : 1; pt[np] = substr(line, ps[np]) }
+  if (st == "q" && !ptri) { st = "n"; cand = 0; np = 0 }
+  pcont = cont
+}
+
+function tomlline(line,   n, i, c) {
+  n = length(line); i = 1
+  while (i <= n) {
+    c = substr(line, i, 1)
+    if (st == "mb") {
+      if (c == "\\") { i += 2; continue }
+      if (substr(line, i, 3) == "\"\"\"") { st = "n"; i += 3; continue }
+      i++; continue
+    }
+    if (st == "ml") { if (substr(line, i, 3) == "'''") { st = "n"; i += 3; continue }; i++; continue }
+    if (st == "b") { if (c == "\\") { i += 2; continue }; if (c == "\"") st = "n"; i++; continue }
+    if (st == "l") { if (c == "'") st = "n"; i++; continue }
+    if (substr(line, i, 3) == "\"\"\"") { st = "mb"; i += 3; continue }
+    if (substr(line, i, 3) == "'''") { st = "ml"; i += 3; continue }
+    if (c == "\"") { st = "b"; i++; continue }
+    if (c == "'") { st = "l"; i++; continue }
+    if (c == "#") { found(i, 0, 0); break }
+    i++
+  }
+  if (st == "b" || st == "l") st = "n"
+}
+
+FNR == 1 { lang = langof(FILENAME); st = "n"; depth = 0; nhd = 0; sp = 0; pdep = 0; pcont = 0; cand = 0; np = 0; safeline = -1 }
 {
   sub(/\r$/, "")
   if (lang == "rs") rsline($0)
   else if (lang == "sh") shline($0)
   else if (lang == "ps") psline($0)
+  else if (lang == "py") pyline($0)
+  else if (lang == "toml") tomlline($0)
 }
 END { if (mode != "spans") exit count > 0 }

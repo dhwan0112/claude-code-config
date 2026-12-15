@@ -4,6 +4,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 pass=0 fail=0
 R=$HAETTY_RUN/repo
 mkdir -p "$R/tools" && git -C "$R" init -q && cp "$here/check-comments.sh" "$here/comments.awk" "$R/tools/"
+printf '%s\n' 'echo "$(date)" $(( 1 + 2 ))' > "$R/y.sh"
 judge() {
   local want=$1 text=$2 ext=$3 got rc exp
   printf '%s\n' "$text" > "$R/x.$ext"
@@ -58,6 +59,25 @@ judge 0 "Write-Host '#' \"#\" 'it''s # in' \"a\`\"#b\"" ps1
 judge 0 $'$t = @\'\n# inside a here-string\n\'@' ps1
 judge 0 $'$t = @"\n# inside a here-string\n"@' ps1
 judge 0 'Write-Host a#b' ps1
+judge 1 '# a comment' py
+judge 1 'x = 1  # after code' py
+judge 3 $'"""A module docstring\nover lines\n"""\nx = 1' py
+judge 1 $'def f():\n    """A function docstring."""\n    return 1' py
+judge 1 $'class C:\n    \'a bare string statement\'\n    x = 1' py
+judge 0 $'x = """not a docstring\n# inside a string"""' py
+judge 0 $'x = (\n    "a"\n    "b"\n)' py
+judge 0 $'s = "#"; t = \'#\'; u = r"\\#"' py
+judge 0 '"-".join(x)' py
+judge 0 $'#!/usr/bin/env python3\nprint(1)' py
+judge 1 'x = f"{a}#"  # after an f-string' py
+judge 1 '# a comment' toml
+judge 1 'a = 1 # after a value' toml
+judge 0 $'a = "#x"\nb = \'#y\'' toml
+judge 0 $'a = """\n# inside a string\n"""' toml
+judge 1 'int x; // after code' c
+judge 2 $'/* one\n   two */' c
+judge 0 $'char *s = "// /*"; char c = \'"\';' c
+judge 0 '#include <stdio.h>' c
 judge 0 'let s = 1;' txt
 echo "TOTAL check-comments: $pass passed, $fail failed"
 exit $((fail > 0))

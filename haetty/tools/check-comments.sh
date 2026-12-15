@@ -2,7 +2,7 @@
 cd "$(dirname "$0")/.." || exit 2
 [ $# = 0 ] || { echo "usage: tools/check-comments.sh"; exit 2; }
 files=()
-while IFS= read -r -d '' f; do [ -f "$f" ] && files+=("$f"); done < <(git ls-files -z -co --exclude-standard -- '*.rs' '*.sh' '*.zsh' '*.ps1' '*.psm1')
+while IFS= read -r -d '' f; do [ -f "$f" ] && files+=("$f"); done < <(git ls-files -z -co --exclude-standard -- '*.rs' '*.sh' '*.zsh' '*.ps1' '*.psm1' '*.py' '*.c' '*.h' '*.toml')
 out=$(LC_ALL=C awk -v mode=check -f tools/comments.awk "${files[@]}")
 count=$(printf '%s' "$out" | grep -c .)
 if [ "$count" = 0 ]; then echo "comments: 0 in ${#files[@]} files"; exit 0; fi
