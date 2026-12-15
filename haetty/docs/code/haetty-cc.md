@@ -1,0 +1,296 @@
+## haetty-cc
+
+Claude Code integration (`docs/DESIGN.md` §3.13): the `--settings` injected into Claude Code tabs, the `hook` and `statusline` reporters, the per-session state the daemon keeps from them, edit snapshots and diffs, resume. No GUI code; used by the daemon and the GUI.
+
+### `crates/haetty-cc/src/agents.rs`
+
+The agent table of a Claude Code session (stage PH, H2): every subagent, its parent, model, current tool and state, from hooks haetty already gets (measured in H0: `docs/history/2026-11-17-ph-harness.md`).
+
+- `SubagentStart` / `SubagentStop` (`agent_id`, `agent_type`) give start and end. A second start of the same id is a resumed agent. A stop without a start is one of Claude Code's internal agents (empty type) and is ignored.
+- The Agent tool's `PreToolUse` (`tool_input.isolation`) and `PostToolUse` (`tool_response.agentId`, `.status`, `.resolvedModel`) carry their own `agent_id`, which is the parent (none: the main agent). The child's start comes about 30 ms before the parent's `PostToolUse`; either may come first, and `Agents::hook` handles both orders.
+- Tool hooks with an `agent_id` give the agent's current tool and its target, and the number of calls.
+- `PermissionRequest` with an `agent_id`: that agent's question is open until its next tool end or stop. It is shown only while the session's own question is open.
+- `SessionStart` with `source` `clear`, `resume` or `startup` empties the table.
+- A failed Agent call gives one failed line named after the requested type.
+- The STATUS of an agent's last message is taken from the orchestrator's report lines (`docs/DESIGN.md` §8.2).
+- Limits: `KEEP_DONE` finished agents per session (running ones always stay); `MAX_CALLS` pending Agent calls, past which a call that never finishes is dropped.
+- Order: `tree` lists running before finished, each parent followed by its children (depth-first).
+- `target` is for the screen only: the last path part; a search pattern is shown whole.
+- The Agent tool is named `Agent` (older Claude Code: `Task`).
+- The table never changes the attention mark or the input hold; `state.rs` keeps those rules.
+- Tests replay `tests/data/h0-*.jsonl`, the hooks of a real Claude Code 2.1.326 run, redacted.
+
+### `crates/haetty-cc/src/convo.rs`
+
+Claude Code's conversations as a list (stage P4): one entry per transcript `<projects>/<key>/<id>.jsonl`, with what a row of the session browser shows.
+
+- Transcripts are only read, and only what grew since the last read (keyed by size and modification time; a file that shrank is read again from the start). Reads stop at the last complete line.
+- Of the content only the names and the start of the first prompt are kept.
+- The transcript format is Claude Code's internal one: every field is optional, unknown records are skipped, a line that does not parse is counted.
+- `name`: what Claude Code's own picker shows first: the name from `/rename` or `-n`, else the generated title, else the start of the first prompt.
+- `project`: the working directory the conversation started in, else that of its transcript folder's other conversations (`folder_project`, filled by the index, never saved), else the folder's key.
+- `folder_key`: compares two spellings of one folder. A Windows path by its text (drive path `X:` then `\` or `/`, or a network path starting `\\`) is lower-cased in ASCII, `\` for every `/`, no separator at the end, so every byte keeps its place (`haetty_proto::paths::windows_folder_key`). Any other path stays as it is.
+- `first_prompt`: the first line, cut short, of the first `user` record of the main conversation that is not a tool result, not meta, not a compaction summary and not wrapped in a tag (slash commands, shell commands, messages from other programs).
+- `rfc3339_ms` reads `2026-12-02T10:11:12.345Z` (UTC, as Claude Code writes it).
+- `last_change` (the `d` key): the last Edit or Write result in the last 32 MiB of a transcript, from `toolUseResult` with `filePath` and `originalFile` (Claude Code's own record of the file before).
+- `Index::refresh(projects)` (`<claude dir>/projects`): new and grown files are read from where the last read stopped, shrunk or replaced ones from the start, gone ones dropped.
+- Saved index: one line per conversation, tabs and newlines escaped, in haetty's state folder. `Index::from_text` treats a file of another version, or a broken line, as not indexed (read again). `Index::save` writes through a temporary file and a rename, so a reader never sees half of it.
+- `Marks` hold what the person set in haetty (never in Claude Code's files): a name, pinned, hidden. `update` reads, changes one mark, and writes back the same way.
+
+### `crates/haetty-cc/src/correct.rs`
+
+Correction candidates (stage PL, L1): moments where the person probably corrected Claude, found from hook events haetty already receives.
+
+- A candidate only makes haetty show a dim mark; nothing is recorded.
+- No prompt text, command string or conversation is kept: commands only as a 64-bit hash in memory, file texts only in memory and only for edited files that do not look secret.
+- `KEEP_FILES` files are kept (text after Claude's edit); files larger than `KEEP_BYTES` are not.
+- `Candidate`: `file` is the absolute path as in the hook, or empty; `lines` is 1-based and inclusive; `evidence` is the `tool_use_id`, or empty.
+- `patch_ranges` takes the changed ranges of an edit's `structuredPatch`; a `Write` without one counts as the whole content. `changed_lines` trims the common prefix and suffix lines; a pure deletion is the line where it happened.
+
+### `crates/haetty-cc/src/edit.rs`
+
+Edits made by Claude Code's file tools (after ccx's `apply_edit`). The file is copied before the tool runs (PreToolUse, in the hook process) and the text after is rebuilt from the copy and the tool's input, so the diff shows exactly that edit even if the file changed since.
+
+- `MAX_BYTES` (2 MiB): larger files are not copied, and edits that would exceed it are not rebuilt.
+- `looks_secret`: paths haetty never reads, even when Claude Code edits them: credential, key and token files (`docs/DESIGN.md` §3.13).
+- `base`: the text before as far as the snapshot tells; a new file is empty.
+- `apply_edit` returns `None` when the text after cannot be known: no base, the old text is not there, notebooks.
+
+### `crates/haetty-cc/src/gitview.rs`
+
+Git for tab names, a shell tab's changes and the diff view's git views (`docs/DESIGN.md` §3.13; the daemon answers them for its sessions since stage R3).
+
+- `repo_branch`: `repo:branch` from the files under `.git`, no process, for Claude Code tab names. The repo is the top-level folder's name; a detached `HEAD` shows its first 7 hex digits; `None` outside a repository.
+- `head` / `tree`: the last edited file against `HEAD`, and every changed and untracked file of the working tree against `HEAD`.
+- `git` runs as a child with a time limit (killed when over), never with optional locks (the index is not rewritten while Claude Code works), and only reads.
+- Files are capped by count, size and total bytes (`Limits`: `files` read and diffed, more are counted not shown; `file_bytes` per side, as for Claude Code edits; `total_bytes` for both sides; `time` for every `git` call together). Credential-like paths are listed, never read.
+- `find_top`: the nearest `dir` or parent with `.git`: a folder, or a file `gitdir: …` for linked worktrees and submodules.
+- `head_blobs`: `HEAD` blobs through one `git cat-file --batch` process; `None` for paths not in `HEAD`, `Err` for blobs over the limit or not text.
+- `run_git`: a git command for the orchestrator's worktrees; output up to 1 MiB.
+- `has_head` returns `Err` when git could not tell (not found, refused, over its time).
+- `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
+- Tests build a repository in a fresh test folder with no user or system git config, and skip when git is not installed.
+
+### `crates/haetty-cc/src/ide.rs`
+
+haetty as Claude Code's editor (`docs/DESIGN.md` §13.5, §13.9): the WebSocket handshake and frames, the JSON-RPC answers and the lock file. The protocol is unofficial, pinned to Claude Code 2.1.329. No sockets here: the daemon owns them.
+
+- `SSE_PORT_ENV` (`CLAUDE_CODE_SSE_PORT`): the port Claude Code connects to at start. `PORT_ENV` (`HAETTY_IDE_PORT`) is a shell tab's editor port, set by the daemon; the `claude` proxy hands it to the real claude as `SSE_PORT_ENV`.
+- `IDE_NAME` is the lock file's `ideName`. `MAX_BYTES` is the largest frame or proposal taken (the edit snapshot's limit).
+- `lock_dir`: `$CLAUDE_CONFIG_DIR/ide`, else `~/.claude/ide`.
+- `lock_json` names no workspace folder, so only the `claude` started with the port connects. `stale_lock` is a lock file haetty wrote whose daemon is gone.
+- `token`: a new 128-bit token, hex.
+- `accept_key`: `Sec-WebSocket-Accept` for a `Sec-WebSocket-Key` (RFC 6455 §4.2.2).
+- `handshake` reads an HTTP request head up to the blank line. `Ok` with the response when it is a WebSocket upgrade with the session's token, `Err` with a refusal otherwise.
+- `read_frame` reads one message, continuations joined; binary messages are skipped. `write_frame` writes one unmasked frame: a server's frames are never masked (RFC 6455 §5.1).
+- `Call` is what a JSON-RPC message asks: `Reply` (send now), `Quiet` (a notification, no answer), `OpenDiff` (an edit proposal, answered later with `accepted` or `rejected`, or never), `CloseTab` (Claude Code closed a proposal, answered in the terminal), `CloseAll` (start of a user turn: close every proposal).
+- `call` answers what Claude Code 2.1.329 calls (`docs/DESIGN.md` §13.9). The `close_tab` answer follows claudecode.nvim and VS Code; Claude Code ignores its text.
+- `accepted`: Claude Code writes `text`; an unchanged text counts as a rejection there.
+
+### `crates/haetty-cc/src/json.rs`
+
+A small JSON value, parser and writer: enough for Claude Code's hook and status-line payloads and for `--settings` (`docs/DESIGN.md` §3.6: chosen over serde_json by binary size).
+
+- Objects keep their key order; numbers are f64; nesting is limited to 128 levels.
+- `get` returns the first member with that key; `at(&["a", "b"])` is `.a.b`; `set` replaces an existing member.
+
+### `crates/haetty-cc/src/launch.rs`
+
+The arguments a `claude` typed in a shell tab was started with, as far as they belong to the conversation and not to one run of it. They are kept with the tab set and given again when the conversation is resumed (`claude ARGS --resume ID`).
+
+- Dropped: the first prompt (positional arguments, `-p`), the resume and continue requests and the session id (a new `--resume ID` replaces them), `--settings` (haetty injects its own and merges the user's), and an argument whose value looks like a key or a token (`looks_secret`).
+- An argument the table does not know is kept, its value too.
+- `Takes` says how Claude Code (`claude --help`, 2.1.332) reads an option's value. `DROPPED` lists options that belong to one run, dropped with their values.
+- `bypasses`: the arguments turn permission checks off (`--dangerously-skip-permissions`, `--permission-mode bypassPermissions`).
+- `quote`: one word for a POSIX shell, fish included: plain when safe, else in single quotes.
+- `quote_windows`: one word for a line the person pastes into cmd, PowerShell or Git Bash: plain when safe in all three, else in double quotes, which the three read alike for a path with spaces, `\` or Hangul. Single quotes mean nothing to cmd; Git Bash drops a `\` outside quotes; PowerShell splits a bare `a,b` and reads a bare `@x` as a variable. A `%NAME%` is still expanded by cmd and a `$name` by the other two; Windows allows both in a file name, and no spelling is common to the three then.
+- `resume_line`: the line typed into a restored shell tab, `claude ARGS --resume ID`, quoted for a POSIX shell.
+- `LineShell` is the shell a restored tab's line is typed into: `Cmd` expands `%NAME%` even inside quotes; `PowerShell` is Windows PowerShell 5.1, whose way of passing arguments to a program loses a `"` inside one and a `\` at the end of one that has spaces; `Pwsh` is PowerShell 7.
+- `resume_line_for`: when a saved argument cannot be typed into that shell whole (a control character anywhere), the line carries none of them; the conversation still resumes.
+
+### `crates/haetty-cc/src/lessons.rs`
+
+Lessons: one-line notes the person writes when they corrected the AI by hand, grouped, which a worker later turns into a check. Stored in the repository's `.haetty/lessons.tsv`; `docs/RULES.md` (rows and counts) is read and one row can be changed.
+
+- `HEADER` is the first line of the file: `# haetty lessons 1: id, time, location, signal, note, group, state, link, evidence, incident`.
+- `Lesson` fields: `time` is UTC like `2026-12-01T10:44:10Z` (`utc` converts Unix ms); `location` is `path/in/repo:12-18`, `path` or empty; `signal` is a kind name (`rejected`, `interrupted`, `person-edit`, `repeated-failure`, `re-edited`) or `note`; `link` is a RULES.md row as `#93` and/or a check name, empty when none; `evidence` is a commit hash or an edit-snapshot id, empty when none.
+- `Book` keeps lessons and lines verbatim, in order. `next_id` is `L<n>` with n one above the highest numeric suffix in use. `groups` lists groups in first-seen order; a `Group`'s `name` is empty for lessons without a group, and its `link` is the first non-empty link among its lessons. `waiting` is when `encode: <group>` is shown.
+- `set_state` sets every open lesson of a group (and its link when not empty) and returns how many. `move_to` returns false when the id is unknown.
+- `path_for`: `<repo root>/.haetty/lessons.tsv`, else `<state_dir>/lessons.tsv`. `repo_root` is the directory holding a `.git` entry, searching `dir` and its parents.
+- `rules_file`: the `docs/RULES.md` nearest to `dir`, looking up to the repository's top (a project can be a folder of it).
+- `read` treats a missing file as an empty book. `update` reads under a lock, runs `f`, and writes back through a temporary file and a rename.
+- RULES.md table helpers: `cell_spans` splits on `|` not preceded by a backslash; `rules_summary` counts total, `none` and `Partial` rows; `rule_row` returns the rule, enforcement and where cells of row `n`, trimmed. `set_enforcement` changes the enforcement cell of row `n` and recomputes the count and list lines of the "Rules without an enforcement" section; every other byte stays as it was. `footer` reads that section's "N of M."
+- `encode_prompt` is the prompt of the worker that turns a group into a check. `check_name` is the name after `CHECK:` in a worker's ARTIFACT text, up to `;`, `, ` or the line end.
+
+### `crates/haetty-cc/src/lib.rs`
+
+The crate root; the overview above is its purpose.
+
+### `crates/haetty-cc/src/msg.rs`
+
+Messages between sessions (stage PT, `docs/DESIGN.md` §8.6): the text a receiving Claude Code gets, and the readiness rule the daemon delivers by. The daemon owns the queue; delivery is one program paste and one Enter (§8.4).
+
+- `MAX_TEXT` (32 KiB): a longer message is refused, not cut.
+- `FIRST_LINE` (60 characters): the first line of a question as the sidebar shows it, cut with `…` by `first_line`.
+- `sender`: the name it gave (a task id), else its session id, else "the person".
+- `delivery_text`: one header line naming the sender and how to answer, then the text. Control characters other than newlines are dropped, so the paste stays one paste.
+- `handoff_request` is the message `haetty handoff` sends a session to itself: write the summary, then start the new session. `handoff_prompt` is the first prompt of the session a hand-over starts: the summary and the report its final message ends with.
+- `Wait` says why a queued message is not delivered now: `Claude` (the orchestrator's rule, §8.4: no report yet, no turn finished, busy, or a permission question), `Delivering` (a program paste sent before has not started a turn yet), `PersonTyping` (the person typed in the tab since its last prompt; their unsent line is not mixed with a message).
+- `deliverable` is `orch::ready`, one message per turn, and nothing while the person's own unsent input may be in the prompt. A message from the session to itself is excepted (`haetty handoff` run from its own prompt).
+
+### `crates/haetty-cc/src/orch.rs`
+
+The orchestrator's pieces that the daemon, the GUI, the CLI and the boundary test share (`docs/DESIGN.md` §8): the worker report grammar, worker states, the readiness rule and the one function that sends text to a worker. Report texts stay in `Secret`s and are never logged.
+
+- `MAX_FIELD` (2000): report values longer are cut. `TRANSCRIPT_TAIL` (256 KiB): transcript bytes read from the end, fallback only.
+- Grammar: `key_line` reads `KEY: rest` on a line with markdown marks (`#`, `*`, `>`, `-`, spaces) around the key (ccx's `hook.sh` grammar).
+- `parse_report` finds the worker report in an assistant message if it has a valid STATUS (`verified`, `blocked`, `needs_review`); the last STATUS line counts, in any case, with markdown around the value. Exactly one value is required: the template line `verified | blocked | …` is not a report.
+- `WorkerState` (`docs/DESIGN.md` §8.2) is never guessed. `with_background`: a turn ended without a report while background work it started still runs; Claude Code wakes the worker when that work ends (Stop's `background_tasks`). `key` is spelled as the report's `STATUS` values (`haetty workers`). `glyph` is the tab mark (grey, in front of the title).
+- `Hold` is why the orchestrator does not send now: `Unknown` (no Claude Code report at all: not started, or no integration), `NoTurnYet` (Claude Code may still show a start-up dialog, folder trust or bypass acceptance, which input could answer), `Busy` (a tool call may be about to ask), `Asking` (a permission dialog is open, or a person answered one and the turn has not ended since).
+- `ready` is the readiness rule (`docs/DESIGN.md` §8.4).
+- `send` sends text and Enter to a worker as a program, never as the person: one paste, one Enter, only when `ready`. The daemon refuses program input while a permission question waits, whatever `send` saw.
+- `prompt` is the task prompt given to the worker as its positional argument: the briefing it reads first, and the report its final message must end with (`REPORT`, `docs/DESIGN.md` §8.2). The report's STATUS is the only part of that message haetty keeps.
+- `iso_ms` reads `2026-11-06T12:34:56.789Z` as Unix ms; UTC only, else `None`. Days from civil follow Howard Hinnant's algorithm.
+- `transcript_text`: fallback when the Stop hook carried no final message: the last main-chain assistant text written at or after `since_ms` (the turn's start). Only a `.jsonl` file in a `projects` folder, only its last `TRANSCRIPT_TAIL` bytes.
+- `slug`: branch-name part from a title: lower-case ASCII letters and digits, `-` between words, at most 30 characters (`task` when nothing is left).
+
+### `crates/haetty-cc/src/patch.rs`
+
+A session's edits in the shape Claude Code draws them, for the inline diff (stage PD, `docs/DESIGN.md` §2.5): the PostToolUse `structuredPatch` of Edit and Write, and before it, while the tool waits (a permission question), the hunks of the PreToolUse snapshot against the tool input. Files that look secret are left out, as for the edit snapshot.
+
+- `KEEP` (64) patches per session, the newest.
+- `hunks_of`: three lines of context, a tab as two spaces. A new file has none (Claude Code shows its content, not a diff).
+- `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
+
+### `crates/haetty-cc/src/proxy.rs`
+
+The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a shell tab becomes a Claude Code tab.
+
+- The daemon puts its instance folder `<run dir>/bin` first on a shell tab's `PATH`, holding `claude` (Linux: a link to haetty's executable; Windows: `claude.cmd` calling `haetty-headless claude-proxy`).
+- Started that way, haetty removes the folder from `PATH`, finds the real `claude` and runs it with the same arguments plus the `--settings` a Claude Code tab gets (hooks and the status line: observing only), merged with a `--settings` the user gave.
+- Nothing else of Claude Code's arguments or behaviour changes, except that with `ide-integration` on the real claude also gets the tab's editor port (`CLAUDE_CODE_SSE_PORT`, `docs/DESIGN.md` §13.9).
+- Without injection the arguments pass unchanged (`decide` returns a `Pass`): `Off` (`claude-integration = false`, the daemon gave no settings file), `Recursion` (already inside a proxied claude), `NotTerminal` (standard output is not a terminal), `NonInteractive` (`-p`, `--print`, `--bg`, `--version`, `--help`; `PASS_FLAGS`), `Subcommand` (`claude mcp`, `claude update` …).
+- A subcommand is Claude Code's first word (`claude mcp list`, `NOT_CONVERSATION`, from `claude --help` 2.1.326); later words are the prompt or option values, so a prompt that starts with a subcommand's word after an option is a conversation. After `--` everything is the prompt.
+- Unix: `exec`, so the exit code and signals are claude's own. Windows: the child's exit code. `main` never returns.
+- Environment: `DIR_ENV` (`HAETTY_PROXY_DIR`) is the proxy folder, set by the daemon for a shell tab. `SETTINGS_ENV` (`HAETTY_CLAUDE_SETTINGS`) is the session's settings file (hooks and status line), set by the daemon only with `claude-integration` on. `PROXIED_ENV` (`HAETTY_PROXIED`) is set for the real claude so a `claude` started inside it passes unchanged.
+- Windows: `SUBCOMMAND` is `claude-proxy`. `WINDOWS_CONSOLE_EXE` (`haetty-headless.exe`) is the console-subsystem program beside `haetty.exe` that `claude.cmd` runs: `haetty.exe` is a GUI-subsystem program in release builds, started without the tab's console, so the proxy would see no terminal and the real claude would get a console of its own (stage PW, W4). `WINDOWS_TARGET_FILE` (`haetty.path`) is the file in the proxy folder naming the `haetty.exe` that the folder's console `haetty.exe` (a link or copy of `WINDOWS_CONSOLE_EXE`) runs.
+- Windows: `CONSOLE_INPUT_ENV` (`HAETTY_CONSOLE_INPUT`) is set by the proxy folder's console `haetty.exe` for the windowed `haetty.exe` it starts while its own input is the tab's terminal. A windowed program cannot be handed a terminal as its input; one that asks the person a question reads the answer from the console of the program that started it. The windowed program takes the variable out of its environment at once, so nothing it starts inherits it.
+- `path_without` is `PATH` without the proxy folder. `find_real` is the first `claude` on that `PATH` that is not haetty itself; `names` are the names a `claude` has on this platform, in the shell's order.
+- `with_settings`: the user's `--settings` merged into a file of its own next to the session's, else the session's file. `write_owned` writes the file (Unix: mode 0600), then `own` makes it the user's alone (Windows: the access list the daemon gives its own files). When `own` fails (a volume that keeps no access lists) the file stays as written, with its folder's access, and the reason comes back as a warning.
+- Windows: Ctrl+C and Ctrl+Break reach every process of the console. The real claude decides what they mean; the proxy must live until it ends, or the shell takes the console back while claude still reads keys. A handler routine (unlike ignoring the events) is not inherited by the child.
+- `report_args` tells the tab's daemon which arguments to give again when the conversation is resumed (`crate::launch::kept`). Without a daemon it does nothing, at once.
+
+### `crates/haetty-cc/src/report.rs`
+
+`haetty hook EVENT` and `haetty statusline`: run by Claude Code, they forward their stdin JSON to the daemon and end. This is the observe-only reporter; these rules are a protected area.
+
+- They never write to stdout or stderr. UserPromptSubmit's stdout would go into the model's context. The panic hook is replaced by an empty one so a panic prints nothing on stderr.
+- They always exit 0 (`main` never returns; every path ends in `std::process::exit(0)`).
+- They never start a daemon.
+- They end within `SYNC_DEADLINE` (synchronous hooks, which Claude Code waits for) or `DEADLINE` (the others) whatever happens: stdin left open, a stuck daemon. The work runs on a thread named `haetty-report` and `main` waits for it only until the deadline.
+- Without a daemon or outside a haetty session they end at once (`docs/DESIGN.md` §3.13). Outside a haetty tab (the session id from `product::env("SESSION_ID")` is missing or empty) the process exits 0 before anything else. Without a daemon, stdin is not even read: the connection is made first, with `DIAL`.
+- `DEADLINE` (1000 ms) is the upper bound for the whole process when a daemon answers: asynchronous hooks and the status line, which Claude Code does not wait for.
+- `SYNC_DEADLINE` (250 ms) is the bound for a synchronous hook, which Claude Code waits for (`docs/DESIGN.md` §3.4): the edit tools' PreToolUse and PermissionRequest. `is_synchronous` is true for the events `PreToolUse` and `PermissionRequest`, the hooks haetty installs as synchronous (`settings.rs`).
+- `SNAPSHOT_BUDGET` (150 ms) is the most the file copy may take, within that bound. When it takes longer (a slow disk or network file system) `timed_snapshot` gives `None` and the event is reported without the snapshot, so the edit is shown without a diff. `pre_snapshot` reads the file before an edit tool changes it, here in the hook while Claude Code waits for the synchronous PreToolUse; only `PreToolUse` takes a snapshot.
+- `DIAL` (50 ms) is the connect timeout: the socket is local, so it is refused or accepted at once.
+- `MAX_STDIN` (16 MiB) is the largest stdin read; a Write tool's content is in it.
+- After sending, the reporter waits until the daemon has handled the message (`Client::sync`, within the deadline). A synchronous hook then really orders its event before the next one, and nothing is lost on exit.
+
+### `crates/haetty-cc/src/resume.rs`
+
+Reopening a Claude Code conversation in a restored tab: `--resume ID` when Claude Code still has its transcript (after ccx's savetabs.sh). Only the file's existence is checked; it is never read.
+
+- `claude_dir`: `CLAUDE_CONFIG_DIR`, else `~/.claude`. On Windows it is `crate::toolset::Places::of`'s folder; on Unix `CLAUDE_CONFIG_DIR`, else `HOME`'s (or without one `USERPROFILE`'s) `.claude`, an empty home value taken as given.
+- `project_key`: Claude Code's project folder name; every character that is not ASCII alphanumeric becomes `-`.
+- `transcript_path`: `<claude dir>/projects/<project key of cwd>/<id>.jsonl`; `None` for an id that is not a session id, or with no home folder.
+- `resume_args`: the saved arguments without an earlier resume or continue request, plus `--resume ID`. `without_resume` drops those requests (and the value of one that has a value).
+
+### `crates/haetty-cc/src/settings.rs`
+
+The `--settings` haetty gives Claude Code tabs (`docs/DESIGN.md` §3.13): hooks that report to the daemon (`haetty hook EVENT`, exec form: no shell) and a status line (`haetty statusline`, prints nothing).
+
+- Only these two keys; none of ccx's behaviour-changing settings (permissions, tui, env).
+- A `--settings` the user passed (file or inline JSON) is merged by `merge`: our hook entries first, the user's appended per event; every other key the user's; the user's `statusLine` is dropped with a warning (ours feeds haetty's status row). `merge` returns warnings for the log.
+- `split_user_settings` removes `--settings X` / `--settings=X` from Claude Code's arguments and returns the rest and X (the last one given). `load_user` takes inline JSON (starts with `{`) or a file.
+- `EDIT_MATCHER` (`Write|Edit|MultiEdit|NotebookEdit`) names the edit tools whose PreToolUse runs synchronously: the hook copies the file before the tool changes it, while Claude Code waits.
+- `PRE_ALL` (`PreToolUseAll`) is PreToolUse for every tool, asynchronous: it clears a "waiting" mark and never holds Claude Code up (a process start alone is about 50 ms on Windows). The daemon ignores it for edit tools, which the synchronous entry reports.
+- `EVENTS` rows are (Claude Code event, matcher, async, name passed to `haetty hook`). `PermissionRequest` is synchronous: the question is in the daemon before Claude Code shows its dialog; it prints no output, so the normal permission flow decides.
+- `TIMEOUT` (5 s) is the hook timeout for Claude Code; `haetty hook` ends far sooner.
+- `is_claude`: `claude`, `claude.exe`, `claude.cmd`, or the native installer's versioned executable `…/claude/versions/X.Y.Z` that the `claude` link points at.
+- `exe_for_claude`: forward slashes (Windows accepts them, Git Bash needs them).
+- `is_plain`: a path every shell Claude Code may use runs unquoted (`sh -c`, Git Bash, PowerShell): no spaces or shell characters; `~` only inside, as in 8.3 short names.
+- `statusline_command`: the status line is run by a shell (`sh -c`, Git Bash, or PowerShell without Git Bash); Claude Code has no shell-free form for it, unlike hooks. Give it `shell_safe_exe`: a plain path is left bare, which every one of those shells runs; anything else is double-quoted, which `sh` and Git Bash run but PowerShell does not. 8.3 short paths are plain.
+- `shell_safe_exe`: Windows, when the path has spaces or shell characters (an install folder or a user name with a space): its 8.3 short path (`C:/PROGRA~1/haetty/…`, `short_path`, when the volume has short names), else a copy in a folder without spaces (`%ProgramData%\haetty\<dir>-<SID>`, `space_free_copy`, refreshed through a temporary file when size or time differ; a copy in use by a running status line is kept), else the path as it is (quoted later; works with Git Bash only). Elsewhere: the path as it is.
+- `ours(exe, statusline_exe)` builds haetty's settings; the status line runs `statusline_exe`.
+
+### `crates/haetty-cc/src/shell.rs`
+
+Shell integration (`docs/DESIGN.md` §13.8). A zsh shell tab started by haetty reads haetty's startup file first. It gives zsh back the person's own `ZDOTDIR`, reads their `.zshenv` and adds one prompt hook that keeps the `claude` proxy folder first on `PATH`; zsh then reads the person's other startup files in its own order. A bash tab gets the same hook as an exported function named in `PROMPT_COMMAND`, which bash runs before each prompt.
+
+- `ZDOTDIR_ENV` (`HAETTY_ZSH_ZDOTDIR`) holds the person's `ZDOTDIR` while haetty's folder stands in for it; unset when they had none.
+- `BASH_HOOK` (`_haetty_path_first`) is the bash hook's name, and the function as bash imports it from the environment.
+- `POSIX_DIR_ENV` (`HAETTY_PROXY_DIR_POSIX`), Windows: the proxy folder as Git Bash (MSYS) writes it in `PATH` (`/c/…`), for the bash hook. `msys_path` turns `C:\a\b` into `/c/a/b`; `None` for a path without a drive letter.
+- `is_zsh` / `is_bash` match a program by its file name (`zsh`, `/usr/bin/zsh`; `bash`, `/bin/bash`, Git Bash's `bash.exe`).
+- `write_zsh` writes `<run_dir>/zsh/.zshenv` and returns the folder. `zsh_env` gives the variables a zsh tab gets: haetty's folder as `ZDOTDIR` and the person's own value, if any, beside it.
+- `bash_env` gives the variables a bash tab gets: the hook as an exported function, run first in `PROMPT_COMMAND` (before what the environment had there already).
+
+### `crates/haetty-cc/src/shell/zshenv.zsh`
+
+haetty's zsh startup file (`docs/DESIGN.md` §13.8), written by haetty's daemon into its run folder for zsh tabs by `shell::write_zsh`.
+
+### `crates/haetty-cc/src/state.rs`
+
+What the daemon tracks per Claude Code session, from hook events and status-line JSON (`docs/DESIGN.md` §3.13). Only derived fields are kept in `ClaudeInfo`; edit texts stay here for the diff view and are never logged.
+
+- Attention (after ccx): `Wait` when Claude Code stops or idles at its prompt, `Ask` when a permission question waits for a person's answer.
+- Hooks run as separate processes, partly asynchronously, so events can arrive out of order; each carries the time its hook started (`ts_ms`).
+- The mark goes at a person's answer or at a prompt or turn end that started later. The program-input hold (`ClaudeInfo::asking`, `Claude::input_held`) opens only at the evidence in `Claude::hook` (`docs/history/2026-11-09-k1-attention.md`).
+- Evidence rules in `Claude::hook`: a question that started before the newest prompt, turn end or answer is over and changes nothing. A late, older request must not move the mark back in time. A question after an answer changes nothing: the hold of that answer covers it until the turn ends. The `PermissionRequest` reminder (about 6 s after the request, while the dialog is open) comes before the person's answer. Tool ends of a subagent or a parallel call are not evidence about a dialog. A prompt is sent only when no dialog waits, so it ends the question before it. A `Stop` or `StopFailure` that started after the question is the turn's end and opens the hold with or without a person's input (P1b); Claude Code cannot end the main agent's turn while its dialog waits. An Esc gives no event, so a rejected dialog still holds until the person's next prompt.
+- `human_input`: a key or text a person sent while the hold is on answers the dialog; the mark goes at once and the hold opens only at the evidence `hook` takes. It returns whether the mark changed.
+- `ASK` lists the notification types that mean "Claude Code asks you something". `MAX_FILES` (200) bounds `ClaudeInfo::files`, the sidebar's list (stage PH, H2): sums per file, the most recent first.
+- A new turn (`UserPromptSubmit`) clears the last report. The final message (`docs/DESIGN.md` §8.2) is the hook's `last_assistant_message`, else this turn's text in the transcript. A resumed session after a restart has its last report in its transcript, not in memory (K3a).
+- `statusline` returns whether anything shown changed; the update time alone does not count, so there is no redraw every refresh. `clear_wait`: the user looked at the tab; a "waiting" mark goes, a question stays.
+- `patches` returns the edits for the inline diff and their generation (`ClaudeInfo::patch_gen`). `edit_by` finds a kept edit by its tool call id (stage PL: a correction's evidence); `None` once dropped.
+- Tests use events recorded with Claude Code 2.1.319 (`docs/history/2026-11-09-k1-attention.md`).
+
+### `crates/haetty-cc/src/toolset.rs`
+
+What Claude Code has connected for a project folder (stage P5): the MCP servers of its three scopes, the skills, commands and subagents, the enabled plugins and the hook events.
+
+- Read from Claude Code's own files, never written (adding and removing go through `claude mcp`).
+- Only names, scopes and transports are kept: no command line, URL, header or environment value, which can hold keys.
+- Whether a server connects cannot be known without starting it, so its state is left to `claude mcp list` (Claude Code 2.1.334 starts every approved server to check it).
+- `Places::of` takes `CLAUDE_CONFIG_DIR`, `HOME` and `USERPROFILE`: `CLAUDE_CONFIG_DIR` itself with `.claude.json` inside it, else the home folder's `.claude` and `.claude.json`. The home folder on Windows is `USERPROFILE` (Claude Code's documented `~`), `HOME` only without one, an empty value counting as missing; on Unix `HOME`, else `USERPROFILE`, and none when the one taken is empty.
+- `same_place`: equal as paths, or on Windows another spelling (`crate::winpath`). `project_root` is the git top folder of `dir` (a `.git` folder or file), else `dir`. `up_to` walks `dir` and its parents up to `root`.
+- `skills_in` counts the `SKILL.md` files one level under a folder. `markdown_in` counts Markdown files at most `depth` folders down; with `agent`, only those whose front matter has a name and a description (Claude Code skips the others).
+- `scan` reads the folder of a tab.
+
+### `crates/haetty-cc/src/transcript.rs`
+
+Token use of Claude Code sessions, read from their transcripts (`~/.claude/projects/**/*.jsonl`).
+
+- An API response is written as one or more `assistant` records (one per content block), each repeating the response's `usage`, so a response is counted once, by `message.id`.
+- Its usage is attributed to the tool call whose result came right before it; `NO_TOOL` when a prompt or nothing came before.
+- What is kept of the content is sizes, counts, and the identifiers the report prints: a command, a path or a pattern, cut short (`TARGET_CHARS`, 120; control characters become spaces, long values end with an ellipsis; a subagent's description counts; other tools: empty). Nothing else.
+- `hit_ratio`: cache read / (input + cache write + cache read). `sum` counts input, output, cache write and cache read.
+- `Report::context`: the input side (input, cache read and cache write) of the latest response; 0 before one.
+- `result_bytes`: a string's length, or the summed length of an array's text parts.
+- `Tracker::refresh` reads the lines appended since the last call, complete lines only (a line still being written waits for its newline); a file that became shorter starts again; a file that does not exist yet counts as empty.
+- `merge` adds several reports into one. `grouped` formats thousands separators (`1,234,567`). `render` gives the totals, the tools (most tokens first) and the `top` largest tool results.
+
+### `crates/haetty-cc/src/winpath.rs`
+
+Windows spells one path in several ways (stage PW4). Text only: nothing here asks the file system, so every function gives the same answer on Linux and can be tested there.
+
+- `without_verbatim` drops the prefix Windows' own functions put before an absolute path (`\\?\C:\a` becomes `C:\a`, `\\?\UNC\host\share\a` becomes `\\host\share\a`). cmd cannot start a `\\?\` path and a person does not type one. Any other text stays as it is. `plain_path` is the same for a `Path`; one that is not Unicode stays as it is.
+- `windows_spelling` is `haetty_proto::paths::windows_folder_key` (`\` for `/`, no separator at the end, ASCII lower case) of the path without its `\\?\` prefix: `c:/Users/u/Proj/`, `C:\users\u\proj` and `\\?\C:\Users\u\Proj` are one folder.
+- `same_folder_with_or_without_prefix` says whether the path and the text name the same folder as spelled: the same text; on Windows also with another `windows_spelling`, so unlike `haetty_proto::paths::same_folder_spelling` with or without the `\\?\` prefix (a key Claude Code wrote into `.claude.json` against a tab's folder). The folders need not exist.
+
+### `crates/haetty-cc/tests/gitview_cases.rs`
+
+Checks the git views (stage R3's answers to a remote tab) with what a Windows machine and odd names give them:
+
+- names with spaces and Hangul, a rename in the index, CRLF working trees;
+- a repository without a commit, a repository git refuses as owned by someone else, no git at all, and a git that does not end.
+
+One test function: it sets `PATH` and git's own variables for this process.

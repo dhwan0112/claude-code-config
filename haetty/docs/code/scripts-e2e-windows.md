@@ -1,0 +1,589 @@
+## scripts/e2e/windows
+
+PowerShell end-to-end tests that run on the Windows PC. Common facts, unless a section says otherwise:
+
+- Set `$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"` first; every script writes only in its run directory (`test-guard.ps1`) and uses a dev instance with its own pipe, state, config and log.
+- Window scripts type with SendInput, so they need a desktop with no input for 120 s (else SKIP, exit 77) and stop for good (window and daemon closed, exit 2) when the haetty window loses the foreground or somebody else uses the computer. Keep the haetty window in front while they run.
+- Exit code: the number of failed checks; 77 the desktop was in use (SKIP); 2 stopped; 3 refused before running (scripts that guard their PATH).
+- The installed `claude` is never started; the fake `claude.exe` of `kit.ps1` stands in. Daemons and windows are stopped by PID, never by name.
+- Most scripts are ports of the Linux `scripts/e2e/*.sh` of the same name; "Not ported" frame dumps are PNG-only checks.
+
+### `scripts/e2e/windows/bridge.ps1`
+
+`haetty bridge` through a real sshd on Windows: the test sshd of `sshd.ps1` (Git for Windows' MSYS sshd.exe, run by the current user on 127.0.0.1, never as a service) and its two clients, Windows' own ssh.exe and Git's. No window, no key. Run from the toolchain's environment (`tools\windows-env.ps1`; cargo builds the test).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\bridge.ps1 [-GitRoot <Git for Windows>]
+```
+
+- The script owns the fixture and runs one Rust test, `tests/bridge.rs` `through_the_test_sshd_on_windows`, with the fixture's facts in `HAETTY_TEST_SSHD_*` (without them the test prints one SKIP line and passes).
+- Before the test, through a login: the remote side's `HAETTY_*` are the fixture's letter for letter and no `haetty` is on the login's PATH (the test puts the builds under test into the remote bin folder itself).
+- The test checks: every byte value both ways through `ssh -T` and the bridge (both clients; the console build and a windowed one); a second instance served through the bridge (sessions, a bridged session's environment, `--observe`, Report, another protocol version); a remote whose haetty ends without answering or is missing; `haetty remote check` through Windows' ssh.exe (a host with `daemon = yes`; one without, which names the listener; one whose ssh config sets a RemoteCommand; the fixture's `test-p`, whose passphrase nobody can see: the 30 s limit and its line).
+- Afterwards no process of the fixture is left and none showed a window.
+- With `HAETTY_TEST_BIN` naming a release haetty.exe, the test runs that build everywhere (the windowed rows are then the release build itself).
+- The login shell is MSYS bash, so the bridge's POSIX words run; Windows' own sshd (cmd or PowerShell as login shell) is not on this machine.
+- Exit code: the number of failed checks. Without Git for Windows' sshd.exe it says so and passes nothing.
+
+### `scripts/e2e/windows/connections.ps1`
+
+The Connections screen end to end (Linux `connections.sh`; stage P5).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File connections.ps1 -Exe C:\...\haetty.exe [-NoWindow]
+```
+
+- `-NoWindow` runs only what comes before the window (the made-up configuration, `haetty mcp install --print`): no window, no keys, no daemon, no idle desktop needed. Without it the window must stay in front.
+- Checks:
+  - a made-up Claude Code configuration in the run folder (`CLAUDE_CONFIG_DIR`: a local, a project and a user MCP server, two skills, a subagent, a hook);
+  - the project key in `.claude.json` uses `/` and a lower-case drive letter while the tab's folder uses `\`: the lookup must still find the local server;
+  - Enter runs Claude Code's own command in a new tab without haetty's settings (`mcp get`, `mcp list`, `x` then Enter `mcp remove ... --scope`, haetty's own `mcp add`); "Add a server..." types the command in a shell tab and runs nothing;
+  - no command tab is saved in a tab set; Claude Code's files are never written; no server, header or hook value is in a log;
+  - `haetty mcp install --print` names the same command as one line that cmd, PowerShell and Git Bash read alike (`claude`, this haetty.exe in double quotes).
+
+### `scripts/e2e/windows/coordinator.ps1`
+
+The coordinator's commands end to end (Linux `coordinator.sh`; stage P2b).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File coordinator.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe (the proxy folder needs it).
+- Checks:
+  - without a daemon `haetty task new` refuses before anything is made;
+  - a GUI with one cmd tab: its proxy folder holds claude.exe and haetty.exe (the console program `haetty-headless.exe`) and `haetty.path` naming this haetty.exe;
+  - `haetty task new`, run as from a Claude Code tab (`CLAUDECODE`, proxy folder first on PATH), makes the task, its worktree and a detached worker (folder, arguments, environment of the fake claude) without a window change; the worker's environment has no `CLAUDECODE` and no proxy of the coordinator's tab;
+  - `haetty workers` (text, `--json`) and `haetty wait worker` (a change, `--until`, exit 124, an unknown task) follow the hooks a worker sends (running, background, a question, a report);
+  - no title or brief in the logs; a click on the worker's line in the sidebar's Workers opens it as a second tab and the tab set keeps no task prompt; `observe-workers` starts a worker observable and `haetty screen` reads it.
+
+### `scripts/e2e/windows/count.ps1`
+
+The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (and by scripts that do without it).
+
+- The counts live in a static class `HaettyCount`, not in a PowerShell variable: no statement of a script can set them; `Ok` and `Bad` only raise them.
+- Read them with `Get-HaettyPassed` and `Get-HaettyFailed`, always in parentheses as an argument: `exit (Get-HaettyFailed)`.
+- `tools\check-e2e-counters.ps1` holds the scripts to that.
+
+### `scripts/e2e/windows/daemon-crash.ps1`
+
+The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+
+### `scripts/e2e/windows/daemon-kill-shells.ps1`
+
+What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemon-kill-shells.sh`; defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a Windows PowerShell tab and a Git Bash tab, opened from a saved tab set; no key or pointer input, so the window needs no focus. Two rounds, each with a daemon of its own:
+
+1. Every tab starts a background program and `claude` (the tab's PATH resolves it to the claude proxy); the fake real claude (a console program in the run directory) notes `HAETTY_PROXIED`, starts a child and waits. The daemon is ended by PID; shells, background programs, proxies, fake claudes, their children and console hosts must all be gone within 10 s, and the window stays.
+2. Every tab starts one background program after the other (300 each) and the daemon is ended in the middle: none of those programs and no console host may run 8 s later. A build without the job of haetty-pty's Windows backend fails here: the closing console misses a program that is just starting.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\daemon-kill-shells.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
+```
+
+- The tabs' PATH is the run directory's fake, Windows' own folders and Git's. Isolation: `test-guard.ps1` run directory, dev instance, a pipe of its own; every process stopped by PID.
+- Exit code: the number of failed checks (2: refused before running).
+
+### `scripts/e2e/windows/diff.ps1`
+
+The diff overlay end to end (Linux `diff.sh`; stage PM, P3b; DESIGN.md 13.4).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\...\haetty.exe
+```
+
+- A Claude Code tab (fake claude) in a wide window with the sidebar docked; the script sends hooks for seven edits of three files in a git repository, each file changed between PreToolUse and PostToolUse.
+- Checks: a click on a file in the sidebar's Files opens the overlay; `v`, `]`, `n`, `p`, `j`/`k`, Esc (the terminal's part of the frame is the one before), Ctrl+Shift+D, `m` (vs HEAD, working tree), `] [ g`; `diff-after-edit` opens it on an edit after "reload config"; the grid never changes; no file contents in the log. A narrow window: the sidebar over the terminal (Ctrl+Shift+S), Enter on a file, Esc.
+- Not ported: the themes' frame dumps.
+- Exit code 2 also when the window lost the front or somebody typed.
+
+### `scripts/e2e/windows/focus-probe.ps1`
+
+Can this session bring a haetty window to the foreground? (Stage W1: the night runs of 2026-11-10 and 11-11 stopped at their first focus check; this is that check alone, with `lib.ps1`'s DIAG lines around it.)
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File focus-probe.ps1 -Exe C:\...\haetty.exe
+```
+
+- Starts one dev window with a shell, records whether it came to the front by itself, asks for the foreground the way every e2e script does (`Front`: an Alt key, ShowWindow, SetForegroundWindow, ten tries) and closes it. The only key sent is `Front`'s Alt.
+- Run it once from a PowerShell window and once from a scheduled task (`tools\windows-catchup.ps1 -TaskFocusProbe` does both) and compare the DIAG lines.
+- Needs a desktop untouched for 120 s (else SKIP, exit 77).
+
+### `scripts/e2e/windows/idle.ps1`
+
+How long the desktop has had no keyboard or mouse input. Dot-source it:
+
+```text
+. scripts\e2e\windows\idle.ps1
+Get-HaettyIdleSeconds          # seconds since the last input of this session's desktop
+Get-HaettyIdleMs NOW LAST      # the same from two GetTickCount values (wraps at 2^32 ms)
+```
+
+- `GetLastInputInfo` stamps input with `GetTickCount`, which counts the time the PC slept. `[Environment]::TickCount` in PowerShell 7 (.NET 7+) does not, so the two drift apart by every sleep: never mix them (`tools\gate.ps1` refuses `[Environment]::TickCount` in a script).
+
+### `scripts/e2e/windows/inline-diff.ps1`
+
+Claude Code's edit blocks redrawn side by side through ConPTY (Linux `inline-diff.sh`; stage PD; DESIGN.md 2.5).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Exe C:\...\haetty.exe
+```
+
+- The fake claude prints blocks in Claude Code 2.1.330's shape (a number column from column 6, the mark, 24-bit line backgrounds over 108 columns); the script sends the edits' hooks.
+- Checks: with a docked sidebar a block is redrawn while the program area is at least `inline-diff-min-cols`; `haetty screen` still reads Claude Code's own rows; a block whose hook comes later is redrawn when it comes; a drag over the left side selects the line before, whole (checked by the byte count haetty logs, not the clipboard); the mark turns a block back; unified (palette, saved) redraws nothing; window widths 150 (docked sidebar, narrow area), 120 (no sidebar), 100 (narrow); the program gets 0 bytes and the redraw resizes nothing; no file text in the log.
+- Left out: Ctrl+Shift+C into the clipboard (the person's clipboard), the frame dumps.
+
+### `scripts/e2e/windows/kit.ps1`
+
+Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `coordinator.sh`, `select.sh`, `inline-diff.sh` and `messages.sh`. Adds:
+
+- `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26).
+- `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
+- `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
+- `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
+- `New-Fakes`: `$W\bin\claude.exe` and `$W\bin\mouseprog.exe`, compiled console programs (C#, Windows PowerShell 5.1's `Add-Type`).
+
+The fake `claude.exe` writes, per process, `$W\fake\in\<pid>.args` (one argument per line), `<pid>.env` (`HAETTY_*`, `CLAUDECODE`, `PATH`) and `<pid>.in` (every key it reads); one line `pid|folder|[arg]...` per start in `$W\fake\starts.log`. It prints "fake claude ready", then every new `$W\fake\out\*.txt` in name order, and ends on Enter while `$W\fake\exit-on-enter` exists.
+
+`mouseprog.exe`: the alternate screen with SGR mouse reports (`select-prog.py` of `select.sh`), the bytes it reads in `$W\fake\mouse.bin`, its first row rewritten when `$W\fake\rewrite` appears, ended by `$W\fake\quit`.
+
+Nothing here reads or writes the clipboard; `Clip-Seq` reads only its sequence number, which changes whenever any program writes it.
+
+### `scripts/e2e/windows/lessons.ps1`
+
+Hand corrections to checks, end to end (Linux `lessons.sh`; stage PL, record `docs/history/2026-12-01-pl.md`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File lessons.ps1 -Exe C:\...\haetty.exe [-LockOnly]
+```
+
+- `-LockOnly` runs the lock check alone: no window, no keys, no daemon, no idle desktop needed.
+- First, without a window: the lessons file's lock on NTFS (`$LockRounds` rounds of `$LockCalls` `haetty lesson add` calls started at once in one repository): every call exits 0, every note lands under its own id, no `.lock` or `.tmp` file stays.
+- Then a GUI whose tab runs the fake claude in a repository with a small `docs\RULES.md`; hook events sent by the script (Windows paths, JSON-escaped) make a rejected write and a repeated failing command. Checks: the dim mark; the note line keeps a note with its group (Ctrl+Shift+N and the palette); the second note in a group asks for a check; `e` in the Lessons overlay starts a (fake) worker whose verified report turns the group encoded; `haetty lesson encoded --rule` changes one RULES.md row; a failed command naming the check logs "caught by"; `x` and `m` in the overlay; `haetty send --wait`; no note, prompt or command text in a log.
+- Not ported: the four frame PNGs.
+
+### `scripts/e2e/windows/lib.ps1`
+
+Dot-sourced by the Windows e2e scripts. Provides an isolated dev instance of haetty (own pipe, state, config, log) in a test run directory (`test-guard.ps1`), a fake `claude`, key input, pointer input and checks.
+
+- Required: `$Exe` (haetty.exe). The daemon is stopped by the PID `status --json` reports, never by name.
+- The fake `claude` is `powershell.exe` copied as `claude.exe` (Claude Code's integration applies to programs of that name); it logs its folder and arguments and records every key it reads. `Fake-Claude` gives it as (program, args).
+- This file is dot-sourced: `exit` here would not stop the calling script, so it `throw`s. A caller that already holds a heavy slot needs no `heavy.ps1`; otherwise at most two heavy jobs run, Linux and Windows together (`tools/heavy.ps1`).
+- Idle rule: `$script:MinIdle = 120` seconds without input (else SKIP, exit 77); the scripts stop for good (window and daemon closed, exit 2) the moment the haetty window is not in the foreground.
+- Focus diagnostics (stage W1): `Focus-Diag` writes one line to the host, never to captured output: who runs the script (integrity, session, window station, desktop), the foreground window (process, integrity, window class, never its title), whether the screen is locked, the input desktop, idle time, foreground lock timeout, display idle timeout. It only reads. `Front` prints `DIAG SetForegroundWindow tries (result/error)` when ten tries fail.
+- `Mark-Sent` follows every key or pointer move of the script itself (input stamp and pointer place). `Someone-Active` is true when input came more than 1500 ms after our own last one (`GetLastInputInfo` counts SendInput too). `Stop-ForInput` logs how long after the last own key the input came, whether the pointer moved, and which program's window is in front (process and class, never the title).
+- `Engine-Args`: `HAETTY_E2E_ENGINE` (`tools/overnight-soak.ps1 -Engine`) puts every GUI of the run on that engine via `--engine`.
+- `Keys` uses SendKeys syntax: `^` Ctrl, `+` Shift, `%` Alt, `{ENTER}`, `{BS}`; literal text must not contain `+ ^ % ~ ( ) { } [ ]`.
+- Pointer functions (`Move-To`, `Click-At`; `($X, $Y)` are pixels in the window's client area) follow the same rules as `Keys`: nothing while somebody else types or moves the mouse, nothing unless the haetty window is in front.
+- `Run-Haetty` starts haetty.exe as a hidden child (no console window: a `cmd /c` window would take the foreground and lose keys) and writes stdin directly (a PowerShell pipe into the GUI-subsystem exe does not deliver; README Windows notes). Returns stdout.
+- `Report SESSION KIND JSON` runs `haetty hook EVENT` / `haetty statusline` for a session with JSON on stdin.
+- The helper for git is not named `Git`: PowerShell names are case-insensitive, so `& git` inside would call the function itself (`$script:GitExe`).
+
+### `scripts/e2e/windows/link-sshd.ps1`
+
+Not a test by itself: the remote of haetty-gui's test `bridges::tests::on_a_console::the_real_ssh_s_questions_wait_on_the_line` (a remote tab's ssh.exe asking on the tab's line, real ssh.exe; design/14 §14.8, decision 20). The test starts this script, reads what it names and tells it when it is done. No window, no key.
+
+```text
+cargo test -p haetty-gui --bin haetty the_real_ssh -- --nocapture       (the gate runs it with every other test)
+```
+
+- Starts `sshd.ps1`'s test sshd on 127.0.0.1 with `-AskHostKey` and a key locked by a passphrase made up for the run (host `test-p`), writes a second client config whose known_hosts is another empty file (the host key is unknown twice, once per console host), and prints:
+
+```text
+NAMED ssh <Windows' own ssh.exe>
+NAMED host test-p
+NAMED passphrase <the passphrase>
+NAMED config <a client config>         (twice)
+READY
+```
+
+- Then waits at most ten minutes for one line on stdin: the number of connections and of logins the test made. End of input without a line stops it too.
+- It checks the sshd's side: that many connections (one per attempt, none by itself) and logins, the host key in both known_hosts files after the typed `yes`, nothing of the fixture left running. Prints PASS and FAIL lines and `TOTAL link-sshd.ps1: N passed, M failed`.
+- Exit code: the number of failed checks. Without Git for Windows' sshd.exe or Windows' ssh.exe: one SKIP line, no READY, exit 0. Isolation: that of `sshd.ps1` (its probe passes before READY; `ssh -G` is read for the second config too).
+
+### `scripts/e2e/windows/messages.ps1`
+
+Messages between sessions end to end (Linux `messages.sh`; stage PT).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File messages.ps1 -Exe C:\...\haetty.exe
+```
+
+- A GUI whose tab runs the fake claude (the coordinator) and a detached worker `t1` made with `haetty task new`; every fake records the keys it reads.
+- Checks: `HAETTY_COORDINATOR` in the worker and `parent=` in its task record; `haetty send` queues and the daemon delivers after the turn ends (nothing before the first turn, nothing during a permission question; a header line, the text, Enter); `--list` (text, `--json`); `--cancel`.
+- `haetty ask` from the worker: reaches the idle coordinator and is answered by `haetty send` (printed by ask, not pasted into the worker); waits while the coordinator is busy and is answered by the person in the sidebar's asks line (Ctrl+Shift+E, Enter, the answer typed); times out with 124.
+- "Stop messages to this tab" (refused afterwards, the waiting one withdrawn, nothing delivered) and "Receive messages".
+- `haetty handoff`: the request to itself, then with a summary a new detached session `t2` whose first prompt carries the summary; `wait worker t2` gets its report.
+- "Move tab to new window": a second GUI process shows the worker; the first window's tab set no longer has it.
+- No message text in the logs; message lines in the event log. Not ported: the frame dumps.
+
+### `scripts/e2e/windows/orchestrator.ps1`
+
+The stage S3 orchestrator end to end (Linux `orchestrator.sh`): a task from the palette, the worktree and branch, the worker's folder and arguments, states from hooks, the message gate, worktree removal. Run with pwsh (UTF-8) from this folder's copy with `test-guard.ps1`:
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File orchestrator.ps1 -Exe C:\...\haetty.exe
+```
+
+Steps: (1) new task through the palette (title, description, prefilled repository and branch); (2) states from hooks, the tab name carries the state glyph; the worker command's own arguments are saved, the task prompt never is; (3) a question waits: the orchestrator holds; (4) ready: one paste and Enter reach the worker; (5) blocked; cleanup on command only.
+
+### `scripts/e2e/windows/proxy-tab.ps1`
+
+The claude proxy of a shell tab on Windows (stage PH; console fix PW, W4), end to end without a window.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it>
+```
+
+- A dev daemon of the given build writes its proxy folder (claude.exe and haetty.exe, links or copies of `haetty-headless.exe`; `haetty.path`). Each shell (cmd, Windows PowerShell 5.1, pwsh 7, Git Bash) runs in a ConPTY under haetty-headless with that folder first on PATH and types `claude ...`; a fake real claude (a console program in the run directory) records what it got.
+- Checked per shell: injection of `--settings`; the arguments (a quoted one and a Hangul one); the exit code; the real claude has the tab's console; `-p`; claude-integration off; no recursion; the npm form (`claude.cmd`); no claude on PATH (127 and one line); `haetty --version` and haetty's output, error line and exit code through the console haetty.exe; values with `%`, `"` and `&` whole; nothing typed lost after Ctrl+C while the real claude waits; the arguments of `haetty send` (`%`, `&`, a quote, Hangul, an empty one) through the console haetty.exe compared with a program started directly (a copy of the console haetty.exe whose `haetty.path` names the recording fake).
+- Also: a build without `haetty-headless.exe` beside haetty.exe makes no proxy folder; a command line that cannot be used gives exit code 2 and its line on the error stream, read through pipes from haetty.exe and the proxy folder's console haetty.exe, typed in each shell's tab, and with the error stream sent to a file (check 15).
+- A worker of `haetty task new` whose program is not Claude Code (a dev daemon of this build that keeps running; the command line started with its search path spelled `Path`, `PATH` or `path`, and once as from a haetty tab): the session has one PATH, the proxy folder once and first, then the command line's own entries in their order (not the daemon's), and claude run there through cmd is the proxy, which starts the real one.
+- The installed claude is never started: PATH is the run directory, Windows' own folders and Git's, and the script stops (exit 3) before any shell runs if a claude outside the run directory is on it.
+- Use a release or dist build: a debug haetty.exe is a console program and hides the defect this checks.
+- Exit code: the number of failed checks (3: refused before running).
+
+### `scripts/e2e/windows/proxy.ps1`
+
+The claude proxy (stage PH, H1; written, not run on Windows yet per its header). Takes `-Exe`. A proxy folder with `claude.cmd` as the daemon writes it (`"<haetty.exe>" claude-proxy %*`), a fake real `claude.cmd` that records its arguments, and the environment a shell tab gets. Checks what needs no terminal: the real claude runs with the same arguments and its exit code comes back; `-p` passes unchanged; a missing real claude gives exit 127 and one line; cmd and PowerShell both find `claude.cmd` first. The injected `--settings` needs a terminal (stdout): a person check (§6.1, "Windows proxy"). Isolation: `test-guard.ps1` run directory. PATH is only the proxy folder, the fake real claude and Windows' own folders: with the person's PATH behind them, "no real claude" found the installed Claude Code and started it (stage W1, 2026-11-17).
+
+### `scripts/e2e/windows/real-claude-check.ps1`
+
+Checks `real-claude.ps1` (the helper a real Claude Code run dot-sources) with a fake (Linux `real-claude-check.sh` with `trust-fake.py`'s behaviour; stage PL's lessons L5 and L6).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File real-claude-check.ps1 -Exe C:\...\haetty.exe
+```
+
+- The fake is a console program compiled here (C#, `Add-Type`; no Python), kept as `$W\share\claude\versions\$VersionName`, the way Claude Code's native Windows install names binaries (X.Y.Z, no .exe). haetty-cc's `settings::is_claude` takes `claude`, `claude.exe`, `claude.cmd`, `claude.bat` and `...\claude\versions\X.Y.Z` for Claude Code; the helper's link is for any other name.
+- The fake draws 2.1.334's folder-trust question with "No, exit" selected, moves the selection on Up and Down, and on Enter either ends (exit 1, "exit" in `$W\claude.log`) or goes on to a prompt with "? for shortcuts" ("trusted" in the log; every later key logged as "late key").
+- Checked: `Get-RealClaudePath` gives the versions file the name `claude.exe` (link or copy) and keeps a path already named so; the window started with that path gets haetty's `--settings`; `Confirm-RealClaudeTrust` answers Down, then Enter on Yes, and presses nothing once past the question; a second tab shows "No, exit" selected first and Enter alone ends it; a window started with the raw `versions\X.Y.Z` path, without a link, gets `--settings` too.
+- The real claude is never started (`Set-HaettyClaudeGuard`; every path is in the run directory).
+
+### `scripts/e2e/windows/real-claude.ps1`
+
+Dot-sourced after `lib.ps1` by a script that runs a real Claude Code in a haetty window (Linux `real-claude.sh`; stage PL's lessons L5 and L6, group "real-runs"). It starts nothing itself. Needs `Initialize-HaettyGuard` (`scripts\test-guard.ps1`) for the link's folder.
+
+- `Get-RealClaudePath PATH`: returns PATH itself when its file name is one haetty takes for Claude Code (`claude`, `claude.exe`, npm's `claude.cmd`, `claude.bat`). Anything else (the native install keeps binaries as `...\claude\versions\X.Y.Z`; haetty takes that path for Claude Code too, any other folder's file not) is given the name `claude.exe` in `$env:HAETTY_RUN\real-claude-bin`: a hard link, or a copy where no link can be made (`$script:RealClaudeLinkKind` says which). Returns the path to start.
+- `Confirm-RealClaudeTrust EXE SESSION [SECONDS]`: reads the observable tab SESSION with `EXE screen SESSION` until Claude Code's folder-trust question or its prompt shows (SECONDS, default 30).
+  - The question selects "No, exit" first: it presses Down, and Enter only after the screen shows the selection on "Yes, I trust this folder" (pointer U+276F before it, as in 2.1.334 on Linux; `>` is taken too in case Claude Code draws an ASCII pointer in a Windows console: not seen on a real one).
+  - SendKeys' `{DOWN}` reaches the window as the keypad's Down (no extended-key flag): a haetty before stage PW4 sent nothing for it.
+  - Returns `$true` when it answered Yes or the tab is already past the question (then it presses nothing); `$false` when the selection did not move (nothing is confirmed) or neither showed in time; one host line says which.
+- Keys go through `lib.ps1`'s `Keys`: only into the haetty window while it is in front, and never after input from somebody else.
+
+### `scripts/e2e/windows/real-runs.ps1`
+
+The four real Claude Code runs PW's list owes on Windows (stage PW5, item G2), one scenario each, in a dev instance of `-Exe` in a test run folder (`scripts\test-guard.ps1`), in the run folder's working folder, with the model haiku.
+
+```text
+pwsh -NoProfile -File scripts\e2e\windows\real-runs.ps1 -Exe <haetty.exe> [-NoWindow]
+pwsh -NoProfile -File scripts\e2e\windows\real-runs.ps1 -Exe <haetty.exe> -Real [-Claude <claude.exe>]
+     [-Only ide,ctrlc,mcp,npm] [-MaxRuns N] [-ClaudeVersion X.Y.Z]
+```
+
+Scenarios:
+
+- `ide`: a dev window's tab runs claude with `ide-integration = true`; the editor server's lock file `<port>.lock` is in Claude Code's ide folder (with `-Real`, looked up by that one name, nothing else there is listed or opened; with the fake also its access list: one entry, the user's); Claude Code connects (the daemon's log); the lock goes when claude ends and stays gone after the daemon ended. No edit is asked for.
+- `ctrlc`: `claude --model haiku` typed in a dev window's cmd tab goes through the tab's claude proxy (the claude it starts has `--settings` in the dev run folder on its command line); Ctrl+C twice ends it, the shell's prompt is back, a line typed right after reaches the shell, no claude process of the tab is left. Ctrl+C is sent only while the screen shows Claude Code's prompt (else FAIL, nothing pressed).
+- `mcp`: claude with `--mcp-config` naming `<Exe> mcp` and `--strict-mcp-config` (Claude Code's CLI reference: only the given servers load, so the person's stay out and nothing is added to their configuration). `haetty mcp` runs as claude's child (PID, start time and command line in `mcp-process.txt`); the handshake is checked indirectly (haetty mcp's written bytes against the script's own handshake with it; nothing logs it; a mismatch is FAIL before claude starts); no MCP tool call (the daemon sees no `mcp` client); it ends with claude.
+- `npm`: a worker made by `haetty task new` whose worker-command is npm's `claude.cmd` (with `-Real`: installed into the run folder from the npm registry, the native claude's version, install scripts not run, npm's global folder unchanged), started as `cmd.exe /e:ON /v:OFF /d /s /c "...claude.cmd"` with `--settings`, its hooks reporting to the dev daemon (`events.log`, `haetty workers --json`), a one-line task that needs no tool, then ended.
+
+Window steps: `ide`, `ctrlc` and `mcp` make their tab in a dev window; the folder-trust question is answered only through `real-claude.ps1`'s `Confirm-RealClaudeTrust`; a detached npm worker that asks it is shown in a window of its own (`HAETTY_ATTACH`). `-NoWindow` runs the rest (with the fake, `mcp` then runs as a detached worker).
+
+Fake and real:
+
+- Without `-Real` every claude is a fake built here (C#: the trust question, a prompt, Ctrl+C twice, the editor connection with the lock's token, the MCP handshake, the injected hooks); `-Claude`, when given, must be a file inside this run's folder.
+- With `-Real`, `-Claude` is the person's claude.exe (default: the first claude on PATH). The run starts a copy of it from the run folder, never the person's file, and the dev window keeps the person's `USERPROFILE`, `HOME`, `APPDATA`, `LOCALAPPDATA` and `CLAUDE_CONFIG_DIR`, so Claude Code finds its own login. They are put back after `Set-HaettyClaudeGuard` (which moves them into the run folder), and a cmd.exe child must see exactly them before any claude starts, else the script refuses: RULES #150's one exception on Windows, so the dev daemon reads the person's Claude Code folder too (reads only). The script reads nothing of the real `.claude` and logs nothing typed or shown.
+- Drills (fake only): `-FakeTrust` the fake asks the trust question (always in a window run); `-PermissionDrill` the fake's worker asks for permission; `-ScreenDrill` once its prompt showed, the fake shows a permission prompt on the screen with no hook (each drilled scenario starts without it).
+
+Rules:
+
+- Before each scenario: not started from inside Claude Code (`-Real`), screen not locked, desk idle for 120 s (waiting at most `-IdleWaitSeconds`; the script's own keys count); else that scenario is NOT-RUN.
+- Every start of claude counts and nothing else starts it (no `--help` or version probe): one start per scenario, at most `-MaxRuns` (4) per run. A start whose claude never reaches its prompt (it ended, no process found, no prompt in time, trust question unanswered) fails that scenario, and no further start follows (fakes too). Readiness is the prompt on the screen or the SessionStart hook (with no known question on the screen).
+- The dev instance gets no `ANTHROPIC_*` and no `CLAUDE_*` variable but `CLAUDE_CONFIG_DIR` (names are printed, never a value), and `DISABLE_AUTOUPDATER=1` and `DISABLE_UPDATES=1` (Claude Code's documented switches), so no claude of the run updates an install.
+- No permission question is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no further start.
+- Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped. Two or three failed checks also exit 2 or 3: read the output, not the code (a refusal prints "refusing", a stop "TOTAL aborted", a run "TOTAL real-runs: N passed, M failed").
+
+### `scripts/e2e/windows/remote.ps1`
+
+Remote-daemon tabs on Windows (stage R2, design/14 §14.8-§14.9; counterpart of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine (own pipe, state, config and home in the run folder) behind the test sshd of `sshd.ps1` (MSYS sshd.exe on 127.0.0.1, POSIX login shell) with `ssh-host.NAME.daemon = yes`; the local side is a dev instance of the same run folder.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\remote.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
+```
+
+Without `-Window`: no window, no key, about three minutes (a build included).
+
+- Builds the debug haetty.exe (the remote's haetty, unless `-Exe` names one; `haetty-headless.exe` beside it for the remote daemon's claude proxy) and haetty-gui's unit tests with `tools\windows-env.ps1`'s toolchain (its tools must be installed), starts the fixture, checks through a login that the remote side's `HAETTY_*` are the fixture's letter for letter and no haetty is on its PATH, and runs the unit test `app_remote::through_sshd::remote_tabs_through_the_test_sshd` with the fixture's facts in `HAETTY_TEST_REMOTE_*`: the window's own link (`bridges::Link`, the bridge command the window makes, Windows' own ssh.exe on a console without a window) and one loop that plays the window's part. The test asks this script for the fixture's part (CMD lines on its output, DONE lines on its input); each of its CHECK lines is a check here.
+- In `remote.sh`'s order, as far as it goes without a window: connect; a cmd.exe tab on the remote, typed keys and its screen, the remote login's environment and folder; the drop (the connection's sshd.exe ended by PID and start time, the listener stopped): `connection lost · reconnecting`, the remote session and its program running on (seen on the remote daemon itself), a key typed during the drop never arriving; listener back: the link back by itself to the same sessions and rows; a silent drop (the connection's sshd.exe suspended): lost after 45 s by the ping; refusals that stop the retries (a changed host key, a login key no longer authorized, a remote haetty of another protocol): the line, no new connection in the listener's log for 20 s, Enter connecting again; `test-p`'s passphrase question on the link's line and the typed answer logging in; the tab set with host and remote session id and a window started again reattaching both; a host without `daemon = yes` getting no bridge.
+
+`-Window` adds, after that, what needs the haetty window in the foreground (`lib.ps1`'s rules: idle desktop, else SKIP exit 77; stops at any input that is not its own; about eight minutes more). It needs `-Exe`, a release haetty.exe (the window and the remote's haetty).
+
+- The window is a dev instance of the run folder whose programs see `ProgramFiles` there and no `tailscale.exe`. Its config: `test-w` (a login that runs cmd.exe) with `daemon = yes`, `shell = cmd`, a folder with a space and no `ssh-host.test-w.command` (so `c` runs `claude` there: the remote daemon's claude proxy, which starts the remote's fake `claude.cmd`); `test-p` with `daemon = yes`; `test-n` without.
+- In `remote.sh`'s order: Enter on `test-w` on the Hosts screen: the bridge connects, a cmd.exe tab of the remote daemon (no new session in the local one), host and remote session id in the tab set, typed keys, the remote login's environment; the remote tab's sidebar (R3) shows the remote's task records, tools and git changes, not this machine's; the drop: remote program running on, a key typed then dropped with a note and never arriving; listener back: tab reconnected by itself to the same session and rows; `c`: the fake claude on the remote reports through the remote's hooks and the window hears it through the bridge; the window started again reattaching the remote sessions from the tab set; `test-p`'s passphrase question on the tab's line and the typed answer logging in (answer and question in no log); `test-n`: a plain ssh tab, no bridge.
+- Frames: `$W\remote-tab.ppm`, `lost.ppm`, `passphrase.ppm`; the host in the tab name is kept as a frame only, no check reads it.
+- ssh's arguments (`-T`, no forwarding, no option of haetty's own), which `remote.sh` reads from its fake ssh, are checked by `remote::tests` on `bridge_command`, the function both halves connect with; Windows' own ssh.exe here logs no arguments.
+
+`test-w` is a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine has no such server; its stand-in is a key of its own in `authorized_keys` whose forced command hands the client's command to cmd.exe (written into a `.cmd` file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own way, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is run by `remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path`. The client config names `test-a`, `test-p`, `test-w` and `test-n` (a plain host for the window half) and keeps everything in the fixture's folder.
+
+Exit code: the number of failed checks (with `-Window` also 77 and 2, as `lib.ps1` gives them). Without Git for Windows' sshd.exe: one SKIP line, exit 0.
+
+### `scripts/e2e/windows/select.ps1`
+
+Text selection by mouse (Linux `select.sh`; stage PX; DESIGN.md 2.1, 3.7), without the person's clipboard.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File select.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe (claude typed in the tab runs through the proxy).
+- A cmd tab showing a file: drag, a wide character from either cell, double click (a word), triple click (the whole wrapped line), Shift+click, Alt+drag (a rectangle) are checked by the byte count haetty logs for each finished selection ("copied N bytes to Primary": copy-on-select's default, which on Windows has no target and writes nothing). Esc and typing clear a selection (the frame is the one before); a middle click pastes nothing; the grid never changes; no selected text in the log.
+- A program with mouse reporting on the alternate screen (`mouseprog.exe` of `kit.ps1`, through ConPTY) gets a plain drag, not a Shift+drag, and a Shift+drag selects there. A selection inside the diff overlay of a Claude Code tab. A drag onto the tab bar scrolls into the scrollback. The clipboard's sequence number is the same at the end.
+- Left out, with a SKIP line each: Ctrl+Shift+C, Ctrl+Shift+V, OSC 52 and copy-on-select = clipboard (they would read or write the person's real clipboard; Windows has one per session), the primary selection and its middle-click paste (Windows has none: README), the selection kept while output scrolls and gone when a program rewrites its row (both observed through a copy only).
+
+### `scripts/e2e/windows/sessions.ps1`
+
+The session browser end to end (Linux `sessions.sh`; stage P4, record `docs/history/2026-12-02-p4.md`).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sessions.ps1 -Exe C:\...\haetty.exe [-NoWindow] [-Count 500] [-BigMB 20]
+```
+
+- The script writes fake Claude Code transcripts (no Python: `fake-transcripts.py`'s shapes in PowerShell) into a folder shaped like `%USERPROFILE%\.claude` inside the run directory: `-Count` conversations over five projects (one with broken lines, one whose last line is still being written, one without any name, one named with `/rename`, one with an Edit result, some with subagents), one of `-BigMB` megabytes (default 20; the test folder has a size limit, `HAETTY_TEST_TMP_MAX_MB`), and what Windows adds: one project folder whose transcripts spell its path four ways (drive letter in either case, `\` or `/`, a separator at the end), a path whose parts start with the letters of JSON escapes (`\t \n \r \b \f \u`), a Hangul folder with a space, a transcript without any folder.
+- First, without a window (`-NoWindow` runs this half alone: no window, no keys, no daemon, no idle desktop): `haetty sessions --json` cold and from the saved index (read by a strict JSON parser; every `project` and `transcript` compared with the path as written), counts, names, tokens, times, subagents, the saved index, the marks file, the text list with the home folder as `~`, the Claude folder found through `USERPROFILE` alone and through `CLAUDE_CONFIG_DIR` in another spelling, nothing written under the Claude folder, no daemon started. The Linux budgets (200 ms from the saved index, +10 MB) are reported: a slower Windows run prints INFO, not FAIL.
+- Then a window with a cmd tab: the overlay from Ctrl+Shift+O and the palette; Enter continues a closed conversation in a new tab (`--resume ID` to the configured claude, the fake of `kit.ps1`) and then goes to that tab instead of a second one; `f` forks (`--resume ID --fork-session`); `d` shows the last Edit; `r` names, `p` pins, `h` hides (haetty's state folder only); no name or prompt in the log.
+- Not ported: `integration off` (`fgproc.rs` reads /proc; README, Windows), mode 600 of the index file, the frame PNGs.
+- The real profile and the real `%USERPROFILE%\.claude` are never read, listed or written.
+- Helpers: `Set-SessionsProfile` (a profile in the run folder), `Write-Transcript` (`$Cwd` is what the records say; "" means nothing, and the project is then `$FolderCwd`, what the other transcripts of that folder say, or without any the folder's name), `Read-List` (one `haetty sessions --json`: exit code, time, peak working set, the document read by `System.Text.Json`, strict so a wrong escape is an error).
+
+### `scripts/e2e/windows/settings.ps1`
+
+The settings button and panel end to end (Linux `settings.sh`; stage PS, DESIGN.md 2.4 and 3.16).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File settings.ps1 -Exe C:\...\haetty.exe
+```
+
+- A shell tab whose program records every key it reads and asks for mouse reports when told to (`-Log`; once `-Flag` exists it sends `?1000h`); a Claude Code tab (fake claude) asked for a permission through the hooks. The pointer is moved (`lib.ps1`: `Move-To`, `Click-At`).
+- Checks: the button over a shell tab's corner only near the pointer, gone on a key and under mouse reports; a click on the button's cell opens the panel and a click beside it does not (at the display's own scale, which is printed: run it once at 150 % too); Ctrl+, and the palette; nothing reaching the program while the panel is open; the theme preview and Esc (nothing written); a font-size change (one session resize; saved into a config file with CRLF line ends, its comment and an unknown key kept; `config.bak`); kept after a restart (the same 80x20 grid needs a wider window at 14 pt); a permission-waiting tab unchanged; the real config file untouched.
+- Mouse reports need ConPTY to pass `?1000h` on: the embedded OpenConsole does, the system's older conhost does not (HANDOFF, pitfalls).
+- `Frame` reads the newest frame (`HAETTY_DUMP_FRAME`, a PPM "P6 w h 255") whole, retried while the window is writing it; `Ink` counts pixels that are not the background (the top-left pixel) in the bottom-right cell's area. The PPM header has one separator after the maximum value.
+
+### `scripts/e2e/windows/sidebar.ps1`
+
+The sidebar and the claude proxy in a GUI tab (Linux `sidebar.sh`; stage PH, H1 and H2; DESIGN.md 13).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File sidebar.ps1 -Exe C:\...\haetty.exe
+```
+
+- `haetty-headless.exe` must be beside haetty.exe (the proxy runs it).
+- A cmd tab in a wide window: `claude --model haiku` typed in it runs through the proxy folder's `claude.cmd` and `haetty-headless claude-proxy` (the fake claude records its arguments: `--settings` added, `--model` kept). Hooks in Claude Code's order (sent by the script: SessionStart, a prompt, five agents of which one nested and one in the background, a question of one agent) make it a Claude Code tab with the sidebar's Agents.
+- Also: `haetty agents` lists them (a Windows path's file name as the target); the grid never changes; idle CPU with five agents running; `q` and Enter end it and the tab is a cmd tab again; the tab set keeps the conversation (no key-like value, no prompt, the tab named cmd after its program; readable by no other account) and a restart types `claude <its arguments> --resume ID` into cmd (a Hangul folder with a space), through the proxy again; `restore-claude-args = none`.
+- A narrow window: the sidebar over the terminal (Ctrl+Shift+S), an agent's record (Enter). The docked sidebar from the keyboard (Ctrl+Shift+E): typed text stays out of the program, Esc gives the keyboard back.
+- Not ported: zsh with `~/.local/bin` first (shell integration is not done on Windows: README), the themes' frame dumps.
+
+### `scripts/e2e/windows/soak-verdict.ps1`
+
+The verdict of a Windows soak series (`soak.ps1`). The Linux twin is `scripts/e2e/soak-verdict.py`: the same rule and numbers; `scripts/e2e/soak-cases` holds synthetic series that both must judge alike (`test-soak-verdict.ps1` here).
+
+Rule (F0, 2026-11-08; the libghostty band, 2026-12-06):
+
+- Threads last <= threads at 5 min + 3 (Windows' own pool threads); handles last <= handles at 5 min + 20; descendants and sessions: the last sample equals the first; task worktrees 0 at the end.
+- Full, per session: a session is full from the first sample from which its scrollback rows no longer grow by more than max(100 rows, 1 %) over the sample it is at (samples where it is alive). A session that never grew by more than 100 rows does not count. Baseline = the latest full time over the sessions that grew. A session still growing at the last sample: no baseline (FAIL).
+- Engine ghostty: libghostty keeps whole pages, so a full session's rows go up and down by a page (a sawtooth) and never settle. Such a session is judged by a band instead of growth: it FAILS only when a sample, the extra end sample included, lies more than max(100 rows, 1 %) above the band's top; it is full from the first sample that reaches the band's bottom (or from which it no longer grows). The band comes from the engine and the scrollback setting (`-Limit` bytes, the sessions' `-Grid COLSxROWS`; `Get-GhosttyBand`) when this pin of libghostty-vt has the numbers; otherwise from the run's first half (`Get-SoakEarlyBand`): per session, after its first drop of more than 100 rows, its lowest sample up to its highest sample plus the largest drop seen there. A session with no such drop in the first half is judged by growth. Every other engine (native, or none given) is judged by growth alone.
+- From the baseline on, the window must be at least half the run, at most 1800 s (P1c: 300 s for a 600 s run), and the GUI's and the daemon's private working set at the last sample at most 4 MB above their values at the baseline sample.
+- Operations: the counts of the run are done (200/50/20/10 at 3600 s, scaled as soak.ps1 scales them); the window and the daemon are alive at the end.
+- A series without the `sessions_rows` column predates this rule: not judged, FAIL.
+
+libghostty-vt 0.2.2 (`$script:SoakGhosttyPin`), measured with `crates/haetty-core/examples/mem.rs` (2026-12-06; `soak-verdict.py` has the same numbers): a standard page is 401 408 bytes and holds 387 rows at 120 columns; a row costs 8 bytes plus 8 per column, so the page's bytes for rows and cells lie in `SoakGhosttyGrid`.
+
+`Get-GhosttyBand` returns `{ Band = @(bottom, top) or $null; Note }`: the scrollback rows libghostty holds once full. `Read-SoakSeries` reads numbers as ints and `sessions_rows` as a hashtable id -> rows. `Get-SoakBaseline` returns `{ Tb, Notes }`, `Tb` being the baseline seconds or `$null` when a session is still growing at the last sample or lies above its band.
+
+### `scripts/e2e/windows/soak.ps1`
+
+Soak v2 (T4) on Windows: the Linux `soak.sh` with the same operations (200 x open/close a tab, 50 x detach/attach, 20 x task + worker exit + worktree removal, 10 x theme change) spread over `-Dur` seconds (default 3600) around four tabs (a burst of 500 lines every 10 s, a line every 0.2 s, two idle). A sample every `-SampleS` seconds between operations: threads, handles, private working set of the GUI and the daemon, the daemon's descendant processes, sessions, task worktrees left.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File soak.ps1 -Exe C:\...\haetty.exe -Out soak.csv
+```
+
+- Keys go through SendInput (`lib.ps1`): it runs only on an idle desktop and stops at once if the haetty window loses the foreground.
+- Verdict: `soak-verdict.ps1` (the rule is in `docs/code` under that file; `scripts/e2e/soak-verdict.py` is the Linux twin). In short: threads and handles near the 5-minute sample; descendants, sessions, worktrees; per session the full time; from the last full time on, at least 30 min, and the GUI's and daemon's private working set at most 4 MB above their values at that time; every operation done; alive.
+- The scrollback limit is the test's alone (`-Limit`); the product default is 12 MB. With `-Limit` and `-SampleS` left out: the hour's numbers (800 000 bytes, a sample every 300 s) for `-Dur` 3600 and more, the short soak's (`scripts/e2e/soak-short.sh`: 160 000 bytes, every 30 s) for a shorter run. See `soak.sh` (`SOAK_LIMIT`), measured in DESIGN.md section 10.11.
+- The worker is Claude Code's name (`claude.exe` = powershell); it prints a line and ends after 3 s.
+- It does not use `Start-Gui` (which passes `--restore-tabs false`): the run needs the three restored tabs.
+- `SbMax` is the largest scrollback of a session in rows (-1: the build does not report it); `SbList` gives `id:rows` of every session, `;` between.
+
+### `scripts/e2e/windows/ssh.ps1`
+
+SSH tabs and the Hosts screen on Windows (stage P6; counterpart of `scripts/e2e/ssh.sh`), against the test sshd of `sshd.ps1` (Git for Windows' sshd.exe on 127.0.0.1, everything in the run folder) with Windows' own ssh.exe and with Git's. Every ssh of the run gets `-F` (`HAETTY_SSH_CONFIG`): Windows' own ssh.exe takes `~` from the account whatever the environment says, so nothing else keeps it out of the real `%USERPROFILE%\.ssh`.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\ssh.ps1 -Exe <release haetty.exe, haetty-headless.exe beside it> [-Window] [-GitRoot <Git for Windows>]
+```
+
+Without `-Window`: no window, no key, no daemon, no idle desktop (about a minute and a half). In `ssh.sh`'s order:
+
+1. `haetty ssh --list --json` and the text list over a config with an Include, a wildcard host and a Match, and a fake `tailscale.exe`: the Include followed, the wildcard left out, the Match applied, both aliases of the tailscale device merged with it; the arguments haetty gave `ssh -G` (`-F` first, `--` before the host); tailscale asked for nothing but `status --json`. Through Windows' ssh.exe and through Git's.
+2. Which file `ssh` is, for haetty's own `ssh -G` and for a session's program `ssh`, with two recording ssh.exe in two folders of PATH (both must take the first), and what the same does with an `ssh.cmd` in the first folder and an `ssh.exe` beside haetty.exe (printed, not judged). That PATH has no tailscale.exe: the list must be the config's hosts alone, which it is not when a program of the run reaches the PC's own Tailscale.
+3. `haetty ssh` with a command line that cannot be used: the usage line, exit 2, no window.
+4. A session under haetty-headless whose program is the client with the arguments of `hosts::ssh_args` (`-F`, `-t`, `--`, the host, the remote command with the folder), in the ConPTY haetty ships and in Windows' own console host (a file where the shipped copy's folder would be; the `[pty]` line of `--trace` says which ran): the remote side has a terminal of the session's size, a resize reaches it, `COLORTERM`, `TERM_PROGRAM`, `TERM`, the folder with a space, the alternate screen, a 24-bit and a 256-colour cell, Hangul two cells wide, Hangul typed and edited on the remote shell's line. After the resize an Enter is typed first and the script prints whether it arrived: a program of Git for Windows, Git's ssh.exe among them, sometimes loses the first key after a resize, in both console hosts and without any ssh; and through Git's ssh.exe the resize itself sometimes does not reach the remote side. Both are printed and not judged for Git's ssh.exe; through Windows' own the resize is a check.
+5. The host's command (`-l -c '...'` with quotes and a `$`) with `exit` giving 0, and `exit 3` giving 3.
+6. The drop (the connection's sshd.exe ended by PID and start time, after the remote prompt was seen): the session's exit status is 255, `hosts::LOST`. A stopped listener: 255 at once.
+7. No process of the run left (none whose program lies in the run's folder and none whose command line names that folder; the remote side's by the fixture's job), no key material in anything the run wrote.
+
+Without Git for Windows' sshd.exe it says so and runs 1 to 3, then what a fake ssh can show: the exit status 255, 3 and 0 of a session whose program is `ssh`.
+
+`-Window` adds, after 1, what needs the haetty window in the foreground (`lib.ps1`'s rules: idle desktop, else SKIP exit 77; stops with exit 2 when the window is not in front or somebody uses the computer; about two more minutes). A recording ssh.exe first on PATH hands on to Windows' own (Git's when there is no other). Checks: the Hosts screen from the palette (3 rows, both sources); Enter on `test-a` in a new tab with `ssh-host.test-a.dir`; the arguments the tab's ssh got (`-F`, `-t`, `--`, the host, the remote command; nothing that forwards); the remote side's `COLORTERM`, `TERM_PROGRAM`, `TERM` and folder on the tab's screen; a 24-bit colour in the window's frame; Hangul; the drop (the tab stays, the log says so, exit code 255); Enter reconnecting and the old session gone; `c` with `ssh-host.test-b.command`; a saved tab set starting ssh again; `haetty ssh test-a` as a window of its own (the first window and its daemon are ended and its tab sets removed before, so the new window reopens no tab of the first). Not ported: OSC 52 (never touch the real clipboard) and the frame PNGs. Without the remote `-Window` adds nothing and says so.
+
+Configs: Windows' own ssh.exe gets a config whose Include is an absolute path with a drive letter (a relative one it would look up in the account's `.ssh`); Git's gets `<home>\.ssh\config` with a relative Include (it does not follow one written with a drive letter). The session of 4 is left without a logout: Git's `/etc/bash.bash_logout` clears the screen, and the colours are read from the screen at the end.
+
+The recording ssh.exe waits for the ssh it hands on to for `HAETTY_TEST_SSH_SECONDS` at most (900 when unset or no number), then ends it and itself with 253, which is none of the codes the checks look for (0, 3, 255). Before starting the real ssh it puts itself into a job of its own that Windows ends with its last handle, so the real ssh ends with it also when haetty ends the recording one (`ssh -G` that gave no answer in 5 s).
+
+Isolation: `test-guard.ps1`'s run folder; a dev instance with a pipe of its own; `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA` and `ProgramFiles` in the run folder (`ProgramW6432` with it: a new 64-bit process takes its ProgramFiles from that one, so the script asks a cmd.exe what it got); PATH made of the run folder's bin and Windows' own folders. The script stops (exit 3) before anything runs when the tailscale haetty would find, or a claude or an ssh.exe on that PATH, lies outside the run folder, and every later call of haetty.exe or haetty-headless.exe is refused when, with that call's own PATH, haetty would find a tailscale outside it. Exit code: the number of failed checks (3: refused before running; with `-Window` also 77 and 2).
+
+### `scripts/e2e/windows/sshd.ps1`
+
+Dot-sourced by the Windows e2e scripts that need a remote: Git for Windows' sshd.exe (an MSYS program) run by the current user, never as a service. Windows has no sshd of its own on a test machine and none is installed. The caller has a run folder already (`scripts\test-guard.ps1`: `Initialize-HaettyGuard`, `Set-HaettyClaudeGuard`).
+
+```text
+$S = Start-TestSshd -Dir "$W\sshd"
+try { $env:HAETTY_SSH_CONFIG = $S.Config; <ssh -F $S.Config $S.HostAlias ...> } finally { [void](Stop-TestSshd $S) }
+```
+
+Functions:
+
+- `Start-TestSshd -Dir DIR [-HostAlias test-a] [-Passphrase TEXT] [-RemoteEnv @{}] [-AskHostKey] [-GitRoot DIR]`: makes DIR and starts the listener on 127.0.0.1 and a free high port (a clash: another port, five tries), runs the probe and returns the fixture's object; when the probe finds anything off it stops everything again and throws.
+  - DIR must not exist, must lie in the run folder and must have no space in its path (the fixture writes paths into `sshd_config` and `ssh_config` and reads them from `ssh -G` unquoted); such a DIR is refused before anything is made. Hangul in the path is fine.
+  - It writes a host key, a user key and, with `-Passphrase`, a second passphrase-protected key (host alias `test-p`, BatchMode no), `authorized_keys`, `sshd_config`, the listener's log and `listener.pid` (its Windows PID and start time; sshd's own PidFile holds an MSYS PID, which is no Windows PID), the client's `ssh_config` (the file for `HAETTY_SSH_CONFIG`) and `known_hosts`.
+  - `-AskHostKey` leaves `known_hosts` empty and sets StrictHostKeyChecking ask (the probe uses a file of its own).
+- `Stop-TestSshd $S`: the listener, every connection and every program of a login, each by PID plus start time; returns the PIDs still there when it gave up (none is the rule).
+- `Stop-TestSshdConnection $S`: drops the connections (each connection's own sshd.exe); the listener stays.
+- `Stop-TestSshdListener`, `Start-TestSshdListener`, `Restart-TestSshdListener`: the listener alone, on the same port; connections that are up stay up.
+- `Get-TestSshdConnection`, `Get-TestSshdProcesses`.
+- `Get-TestSshdWindows $S`: the visible top-level windows of the fixture's processes, as `<pid> <class>` (none is the rule); without a fixture: those of every process, to see that the desktop lists windows at all.
+- `Invoke-TestSsh $S SSH ARGS [-TimeoutMs N] [-Config FILE]`; `Start-TestSsh` / `Complete-TestSshdTool` for one that runs while the test does something else: `SSH -F <config> ARGS` without a window, the client's `HOME` and `USERPROFILE` in DIR, no agent, no askpass.
+- `Write-TestSshConfig $S FILE BODY`: another client config (Host blocks, an Include) and then the lines that keep it inside DIR. `Test-TestSshConfigIsolation $S HOST [-Config FILE]` is the probe's part (a) for a host of it, to run before the first connection to that host.
+- `Protect-TestSshFile FILE`: one access entry, the user's, for a file an Include of such a config names and for a private key the test makes itself. Windows' own ssh.exe refuses an included file with the entries every file under `%PUBLIC%` inherits ("Bad permissions", INTERACTIVE), also under `-F`, although the file `-F` names passes with those same entries.
+
+The object: `Dir`, `Port`, `HostAlias`, `User`, `Config`, `KnownHosts`, `UserKey`, `LockedKey`, `RemoteHome`, `RemoteBin`, `RemoteEnv`, `RemoteProgramFiles`, `Log`, `ListenerPid`, `ListenerStart`, `Tools` (`Sshd`, `GitSsh`, `WindowsSsh`, `Keygen`), `Evidence` (the probe's lines, for the caller to print) and `Facts` (`Shell`, `Tmp`).
+
+What isolates what:
+
+- The listener: `ListenAddress 127.0.0.1` and `AddressFamily inet`, nothing else; `sshd -T` is read before every start and the start is refused unless its only listenaddress is `127.0.0.1:<port>`; afterwards the one listening socket of that port must be 127.0.0.1 and owned by the listener's PID. No forwarding of any kind, no password login, no user rc file, no `~/.ssh/environment`, no subsystem.
+- A login's home: MSYS takes it from the `HOME` of the process that asks (`db_home: env` in Git's `etc\nsswitch.conf`), so the listener is started with `HOME = DIR\rhome`: a login starts there and bash finds no startup file of the person's. StrictModes stays on: Git's mounts are `noacl`, where MSYS reports every file as the user's own with mode 644 and every folder 755.
+- A login's environment: the listener is started with an environment made here, not the caller's. Of its own environment sshd on MSYS hands a login `PATH`, `PATHEXT`, `COMSPEC`, `SYSTEMROOT`, `SYSTEMDRIVE`, `WINDIR`, `PROGRAMFILES`, `ALLUSERSPROFILE`, `COMPUTERNAME`, `OS`, `CYGWIN`, `MSYSTEM` and `TZ` and nothing else (seen: a `LOCALAPPDATA`, `USERNAME` or `HAETTY_*` of the listener does not arrive). The fixture sets the first seven: PATH is `DIR\rhome\bin`, Git's `usr\bin` and `mingw64\bin` and Windows' own folders, each refused when it holds a claude or a `tailscale.exe`; ProgramFiles is the empty `DIR\pf`, so `%ProgramFiles%\Tailscale` is not the real one. That holds because the listener's environment has no `ProgramW6432`: a new 64-bit process gets its ProgramFiles from `ProgramW6432` when it is there, whatever ProgramFiles itself was given (a script that changes ProgramFiles in an environment it inherited must change `ProgramW6432` with it); the probe asks a Windows program of a login (cmd.exe) for the value it has. `SetEnv` adds `USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `TEMP`, `TMP` and `TMPDIR` in DIR and the remote instance's `HAETTY_INSTANCE=dev`, `HAETTY_SOCKET`, `HAETTY_STATE_DIR`, `HAETTY_CONFIG_DIR` and `CLAUDE_CONFIG_DIR` (`-RemoteEnv` adds or replaces); sshd reads only its first `SetEnv` line, so they are one line, and a backslash is written twice.
+- The client: `ssh_config` names `IdentityFile`, `IdentitiesOnly yes`, `IdentityAgent none`, `UserKnownHostsFile` and `GlobalKnownHostsFile` in DIR; a private key file has one access entry, the user's (icacls), which Windows' own ssh.exe demands. For Windows' own ssh.exe those lines are the whole isolation: it takes `~` from the account's profile folder whatever `HOME` and `USERPROFILE` say (seen with `ssh -G`), so a test never starts it without `-F` and never with a config that lacks them (`Test-TestSshConfigIsolation` first). Git's ssh.exe takes `~` from `HOME`, then `HOMEDRIVE`+`HOMEPATH`, then `USERPROFILE`, and gets `HOME = DIR\chome` besides.
+- The processes: the listener is started in a job object of this fixture (no breakaway, so MSYS keeps every program of a login in it; the job ends them all when the calling PowerShell ends, however it ends). A Windows parent PID is useless here: MSYS replaces a process on exec, so the parent of a connection's sshd.exe is a PID that is gone. The job's PID list is what `Stop-TestSshd` and `Stop-TestSshdConnection` walk, and each process is ended by its PID after its start time matched. The listener's own PID and start time are kept only while that list holds the PID: a listener that ended at once (a taken port) and whose PID another process got is not taken for it.
+
+The probe (`Start-TestSshd`'s last step):
+
+- (a) `ssh -G -F <config> <host>` with Windows' own ssh.exe and with Git's: identityfile, userknownhostsfile and globalknownhostsfile inside DIR, hostname 127.0.0.1, the port, identityagent none.
+- (b) through a connection, in a `bash -c` shell and in a login shell: pwd, HOME, the SetEnv values letter for letter, PROGRAMFILES, every PATH folder (in DIR, Git's or Windows' own, none with a claude or a `tailscale.exe`), `command -v claude`, `command -v haetty`, `command -v tailscale`, the Claude Code folder a haetty there would read (`CLAUDE_CONFIG_DIR`, else USERPROFILE's or HOME's `.claude`; RULES #150) inside DIR, no value that names the real profile folder, no Claude Code or haetty tab marker.
+- (c) the listener's socket.
+
+A login's shell is MSYS bash (`/usr/bin/bash`): POSIX shell words work there, cmd and PowerShell words do not (only Windows' own sshd gives those shells). A login shell (`bash -l`) reads Git's `/etc/profile`, which puts `~/bin`, `/usr/local/bin`, `/usr/bin` and `/bin` before the PATH above and sets `LANG` from Windows' language. `/tmp` is MSYS's `usertemp` mount, kept in memory that every MSYS program of the user shares: it is the person's real temp folder whenever any Git Bash runs, so nothing on the remote side may name `/tmp` (`TMP`, `TEMP` and `TMPDIR` are in DIR). A login with a terminal (`ssh -t`; `-tt` when ssh's own input is no terminal, and the size is then 0 0) has an MSYS pty (`/dev/pty0`, `stty` works). A Windows program started there gets a pseudo console of MSYS's making: a conhost.exe and a cygwin-console-helper.exe join the fixture's job, and that console's `ESC [ 6 n` (it asks the terminal for the cursor) reaches the client before the program's output. None of it shows a window. Started from an elevated PowerShell the listener and every login are elevated.
+
+### `scripts/e2e/windows/tabs.ps1`
+
+Stage S2 tab features end to end (Linux `tabs.sh`): repo:branch names, rename, diff views, closed tabs reopened with `--resume` (never twice), detach and attach. Run from this folder's copy with `test-guard.ps1`:
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; powershell -ExecutionPolicy Bypass -File tabs.ps1 -Exe C:\...\haetty.exe
+```
+
+- The haetty window must stay in the foreground (keys are sent to it); a check that cannot focus it fails instead of typing elsewhere.
+- Steps: (1) branch names, Claude Code's session name first (`proj:feat/x`); (2) rename with Hangul through SendInput's Unicode keys, the name is not logged; (3) diff views from an Edit hook pair on `a.txt` and an untracked file; (4) closed tabs: tab 2 with a conversation and a transcript, reopened with `--resume`, never twice (Claude Code's project key: every character that is not a letter or digit becomes `-`); (5) detach and attach.
+
+### `scripts/e2e/windows/tailscale.ps1`
+
+Tailscale on the Hosts screen on Windows (stage T1, design/14 §14.11; counterpart of `scripts/e2e/tailscale.sh`) and, with `-Window`, OSC 7501 marks (P-R1). No real `tailscale.exe` is ever run: the tailscale of the run is a fake console program in the run folder, and the script stops (exit 3) before any haetty call when the `tailscale.exe` haetty would find lies outside the run folder.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\tailscale.ps1 -Exe <haetty.exe> [-Window]
+```
+
+The fake is a `tailscale.exe` (a C# console program built with Windows PowerShell 5.1's `Add-Type`), not a `tailscale.cmd`: `tailnet::command()` looks only for a file named `tailscale.exe`, on PATH and in `%ProgramFiles%\Tailscale`.
+
+- It writes one line per call to `<run>\ts\state\calls.txt` (who called: haetty, or the script for the fake's own checks; its own path; its arguments) and answers from files in that folder: `status --json` from `backend` and `exit-node` (two peers: `far`, online, an exit-node option with Tailscale SSH; `old`, offline, last seen 2026-11-30); `ping -c 1 -- HOST` with a `pong from` line; `up`, `down`, `set --exit-node=NAME` by rewriting those files, or "Access denied: prefs write access denied" on stderr and exit 1 while `access-denied` exists.
+- While `service-stopped` exists every call does what Tailscale's CLI does when the Windows service is stopped (v1.106.4: `cmd/tailscale/tailscale.go`, `cli/status.go`, `cli/diag.go`): "failed to connect to local tailscaled process; is the Tailscale service running?" on stderr, nothing on stdout, exit 1. Any other call: exit 2.
+
+Without `-Window` (no window, no key, no daemon; about half a minute), in `tailscale.sh`'s order where it applies:
+
+1. Finding the command, through `haetty ssh --list --json` with an empty SSH config, so every row is a tailscale device: the fake on PATH; not on PATH but in `<ProgramFiles>\Tailscale\tailscale.exe`; in neither (no row, no call); a relative PATH entry that leads to the fake from haetty's folder (skipped: no row, no call). The calls say which file ran.
+2. The list over the fake's states: Running with and without an exit node, Stopped, NeedsLogin (the devices in all four, as text and JSON), and the service stopped (no device; the list is the SSH config's alone). The CLI prints no state line: the line for each state is the unit test `hosts::tests::the_state_line_from_the_command_in_each_state_and_with_its_service_stopped`.
+3. The fake's own answers, called by the script (what the `-Window` half relies on): ping, down, up refused and allowed, `set --exit-node`, the service stopped, a call haetty never makes.
+4. haetty called nothing but `status --json`, and no call outside status, ping, up, down, set --exit-node.
+
+`-Window` adds (`lib.ps1`'s rules: idle desktop, else SKIP exit 77; stops with exit 2 when the window is not in front or somebody uses the computer; about two more minutes) `tailscale.sh`'s window part:
+
+- the state line in the log; `u` arms `tailscale down` and nothing runs before Enter; Enter runs it in one new tab; the tab's end and status read again (Stopped); `x`, Down, Enter: `set --exit-node=far`; `p`: the ping's answer and its arguments;
+- then Stopped: `u`, Enter with the fake refusing: the tab's end says "not done: its tab says why (no sudo on Windows; haetty elevates nothing)", the next change is shown as `tailscale up` (no sudo), Esc runs nothing;
+- then OSC 7501: a tab whose program is `ssh` (a fake ssh.exe that sends the probe and DA1, records the answer it reads with its console in VT input mode, then reports `blocked`): with `program-status = on` the probe is answered before DA1 and the tab gets the `?` mark (the record's msg not in the log); off: DA1 only, no record.
+
+A release haetty.exe without `hosts::without_console_window` (PW5 lane b, item E12) starts `tailscale.exe` with a console window of its own: the window half then sees a console window at each status read, which can take the foreground and stop the run. The windowless half refuses a haetty.exe of the Windows GUI subsystem (a release build) for that reason, whether or not it has that fix: give it the debug haetty.exe (a console program: its children share its console, which has no window here).
+
+Isolation: `test-guard.ps1`'s run folder; a dev instance with a pipe of its own; `USERPROFILE`, `HOME`, `LOCALAPPDATA`, `APPDATA`, `ProgramFiles`, `ProgramW6432` and `ProgramFiles(x86)` in the run folder (the script asks a cmd.exe started with each call's environment what it got); PATH made of the run folder's bin and Windows' own folders; `HAETTY_SSH_CONFIG` an empty file of the run. Every haetty call is refused unless every `tailscale.exe` it could find (each PATH entry, a relative one taken from the call's folder, and ProgramFiles as that cmd.exe saw it, which must be the run folder's) lies in the run folder; a PATH with an entry in quotes is refused too. `-WithoutIsolation inherit|remove` is the refusal's own check: no fake is built, and the three ProgramFiles variables are not set by the script (inherit) or removed (remove); the script must stop with exit 3 before it calls haetty. Exit code: the number of failed checks (3: refused before running; with `-Window` also 77 and 2).
+
+### `scripts/e2e/windows/test-idle.ps1`
+
+Self-test of `idle.ps1`; no input is sent, no window opened.
+
+```text
+pwsh -NoProfile -File scripts\e2e\windows\test-idle.ps1
+```
+
+Exit code: the number of failed checks.
+
+### `scripts/e2e/windows/test-soak-verdict.ps1`
+
+Runs the Windows soak verdict (`soak-verdict.ps1`) on the synthetic series in `scripts/e2e/soak-cases/windows` and compares each with `expect.txt`. Also checks that sessions are judged in the order they first appear in the series, as `soak-verdict.py` judges them.
+
+### `scripts/e2e/windows/test-sshd.ps1`
+
+Self-test of `sshd.ps1`. No window, no key.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-GitRoot <Git for Windows>]
+```
+
+- Checks: the listener starts and the probe passes (its lines are printed); `listener.pid`; a command's output and exit code and a Windows program's environment through Windows' own ssh.exe and Git's; a login with a terminal (`-tt`: tty, stty, the exit code) through both, and a Windows program in such a login while no process of the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let the check pass blind); a fixture whose login would give haetty a Claude Code folder outside it is refused; the second key and its passphrase; with `-Exe`, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays, the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays) and started again on the same port; `Stop-TestSshd` (no process of the fixture left, nothing listening); a PowerShell that started a fixture and is ended without stopping it (the fixture's job ends the listener).
+- Without Git for Windows' sshd.exe it says so and passes nothing. Exit code: the number of failed checks.
+
+### `scripts/e2e/windows/title-save.ps1`
+
+A title that shows the running command never reaches the disk (Linux `title-save.sh`; commit 3a34d1f).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File title-save.ps1 -Exe C:\...\haetty.exe
+```
+
+- A cmd tab (cmd itself puts "<title> - <command line>" into its title while a command runs) and a Windows PowerShell tab whose prompt functions set `$Host.UI.RawUI.WindowTitle` to the typed line each run `fakeclaude --api-key=sk-ant-NEW<n> "<a prompt>"` (a program of the run directory that only sleeps). The tab set "last" starts with a line an older version saved, named `fakeclaude --api-key=sk-ant-OLD0 "old prompt"`.
+- Checked at the points of the Linux script: two tabs after the start and the old name gone from `last.tsv`; the window still shows each running command; no `sk-ant-NEW` string in the state folder (`tabs\last.tsv`, `closed.tsv`, `previous.tsv` and every other file there) or the GUI log; the running cmd tab closed into `closed.tsv` without its command line; after the window is stopped (the daemon stays) and started again, no `sk-ant-OLD0` and no `sk-ant-NEW` anywhere there. The tabs' `APPDATA` and `LOCALAPPDATA` are folders of the run directory.
+
+### `scripts/e2e/windows/update.ps1`
+
+The in-app update end to end (Linux `update.sh`, stage PU, DESIGN.md 2.4 and 3.17). Covers what Linux cannot: Schannel with the test CA (`HAETTY_UPDATE_TEST_ROOT`), the junction `current` (form a), the Start menu shortcut through `current`, and replacing the running haetty.exe (form b).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -File update.ps1 -From C:\...\update-test [-SetupOnly]
+pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.exe -Server C:\...\fake_release_server.exe
+     [-Ca C:\...\TEST-ONLY-ca.pem] [-SetupOnly]
+```
+
+- `-From` is the folder `tools\build.ps1 -UpdateTest` prints: `haetty-0.90.0.exe`, `haetty-0.90.1.exe` (`--features update-test` builds with `HAETTY_BUILD_VERSION` 0.90.0 / 0.90.1 and `HAETTY_BUILD_COMMIT` `aaaaaaaaaaaa0000000000000000000000000000` / `bbbbbbbbbbbb0000000000000000000000000000`, the same as `update.sh`) and `fake_release_server.exe`, the TEST-ONLY HTTPS release server (`crates\haetty-update\examples`), started with this run's folder `$W\srv` as its argument and stopped by its PID.
+- `-Ca`: the test CA the client trusts (default: the checkout's `crates\haetty-update\tests\TEST-ONLY-ca.pem`).
+- Form (a): 0.90.0 as a version folder and junction, then the panel's Download and install, Restart now, 0.90.1 runs with the tab back, Roll back, 0.90.0 again; a version that ends at once (0.90.2, compiled here with Windows PowerShell 5.1: it answers `--version` correctly and ends otherwise) is rolled back by the restart's watch.
+- Form (b): a single haetty.exe replaced while it runs; `haetty.exe.old` stays through the next start (the watched one: what Roll back and the start guard go back to) and is gone at the start after it.
+- The windows run without `HAETTY_INSTANCE` (the update needs the stable instance's rules) with every folder inside the run directory: own pipe, state, config, `LOCALAPPDATA` and `APPDATA`. The real install folder and Start menu are compared before and after.
+- `-SetupOnly`: everything up to the first window (no key is sent, so it runs while the desktop is in use), to check the plumbing.
+- The haetty window must stay in the foreground while it runs.
+- The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is stopped by PID at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
+- The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program).

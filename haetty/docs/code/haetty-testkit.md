@@ -1,0 +1,51 @@
+## haetty-testkit
+
+### `crates/haetty-testkit/src/lib.rs`
+
+Test isolation. A dev-dependency only; never in the binary.
+
+- Every path a test writes or removes must lie inside this run's own temporary directory.
+- That directory must not be, or lie inside, the user's real home or configuration: `HOME` (Windows `USERPROFILE`), `~/.config`, `~/.local`, `~/.claude`, `XDG_{CONFIG,DATA,STATE}_HOME`, `%APPDATA%`, `%LOCALAPPDATA%`, and the real ones a test guard script kept in `HAETTY_REAL_*` before it moved those variables into its run folder.
+- Anything else panics before a byte is written.
+- The run directory is `<base>/haetty-test-<pid>-<time>/`. `<base>` is `HAETTY_TEST_TMP` when set; empty or not absolute is refused, because a relative base would land wherever the test happens to run, e.g. the repository. Otherwise it is the system temporary directory on Unix and `%PUBLIC%\haetty-test` on Windows (the Windows temp directory is under `%LOCALAPPDATA%`).
+- The real home and configuration directories are taken from the environment at the first call, before a test points `HOME` or `XDG_*` elsewhere, so call `run_dir` first.
+- The same rules for scripts: `scripts/test-guard.sh` (Linux, Git Bash) and `scripts/test-guard.ps1` (PowerShell).
+
+Functions:
+- `norm`: lexically absolute and normalised (`.`/`..` resolved, no symlink lookups, so paths that do not exist yet work); on Windows lower-cased with `\` separators.
+- `base_refusal`: `C:foo` and `\foo` are not absolute on Windows either.
+- `root`: this run's directory (created). `run_dir(name)`: a fresh `<run dir>/<name>` for one test, emptied if it exists.
+- `check`: panics unless the path may be written or removed by a test. `remove_dir_all` is `std::fs::remove_dir_all` after `check`; a missing directory is fine.
+- `isolated`: makes a `Command` start its shell with nothing of the person's: `HOME` (and `ZDOTDIR`, `XDG_CONFIG_HOME`, `USERPROFILE`) in `dir`, `SHELL` the plain `/bin/sh`, `CLAUDE_CONFIG_DIR` in `dir`, and no `ENV` or `BASH_ENV`. A shell started by `script`, `bash` or `zsh` reads its start files from `HOME` (`.zshenv` always); the person's can put the folder of the installed claude first on `PATH`, and a test would then start the real Claude Code (seen on pauli, 2026-12-12).
+- `output_within`: waits for a child at most `limit`; past it the child is killed and the test fails with `what`. A test that starts a program that may wait for input (a real Claude Code started by mistake) ends instead of hanging the gate.
+
+### `crates/haetty-testkit/src/platform.rs`
+
+What a test that runs on Linux and Windows writes once: the script of this platform, the shell that runs it, and where its daemon listens.
+
+- `os`: the sh script or the Windows PowerShell one. `shell`: `sh -c`, or Windows PowerShell 5.1 with `-Command`.
+- `starting`: runs a start closure while no other `starting` of this test process runs. On Windows a program started with inherited handles (every `std::process::Command`) gets each handle of this process that is inheritable at that moment, and `haetty_pty::Console::start` holds its program's three pipe ends inheritable while it starts that program. A program started then keeps those pipes open after their program has ended, as long as it lives itself. Tests start both kinds of program through here, so one never starts inside the other's moment.
+- `endpoint_path(dir)`: on Unix the socket `<dir>/rt/daemon.sock` (nothing is created here); on Windows a pipe named after `dir`'s last component and this process, so no two tests and no two test runs share one.
+- The Windows-only helpers list the running children of a process (one `Win32_Process` query through PowerShell, about a second; a process created before the parent was is none of them, since its parent was an earlier process with the same id) and count a process's threads (0 when it does not run; one PowerShell call).
+
+### `crates/haetty-testkit/src/fake.rs`
+
+Fake programs for tests on Windows, where the Unix tests write `#!/bin/sh` scripts. All are small C# console programs compiled once per test run with Windows PowerShell 5.1's `Add-Type` (the .NET Framework's C# compiler; both are part of every Windows 10 and 11), inside this run's directory only (`<run dir>\fake-<name>\<name>.exe`).
+
+- `named(exe, script)`: a program that must carry a given name (haetty treats a program by its file name, e.g. `claude.exe`). It runs the PowerShell script, written beside it as `<exe>.fake.ps1`, with `powershell.exe -File`, passes its own arguments as written (the script's `$args`), keeps the same console and exits with the script's exit code.
+- `printing_exe(text)`: the bytes of a console program that prints `text` to stdout and exits 0, whatever its file is called (an update's new `haetty.exe`, whose `--version` must name a commit). The text is appended after the program's end and found there at run time (Windows loads a program that has data appended).
+- `failing_exe(text)`: the same with the text on stderr, nothing on stdout, and exit code 1 (a `tailscale.exe` whose service is stopped). It starts no other program.
+- `recording(exe)`: writes its working folder and each argument, as a program reads them from its command line (the C runtime's rules, what `node` or a native `claude` gets), to `<exe>.started`, and exits 0. Read it with `started`; `None` until it has run to its end. One start per file: a second start does not replace the record. With `STAY_MS` (`HAETTY_FAKE_STAY_MS`, milliseconds) in its environment it then stays that long and writes `<exe>.ended`. It starts no other program, so started without a console it shows no window.
+- `args_recording(exe)`: writes the arguments, one per line in UTF-8, to `<exe>.args` (returned) and exits 0. The arguments are split by the .NET Framework, as the Microsoft C runtime splits a command line.
+- `asking(exe)`: asks a question on its console and reads the answer there, key by key without echo, whatever its standard handles are, as Windows' `ssh.exe` asks for a passphrase. Backspace takes a key back; Ctrl+C ends it with 255. Its console input is raw from its start, so a key sent between a question and the read waits for the read (`ssh.exe`'s own console mode there is not known). It writes neither a question nor an answer to a file. Arguments:
+  - `--prompt TEXT`: `{n}` in it is the question's number, so a question asked again reads differently;
+  - `--slow MS`: a pause after each character of a question, so that its console paints it in pieces (Windows' own host sends the window's title after its first piece);
+  - `--before TEXT`, `--after TEXT`: written on the console before the first question and after the right answer (`\n` is a line break);
+  - `--secret TEXT`: the right answer;
+  - `--tries N`: default 3; with 0 it asks nothing and goes on as after the right answer;
+  - `--pipe NAME`: after the right answer, joins its standard input and output with the named pipe `\\.\pipe\NAME` (a daemon's). Without it, it writes `LOGGED-IN` on stdout and copies its stdin there.
+  - After `--tries` wrong answers it says `Permission denied` on stderr and ends with 255.
+- `asking_found(exe, pid)`: what the `asking` program with that process id found when it started, as `std=3,3,3 console=1234 window=hidden`: the kinds of its standard input, output and error (`GetFileType`: 3 is a pipe, 2 a console), the processes on its console, and whether that console has a window and shows it. `None` until it is written. Windows gives an ended program's id to a later one; that one's note then takes the earlier one's place.
+- `powershell`: Windows PowerShell 5.1, `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`. Where the name does not matter, a test runs it or `cmd.exe` directly.
+- `git_bash`: Git for Windows' bash, `%ProgramFiles%\Git\bin\bash.exe` (what a Git Bash tab runs); `None` when it is not there. Under the test guard, whose `ProgramFiles` is an empty folder of the run, the real one is `HAETTY_REAL_PROGRAMFILES`.
+- `write_script`: writes a PowerShell script as UTF-8 with a byte order mark; PowerShell 5.1 reads a file without one as ANSI.

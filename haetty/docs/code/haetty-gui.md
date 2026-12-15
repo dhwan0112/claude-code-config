@@ -1,0 +1,1148 @@
+## haetty-gui
+
+The `haetty` binary: the winit window, the windowless subcommands and the client side of the daemon.
+
+### `crates/haetty-gui/build.rs`
+
+Build information for `haetty --version`, passed to the crate as `HAETTY_BUILD_COMMIT` and `HAETTY_BUILD_DATE` (read with `env!`).
+
+- Commit: `HAETTY_BUILD_COMMIT`, else `git rev-parse --short=12 HEAD`, else `unknown`.
+- Date: UTC, from `SOURCE_DATE_EPOCH`, else now. `date` formats a Unix time as `YYYY-MM-DD` (days-to-civil after H. Hinnant).
+- Version: the crate's, unless `HAETTY_BUILD_VERSION` is set. Only test builds set it (`scripts/e2e/update.sh` builds a 0.x.0 and a 0.x.1 from one tree); releases never do. The updater compares this version (stage PU).
+- Re-runs when the checkout's `HEAD`, the branch it points to or `packed-refs` moves (worktrees have their own `HEAD`). Uncommitted edits do not trigger it: a dev build names the commit it is based on.
+- Windows: links the application icon (`assets/icon/haetty.ico`, committed, see `assets/icon/README.md`) as icon resource 1, so Explorer, the taskbar, shortcuts and the window (`icon.rs`) show it. An MSVC build would use `rc.exe`; that is not set up.
+
+### `crates/haetty-gui/src/agentview.rs`
+
+An agent's record (stage PH, H2): a read-only view over the terminal area, opened from the sidebar's Agents section. It shows the prompt's first line, the tool calls with their times, errors, tokens and the last message.
+
+- Source: the agent's transcript, `<session>/subagents/agent-<id>.jsonl`, which Claude Code writes a little after its hooks. `transcript_of` builds the path beside the conversation's `<dir>/<session>.jsonl`. Before the file exists the view shows what the hooks gave.
+- Read off the UI thread; only the last 1 MiB (`TAIL`) is read. `parse` skips a cut first line (`cut`). Times are `HH:MM:SS` in UTC, as Claude Code writes them.
+- Shown, never logged.
+- Keys: `j`/`k` or Down/Up, Space/PageDown, `b`/PageUp, `g`/Home, `G`/End, `r` rereads, Esc or `q` closes.
+
+### `crates/haetty-gui/src/app.rs`
+
+The winit application: one window with tabs. Each tab is a session in the daemon (`haetty daemon`, started on demand); this process is a client that mirrors their screens (DESIGN.md §3.1, §3.6). The window grid is the active tab's screen plus the cells haetty draws itself (tab bar from two tabs on, palette, hints; `crate::ui`). The `app_*.rs` files are children of this one and reach `Win`'s fields.
+
+- Hints and a pending close request last `CONFIRM` (3 s). Close needs the same shortcut twice within it while the program runs (no dialog, §2.2); an exited tab closes at once.
+- `UserEvent` carries events from other threads into the event loop: session events, the updater (stage PU), the sidebar's background reads (PH H2), selection copies (PX), remote links (R2), daemon answers (R3), host session lists (R7), agent records, the Hosts screen and tailnet state (P6, T1, TS).
+- `Secret<String>` wraps typed or ssh-terminal text in events: shown, never logged. Logs hold ids, counts and state words only, never titles, typed text or the content of keys and IME events (`log_key`, `log_ime`).
+- `TabSpec`: program, arguments, folder and a name to show until the program sets a title. `once` holds arguments for the first start only, never saved (a worker's task prompt, DESIGN.md §8.1). `plain` marks a one-off command (the Connections screen's `claude mcp ...`): no Claude Code integration, never saved. `custom` marks a name given by the person, which is kept over automatic names.
+- Tab name order: the person's name; Claude Code's session name (`--name`, `/rename` or its own title); `repo:branch` (Claude Code tabs); a restored name while the program has no title; the title. A worker tab keeps its state glyph and an own name replaces the task title.
+- `Tab::refresh_git` rereads `repo:branch` when the folder changed or 3 s passed (files under `.git` only; Claude Code tabs).
+- `Tab::asking`: program input is refused while a permission dialog is open or was answered and its turn has not ended (K1). The daemon would refuse it anyway (§3.7); the window says why.
+- `Tab::mark`: the hooks' attention, or for an SSH tab without hooks the program's OSC 7501 record (`status_mark`: `blocked` asks; `done`, `idle` and `error` wait; `working` and `clear` none).
+- `Tab::dropped`: an SSH tab whose `ssh` ended with its connection error.
+- Wayland scale (A7): the scale arrives only after the surface is shown on an output, and a session's PTY size (cells and pixels) must not be set from a guess. The window draws a blank frame of the requested grid (`PendingStart`, `blank_frame`) and opens its tabs when the scale is known, or after `SCALE_WAIT` (300 ms; 1.0 when no event comes). On a scale change the grid stays and the window gets the pixels it needs; keeping the pixels instead gave a 64x19 grid for `--cols 80 --rows 24` at 125 %. The test checks that a requested grid comes back at 100, 125, 150 and 200 %.
+- The integrated title row (`titlebar.rs`) is one more row than the requested rows; the program keeps the requested rows. It is always shown, with the window buttons in it. The title row has no menu.
+- `Win::asked_redraw`: a `RedrawRequested` that haetty did not ask for is the system's (X11 `Expose`); the window lost its contents, so the frame is drawn in full. X11 also sends it on every map, also after un-minimizing.
+- Grid size: `term_grid_for` is the window minus the tab bar, the status row of a Claude Code tab and the status panel. `panel_cols` is the docked sidebar: `sidebar = auto`, not hidden by the person, window at least `sidebar-min-cols` wide (DESIGN.md §13.3); it is the same for every tab, so switching tabs never resizes. In a narrow window the sidebar is shown over the terminal (Ctrl+Shift+S), which keeps its size. Ctrl+Shift+E gives the docked sidebar the keyboard (stage PI): nothing typed reaches the program.
+- Start (DESIGN.md §3.8): `start_tabs` takes back sessions of a gone window (crashed or killed) still in the daemon, then restores only saved tabs the daemon does not have, then the requested program. A window started for one session (`HAETTY_ATTACH`, `secondary`) never writes the "last" tab set. "last" becomes "previous" before the first tab rewrites "last". Exited sessions no window shows are closed.
+- `open_saved`: tabs whose folder is gone are skipped; a conversation already running in the daemon (any window) is never resumed twice, and the daemon is asked at once, not taken from the tabs' Claude Code state, which arrives later. A shell tab saved while a proxied `claude` ran in it reopens as the shell, with `claude --resume` typed ahead into it. `without_resume` strips an earlier `--resume` from saved arguments; the session id says which.
+- New sessions: the folder is the active tab's (what its program reported by OSC 7, else where the tab started; Claude Code reports none, so a tab next to a worker opens in the worker's worktree). The environment is haetty's own, without `config::CHILD_MARKERS`, plus `config::SAVING_ENV` in saving mode; it is never stored (DESIGN.md §3.6), since the daemon may run in an older environment.
+- Windows closing: closing the window ends its sessions; the tab set "last" keeps them for the next start. A crashed or killed GUI leaves them running. If the daemon connection breaks (`daemon_lost`), the tab sets stay (a restart reopens them), the window stays open with a hint that does not expire (stage S4). A connect refusal starting with `protocol version` means an update installed beside a running older daemon: it is named, not ended (PU).
+- An exit never removes a tab (DESIGN.md §3.10): it stays, marked, until the user closes it. With one tab the window ends with its program. Closed tabs are kept for "Reopen a closed tab", except while shutting down or after the daemon was lost.
+- The bell gives no sound or pop-up (DESIGN.md §2.2): only a taskbar/urgency hint, and only when unfocused. `notify` runs `notify-send` when installed on Linux (no content from the session; elsewhere the taskbar hint is all) and reaps the child on a thread.
+- OSC 52 from the application (for example Claude Code copying a mouse selection) writes the clipboard.
+- Mouse: the settings button and panel, then the sidebar, take a left press first; Ctrl+click on a hyperlink (DESIGN.md §2.2) is not sent to the program, and its release is not sent either. Allowed schemes only (`link_click`).
+- Keys: while an IME composition is shown, text keys belong to the IME (`Ime::Commit`); Ctrl/Super shortcuts still go out. Text without a key name (Windows `VK_PACKET`: SendInput Unicode, on-screen keyboards, AutoHotkey) goes into the palette like an IME commit and never past it into the program (Hangul typed into "Rename tab" once reached the shell, V6). Keys produced by the palette (`Origin::Program`) are made up by haetty, not typed into the program (DESIGN.md §3.7); orchestrator sends are always `Program` (`orch::send` has no origin to choose). Palette names have control characters removed.
+- `preedit_cursor`: workaround for winit#4746 (not fixed in winit 0.30.13): on Windows the Microsoft Korean IME never reports `GCS_CURSORPOS` and winit then claims the caret is at 0. Like egui-winit (emilk/egui#8083), an empty range at 0 is "unknown" and no caret is drawn; the composition stays visible and underlined.
+- Settings button (DESIGN.md §2.4): a single-colour gear, else the fallback; in the text colour instead of dim when a newer version is out. A key hides the button over a program's cell.
+- `reload_config` applies `config::When::Live` settings (colours, `minimum-contrast`, fonts, padding, the settings button) to the window and every tab; other settings take effect at the next start.
+- A slow frame (over 16 ms) is logged at most every 10 s. `padding_style`: `HAETTY_DEBUG_PADDING=1` paints the padding red. `HAETTY_LOG=info` logs sizes of the GUI's heap structures (`log_memory`).
+- The window sets the Wayland `app_id` and X11 `WM_CLASS` to the desktop file's name; on Windows the small and big icons come from the executable's icon resource.
+- Diff overlay: opens for a file of the sidebar, an edit (`diff-after-edit`; never over the palette or the settings panel, never while the tab awaits permission) or an editor proposal (DESIGN.md §13.9; a new one opens the overlay unless the palette, settings panel or agent view is open, then at the next update after it closed). File lists use shape-based path helpers (`windows_shaped`, `absolute_anywhere`, `parent_anywhere`) because a remote tab's files are named by the machine that holds them.
+- `UiState`: the sidebar's window state in the `ui` file of the state directory, `key = value` (stage PH). The status panel's old keys `status-panel` and `status-panel-width` are not read; the sidebar shows by default.
+- Observe-only readers (DESIGN.md §6.1): the daemon keeps the `observable` flag; the window keeps a copy for the tab bar. `observe-new-tabs` makes new tabs observable.
+
+### `crates/haetty-gui/src/app_conn.rs`
+
+The Connections screen and the sidebar's Tools section (stage P5). Claude Code's files are read by the daemon of the tab's machine (`Query::GetToolset`, stage R3); a row's command runs in a new tab of the project's folder.
+
+- The active tab's tool list is reread every `TOOLS_EVERY` (15 s) while the sidebar shows it, one read at a time.
+- While the screen is shown nothing reaches the program.
+- `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
+
+### `crates/haetty-gui/src/app_hosts.rs`
+
+The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`hosts::read_all`). A connection is the system's `ssh` in a new tab. A tab whose `ssh` ended with its connection error (255) stays with "connection lost - Enter to reconnect", and Enter starts the same connection again in its place (`reconnect`).
+
+- Stage T1: Tailscale's state is shown; a change (`tailscale up`, `down`, `set --exit-node=...`) runs only by Enter, in a new tab where a `sudo` password is the person's to type. `status` is read again when that tab's command ends (`tailscale_change_ended`).
+- `ts_tried` (stage TS, decision 33b): after the tailnet way of Enter ends, the result is a tab of that daemon over the tailnet when it welcomed us; else the ssh bridge when the host has one; else the plain ssh tab of before when nothing answered; else the daemon's refusal on a tab's line.
+
+### `crates/haetty-gui/src/app_inline.rs`
+
+Inline diff (stage PD, `inline-diff = split`): redraws the active tab's matched edit blocks side by side, cached by the screen's content, and paints them into the composed frame (not while an overlay covers the screen).
+
+- A press on the `⇄` mark turns a block back to Claude Code's own shape (`off` holds the blocks turned back); a press on the file's name opens the diff overlay on that file.
+- `inline_copy`: a selection crossing a redrawn block copies, on the block's rows, the side the drag is on, as whole lines (no line numbers, no dim line, an empty side row gives nothing); other rows as usual.
+
+### `crates/haetty-gui/src/app_last.rs`
+
+The last answers by machine and folder (stage R4, the person's condition of 2026-12-07). A tab with no answer of its own yet shows the last one given for its folder; its own answer replaces it (decision 5's way, for the sidebar sections R3 moved to the daemons: Tools, the git line, Lessons).
+
+- Each host's last conversation list is kept with its time (Unix ms) beside the local one in `conversations-on-HOST.idx` (`convos_file`).
+- `host_convos`: the hosts whose conversations the browser shows are those answered before (here or in a saved list) among the hosts with `ssh-host.NAME.daemon = yes`.
+
+### `crates/haetty-gui/src/app_lessons.rs`
+
+The window's side of the lessons (stage PL, DESIGN.md §13): the active tab's lessons file as the daemon of its machine reads it when it changes (`Query::GetLessons`, stage R3), the correction mark, the note line, the Lessons overlay and its keys, and a worker's report turning its group encoded. The files are `haetty_cc::lessons`; the drawing is `crate::lessonview`.
+
+- Another machine's lessons are shown, never changed from here (`lessons_elsewhere` refuses with a hint).
+- The lessons state is asked again each second and answered in full when a file changed. The log gets a line when the mark or the waiting groups change: ids and counts only.
+- A read-only text view (`open_text_file`) shows at most `MAX_VIEW` (1 MiB).
+- Note line (L1): Ctrl+Shift+N, the palette's "Note a correction", or the mark in the sidebar. `sync_lessons` (L3): a verified worker report turns its group encoded; the others' reasons are shown.
+- Enter on a lesson opens its evidence in the diff overlay: an edit snapshot the daemon still keeps, or a commit.
+
+### `crates/haetty-gui/src/app_procs.rs`
+
+The Processes overlay (stage TM, design/16 §16.5): opened by the palette, its key or the sidebar's line. It asks the daemon of the active tab's machine for the session's processes once a second while it is open and never otherwise. `x` asks the same daemon to end the selected one, as the person's own key (`Origin::Human`). The model and the drawing are `crate::procview`.
+
+### `crates/haetty-gui/src/app_query.rs`
+
+The window's questions about a machine's files (stage R3, design/14 §14.6): task records, the conversation index, a tab's toolset, git, lessons and tokens come from the daemon of the machine the tab runs on (a local tab's from the local daemon). A remote tab shows its own machine's, and the window reads none of these files itself.
+
+- Timed questions go out without waiting; answers come back as `UserEvent::Answer`. A question the person's key asked (the diff view) waits for its answer, at most `ASK_WAIT` (8 s; git's own limit is 3 s, a remote's link adds round trips).
+- Token totals are asked again every `TOKENS_EVERY` (2 s) while shown, for the active tab and the workers.
+
+### `crates/haetty-gui/src/app_remote.rs`
+
+Remote-daemon tabs (design/14 §14.8, stage R2): a tab whose session lives in another machine's haetty daemon, reached through that host's bridge (`bridges.rs`).
+
+- The tab exists before its connection does (a restored tab set, a drop). It keeps the last screen it had, the hint place shows the link's line, and keys typed then are dropped with a note, never sent later (`remote_key`: an answer to ssh's question and Enter to retry at once are the exceptions).
+- When the link comes up each of the host's tabs attaches its session again (a full frame), or starts it anew when the remote daemon no longer has it (`realize`, `still_running`).
+- `event_key`: events carry the host with the session id, since two daemons may use the same id.
+- `remote_spec`: a new remote tab runs the login shell again in `ssh-host.NAME.dir`, running the host's command (or `claude`). A Windows host (`ssh-host.NAME.shell` `cmd` or `powershell`) has no `/bin/sh`: its tab runs `cmd.exe` or `powershell.exe` started in that folder. `saved_spec`: a saved tab reruns its own program and arguments (a POSIX host's `cd DIR` is in them).
+- `Remote::ts` shows a dim `ts` after the host on the tab bar when the link went through the tailnet. `open_remote_ts` (stage TS) keeps the device's address on the link, so a drop and a reopened tab set try that way again.
+- `resume_remote` (stage R4, design/14 §14.7): `claude --resume ID` on that host's daemon, with `--fork-session` for `f`, in the conversation's folder.
+- `offer_install`: Enter on a tab whose host runs another haetty version starts a local tab running `haetty remote install HOST`, which shows its plan and waits for the person's own Enter there; the next Enter here retries.
+- `open_saved_remote` (decision 20): a saved tab becomes a tab now and gets its session when its host's link is up, without Enter.
+
+### `crates/haetty-gui/src/app_remote_sshd.rs`
+
+Windows test: remote tabs through a real sshd (design/14 §14.8-§14.9; the windowless part of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine behind the test sshd of `scripts\e2e\windows\sshd.ps1` (Git for Windows' MSYS sshd on 127.0.0.1, a POSIX login shell). The link is the window's own `Link` with the command the window makes (`crate::remote::bridge_command` through Windows' `ssh.exe` on a console without a window). One loop plays the window's part around it: the link's outcome and lines, an attached session's end on a lost connection, the ping, the silence and the retries (`link_done`, `link_said`, the `Exited` branch, `links_tick`).
+
+- `scripts\e2e\windows\remote.ps1` owns the fixture and runs this test with the fixture's facts in `HAETTY_TEST_REMOTE_*`. The test asks the script for actions on its standard output (`CMD what`) and the script answers on the test's standard input (`DONE what ...`): dropping the connections, the listener down and up again, a connection frozen, the host key changed and back, the login key refused and back.
+- Each check the test passes is a `CHECK` line the script counts. Without the fixture's facts the test prints one `SKIP` line.
+- `Fixture::guard` refuses to run unless every place the test writes or ssh reads lies in the test folder and `ssh` on `PATH` is the one the script named.
+- `old_haetty` installs a remote haetty of another protocol in the remote home's `.local\bin`; it answers every `Hello` with the refusal such a bridge sends.
+
+### `crates/haetty-gui/src/app_select.rs`
+
+The window's side of text selection (stage PX, DESIGN.md §2.1 and §3.7): the mouse, the keys that clear it, copy and the primary selection, following the rows while output pushes them, and marking the selected cells in the composed frame (the theme's selection colours). The ranges and their text are `crate::selection`.
+
+- Clicks within `MULTI_CLICK` (400 ms) on one cell count as double or triple. While a drag is above or below the terminal one row scrolls every `AUTOSCROLL` (50 ms).
+- A copy stops at `COPY_LIMIT` (16 MiB) of text and says so.
+- A selection over the terminal is numbered by row (scrollback included); over a read-only overlay (the diff, an agent's record) it is of the cells as drawn.
+- Rows beyond the screen are asked of the daemon `ROWS_AT_ONCE` (2000) at a time, on a thread of its own with its own connection, so the window never waits (`copy_in_background`); the text comes back as `UserEvent::Copied`.
+- `select_follow`: the selection follows its rows, shrinks by rows the scrollback dropped, and goes when the program rewrote a selected row, the size changed or the screen switched. The first and last cells are worked out when the selection changes (`rebound`), never while drawing.
+- A middle press pastes the primary selection; its release is not sent to the program either.
+
+### `crates/haetty-gui/src/app_sessions.rs`
+
+The session browser (stage P4): opened from the palette, Ctrl+Shift+O or the sidebar's top line. The saved index shows at once; a background read brings it up to the transcripts (`UserEvent::Sessions`).
+
+- This machine's conversations come first, then each host's last list (stage R4, design/14 §14.7): live for a host whose link is up, `as of` the time it came for the others.
+- Enter opens the conversation's tab or continues it in a new tab, never a second tab for it. A closed conversation continues as a Claude Code tab with the closed tab's `claude` and start arguments when haetty kept them (PK), else the configured `worker-command`'s program and no arguments.
+- `d` shows the conversation's last file change (Claude Code's own record in the transcript) in the diff screen. `f` is Claude Code's own fork (`--resume ID --fork-session`, documented in `claude --help`): a new conversation with the old history in a new tab; the old one is left as it is.
+- While it is shown nothing reaches the program.
+
+### `crates/haetty-gui/src/app_settings.rs`
+
+The window's side of the settings (stage PS, DESIGN.md §2.4, §3.16): the settings button, the panel's keys, mouse and effects, writing a change into the config file and applying what applies while running. The panel itself is `crate::settings`.
+
+- Changes that resize the grid (font, padding) reach the sessions after the person stopped for `RESIZE_QUIET` (150 ms; `settle_relayout`).
+- `change_setting`: a font the system lacks is refused before anything is written; then the config file is written, then applied. The log gets only the key, never the typed value. What is in effect is the file as it is now (`config::reread`), since other lines may have changed elsewhere.
+- `apply_config` applies `config::When::Live` settings: colours, `minimum-contrast`, fonts, padding, the settings button and the status panel's numbers.
+- The settings button sits in the last cell of the window: a Claude Code tab's status row or the docked sidebar's corner (always shown), else over the last screen cell of another tab while the pointer is near.
+- Updates (stage PU, DESIGN.md §2.4, §3.17): an update action runs only when the person chooses it in the panel. Keys and clicks reach the panel only through `settings_key` / `settings_click`; no IPC message, command line or program input does (`update_effect`). `update_tick`: a new version is confirmed after 20 s up, and the check is daily.
+
+### `crates/haetty-gui/src/app_sidebar.rs`
+
+The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows of the active tab, clicks and the overlay's keys, an agent's record, and the background reads (a shell tab's git changes, the record), which never run on the UI thread. The drawing is `crate::sidebar`.
+
+- Timers: `GIT_EVERY` (10 s) for a shell tab's git changes while shown; `FG_EVERY` (2 s) for the foreground check of a shell tab (Linux) and the Log's refresh; `LESSONS_EVERY` (1 s) for the lessons file and correction mark. Elapsed times of running agents redraw each second.
+- Keyboard: when the sidebar has it (over a narrow window, or docked after Ctrl+Shift+E): Up/Down select a row, Enter acts, Left/Right fold, Esc closes the overlay or gives the keyboard back; every other key is taken too.
+- A left press on the sidebar is the sidebar's (a fold, an agent's record, a worker's tab, a file's diff) and never reaches the program.
+- Workers rows come from the orchestrator's tasks. For other machines the state comes from that daemon's sessions as last read; an unreachable host keeps it, marked. Ids and state words are logged when a task's state changes, never titles.
+- "All agents" (stage PH, H3): every tab's agents in one palette list, tabs waiting for the person first (longest-waiting at the top), then the others in tab order; Enter goes to the line's tab.
+
+### `crates/haetty-gui/src/bridges.rs`
+
+Remote-daemon tabs' connections (design/14 §14.8, stage R2): one `ssh HOST haetty bridge` per host, shared by the host's tabs.
+
+- Back-off while the window is open. Refusals that will not change stop the retries (`verdict`): a changed host key, a refused login and a remote haetty that will not speak with this one stay until the person acts.
+- A silent drop is seen by a query every 15 s that is not answered within 45 s (decision 4).
+- On Unix ssh gets a terminal of its own as its controlling terminal (no display, so ssh asks on that terminal rather than through `ssh-askpass`, and does not forward X11); on Windows a console of its own without a window. A password, OTP or host-key question waits on the tab's line, and only the keys the person types there reach it (decision 20). haetty neither keeps nor logs what goes through that terminal; the log gets `Link::summary`, never the question's words.
+- `Link::versions_differ` / `offers_install`: stopped because the remote haetty is another version; Enter offers `haetty remote install HOST` (design/14 §14.8).
+- Tailnet (design/14 §14.14.5): `Link::ts` is the device's tailnet address, the way tried first and the way a reopened tab set remembers; `skip_ts` sends the next attempt straight to ssh; `ssh` says the host has a bridge to fall back to (`ssh-host.NAME.daemon = yes`).
+- `Link::key_bytes`: a key sends text, Enter, Backspace, Ctrl+C and, to a Unix terminal only, Ctrl+D and Ctrl+U (the end of input and the line taken back are the terminal's doing there; Windows' `ssh.exe` reads its console key by key and would take both for characters of the answer).
+- `Line` is the last line of a terminal's output as plain text (escape sequences and control characters left out): the open line while it has text (a question waits there), else the last finished one.
+- Windows: ssh's console is sized as wide as a `Line` is long, so a question is one row. A pseudoconsole clears the screen, sets a title and moves the cursor where a space was written, so its output goes through a small screen first (`feed`), and nothing but the person's keys is written to the console. An attempt is ended by its process handle, never by a PID (the number may be another process by now). The console is closed after the program is gone, on a thread of its own, never the window's: closing alone leaves an `ssh.exe` waiting at a question for its console host's five seconds, a console closed under a starting program fails its start, and the close may be slow on an older console host (the PTY layer's note; not measured here). The console has no window; a command started without a console would get one shown on the desktop.
+- Tests (Windows): a fake asking link on Windows' own console host and on the one haetty ships; a real `ssh.exe` against the test sshd of `scripts\e2e\windows\link-sshd.ps1` (a key the client does not know, a login key locked by a passphrase; the end of the script's input stops the sshd; `None` with the script's line printed where PowerShell 7, Git for Windows `sshd.exe` or `ssh.exe` is missing); a hundred attempts started and given up leave no processes, handles or threads, run alone in a process of its own.
+
+### `crates/haetty-gui/src/chrome.rs`
+
+Native window chrome matched to the terminal's colours.
+
+- Windows 11 (build 22000+): title bar background and window border take the terminal background, the title text the foreground (DWM caption, border and text colour attributes via winit's Windows extensions).
+- Windows 10: those DWM attributes do not exist (the calls are ignored); the dark/light theme request (immersive dark mode) applies.
+- Linux: the theme request. X11 sets `_GTK_THEME_VARIANT` for the window manager; Wayland picks the client-side decoration theme.
+- The theme follows the background's luminance (sRGB coefficients, no linearisation needed for a dark/light decision): dark for the default background, light if an application switches to a light one (OSC 11).
+
+### `crates/haetty-gui/src/cli.rs`
+
+Subcommands that run without a window. They are dispatched before any font or windowing code runs (DESIGN.md §3.1).
+
+```text
+haetty daemon
+haetty status [--json]
+haetty status --screen ID
+haetty agents [--json] [SESSION]
+haetty events [--follow] [--json] [--since CURSOR]
+haetty screen [--json] SESSION
+haetty tokens
+```
+
+- `daemon`: serves until idle. Another daemon already listening is not an error (two GUIs may start one at the same time).
+- `status`: the daemon's sessions, read-only (observe role). Never starts a daemon. Returns the text and the exit code. `--json` adds "health" (P1c): the daemon's own counts now and the largest since its start, `null` for a count the system did not give. It also lists the orchestrator's tasks with their workers (DESIGN.md §8.3): the session in the task's worktree (a running one first), its state and its latest report. The tailnet line says what this machine's settings and tailscaled allow now (the daemon re-reads both every 30 s).
+- `status --screen ID`: the session's screen as plain text, read with the observe role (no input possible). For scripts and tests.
+- `agents` (stage PH): the agent table of each observable Claude Code tab (or of SESSION, a session id or its start), as the sidebar shows it. Observe-only: a tab the person did not make observable is not listed (SESSION: exit 3). Derived fields only (types, models, tools, file names); no prompts.
+- `events` (DESIGN.md §6.1): the event log after CURSOR, only events of sessions while they were observable, with derived fields and never typed or shown text. One line per event (`--json`: one JSON object per line); `--follow` keeps printing until the daemon ends. A closed pipe (`| head`) ends quietly.
+- `screen` (DESIGN.md §6.1): the screen text and state of a session the person made observable; refused otherwise.
+- `events` and `screen` use an observer connection that never starts a daemon (`observer`).
+- Timestamps are Unix milliseconds written as RFC 3339 UTC (`rfc3339`; civil date after Howard Hinnant's algorithm).
+- `tokens [PATH...]`: the token use of Claude Code sessions, from their transcripts (`haetty_cc::transcript`). Read-only. PATH is a file, or a folder searched recursively for `.jsonl` files (sorted; folders deeper than 8 levels are not searched; unreadable subfolders are skipped). With no PATH, the newest `.jsonl` under Claude Code's `projects` folder: on Windows `projects` in `haetty_cc::toolset::Places::of`'s folder; on Unix `.claude/projects` of `USERPROFILE`, else `HOME` (`CLAUDE_CONFIG_DIR` is not read there).
+
+### `crates/haetty-gui/src/clipboard.rs`
+
+System clipboard via copypasta.
+
+- Windows: Win32. Linux: the Wayland clipboard through the window's own `wl_display` (smithay-clipboard; works on GNOME, which has no data-control protocol), else X11 (x11rb, no libxcb).
+- One instance lives as long as the window. On X11 the owner of a selection has to keep serving it, so dropping the context would lose the contents.
+- Linux also has the primary selection (a mouse selection, pasted with a middle click): X11 PRIMARY, Wayland's primary-selection protocol.
+
+### `crates/haetty-gui/src/config.rs`
+
+Settings. Each key is given on the command line as `--KEY VALUE` or `--KEY=VALUE`, or in the config file as `key = value` lines like Ghostty's, with `#` comments. The command line wins.
+
+- Config file: Linux `$XDG_CONFIG_HOME/haetty/config`, Windows `%APPDATA%\haetty\config`. `HAETTY_CONFIG_DIR` moves it (`haetty_proto::paths::config_dir`, read by `file_path`); the old `CCTERM_CONFIG_DIR` is not read any more.
+- `keybind = CHORD=ACTION` is file only and changes shortcuts (`crate::keymap`).
+- Bad lines are skipped and logged.
+- `SETTINGS` is the one place that describes keys, types, ranges, defaults and texts. The parser checks values with `Setting::check`, the settings panel (`settings.rs`) lists them, and `haetty --help` and README.md's table are generated from it. A unit test fails when README.md differs; `HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table` writes it. The test compares nothing when the test binary runs away from its source tree (Windows); the Linux gate checks it.
+- The colour keys and theme files use Ghostty's theme file format; colour keys are applied after the theme wherever they stand in the file (the last of a key wins).
+- Window padding: the last of `window-padding` and `window-padding-x`/`-y` lines wins; the shorthand sets both.
+
+Types and fields:
+- `PaddingColor`: `Background` is the terminal's default background; `Extend` takes the nearest cell's background (vertically it is skipped on the primary screen when the nearest row has a cell with the default background or a powerline glyph); `ExtendAlways` is `Extend` without the heuristics. Ghostty's `window-padding-color`.
+- `Decorations` (DESIGN.md §3.12): `Auto` resolves with `Decorations::effective(WindowSystem)`: `Native` where the title bar takes the theme's colour (Windows 11 through DWM caption and border colours; X11, where the window manager draws it and GNOME's mutter follows `_GTK_THEME_VARIANT=dark`), `Integrated` on Wayland, where winit draws its own Adwaita frame with fixed colours. `Integrated` is haetty's own title row (`titlebar.rs`), Linux only for now; on Windows it is not implemented (snap layouts) and means `Native`. `None` is no title bar or frame.
+- Settings button (`settings-button`, DESIGN.md §2.4): `Auto` shows it always in Claude Code tabs (status row's last column) and over the last cell in other tabs only while the pointer is near the bottom-right corner; `Always` also draws it in other tabs whenever the pointer is in the window; `Never` draws none (shortcut and palette entry stay).
+- Diff layout (`diff-view`, DESIGN.md §13.4): `Auto` is side by side from `diff-split-cols` columns on, else stacked.
+- `RemoteShell`: the login shell of an SSH host that runs the command starting `haetty bridge` there (`ssh-host.NAME.shell`). `Posix` (default): sh, bash, zsh; Linux, macOS, an MSYS or Cygwin sshd. `Cmd`: Windows' own OpenSSH server without a `DefaultShell`. `PowerShell`: Windows PowerShell or PowerShell 7 as that server's `DefaultShell`.
+- `SshHost`: one host's settings (stage P6); empty means not set. `daemon` is `ssh-host.NAME.daemon = yes` (decision 17, default no): haetty may start `haetty bridge` there.
+- `Config` fields worth knowing: `window_padding_x`/`y` are logical pixels; `scrollback_limit` is bytes (`haetty_core::SessionConfig::scrollback_limit`); `clear_hint` is the percent of `context_window` (tokens) past which a worker's tab shows a dim `/clear`, 0 is off; `minimum_contrast` is 1-21 (Ghostty's `minimum-contrast`, 1 = off); `font_size` is points, 4-96; `font_family` `None` is the platform's defaults (`font.rs`); `update_check` looks for a newer release once a day (DESIGN.md §3.17), `update_url` empty is the GitHub repository, `update_keep` is how many older versions stay beside the active one and the rollback target; `selection_word_chars` end a word for a double click besides whitespace; `program_status` (`program-status = on`) makes new tabs answer OSC 7501's probe and mark an SSH tab from its program's record (docs/upstream/rex-program-status.md §4); `shell_integration` (`shell-integration = auto`) keeps the `claude` proxy first on `PATH` in zsh and bash tabs (DESIGN.md §13.8); `ide_integration` makes haetty Claude Code's editor in new tabs (DESIGN.md §13.9); `observe_new_tabs` (DESIGN.md §6.1), `observe_workers` (§8.1) and `token_status` (§8.3); `worker_command` is the orchestrator's worker command (§8.1); `engine` is the terminal engine of new tabs (DESIGN.md §10.4); `restore_claude` (`restore-claude = resume`) and `restore_claude_args` (`restore-claude-args = saved`) resume the conversation and its arguments in a restored shell tab; `tailnet` holds `tailnet-listen`, `tailnet-port`, `tailnet-allow`; `theme` is a name or a path (`theme::find`); `colors` are the colour keys in the order given.
+- `Group` order is the panel's order (DESIGN.md §2.4); `Updates` is first when a newer version is out, else last (`SettingsPanel::new`).
+- `Kind`: `Bool` takes `true/yes/1`, `false/no/0`. `Number` is in `min..=max`; outside it the file's value is clamped (as Ghostty does) or rejected; `int` allows whole numbers only; `_` separators are allowed (`scrollback-limit`); `step` is the panel's left/right step. `Text` is non-empty unless `empty_ok`. `Font` is a family the system has (empty: the platform's). `Theme` is a name (built in or in the themes folder) or a path. `Color` is `#rrggbb`, `rrggbb` or an X11 name (empty: the theme's). `Repeat` may repeat (`palette`, `keybind`): file only, not in the panel.
+- `When`: `Live` takes effect at once in every open tab; `NextStart` is read when the window is made.
+- `Setting`: `default` is as the file writes it, "" when it comes from elsewhere (theme, platform); `default_note` is README's "Default" text when not just `default` in backticks; `doc` is README's and `--help`'s "Values" text (Markdown); `line` is the panel's one-line description; `panel` is false for keys that may repeat, the `window-padding` shorthand, and keys that change what Claude Code does (`saving-mode`, `worker-command`); `cli` means `--KEY` works on the command line too.
+- `DEFAULT_WORD_CHARS` is Ghostty's `selection-word-chars` without space and tab, which always end a word here.
+- `Setting::check` is the one place kind and range are applied (clamps a clamping number); `Setting::check_strict` does not clamp and puts the range in the message (the panel's input). `Setting::range_text`, `Setting::shown_default` (README's "Default" cell), `fmt_num` (no `.0` on whole numbers), `is_cli_key`, `help_lines` (plain text: no backticks, links as their text).
+- `Config::value` writes a key as the file would; "" for keys that come from elsewhere; `None` for keys that may repeat.
+- `Config::resolve_theme`: the theme named (in `config_dir/themes` or built in), then the colour keys on top. An unknown or unreadable theme falls back to the default theme; the returned messages say what was skipped. A user file named like a built-in theme wins over it; a relative theme path is relative to the config directory.
+- `Config::apply_file` returns one message per skipped line (numbered). Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
+- `words_as_written` and `Config::worker_words`: `worker-command` is split at spaces and tabs; a part in double or single quotes keeps its spaces (quotes go; a backslash is a plain character, as in a Windows path). A quoted value as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a worker cannot start; `worker_words_note` says so where the worker is started. For a setting whose quotes belong to its words, the line is taken as written (`worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word); a value in two pairs, as the settings writer writes one that starts and ends with a quote, loses the outer pair.
+- `file_mtime` is `None` without a file. `reread` reads the file again with the command line's settings on top; key bindings are not re-read.
+- `CHILD_MARKERS` are the variables of a Claude Code session that mark it as a child of another or belong to the parent. haetty does not pass them on: a tab started from inside Claude Code would turn transcript saving off ("inherited CLAUDE_CODE_CHILD_SESSION marker") and could not be resumed. The names were read from a Claude Code session's environment on 2026-11-09 (values never printed). `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH` and `CLAUDE_EFFORT` are not child markers and are not in it. Test: `docs/history/2026-11-09-k2-child-markers.md`.
+- `child_env`: the inherited variables without the child markers and without the terminal's own variables (`haetty_core::TERMINAL_ENV`; the daemon sets those, and an inherited `TERM` or `TMUX` would win over them), then `SAVING_ENV` when `saving` is on (the caller decides: a Claude Code program in saving mode).
+- `SAVING_ENV`: `BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS`, 12000 each; the values are from the G1 measurement (docs/tokens/README.md, "Saving mode"). `saving_env` replaces a value the environment already has.
+
+Tests check:
+- `SETTINGS` and the parser know the same keys; each default set through the parser gives `Config::default()`; `Config::value` writes back what `set` read; panel keys round-trip; the strict check does not clamp.
+- README.md's table equals the generated one (the gate).
+- S1 (stage PS): files of the shapes people have (every older key, quotes, comments, CRLF, `yes`/`0` booleans, `_` in bytes) are read as before; old refused values stay refused.
+- `CCTERM_*` is not read (since K3b): `CCTERM_CONFIG_DIR` does not move the config file, `HAETTY_CONFIG_DIR` does.
+- Themes: a file in `<config>/themes` by name (its bad line reported), by relative path, unknown falls back with a message; colour lines before `theme =` still override.
+- A window started inside tmux does not give its tabs that terminal's variables (R2's candidate check: an SSH tab got `tmux-256color`).
+
+### `crates/haetty-gui/src/config_edit.rs`
+
+Writing one setting into the config file (the settings panel, DESIGN.md §3.16).
+
+- Only the line of that key changes: comments, blank lines, line order, unknown keys and each line's end (LF or CRLF) stay. A key not in the file gets one line at the end (the file's first line end decides for new lines; a last line without an end gets one first). Going back to the default removes the key's lines; commented-out lines are not touched.
+- When a key is in the file more than once, the parser uses the last line (`Config::set` overwrites), so that line is the one changed.
+- `set_in_text` parses the result: when another key still decides the value (the `window-padding` shorthand after `window-padding-x`), a line at the end sets it; going back to the default then writes an explicit default line.
+- `quoted`: a value is quoted when the parser would otherwise lose part of it (spaces at an end, quotes).
+- The file is written to a temporary file in the same folder, synced, then renamed over it. A symbolic link stays a link: the file it points to is written. A read-only file is not written (one-line error for the panel). The file keeps its permissions. No temporary file is left.
+- Before the first write of a run the file is copied to `config.bak`; an existing backup is never overwritten: the copy is `config.bak.YYYY-MM-DD` (then `-2`, `-3`, ...). No file yet: it is made on the first write, with no backup.
+- Every write reads the file again first, so a change made elsewhere since the panel opened is kept and only this key changes (`Written::changed_outside`). `ConfigFile::changed` compares modification time and size.
+
+Tests check: the table of line-preserving edits (comments, CRLF, mixed ends, duplicates, missing key, default, indented lines, quoting); a property test that untouched lines keep their bytes and order and the parser reads the new value back; backup naming, outside changes, links, read-only files.
+
+### `crates/haetty-gui/src/connview.rs`
+
+The Connections screen (stage P5, DESIGN.md §2.1): what Claude Code has connected for the active tab's project: MCP servers by scope, the numbers of skills, commands, subagents and plugins, the hook events (names only).
+
+- Greys only. Nothing here edits a file: each row has Claude Code's own command, shown on the bottom line, and Enter runs it in a new tab.
+- A server's state is "unknown" until the person checks it (`claude mcp get` / `list`).
+- `Run::Claude` is Claude Code with these arguments in a new tab in the project's folder; `Run::Type` is a shell tab in the project's folder with the text typed and not run. `x` on a server arms removal (`armed`): Enter then removes it.
+
+### `crates/haetty-gui/src/convos.rs`
+
+The conversations of the session browser and of `haetty sessions` (stage P4): the transcript index (`haetty_cc::convo`, kept in haetty's state folder), the person's marks, and where each conversation is now (the daemon's sessions, this window's tabs, the orchestrator's tasks).
+
+- `read_index` reads the saved index, brings it up to the transcripts and saves it again.
+- `unintegrated_sessions`: live shell sessions whose foreground program is a claude without the integration (Linux), as tabs without a window; for `haetty sessions`.
+- `cli`: `haetty sessions [--json]` (Observe) lists every conversation of the transcripts with where it is now. A conversation open in a session that does not allow observing shows only its id and that it is open.
+
+### `crates/haetty-gui/src/coord.rs`
+
+Commands for a coordinating session (stage P2b): `haetty workers`, `haetty task new` and `haetty wait worker`. They read the task records and the daemon's session list; `task new` also makes a task and its worker session, which stays detached until the person opens it in the window (DESIGN.md §8.1).
+
+- `task_session`: the session in the task's worktree, a running one first, then the newest.
+- `Row::word` is the state word, `asks` while a permission question waits; `detached` is a running worker session that no window shows.
+- `workers`: `haetty workers [--json]`, one line per task: id, state, session, title.
+- `WorkerWait`: waits until one task's (or, with `task: None`, any task's) state word changes or reaches one of `until`. `--host HOST` runs the wait on that machine (stage R7). `check` looks at the rows once; `seen` holds each task's word from the first look.
+- `wait_worker` looks once a second and returns the line to print and the exit code: 0, 124 on timeout, 1 on an error.
+- `NewTask::parent` is the session that made the task (`haetty handoff --to worktree`), else this process's tab when it has one; `host` makes it on that machine by its own haetty (stage R7).
+- `worker_env`: this process's environment without a Claude Code parent's markers and without the `claude` proxy of the tab it runs in, so the worker is not a child of the coordinator.
+- `task_new` makes the task (worktree, branch, record) and its worker session as the palette's "New task" does, but detached: no window changes; the person opens it from the sidebar's Workers or "Attach detached sessions". Never starts a daemon.
+- `spec` makes a worker session as the GUI would (theme, scrollback, engine, integration, saving mode from the config), with the coordinating session for `haetty ask`, and whether workers start observable.
+- `open_window` starts a new window of this executable that shows only session `sid`, which must be detached first. `start_window` starts a process that outlives this one. On Windows a new process gets every inheritable handle of its parent, and the standard streams this process was started with are inheritable: left so, the window would hold the pipe a caller reads this command's output from (`$(haetty handoff --to new-window ...)`) and the caller would wait until the window closes.
+- Windows: the stable install runs `...\Programs\haetty\current\haetty.exe`, where `current` is a junction that an update points at the next version while the old one still runs; a haetty started through it must name the junction (the path Windows keeps for the process's image file, as found at start), not the version folder.
+
+Tests check: the junction case above (a copy of the test program is run in a made-up install and the junction is re-pointed); the reader of `open_window`'s command does not wait for the window (a child process whose output the test reads starts a stand-in the way `open_window` does).
+
+### `crates/haetty-gui/src/damage.rs`
+
+Which rows changed between two snapshots.
+
+- `dirty_rows`: per-row dirty flags for `next` relative to `prev`. Everything is dirty when there is no previous frame or the grid size or default colours changed. Rows holding the old or new cursor are dirty when the cursor moved or changed shape.
+- `merge` ORs `more` into `acc` (frames merged before a redraw happens).
+
+### `crates/haetty-gui/src/diffview.rs`
+
+The diff view (DESIGN.md §3.13, §13.4), drawn over the tab's screen; the program keeps its size and keeps running. Hidden by default, never opens by itself.
+
+- Three views, `m`/Tab cycles: the last edit Claude Code made in the active tab (before against after), that file against git `HEAD`, and the whole working tree against `HEAD` (untracked files included, so changes made by Bash show). The git views come from `gitview.rs`, with its limits.
+- Side by side or stacked (removed lines above the added ones), by width: `DEFAULT_SPLIT_COLS` (100) is the width from which auto is side by side.
+- Keys: `j`/`k`, Down/Up line; Space/PageDown and `b`/PageUp page; `g`/Home and `G`/End ends; `]`/`[` next and previous hunk; `n`/`p` next and previous file (the caller loads it); `v` layout; `m`/Tab next view; `r` reread; Esc or `q` closes.
+- `DiffView::proposal`: an Edit or Write Claude Code proposes through the editor connection (DESIGN.md §13.9). Answered with `a` (`Key::Accept`) or `d` (`Key::Reject`); Esc keeps it waiting for Claude Code's own dialog.
+- `Mode::Head` is one file, `Mode::Tree` the working tree. `DiffView::collect_time` is how long the git view took (`None` for the edit view).
+- `draw` fills `area` of the grid and touches nothing outside it.
+- `diff_rows` gives up on the exact diff after 500 ms on pathological inputs; 3 lines of context.
+- `clean`: tabs as 4 spaces, no control characters.
+- A change git sees that is only a mode or line-ending change shows "no text change".
+
+### `crates/haetty-gui/src/emoji.rs`
+
+Emoji presentation (UTS #51): whether a character is drawn as a colour emoji by default, and the variation selectors that override it.
+
+- `of`: VS16 (U+FE0F) asks for emoji, VS15 (U+FE0E) for text, otherwise the first character's default (`Emoji_Presentation`). libghostty-vt keeps the selector in the cell text (`haetty-core` test `variation_selectors_stay_in_cell_text`).
+- `EMOJI_PRESENTATION` holds the `Emoji_Presentation=Yes` ranges from Unicode 16.0 `emoji-data.txt` (289 entries merged into 80 ranges). It must stay sorted and disjoint (the binary search; a test checks).
+- Tests: text by default for what Claude Code draws in its status line (U+23F8, U+26A0, U+2714, U+2713, U+25CF); emoji by default for U+231A, U+2705, U+274C, U+1F600, U+1FAE8.
+
+### `crates/haetty-gui/src/fgproc.rs`
+
+Whether a tab's foreground program is Claude Code (stage PH, H1): a `claude` that runs without haetty's integration (the shell put another `claude` first on PATH, an absolute path, an alias) gets one sidebar line.
+
+- Linux only (`/proc`): the shell's terminal foreground process group (`tpgid` in `/proc/PID/stat`) and that process's command line. Other systems: never (no line). The user's shell files are never read.
+- `tpgid`: the field after `tty_nr` (state ppid pgrp session tty_nr tpgid); the command name may hold spaces and parentheses, so fields are counted after the last `)`.
+- `is_claude_cmdline`: the command line is NUL-separated as `/proc/PID/cmdline`; Claude Code is a program named `claude` (the native build is a link named so) or a script of the npm package run under node.
+
+### `crates/haetty-gui/src/font.rs`
+
+Font discovery and per-character face resolution.
+
+- Faces are found with `fontdb` (no fontconfig, `memmap` feature: the start-up scan maps each file instead of reading it into the heap) and memory-mapped once per file when used (`make_shared_face_data`), so a large CJK collection only costs the pages actually read.
+- A character is looked up in the primary face for its style, then the primary regular face (synthetic bold/italic), then the fallback list (Hangul/CJK first, then symbols), then, once per character, every other installed face (opened lazily; a face that has the glyph joins the fallback list).
+- `pick` chooses among candidates `(item, colour face, has the glyph)` in priority order. Text presentation takes the first monochrome face with the glyph and a colour (emoji) face only when no monochrome face has it (a colour glyph beats a missing one); emoji presentation is the reverse. It stops at the first preferred hit, so later candidates (the installed-font scan) are consumed only when needed.
+- `Fonts::load`: `family` if installed, else the platform defaults, else any monospaced face; real bold/italic faces of the same family are used when installed. `has_family` (fontdb matches names case-insensitively), `monospace_families` (sorted, each once; the settings panel's font list), `text_glyph` (false when no face, or only a colour one, draws `c`), `is_primary`, `resolve` (`None` when no installed face has the character).
+- The startup log line names the chosen faces (primary, bold and italic availability, fallback list). Reference-frame tests keep it next to their images: other faces mean other pixels. `Fonts::memory` reports open faces, mapped files and lookup cache; mapped files count as file-backed, not anonymous, memory.
+- Debian/Ubuntu fonts-noto-core 20201225 names a fallback "Noto Sans Symbols2", hence both spellings in the list.
+- `Face::color`: the face has colour glyphs (CBDT, sbix, COLR or SVG table).
+- Tests: the symbol U+23F8 with Noto Color Emoji before a symbol font takes the monochrome face for text presentation; no monochrome face means colour beats tofu; emoji presentation is colour first; a monochrome hit in the primary face ends the search.
+
+### `crates/haetty-gui/src/geom.rs`
+
+Window pixels to grid cells.
+
+- Padding is the minimum left/right and top/bottom in physical pixels. `balance` (Ghostty's `window-padding-balance`) spreads the space left after whole cells evenly on all sides; otherwise it goes to the right and bottom.
+- `grid` is at least 1x1. `origin` is used by the renderer and input mapping both; a grid larger than the window (transient during resize) clamps at 0. `grid_px` may be negative or past the grid near the edges; `cell_at` clamps into the grid; `cell_origin` is for the IME cursor area.
+- Tests: leftover pixels never make a partial cell; zero-sized windows give 1x1; balanced left/right and top/bottom differ by at most one pixel; mapping follows a balanced origin.
+
+### `crates/haetty-gui/src/gitview.rs`
+
+Test helpers over `haetty_cc::gitview`: `tests::repo` makes a repository in a fresh test folder (`git` with no user or system config; `None` when git is not installed). The timing test of the tree view on a large change is run by hand:
+
+```text
+cargo test -p haetty-gui --bin haetty gitview -- --ignored --nocapture
+```
+
+### `crates/haetty-gui/src/help.rs`
+
+Help texts and shell completions, from one table of subcommands and the settings table (`crate::config::SETTINGS`): `haetty --help`, `haetty SUBCOMMAND --help` and `haetty completions bash|zsh|fish|powershell` say the same things. No dependency: the scripts are plain text.
+
+- `Sub` is a subcommand: usage line, one line about it, options. `GUI_OPTIONS` are the window's own options (`haetty [gui] ...`) besides the settings.
+- `RESERVED` names end with an error (see `main.rs`). `sub_help("gui")` gives the main help.
+- Completion words: `top_words` (no subcommand given: subcommands, the window's options, every setting as `--KEY`), `gui_words`, `sub_words`; `words` takes the option words of a list (`--since CURSOR` gives `--since`; `--follow, -f` gives both).
+
+### `crates/haetty-gui/src/hostrun.rs`
+
+Work sent to another machine from the command line (stage R7, design/14 §14.10): `haetty task new --host`, `haetty handoff --host` and `haetty wait worker --host` run the remote's own `haetty` over the person's own ssh (`hosts::config_args`, no `-o`, no forwarding).
+
+- The brief and the summary go on standard input, never as a path; every value a remote shell reads is quoted here (`quote`, `path_word`: `~` and `~/rest` mean the remote's home; `host_ok`: never an option, never anything a shell reads).
+- Only on a host with `ssh-host.NAME.daemon = yes` (`allowed`; also refused when its ssh config sets a `RemoteCommand`), only when its haetty is this one's version and commit (`version_refusal` names both and the way out, design/14 §14.8), and only when its repository has the base commit: otherwise nothing is made and the line says what is missing (`missing_text`).
+- haetty never pushes, copies a repository or changes a remote's branches; the fetch command it prints (`fetch_command`, `ssh HOST 'git -C PATH fetch origin'`) is the person's to run (decision 12). Titles, briefs and command lines are never logged.
+- `preflight_command` prints the remote `--version` (first line) and then whether `repo` is a repository with `base`'s commit: `OK`, `NOGIT`, `NOREPO` or `NOCOMMIT`. `read_preflight` reads that output.
+- `remote_haetty`: the haetty a remote install links, else the one on `PATH`, without a display (as the bridge's command; `remote::remote_bridge`). `task_words` passes the brief as `-`.
+- `relay`: the remote command's answer as this process answers; ssh's own failure (exit 255) names the host.
+- `handoff`: `haetty handoff --summary - ...` on the host; the summary is kept there as `<state>/handoffs/<task>.md`.
+- `wait_worker`: the remote's own wait over ssh, started again after each drop (ssh's exit 255) until `timeout` ends; the exit code and line are the remote's. A state is reported only when the remote read it; a wait for a change starts over after a drop (what changed meanwhile is not claimed).
+
+### `crates/haetty-gui/src/hosts.rs`
+
+Hosts for SSH tabs (stage P6, DESIGN.md §2.1): the hosts named in `~/.ssh/config` (its `Include`s followed, wildcard and negated patterns left out, each one's values from `ssh -G`) and the devices of `tailscale status --json` (only when `tailscale` is installed), merged into one list.
+
+- haetty has no SSH of its own: a connection is the system's `ssh` in a tab. Nothing here writes a file, handles a key or a password, turns on agent forwarding or forwards a port; `tailscale` is only asked for its status. `ssh_args` never adds `-A`, `-L`, `-R`, `-D` or an `-o` of haetty's own.
+- `LOST` is 255, the exit code `ssh` ends with when the connection failed or dropped (ssh(1), "EXIT STATUS"); `lost` tests a tab's program for it. `LOST_LINE` is the dim hint over the bottom row (DESIGN.md §2.1).
+- `HAETTY_SSH_CONFIG` names a config file: every `ssh` haetty starts then gets `-F FILE` (`config_args`; tests, so the person's `~/.ssh` is never read). Empty otherwise.
+- `config_path`: `HAETTY_SSH_CONFIG`, else `~/.ssh/config`, with the `~` of the `ssh` on `PATH`. On Windows: the profile folder (`USERPROFILE`) for Windows' own `ssh.exe`, which takes it from the account whatever `HOME` says; `HOME`, then `HOMEDRIVE` with `HOMEPATH`, then `USERPROFILE` for an `ssh.exe` of Git for Windows, MSYS2 or Cygwin.
+- `config_hosts`: `Host` names in order, each once; patterns (`*`, `?`, `!name`) and `Match` blocks name no host.
+- `Resolved` is what `ssh -G` printed (one `keyword value` per line, lower-case keywords). `remote_command` set means the config has a `RemoteCommand`: haetty then adds no command of its own (ssh refuses both).
+- `without_console_window` (Windows): a console program that a windowed program (the release `haetty.exe`) starts gets a console of its own, and with it a window, so `c` starts with `CREATE_NO_WINDOW` when this process has no console window (returns true then). Not `DETACHED_PROCESS`: a console program such a child starts in turn (ssh's `ProxyCommand` or `ProxyJump`, which Win32-OpenSSH starts without a flag) would get a window again, where it shares the windowless console. A question of ssh's (a passphrase) waits there for an answer nobody can give: a caller that connects gives up after a time.
+- `Device`: `name` is `HostName`; `dns` is `DNSName` without the final dot (empty without MagicDNS); `ssh` is true when the device published SSH host keys (`sshHostKeys`); `last_seen` is `LastSeen`, only present when offline, `YYYY-MM-DD`; `target` is the MagicDNS name, else the first address. `parse_tailscale` reads `Peer` (this machine, `Self`, is left out), by name.
+- `tailscale_status`: no state when `tailscale` is not installed, an empty `backend` when the command could not reach its daemon.
+- `Host`: `name` is what `ssh` is given (the config's name, else the device's MagicDNS name or address); `address` is `user@hostname:port` as `ssh -G` resolved it (empty for a device the config does not name); `online`, `tailscale_ssh`, `last_seen`, `device` (name `tailscale ping` gets) and `ts_ip` (first IPv4 address, where the daemon's tailnet listener would be, stage TS) come from Tailscale.
+- `merge`: a config host whose resolved host name (or name) is a device's name, MagicDNS name, first label or one of its addresses is that device's row.
+- `read_all` blocks: `ssh -G` once per config host, `tailscale status` once. `read_with_tailnet` also returns the tailnet's state from the same read.
+- `remote_command` gives the remote shell `COLORTERM` and `TERM_PROGRAM` without any server setting (`SendEnv` needs the server's `AcceptEnv`): the login shell started again through `env`, in `dir` when given, running `command` when given.
+- `connect_args`: in `dir` when set; with `claude`, running `command` (or `claude`) there. `list_text`: `haetty ssh --list [--json]`. `host_of`: the first word of an `ssh` program's arguments that is not an option or an option's value. `short`: `user@host` to `host`.
+
+### `crates/haetty-gui/src/hostview.rs`
+
+The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of `~/.ssh/config` and the devices of `tailscale status` in one list, one row per machine. Greys only, with the frame and keys of the other overlays.
+
+- Enter connects in a new tab (the system's `ssh`); `c` connects and runs Claude Code there (`ssh-host.NAME.command` when set). Hosts with `ssh-host.NAME.daemon = yes` open a tab of their haetty on Enter (stage R2, `daemon_hosts`). `ts_hosts` are hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
+- With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state, when an offline device was last seen; `p` pings a device (`Ping`, a read off the UI thread; the answer goes to `HostView::pinged`, in its row); `u` arms `tailscale up` or `down`; `x` lists the exit nodes (`exits`; `back` is the host row selected when it opened). The armed command stands on the last row and only Enter runs it (`armed`). `sudo`: the last change said it needs root, so the next one is shown and run with `sudo` (Linux).
+- `set_tailnet(None)` means `tailscale` is not installed.
+
+### `crates/haetty-gui/src/icon.rs`
+
+The application icon (DESIGN.md §3.12): the user's design `assets/icon/haetty.svg` and the files generated from it, all committed (`assets/icon/README.md` says how they were made), so building needs no conversion tool.
+
+- Linux embeds the hicolor PNGs and the SVG for `haetty install-desktop`, and the 64 px image as raw RGBA for the X11 window icon (`_NET_WM_ICON`; no PNG decoder at run time).
+- Windows embeds nothing here: window icons are loaded from the `.exe`'s icon resource (`build.rs` links `assets/icon/haetty.ico`; ordinal 1) at the system's small and large sizes (`SM_CXSMICON`, `SM_CXICON`), and Windows picks the matching image from the `.ico`. A test checks the `.ico` has 8 PNG-entry images.
+
+### `crates/haetty-gui/src/inline_diff.rs`
+
+Claude Code's edit blocks found on the screen and matched to the edits the hooks reported (stage PD, DESIGN.md §2.5). A block is drawn side by side only when every visible row of it matches one edit exactly.
+
+- `Hunk::from_lines` parses `structuredPatch` lines (`" x"`, `"-x"`, `"+x"`); other lines are skipped. Lines are numbered from `old_start` and `new_start`.
+- A row looks like an edit block line: a right-aligned line number, a space, the mark and the text. A long line goes on in the next rows with the number column blank (`h` rows); `segs` drop trailing blanks; `mark` is the mark's column; `bg` the background of the mark's cell.
+- `candidates`: groups of consecutive diff rows with the same mark column and at least one coloured line.
+- `find`: blocks that match exactly one patch. A first or last row that does not match (cut, or covered by Claude Code's own label) is left out, and the rest must match.
+- `layout` gives `None` when the block does not fit in the rows it took. `paint` draws only inside the block's rows and columns, into a frame whose program screen starts at row `dy`. `Drawn::half` is the left side's width (the dim line is at `x0 + half`); `mark` is the `⇄` mark (a click turns the block back); `file` is the header row and the file name's columns (a click opens the diff overlay).
+- `settled`: the output paused at least 50 ms after this chunk (a whole frame is on the screen).
+
+### `crates/haetty-gui/src/input.rs`
+
+winit input to haetty-core input.
+
+- `RawKey` holds the parts of a winit `KeyEvent` the mapping needs, so it can be tested without constructing one (winit does not allow that). `named` is `logical_key` when it is a named key (what a keypad key means with Num Lock off); `text` is `KeyEvent::text`; `unshifted` is the first character of `key_without_modifiers()`.
+- `key_input`: text is kept only when it is printable and was not produced together with Ctrl/Alt/Super (the encoder derives those sequences from the key and the unshifted character), except AltGr on Windows, which arrives as Ctrl+Alt with printable text. winit reports Ctrl+C with text `\x03` on X11 and Windows.
+- `palette_text`: text a key without a key name types into the palette (Windows VK_PACKET); printable only.
+- `keypad_navigation`: a keypad digit or decimal key that names a navigation key (Num Lock off; on Windows also an arrow key sent without the extended-key flag, as `SendKeys` does) is sent as the navigation key itself, as every encoder does. The physical key alone would be the digit, which types nothing then.
+- `ime_owns_key`: while a composition (preedit) is shown, keys that type text belong to the IME (the result arrives as `Ime::Commit`) and are not sent. Ctrl and Super combinations stay shortcuts even then: an IME (ibus-hangul over XIM) may deliver Ctrl+C before it commits the syllable, and dropping it lost the first of Claude Code's two exit presses. Not composing, or a release: never held back.
+- Wheel: touchpads send pixel deltas, accumulated by cell height into whole notches (`notches`; negative is up, the sign `wheel()` expects; winit's positive y means content moves down = wheel up). `wheel_lines`: one wheel event per notch when the application tracks the mouse (it decides the step), three lines of scrollback otherwise.
+- `is_modifier`: a modifier key alone types nothing, so it leaves a selection.
+
+### `crates/haetty-gui/src/install.rs`
+
+`haetty install-desktop`: Linux desktop entry and icons for the current user (`$XDG_DATA_HOME`, default `~/.local/share`).
+
+- Writes `applications/<app>.desktop` with the running executable and `StartupWMClass` = app id (= Wayland `app_id` = X11 `WM_CLASS`), and the icon (`assets/icon`) as hicolor PNGs (16-512) and an SVG, under the app id.
+- The executable path is the path haetty was started by when that is an absolute path to this very executable, such as the `~/.local/bin/haetty` link of a stable install, so the entry keeps following the link after an update or rollback; otherwise the executable's own path. The path is quoted for the `Exec` key.
+- Windows needs nothing: the executable carries its icon (`build.rs`).
+
+### `crates/haetty-gui/src/keymap.rs`
+
+Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindings and `keybind = CHORD=ACTION` lines from the config file.
+
+- Defaults avoid everything Claude Code binds (its interactive-mode reference): plain Ctrl+letters, Alt+M/P/T/O/Y/B/F/D/V, Shift+Tab, Tab, Esc. A test checks that Claude Code's own keys stay free.
+- Every `Action` is in the command palette (`Action::all` is palette order; `name` is the config-file name, e.g. `keybind = ctrl+shift+t=new_tab`; `label` is the palette label).
+- `Chord`: `key` is the key without modifiers, lower case: a character (`t`, `1`, `-`) or a name (`tab`, `insert`, `enter`, `f5`). Display form `Ctrl+Shift+T`.
+- `Keymap::apply` takes `CHORD=ACTION` or `CHORD=unbind`; `chord_for` is the first chord bound to an action.
+- Notable bindings: `ctrl+,` opens the settings (Claude Code binds no Ctrl+comma; a program that wants it: `keybind = ctrl+,=unbind`, README "Settings"). `ctrl+shift+d` `DiffView`, `ctrl+shift+a` `AllAgents`, `ctrl+shift+o` `Sessions`, `ctrl+shift+e` `FocusSidebar`, `ctrl+shift+r` `RenameTab`, `ctrl+shift+n` `NoteCorrection`, `ctrl+shift+c` `Copy` (Claude Code binds the plain Ctrl letters: exit, stash, line start, transcript view, line end, history search, next history line, interrupt). A keyboard's Paste key is bound to `Paste`; on Windows Ctrl+V pastes (Windows Terminal convention), while on Linux plain Ctrl+V reaches the application (Claude Code pastes images with it).
+- Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
+
+### `crates/haetty-gui/src/lessoncli.rs`
+
+`haetty lesson` (stage PL): the person's notes on corrections, kept in the repository's `.haetty/lessons.tsv`, and the worker that turns a group of them into a check. Also the parts the window shares: attaching a candidate, adding a note, a worker's report turning its group encoded.
+
+- `MAX_NOTE` is 500 characters.
+- `relative`: a path as the lessons file keeps it, relative to the repository when it is inside.
+- `candidate_open`: a candidate is open when it is newer than every lesson of the book (a note written after it hides its mark).
+- `from_candidate` returns (location, signal, evidence). Evidence only names an edit snapshot of the session (`edit:ID@SESSION`); the snapshot itself stays in the daemon and may be gone later.
+- `add` returns the lesson and the group's open count. `group_names`: newest used first.
+- `sync`: for tasks that encode a group of this repository's lessons, a verified report makes the group's open lessons encoded with the check it names (L3); otherwise the reason is returned, as (group, reason) pairs, to be shown.
+- `encode` (L3): the worker for a group is a task with its own worktree, made the way `haetty handoff --to worktree` makes one; its first prompt is the summary of the group's notes. Returns the task and its session.
+
+### `crates/haetty-gui/src/lessonview.rs`
+
+The Lessons overlay (stage PL, DESIGN.md §2.1 and §13): the person's correction notes by group, and a read-only view of a text file (a hand-over or encode summary). Grey only; nothing in it reaches the program.
+
+- Key results: `Evidence(id)` opens the lesson's evidence, `Encode(group)` hands the group to a worker that makes its check (L3), `Drop(id)` marks the lesson dropped, `Move(id)` moves it to another group.
+- `list`: `reasons` are a group's worker report when it is not verified (L3).
+
+### `crates/haetty-gui/src/links.rs`
+
+Hyperlinks (OSC 8) the person opens with Ctrl+click (DESIGN.md §2.2).
+
+- Only `http`, `https` and `file` targets (`SCHEMES`), with the operating system's default program, never through a shell.
+- A link's text and its target can differ, so the GUI shows the target (`ui::link_row`) before a click can open it. Targets are shown text: never logged (only their scheme is).
+- `scheme`: lower case (RFC 3986: a letter, then letters, digits, `+`, `-`, `.`, up to the colon). `check`: an allowed scheme and no control characters; `Err` holds what to tell the person.
+- `open`: `HAETTY_LINK_OPENER` (tests) names a program run with the target as its only argument instead. The opener is reaped in a background thread (it may wait for the program). Windows: `ShellExecuteW` with `SW_SHOWNORMAL`; a result above 32 is success. A refused target fails before any program starts.
+
+### `crates/haetty-gui/src/main.rs`
+
+`haetty`: terminal windows whose sessions live in the haetty daemon.
+
+```text
+haetty [gui] [--font FAMILY] [--font-size PT] [--cols N] [--rows N] [--KEY VALUE]... [--] [PROGRAM [ARGS...]]
+haetty daemon
+haetty status [--json | --screen ID]
+haetty install-desktop
+haetty hook EVENT        (run by Claude Code)
+haetty statusline        (run by Claude Code)
+```
+
+- Without a program it runs the user's shell (`$SHELL`, else `/bin/sh`; Windows: `%COMSPEC%`, else `cmd.exe`). The first word after the options is the program (`haetty claude`), except the subcommand names in `SUBCOMMANDS`; a program with one of those names goes after `--` (`haetty -- status`).
+- `KEY` is any setting in `config` (`--window-padding-color extend` or `--window-padding-color=extend`). `--font` is the short name of `--font-family`.
+- Environment: `HAETTY_LOG=off|error|warn|info|debug|trace` (default warn); `HAETTY_INSTANCE=NAME` (a separate instance: own daemon, directories, app id; DESIGN.md §3.9); `HAETTY_LOG_FILE=path` (log there instead of stderr; on Windows the release build has no console); `HAETTY_DUMP_FRAME=path.ppm` (write every frame as an image, for debugging); `HAETTY_FONT_DIR=dir` (extra fonts); `HAETTY_DEBUG_PADDING=1` (paint everything outside the grid red).
+- `SUBCOMMANDS` are all subcommand names (`docs/DESIGN.md` §3.2, §6). Implemented ones are in `IMPLEMENTED` and must be the first word; the others are reserved: as a first word they end with an error instead of running a program of that name, so adding them later does not change what a command line does. `help::RESERVED` (`run`, `headless`) are such names.
+- Command lines: `bridge [--observe]` (stage R1) is run by `ssh HOST haetty bridge`, the daemon on standard input and output; `remote check HOST` goes through the bridge as an observer; `remote install HOST [--activate]` (stage R5) copies this release to a host, on Enter; `remote tailnet-setup` (stage TS, decision 33d) makes a systemd user unit for the daemon, on Enter; `status --screen ID` prints one session's screen as text (read-only); `agents [--json] [SESSION]` prints the agent tables of observable Claude Code tabs (stage PH); `events [--follow] [--json] [--since CURSOR]` the event log of observable sessions (DESIGN.md §6.1); `screen [--json] SESSION` an observable session's screen and state; `wait pid|file|screen|event ...` waits for one thing and prints one line (`wait.rs`); `run [--summary-lines N] -- COMMAND [ARGS...]` runs a command quietly, output in a run log (`run.rs`); `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` shows a run log in parts, or the saved runs (`run.rs`); `tokens [--top N] [PATH...]` the token use of Claude Code transcripts (`haetty_cc::transcript`); `completions SHELL` (`help.rs`); `update --check [--json]` (stage PU) asks once and applies nothing; `install-layout ...` (tools/install-stable.sh) and `release-manifest ...` (tools/release.sh); `workers [--json]` and `task new ...` (stage P2b, `coord.rs`); `send`, `ask`, `handoff` (stage PT, `msgcli.rs`); `lesson` (stage PL); `sessions [--json]` (stage P4, `convos.rs`); `ps [--json] [SESSION]` (stage TM, `ps.rs`); `mcp` (stage P5, `mcp.rs`) is the MCP server on standard input and output; `mcp install|uninstall ...` runs Claude Code's own command that registers or removes it; `ssh [--claude] HOST` makes the first tab that connection (stage P6).
+- `haetty SUBCOMMAND --help` prints the same texts as `haetty --help`. A bad `run`, `log` or `wait` line (including a bad `--timeout`) is a usage error with exit 2, not usage text (exit 0). `--version` prints on stdout with exit 0 (the `haetty ` prefix): version, commit, build date (UTC) and the instance this process would run as (`HAETTY_INSTANCE`; none = "stable").
+- Startup order: Claude Code's hooks and status line come first, before any setup: they must end within milliseconds and never print (DESIGN.md §3.13). Next, a start as `claude` from a shell tab's proxy folder (Windows: `claude.cmd` runs `haetty claude-proxy`) runs the real claude with the observing settings (stage PH, H1). The daemon and other non-window commands start no window, fonts or event loop (DESIGN.md §3.1).
+- `Options`: `explicit_program` is true when a program was named on the command line; `first_hint` is shown over the bottom row at start (migration from ccterm); `theme` is `config.theme` with the colour keys on top; `settings` are the command line's, applied after the config file; `watch_start` marks a freshly updated version's first start, confirmed after 20 s (stage PU; `updater::start_guard` rolls back, and does not return, after a start that did not stay up).
+- "Restart now" / "Roll back" (stage PU): the window is closed, its daemon connection goes with the app (else the daemon never becomes idle), then the daemon's exit is awaited and the new version started.
+- `text_width` is a character's display width in cells (0, 1 or 2).
+- Errors on Windows: the release build has `windows_subsystem = "windows"` and no console of its own. `fatal` shows a message box unless stderr is redirected (scripts, tests), where the log line already went. `exit_with` (usage, version, command-line error) writes to a redirected stdout/stderr, else to the console of the parent (a shell), else into a message box. A real handle means redirected, or the parent's console after attaching to it. Git Bash hands its console handles to every child, and writes to them go nowhere until the process attaches (hence the check for an inherited console handle while this process has none).
+- Windows proxy console: the proxy folder's console `haetty.exe` started this program from a tab's terminal (`haetty_cc::proxy::CONSOLE_INPUT_ENV`). The variable is taken out of the environment once read: a daemon, a tab or a program started from here must not inherit it. The console line reader reads one line typed in that console, echoed and ended by Enter; `None` when there is no such console or it is at its end.
+- Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows and keeps a pinned icon whatever path the executable runs from. Set before any window exists.
+
+Tests check: argument parsing of `wait`, `run`, `log`, `--version`; reserved subcommand names are errors as the first word, also after options and with arguments, but a program again after `--`; near misses (`claude`, `statusx`, `Status`, `gui2`, `./run`) stay programs; errors are not mistaken for usage or version output (those exit 0).
+
+### `crates/haetty-gui/src/mcp.rs`
+
+`haetty mcp` (stage P5, DESIGN.md §6.1): a Model Context Protocol server on standard input and output, JSON-RPC 2.0 written by hand, one message per line.
+
+- Every tool only reads: the tabs that allow observing, a tab's screen, the event log, a wait for one condition, the worker and agent tables, the saved run logs.
+- It talks to the daemon only through `ObserverClient` (role Observe) and never starts a daemon.
+- A tab whose observing is off does not exist for it (`observable_sessions`): it is in no list and its id is answered like an unknown one. `worker_rows` leaves out a task whose session cannot be seen, so the reduced list cannot tell "observing off" from "session gone".
+- No tool types into a tab, makes a task or answers a permission question.
+- `PROTOCOLS` lists the protocol versions it speaks, newest first.
+- `serve` reads until input ends. Each tool call runs on its own thread, so a long wait does not hold back a ping or another call. At the end, calls still running get `LAST_CALLS` (2 s) to answer. A call the client cancelled has its answer dropped; the server does not exit before every started call is answered or dropped (`Calls::finish`, `Calls::answered`).
+- A UTF-8 byte order mark before the first message is accepted (`BYTE_ORDER_MARK`): Windows PowerShell's pipeline puts it there once `$OutputEncoding` is UTF-8, and so do files saved by Notepad or PowerShell 5.1.
+- `Out` is one line per message, written whole.
+- A run log is named by a file name in the runs folder, never a path (`log_name`).
+
+`haetty mcp install` / `uninstall` (`admin`):
+
+- Shows Claude Code's own command that registers or removes this server, and runs it after Enter (an empty line). `--print` only shows it. The exit code is the command's. haetty never edits Claude Code's configuration files itself.
+- The server name is `haetty`, or `haetty-NAME` for an instance of its own (`server_name`).
+- The registered path (`server_exe`) is the first `haetty` on `PATH` (the proxy folder left out) that is this program, so the registration follows the installed link across updates (Windows: the `current` junction); else this program's own path. Never with Windows' `\\?\` prefix.
+- `real_claude` is the first `claude` on `PATH` that is not haetty (proxy folder left out).
+- `shown_line`: every word is quoted for a POSIX shell. On Windows `claude` is shown by its name and other words in double quotes where needed, the one spelling cmd, PowerShell and Git Bash read alike (a quoted program path starts nothing in PowerShell; cmd knows no single quotes).
+- `answer_line` reads a line of standard input. On Windows, when that is at its end and the proxy folder's console `haetty.exe` started this windowed program from a tab's terminal (it cannot hand the terminal on as input and says so in the environment), it reads a line of that terminal.
+
+### `crates/haetty-gui/src/migrate.rs`
+
+First start under the new name (haetty, formerly ccterm): when the old config file or saved tab sets exist and haetty has none, they are copied; the originals stay. A daemon of the old name that is still running is only reported, never touched: its sessions keep running until its last ccterm window closes (DESIGN.md §3.9). `run` does nothing when the config or state directory is overridden (`HAETTY_CONFIG_DIR`, `HAETTY_STATE_DIR`: tests, scripts). `Report` is for the log and the window's first hint.
+
+### `crates/haetty-gui/src/mouse_route.rs`
+
+Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
+
+### `crates/haetty-gui/src/msgcli.rs`
+
+`haetty send`, `haetty ask` and `haetty handoff` (stage PT, DESIGN.md §8.6): messages between sessions through the daemon's queue, and a hand-over to a new session.
+
+- `COORDINATOR_ENV` (`HAETTY_COORDINATOR`): the coordinating session of a worker made with `haetty task new` or `haetty handoff`; the default receiver of `haetty ask`.
+- `ATTACH_ENV` (`HAETTY_ATTACH`): a window started for one session (`haetty handoff --to new-window`, "Move tab to new window") shows only that one.
+- `ASK_TIMEOUT` is 110 s, under the 120 s Claude Code gives a Bash command by default, so the command ends before the tool kills it.
+- `wait` (in the send options): seconds to wait until the message is delivered or answered (stage PL); `None` returns at once.
+- `--host HOST`: the new session is made on that machine (stage R7). `repo` is the folder a new session or worktree starts from when this session has none (a summary sent from another machine).
+- `resolve`: a target is a session id, or a task id (its worker's running session). `name_of`: the sender's short name is its task id when it is a worker.
+- `ask`: the question goes to the coordinating session (or `--to`, or only to the person) and the command waits for the answer. Printed answer: exit 0; exit 124 at the time limit (the question is withdrawn); exit 1 when it was withdrawn.
+- `handoff` without `--summary`: this session is asked (a message to itself, delivered when its turn ends) to write the summary and run `haetty handoff --summary FILE`. With it, a new session starts with the summary as its first prompt, recorded as a task whose parent is this session (`haetty wait worker ID`).
+- `command_word`: a file path as one word of a command line a session is asked to run. Claude Code's shell on Windows is Git Bash, which drops the backslashes of an unquoted word, so the path is written with `/` there, and in double quotes when it holds anything a shell could split or expand.
+
+### `crates/haetty-gui/src/procview.rs`
+
+The Processes overlay (stage TM, DESIGN.md §2.1, design/16 §16.5): the processes of the active tab's session, read by the daemon of its machine only while this screen is open (once a second), and one key that ends the selected one for the person. Greys only. The model holds no clock and sends nothing: the window passes the time in and does the asking.
+
+- `EVERY_MS` (1000): how often the list is read while the screen is open. `KILL_WITHIN_MS` (5000): how long the daemon waits for a second request before it sends KILL. `GIVE_UP_MS` (5000): a question without an answer is asked again after this long.
+- `ProcView::new` with `at_once`: ending is `TerminateProcess` (Windows), with no TERM first.
+- `due` / `due_now`: nothing is asked while an answer is awaited; a closed screen (`None`) asks nothing, so nothing is read then.
+- `next_ms` is when the window should next wake: the next read, or the end of a TERM note.
+- `ended` takes the daemon's answer to the last `End`: the signal it sent, or why it sent none.
+
+### `crates/haetty-gui/src/ps.rs`
+
+`haetty ps [--json] [SESSION]` (stage TM): the processes of the running sessions of the local daemon, asked of it as Control (the person's own command line gets command lines; the MCP tool and Observe never do). Nothing is read until the command runs.
+
+### `crates/haetty-gui/src/reftest.rs`
+
+Reference-frame ("golden image") tests: fixed window states rendered offscreen with the CPU painter and compared with committed images in `tests/reference/<os>/`.
+
+- `HAETTY_UPDATE_REFERENCE=1` writes the references (and `fonts.txt`, the font fingerprint) instead of comparing.
+- `HAETTY_REFERENCE_DIR=dir` replaces `tests/reference` (a test binary copied to Windows still has the Linux `CARGO_MANIFEST_DIR` built in).
+- No references for this OS, or other fonts than the ones they were made with: the test says why and passes.
+- Every run writes `<name>-actual.png` to `target/reftest/<os>/` (beside the repository root of the reference directory), plus `<name>-diff.png` on a mismatch. `output_dir` is `reftest-<os>` in the test run's directory (`haetty_testkit`: never the real home); only an explicit update writes elsewhere, into the reference directory itself.
+- Format (`.ccrf`): `CCRF1 <w> <h>\n`, then runs of `u16` LE count and `r g b`, row-major.
+- Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
+- Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
+- Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
+
+Ignored tests that write look dumps (not compared); run with `HAETTY_LOOK_DIR=docs/look`:
+
+```text
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_mark_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_selection_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test update_inline_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_sessions_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_connections_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_tailnet_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_hosts_dumps -- --ignored
+HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ignored
+```
+
+- `update_mark_dumps` (stage PU, U5): two ways a window with shell tabs only could show a newer version: (a) the palette's "Updates" (built), (b) a dim `↑` at the right end of the tab bar (a mock, not built).
+- `update_selection_dumps` (stage PX): selection in the three built-in themes (a stream over a line with Hangul, a rectangle) and inside the diff overlay. The same function writes `docs/look/pd-*.png` (stage PD): each inline-diff scene as Claude Code draws it and as haetty redraws it, and the plain one in the three themes.
+- `update_sessions_dumps`: `docs/look/p4-sessions-*.png` (stage P4), the session browser wide and narrow in the three themes, and the filter being typed; `r4-sessions-hosts-*.png` (stage R4), rows of other machines.
+- `update_connections_dumps`: `docs/look/p5-connections-*.png` (stage P5), the Connections screen wide and narrow in the three themes, a removal armed, and the sidebar's Tools section.
+- `update_tailnet_dumps`: `docs/look/t1-*.png` (stage T1·P-R1), the Hosts screen with Tailscale's line wide and narrow, armed, its exit-node list with the command Enter runs (wide), and SSH tabs marked from OSC 7501, in the three themes.
+- `update_hosts_dumps`: `docs/look/p6-*.png` (stage P6), the Hosts screen wide and narrow, and an SSH tab whose connection dropped, in the three themes.
+- `update_lessons_dumps`: `docs/look/pl-*.png` (stage PL), the correction mark, the Lessons section and a summary line, the note line and the Lessons overlay, wide and narrow, in the three themes; with PT's message marks (the tab's `✉`, the sidebar's `messages` line).
+- Sample builders: `hosts_ts_sample` (a machine in both sources, one from the config, one offline device), `connections_sample` (servers in three scopes, counts, two hook events), `sessions_sample`, `sessions_hosts_sample` (stage R4, design/14 §14.7: a host with an open link and one whose last list is shown `as of` its time), and the tab builders `remote_tab_parts`, `remote_tab_marked`, `remote_sidebar_parts` (stage R3), `ssh_tab_parts`, `ssh_status_parts`.
+- The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
+
+### `crates/haetty-gui/src/remote.rs`
+
+The local side of `haetty bridge` (design/14 §14.4, stage R1): the `ssh` command that starts it on a host, refused unless the person wrote `ssh-host.NAME.daemon = yes` (decision 17), and `haetty remote check HOST`.
+
+- `remote_bridge(observe)` is what ssh runs on the host: the haetty a remote install links (`~/.local/bin`, not always on a non-interactive `PATH`), else the one on `PATH`, without a display. A haetty older than 0.8.0 has no `bridge` and would take the word for a program to open a window for (with X forwarding, on this screen); without a display it ends at once. POSIX shell words; a Windows login shell is served by `remote_bridge_in`; a fish login shell is not served.
+- `remote_bridge_in(shell, observe)`: for a Windows host (Windows' own OpenSSH server runs the command through its `DefaultShell`, `cmd.exe` unless set) the same choice in that shell's words: the haetty that `tools\install-stable.ps1` installs (`%LOCALAPPDATA%\Programs\haetty\current`), else the one on `PATH`.
+- `bridge_command`: `ssh [haetty's config arguments] -T -- HOST <remote_bridge_in>`. It is refused, with the reason, on a host whose `ssh-host.NAME.daemon` is not `yes` and on one whose ssh config sets a `RemoteCommand` (ssh would refuse both).
+- `check`: through the bridge as an observer, the remote daemon's protocol and its sessions. When ssh has no console window it waits at most `WITHOUT_WINDOW_FOR` (30 s), since a question of ssh's (passphrase, password, new host key) would wait there for ever.
+- The Windows-only test runs the words of each Windows login shell as Windows' own OpenSSH server starts it (cmd: `cmd.exe /c "WORDS"`; PowerShell: its `-c` argument) and the POSIX words by Git's bash, with stand-ins for haetty that note their arguments, in folders with a space and Hangul in their names. Each must start exactly one haetty, with exactly `bridge` (`bridge --observe`).
+
+### `crates/haetty-gui/src/remote_install.rs`
+
+`haetty remote install HOST [--activate]` (stage R5, design/14 §14.8): copies this haetty's own release (its version and commit, the signed manifest checked here with the update's keys) into `~/.local/opt/haetty/<version>-<commit>/` of a host that has `ssh-host.HOST.daemon = yes`, and links `~/.local/bin/haetty` there when no haetty is linked yet or with `--activate`.
+
+- Only on the person's Enter; no sudo; no daemon is stopped; nothing outside `~/.local/opt/haetty/` and that one link is touched.
+- The ssh runs are the person's own ssh (`hosts::config_args`, no `-o`). Their command lines, the files' bytes and any password are never printed or logged.
+- `TARGET` (`x86_64-linux`) is the only asset target copied. `refusal` says why a host is not installed to, from `uname -sm` (`parse_uname`).
+- glibc: `parse_glibc` reads the line after `uname -sm`'s, `glibc 2.39` (getconf) or the first line of `ldd --version`; none for musl or anything else. `parse_ver` takes `2.39` or `2.2.5`; anything else (`PRIVATE`, `2.x`) is none. `glibc_needed` is the highest `GLIBC_x.y` an ELF64 little-endian file needs (its `.gnu.version_r`), none when it needs no glibc. `release_glibc` is the highest over the release's ELF files, which must include `haetty`. `glibc_refusal` explains why a host cannot run it.
+- `folder_name` gives `0.8.0-1a2b3c4d5e6f`, the remote folder. `plan_text` is shown before Enter.
+- The remote steps, in order: `cmd_exists` (exit 0 when the final folder exists), `cmd_prepare` (empty `NAME.part`; an earlier unfinished one is removed), `cmd_put` (standard input as one file of `NAME.part`), `cmd_executable`, `cmd_sums` (`sha256sum` of the files, read by `parse_sums`), `cmd_finish` (read-only files and folder as `layout::put_version` leaves them, then the rename into place), `cmd_discard` (removes this run's own unfinished folder), `cmd_link` (prints `set`, `kept` or `notfile`). `installed_file` is the `INSTALLED` file's text (the layout's own).
+- `is_enter`: a bare Enter; `bytes_read` 0 is the end of the input. `run` returns the exit code; every line goes to `out`.
+
+### `crates/haetty-gui/src/render/boxdraw.rs`
+
+Box drawing (U+2500–U+257F) and block elements (U+2580–U+259F) drawn procedurally so lines meet exactly at cell edges, whatever the font.
+
+- `ARMS`: arms of U+2500..=U+257F as "up right down left" weights: 0 none, 1 light, 2 heavy, 3 double; `x` = drawn by a special case.
+- `draw` draws `c` into the cell `r`; `light` is the light stroke width in pixels; returns false if the character is not handled here.
+- Dashed lines are `(count, heavy, vertical)`. Quadrant bits: 1 upper-left, 2 upper-right, 4 lower-left, 8 lower-right.
+- Arms extend to cover the crossing stroke so joints have no gaps. Rounded corners ╭╮╯╰ are a quarter circle joining the centre lines with distance-based antialiasing; ╭ is canonical, the others mirror it.
+- Tests check that the leftmost and rightmost columns are lit on the same row, so lines in neighbouring cells join, and that ┌ meets ─ and │ at the same pixels.
+
+### `crates/haetty-gui/src/render/canvas.rs`
+
+A 0RGB pixel buffer (softbuffer's format) with clipped fills and blending. `set_clip` restricts all drawing to a rectangle intersected with the canvas. `mix` is `a` over `b` with coverage `alpha` (0..=255). `to_ppm` writes binary PPM (P6) for frame dumps.
+
+### `crates/haetty-gui/src/render/contrast.rs`
+
+`minimum-contrast` as Ghostty does it (`src/renderer/shaders`: `contrasted_color`): when text and its background have a WCAG 2.0 contrast ratio below the minimum, the text becomes white or black, whichever contrasts more with that background. 1 (the default) changes nothing.
+
+- `luminance` is WCAG 2.0 relative luminance (sRGB, linearised); `ratio` is the contrast ratio, 1–21.
+- `exempt` (Ghostty's `isGraphicsElement`, `noMinContrast`): graphics characters (box drawing, block elements, legacy computing symbols, Powerline) are left alone; colour emoji ignore the text colour anyway.
+- The table in `assets/themes/README.md` is the output of `cargo test -p haetty-gui contrast -- --nocapture`.
+- The test pins the figures the user quoted (Blue 1.85, Bright Black 2.21) and the selection case: `#141414` on the `#4e4e4e` fill-in.
+
+### `crates/haetty-gui/src/render/mod.rs`
+
+Drawing. `Renderer` is what the window code talks to; the CPU backend (`soft::SoftRenderer`) paints with `paint::Painter` into a pixel buffer and hands it to softbuffer. Another backend (e.g. OpenGL) only has to implement the trait.
+
+- Sizes are physical pixels: cell size, `PaddingStyle::min` (left/right and top/bottom), `resize`, and `set_font_px` (point size × scale factor × 96/72).
+- `Scene::dirty` has `len == snap.rows`; `Scene::full` repaints everything, padding included. `Scene::hover_link`: the hyperlink under the pointer has its cells underlined (a link is not marked otherwise).
+- `Preedit::cursor` is the caret inside `text` as a byte range; `None` draws no caret.
+- `PaddingStyle::debug` (`HAETTY_DEBUG_PADDING=1`) paints everything outside the grid red, to tell application padding from window-manager frames.
+- `set_look` takes the theme's renderer colours and `minimum-contrast` (a theme reload); `set_fonts` takes other fonts (`font-family` while running). Both make the next frame repaint everything.
+- `text_glyph` reports whether the fonts draw `c` as a single-colour text glyph (the settings button, DESIGN.md §2.4). `monospace_families` feeds the settings panel's list. `memory` is heap memory held, for the log.
+
+### `crates/haetty-gui/src/render/paint.rs`
+
+Window-independent CPU painter: snapshot rows → pixels in a `Canvas`.
+
+- `Metrics` are derived from the primary face at the current size, in pixels: `baseline`, `underline` and `strike` are tops measured from the top of the cell; `stroke` is the line thickness for underline, strikethrough, box drawing and the bar cursor. The underline sits below the baseline by the font's offset (`abs`, since sign conventions differ between fonts and swash versions).
+- `Look` is the theme's colours that belong to the renderer: `cursor_text` (text under a block cursor; `None`: the cell's background), `selection_bg` (both selection colours `None`: the cell's colours swapped), `min_contrast` (1–21; ≤ 1 is off).
+- `paint_row` clears the whole window-wide band of the row first, so a row can be repainted alone (a test checks that repainting row 1 on a full frame gives an identical result). Passes: 1 backgrounds, 2 glyphs and decorations, 3 non-block cursor shapes (hollow when unfocused), 4 IME preedit over the cells at the cursor. A hyperlink shows underlined only under the pointer (DESIGN.md §2.2). The active tab gets a thin rule in the text colour along the bottom edge (the font's stroke: 1 px at 100 %, 2 px at 200 %).
+- Combining marks after a base character are drawn at the same origin; ZWJ sequences and variation selectors are not composed. Glyphs are clipped to the cell span so one never spills into a neighbour that may be repainted without it.
+- `paint_vertical_padding` paints the padding above or below the grid, with the colours of the nearest row when extending applies; returns the band (y, height), height 0 when there is no such padding. Left/right padding always extends (`side_color`). `extends_vertically` follows Ghostty's `extend` heuristics: not on the primary screen when the row has a cell with the default background, or a powerline glyph; prompt rows (Ghostty's third case) are not known here (no shell integration yet). `cell_bg`: inverse applies, haetty's selection does not.
+- Wide cells: `Fit` is the size a glyph is rendered at and the horizontal offset of its origin, so fallback-font glyphs fit a span of `n` cells. `plain_fit` scales glyphs wider than the span down and centres narrower ones on their advance. `wide_fallback_fit` (Hangul, kana, ideographs, CJK punctuation from a fallback face) scales the face so its syllables fill the two cells, as wide as the primary font's two cells (fallback CJK fonts are designed for a 1 em ideograph). The scale is capped so tall glyphs stay inside the cell height on the primary baseline; a glyph that still overflows is shrunk. Hangul syllables and ideographs are centred on their ink (`centre_on_ink`); other glyphs on their advance, which keeps punctuation where the font designed it. Primary faces (a font that already has two-cell Hangul) and colour faces are not touched (`None`).
+- `face_scale`: two cells over the advance of the syllable 한 (else the ideograph 水), reduced until its tall reference glyphs of that script fit the cell height; `None` when the face has neither. Hangul faces are sized by their Hangul. Never smaller than the font's own size when that already fits. `face_scales` caches it per fallback face.
+- A colour bitmap strike that comes back larger than asked is scaled down to the requested size (nearest neighbour); a colour glyph not requested is reduced to a plain mask.
+- `underline`: patterns follow the window's x, so they run on across cells. Double lines are a stroke apart, moved up when the cell is too short; the wave is one per cell width, as high as two strokes (at least 2 px).
+- `colors_with`: a selected cell takes the theme's selection colours that are set (as Ghostty's `selection-background` / `selection-foreground`), the rest from the cell. The theme's selection text colour is used only when its contrast with the selection background is not lower than that of the cell's own text colour (IBM 5153 CGA: `#141414` on `#4e4e4e` is 2.21:1, the default text `#cecece` 5.29:1, so selected default text stays `#cecece`).
+- `set_fonts` drops the caches and measures the metrics again. `memory` gives glyph cache and font state sizes, for the log.
+- Tests need a system font and are skipped when none is found (e.g. a minimal CI image). They check:
+  - `minimum-contrast` 4.5 with IBM 5153 CGA: the program's blue text (1.85:1) turns white, but haetty's own cells keep their colours (the tab bar's `?` mark in colour 9, 4.02:1; the status row's dim labels, 3.55:1; the settings button's cell, DESIGN.md §2.4, stage PS).
+  - Hangul from a fallback face in a wide cell fills most of the two cells, is centred and stays inside the cell height at 11 pt, 14 pt (96 dpi) and two more sizes. Run with the platform's fonts: Linux DejaVu Sans Mono + Noto Sans Mono CJK / Nanum (hide Noto and set `HAETTY_FONT_DIR` to test Nanum), Windows Cascadia Mono + Malgun Gothic. Hinting can make a larger size 1 px narrower (Malgun Gothic 글 at 14.67 and 15.67 px), hence the 1 px tolerance.
+  - A primary font with its own two-cell Hangul (Noto Sans Mono CJK here, D2Coding for users) is drawn exactly as before: no scaling, no shift. Box drawing in a wide span is still drawn procedurally.
+  - Padding extension on a 2x2 grid (extend, alternate screen, extend-always), including the uneven leftover pixels.
+
+### `crates/haetty-gui/src/render/soft.rs`
+
+CPU renderer: paints into an owned `Canvas` and copies it to a softbuffer surface.
+
+- The canvas is the back buffer and always holds the complete current frame. softbuffer's buffer is never assumed to hold the previous frame: its `age()` says how many frames old its contents are (0 = unknown), and the bands changed in that many frames are copied; everything when the age is unknown or older than the kept history. Only the current frame's bands are passed as damage to `present_with_damage`.
+- `HISTORY` (4) frames of damage are remembered, newest first; `None` in it is a full frame. `Bands` are vertical bands `[y0, y1)` covering the full window width.
+- `bands_to_copy(age, current, history)`: `None` means copy everything. Cases tested: age 0 or a full frame copies everything; age 1 copies the current damage; age 2 (Wayland double buffering) copies current plus previous; a history that reaches a full frame, or an age older than the history, copies everything.
+- `stale`: the contents must be redrawn completely (size, font or padding changed). Top and bottom padding follow the first and last row (extend). The optional `dump` path writes every frame as PPM (debugging), via a temporary file and rename so readers never see a half-written file.
+
+### `crates/haetty-gui/src/run.rs`
+
+`haetty run` and `haetty log`: a command run quietly, its output kept in a run log, and the log read in parts.
+
+```text
+haetty run [--summary-lines N] -- COMMAND [ARGS...]
+haetty log [FILE] [--grep TEXT] [--lines A:B] [--tail N]
+```
+
+- `haetty run` runs COMMAND with an empty standard input. Its standard output and standard error go to a new log under `<state dir>/runs/`, in the order they arrive. The terminal gets the command's own exit code, the time, the log's path, the error and warning lines (the first ten, `ERROR_LINES_SHOWN`), and the last N lines (ten by default). Lines are cut at `SHOW_CHARS` (200) characters in the terminal; the log keeps them whole.
+- `haetty log` selects the lines that contain TEXT, the lines A to B (1-based, inclusive), or the last N of what was selected (the last 50 by default, `DEFAULT_LOG_TAIL`, when there is no selection). FILE is a path, or a name in the runs folder. Without FILE it lists the saved logs, newest first.
+- Retention: 14 days (`KEEP_DAYS`) and at most 50 logs (`KEEP_LOGS`); each run removes the older ones (`prune`).
+- A log is named `<13-digit time>-<pid>-<command>.log`; the time is milliseconds since the Unix epoch (`STAMP_LEN` 13).
+- A log holds what the command printed and its command line. A password or token that a program prints, or takes in its arguments, is in the log: keep that in mind before sharing one.
+- `looks_like_error` matches `ERROR_WORDS` (cargo, rustc, pytest and most tools) in any case.
+- `pump` reads a pipe line by line; the newline (and a carriage return before it) is not sent.
+
+### `crates/haetty-gui/src/selection.rs`
+
+Text selection (stage PX): ranges by session row number (`Scrollbar::dropped + offset + y`, so a range keeps its text while output pushes it up), word and line extension, and the text a range copies. No window state: rows come from a `Rows` source (the screen, else the daemon).
+
+- `Selection` keeps where the press was, where the pointer is and by what unit it grows. `span` is the anchor's own word or line (double or triple click), kept while the head moves.
+- `bounds` gives the first and last selected cells, both included. A press and release on one cell selects nothing (`is_empty`). `drop_before` shrinks the selection by rows dropped from the scrollback, or removes it when nothing is left.
+- `word` finds the word (or the run of one boundary character) across soft wraps; `line` the logical line, its rows joined by soft wraps.
+- `text`: rows joined by a soft wrap join without a newline; a hard line end loses its trailing blanks; a rectangle gives one line per row. `piece`: a blank cell is a space, a wide character's second cell nothing.
+
+### `crates/haetty-gui/src/sessionview.rs`
+
+The session browser (stage P4, DESIGN.md §2.1): Claude Code's conversations from their transcripts, grouped by project, most recent first. Grey only; nothing in it reaches the program. Bodies are never shown: the name (haetty's, Claude Code's, its generated title or the start of the first prompt) and numbers.
+
+- `Line` is a row as text, dim, strong, selected, and the dim host column's start and width in characters.
+- Where a conversation is now: `Open` (a tab of this window by index, or of another window with `None`), `Detached` (running in the daemon without a window, its session id), `Unintegrated` (a claude without haetty's integration in a tab of this window, stage PH, found by its project).
+- `parent` is the conversation that made this one (a worker's coordinator), when it is in the list. `host` and `as_of` (stage R4): another machine's conversation, and when that host's list was received (Unix ms) for a host without an open link, shown as `as of HH:MM` (`host_label`: `as of HH:MM UTC`).
+- Keys: `Open` goes to the conversation's tab or continues it in a new tab; `Fork` continues it as a new conversation (`--resume ID --fork-session`) in a new tab; `Diff` shows its last file change in the diff screen.
+- `agent_lines`: the agents a conversation started (`<transcript stem>/subagents/agent-*.meta.json`), their kind, newest first. `ago` gives "5m", "3h", "2d"; `count` gives 950, 12.3k, 4.5M; `home_short` shows the home folder as `~`. `set_items` keeps the selection on its conversation.
+
+### `crates/haetty-gui/src/settings.rs`
+
+The settings panel (DESIGN.md §2.4, §3.16): every key of `crate::config::SETTINGS` the panel shows, in groups, drawn over the screen area like the diff view. It keeps only its own state (group, selection, an edit, a list, a search, the messages). Values come from a `Source` and changes go out as `Effect`s the window carries out (`Win::settings_effect`): it never writes a file or touches a session itself.
+
+Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an on/off or a choice, ←/→ step a number, Enter edits (or opens the list of a choice, a theme, a font), typing a digit starts a number's input, `/` searches every group, `r` puts the selected key back to its default, Esc closes (or leaves the edit, the list or the search first). Mouse: a click selects (a group, an item; on a value it acts as Space or Enter), the wheel scrolls.
+
+- `Source::value` is the value in effect as the file writes it ("" = from the theme or the platform); `on_command_line` says the key was given on the command line, so the file's value would not apply.
+- `Effect::Set` sets a key (`None`: back to the default), applies it and writes the config file. `Preview` shows a theme as the theme list moves, writing nothing; `EndPreview` shows the theme in effect again after the list was left without a pick. `Update` (stage PU) is an update action the person chose, only from keys and clicks (`Win::settings_key` / `_click`).
+- The Updates group (DESIGN.md §2.4, §3.17): the window fills `UpdateView` in before each frame (`SettingsPanel::set_update`): current version, newer version and date, its CHANGELOG section, why it cannot be installed here (a dev build, no write permission, too old, no key), progress, installed-and-waiting version, the rollback version, the last check, what a restart would cut short, tabs that close and reopen, and a note after an automatic rollback. Updates comes first in the group order while a newer version is out.
+- Restart or Roll back needs a second press (`confirm`); with a permission question or a working worker open, the first press moves the selection to Later instead.
+- The release notes are read-only: arrows scroll, anything else leaves.
+- Layout: two columns when the width is at least `TWO_COLUMNS` (64); a narrower panel has a one-line group list (`group_line`). An open list shows below its item, or above it when there is no room (`list_place`).
+- `label` turns `window-padding-x` into "Window padding x". A font or theme name not in the list is offered as the typed name. `commit` takes an IME commit (Hangul in a font name, a search). `draw` returns the text cursor while typing.
+
+### `crates/haetty-gui/src/sidebar.rs`
+
+The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the right, the terminal's own background, a 1 px low-contrast line on its left, no boxes. Sections top to bottom: Lead (session, model and effort, context, limits, cost), Agents, Files, Workers, Log, and a footer (folder and branch, last update). A shell tab shows its folder, branch and git change summary, then the same Workers and Log. Greys only; an agent waiting for a permission answer gets the colour-9 `?`, usage at 80 % / 95 % the state colours of §2.2. Nothing blinks.
+
+- Every section folds except the Lead and the footer.
+- `Hit` is what a click on a sidebar row (or Enter on it in the overlay) does: open an agent's record, a worker's tab, a file's diff, write the answer to a worker's open `haetty ask` (`Answer`), the correction note line (`Note`, stage PL), the Lessons overlay, a task's summary file read-only (`Summary`), the session browser (stage P4), Connections (stage P5), Processes (stage TM).
+- `docked_cols`: the docked sidebar's columns (with its line), or 0: `sidebar = auto`, shown by the person, and a window of at least `min_cols` (and room for 40 terminal columns). Its inputs are the window and the settings only, never a tab or an event, so a tab's terminal size changes only when the person resizes the window or toggles it.
+- `SHOWN_DONE` (6) finished agents are shown before "+ N earlier". `TOOLS_SHOWN` (4) MCP servers are listed by name in the Tools section; the rest are counted (`tools_count`: "3 MCP · 12 skills").
+- Model fields: `root` is the folder as given (file paths under it are shown relative to it); `unintegrated` means `claude` runs in the tab without haetty's integration (stage PH, H1); `proxy_missing` (Windows, stage PW, W4): `haetty-headless.exe` is not beside `haetty.exe`, so shell tabs have no `claude` proxy; `host`, `bridged`, `status_only` (stages P6, R2, T1·P-R1) describe SSH and bridged tabs, the last meaning marks come from OSC 7501; `selected` is the keyboard selection, an index into the returned hits, drawn as `›` before the row.
+- The footer takes the last rows when the height allows; its last part keeps its room and earlier parts are cut on the left. In the Agents section a detail is cut from the left, so a file name's end stays; the tool's name stays.
+- `short_model`: `claude-haiku-5-5` becomes `haiku`. `inbox` is the inbox line of a Claude Code tab (stage PT). `git_line` shows a shell tab's git changes only inside a repository.
+
+### `crates/haetty-gui/src/tabnames.rs`
+
+A tab's own name (Ctrl+Shift+R), kept per session in the state directory (`tab-names.tsv`: the session id, a tab, and the name). A window that reattaches the session, or a new window that takes it over, shows the name again. `set` with `None` clears it; the name is a convenience, so a failed write is only logged.
+
+### `crates/haetty-gui/src/tabsets.rs`
+
+Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in the state directory, `tabs/<NAME>.tsv`. One line per tab in order, tab-separated:
+
+```text
+name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts
+```
+
+- `custom` 1: the name was given by the person. `claude_args`: the arguments a `claude` typed in a shell tab was started with, kept for resuming it (`haetty_cc::launch::kept`). `host` and `remote_session` (`remote_id`): a tab of another machine's daemon and its session there (stage R2). `ts`: the device's Tailscale address when that host was reached through the tailnet (stage TS); a reopen tries that way first. Older files lack the columns after `active`.
+- `claude_session` is a Claude Code session id (UUID), for `--resume`.
+- Args are joined with U+001F; tabs, newlines and backslashes in fields are escaped. A `#` header line says what the file is.
+- `last` follows the open tabs; when a window starts, `rotate_last` makes `last` into `previous` and its tabs are reopened after the requested one (config `restore-tabs = false` or `--restore-tabs false` turns that off).
+- Environment variables are never stored (DESIGN.md §3.6).
+- `CLOSED` (`closed`) holds closed tabs for "Reopen a closed tab", newest first, at most `CLOSED_MAX`; `push_closed` replaces an older entry for the same conversation, `remove_closed` drops a reopened one.
+- `save` writes atomically (temporary file and rename); an unchanged body is not rewritten.
+- `not_live` (DESIGN.md §3.8): the saved tabs not running in the daemon. A Claude Code tab is live when a live session has its conversation id; any other tab when a live session runs the same program with the same arguments (resume requests aside) in the same folder. Each live session counts for one saved tab.
+
+### `crates/haetty-gui/src/tailnet.rs`
+
+Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what the local `tailscale` command says (`status --json`: this machine's `BackendState`, the exit node in use and the devices that can be one) and the changes it can make: `up`, `down`, `set --exit-node=…`. Each change is shown on the screen's last row and run only by Enter, in a new tab, where a `sudo` password or a UAC prompt is the person's to answer. `ping` is a read and runs off the UI thread. Nothing of the admin console or the API: no approval, ACL, key expiry, tag, lock or login key.
+
+- `Tailnet::backend` is `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting` or `Running`; empty when the command could not reach the daemon. `exit_options` are the `ExitNodeOption` devices, by name.
+- `command`: `tailscale` on `PATH`; on Windows also `%ProgramFiles%\Tailscale\tailscale.exe`. `command_in` takes the `PATH` and `ProgramFiles` values as arguments.
+- `toggle` (what `u` arms): `down` while running, `up` otherwise, nothing while the daemon cannot be reached.
+- `denied`: the output asks for more rights than the user has (`tailscale up` without root or `--operator`); `after_change` then decides whether the next change is shown and run with `sudo`.
+- `ping` runs `tailscale ping -c 1 HOST`, blocking, at most 12 s; `ping_text` shows `ping: direct 3ms` or `ping: relayed (DERP sin) 45ms`.
+
+### `crates/haetty-gui/src/tailnet_setup.rs`
+
+`haetty remote tailnet-setup` (stage TS, decision 33d): a systemd user unit that starts this machine's `haetty daemon` at login, so the tailnet listener (`tailnet-listen`) runs with no window open.
+
+- It shows what it would do and runs only on a bare Enter, and only what belongs to the person's own user: the unit file under `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user` when set, `unit_dir`), `systemctl --user daemon-reload` and `systemctl --user enable --now`.
+- Machine settings such as `loginctl enable-linger` are printed as a step the person runs (`machine_steps`); haetty never runs them, and it writes nothing into the config file.
+- The unit's name is one per instance (`unit_name`), so a dev instance never touches the stable one's unit.
+- Windows (a Task Scheduler entry at logon) is not written yet.
+
+### `crates/haetty-gui/src/tasks.rs`
+
+Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the state directory (`key=value` lines, `\`, newline and tab escaped), the worktree made and removed with git commands only.
+
+- `prompt` is a worker's first prompt: the task, its briefing, its branch. `is_prompt_arg` separates a worker's start arguments from the task prompt (it is given once).
+- `flag_value`: a model or effort value, given to Claude Code as the argument of its flag: letters, digits and `. - _ : /`, up to 64 characters, not starting with `-`. Blank is no value.
+- `briefing_text` is the briefing in the first prompt and in the task's briefing file: title, scope, related files and when the task is done; a blank answer says so.
+- `worker_args`: the `worker-command` arguments with the task's model and effort (when it has them) in place of any the command already sets. Arguments only: no settings file changes. The palette's "New task" builds its worker tab from the same two steps (`app.rs`, `new_task`): the words of `worker-command`, then `worker_args`; the prompt is typed into the tab once.
+- `create`: a branch and a worktree beside the repository, the record, and the briefing file. The model and effort are checked before anything is made. The worker tab is opened by the caller.
+- `remove` is the person's cleanup: `git worktree remove` without `--force` (a worktree with changes is refused, and its briefing stays with it), then the task file. The branch stays.
+- A task file from before the optional answers has them blank.
+
+### `crates/haetty-gui/src/titlebar.rs`
+
+`decorations = integrated` (DESIGN.md §2.2, §3.12): haetty's own title row.
+
+- The tab-bar row is the title bar. With one tab it shows the window title, dim.
+- Window buttons are single-colour glyphs on the cell grid: dim, normal text colour under the pointer, close included (no accent).
+- Buttons sit on the side(s) GNOME's `button-layout` names; on the right when it cannot be read.
+- `layout` is the one function for drawing and hit testing; `edge_at` is the window-edge test for resizing.
+- `Button::glyph`: a filled square while maximized means "restore".
+- `ButtonLayout::default`: right side, minimize, maximize, close. `ButtonLayout::none`: no buttons (natively decorated window).
+- `ButtonLayout::parse`: GNOME's `org.gnome.desktop.wm.preferences button-layout`, e.g. `appmenu:minimize,maximize,close` or `close,minimize,maximize:`. Quotes are allowed; `appmenu`, `menu`, `icon`, `spacer` are ignored. `None` when there is no `:`.
+- `ButtonLayout::parse_xfwm`: xfwm4's `/general/button_layout`, e.g. `O|HMC`. One letter per button, `|` is the title (left of it the left side). `H` minimize, `M` maximize, `C` close; `O`, `S`, `T` are ignored. `None` when there is no `|`.
+- `is_xfce`: `XDG_CURRENT_DESKTOP` is a `:`-separated list, any case.
+- `read_system`: `HAETTY_TITLE_BUTTONS` (GNOME's syntax) when set, else the desktop's. On Xfce xfwm4's `button_layout` via `xfconf-query` (GNOME's key is unused there and keeps its default `appmenu:close`); then the settings portal via `dbus-send` (as winit's own Adwaita frame does); else `gsettings`. Each runs at most `timeout`; otherwise the default (right). Unix, not macOS.
+- `run`: runs a program without a shell and returns its stdout if it ends within `timeout`; a program still running is killed (it is our own child).
+- `BUTTON_W`: cells of a button (glyph plus a space on each side).
+- `layout`: one blank cell separates the buttons from the tabs on each side that has buttons.
+- `row`: tabs (two or more) or the window title (dim), and the buttons: dim, `g.strong` for the one under the pointer.
+- `edge_at`: `w` and `h` are physical pixels; `border` is the grab zone in pixels.
+
+### `crates/haetty-gui/src/tokens.rs`
+
+Tokens in the status panel (`token-status`, off by default): the totals of the active tab's Claude Code transcript and of each worker's, as the daemon of the tab's machine reads them (`Query::GetTokens`, stage R3). The window never waits for them.
+
+- `over_share`: percent 0 is off, never true.
+- `short`: `987`, `12.35K`, `4.56M`, `2.08G`.
+- `line`: the sidebar value after the label "tokens", e.g. `2.08G (new 20.10M) · hit 99.3 %`. "new" is input plus cache writes plus output (processed fresh); "hit" is the cache's share of the input side.
+
+### `crates/haetty-gui/src/tsway.rs`
+
+The tailnet way to a remote daemon (design/14 §14.14.5, stage TS).
+
+- A TCP connection to the device's first Tailscale IPv4 address on `tailnet-port`, then the usual `Hello`. The daemon asks tailscaled who the peer is and answers `Welcome` or `Refused` with a reason.
+- Nothing is sent before the person's Enter (or a tab set's reopen): no background probing of devices.
+- A way that is refused or does not answer within a few seconds gives way to the ssh bridge when the host has one (decision 33b).
+- `connect`: the connect waits `CONNECT_WITHIN`, the answer `ANSWER_WITHIN` (the daemon asks tailscaled before it reads the `Hello`).
+- `dial`: `connect` plus the remote daemon's running sessions, what a tab needs to attach.
+- `Failure::Refused` carries the daemon's reason; `Failure::NoAnswer` means nothing listened, nothing answered in time, or the connection ended before an answer.
+- `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe only.
+- `failure_text`: `refused by HOST: REASON` (a version refusal as the bridge says it, with both versions), else that nothing answered. `text_stops` tells whether such a text stops the retries.
+- `first` (decision 33b): the tailnet way for an online device with a Tailscale IPv4 address; else what the row did before (the ssh bridge for a host with `ssh-host.NAME.daemon = yes`, else a plain ssh tab).
+- `then`: after a failed tailnet way, the ssh bridge when the host has one, whatever the failure; else, for a device that did not answer (no haetty listener), the plain ssh tab; a refusal stays on the tab's line.
+- `host_mark`: `HOST`, or `HOST ts` (the `ts` dim) for a host reached through the tailnet.
+
+### `crates/haetty-gui/src/ui.rs`
+
+Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, the command palette and short hints, composed with the active tab's screen into one window grid that the painter draws like any terminal.
+
+- Neutral greys only (§2.2), mixed from the theme's background and foreground.
+- Exceptions: Claude Code's attention marks (theme colour 3 waiting for you, colour 9 `?` asks you, after ccx), usage near a limit in the status row (the same two), and the diff view's tints (colours 2 and 1).
+- `Greys::new`: `fg`/`bg` are the screen's default colours, `palette` is the theme's 0-15. `wait` is colour 3 (amber `●`, usage 80 % and over), `ask` is colour 9 (`?`, usage 95 % and over), `added`/`removed` are colours 2 and 1.
+- `tab_name`: Claude Code prefixes its title with a state glyph and a space ("✳ Claude Code", a Braille spinner while it works); one leading symbol plus a space is dropped. Empty gives the program's file name.
+- `fit_left`: cut at the start with `…` when longer than `w` cells.
+- `put`: wide characters take two cells; clipped at the row end; returns the column after the text.
+- `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the share once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
+- `tab_share`: equal shares of 6-32 cells.
+- `tab_bar`: ` 1 name ` per tab, all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only. The `/clear` hint needs room for it and a name.
+- `Palette` modes:
+  - `Rename`: the query is the active tab's new name.
+  - `Closed`: closed tabs, (name, details) each.
+  - `NewTask`: seven questions: title, description, scope, related files, model, effort (optional ones may be blank), then repository and base (`prefill` starts the last one; `answers` are the first six). `Palette::task_step`: Enter takes the answer and asks the next; the title is required.
+  - `HostTask` (stage R7): step one picks a host with `daemon = yes`, step two takes the title.
+  - `Message`: a message for the active worker.
+  - `Answer` (stage PT): the person's answer to a session's `haetty ask`.
+  - `Tasks`: tasks whose worktree can be removed. `Agents` (stage PH, H3): every tab's agents.
+  - `Note` (stage PL): step 0 the note (`about` names the attached candidate), step 1 its group from `groups` or a new name; Tab marks an incident. `Group`: another group for lesson `id`.
+  - `NameConversation` (stage P4): haetty's own name for a conversation.
+- `Palette::matches`: actions whose label contains every word of the query, any case.
+- `Palette::draw`: one overlay (§1.3) over `grid` rows `top..`. A long query keeps its end (the cursor) in view; the right-hand text takes at most half the row and keeps its end (a folder's last parts).
+- `pct`: fixed width (`  7%`, ` 42%`, `100%`) so the row does not shift.
+- `status_row_with`: Claude Code's status row (bottom, Claude Code tabs only): context, rate limits, cost, files changed with the diff key, and "esc to interrupt" while it works (Claude Code hides that hint when a status line is set). Greys; amber/red only at 80 % / 95 %. Before Claude Code has sent anything (`None`) the row is blank on the terminal's background: it is reserved (its arrival must not resize the program, DESIGN §3.10) but shows nothing. `saving` adds a dim mark (`saving-mode`).
+- `GEAR`: `⚙` with VS15 (text presentation); `≡` where the fonts have no single-colour ⚙ (DESIGN.md §2.4; `Win::gear`).
+- `status_row_gear`: keeps the last two columns free for the settings button; items are cut first, the button never moves.
+- `Gear`: dim, normal under the pointer; over a program's cell it keeps that cell's background.
+- `when`: shown in UTC, marked (no platform UTC offset without a dependency). Civil date from days since 1970-01-01 uses Howard Hinnant's algorithm.
+- `fit_link`: the scheme and host stay whole, the rest is cut in the middle (its end, often a file name, stays); controls show as U+FFFD.
+- `link_row`: the target over a whole row, dim, shown before it can be opened (Ctrl+click) since text and target may differ. `note` (why a click did not open it) follows the target, which keeps its width or half the row when longer.
+- `hint`: one short hint over the bottom row, right-aligned, dim (§2.2: no pop-ups).
+- `Compose`: `top` chrome rows (tab bar) above the tab's screen, then overlays. The cursor moves with the screen; while the palette is open it sits in the query line. `diff` hides the cursor. Cells that are the program's come from the screen; every other cell is haetty's and gets `CellFlags::HAETTY_UI`, including cells the palette and hints changed. Over a program's cell a button keeps the background.
+
+### `crates/haetty-gui/src/updatecli.rs`
+
+Command lines of the updates (stage PU, DESIGN.md §3.17):
+
+- `haetty update --check [--json]`: asks the release server once and prints what it found. No command line downloads, applies or rolls back an update: only the person's input in the settings panel does.
+- `haetty install-layout put|activate|list|prune …`: the installed layout (`haetty_update::layout`), the engine of `tools/install-stable.sh`, the same code the in-app update uses. It never downloads anything.
+- `haetty release-manifest …`: writes a release's `manifest.json` for `tools/release.sh`.
+
+`guard`: a test (`HAETTY_TEST_TMP` or `HAETTY_RUN` set) may only write inside its run directory. `check`: one request, or none with `update-check = false`.
+
+### `crates/haetty-gui/src/updater.rs`
+
+The window's updater (stage PU, DESIGN.md §2.4, §3.17): one background thread that checks, downloads and installs when asked and reports back through the event loop (`UserEvent::Update`). It never runs the network on the window's thread, so a slow or absent network changes neither the start nor a key's way to the screen.
+
+- Automatic checks: 30 s after the window opens (`FIRST_CHECK`), then once a day (`state::Check`); only for an installed build of the stable instance with `update-check` on. Never a dev instance, a cargo build or a test run (`HAETTY_TEST_TMP`), unless a test build (`update-test` feature) is asked to with `HAETTY_UPDATE_TEST=1`.
+- `HAETTY_UPDATE_TEST_FIRST_MS` shortens a test build's first wait; that check runs whatever the daily schedule says (`scripts/e2e/update.sh`).
+- A download starts only from the person's press in the panel.
+- The release URL's query (download tokens) never reaches the log.
+- `dir`: `<state>/update/`. `my_name`: this version's name in the start guard, its version folder or `single`.
+- `Updater::confirm_at`: a new version's first start is confirmed at this time (`state::CONFIRM_AFTER`). `Updater::note` is set after an automatic rollback.
+- `start_guard`: at start, before the window. Returns whether to watch this start, or rolls back and starts the version before in this process's place (it does not return then). The window marks that this version got as far as its window while it is made.
+- `relaunch`: starts `launcher` with this process's arguments in its place.
+- `launcher`: the link of a versioned install (it follows updates), else this executable.
+- `restart_after_close` ("Restart now", after the window closed): waits for this instance's daemon to end (its sessions are closed; it exits 10 s after the last window), starts the new version detached and watches it for 20 s. If it ends that soon, the link goes back to `previous` and the version before starts instead (it shows why). The daemon is watched by PID: a connection to ask would keep it busy and never idle.
+- `old_daemon_note`: for a new window that met an older daemon (protocol mismatch): how many sessions it still runs, asked through the version before's own `status --json` when installed beside this one.
+- `Detach`: a started window is its own process group on Unix (it outlives the process that started it).
+
+### `crates/haetty-gui/src/wait.rs`
+
+`haetty wait`: waits for one thing and prints one line about it (stage G3).
+
+```text
+haetty wait pid PID
+haetty wait file PATH --contains TEXT
+haetty wait file PATH --changed
+haetty wait screen SESSION --contains TEXT
+haetty wait event SESSION --stop
+haetty wait event SESSION --permission
+haetty wait worker ID|any [--until STATES]
+```
+
+- `pid`: the process ends (Linux: `/proc`; Windows: the process handle; other systems unsupported).
+- `file --contains`: the file has TEXT, counting from its start (text already there is found).
+- `file --changed`: the file appears, or its size or time changes.
+- `screen`: an observable tab's screen has TEXT, now or later.
+- `event --stop`: an observable tab's turn ends (Claude Code's Stop or StopFailure hook), after the wait starts.
+- `event --permission`: an observable tab asks for a permission answer (attention `Ask`), now or after the wait starts.
+- `worker`: a task's worker state (`haetty workers`) changes, or is one of STATES.
+- Exit codes: 0 condition holds; 124 (`EXIT_TIMEOUT`, as `timeout(1)`) when `--timeout` (600 seconds by default) passes first; 3 (`EXIT_NOT_OBSERVABLE`) when the tab is not observable (screen and events are for observers only, as `haetty screen` and `haetty events`); 1 on another error, a tab without Claude Code's integration (no turn events), or a session that exits or is closed before the event; 2 for a bad command line.
+- File, process and screen waits look again every 200 ms (`POLL`). Event waits are streamed by the daemon as events are written, so they never read the event log again; `watch_events` uses cursor `u64::MAX` so nothing written before now is sent.
+- `Cond::parse`: the command line has no `--timeout` in it (the caller takes it out).
+- `FileText`: reads the file piece by piece as it grows; keeps the last `text` bytes as `tail` because a match may start there; a file replaced or truncated is read again from the start; `complete_len` holds back bytes of a UTF-8 character the writer has not finished.
+
+### `crates/haetty-gui/tests/bridge.rs`
+
+`haetty bridge` (stage R1, design/14 §14.4-§14.5, §14.9).
+
+- In process over two pipes (no ssh), then through an isolated sshd on 127.0.0.1 whose "remote" is a second haetty instance with its own socket, state and `HOME`: attach, input, a 2000-row firehose, the remote login's environment for new sessions, `--observe` refusing Control, Report refused, a client of another protocol version refused with both versions, and no ssh started for a host without `ssh-host.NAME.daemon = yes`.
+- The person's real `~/.ssh` is never read: ssh gets `-F` and every file it needs is in the run folder.
+- Both platforms, without ssh: the daemon's endpoint under the bridge (Unix socket; Windows named pipe: a write beside a waiting read, a shutdown ending a waiting read, either end's close ending the other); a stand-in daemon shows what the bridge puts into the `Hello` and that every byte value passes both ways unchanged, through `serve` in process and through the program on pipes (Windows: console build and a windowed one, as the release build is).
+- Windows: the sshd part is `through_the_test_sshd_on_windows`, run by `scripts\e2e\windows\bridge.ps1`, which owns the test sshd (Git for Windows' MSYS sshd) and hands it over in `HAETTY_TEST_SSHD_*`; without them it prints one SKIP line. `remote_check_starts_ssh_with_a_console_without_a_window_and_ends_with_ssh_s_line` checks that `haetty remote check` starts ssh without a console when it has no console window.
+- `hello_of_24`: a protocol-24 `Hello` (0.7.x, no `via`) as postcard writes it: variant 0, the magic, version 24, `Control`, "old".
+
+### `crates/haetty-gui/tests/cmdline.rs`
+
+The exit code and line of a command line that cannot be used, from the real executable (the PW3 merge's `16dee2f`). Every command line is one the parser refuses, so nothing connects, starts a daemon or opens a window. On Windows a release `haetty.exe` is a GUI-subsystem program (a debug build's is a console program); the test prints which one it ran.
+
+### `crates/haetty-gui/tests/common/mod.rs`
+
+Shared by the integration tests that run a real `haetty daemon` on Linux and Windows (T5): the binary, an endpoint, the daemon, and process queries (alive, threads, children) without extra dependencies (`/proc` on Linux, PowerShell / `tasklist` on Windows).
+
+- `bin`: `HAETTY_TEST_BIN` when set (a Windows test executable built in WSL carries a Linux path in `CARGO_BIN_EXE_haetty`), else the one cargo built.
+- `proxy_layout` (Windows): `dir\exe` holds the test's `haetty.exe` and beside it `haetty-headless.exe`, so a daemon started from it makes the claude proxy folder of shell tabs (only with `haetty-headless.exe` beside its executable). Both are hard links (or copies) of the debug `haetty.exe`, a console program that runs the same `haetty_cc::proxy::main` when started as `claude`.
+- Windows windowed program: a link to one copy per test run of the console build with the PE subsystem field set to 2; a windowed build under test (`HAETTY_TEST_BIN`) is linked as it is. A console program has subsystem 3.
+- `ended`: after `within` the child is stopped (by its handle) and `None` is returned.
+- `endpoint`: a socket in `dir/rt` (0700) on Unix, a named pipe on Windows. The daemon writes Claude Code settings files into `dir/rt`.
+- `TestDaemon`: when the test ends, also by a failed assertion, a daemon still running is ended with its sessions; one left behind keeps its sessions' programs and, on Windows, the handles the test run's output goes to, so the run never ends (PW4's record, "For kramers" 10).
+- `close_sessions`: closes every session and waits until the daemon has none and their programs and everything those started have ended. Call it before killing a daemon: on Windows a session's programs and console host stay behind when the daemon is killed, and a session leaves the list before its console is closed.
+- Windows process table: a PID alone names a process only for a moment (Windows reuses an ended process's PID), so two readings are the same process only with the same start time; a process naming an older, ended process of the same PID as its parent is no child.
+
+### `crates/haetty-gui/tests/completions.rs`
+
+`haetty completions SHELL` driven by the real shells: bash on Unix (the completion function called as bash would), PowerShell's `TabExpansion2` on Windows. Skipped when the shell is missing. `CASES` maps words typed so far (the last being completed) to expected candidates. Uses pwsh 7 when there is one; Windows PowerShell 5.1 calls no native completer for a bare `-` / `--` (its own limit), so that case is skipped.
+
+### `crates/haetty-gui/tests/daemoncrash.rs`
+
+A daemon that dies (killed by its own PID, stage S4): the client notices (`is_lost`, then `Exited` for every session it shows) and the sessions' programs, the child and a grandchild, end with it so no orphan keeps running. Real `haetty daemon` binary in a test run directory. Linux (SIGKILL; the closed PTY hangs the programs up) and Windows (TerminateProcess; the pseudo console closes), T5.
+
+### `crates/haetty-gui/tests/daemonkill.rs`
+
+Windows: what a killed daemon leaves of its shell tabs. Counterpart of `scripts/e2e/daemon-kill-shells.sh` without a window.
+
+- A daemon started from `common::proxy_layout` runs a cmd tab, a Windows PowerShell tab and a Git Bash tab; each starts a background program and `claude`, typed at its prompt, which goes through the proxy to a fake real claude that starts a child. The daemon is ended by its PID and nothing below it may stay: shells, background programs, proxied claudes, their children, console hosts.
+- Rows that stay (`docs/history/2026-12-04-pw3.md`, "A killed daemon"): a client that goes leaves sessions and programs; a closed session ends what its console holds and leaves what left that console, also when the daemon then exits by itself; a new daemon on the same pipe and state folder runs sessions again.
+- One row changed with the job: a program that asks to leave it (as the daemon of another instance does) is refused, starts inside it and ends with a killed daemon. The second test checks that a program with a console of its own outlives its tab when the tab is closed but ends with a daemon killed while its tab is open.
+- `type_until`: types `line` at the prompt until `file`, which the line writes, exists; a shell still starting drops what is typed.
+- The leaving program is run by the test above as a tab's program (`LEAVE_ENV` names the file for its answer); alone it does nothing. Its flags and second try are `haetty_proto::client::spawn_daemon`'s.
+
+### `crates/haetty-gui/tests/handles.rs`
+
+Windows: sessions leave no handles behind in a real `haetty daemon`. Each session has a job object for its programs and the daemon holds its only handle: while sessions are open the daemon has one job object more per session; after hundreds opened and closed (a third waiting, a third printing, a third already ended) its handle count is back near the start and it holds no job object more than before. `three_thousand_sessions_leave_no_handles` is the long form (`-- --ignored`; `HAETTY_TEST_SESSION_ROUNDS` rounds of three sessions, default 1000).
+
+### `crates/haetty-gui/tests/ide.rs`
+
+haetty as Claude Code's editor (DESIGN.md §13.9, stage P3c): a real `haetty daemon`, a fake `claude` that records its `CLAUDE_CODE_SSE_PORT`, and the test as Claude Code on the WebSocket, as Claude Code 2.1.329 speaks it. Proposals reach a Control client and are answered only by a person's input; the lock file lives as long as the session. The fake claude is a sh script on Unix, `haetty_testkit::fake::named` on Windows (daemon from `common::proxy_layout`).
+
+- `profile`: a Windows profile folder needs `AppData/Local`; a program that asks Windows for its local profile (PowerShell, for its module cache) otherwise gets an empty path and writes relative to its working folder.
+- `assert_private`: the lock file is this user's alone: mode 0600, or on Windows one access entry (full control, not inherited).
+
+### `crates/haetty-gui/tests/instances.rs`
+
+Instances (DESIGN.md §3.9): a stable and a `HAETTY_INSTANCE=dev` daemon (real binary) run at the same time without touching each other: separate sockets, state directories, sessions, event logs; ending one leaves the other serving; `status` follows `HAETTY_INSTANCE`. On Windows the two daemons are two instances named after this test process: the pipes of the stable instance and of `dev` carry only the user's SID, so they are the person's own wherever the folders point. Their names are compared and never opened. `names` checks every name an instance goes by against the folders under `tmp`; its config folder is its own too (the settings panel writes only `config_dir()/config`).
+
+### `crates/haetty-gui/tests/mcp.rs`
+
+`haetty mcp` (stage P5) against a real daemon, used as an MCP client uses it: every tool; a session whose observing is off that no tool shows or names; no tool that types; bad requests; fuzzed input (each line gets at most one answer, every answer is a JSON-RPC object, none names the hidden session, the server keeps running); a cancelled call; `mcp install` / `uninstall` showing and running Claude Code's own command.
+
+### `crates/haetty-gui/tests/mcp_install.rs`
+
+Windows: `haetty mcp install` / `uninstall` (stage P5's Windows lines, PW4), with a recording fake claude first on `PATH` (never the real one).
+
+- The line `--print` shows is pasted into cmd, Windows PowerShell 5.1, PowerShell 7 and Git Bash (each hidden) and must start claude with the same arguments in all, also when haetty's path has a space or Hangul.
+- Enter runs `claude.exe` and an npm-style `claude.cmd` with those arguments.
+- The program named is the `haetty.exe` on `PATH` behind the install's `current` junction, never a `\\?\` path.
+- In a tab (the proxy folder's console `haetty.exe` in a terminal of its own, no window) Enter reaches the question.
+
+### `crates/haetty-gui/tests/mcp_stdio.rs`
+
+Windows: `haetty mcp` started the ways an MCP client and a person start it (stage P5's Windows lines, PW4). The release `haetty.exe` is a windowed program (PE subsystem 2) with no console of its own; a client hands it pipes, a shell hands it files. Checked for the console build, a windowed one (`common::windowed_at`) and the proxy folder's console `haetty.exe` (`haetty-headless.exe` forwarding to the windowed one, when built beside the program under test):
+
+- every line written ends with one `\n` and holds no `\r`;
+- bytes are UTF-8 whatever the console's code page;
+- a request ending in `\r\n` is answered;
+- a folder named in Hangul comes back as given.
+
+Shells run hidden; what PowerShell's own pipeline makes of the bytes is printed, not judged. `PS_SETUPS`: a Korean console left as it is, the usual two UTF-8 lines (in Windows PowerShell 5.1 they put a byte order mark before the first line sent), and UTF-8 without the mark. A request file saved by Notepad or by 5.1's pipeline once `$OutputEncoding` is UTF-8 starts with a byte order mark.
+
+### `crates/haetty-gui/tests/messages.rs`
+
+Messages between sessions (stage PT, DESIGN.md §8.6), end to end: a real daemon, the real `haetty hook` reporter, fake `claude` programs that record every byte they read. Checked on the bytes that reach the program: nothing while a permission question waits or before a turn ended; one whole paste and one Enter after; nothing after a cancel or "Stop messages"; an Observe client cannot send; an ask is answered without a paste. The fake reads a raw terminal on Unix (python3) and each key through the pseudo console on Windows (`[Console]::ReadKey` in a `haetty_testkit::fake::named` claude.exe). The handoff test covers `haetty handoff --to new-window` without a window (refusals, the request the session gets) and `--to new-tab` (the summary's copy, the task with `session` and `parent`, the detached session); the state folder's name has a space and Hangul.
+
+### `crates/haetty-gui/tests/migrate.rs`
+
+Migration from the former name (DESIGN.md §3.9), real binary: the old config file and tab sets are copied when haetty has none (originals stay, an existing haetty file is never overwritten); a running daemon of the old name is reported and left alone (played by this binary with its own directories so it migrates nothing). The daemon runs the same migration as the GUI. On Windows it all happens in an instance named after this test process: the stable instance's pipes (`haetty-<SID>`, `ccterm-<SID>`) are the person's own wherever the folders point.
+
+### `crates/haetty-gui/tests/observe.rs`
+
+The observe-only interface (DESIGN.md §6.1) against a real daemon:
+
+- a session nobody allowed is invisible (screen denied, no events); an allowed one is visible;
+- an Observe connection cannot type, resize, close or change observability; a Control connection cannot use the observer's requests;
+- following the event log delivers only allowed events, also through `haetty events --follow --json --since CURSOR`;
+- a cursor continues where it stopped, also across a daemon restart (what was allowed in the old run is not shown by the new one);
+- `bridged`: a connection as `haetty bridge` makes it, `Hello` with `via: Bridge` and the bridge's environment.
+
+### `crates/haetty-gui/tests/orchestrator.rs`
+
+The orchestrator's safety boundary (DESIGN.md §8.4), end to end: a real daemon, the real `haetty hook` reporter, a fake `claude` that records every byte it reads, and `haetty_cc::orch::send`, the only way the orchestrator writes to a worker. Checked on the bytes that reach the program. Linux uses python3 in a raw terminal (not `stty raw; cat`: uutils coreutils 0.8.0 `cat`, Ubuntu 26.04, forwards the first read from a raw terminal and then nothing more); Windows (T5) uses a copy of powershell.exe named claude.exe reading keys with `[Console]::ReadKey` through the pseudo console.
+
+Sequence checked: nothing reported yet is held; a hook run (SessionStart) is held; a running turn is held; a permission question is held and the daemon refuses program input even with a stale caller view, while the person's own key still reaches the program; after the answer and the turn's report, one paste and one Enter; the next turn is held again. The orchestrator source (`haetty-cc/src/orch.rs`) cannot send as the person.
+
+### `crates/haetty-gui/tests/permission.rs`
+
+The permission question reaches the daemon before Claude Code can show its dialog (DESIGN.md §3.13): PermissionRequest is a synchronous hook, so Claude Code waits for `haetty hook PermissionRequest` to exit, and the hook exits only after the daemon has handled the report. The real binary runs the hooks in Claude Code's order with fake JSON and the daemon's state is read right after each hook ends. Fake Claude Code: a sh script on Unix, a copy of powershell.exe named claude.exe on Windows (`haetty_testkit::fake`).
+
+- Order for a Bash call needing permission: PreToolUse (all tools, asynchronous), PermissionRequest (synchronous), dialog. A late asynchronous PreToolUse does not clear the question. A person's key clears the mark at once; a tool's end does not end the turn, the turn's end does. Edit tool: synchronous PreToolUse with its file copy.
+- K1 follow-up (P1b, approved scope): a Stop or StopFailure that started after the question opens the input hold without a person's input; a mouse button press (not motion, release or wheel) clears the mark; a program's click is not the person's; a right press answers another dialog. `taken` says whether the daemon took a message (`Denied` while input is held, K1).
+- Stage R2 (STAGES "R, T and D"): a remote tab's window speaks to the remote daemon through `haetty bridge`; the remote daemon holds the input and the `Origin` travels in the protocol.
+- Stage PH, H1: a shell tab with the integration gets the proxy folder first on `PATH` and the session's settings file; a Claude Code started there reports like a Claude Code tab's, and its SessionEnd makes the tab a shell tab again; a second claude is a Claude Code again. Windows proxy folder: `claude.exe` and `haetty.exe` there are `haetty-headless.exe` (stand-in: a hard link of the debug console `haetty.exe`).
+- Stage PH, H2: `GetClaude` (the agent table) and `GetSessionLog` (derived event-log lines); an observe-only client gets them only for an observable session.
+- Stage PI, I2: while the docked sidebar has the keyboard (Ctrl+Shift+E) the window sends the tab nothing; the sidebar's read-only queries leave the question's mark and the input hold as they were.
+- Stage PD: while a permission question shows an edit block the window reads the patch (`GetPatches`) to redraw it; that opens no hold.
+
+### `crates/haetty-gui/tests/procs.rs`
+
+Linux only. The processes of a session (stage TM, design/16 §16.5) against a real daemon: the tree and the marker find a child that left the tree; Observe gets only observable sessions and no command line; `EndProcess` is the person's alone, checked again by the daemon, SIGTERM first and SIGKILL on a second request.
+
+### `crates/haetty-gui/tests/proxy.rs`
+
+The `claude` proxy (stage PH, H1): haetty started under the name `claude` from the proxy folder runs the real claude with the same arguments plus the session's `--settings`, only when a person runs a conversation in a terminal. A fake real claude records its pid, the recursion marker, its `PATH` and arguments, one per line, and exits with 7. Terminal: `script`'s on Unix, a ConPTY session on Windows, where the proxy is the test's `haetty.exe` under the name `claude.exe` (a daemon's proxy folder holds `haetty-headless.exe`, which runs the same `haetty_cc::proxy::main`).
+
+- Not injected: non-interactive, a subcommand, not a terminal, integration off, inside a proxied claude. The run has no session id, so the proxy reports to no daemon.
+- Unix: the merged settings file has mode 0600 and the real claude replaces the proxy (`exec`: same pid, so signals and exit code are its own). Windows has neither a mode nor `exec`: the real claude is the proxy's child; arguments and exit code are checked.
+- The proxy never finds itself: a `PATH` with only the proxy folder has no claude.
+- Windows: the resume arguments the proxy reports come from Report only and reach the Claude Code state; on Unix `tests/daemon.rs` of haetty-daemon checks that with a daemon inside the test process.
+
+### `crates/haetty-gui/tests/remote_queries.rs`
+
+What a remote tab's sidebar asks (stage R3, design/14 §14.6) is answered by the remote's daemon and not this machine's (stage PW5, item 15): two `haetty daemon` processes, each with its own state, Claude Code folder and repository (different task records, MCP servers, lessons, git changes), the remote one reached through `haetty bridge` on its pipes, as `ssh HOST haetty bridge` would (no ssh; the test sshd's route is `bridge.rs`'s). Each sidebar query and the diff overlay is asked of both and each side answers its own.
+
+### `crates/haetty-gui/tests/sessions.rs`
+
+Windows: `haetty sessions --json` over made-up transcripts in a `.claude` folder in the run directory (the PW3 merge's `daf2d50`, never run on Windows).
+
+- A transcript that names no folder is listed in the project of its transcript folder's newest conversation (drive path, Hangul folder, UNC path); alone in its folder it keeps the folder's name.
+- Which `.claude` is read when `HOME` (Git Bash sets it, and Claude Code's shell on Windows is Git Bash) and `USERPROFILE` differ: `haetty sessions`, `haetty tokens` and the daemon's Connections and conversation list all take `CLAUDE_CONFIG_DIR`, else `USERPROFILE`'s (the documented `~` of Claude Code on Windows), and `HOME`'s only without a `USERPROFILE`.
+- Which one Claude Code itself uses when the two differ is not known from a run here.
+
+### `crates/haetty-gui/tests/shell.rs`
+
+Shell integration (DESIGN.md §13.8, stage PI): a zsh or bash shell tab keeps the `claude` proxy folder first on `PATH` after the person's own startup files, which zsh and bash read once each in their own order. A real `haetty daemon` runs real shells in isolated homes whose startup files log their names; a fake `claude` and `haetty` sit in `~/.local/bin`, which the startup files put first. A missing zsh or bash fails the test. The zsh test is Unix only (a daemon makes no zsh startup folder on Windows); on Windows the bash test runs Git for Windows' bash in a daemon from `common::proxy_layout`, and the fake `claude` is a `haetty_testkit::fake::named` program.
+
+- zsh cases: plain `.zshrc`; integration off (same files, same order); a shell command with arguments is left alone; the person's own `ZDOTDIR`; a `.zshenv` that sets `ZDOTDIR`; no `.zshenv`; a `.zshenv` that writes the whole `PATH`; framework hooks (add-zsh-hook, a hook that moves itself last at every prompt, as powerlevel10k's instant prompt does) leave the proxy first.
+- Known limit: a `.zshrc` that empties `precmd_functions` removes the hook too (the sidebar then names the claude that runs without the integration).
+- `proxy`: beside the daemon's socket, on Windows in `run` of its state folder (a pipe has no folder). `posix`: Git Bash's form on Windows, `/c/a/b` for `C:\a\b`.
+
+### `crates/haetty-gui/tests/tailnet.rs`
+
+Unix only. Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `haetty daemon` (dev instance in a test run folder, settings in a config file there) listens on 127.0.0.2; a fake LocalAPI (a Unix socket answering `status` and `whois` from fixtures chosen by the peer's address) stands for tailscaled; each client binds a source address of its own (127.0.0.3 and on), so one address is one kind of peer. Never a real tailscaled.
+
+### `crates/haetty-gui/tests/tailnet_setup.rs`
+
+Unix only. `haetty remote tailnet-setup` (stage TS, decision 33d): shows the unit and the commands and runs them only on a bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked; the home is the test's own.
+
+### `crates/haetty-gui/tests/threads.rs`
+
+Sessions leave no threads behind (stage S4 added a PTY writer thread per session): 60 sessions opened and closed in a real `haetty daemon` (a third whose program floods terminal queries and never reads its input, so the writer may sit in a blocked `write`; a third still printing; a third already ended), and the daemon's thread count returns to where it was. One session is opened and closed first so lazily started threads count in the baseline. Linux and Windows (T5): on Windows up to 3 more threads are allowed (the system's pool threads; a leak would be 20 or more).
+
+### `crates/haetty-gui/tests/update_paths.rs`
+
+Stage PU (U4): an update is downloaded, applied, restarted into or rolled back only by the person's keys and clicks in the settings panel. The test reads the source: the update actions run only from `update_effect`, which only `settings_effect` calls, which only the panel's key, text and click handlers (`settings_key`, `settings_click`, `settings_text`) call; those are reached only from winit's keyboard, IME and mouse events (`Origin::Human`); `restart_req` is set only by `update_effect`; the daemon protocol (`haetty-proto/src/wire.rs`) has no update message; the command line only checks.
+
+### `crates/haetty-gui/tests/wait.rs`
+
+`haetty wait` against a real daemon (stage G3).
+
+- A session the person allowed to observe ends a screen wait when the text is on it (exit 0).
+- A session nobody allowed exits 3 at once, not after the timeout.
+- A wait that never sees its condition exits 124.
+- A session without Claude Code's integration has no turn events: exit 1 at once.
+- Event waits (turn end, permission ask) use the hooks of a session with Claude Code's integration (a fake `claude` program, Unix only), sent by a `Report` client as `haetty hook` does. Each hook has a later time than the one before so a Stop after an Ask is not taken as older. A wait sees only events from its start, so hooks go on until it has seen one; an Ask already present when the wait starts counts at once.
+
+### `crates/haetty-gui/tests/worker.rs`
+
+Windows: the worker `worker-command` names, started by `haetty task new` and `haetty handoff` on a real daemon (the PW3 merge's `16dee2f`, never run on Windows): a quoted program path with a space and Hangul, then arguments, one with a space. The worker is npm's form (`claude.cmd`, a batch file handing `%*` to the program beside it) and the native form (`claude.exe`); the program records the arguments and the folder it got. A batch file's line cannot hold a line break, so through `claude.cmd` the prompt arrives with a space for each run of them, whole; `claude.exe` gets it as written.
+
+- `given`: the session's arguments as `through` hands them on, then the settings file the daemon adds for a program named claude.
+- Network path (`\\server\share\folder`) as a session's folder and a task's repository, using this PC's own share of the drive (`\\localhost\C$\a\b`) when reachable without a question (else the test says so and checks nothing). `cmd.exe` takes no network path as its folder, so the program behind a batch file starts in Windows' own folder unless the person turned that check off. Through the administrative share a folder made by a non-administrator is owned by the Administrators group, which git refuses; the test sets `safe.directory` for this test's programs only.

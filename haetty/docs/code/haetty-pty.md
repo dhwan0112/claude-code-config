@@ -1,0 +1,98 @@
+## haetty-pty
+
+Pseudo-terminal layer for haetty: one interface (`spawn`) over two very different OS facilities.
+
+### `crates/haetty-pty/examples/close_race.rs`
+
+A measurement on Windows of what a console closed in its session's first moments leaves behind (stage PW5's record). The gates build it and never run it.
+
+```text
+cargo run --release -p haetty-pty --example close_race --target x86_64-pc-windows-gnu -- \
+    [RUNS] [DELAYS_MS] [WAIT_MS] [each]
+```
+
+- For each delay of `DELAYS_MS` (comma separated; default `0,5,10,12,15,20,25,30,40,50,75,100`) it starts `cmd.exe /c "ping -n 60 127.0.0.1 > nul"` in a session `RUNS` times (default 10), on Windows' own console host and then on the embedded one. It closes the session's console that long after `haetty_pty::spawn` returned, the way haetty closes a session: a thread reads the output to its end, the input's end goes, the console closes and the session gives its job up.
+- `WAIT_MS` (default 1000) after each close it looks at what is there.
+- One row per host and delay: `latest ms` (the latest a close really came), `took ms` (the longest a close call took), then the closes by what they left:
+  - `ended`: the program was ended by its console's close (0xC000013A), nothing stays;
+  - `not started`: the console was gone before the program had connected to it (0xC0000142), nothing stays;
+  - `close lost`: the program still runs;
+  - `child left`: the program ended, and a program it was starting or the console host stays;
+  - `other`: another exit code, nothing stays.
+- `each` adds one line per close and names every process that close left, by PID and start time (a FILETIME number).
+- What a close left is ended before the next session starts, through handles this program holds: the session's program, then what that started, then the console host if it has not left by itself within 3 s. The last lines say how many were ended and whether anything this run started still runs (exit code 1 then).
+- A run cut off during a session leaves nothing (the session's job ends it); cut off while a lost close is looked at, it leaves that close's programs (measured once: its `cmd.exe` ended by itself 55 to 60 s later).
+- It sets `SEM_FAILCRITICALERRORS` in its own error mode, which the session's programs inherit, and refuses to run without it: a program that fails to start then ends with 0xC0000142. Under an error mode without the bit (a haetty started from Explorer) that program waits behind a system "Application Error" dialog instead; this program never shows that dialog and does not measure it.
+- The embedded console host is written to this run's test folder (`HAETTY_TEST_TMP`, default `%PUBLIC%\haetty-test`), never to an installed haetty's.
+- It measures the PTY layer's close in a session's first moments: a close that haetty-core or the daemon holds back, and a program started later in a session's life, are not in it.
+
+### `crates/haetty-pty/examples/console_inherit.rs`
+
+A measurement on Windows (stage PW5's item F1, the record): whether a program that `std::process::Command` starts while `Console::start` starts its own keeps that program's pipes open after it has ended. The gates build it and never run it.
+
+```text
+cargo run --release -p haetty-pty --example console_inherit --target x86_64-pc-windows-gnu -- [MODE] [ROUNDS]
+```
+
+- `MODE` is `race` (the default), `lock` or `none`. Three threads start `PING.EXE -n 2 127.0.0.1` (about a second) through `std::process::Command`, without a window, each keeping at most eight running (`none`: no threads).
+- `ROUNDS` times (default 2000) the main thread opens a console on Windows' own host, starts `PING.EXE -n 30 127.0.0.1` on it, ends that program by its handle and reads its standard output. A round is late when that output has not ended one second after the program was gone.
+- With `lock` every start of either kind takes one mutex, so none happens inside another.
+- The last line names the mode, the rounds, the threads' starts, the late rounds, the rounds whose output had not ended 16 s after, and the latest end. Exit code is 1 when a round was late. It writes no file.
+- After the last round, what it started has ended when it returns. An error (exit code 3: no console, a program not started, or one not gone 10 s after its end) returns at once; the threads' `PING.EXE`s (about a second each) and a program that was not gone (up to 30 s) are left to end by themselves.
+
+### `crates/haetty-pty/src/lib.rs`
+
+- Unix: a classic PTY pair (via `portable-pty`). Bytes pass through unchanged.
+- Windows: ConPTY. The in-box console host (conhost) sits between the child and the terminal, re-renders the child's output and does not pass everything on (mouse-mode requests on older builds, APC strings, kitty keyboard negotiation). Microsoft ships a newer, out-of-band ConPTY (`conpty.dll` plus `OpenConsole.exe`, MIT-licensed, NuGet package `Microsoft.Windows.Console.ConPTY`) and haetty prefers it: a copy given by `HAETTY_CONPTY_DLL` or placed next to the executable, else the copy embedded at build time (feature `embedded-conpty`, on by default), else the in-box host. `portable-pty` cannot choose the DLL or the creation flags, so the Windows backend (`win/`) talks to the ConPTY API directly.
+- Flags: `0x8` meant `PSEUDOCONSOLE_PASSTHROUGH_MODE` in older declarations but is `PSEUDOCONSOLE_GLYPH_WIDTH_GRAPHEMES` in current ConPTY headers, so haetty never sends it to the in-box host and only sends glyph-width flags to the out-of-band one.
+- `PtySize`: pixel sizes are advisory (Unix `TIOCSWINSZ` carries them, ConPTY ignores them).
+- `CommandSpec::env`: changes applied on top of the parent's environment, in order; `None` removes the variable.
+- `GlyphWidth` (Windows only) is how the out-of-band ConPTY measures text width; the in-box host ignores it. `Graphemes` (default) is closest to libghostty-vt's own measurement; `HostDefault` sends no width flag.
+- `PtyOptions` knobs are ignored where they do not apply. `conpty_sideload` (Windows): look for `conpty.dll` in `HAETTY_CONPTY_DLL` or next to the executable first. `conpty_embedded` (Windows): otherwise use the copy embedded in the binary, written once to `%LOCALAPPDATA%\haetty\conpty\<version>`, if built with `embedded-conpty`. `conpty_dir`: the folder the embedded copy is written to (`<dir>\<version>`) instead; an instance's own state folder, so dev and test instances leave the stable one's alone.
+- `ExitStatus::signal` is Unix only: the terminating signal, if any.
+- `SYSTEM_CONSOLE_HOST` starts a `PtyControl::describe` text when the session runs in Windows' own console host (`conhost.exe`) because the shipped ConPTY could not be written or loaded; `is_system_console_host` tests for it.
+- `PtyControl` (resizing and backend information) is kept apart from the byte streams so it can live on another thread. `describe` is for logs and the status panel, e.g. `"unix-pty"` or `"conpty embedded 1.25.260930003 flags=0x8"`. `hangup` is SIGHUP on Unix, for a session that ends while a write to its child is blocked (the child does not read), which keeps the terminal open; on Windows it does nothing (closing the pseudo console ends the child).
+
+### `crates/haetty-pty/src/unix.rs`
+
+- The slave side is closed in the parent, or the master never sees EOF after the child exits.
+- haetty uses its own reader and writer on copies of the master descriptor, not `portable-pty`'s: its writer writes `"\n"` and EOF in `Drop` with a blocking `write_all`, which never returns once the child is gone and left its input queue full (a closed session kept its writer thread, stage P1).
+- The master is non-blocking; reader and writer both wait in `poll` on it and on the close pipe, whose write end the control holds. When the control is dropped (the session ended), a waiting read returns end-of-file and a waiting write fails, the master's last descriptor closes and the kernel hangs up the child's terminal.
+- `O_NONBLOCK` is set on the master's open file, shared by all its copies. The close pipe's two ends are close-on-exec.
+- On drop of the control the child gets SIGHUP; input the child never read is discarded to spare it a queue of stale input.
+- Tests: output still arrives and input still reaches the child; the stage P1 regression (a write blocked on a child that never reads, and the writer's drop, return once the control is dropped; the test puts the terminal in raw mode first because a canonical-mode terminal discards input it has no room for); a read on a silent child returns end-of-file after the control is dropped and the child then gets its hangup.
+
+### `crates/haetty-pty/src/win/console.rs`
+
+A pseudoconsole that carries no session (design/14 §14.8, decision 20): the console of a program whose standard input, output and error are pipes.
+
+- `ssh.exe` asks for a password, a passphrase or a host-key answer on its console and never on its standard handles, so the `ssh.exe` of a bridge needs both.
+- The console shows no window and the process that opens it is not attached to it.
+- Closing it ends the programs still on it by its host's rules: one that does not leave when told (`ssh.exe` waiting at a question) is ended five seconds later. A program that is to go at once is ended by its handle first (`ConsoleProgram::end`) and its console closed after it.
+- `Console::open` chooses the host as a session's is chosen and returns the console with what its programs write on it (to be read to its end: its host waits for a reader) and where the keys for them are written (to be kept open: its host takes the end of that pipe for the end of the console).
+- `Console::start` starts a program on the console with three new pipes as its standard input, output and error. Of this process's handles it inherits those three ends and no other.
+- `ConsoleProgram` is held by its process handle: the same process whatever became of its PID. `end` ends it and waits at most `wait`; `exit_code` is available once it has ended.
+- Tests start programs on the console in the way that no other program of the test process starts at that moment, because one would keep the new program's pipes open (`haetty_testkit::platform::starting`). The test that opens and closes consoles in a row runs alone in a process of its own, so the processes it starts and its handles are its own. Programs are ended by handle when a test lets go of them, a failed test too: the console's close does not end a program whose host is gone.
+
+### `crates/haetty-pty/src/win/mod.rs`
+
+ConPTY backend. It talks to the documented pseudoconsole API directly so that haetty can pick the ConPTY implementation and its creation flags (portable-pty 0.9 can do neither).
+
+- Host order: a side-loaded `conpty.dll` (`HAETTY_CONPTY_DLL`, or next to the executable), the copy embedded at build time, kernel32. The former `CCTERM_CONPTY_DLL` is not read any more.
+- `conpty.dll` starts the `OpenConsole.exe` in its own directory, so both files are always written together.
+- `conpty.dll` exports both the `Conpty*` names (its `conpty.h`) and the kernel32 names; kernel32 only the latter.
+- Glyph-width flags (`GLYPH_WIDTH_GRAPHEMES`, 0x08) belong to the out-of-band ConPTY; the in-box host gets no flags (0x8 had another meaning in older declarations).
+- `install` writes `conpty.dll`, `OpenConsole.exe` and Microsoft's licence once per version to `<dir>\<version>` (default `%LOCALAPPDATA%\haetty\conpty`) and returns the DLL path. Files already present with the right size are left alone (another haetty may have them loaded). Sessions starting at the same time in one process write one after the other: the temporary file is named by the process alone; a lost race with another process that wrote the same file is accepted.
+- `Job`: the job a session's program starts in, with everything that program starts. Windows ends them all when the last handle to the job closes, and this process holds the only one, so a session's programs end with a process that is killed or crashes, also those that were starting at that moment, which the closing console misses. A session closed in order gives the job up first (`Drop`), and what outlives its console then lives on as before.
+- No program may leave the job (no `JOB_OBJECT_LIMIT_BREAKAWAY_OK`): the Cygwin and MSYS runtimes, Git Bash's among them, start every program outside a job that lets them, and a Git Bash tab's programs would stay behind. So a daemon of another instance started from a tab is refused the way out and starts inside the job (`haetty_proto::client::spawn_daemon`'s second try).
+- `job_processes(root)` returns the ids of the processes now in the job of the session whose first program has the id `root`; `None` when that session has no job (it runs outside one, or it is closed).
+- `spawn_child` starts the program inside the job; when that cannot be done it starts without one (it then outlives a killed daemon).
+- ConPTY reads input from one pipe and writes the child's output to another; haetty keeps the other ends and closes its copies of the ConPTY's ends so EOF propagates.
+- Closing the pseudoconsole ends the child's console session and makes the output pipe report EOF. Older hosts may block there until the output pipe is drained; haetty keeps a reader thread on it.
+- `create_process`: with `stdio` the program's standard input, output and error are those handles (inheritable ones, and the only ones it inherits); without, it has the console's. Without explicit (invalid) std handles the child could inherit this process's instead of attaching to the pseudoconsole.
+- `merged_env` applies the spec's changes to the parent's environment, keys compared case-insensitively as Windows does. `env_block` is sorted case-insensitively, `K=V\0` entries, terminated by an extra NUL (what `CreateProcessW` wants).
+- `resolve_program` finds the executable the way a shell would: explicit paths as given, otherwise each `PATH` entry with each `PATHEXT` extension.
+- `quote_arg` quotes for `CommandLineToArgvW` / the MSVC runtime.
+- `build_cmdline`: batch files (npm installs `claude.cmd`) cannot be started directly; they go through `cmd.exe /e:ON /v:OFF /d /s /c "..."`, each word written for `cmd.exe` by `quote_batch_arg`.
+- `quote_batch_arg`: a batch word is read twice, by `cmd.exe`, then by the program the batch file hands it to (`%*`). A word with anything but letters, digits and `#$*+-./:?@\_` goes in quotes, where `cmd.exe` takes `& | < > ^ ( )` as text. A quote in it is doubled. A `%` is written as `%%cd:~,%` (an empty piece of a variable that always exists, then the sign), so no variable's value takes its place. A line break ends `cmd.exe`'s command and cannot be written in a batch file's line at all: a run of them is given as one space.
+- `ENDED_BY_ITS_CONSOLE` (0xC000013A) is the exit code of a program ended by its console's close (`STATUS_CONTROL_C_EXIT`).

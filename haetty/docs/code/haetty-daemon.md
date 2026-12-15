@@ -1,0 +1,212 @@
+## haetty-daemon
+
+### `crates/haetty-daemon/examples/attach.rs`
+
+A client that creates one session on a daemon (or a relay in front of `haetty bridge`) and reads its frames, the way a window does, for a number of seconds (stage R6, bytes per second over a bridge).
+
+```text
+cargo run --release -p haetty-daemon --example attach -- --socket PATH --secs N -- PROGRAM [ARGS...]
+```
+
+`PS1=$ ` is set for the program. The session is closed at the end.
+
+### `crates/haetty-daemon/examples/latency.rs`
+
+Key to frame latency through the daemon (DESIGN.md §3.4).
+
+```text
+cargo run --release -p haetty-daemon --example latency -- [N] [--socket PATH]
+```
+
+- Starts a daemon on a temporary socket; with `--socket PATH` it connects to the daemon or relay already listening there instead (e.g. a relay in front of `haetty bridge`).
+- Runs `cat` (the PTY echoes) in a 120x36 session, then N times sends a key from a control client and waits for the frame in which the echoed character appears.
+- Prints median, p95 and max. It does not include the GUI's drawing (logged separately at trace level as "frame drawn in").
+- `HAETTY_ENGINE=native` runs the session on haetty's own engine.
+- Writes only inside `haetty_testkit`'s run directory, never the real home.
+
+### `crates/haetty-daemon/src/corrections.rs`
+
+Correction candidates and "caught by" lines (stage PL, DESIGN.md §13): what the hooks already report, read once more for the moments the person probably corrected Claude. A candidate is a mark on the tab, never a record; the person's note is written by the GUI or `haetty lesson add`.
+
+- `MARK_TURNS` (3): a candidate's mark goes after this many further turns.
+- `MAX_READ` (512 KiB): files larger than this are not compared, so a person's edit of them is not seen.
+- `names`: whether a name occurs in the text as a whole word (no letter, digit, `_`, `-`, `.` or `/` on either side).
+- `caught`: the groups whose encoded lessons name a check that the text names (L4: by the name only, never a guess).
+
+### `crates/haetty-daemon/src/health.rs`
+
+The daemon's own resource counts in everyday use (P1c): one `health` line in the event log every hour (the daemon's only timer besides the idle exit), the current and largest counts for `haetty status --json`, and one `health_warning` line when threads or descriptors keep growing while the sessions and clients stay the same. The counts are the soak's (`scripts/e2e/soak.sh`): threads, descriptors, anonymous memory.
+
+- `EVERY`: one hour.
+- `RISES_TO_WARN` (3): hourly lines in a row with more threads or descriptors (and neither fewer) at the same sessions and clients before the warning, i.e. three hours of growth. One warning per run of growth; it may come again after the run breaks.
+- `sample`: on Linux the listing of `/proc/self/fd` has its own descriptor open while it is read, which is not counted.
+- `Health::seen` takes a count now (hourly, after a session start, for `GetHealth`); the largest values follow it. `report` answers `GetHealth`. `hourly` returns the number of hourly rises in a row when the warning is due (once per run).
+
+### `crates/haetty-daemon/src/ide.rs`
+
+The editor server of one session (DESIGN.md §13.5, §13.9): a WebSocket listener on 127.0.0.1 for the session's whole life, its lock file, and the proposals waiting for the person's answer. The protocol is in `haetty_cc::ide`.
+
+- `Server::start` binds a port, writes the lock file and starts accepting. Any failure means no server; the hook-based diff stays.
+- `current` is the oldest proposal still waiting.
+- `open` takes a proposal from Claude Code; it returns `false` when it cannot be shown (the file is not read: the terminal answers).
+- `answer` is the person's answer; `false` when that proposal is gone.
+- `close` drops proposals Claude Code closed; `true` when one went.
+
+### `crates/haetty-daemon/src/lib.rs`
+
+The haetty daemon (DESIGN.md §3.1, §3.6-3.8): owns the sessions, serves frames and events to clients over the local socket, enforces roles.
+
+Threads and ordering:
+- One thread owns all state and handles every event in order (connections, client messages, session events). Each client has a reader thread and a writer thread, each session a thread forwarding its events. No lock is held across a socket write.
+- The main loop waits for events only: it wakes for the next hourly `health` line and, while no session or client is left, for the idle exit (no polling tick; P1c).
+- The `claude` state of a session is a Claude Code tab with the integration. A shell tab with the `claude` proxy folder first on its `PATH` (stage PH, H1) becomes a Claude Code tab when a Claude Code started in it reports, until its `SessionEnd`; when the proxied Claude Code ends, the tab is a shell tab again and its subscribers get `ended` once.
+
+Role check and input rules (protected area; DESIGN.md §3.7). `Daemon::message` decides before anything is done whether the message is allowed for the client's role; a refused one is answered `DaemonMsg::Denied` with the message name and role, and logged:
+- `Hello` is never allowed here (it belongs to the handshake).
+- `Hook`, `StatusLine` and `ClaudeArgs` are allowed from `Role::Report` clients only (the `haetty hook` / `haetty statusline` processes), and from no other role.
+- `Sync` is allowed for every role.
+- Any other message from a `Report` client is refused.
+- `ReadEvents` and `GetScreen` are allowed for `Role::Observe` alone (DESIGN.md §6.1), and the daemon serves only sessions the person made observable.
+- Read-only requests are allowed for Control and Observe: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only.
+- Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe may list and watch but not type.
+
+`Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
+- A key a person types or answers with (a press or a repeat of a key that is not a modifier on its own), a paste, a raw write, or a mouse button press is input that can answer a permission dialog (`answers`). Mouse motion, releases, the wheel (its own message, or buttons 4 to 7), focus and resize are not an answer. A button press counts because it can pick a dialog option (the GUI forwards it while the program tracks the mouse) (K1 follow-up, P1b).
+- When `Origin::Human` input that `answers` reaches the session, the permission mark goes at once and the subscribers hear of it (K1); the daemon logs an `attention` event `person_input`. The person's typing also sets `typed` (when the Claude Code session is idle), so a queued message does not join the typed line.
+- While a permission dialog is open, or was answered and its turn has not ended (`Sess::input_held`), input from a program (`Origin::Program`) is refused with `Denied`, through every input method; `Origin::Human` input passes. A tool's end is not the end of the turn: program input stays refused until the turn's end (`Stop`). Messages without an `Origin` (resize and the like) are not held.
+- A message for an unknown session is answered `NoSession`.
+- Key and paste input start the key to screen latency clock; `LATENCY_BUDGET` is 16 ms (DESIGN.md §2.3, §3.4) and a sample over the budget is logged at most every 10 s (`slow_input`); the summary is written when the session closes. The log never holds typed text.
+
+Other protected paths, in the code's wording:
+- `Daemon::end_process` (protected area, TM-1): ends one process of a session, `Role::Control` with `Origin::Human` only. The daemon reads the process again: its start time must be the one asked for and it must belong to the session's tree or carry its marker; the daemon itself and the session's first program are never a target. The first request for a process sends the polite signal (`Term`), a second within five seconds the forced one (`Kill`).
+- `Daemon::ide_answer` (protected area, approved: stage P3, "accept and reject only by the person's keys"): accepts or rejects an editor proposal only from `Origin::Human`, never while it came from a program; it counts as the person's input.
+- `Daemon::proxy_env` (protected area, approved: stage PH, H1): a shell tab with the integration gets the `claude` proxy folder first on `PATH` and the session's settings file, the same hooks and status line a Claude Code tab gets. A zsh started without arguments also gets haetty's startup folder, whose prompt hook keeps the proxy folder first after the person's own startup files (protected area, approved: stage PI, I1).
+- `Daemon::ide_server` (protected area, approved: stage P3, the IDE prototype): the editor server of a Claude Code tab or a shell tab with the proxy, when `ide-integration` is on. Its lock file goes to the Claude Code config folder the session will use. Any failure: no server, the hook-based diff as before.
+- `proxy_folder` (protected area, approved 2026-11-19: P2): `<run dir>/bin` holding `claude`. On Unix it is a link to this executable, plus `haetty`, a link to this executable, so a tab's `haetty` is the build that runs it. On Windows it is `claude.cmd` calling `haetty-headless claude-proxy` and `haetty.cmd` calling this executable (stage PH, H1; PW: not made without `haetty-headless.exe`). Remade at each daemon start, since the executable may have moved. The Windows link helper makes `dst` the console program `src`, a hard link where the volume allows one, else a copy. A `dst` with the same bytes stays (a proxied claude of an earlier daemon may be running it, and a running file cannot be removed); a different one in use stays too, with a warning.
+- `Daemon::deliver` (DESIGN.md §8.4, §8.6): delivers the session's next message only as program input, one paste and one Enter, only when its turn has ended and no permission question is open or answered within the turn. `set_receive` ("Stop messages to this tab") empties the queue and refuses further messages in one step; or turns receiving on again. `after_report`: a prompt that started a turn empties the person's typed mark and ends a delivery, then the next message goes if the session is ready.
+
+Reports and logging:
+- `claude_report`: a hook or status-line report for a session updates its Claude Code state and tells the subscribers when something shown changed. The payload is never logged; the event log gets the event name and the resulting attention only. A report for a session without the integration is ignored.
+- `log_line`: the event-log line a hook report adds (stage PH, H2: the sidebar's Log section): agents starting and ending, a file edited (its name only), a permission question, a turn's end, a compaction. Derived fields only: never a prompt, a command or file contents. A session keeps its latest `RECENT` (64) lines for `GetSessionLog`. `GetRows` answers at most `MAX_ROWS` (2000) rows; a longer selection asks again. Kinds and field names from the GUI are cleaned: short (200 characters), printable.
+- The daemon's panic hook writes a panic to the event log as its own line; the payload is a message from our code, not session text (`install_panic_log`).
+- `Daemon::event` writes an event to the log and hands it to following observers (`ReadEvents`) when they may see it. Observe-only readers see a session's events only inside the ranges (`seq` from, to) during which the person allowed observing it (DESIGN.md §6.1): not what happened before it was allowed, after it was stopped, or in a daemon run before this one. The range starts at the "observe on" line itself. `Daemon::screen` answers an observable session's screen text and state; anything else is denied.
+- Queries (`Daemon::query`, stage R3): read-only questions about this machine's files. An observe-only client gets answers only for observable sessions, and its lists only what those sessions own; the work runs on the query threads.
+
+Setup and files:
+- `Config.run_dir`: private directory for per-session files (Claude Code settings). `idle_exit`: exit after this long without sessions and clients (`None`: never). `health_every`: how often the `health` line is written (`HEALTH_EVERY`, an hour; tests use less).
+- `instance_run_dir`: the directory of a daemon's per-session files is the directory of its own socket, so a test or dev instance with its own socket keeps its files apart; the stable socket's directory is the shared runtime directory. Endpoints that are not socket paths (Windows pipes) keep `shared`. (K3a: the instance's files were once written into `$XDG_RUNTIME_DIR/haetty/` whatever its socket was.)
+- `Sess.settings_file` is the `--settings` file given to Claude Code; removed with the session (with the proxy's merged copies `settings-<id>-p<pid>.json` beside it). `claude_args` gives Claude Code's arguments with haetty's `--settings` file, merged with the user's own `--settings`. Hooks of the session reach this instance's daemon through the instance variable `product::INSTANCE_ENV`.
+- Files that only this user can read are written with Unix mode 0600; on Windows the directory is in the user's profile.
+- `run` binds the endpoint and serves until idle; `AddrInUse` means another daemon already runs (the caller should exit quietly). `run_with` adds the tailnet listener's settings (stage TS): `settings` is asked every 30 s, so a change of the config file reaches the running daemon; `None` means no listener. At start, settings files of sessions a killed daemon left behind are removed (this is the only daemon now). `spawn` and `spawn_with` run these on a thread (tests, embedding). `occupied`: sessions, clients, or a tailnet listener that is set (on or observe) keep the daemon from exiting when idle.
+- `Via` says how a connection came (design/14 §14.5, §14.14): a remote one gets its sessions' environment from the remote side, never from the client. A `Report` client is refused through a remote way.
+- Other `Sess` fields: `launch_args` are the arguments the proxy's `claude` was started with, kept for resuming it (stage PK's fix; protocol version 21). `ide` is the editor server (`ide-integration`; DESIGN.md §13.9) and its lock file goes with it. `receive` says messages are delivered to this tab (stage PT). `typed` says the person typed at the idle prompt since its last prompt was sent, so a message would join their line. `delivering` says a message was pasted and its turn has not started yet. `signals` and `mark_turns` feed the correction candidates (stage PL).
+- `process_folder`: the working folder of a session's program when the session names none (Linux: `/proc/PID/cwd`).
+- `Daemon` fields: `proxy_dir` (`<run dir>/bin`, `None` when it could not be made), `zsh_dir` (`<run dir>/zsh` with haetty's `.zshenv`, DESIGN.md §13.8; `None` when it could not be made, and on Windows), `health` (the hourly line, `GetHealth`), `book` (messages between sessions, stage PT, DESIGN.md §8.6), `queries` (answers to `Query` off the main loop, stage R3), `tailnet` (the listener's manager, stage TS; it stops when the daemon does).
+- `spec_path`: a tab's own `PATH` among the variables its spec carries: on Windows by the name in any case (cmd, PowerShell and Explorer hand their children `Path`), elsewhere by its exact bytes.
+
+### `crates/haetty-daemon/src/log_file.rs`
+
+Append-only event log (DESIGN.md §3.8): one tab-separated line per event, `seq  unix_ms  kind  session  key=value...`. Only derived fields are ever written: never environment variables, prompts, tool input or credentials. A reader continues from a `seq` cursor (`EventLog::read_from`).
+
+- `esc`: tabs, newlines and backslashes are escaped so a line stays one record.
+- `parse_line`: one log line back into its fields; `None` if it is not an event line.
+- `EventLog::seq` is the last sequence number written (or found in the file); reopening a log continues the sequence. `write` appends one event and returns it (for live readers).
+- `events_after`: the events with a sequence number greater than the cursor, and the highest sequence number in the file (at least the cursor). `read_from`: the lines with a sequence number greater than the cursor.
+
+### `crates/haetty-daemon/src/messages.rs`
+
+The daemon's messages between sessions (stage PT, DESIGN.md §8.6): the queue, asks and their answers. Delivery itself is the daemon's (`Daemon::deliver`), by the rule in `haetty_cc::msg`. Texts stay in memory only.
+
+- `KEEP_FINISHED` (200): finished messages kept for `GetMessages`; the oldest go first.
+- `asker` is the client whose `haetty ask` waits: the ask is withdrawn when it goes (`asks_of_client`).
+- `Book::add` records a message. A message to a session whose ask is open (`open_ask_of`) answers that ask instead of waiting for delivery (`Added::Answered`, carrying that ask's id).
+- `next_for` is the next message waiting for the session's turn to end; `queue_of` and `waiting_for` list ids (`waiting_for` includes the open ask).
+- `cancel` withdraws a message not delivered yet, or an open ask, and returns the message as it was.
+- `list` gives messages to or from a session, or all.
+
+### `crates/haetty-daemon/src/procs.rs`
+
+The processes of one session (stage TM, design/16 §16.5): read only when a client asks, never in the background.
+- Linux: the tree below the session's first program through `/proc/PID/stat`, and the processes of the user that carry the session's `HAETTY_SESSION_ID` in their environment and left the tree.
+- Windows: the session's job object.
+- A command line is read only for the client that may see it and goes into no log.
+- An end request sends `Term` for the first request on a process and `Kill` for a second within `END_WINDOW`.
+
+### `crates/haetty-daemon/src/queries.rs`
+
+The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of this machine read for a client, on a few threads of their own so the main loop never waits for a disk, a transcript or `git`. The main loop checks the role and the session and hands over what it knows of the session (`Seen`: its folder, its Claude Code and the files it edited); the answer goes straight to the client's writer.
+
+- For an observe-only client, `visible` lists the sessions it may see; task records and conversations are filtered by them.
+- `Pool::ask` hands the job to a worker (started with the first one); a full queue is answered `busy` at once. `forget` ends following a closed session's transcript.
+- `roots`: the repositories a session's git questions may read are its folder's and those of the files its Claude Code edited. `inside`: a path must be absolute, without `..`, and inside one of the roots.
+
+### `crates/haetty-daemon/src/tailnet.rs`
+
+The daemon on the tailnet (stage TS, design/14 §14.14): the settings, what makes this node ready to listen, and the rule for who is accepted. Off by default.
+
+- Settings: `tailnet-listen` (on: Control and Observe; observe: Observe only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads names separated by commas or spaces, lower case, without a final dot.
+- `test_var`: an environment variable of the tests, read only when `HAETTY_TEST_TMP` is set. `HAETTY_TEST_TAILNET_ADDRS` (space or comma separated) puts addresses in place of the status's; `ranges_apply` is then false, so a peer need not lie in the tailnet's ranges.
+- `bind_list`: the addresses a listener may bind are this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`, loopback or an address of another interface.
+- `readiness_of`: listening needs `tailnet-allow` not empty, `BackendState = Running`, `TUN = true` and an untagged node with an address in the tailnet's ranges. `Readiness::NotReady` carries one line, without any address or name of a peer. `readiness` is `readiness_of` with tailscaled's LocalAPI and the test override. `status_line` is `haetty status`'s line for the listener.
+
+### `crates/haetty-daemon/src/tailnet/admit.rs`
+
+Who a tailnet connection may be (design/14 §14.14.4, "Who is accepted", steps 1 to 6): a pure function of what tailscaled said and the settings. Step 7, the `Hello` and its version, is the listener's.
+
+- `Reason::text` is what the `Refused` message and the log line say. A refusal carries the reason and the peer's node name when whois gave one.
+- `Policy`: `bound` is the addresses the listener is bound to; `ranges` says whether the peer must lie in the tailnet's ranges (off only under the test override).
+- `in_tailnet`: `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
+- `admit` returns the node name (without the tailnet suffix) of the peer that connected to the local address, or why not. `whois` is asked only when step 1 holds.
+
+### `crates/haetty-daemon/src/tailnet/listener.rs`
+
+The tailnet listener (design/14 §14.14.4, TS-3): bound only to this node's tailnet addresses, only while `super::readiness` says it may, moved when tailscaled's addresses change, at most `WAITING` connections in admission at once, a `Hello` within `HELLO_WITHIN`, and refusal lines with a node name and a reason only.
+
+- `REREAD` (30 s): how often tailscaled's status and the settings are read again. `WAITING` (4): connections that may wait in admission and for their `Hello` at once. `HELLO_WITHIN` (5 s): the time a connection has for its `Hello` after admission.
+- `Provider`: what the daemon asks for the listener's settings. `Handle`: the manager ends when it is dropped; `wanted` is true when the settings ask for a listener (on or observe), and the daemon then does not exit when idle.
+- `Door` is a connection the listener admitted, as `client_reader` sees it until the `Hello` is read; `settled` marks the `Hello` read (or failed): no more time limit, and the place in admission is free.
+- `start` starts the manager thread: it reads the settings and tailscaled's status now and every 30 s, and listens or not.
+
+### `crates/haetty-daemon/src/tailnet/localapi.rs`
+
+A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket, `status` and `whois`. Nothing of the answer is kept but the fields the admission rule reads.
+
+- `ApiError`: `Unreachable` (no tailscaled socket could be connected to), `Http` (the answer was not 200), `Bad` (the answer was not what the API gives), `Unsupported` (a platform without the LocalAPI client).
+- `Status` is this node as `status` tells it; `Whois` a peer as `whois` tells it. `Whois.name` is `Node.Name` in lower case without its final dot; `short_name` is the name without the tailnet's suffix.
+- `parse_response` splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end).
+- `socket_paths`: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one.
+- `get`: `GET path` (with its query), returning the body of a 200 answer. A request may take a bounded time in all. The named pipe is Windows-only work (design/14 §14.14.6), not done on non-Unix.
+- `status` is this node's status, without the peers; `whois` tells who an `IP:PORT` is.
+
+### `crates/haetty-daemon/tests/daemon.rs`
+
+Daemon integration: a real daemon on a temporary socket (a named pipe on Windows), real sessions: `sh -c` scripts on Unix, the same as Windows PowerShell scripts on Windows. The fake `claude` is a sh script or a copy of powershell.exe named claude.exe (`haetty_testkit::fake`).
+
+- Reattach: after the client dies the program keeps printing, and frames keep coming after the reattach. Idle exit with no sessions and no clients.
+- Roles: Observe may list and watch but not type (the session gets nothing); Control input works; Report clients cannot send input and Control or Observe cannot send hooks (DESIGN.md §3.7).
+- Claude Code integration: a fake `claude` gets haetty's `--settings` file; hook and status-line reports from a Report client update the session's Claude Code state, which the GUI client receives; a pending permission question blocks Program input (through every input method of the client library) but not Human input; the person's answer clears the mark at once while the hold stays until the turn's end (`Stop`; a tool's end is not enough); a report for a session without the integration is ignored; the settings file goes with the session. `integrated` builds such a session: on Unix a shell tab (the proxy folder makes it one); on Windows a fake claude.exe, as a daemon there makes no proxy folder without `haetty-headless.exe` beside its executable (here the test executable).
+- Settings files are the user's alone (`assert_private`): mode 0600, or on Windows one access entry (full control, not inherited).
+- Friction log (DESIGN.md §3.8): a key whose screen change comes after the 16 ms budget gives `slow_input`; closing a session writes its latency summary; a GUI friction report becomes a `gui_*` line; a Report client cannot send one; no typed text in the log.
+- The native installer keeps Claude Code as `.../claude/versions/X.Y.Z` (on Windows too: a program whose name has no `.exe`). A tab started with that path is a Claude Code tab: the program starts and gets haetty's `--settings`.
+- `SetTheme`: running sessions take the new colours; a client that attaches afterwards (a restarted GUI reattaching) gets them; Observe and Report clients are refused and change nothing.
+- Unix only: the run directory follows the folder of a socket; a Windows pipe has no folder.
+- A program's own exit code is what the session's client and the session list get, 255 among them: an SSH tab reads that one as its lost connection (haetty-gui's `hosts::LOST`).
+- P-R1: a program's OSC 7501 record reaches an attached client as its state (the tab mark's input) only when the session was created with `program_status`; its `msg` never travels.
+- Stage PW: a session names the PTY backend it runs on (protocol 24). Windows: a daemon that cannot write the ConPTY it ships (a file is where its folder would be) runs its sessions in Windows' own console host; the session says so (the tab's dim mark, `haetty status`) and its program runs.
+- P1c: `GetHealth` for observe and control clients (not report); the `health` line at its interval (shortened here), with no session text in it; the idle exit without the old polling tick: not before its time after the last client leaves.
+- Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only with `haetty-headless.exe` beside its executable (here the test executable). Windows runs the same test against a real `haetty daemon` with that file beside it: `tests/proxy.rs` of haetty-gui.
+
+### `crates/haetty-daemon/tests/ipcfuzz.rs`
+
+IPC fuzzing (stage S4): raw connections send bad length prefixes, broken postcard, unknown messages, wrong magic or version, truncated and mutated frames. The daemon must survive and drop only that connection: a session keeps producing output to an attached client, and new clients connect and list sessions. Deterministic (fixed seed).
+
+- The session's program takes typed control characters as plain input and never reads it (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`). The raw connections are the Unix socket's, on Windows the named pipe's (a second thread reads, as a pipe read has no timeout).
+- Cases: huge, over-the-cap (32 MiB), zero and short length prefixes; wrong magic, old and future versions (refused with a reason); random bodies as the first frame and after a valid `Hello`; unknown message kinds and truncated frames; valid messages for the live session with mutated payloads (the variant byte is kept, so no `Create` or `Close` is ever made up); extreme sizes through a proper client (refused or clamped, never a panic); a valid client still works end to end.
+
+### `crates/haetty-daemon/tests/queries.rs`
+
+The read-only queries of stage R3 (design/14 §14.6) against a real daemon: each answers from the daemon's own machine (its state folder, Claude Code folder, the session's repository), an observe-only client only for observable sessions, a Report client never, and a git path outside the session's repositories is refused. One test function: it sets `CLAUDE_CONFIG_DIR` for the daemon thread of this process. The fake program named claude stays 60 s (a session with `claude_integration` runs one: RULES #141).
+
+### `crates/haetty-daemon/tests/query_paths.rs`
+
+The git queries of stage R3 for sessions whose folder is spelled in the ways a Windows machine spells it (stage PW5, item 15): backslashes or forward slashes, a lower-case drive letter, a trailing separator, a subfolder of the repository, a folder with a space and Hangul in its name, a linked worktree. Each is answered, and a file named the other way (the GUI's spelling) is not refused as outside the repository. One test function: it sets git's and Claude Code's variables for the daemon thread of this process.
