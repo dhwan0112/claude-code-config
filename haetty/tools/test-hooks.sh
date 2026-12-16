@@ -116,5 +116,29 @@ echo eight >> "$wt/haetty/a.sh"; git -C "$wt" add -A; echo nine >> "$wt/haetty/a
 before=$(git -C "$wt" rev-parse HEAD)
 (cd "$wt/haetty" && git commit -q -m "Linked unstaged") > "$HAETTY_RUN/out.txt" 2>&1
 if [ "$(git -C "$wt" rev-parse HEAD)" = "$before" ]; then ok "an unstaged change in a linked worktree (blocked)"; else bad "an unstaged change in a linked worktree: committed, wanted blocked"; fi
+tagpush() {
+  local want=$1 desc=$2 dir=$3 tag=$4 got
+  shift 4
+  : > "$FAKE_LOG"
+  (cd "$dir" && env "$@" git push -q origin "$tag") > "$HAETTY_RUN/out.txt" 2>&1
+  git -C "$remote" rev-parse -q --verify "refs/tags/$tag" > /dev/null && got=pushed || got=blocked
+  if [ "$got" = "$want" ]; then ok "$desc ($got)"; else bad "$desc: $got, wanted $want"; fi
+}
+git -C "$r" checkout -q main
+printf 'fn main() { let _x = 6; }\n' > "$r/haetty/src/main.rs"; git -C "$r" commit -qam "Six" > /dev/null 2>&1
+printf 'fn main() { let _x = 7; }\n' > "$r/haetty/src/main.rs"; git -C "$r" commit -qam "Seven" > /dev/null 2>&1
+git -C "$r" tag -a v-head -m "head"
+tagpush pushed "an annotated tag of the checked-out commit" "$r" v-head X=1
+logs "the build ran for the tag" "cargo build --workspace --all-targets"
+git -C "$r" tag -a v-fail -m "fail"
+tagpush blocked "an annotated tag when a unit test fails" "$r" v-fail FAKE_FAIL=test
+git -C "$r" tag -a v-old -m "old" HEAD~1
+tagpush blocked "an annotated tag of a commit that is not checked out" "$r" v-old X=1
+tw=$HAETTY_RUN/tagwt
+git -C "$r" worktree add -q --detach "$tw" v-old
+tagpush pushed "the same tag from a detached worktree of its commit" "$tw" v-old X=1
+logs "the build ran in the worktree" "cargo build --workspace --all-targets"
+git -C "$r" tag v-light
+tagpush pushed "a lightweight tag of the checked-out commit" "$r" v-light X=1
 echo "TOTAL hooks: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 set -u
-cd "$(git rev-parse --show-toplevel)/haetty" 2> /dev/null || exit 0
+top=$(git rev-parse --show-toplevel 2> /dev/null) || exit 0
+[ -z "${GIT_DIR:-}" ] || export GIT_WORK_TREE=$top
+cd "$top/haetty" 2> /dev/null || exit 0
 head=$(git rev-parse HEAD)
 need=0 other=
 while read -r lref lsha _ rsha; do
   case "$lsha" in *[!0]*) ;; *) continue ;; esac
+  lsha=$(git rev-parse -q --verify "$lsha^{commit}" 2> /dev/null) || continue
   base=
   case "$rsha" in *[!0]*) git cat-file -e "$rsha^{commit}" 2> /dev/null && base=$rsha ;; esac
   [ -n "$base" ] || base=$(git merge-base "$lsha" refs/remotes/origin/HEAD 2> /dev/null) || base=
