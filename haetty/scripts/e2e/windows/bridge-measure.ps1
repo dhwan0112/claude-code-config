@@ -193,6 +193,7 @@ function Run-Timed([string]$File, [string[]]$Arguments, [int]$Seconds) {
     $psi = New-Object Diagnostics.ProcessStartInfo $File
     $psi.Arguments = ($Arguments | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' } else { $_ } }) -join ' '
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.EnvironmentVariables["HAETTY_TEST_TMP"] = $W
     $p = [Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync(); $e = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit($Seconds * 1000)) { Stop-Tree $p.Id; [void]$p.WaitForExit(5000); return @("timed out after $Seconds s") }
