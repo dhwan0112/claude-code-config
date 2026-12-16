@@ -52,7 +52,7 @@ Stages:
   `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12). PW6 (2026-12-17) pushed
   `windows/2026-12-17-pw6` (the fourteen frames, the twins `processes`, `fleet`, `links`, `themes`, `remap`,
   `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in;
-  GATE fail=0, 715 tests); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
+  GATE fail=0, 715 tests at `6085e05`); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
   - Ran in a window on 2026-12-17 (build of `4b6872b`), all passing after script fixes: the `-Window` halves of
     `ssh.ps1`, `tailscale.ps1` (OSC 7501 through ConPTY) and `remote.ps1`; `real-runs.ps1` without `-Real` (the
