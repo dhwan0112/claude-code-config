@@ -56,6 +56,7 @@ function Grab {
     Start-Sleep -Milliseconds 300
     $p = New-Object HW+PT; [void][HW]::ClientToScreen($script:Gui.MainWindowHandle, [ref]$p)
     $cs = Client-Size
+    $script:Rect = @($p.x, $p.y, $cs[0], $cs[1])
     [HaettyGrab]::Take($p.x, $p.y, $cs[0], $cs[1])
 }
 
@@ -70,6 +71,9 @@ if ($ink -gt 100) { Ok "window painted before the minimize ($ink px of text)" } 
 foreach ($round in 1, 2) {
     if (Someone-Active) { Stop-ForInput "round $round not done" }
     [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 6); Mark-Sent; Start-Sleep -Milliseconds 700
+    $gone = [HaettyGrab]::Take($script:Rect[0], $script:Rect[1], $script:Rect[2], $script:Rect[3])
+    $dg = [HaettyGrab]::Differ($before, $gone)
+    if ([HW]::IsIconic($script:Gui.MainWindowHandle) -and $dg -gt 100) { Ok "minimized ${round}: the window's place on the screen shows something else ($dg px differ)" } else { Bad "minimized ${round}" "iconic $([HW]::IsIconic($script:Gui.MainWindowHandle)), $dg px differ" }
     [void][HW]::ShowWindow($script:Gui.MainWindowHandle, 9); Mark-Sent; Start-Sleep 1
     $after = Grab
     $d = [HaettyGrab]::Differ($before, $after)
