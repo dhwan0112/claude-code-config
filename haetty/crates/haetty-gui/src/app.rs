@@ -42,6 +42,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_fleet.rs"]
+mod app_fleet;
 #[path = "app_hosts.rs"]
 mod app_hosts;
 #[path = "app_inline.rs"]
@@ -393,6 +395,9 @@ struct Win {
     conn_view: Option<crate::connview::ConnView>,
     proc_view: Option<crate::procview::ProcView>,
     procs_last: std::collections::HashMap<String, (usize, u64)>,
+    fleet_view: Option<crate::fleetview::FleetView>,
+    fleet_local: Vec<SessionInfo>,
+    fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
@@ -620,6 +625,9 @@ impl App {
             conn_view: None,
             proc_view: None,
             procs_last: std::collections::HashMap::new(),
+            fleet_view: None,
+            fleet_local: Vec::new(),
+            fleet_last: std::collections::HashMap::new(),
             host_view: None,
             tailscale_change: None,
             tailscale_sudo: false,
@@ -1720,6 +1728,7 @@ impl Win {
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
             Action::Processes => self.open_processes(),
+            Action::Fleet => self.open_fleet(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -1839,6 +1848,7 @@ impl Win {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
             _ if self.diff.is_some() => Overlay::Diff,
+            _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
             _ if self.host_view.is_some() => Overlay::Hosts,
@@ -2052,6 +2062,10 @@ impl Win {
             rows
         });
         let agent_rows = match (&self.lesson_view, &self.agent_view) {
+            _ if self.fleet_view.is_some() => self
+                .fleet_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
             _ if self.proc_view.is_some() => self
                 .proc_view
                 .as_ref()
@@ -2249,7 +2263,9 @@ impl Win {
             }
             let action = self.keys.action(&chord);
             if action.is_none() && (self.over_terminal() || self.sidebar_keys()) {
-                let taken = if self.proc_view.is_some() {
+                let taken = if self.fleet_view.is_some() {
+                    self.fleet_key(&chord)
+                } else if self.proc_view.is_some() {
                     self.proc_key(&chord)
                 } else if self.conn_view.is_some() {
                     self.conn_key(&chord, input::palette_text(ev.text.as_deref()))
@@ -2696,10 +2712,12 @@ impl Win {
         let update = self.update_tick(now);
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
         let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
+        let fleet = if self.daemon_lost { None } else { self.fleet_tick(now) };
+        let beat = if self.daemon_lost { None } else { self.fleet_beat(now) };
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, procs, select, links].into_iter().flatten().min()
+        [hint, relayout, update, sidebar, procs, fleet, beat, select, links].into_iter().flatten().min()
     }
 }
 
@@ -3186,6 +3204,7 @@ fn log_ime(ime: &Ime) {
 fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
+    win.fleet_exit();
     win.shutting_down = true;
     while !win.tabs.is_empty() {
         win.close_tab(win.tabs.len() - 1);

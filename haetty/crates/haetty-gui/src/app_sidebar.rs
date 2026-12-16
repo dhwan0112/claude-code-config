@@ -167,20 +167,25 @@ impl Win {
             if let Some(c) = link.up() {
                 let _ = c.query(Query::ListTasks);
             }
-            if self.host_reading.contains(&h) {
-                continue;
-            }
-            let Some(c) = link.shared() else { continue };
-            self.host_reading.insert(h.clone());
-            let proxy = self.proxy.clone();
-            let name = h.clone();
-            let spawned = std::thread::Builder::new().name("haetty-host-read".into()).spawn(move || {
-                let _ = proxy.send_event(UserEvent::HostSessions(name, c.list_sessions().ok()));
-            });
-            if spawned.is_err() {
-                self.host_reading.remove(&h);
-            }
+            self.ask_host_sessions(&h);
         }
+    }
+
+    pub(super) fn ask_host_sessions(&mut self, h: &str) -> bool {
+        if self.host_reading.contains(h) {
+            return false;
+        }
+        let Some(c) = self.link_of(h).and_then(|l| l.shared()) else { return false };
+        self.host_reading.insert(h.to_string());
+        let proxy = self.proxy.clone();
+        let name = h.to_string();
+        let spawned = std::thread::Builder::new().name("haetty-host-read".into()).spawn(move || {
+            let _ = proxy.send_event(UserEvent::HostSessions(name, c.list_sessions().ok()));
+        });
+        if spawned.is_err() {
+            self.host_reading.remove(h);
+        }
+        spawned.is_ok()
     }
 
     pub(super) fn host_sessions_got(&mut self, host: String, list: Option<Vec<haetty_proto::SessionInfo>>) {
@@ -192,6 +197,7 @@ impl Win {
                 self.recompose();
             }
         }
+        self.fleet_host_changed(&host, crate::fleetview::What::Sessions);
     }
 
     pub(super) fn note_host_states(&mut self, host: &str) {
@@ -432,6 +438,7 @@ impl Win {
         self.sidebar_overlay = false;
         self.conn_view = None;
         self.proc_view = None;
+        self.fleet_view = None;
         self.host_view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
@@ -500,6 +507,10 @@ impl Win {
 
     pub(super) fn refresh_workers(&mut self) -> bool {
         self.ask_hosts();
+        self.refresh_local_workers()
+    }
+
+    pub(super) fn refresh_local_workers(&mut self) -> bool {
         let tasks = self.local_tasks();
         let live = if tasks.is_empty() { vec![] } else { self.client.list_sessions().unwrap_or_default() };
         let detached: Vec<haetty_proto::SessionInfo> = live

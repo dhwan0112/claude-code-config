@@ -195,6 +195,7 @@ settings); plain Ctrl+letter keys go to the program.
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
+| Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -600,6 +601,16 @@ into no log. `x` ends the selected process as your own key: TERM first, the line
 KILL (Windows ends it at once with TerminateProcess); the daemon's refusal is shown on the same line. The last line says
 that processes that cleared their environment and left the session are not listed. `haetty ps` prints the same list.
 
+**Fleet (Ctrl+Shift+F or the palette's "Fleet").** One screen for every machine: this one, each host with
+`ssh-host.NAME.daemon = yes`, and the SSH tabs of hosts without the daemon. The top line, "Waiting for you", names the
+machine and the tab of whatever asks a question, has an ask addressed to you or needs review; Enter goes there, `w`
+moves to the next. Below it each machine has a heading (`connected`, or `as of HH:MM UTC` and its last list when it is
+not connected) and one row for each session or worker with its state, title and, once read, its process count. `s`
+shows a row's summary, `z` folds a machine. It reads only while open (every 2 s, one question at a time for each
+machine, at most 200 rows for each), never opens a connection and answers nothing. `haetty fleet [--json]` and the MCP
+tool `fleet` give the same rows, observable tabs only and no command lines; machines other than this one come from the
+last list the window got, with `as_of`.
+
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of
 skills, commands, subagents and plugins, and the hook events by name. A server's state is "unknown" until checked.
@@ -609,7 +620,7 @@ server first), haetty's own registration; "Add a server…" types `claude mcp ad
 for you to finish. The sidebar's Tools section shows the servers and opens the screen.
 
 **haetty as an MCP server.** `haetty mcp` is a read-only MCP server for Claude Code and other tools (sessions, screen,
-events, wait, workers, agents, processes, run_log), over the tabs that allow observing only. `haetty mcp install` shows and runs
+events, wait, workers, agents, processes, fleet, run_log), over the tabs that allow observing only. `haetty mcp install` shows and runs
 `claude mcp add --scope user haetty -- <haetty> mcp` after Enter (`uninstall` removes it). Details, the event log's
 format and what an HTTPS-only tool would need: [docs/CONNECT.md](docs/CONNECT.md).
 

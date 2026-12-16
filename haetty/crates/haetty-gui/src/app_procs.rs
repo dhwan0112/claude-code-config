@@ -19,6 +19,7 @@ impl Win {
         self.proc_view = Some(view);
         self.conn_view = None;
         self.host_view = None;
+        self.fleet_view = None;
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;

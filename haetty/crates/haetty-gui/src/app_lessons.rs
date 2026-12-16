@@ -44,6 +44,7 @@ impl Win {
             || self.session_view.is_some()
             || self.conn_view.is_some()
             || self.proc_view.is_some()
+            || self.fleet_view.is_some()
             || self.host_view.is_some()
     }
 
@@ -171,6 +172,7 @@ impl Win {
         self.sidebar_overlay = false;
         self.conn_view = None;
         self.proc_view = None;
+        self.fleet_view = None;
         self.host_view = None;
         self.sidebar_focus = false;
         self.palette = Some(Palette::note(desc, lessoncli::group_names(&self.lessons.book)));
@@ -211,6 +213,7 @@ impl Win {
         self.sidebar_overlay = false;
         self.conn_view = None;
         self.proc_view = None;
+        self.fleet_view = None;
         self.host_view = None;
         self.sidebar_focus = false;
         self.full = true;
@@ -227,6 +230,7 @@ impl Win {
         self.sidebar_overlay = false;
         self.conn_view = None;
         self.proc_view = None;
+        self.fleet_view = None;
         self.host_view = None;
         self.sidebar_focus = false;
         self.full = true;

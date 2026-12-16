@@ -64,6 +64,11 @@ pub const TOOLS: &[Tool] = &[
         schema: r#"{"type":"object","properties":{"session":{"type":"string","description":"tab id or its start"}}}"#,
     },
     Tool {
+        name: "fleet",
+        about: "Sessions and workers of every machine and what waits for the person. Observable tabs only; no command lines.",
+        schema: r#"{"type":"object","properties":{}}"#,
+    },
+    Tool {
         name: "run_log",
         about: "Logs saved by `haetty run`: without name the list, with name the selected lines.",
         schema: r#"{"type":"object","properties":{"name":{"type":"string"},"grep":{"type":"string"},"lines":{"type":"string","description":"A:B"},"tail":{"type":"integer"}}}"#,
@@ -314,6 +319,7 @@ pub fn run(name: &str, a: &Json) -> Result<String, String> {
         "workers" => workers(),
         "agents" => agents(opt_str(a, "session")?.as_deref()),
         "processes" => processes(opt_str(a, "session")?.as_deref()),
+        "fleet" => fleet(),
         "run_log" => run_log(a),
         _ => Err(format!("unknown tool: {name}")),
     }
@@ -361,6 +367,12 @@ fn resolve(want: &str) -> Result<(ObserverClient, String), String> {
     let list = visible(&mut o)?;
     let id = pick(&list, want)?;
     Ok((o, id))
+}
+
+fn fleet() -> Result<String, String> {
+    let mut o = observer()?;
+    let list = visible(&mut o)?;
+    Ok(crate::fleetcli::json(&list))
 }
 
 fn processes(want: Option<&str>) -> Result<String, String> {

@@ -87,6 +87,7 @@ impl Win {
                         self.note_host_states(&h);
                         self.recompose();
                     }
+                    self.fleet_host_changed(&h, crate::fleetview::What::Tasks);
                 }
             }
             Answer::Conversations { index, read, .. } => {
@@ -154,9 +155,20 @@ impl Win {
                     self.recompose();
                 }
             }
+            Answer::Processes { session, rows, .. } if self.fleet_view.is_some() => {
+                self.fleet_procs(&host, &session, Some(rows.len() as u32));
+            }
             Answer::Processes { session, top, rows } => self.procs_answered(host, session, top, rows),
             Answer::Refused { query, why } => {
                 log::info!("query {}: refused ({why})", query.name());
+                if let (Query::ListTasks, Some(h)) = (&query, host.as_deref()) {
+                    self.fleet_refused(h, crate::fleetview::What::Tasks);
+                    return;
+                }
+                if let (Query::ListProcesses { session }, true) = (&query, self.fleet_view.is_some()) {
+                    self.fleet_procs(&host, session, None);
+                    return;
+                }
                 if let Query::ListProcesses { session } = &query {
                     self.procs_refused(&host, session, &why);
                     return;

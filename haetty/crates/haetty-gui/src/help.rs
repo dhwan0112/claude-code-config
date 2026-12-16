@@ -92,6 +92,12 @@ pub const SUBS: &[Sub] = &[
         options: &[("--json", "one JSON object with every process of every session, command lines included"), ("SESSION", "a session id or its start; without it every running session")],
     },
     Sub {
+        name: "fleet",
+        usage: "haetty fleet [--json]",
+        about: "every machine's sessions and workers in one list: this machine live from its daemon, each other machine from the last list its daemon gave the window (with its as_of time in ms); state is one of asks, needs_review, blocked, running, background, no_report, verified, ended; the \"waiting\" array names what waits for the person; read only, observable tabs only, no command lines; a machine the window never reached is not listed",
+        options: &[("--json", "one JSON object: hosts (name, host, state, as_of, protocol, workers, more) and waiting")],
+    },
+    Sub {
         name: "ssh",
         usage: "haetty ssh [--claude] HOST | haetty ssh --list [--json]",
         about: "a window whose tab is the system's ssh to HOST (a name of ~/.ssh/config or a Tailscale device), with COLORTERM and TERM_PROGRAM passed through the remote command; --claude runs ssh-host.HOST.command (default claude) there; --list prints the Hosts screen's rows",

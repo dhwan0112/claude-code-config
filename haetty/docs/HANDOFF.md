@@ -1,10 +1,8 @@
 # haetty handoff
 
-What the next session needs: the current state, the order of stages, the PW list, open defects and what the person
-decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
+What the next session needs: the current state, order of stages, PW list, open defects, what the person
+decides. Finished stages and dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
-
-> **In progress:** stage FL (branch `haetty/FL`, worktree `~/projects/claude-code-config-wt/FL`). Remaining: the Fleet screen (design/16 §16.3)
 
 ## 1. Current state
 
@@ -13,7 +11,7 @@ else to read and when).
   It needs glibc 2.43: not pauli. Builds after B29 (2026-12-13) need 2.35 at most (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
   2026-12-13 after the strict check and the person's confirmation (rollback: `tools/install-stable.sh --activate
-  0.8.0-e47b335eb44c`). The windows open then, and their daemon, stay 0.8.0 until all are closed
+  0.8.0-e47b335eb44c`). The windows open then, and their daemon, stay 0.8.0 until all close
   ([history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
 - **Pushed commits that fail the gate:** PW5's branch, 34 commits on Linux (merged 2026-12-12; fixed by `16fcf47`,
   `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
@@ -27,7 +25,7 @@ Every stage report names the point(s) of [NORTH-STAR.md](NORTH-STAR.md) it moves
 [STAGES.md](STAGES.md) (the stage at hand only). Roles: kramers (Linux) develops and is the only one that merges into
 `main`; the Windows PC develops and checks on `windows/<date>-<stage>` branches it pushes (no WSL there), and kramers
 runs the Linux gate, check-range and `run-all` on such a branch and merges it, never rewriting its history (the
-person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work and adds a PW line for it). After
+person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work, adds a PW line). After
 `/clear` the person says "next stage".
 
 Stages:
@@ -38,21 +36,21 @@ Stages:
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7, TS, TM (done) →
-     **FL** (next; FL-1·2, R8-1…3, AD-1 given 2026-12-14) → **R8** → **AD** (P10,
+     FL (done 2026-12-16) → **R8** (next; R8-1…3, AD-1 given 2026-12-14) → **AD** (P10,
      design/16; 22–28, TM-1·2 and item 29's build decided 2026-12-13; FL needs FL-1·2, R8 R8-1…3, AD AD-1; 30–32
      design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in
      the order: D2, J1–J5.
   9. **P9** tidy-up (token tools, the auto-mode deny path), C11 (merge helper); P19 is done by PT; added 2026-11-22:
-     the Code Mode check, `selection-esc`, a mark when the sidebar overlaps for want of width. The Windows
+     the Code Mode check, `selection-esc`, a mark when the sidebar overlaps (too narrow). The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
      `haetty.path` are then the new version against the old daemon): a second function for the running file.
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
-  Versions: each candidate takes the next number then (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
-- **PW: what is left on Windows** (the Windows PC; its branches `windows/<date>-<stage>`, merged by kramers).
+  Versions: each candidate takes the next number (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
+- **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12); the next branch is `windows/<date>-pw6`.
-  Details, commands and decisions: [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md).
+  Details, commands, decisions: [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md).
   - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
     object (`28f3108`), `3cf5291`, the batch-file command line (`1d46e12`) and a remote tab's `ssh.exe` console
     (`19e1141`).
@@ -79,6 +77,7 @@ Stages:
     once (TerminateProcess)` and it is gone at the next read; `x` on the `top` row sends nothing. The last line says
     every process in the job is listed. Esc closes, and nothing is read afterwards. Also: `procs.rs`'s job-object reader,
     `haetty ps`, a Windows twin of `scripts/e2e/processes.sh`.
+  - FL: frames `fleet-list`, `fleet-waiting`, `fleet-as-of`, `fleet-folded`, see [its record](history/2026-12-16-fl.md).
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

@@ -31,6 +31,7 @@ The instance is chosen by `HAETTY_INSTANCE` (stable when unset); `--help` after 
 | `haetty workers [--json]` | the orchestrator's tasks and their workers' states |
 | `haetty agents [--json] [SESSION]` | the subagents of observable Claude Code tabs |
 | `haetty ps [--json] [SESSION]` | the processes of the running sessions (pid, parent, cpu, memory, command line; `*` marks a process that left the session's tree); asks the daemon as Control, read only when run |
+| `haetty fleet [--json]` | every machine's sessions and workers and what waits for the person (this machine live; the others from the last list the window got, `as_of` in ms); observable tabs only, no command lines; read only; `hosts[]` has `name`, `host`, `state` (`local`; `connected` for a host whose file says `connected` and is at most 75 s old, the window writes it at each change and every 30 s while the link is up, and once as not connected at a loss or exit; otherwise `as_of`), `as_of` (ms, null for `local` and `connected`), `protocol`, `workers[]` (`session`, `task`, `title`, `state`, `why`, `cwd`) and `more`; `waiting[]` names the rows that wait on `local` and `connected` machines (never an `as_of` one). `why` (a blocked worker's blocker text) is printed for this machine only, and only by this command, never from a host's file |
 | `haetty sessions [--json]` | Claude Code's conversations from their transcripts (open, detached, closed) |
 | `haetty log [FILE] [--grep T] [--lines A:B] [--tail N]` | the logs `haetty run` saved |
 
@@ -56,6 +57,7 @@ an unknown id (`no observable session ID`).
 | `workers` | — | the worker table (a task whose session is not observable is left out) |
 | `agents` | `session` | the subagent tables of observable Claude Code tabs |
 | `processes` | `session` (optional) | pid, parent, name, cpu, memory and the `left` flag of the observable tabs' processes; names only, never a command line |
+| `fleet` | — | the same object as `haetty fleet --json`, from the observable tabs of this machine and the last lists of the others; a worker that asks shows by its attention (an ask message's text is not read); no `why`; a task whose session is not observable is left out |
 | `run_log` | `name`, `grep`, `lines` (`A:B`), `tail` | without `name` the saved runs; with it the selected lines (a file name from the list, never a path) |
 
 Every tool is marked `readOnlyHint`. Calls run in parallel (at most 16; a ping is answered during a wait), a cancelled

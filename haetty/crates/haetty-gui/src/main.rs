@@ -15,6 +15,8 @@ mod damage;
 mod diffview;
 mod emoji;
 mod fgproc;
+mod fleetcli;
+mod fleetview;
 mod font;
 mod geom;
 mod gitview;
@@ -115,6 +117,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "lesson",
     "sessions",
     "ps",
+    "fleet",
     "mcp",
     "ssh",
     "bridge",
@@ -146,6 +149,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "lesson",
     "sessions",
     "ps",
+    "fleet",
     "mcp",
     "ssh",
     "bridge",
@@ -183,6 +187,7 @@ pub enum Command {
     Lesson(Vec<String>),
     Sessions { json: bool },
     Ps { json: bool, session: Option<String> },
+    Fleet { json: bool },
     Mcp,
     McpAdmin(mcp::Admin),
 }
@@ -345,6 +350,11 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             }
             Ok(Command::Ps { json, session })
         }
+        Some("fleet") => match &args[1..] {
+            [] => Ok(Command::Fleet { json: false }),
+            [j] if j == "--json" => Ok(Command::Fleet { json: true }),
+            _ => Err("usage: haetty fleet [--json]".into()),
+        },
         Some("ssh") => match &args[1..] {
             [l] if l == "--list" => Ok(Command::SshList { json: false }),
             [l, j] if l == "--list" && j == "--json" => Ok(Command::SshList { json: true }),
@@ -871,6 +881,11 @@ fn main() {
             let (text, code) = ps::cli(json, session.as_deref());
             exit_with(&text, code)
         }
+        Command::Fleet { json } => {
+            init_log(None);
+            let (text, code) = fleetcli::cli(json);
+            exit_with(&text, code)
+        }
         Command::Mcp => {
             init_log(None);
             std::process::exit(mcp::main())
@@ -1102,6 +1117,8 @@ mod tests {
             &["sessions", "x"],
             &["ps", "--json", "--json"],
             &["ps", "a", "b"],
+            &["fleet", "x"],
+            &["fleet", "--json", "--json"],
             &["ps", "--bogus"],
             &["lesson"],
             &["daemon", "x"],

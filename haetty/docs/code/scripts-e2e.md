@@ -214,6 +214,14 @@ processes.sh [PNG-DIR]
 
 The Processes overlay (stage TM). A shell tab whose program starts `sleep 4711` and becomes `sleep 4712` (the session's own program). The palette and Ctrl+Shift+K open the overlay; it lists the child; `x` on the child sends TERM (the child ends, the list shrinks); `x` on the top row ends nothing; Esc closes it and the window logs no further processes line (it asks nothing while the screen is closed). Command lines are in no log.
 
+### `scripts/e2e/fleet.sh`
+
+```text
+fleet.sh [PNG-DIR]
+```
+
+The Fleet screen (stage FL), with the isolated sshd and the fake ssh of `remote.sh`. A local tab becomes a Claude Code session through hooks and asks; the palette opens "Fleet" and the waiting line shows it, `fleet --json` names the same row, Enter goes to the tab and closes the screen. Closed, the window logs no fleet line and runs no ssh. A host tab (`c`, a fake claude that asks on a file) connects; opening the screen starts no ssh (the fake ssh's argument files do not grow); the screen's row and waiting counts (the log line `fleet: R row(s), W waiting`) equal `fleet --json`; the window keeps `fleet-on-test-r.json` flagged connected. The window's `fleet: ask` lines must equal the reads its `closed after N read(s)` lines count, and none appear while the screen is closed. After the sshd is stopped the file is flagged not connected, `fleet --json` gives the host as `as_of` and it no longer makes the person wait. Frames `fleet-waiting`, `fleet-list`, `fleet-as-of`, `fleet-folded` (PNG-DIR). The remote tab is made observable through the palette ("Observing: allow"), since only observable rows reach the host file and `fleet --json`; Enter after `Home` (the selection stays where it was when the screen opened). Run through `xvfb.sh` with a release build; 29 checks, passed twice in a row on 2026-12-16 (not in the Windows list).
+
 ### `scripts/e2e/real-claude-login.sh`
 
 ```text

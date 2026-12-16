@@ -1,5 +1,20 @@
 # Changelog
 
+## After 0.10.0: FL, the Fleet screen (2026-12-16)
+
+- **The Fleet screen** (Ctrl+Shift+F or the palette's "Fleet"). One list for this machine, every host with
+  `ssh-host.NAME.daemon = yes` and the SSH tabs of hosts without the daemon: each session or worker with its state,
+  title, why it is blocked, the first line of its question and, once read, its process count.
+- **"Waiting for you":** the top line names the machine and the tab of whatever asks (a permission question, an ask
+  addressed to you) or needs review; Enter goes there, `w` moves to the next. A machine that is not connected shows
+  its last list with `as of HH:MM UTC` and does not make you wait.
+- **Reads only while open:** every 2 s, one question at a time for each machine, at most 200 rows for each; closed, it
+  asks nothing. It never opens a connection. No new message in the protocol (still 29).
+- **`haetty fleet [--json]` and the MCP tool `fleet`** (read only): the same rows, observable tabs only, no command
+  lines. Other machines come from the last list the window got, with `as_of`; the window keeps them in
+  `fleet-on-HOST.json` in its state folder.
+- Windows: unverified (reference frames and the e2e twin are on the PW list).
+
 ## 0.10.0 (2026-12-14, candidate)
 
 **Protocol 29** (TS raised it to 28, TM to 29). A 0.9.x daemon and 0.10.0 windows and commands refuse each other

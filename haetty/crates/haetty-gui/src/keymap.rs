@@ -40,6 +40,7 @@ pub enum Action {
     Connections,
     Hosts,
     Processes,
+    Fleet,
     FocusSidebar,
 }
 
@@ -84,6 +85,7 @@ impl Action {
             Action::Connections => "connections".into(),
             Action::Hosts => "hosts".into(),
             Action::Processes => "processes".into(),
+            Action::Fleet => "fleet".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
         }
     }
@@ -128,6 +130,7 @@ impl Action {
             Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
+            Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
         }
     }
@@ -171,6 +174,7 @@ impl Action {
             "connections" => Action::Connections,
             "hosts" => Action::Hosts,
             "processes" => Action::Processes,
+            "fleet" => Action::Fleet,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
                 let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
@@ -225,6 +229,7 @@ impl Action {
             Action::Connections,
             Action::Hosts,
             Action::Processes,
+            Action::Fleet,
         ]);
         v
     }
@@ -310,6 +315,7 @@ impl Default for Keymap {
         b("ctrl+shift+a", Action::AllAgents);
         b("ctrl+shift+o", Action::Sessions);
         b("ctrl+shift+k", Action::Processes);
+        b("ctrl+shift+f", Action::Fleet);
         b("ctrl+shift+e", Action::FocusSidebar);
         b("ctrl+shift+r", Action::RenameTab);
         b("ctrl+shift+n", Action::NoteCorrection);

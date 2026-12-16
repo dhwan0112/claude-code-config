@@ -68,6 +68,7 @@ impl Win {
         self.sidebar_overlay = false;
         self.conn_view = None;
         self.proc_view = None;
+        self.fleet_view = None;
         self.host_view = None;
         self.sidebar_focus = false;
         self.read_sessions();

@@ -21,6 +21,7 @@ impl Server {
             .env("HAETTY_INSTANCE", "dev")
             .env("HAETTY_SOCKET", &ep.0)
             .env("HAETTY_STATE_DIR", dir.join("state"))
+            .env("HAETTY_CONFIG_DIR", dir.join("config"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -108,6 +109,13 @@ fn every_tool_reads_only_observable_sessions() {
     c.set_observable(&b, true).unwrap();
     assert!(c.sync(Duration::from_secs(5)));
 
+    std::fs::create_dir_all(dir.join("state/tasks")).unwrap();
+    std::fs::write(
+        dir.join("state/tasks/t1.task"),
+        format!("id=t1\ntitle=hidden-title\nsession={a}\nworktree=/secret/path\n"),
+    )
+    .unwrap();
+    std::fs::write(dir.join("state/tasks/t2.task"), format!("id=t2\ntitle=shown-title\nsession={b}\n")).unwrap();
     let mut s = Server::start(&dir, &ep);
     let init = s.ask(
         1,
@@ -124,7 +132,7 @@ fn every_tool_reads_only_observable_sessions() {
     let list = s.ask(3, "tools/list", "{}");
     let tools = list.at(&["result", "tools"]).and_then(Json::arr).expect("tools");
     let names: Vec<&str> = tools.iter().filter_map(|t| t.get("name").and_then(Json::str)).collect();
-    assert_eq!(names, ["sessions", "screen", "events", "wait", "workers", "agents", "processes", "run_log"]);
+    assert_eq!(names, ["sessions", "screen", "events", "wait", "workers", "agents", "processes", "fleet", "run_log"]);
     for t in tools {
         assert_eq!(t.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(true), "{t}");
         assert_eq!(t.at(&["inputSchema", "type"]).and_then(Json::str), Some("object"), "{t}");
@@ -142,6 +150,12 @@ fn every_tool_reads_only_observable_sessions() {
         s.tool(16, "processes", &format!(r#"{{"session":"{a}"}}"#)),
         (format!("no observable session {a}"), true)
     );
+
+    let (fleet, failed) = s.tool(17, "fleet", "{}");
+    assert!(!failed && fleet.starts_with(r#"{"hosts":[{"name":"local","host":null,"state":"local""#), "{fleet}");
+    assert!(fleet.contains(r#""waiting":[]"#) && !fleet.contains(&a), "{fleet}");
+    assert!(fleet.contains("shown-title"), "{fleet}");
+    assert!(!fleet.contains("hidden-title") && !fleet.contains("/secret/path"), "{fleet}");
 
     let end = Instant::now() + Duration::from_secs(10);
     let screen = loop {
@@ -185,7 +199,8 @@ fn every_tool_reads_only_observable_sessions() {
     assert!(!failed && w.contains(r#""met":false"#), "{w}");
     assert!(s.tool(36, "wait", r#"{"for":"worker","until":"typing"}"#).1);
 
-    assert_eq!(s.tool(40, "workers", "{}"), ("[]".into(), false));
+    let (workers, failed) = s.tool(40, "workers", "{}");
+    assert!(!failed && workers.contains("shown-title") && !workers.contains("hidden-title"), "{workers}");
     assert_eq!(s.tool(41, "agents", "{}"), (r#"{"sessions":[]}"#.into(), false));
     assert_eq!(s.tool(42, "agents", &format!(r#"{{"session":"{a}"}}"#)), (format!("no observable session {a}"), true));
 
