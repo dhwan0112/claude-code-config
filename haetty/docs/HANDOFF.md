@@ -4,6 +4,8 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage FL (branch `haetty/FL`, worktree `~/projects/claude-code-config-wt/FL`). Remaining: the Fleet screen (design/16 §16.3)
+
 ## 1. Current state
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
