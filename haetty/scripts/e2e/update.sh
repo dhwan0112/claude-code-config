@@ -10,7 +10,7 @@ T=${CARGO_TARGET_DIR:-$REPO/target}-updtest
 A=aaaaaaaaaaaa0000000000000000000000000000 B=bbbbbbbbbbbb0000000000000000000000000000 C=cccccccccccc0000000000000000000000000000
 build() {
   ( cd "$REPO" && HAETTY_BUILD_VERSION=$1 HAETTY_BUILD_COMMIT=$2 CARGO_TARGET_DIR=$T \
-      cargo build -q --release -p haetty-gui --features update-test 2>&1 | tail -3 ) && cp "$T/release/haetty" "$3"
+      cargo build -q --release -p haetty-gui --features update-test 2>&1 | tail -3 ) && cp "$T/release/haetty" "$3" && strip "$3"
 }
 build 0.90.0 $A $W/haetty-0.90.0 && build 0.90.1 $B $W/haetty-0.90.1 || { echo "FAIL build"; exit 1; }
 ( cd "$REPO" && cargo build -q --example fake_release_server -p haetty-update 2>&1 | tail -3 )
@@ -61,7 +61,7 @@ exec sleep 600
 EOS
 chmod +x $W/bin/claude
 export PATH=$W/bin:$PATH
-cd $W/work
+cd $W/work || exit 2
 setsid $LINK --cols 90 --rows 20 sh > /dev/null 2>&1 < /dev/null & GP=$!
 win $GP
 xdotool type --delay 20 "claude 'a prompt' --model haiku --add-dir '/w/a b'"; key Return; sleep 2
