@@ -39,7 +39,8 @@ own haetty over your ssh, after a version check. Workers lists every connected m
 
 **Fixes and tests.** Tests that start shells get a home of their run, and no test can start the installed Claude
 Code. Two flaky tests were fixed (the tailnet refusals test's inherited socket, the process-end test), and an end
-request for a process that has ended but is not reaped yet is refused.
+request for a process that has ended but is not reaped yet is refused. The code carries no comments any more
+(what they told a caller is in `docs/code/`), and commit hooks are in `tools/hooks/` (off until installed).
 
 **Windows: verified:** PW5's items on Windows 11 (the gate, `ssh.ps1`, `tailscale.ps1`, `remote.ps1`, `bridge.ps1`
 and the others listed below). **Unverified:**
