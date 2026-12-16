@@ -104,6 +104,44 @@ pub(crate) fn pid_ended(_pid: u32) -> Result<bool, String> {
     Err("haetty wait pid is supported on Linux and Windows only".into())
 }
 
+pub(crate) struct PidWatch {
+    pid: u32,
+    #[cfg(windows)]
+    handle: Option<std::os::windows::io::OwnedHandle>,
+}
+
+impl PidWatch {
+    #[cfg(windows)]
+    pub(crate) fn new(pid: u32) -> PidWatch {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+        let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+        let handle = (!h.is_null()).then(|| unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(h) });
+        PidWatch { pid, handle }
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn new(pid: u32) -> PidWatch {
+        PidWatch { pid }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn ended(&self) -> Result<bool, String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        match &self.handle {
+            Some(h) => Ok(unsafe { WaitForSingleObject(h.as_raw_handle(), 0) } == WAIT_OBJECT_0),
+            None => pid_ended(self.pid),
+        }
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn ended(&self) -> Result<bool, String> {
+        pid_ended(self.pid)
+    }
+}
+
 fn read_from(file: &mut std::fs::File, offset: u64) -> std::io::Result<Vec<u8>> {
     file.seek(SeekFrom::Start(offset))?;
     let mut buf = Vec::new();
@@ -195,7 +233,7 @@ fn observed(client: &mut ObserverClient, session: &str) -> Result<ScreenView, Fa
 }
 
 enum Waiting {
-    Pid(u32),
+    Pid(PidWatch),
     Text(FileText),
     Changed { path: PathBuf, first: Option<(u64, Option<SystemTime>)> },
     Screen { client: ObserverClient, session: String, text: String },
@@ -204,7 +242,7 @@ enum Waiting {
 impl Waiting {
     fn start(cond: &Cond) -> Result<Waiting, Fail> {
         Ok(match cond {
-            Cond::Pid(p) => Waiting::Pid(*p),
+            Cond::Pid(p) => Waiting::Pid(PidWatch::new(*p)),
             Cond::FileContains { path, text } => Waiting::Text(FileText::new(path.clone(), text.clone())),
             Cond::FileChanged(path) => Waiting::Changed { path: path.clone(), first: meta_of(path) },
             Cond::ScreenContains { session, text } => {
@@ -220,10 +258,9 @@ impl Waiting {
 
     fn check(&mut self) -> Result<Option<String>, Fail> {
         match self {
-            Waiting::Pid(pid) => {
-                let p = *pid;
-                let ended = pid_ended(p).map_err(|e| fail(1, e))?;
-                Ok(ended.then(|| format!("pid {p} ended")))
+            Waiting::Pid(w) => {
+                let ended = w.ended().map_err(|e| fail(1, e))?;
+                Ok(ended.then(|| format!("pid {} ended", w.pid)))
             }
             Waiting::Text(t) => {
                 let found = t.check()?;
@@ -368,6 +405,25 @@ mod tests {
             session: session.into(),
             fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_pid_watch_holds_the_process_so_its_end_is_seen_after_the_last_other_handle_closed() {
+        let mut child = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "ping -n 2 127.0.0.1 > nul"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let w = PidWatch::new(child.id());
+        assert!(w.handle.is_some());
+        assert!(!w.ended().unwrap(), "running");
+        child.wait().unwrap();
+        drop(child);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(w.ended().unwrap(), "its end is seen through the watch's own handle");
+        assert!(PidWatch::new(u32::MAX - 3).ended().unwrap(), "no such process: ended");
     }
 
     #[test]

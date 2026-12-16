@@ -321,10 +321,11 @@ pub fn launcher(form: &Form) -> PathBuf {
 
 pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u32) {
     let deadline = Instant::now() + Duration::from_secs(15);
-    while Instant::now() < deadline && !crate::wait::pid_ended(daemon_pid).unwrap_or(true) {
+    let daemon = crate::wait::PidWatch::new(daemon_pid);
+    while Instant::now() < deadline && !daemon.ended().unwrap_or(true) {
         std::thread::sleep(Duration::from_millis(250));
     }
-    if !crate::wait::pid_ended(daemon_pid).unwrap_or(true) {
+    if !daemon.ended().unwrap_or(true) {
         log::warn!("restart: the daemon {daemon_pid} still runs after 15 s (another window?); starting anyway");
     }
     let exe = launcher(form);
