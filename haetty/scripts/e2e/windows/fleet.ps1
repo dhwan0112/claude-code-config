@@ -43,6 +43,7 @@ function Write-RemoteClaude {
     $script:AskFile = Join-Path $S.RemoteHome "ask"
     $fake = Join-Path $S.RemoteHome "fakeclaude.ps1"
     $body = @'
+[Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
 $base = @{ session_id = '<<SID>>'; transcript_path = '<<HOME>>\t.jsonl'; cwd = '<<HOME>>' }
 function Send-Hook([string]$Name, [hashtable]$More) {
     $j = @{}; foreach ($k in $base.Keys) { $j[$k] = $base[$k] }; foreach ($k in $More.Keys) { $j[$k] = $More[$k] }
