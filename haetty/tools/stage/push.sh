@@ -7,7 +7,9 @@ echo "attribution: $attr"
 cr=$(cd haetty && HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE} tools/check-range.sh origin/main..HEAD 2>&1); rc=$?
 echo "$cr" | grep -E "FAIL|KNOWN|NOTE|TOTAL|no commit"
 [ $rc = 0 ] || { echo "NOT PUSHED: check-range found failing commits"; exit 1; }
-GIT_TERMINAL_PROMPT=0 timeout 120 git push -q origin main 2>&1 | tail -2
+GIT_TERMINAL_PROMPT=0 timeout 1800 git push -q origin main 2>&1 | tail -2
+git fetch -q origin main
+[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || { echo "NOT PUSHED: origin/main is not HEAD after the push"; exit 1; }
 git status -sb | head -1
 if [ -z "$HAETTY_DROPBOX" ]; then echo "no Dropbox mirror on this machine"
 elif [ -n "$(git status --porcelain)" ]; then
