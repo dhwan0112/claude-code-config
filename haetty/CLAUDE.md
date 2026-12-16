@@ -13,8 +13,8 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - `docs/STAGES.md` (only the stage at hand), `docs/NORTH-STAR.md` (the four points a report names),
   `docs/DESIGN.md` (the index; then only that section's file in `docs/design/`).
 - `docs/pitfalls.md` before building, testing, or running Claude Code or haetty from a script.
-- `docs/dev-commands.md` (commands, environment, reference frames, vtdiff), `docs/SELF-HOSTING.md` (dev → stable,
-  releases), `docs/CONNECT.md` (other tools), `docs/person-checks.md` (the person's manual checks).
+- `docs/dev-commands.md` (commands, long jobs, environment, reference frames, vtdiff), `docs/SELF-HOSTING.md`
+  (dev → stable, releases), `docs/CONNECT.md` (other tools), `docs/person-checks.md` (the person's manual checks).
 
 ## Not deleted: safety and permission boundaries
 
@@ -31,10 +31,9 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - Replacing the stable binary (2026-12-13): only after a strict check passed (the manifest's minisign signature, the
   asset's sha256, the release commit's tests, both soaks) and the person's short confirmation each time; backup →
   replace → `--version` check → back to the backup on failure (RULES #17). Nothing running is stopped.
-- Tags, signing, releases: do not push, tag or publish without asking. A tag needs the full Linux candidate check
-  (`tools/candidate-check.sh`, the short soak included) and check-range with 0 failing. A Claude session never
-  signs a release and never creates, uploads to or deletes a GitHub release, drafts included (`gh release`: only
-  `view` and `list`). The release's CHANGELOG section says "Windows: verified / unverified / known problems".
+- Tags, signing, releases: the person's. A tag needs the full Linux candidate check (`tools/candidate-check.sh`,
+  the short soak included) and check-range with 0 failing. `gh release`: only `view` and `list`. The release's
+  CHANGELOG section says "Windows: verified / unverified / known problems".
 - Protected areas change only with the person's review, in a commit of their own that says "protected area,
   approved" (or "DESIGN §2 change, approved" with its reference frames): `docs/DESIGN.md` §2 and the reference
   frames; the hook output rules (observe-only, no stdout, exit 0: `crates/haetty-cc/src/report.rs`); the IPC role
@@ -52,6 +51,14 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - vtdiff known differences: an entry is added directly only when `ghostty-main` agrees with haetty and an ECMA-48 or
   xterm clause gives the reason, otherwise into `docs/vtdiff/known-candidates.txt` for the person; changing or
   removing one needs the person's approval.
+
+## Autonomous work (2026-12-15)
+
+- After a pushed stage, start the next in HANDOFF's order without asking.
+- A reversible choice takes the recommended option; the record's "Choices made" says why.
+- Questions for the person go into `docs/waiting-for-person.md`; other work goes on.
+- Never unasked: stable, tags, signing, publishing a release, credentials.
+- Before a commit: stage, run `tools/hooks/pre-commit`, fix; never `--no-verify`.
 
 ## Judgement (no check catches these)
 
@@ -73,8 +80,4 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - Wait for a process by its PID (`kill -0`, `haetty_reap`, `haetty wait`), never by a name or command-line pattern.
 - State what was verified and how (command and result); mark what was not, Windows-only things above all.
 - Code, docs and commit messages in English. Dated records go to the newest file in `docs/history/`, not HANDOFF; a
-  new pitfall gets one line in `docs/pitfalls.md`; when moving text, `tools/check-moved-lines.py OLD NEW…` shows
-  nothing was lost.
-- Long jobs: `haetty run -- COMMAND` (the full output to a log, read in parts with `haetty log`), `haetty wait …`
-  instead of a `sleep` loop, `haetty screen` before an image, `haetty tokens --top 10 PATH`. Big files in parts
-  (`docs/tokens/partial-reads.md`).
+  new pitfall gets one line in `docs/pitfalls.md`; moved text is checked (dev-commands "Long jobs").

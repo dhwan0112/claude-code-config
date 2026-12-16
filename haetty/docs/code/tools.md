@@ -266,6 +266,49 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 - The command does not inherit the lock: a daemon it leaves behind cannot keep a slot. If `heavy.sh` itself is killed, its slot is free again at once.
 - In a worktree someone claimed (`tools/worktree-claim.sh`) a job runs only under the holder's name, `HAETTY_CLAIM=NAME`: under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at its outer one; `--hold` and `--status` are not asked. A worktree without a claim: nothing changes.
 
+### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
+
+Git hook entry points (`core.hooksPath = haetty/tools/hooks`, set by `tools/install-hooks.sh`). Each one runs its
+`.sh` with bash; `commit-msg` runs `tools/stage/msg-check.sh`. They must stay mode 100755 in git, or git skips them.
+
+### `tools/hooks/pre-commit.sh`
+
+- Does nothing when no file under `haetty/` is staged (added, copied, modified or renamed).
+- Refuses while a tracked file under `haetty/` has unstaged changes, because the checks read the working tree.
+- Runs `tools/check-comments.sh`, then shellcheck (`-S warning -x -P SCRIPTDIR`) on the staged `*.sh`. A missing
+  shellcheck refuses the commit. `HAETTY_SHELLCHECK` names another program (the self-test's missing one).
+- With a staged `*.rs`, `Cargo.toml`, `Cargo.lock`, `.cargo/*`, `rustfmt.toml` or `clippy.toml`, runs
+  `tools/hooks/cargo-checks.sh commit` through `tools/heavy.sh`.
+
+### `tools/hooks/pre-push.sh`
+
+- Reads git's `LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA` lines. A deleted ref, and a ref whose diff under `haetty/`
+  against the remote's commit (or, for a new ref, against its merge base with `origin/HEAD`) is empty, needs nothing.
+- Otherwise every such ref must be `HEAD` with nothing changed under `haetty/`; then it runs
+  `tools/hooks/cargo-checks.sh push` through `tools/heavy.sh` once.
+
+### `tools/hooks/cargo-checks.sh`
+
+```text
+cargo-checks.sh commit|push
+```
+
+- Reads `tools/machine.sh`; `CARGO_TARGET_DIR` defaults to `$HAETTY_REPO/haetty/target`, as in `tools/stage/e.sh`.
+- `commit`: `cargo fmt --all -- --check`, then `cargo clippy --all-targets`; any `warning` or `error` line fails, as
+  in the gate's clippy step, so the two share their cache.
+- `push`: `cargo build --workspace --all-targets`, then `cargo test --workspace --lib --bins` with `HAETTY_TEST_TMP`
+  taken from the machine's test base when unset; prints the summed unit-test counts.
+
+### `tools/install-hooks.sh`
+
+```text
+install-hooks.sh [--off]
+```
+
+- Sets `core.hooksPath` to `haetty/tools/hooks` in the clone's shared config (every worktree), and says so when it
+  is set already. `--off` unsets it when it is that value.
+- Refuses when `core.hooksPath` holds another value, or the common git directory has hooks other than `*.sample`.
+
 ### `tools/install-stable.ps1`
 
 Installs a stable haetty on Windows.
@@ -657,6 +700,18 @@ Self-test of `tools/heavy.sh` (slots in a private directory of the test run, not
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-heavy.sh
+```
+
+### `tools/test-hooks.sh`
+
+Self-test of the git hooks: a scratch repository and a bare remote in the run directory, with `core.hooksPath` set
+there only, a fake `cargo` and `shellcheck` first on `PATH`, `HOME` in the run directory and `HAETTY_HEAVY_SLOT` set
+so no real heavy slot is taken. It covers the cases a hook blocks (co-author line, comment, shellcheck warning, no
+shellcheck, fmt, clippy warning, unstaged change, failing build, failing unit test, a branch that is not checked out)
+and passes (clean script, clean Rust change, changes outside `haetty/`), and which cargo commands ran.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-hooks.sh
 ```
 
 ### `tools/test-install-stable.ps1`

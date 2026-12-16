@@ -305,6 +305,36 @@ Use it to check behaviour against a real Claude Code before and after a change.
 `HAETTY_DUMP_FRAME=f.ppm haetty ...` writes every GUI frame to a file, which
 is how rendering can be checked without a screen capture.
 
+## Long jobs (moved from CLAUDE.md, 2026-12-15)
+
+- Long jobs: `haetty run -- COMMAND` (the full output to a log, read in parts with `haetty log`), `haetty wait …`
+  instead of a `sleep` loop, `haetty screen` before an image, `haetty tokens --top 10 PATH`. Big files in parts
+  (`docs/tokens/partial-reads.md`).
+- When moving text, `tools/check-moved-lines.py OLD NEW…` shows nothing was lost.
+
+## Layered checks: git hooks, then the gate (2026-12-15)
+
+| Layer | When | What | Where |
+|---|---|---|---|
+| 1, pre-commit | a commit that stages files under `haetty/` | `tools/check-comments.sh`; shellcheck (`-S warning -x`) on the staged `*.sh`; with a staged Rust or Cargo file, `cargo fmt --all -- --check` and `cargo clippy --all-targets` on this platform, where any warning fails | `tools/hooks/pre-commit.sh`, `tools/hooks/cargo-checks.sh` |
+| 1, commit-msg | every commit | `tools/stage/msg-check.sh`: no Co-Authored-By, Claude-Session or generator line; author and committer are the configured user | `tools/hooks/commit-msg` |
+| 2, pre-push | a push whose commits change `haetty/` | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
+| 3 | `c.sh`, `push.sh`, before a tag | the gate, check-range and the candidate check, as before | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
+
+- Turn them on once per clone with `tools/install-hooks.sh`, which sets `core.hooksPath` to `haetty/tools/hooks` for
+  every worktree of the clone. `--off` undoes it. It refuses when the clone already has hooks of its own or another
+  `core.hooksPath`.
+- Before a commit, stage it and run `tools/hooks/pre-commit` yourself; fix what it finds. Never `--no-verify`.
+- The cargo steps take a heavy slot. During a candidate check a commit with Rust changes waits for it. Inside `c.sh`
+  and `stage.sh finish` they use the slot those already hold.
+- pre-commit reads the working tree, so it refuses while a tracked file under `haetty/` has unstaged changes.
+- pre-push builds this checkout, so a push of another branch with `haetty/` changes is refused: push it from its own
+  worktree.
+- shellcheck comes from the system (`sudo apt install shellcheck`); without it a commit that stages a `*.sh` is
+  refused.
+- Self-test: `tools/test-hooks.sh`, in the gate.
+- Windows: not run yet. Git for Windows runs the hooks with its bash.
+
 ## Test isolation (full rule)
 
 - Test isolation (enforced in code): tests write and remove files only in

@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+set -u
+cd "$(git rev-parse --show-toplevel)/haetty" 2> /dev/null || exit 0
+staged=()
+while IFS= read -r -d '' f; do staged+=("$f"); done < <(git diff --cached --name-only -z --diff-filter=ACMR --relative -- .)
+[ ${#staged[@]} -gt 0 ] || exit 0
+if ! git diff --quiet -- .; then
+  echo "pre-commit: haetty/ has unstaged changes, and the checks read the working tree: stage or stash them first"
+  git diff --name-only -- . | head -10
+  exit 1
+fi
+rust=0 shells=()
+for f in "${staged[@]}"; do
+  case "$f" in *.rs | Cargo.toml | */Cargo.toml | Cargo.lock | .cargo/* | rustfmt.toml | clippy.toml) rust=1 ;; esac
+  case "$f" in *.sh) shells+=("$f") ;; esac
+done
+fail=0
+echo "== pre-commit: no comments in code"
+bash tools/check-comments.sh || fail=1
+if [ ${#shells[@]} -gt 0 ]; then
+  sc=${HAETTY_SHELLCHECK:-shellcheck}
+  echo "== pre-commit: shellcheck, ${#shells[@]} staged script(s)"
+  if ! command -v "$sc" > /dev/null; then
+    echo "shellcheck is not installed (Ubuntu: sudo apt install shellcheck)"
+    fail=1
+  elif ! "$sc" -S warning -x -P SCRIPTDIR -- "${shells[@]}"; then
+    fail=1
+  fi
+fi
+if [ $rust = 1 ]; then
+  bash tools/heavy.sh --label "pre-commit fmt+clippy $PWD" -- bash tools/hooks/cargo-checks.sh commit || fail=1
+fi
+[ $fail = 0 ] || echo "pre-commit: NOT COMMITTED. Fix what is listed and commit again; never git commit --no-verify."
+exit $fail

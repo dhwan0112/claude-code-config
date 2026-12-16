@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL CARGO_TARGET_DIR
+export HOME=$HAETTY_RUN/home HAETTY_HEAVY_SLOT=1 HAETTY_HEAVY_DIR=$HAETTY_RUN/heavy FAKE_LOG=$HAETTY_RUN/fake.log
+mkdir -p "$HOME" "$HAETTY_RUN/fake"
+cat > "$HAETTY_RUN/fake/cargo" << 'EOF'
+#!/usr/bin/env bash
+echo "cargo $*" >> "$FAKE_LOG"
+case "$1:${FAKE_FAIL:-}" in
+  fmt:fmt) echo "Diff in src/lib.rs"; exit 1 ;;
+  clippy:clippy) echo "warning: unused variable: \`x\`" ;;
+  build:build) echo "error[E0425]: cannot find value \`y\`"; exit 101 ;;
+  test:test) echo "test t::a ... FAILED"; echo "test result: FAILED. 1 passed; 1 failed; 0 ignored"; exit 101 ;;
+  test:*) echo "test result: ok. 3 passed; 0 failed; 0 ignored" ;;
+esac
+exit 0
+EOF
+printf '#!/usr/bin/env bash\necho "shellcheck $*" >> "$FAKE_LOG"\nexit "${FAKE_SC_RC:-0}"\n' > "$HAETTY_RUN/fake/shellcheck"
+chmod +x "$HAETTY_RUN/fake/cargo" "$HAETTY_RUN/fake/shellcheck"
+export PATH=$HAETTY_RUN/fake:$PATH
+remote=$HAETTY_RUN/remote.git r=$HAETTY_RUN/repo
+git init -q --bare "$remote"
+git init -q -b main "$r"
+git -C "$r" config user.name t
+git -C "$r" config user.email t@example.invalid
+mkdir -p "$r/haetty/tools/stage" "$r/haetty/src" "$r/other"
+cp -r "$here/hooks" "$here/machines" "$here/check-comments.sh" "$here/comments.awk" "$here/heavy.sh" "$here/machine.sh" "$r/haetty/tools/"
+cp "$here/stage/msg-check.sh" "$r/haetty/tools/stage/"
+printf 'fn main() {}\n' > "$r/haetty/src/main.rs"
+printf '#!/usr/bin/env bash\necho one\n' > "$r/haetty/a.sh"
+printf 'notes\n' > "$r/other/notes.md"
+git -C "$r" add -A
+git -C "$r" commit -q -m "Start"
+git -C "$r" remote add origin "$remote"
+git -C "$r" push -q origin main
+git -C "$r" remote set-head origin main
+git -C "$r" config core.hooksPath haetty/tools/hooks
+pass=0 fail=0
+ok() { pass=$((pass + 1)); echo "PASS $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; sed 's/^/  | /' "$HAETTY_RUN/out.txt" | tail -12; }
+commit() {
+  local want=$1 desc=$2 msg=$3 before got
+  shift 3
+  : > "$FAKE_LOG"
+  before=$(git -C "$r" rev-parse HEAD)
+  (cd "$r" && env "$@" git commit -q -m "$msg") > "$HAETTY_RUN/out.txt" 2>&1
+  [ "$(git -C "$r" rev-parse HEAD)" != "$before" ] && got=committed || got=blocked
+  if [ "$got" = "$want" ]; then ok "$desc ($got)"; else bad "$desc: $got, wanted $want"; fi
+  [ "$got" = committed ] || git -C "$r" reset -q --hard HEAD
+}
+logs() { if grep -q -- "$2" "$FAKE_LOG"; then ok "$1"; else echo "  | log: $(tr '\n' ';' < "$FAKE_LOG")"; fail=$((fail + 1)); echo "FAIL $1"; fi; }
+nolog() { if grep -q -- "$2" "$FAKE_LOG"; then fail=$((fail + 1)); echo "FAIL $1"; else ok "$1"; fi; }
+push() {
+  local want=$1 desc=$2 ref=${3:-main} before got
+  shift 3
+  : > "$FAKE_LOG"
+  before=$(git -C "$remote" rev-parse -q --verify "refs/heads/$ref")
+  (cd "$r" && env "$@" git push -q origin "$ref") > "$HAETTY_RUN/out.txt" 2>&1
+  [ "$(git -C "$remote" rev-parse -q --verify "refs/heads/$ref")" != "$before" ] && got=pushed || got=blocked
+  if [ "$got" = "$want" ]; then ok "$desc ($got)"; else bad "$desc: $got, wanted $want"; fi
+}
+echo two >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit blocked "a Co-Authored-By line in the message" $'Shell\n\nCo-Authored-By: Claude <noreply@anthropic.com>' X=1
+echo two >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit committed "a script that passes shellcheck" "Shell" X=1
+logs "shellcheck read the staged script" "shellcheck -S warning -x -P SCRIPTDIR -- a.sh"
+nolog "no cargo without a Rust file" "cargo"
+printf '# why\necho three\n' >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit blocked "a comment in a staged script" "Comment" X=1
+echo four >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit blocked "a shellcheck warning" "Warn" FAKE_SC_RC=1
+echo five >> "$r/haetty/a.sh"; git -C "$r" add -A
+commit blocked "no shellcheck installed" "Missing" HAETTY_SHELLCHECK=no-such-shellcheck
+printf 'fn main() { let _x = 1; }\n' > "$r/haetty/src/main.rs"; git -C "$r" add -A
+commit committed "a Rust change that passes fmt and clippy" "Rust" X=1
+logs "fmt --check ran" "cargo fmt --all -- --check"
+logs "clippy ran on all targets" "cargo clippy --all-targets"
+printf 'fn main() { let _x = 2; }\n' > "$r/haetty/src/main.rs"; git -C "$r" add -A
+commit blocked "a clippy warning" "Clippy" FAKE_FAIL=clippy
+printf 'fn main() { let _x = 3; }\n' > "$r/haetty/src/main.rs"; git -C "$r" add -A
+commit blocked "a fmt difference" "Fmt" FAKE_FAIL=fmt
+printf 'fn main() { let _x = 4; }\n' > "$r/haetty/src/main.rs"; git -C "$r" add -A
+echo six >> "$r/haetty/a.sh"
+commit blocked "an unstaged change beside the staged one" "Unstaged" X=1
+git -C "$r" checkout -q -- haetty/a.sh
+printf '# not code\n' >> "$r/other/notes.md"; git -C "$r" add -A
+commit committed "a change outside haetty/ only" "Other" FAKE_FAIL=clippy
+nolog "nothing ran for it" "cargo\|shellcheck"
+push pushed "a push of HEAD with haetty changes" main X=1
+logs "the build ran" "cargo build --workspace --all-targets"
+logs "the unit tests ran" "cargo test --workspace --lib --bins"
+printf 'fn main() { let _x = 5; }\n' > "$r/haetty/src/main.rs"; git -C "$r" commit -qam "Five" > /dev/null 2>&1
+push blocked "a failing unit test" main FAKE_FAIL=test
+push blocked "a build that fails" main FAKE_FAIL=build
+git -C "$r" branch side
+git -C "$r" checkout -q -b elsewhere HEAD~1
+push blocked "a branch other than the checked-out one" side X=1
+git -C "$r" checkout -q main
+printf 'more\n' >> "$r/other/notes.md"; git -C "$r" commit -qam "Notes" > /dev/null 2>&1
+git -C "$r" push -q origin main > /dev/null 2>&1
+git -C "$r" checkout -q -b docs-only origin/main
+printf 'docs\n' >> "$r/other/notes.md"; git -C "$r" commit -qam "Docs"
+git -C "$r" checkout -q main
+push pushed "a branch without haetty changes, not checked out" docs-only FAKE_FAIL=build
+nolog "no cargo for it" "cargo"
+echo "TOTAL hooks: $pass passed, $fail failed"
+[ "$fail" = 0 ]

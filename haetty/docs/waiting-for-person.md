@@ -29,3 +29,13 @@ stage in `docs/history/`.
 
      Then look at the draft release on GitHub and publish it. Not approved, 0.10.0 cannot be tagged under the
      "check-range with 0 failing" rule while these commits are in its range.
+2. **shellcheck on kramers** (2026-12-15, the layered hooks).
+   - Needed: `sudo apt install shellcheck` (Ubuntu 26.04 offers 0.11.0-2). A session does not use sudo.
+   - Follows: the pre-commit hook refuses a commit that stages a `*.sh` while shellcheck is missing, so the hooks
+     are turned on (`tools/install-hooks.sh`) only after it is installed. Until then they are written and
+     self-tested, but off.
+3. **Layer 3 on pauli** (2026-12-15).
+   - Needed: whether haetty's full and long checks should run on pauli. haetty's documents name no pauli CI: the
+     gate, check-range and the candidate check run on kramers through `tools/heavy.sh`.
+   - Follows: "keep kramers" changes nothing. "pauli", and a stage is proposed for a runner there, with its folders
+     kept apart from RAPID's and Rakazo's.

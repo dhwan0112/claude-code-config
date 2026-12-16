@@ -4,8 +4,6 @@ What the next session needs: the current state, the order of stages, the PW list
 decides. Finished stages and dated progress are in [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage NC (branch `haetty/NC`, worktree `~/projects/claude-code-config-wt/NC`). Remaining: comment clean-up (prep/nc, 9cab5bf included by the person 2026-12-16) rebased onto main, then the layered hooks (prep/hooks) committed but not switched on (no shellcheck on kramers); then FL
-
 ## 1. Current state
 
 - **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; its draft made by
@@ -32,7 +30,7 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Done:** every stage up to TS, then D29 (fixes: remote install's glibc check, `wait worker --host`'s version
-  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0 candidate `2e20dfb`, not tagged: [waiting-for-person.md](waiting-for-person.md) item 1) (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0 candidate `2e20dfb`, not tagged: [waiting-for-person.md](waiting-for-person.md) item 1), NC (no comments in code, hooks off; 2026-12-16) (TS 2026-12-13, protocol 28; R6·R7 2026-12-12; R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
