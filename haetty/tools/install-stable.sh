@@ -1,36 +1,13 @@
 #!/usr/bin/env bash
-# Install a stable haetty (Linux; also builds the Windows binary for install-stable.ps1).
-#
-#   tools/install-stable.sh [--prefix DIR] [--target-dir DIR] REF   build REF (commit or tag; a tag haetty-vX.Y.Z
-#                                                                    must carry crate version X.Y.Z) in its own git
-#                                                                    worktree with the dist profile, install, activate
-#   tools/install-stable.sh [--prefix DIR] --list                    installed versions (* = active)
-#   tools/install-stable.sh [--prefix DIR] --activate VERSION        point haetty at an installed version (rollback)
-#   tools/install-stable.sh --build-only --target TRIPLE --out DIR REF   only build REF for TRIPLE into DIR
-#                                                                    (haetty[.exe], docs, BUILDINFO; used by the .ps1)
-#
-# Layout (PREFIX defaults to $HOME):
-#   PREFIX/.local/opt/haetty/<version>/   haetty, LICENSE, THIRD-PARTY-NOTICES.md, README.md, INSTALLED;
-#                                         directory and files read-only (0555); never changed again
-#   PREFIX/.local/bin/haetty              symbolic link to the active version's haetty
-# <version> = <crate version>-<12-digit commit>. Older versions are kept: rollback = --activate.
-# The worktree is temporary; the cargo target directory (default <repo>/haetty/target/stable-install) is a
-# cache kept between installs. Nothing running is stopped: a stable haetty that is open keeps its version
-# until all its windows are closed and its daemon has exited (CLAUDE.md: the stable instance is never signalled).
-#
-# Test isolation: when HAETTY_TEST_TMP or HAETTY_RUN is set, every path this script writes (prefix, worktree,
-# output) must lie in the test run directory (scripts/test-guard.sh), so a test can never install for real.
-# The cargo target directory is the build cache, not an install path, and is not checked.
 set -euo pipefail
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 die() { echo "install-stable: $*" >&2; exit 1; }
 
-# A non-login shell (wsl --exec, cron) may lack the toolchain on PATH.
 command -v cargo >/dev/null 2>&1 || { [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"; } || true
 command -v zig >/dev/null 2>&1 || PATH=$HOME/.local/bin:$PATH
 HERE=$(cd "$(dirname "$0")" && pwd)
-PROJECT=$(cd "$HERE/.." && pwd)                 # .../haetty
+PROJECT=$(cd "$HERE/.." && pwd)
 REPO=$(git -C "$PROJECT" rev-parse --show-toplevel) || die "not in a git repository: $PROJECT"
 PREFIX=$HOME TARGET_DIR="$PROJECT/target/stable-install" MODE=install REF= VERSION= TRIPLE= OUT=
 while [ $# -gt 0 ]; do
@@ -52,24 +29,16 @@ case "$PREFIX" in /*) ;; *) die "--prefix must be an absolute path" ;; esac
 TESTING=0
 if [ -n "${HAETTY_TEST_TMP:-}${HAETTY_RUN:-}" ]; then
   TESTING=1
-  # shellcheck source=../scripts/test-guard.sh
   . "$PROJECT/scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP
 fi
 guard() { [ "$TESTING" = 0 ] || haetty_guard "$1"; }
 
 OPT=$PREFIX/.local/opt/haetty
 BIN=$PREFIX/.local/bin/haetty
-# In a test, refuse a real prefix before building anything.
 if [ "$MODE" != build ]; then guard "$OPT"; guard "$BIN"; fi
 
-# The layout's code is Rust (`haetty install-layout`, haetty_update::layout: the in-app update uses the same, stage
-# PU). A binary that has it: the newest installed one, else none (the shell fallbacks below serve installs made only
-# with versions before PU).
-# Whether a binary has `install-layout`: read from its --help text, which never opens a window. (Calling
-# `install-layout --help` on a build before PU would take the word for a program, open a window and reach the running
-# haetty's daemon.) No display and an instance of its own, to be safe either way.
 has_layout() { env -u DISPLAY -u WAYLAND_DISPLAY HAETTY_INSTANCE=probe "$1" --help 2>&1 | grep -q "install-layout"; }
-layout_bin() { # [PREFERRED]
+layout_bin() {
   local b
   for b in "${1:-}" $(ls -1dt "$OPT"/*/haetty 2>/dev/null); do
     [ -n "$b" ] && [ -x "$b" ] && has_layout "$b" && { echo "$b"; return 0; }
@@ -88,7 +57,7 @@ list() {
   done
 }
 
-activate() { # VERSION
+activate() {
   local v=$1 target="$OPT/$1/haetty"
   [ -x "$target" ] || die "version $v is not installed (see --list)"
   guard "$BIN"
@@ -102,15 +71,13 @@ activate() { # VERSION
   fi
   local prev; prev=$(readlink "$BIN" 2>/dev/null || true)
   ln -s "$target" "$BIN.new.$$"
-  mv -Tf "$BIN.new.$$" "$BIN"         # atomic switch
+  mv -Tf "$BIN.new.$$" "$BIN"
   echo "active: $v  ($BIN -> $target)"
   [ -n "$prev" ] && [ "$prev" != "$target" ] && echo "previous: $(basename "$(dirname "$prev")")  (roll back: $0 --activate $(basename "$(dirname "$prev")"))"
   return 0
 }
 
-# A release tag haetty-vX.Y.Z must point at a commit whose crate version is X.Y.Z: checked before
-# anything is built. Commits, branches and other tag names are not checked.
-check_tag_version() { # REF COMMIT
+check_tag_version() {
   local ref=$1 commit=$2 want have
   case "$ref" in haetty-v[0-9]*) ;; *) return 0 ;; esac
   git -C "$REPO" rev-parse -q --verify "refs/tags/$ref" >/dev/null || return 0
@@ -119,8 +86,7 @@ check_tag_version() { # REF COMMIT
   [ "$have" = "$want" ] || die "refusing: tag $ref points at ${commit:0:12}, whose crate version is $have, not $want"
 }
 
-# Build REF in a temporary worktree; sets COMMIT, PKGVER, VER, BUILT (path of the binary), WTSRC.
-build() { # REF TRIPLE
+build() {
   local ref=$1 triple=$2
   COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$ref^{commit}") || die "no such commit or tag: $ref"
   check_tag_version "$ref" "$COMMIT"
@@ -217,7 +183,6 @@ case "$MODE" in
       install_version
     fi
     activate "$VER"
-    # Desktop entry and icons, through the link (so they follow updates and rollbacks).
     DATA=${XDG_DATA_HOME:-$HOME/.local/share}
     if [ "$PREFIX" != "$HOME" ]; then DATA=$PREFIX/.local/share; fi
     guard "$DATA"
@@ -226,7 +191,6 @@ case "$MODE" in
     echo "check: $V"
     case "$V" in *"commit ${COMMIT:0:12},"*"instance stable)") echo "check: OK (commit ${COMMIT:0:12}, stable instance)" ;;
       *) echo "check: the installed binary does not report commit ${COMMIT:0:12} (older than --version build info?)" ;; esac
-    # A stable daemon that is already running keeps its version (never stopped here).
     if [ -S "${XDG_RUNTIME_DIR:-/nonexistent}/haetty/daemon.sock" ] && [ "$TESTING" = 0 ]; then
       echo "note: a stable haetty daemon is running; open windows keep the old version until all are closed"
     fi

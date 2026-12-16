@@ -73,10 +73,7 @@ struct Sess {
     session: Session,
     info: SessionInfo,
     latest: Option<Arc<Snapshot>>,
-    /// Claude Code state (a Claude Code tab with the integration). While it
-    /// waits for a permission answer, only Human input is accepted.
     claude: Option<Claude>,
-    /// The `--settings` file given to Claude Code; removed with the session (with the proxy's merged copies).
     settings_file: Option<PathBuf>,
     proxy: bool,
     launch_args: Vec<String>,
@@ -139,14 +136,9 @@ impl Latency {
     }
 }
 
-/// A key a person types or answers with (a press or a repeat of a key that is not a modifier on its own), a paste, or a
-/// raw write, a mouse button press: input that can answer a permission dialog. Mouse motion, the wheel, focus and
-/// resize are not input.
 fn answers(m: &ClientMsg) -> bool {
     use haetty_core::{Key, KeyAction, MouseAction, MouseButton};
     match m {
-        // A button press can pick a dialog option (the GUI forwards it while the program tracks the mouse). Motion,
-        // releases and the wheel (its own message, or buttons 4 to 7) are not an answer (K1 follow-up, P1b).
         ClientMsg::Mouse { mouse, .. } => mouse.to_mouse_input().is_some_and(|mi| {
             mi.action == MouseAction::Press
                 && mi.button.is_some_and(|b| {
@@ -175,12 +167,10 @@ fn answers(m: &ClientMsg) -> bool {
 }
 
 impl Sess {
-    /// Program input is refused while a permission dialog is open or was answered and its turn has not ended.
     fn input_held(&self) -> bool {
         self.claude.as_ref().is_some_and(Claude::input_held)
     }
 
-    /// A person's input reached the session: it may answer the dialog. True when the mark went (`Claude::human_input`).
     fn human_input(&mut self) -> bool {
         self.claude.as_mut().is_some_and(|c| c.human_input(now_ms()))
     }
@@ -725,28 +715,22 @@ impl Daemon {
 
     fn message(&mut self, c: ClientId, m: ClientMsg) {
         let Some(role) = self.clients.get(&c).map(|cl| cl.role) else { return };
-        // Role check (DESIGN.md §3.7).
         let allowed = match (&m, role) {
             (ClientMsg::Hello { .. }, _) => false,
-            // Hook and status-line reports only from Report clients (the
-            // `haetty hook` / `haetty statusline` processes).
-            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => true,
+            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => {
+                true
+            }
             (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
             (ClientMsg::Sync, _) => true,
             (_, Role::Report) => false,
-            // Observe-only readers' requests (DESIGN.md §6.1): Observe alone —
-            // and the daemon serves only sessions the person made observable.
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
             (
                 ClientMsg::ListSessions
                 | ClientMsg::GetHealth
-                // Read-only, on ListSessions' line (stage PH, approved); an observe-only client: observable sessions.
                 | ClientMsg::GetClaude { .. }
                 | ClientMsg::GetSessionLog { .. }
-                // A selection's rows (stage PX, approved): on GetClaude's line.
                 | ClientMsg::GetRows { .. }
-                // The inline diff's edits (stage PD, PQ's rule for read-only queries): on GetClaude's line.
                 | ClientMsg::GetPatches { .. }
                 | ClientMsg::Query { .. }
                 | ClientMsg::GetMessages { .. }
@@ -756,8 +740,6 @@ impl Daemon {
                 _,
             ) => true,
             (_, Role::Observe) => false,
-            // Everything else, SetTheme and SetObservable included, is
-            // Control's alone.
             (_, Role::Control) => true,
         };
         if !allowed {
@@ -964,7 +946,6 @@ impl Daemon {
             ClientMsg::ReadEvents { cursor, follow } => self.read_events(c, cursor, follow),
             ClientMsg::GetScreen { session } => self.screen(c, session),
             ClientMsg::Friction { kind, fields } => {
-                // Kinds and field names from the GUI: short, printable.
                 let clean = |s: &str| s.chars().filter(|c| !c.is_control()).take(200).collect::<String>();
                 let kind = format!("gui_{}", clean(&kind));
                 let f: Vec<(String, String)> = fields.iter().take(8).map(|(k, v)| (clean(k), clean(v))).collect();
@@ -1080,7 +1061,6 @@ impl Daemon {
             | ClientMsg::SetTheme { session, .. } => (session.clone(), None),
             _ => return,
         };
-        // A person's typing may answer a permission dialog: the mark goes at once, and the subscribers hear of it (K1).
         if origin == Some(Origin::Human) && answers(&m) {
             if let Some(s) = self.sessions.get_mut(&session).filter(|s| s.claude.as_ref().is_some_and(|c| !c.info.busy))
             {
@@ -1300,8 +1280,6 @@ impl Daemon {
         }
     }
 
-    /// Delivers the session's next message (DESIGN.md §8.4, §8.6): only as program input, one paste and one Enter,
-    /// only when its turn has ended and no permission question is open or answered within the turn.
     fn deliver(&mut self, sid: &str) {
         let Some(s) = self.sessions.get(sid) else { return };
         if !s.receive || s.input_held() {

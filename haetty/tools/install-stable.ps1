@@ -1,31 +1,3 @@
-<#
-Install a stable haetty on Windows.
-
-  install-stable.ps1 REF                  build REF (commit or tag; a tag haetty-vX.Y.Z must carry crate version
-                                          X.Y.Z, else refused before building) natively in its own temporary git
-                                          worktree (dist profile, x86_64-pc-windows-gnu, this checkout's toolchain:
-                                          tools\windows-env.ps1), install haetty.exe and haetty-headless.exe, activate
-  install-stable.ps1 -List                installed versions (* = active)
-  install-stable.ps1 -Activate VERSION    make an installed version the active one (rollback)
-  Options: -Prefix DIR (default %LOCALAPPDATA%), -Repo PATH (the repository REF is taken from; default the one
-           this script lives in), -TargetDir DIR (the cargo cache, default <this checkout>\haetty\target-win\
-           stable-install), -NoPath, -NoShortcut
-           -Distro NAME and -WslRepo /path: build in WSL instead (install-stable.sh --build-only); also the
-           default when this script lives in \\wsl.localhost\<distro>\...
-
-Layout (written by `haetty install-layout` when the built haetty.exe has it, else by this script):
-  <Prefix>\Programs\haetty\<version>\   haetty.exe, haetty-headless.exe, LICENSE, THIRD-PARTY-NOTICES.md,
-                                        README.md, INSTALLED; every file with the read-only attribute; never
-                                        changed again
-  <Prefix>\Programs\haetty\current      directory junction to the active version: the one fixed path
-                                        (PATH, the Start menu shortcut, a taskbar pin all use current\haetty.exe)
-<version> = <crate version>-<12-digit commit>. Older versions stay; rollback = -Activate VERSION (re-points
-the junction). Nothing running is stopped: an open stable haetty keeps its version until all its windows are
-closed and its daemon has exited. The worktree is removed after the build; the cargo cache is kept.
-
-Test isolation: with HAETTY_TEST_TMP or HAETTY_RUN set, every path written must lie in the test run directory
-(scripts/test-guard.ps1; the worktree goes there too), and the user PATH is never changed.
-#>
 param(
     [Parameter(Position = 0)][string]$Ref,
     [switch]$List,
@@ -49,7 +21,6 @@ function Guard([string]$p) { if ($Testing) { Assert-HaettyPath $p } }
 
 $Root = Join-Path $Prefix "Programs\haetty"
 $Current = Join-Path $Root "current"
-# In a test, refuse a real prefix before building anything.
 Guard $Root
 
 $Checkout = (Resolve-Path (Join-Path $PSScriptRoot "..")).ProviderPath
@@ -130,7 +101,7 @@ function Set-Active([string]$Name) {
     $i = Get-Item -LiteralPath $Current -Force -ErrorAction SilentlyContinue
     if ($i) {
         if (-not ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "$Current is a real folder, not the junction; move it away first" }
-        cmd /c rmdir "$Current" | Out-Null      # removes the junction only, never its target
+        cmd /c rmdir "$Current" | Out-Null
     }
     New-Item -ItemType Junction -Path $Current -Target $target | Out-Null
     "active: $Name  ($Current -> $target)"
@@ -182,7 +153,6 @@ function ConvertTo-WslPath([string]$p) {
 }
 
 function Show-Suggestion {
-    # Claude Code matches Windows paths in POSIX form: C:\Users\x -> //c/Users/x (an absolute rule).
     $full = [IO.Path]::GetFullPath($Root)
     $rule = if ($full -match '^([A-Za-z]):\\(.*)$') { "//" + $Matches[1].ToLower() + "/" + ($Matches[2] -replace '\\', '/') } else { $full -replace '\\', '/' }
     @"
@@ -222,7 +192,6 @@ function Build-Wsl {
     Guard $stage
     New-Item -ItemType Directory -Force $stage | Out-Null
     try {
-        # --exec: no login shell in between (zsh would re-split the arguments).
         & wsl.exe -d $wslDistro --exec bash "$wslRepoPath/haetty/tools/install-stable.sh" --build-only --target $Triple --out (ConvertTo-WslPath $stage) $Ref | Out-Host
         if ($LASTEXITCODE -ne 0) { throw "build failed (exit $LASTEXITCODE)" }
         $info = @{}; Get-Content (Join-Path $stage "BUILDINFO") | ForEach-Object { $k, $val = $_ -split '=', 2; $info[$k] = $val }

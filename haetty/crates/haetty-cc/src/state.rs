@@ -1,16 +1,3 @@
-//! What the daemon tracks per Claude Code session, from hook events and
-//! status-line JSON (DESIGN.md §3.13). Only derived fields are kept in
-//! [`ClaudeInfo`]; edit texts stay here for the diff view and are never
-//! logged.
-//!
-//! Attention (after ccx): `Wait` when Claude Code stops or idles at its
-//! prompt, `Ask` when a permission question waits for a person's answer.
-//! Hooks run as separate processes, partly asynchronously, so events can
-//! arrive out of order; each carries the time its hook started. The mark
-//! goes at a person's answer or at a prompt or turn end that started later;
-//! the program-input hold (`ClaudeInfo::asking`) opens only at the evidence
-//! in [`Claude::hook`] (docs/history/2026-11-09-k1-attention.md).
-
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
 use haetty_proto::wire::FileStat;
@@ -21,10 +8,8 @@ use crate::json::Json;
 
 const KEEP_EDITS: usize = 20;
 const MAX_PENDING: usize = 64;
-/// Files kept in `ClaudeInfo::files`.
 const MAX_FILES: usize = 200;
 
-/// Notification types that mean "Claude Code asks you something".
 const ASK: &[&str] = &["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"];
 
 struct EditRec {
@@ -50,18 +35,13 @@ impl EditRec {
 pub struct Claude {
     pub info: ClaudeInfo,
     ask_ts: u64,
-    /// When a person's input last reached the session while the hold was on (the answer), Unix ms.
     answer_ts: Option<u64>,
-    /// The latest prompt or turn end, Unix ms: a question that started before it is over.
     resolved_ts: u64,
-    /// When the running turn started (UserPromptSubmit), Unix ms.
     turn_ts: u64,
     pending: HashMap<String, PreSnapshot>,
     edits: VecDeque<EditRec>,
     files: BTreeSet<String>,
-    /// The agent table's pending Agent tool calls (stage PH, H2).
     agents: crate::agents::Agents,
-    /// The edits in the shape Claude Code draws them (stage PD).
     patches: crate::patch::Patches,
 }
 
@@ -70,14 +50,10 @@ fn text(j: &Json, path: &[&str]) -> String {
 }
 
 impl Claude {
-    /// Program input to the session is refused: a permission dialog is open, or a person answered one and its turn has
-    /// not ended since (docs/history/2026-11-09-k1-attention.md).
     pub fn input_held(&self) -> bool {
         self.info.asking
     }
 
-    /// A key or text a person sent to the session. While the hold is on it answers the dialog: the mark goes at once,
-    /// and the hold opens only at the evidence `hook` takes. Returns whether the mark changed.
     pub fn human_input(&mut self, ts_ms: u64) -> bool {
         if !self.info.asking {
             return false;
@@ -90,14 +66,12 @@ impl Claude {
         false
     }
 
-    /// A hook event. Returns whether `info` changed.
     pub fn hook(&mut self, event: &str, j: &Json, ts_ms: u64, snapshot: Option<PreSnapshot>) -> bool {
         let before = self.info.clone();
         let sid = text(j, &["session_id"]);
         if !sid.is_empty() {
             self.info.claude_session = sid;
         }
-        // A question that started before the newest prompt, turn end or answer is over: it changes nothing.
         let fence = self.resolved_ts.max(self.answer_ts.unwrap_or(0));
         let effort = text(j, &["effort", "level"]);
         if !effort.is_empty() {
@@ -113,7 +87,6 @@ impl Claude {
         match event {
             "SessionStart" => {
                 i.busy = false;
-                // A resumed session (after a restart) has its last report in its transcript, not in memory (K3a).
                 if i.report.is_none() {
                     let path = text(j, &["transcript_path"]);
                     i.report =
@@ -125,11 +98,9 @@ impl Claude {
             }
             "UserPromptSubmit" => {
                 i.busy = true;
-                // A new turn: the last report is no longer the latest.
                 i.report = None;
                 i.background = 0;
                 self.turn_ts = ts_ms;
-                // A prompt is sent only when no dialog waits, so it ends the question before it: mark and hold.
                 self.resolved_ts = self.resolved_ts.max(ts_ms);
                 if i.attention != Attention::Ask || later_than_ask {
                     i.attention = Attention::None;
@@ -139,9 +110,7 @@ impl Claude {
                     self.answer_ts = None;
                 }
             }
-            crate::settings::PRE_ALL if edit::is_edit_tool(&text(j, &["tool_name"])) => {
-                // Reported by the synchronous PreToolUse entry.
-            }
+            crate::settings::PRE_ALL if edit::is_edit_tool(&text(j, &["tool_name"])) => {}
             "PreToolUse" | crate::settings::PRE_ALL => {
                 i.busy = true;
                 if i.attention == Attention::Wait {
@@ -152,29 +121,24 @@ impl Claude {
                     (edit::is_edit_tool(&tool), snapshot, j.get("tool_use_id").and_then(Json::str))
                 {
                     if self.pending.len() >= MAX_PENDING {
-                        self.pending.clear(); // a tool that never finished
+                        self.pending.clear();
                     }
                     self.pending.insert(id.to_string(), snap);
                 }
             }
             "PermissionRequest" => {
                 if ts_ms >= fence {
-                    // A new dialog: a person's answer to an older one does not apply to it.
                     if self.answer_ts.is_some_and(|a| ts_ms > a) {
                         self.answer_ts = None;
                     }
                     i.attention = Attention::Ask;
                     i.asking = true;
-                    // A late, older request must not move the mark back in time.
                     self.ask_ts = self.ask_ts.max(ts_ms);
                 }
             }
             "Notification" => {
                 let kind = text(j, &["notification_type"]);
                 if ASK.contains(&kind.as_str()) {
-                    // A question. Its reminder (about 6 s after the request, while the dialog is open) comes before
-                    // the person's answer. A question after an answer changes nothing: the hold of that answer covers
-                    // it until the turn ends.
                     if ts_ms >= fence && self.answer_ts.is_none() {
                         i.attention = Attention::Ask;
                         i.asking = true;
@@ -186,19 +150,14 @@ impl Claude {
                 }
             }
             "PostToolUse" => {
-                // Not evidence about a dialog: a subagent's tool or a parallel call can finish while one is open.
                 self.edited(j, ts_ms);
             }
-            "PostToolUseFailure" | "PermissionDenied" => {
-                // Not evidence about a dialog either (see PostToolUse).
-            }
+            "PostToolUseFailure" | "PermissionDenied" => {}
             "Stop" | "StopFailure" => {
                 i.busy = false;
                 i.turns = i.turns.saturating_add(1);
                 i.background = j.get("background_tasks").and_then(Json::arr).map_or(0, |a| a.len() as u32);
                 self.resolved_ts = self.resolved_ts.max(ts_ms);
-                // The final message (DESIGN.md §8.2): the hook's own copy,
-                // else this turn's text in the transcript.
                 let last = j.get("last_assistant_message").and_then(Json::str).map(str::to_string);
                 i.report = match last {
                     Some(t) => crate::orch::parse_report(&t, ts_ms, false),
@@ -211,10 +170,6 @@ impl Claude {
                 if i.attention != Attention::Ask || later_than_ask {
                     i.attention = Attention::Wait;
                 }
-                // The turn has ended, so no dialog of this turn is open: a turn end that started after the question
-                // opens the hold, with or without a person's input (P1b; Claude Code cannot end the main agent's turn
-                // while its dialog waits, docs/history/2026-11-09-k1-attention.md). An Esc gives no Stop, so a
-                // rejected dialog still holds until the person's next prompt.
                 if later_than_ask {
                     i.asking = false;
                     self.answer_ts = None;
@@ -232,7 +187,6 @@ impl Claude {
         if self.patches.hook(event, j, &self.pending) {
             self.info.patch_gen = self.patches.gen;
         }
-        // An agent's question is shown only while the session's own question is (the same mark and hold).
         if !self.info.asking {
             for a in self.info.workers.iter_mut() {
                 a.asking = false;
@@ -264,7 +218,6 @@ impl Claude {
         let meta = EditMeta { path: path.clone(), agent, at_ms: ts_ms, added, removed, diffable };
         self.files.insert(path.clone());
         self.info.files_changed = self.files.len() as u32;
-        // The sidebar's file list (stage PH, H2): sums per file, the most recent first, at most MAX_FILES.
         let f = match self.info.files.iter().position(|f| f.path == path) {
             Some(n) => self.info.files.remove(n),
             None => FileStat { path, ..Default::default() },
@@ -290,8 +243,6 @@ impl Claude {
         }
     }
 
-    /// Status-line JSON. Returns whether anything shown changed (the
-    /// update time alone does not count: no redraw every refresh).
     pub fn statusline(&mut self, j: &Json, now_ms: u64) -> bool {
         let before = self.info.clone();
         let i = &mut self.info;
@@ -337,7 +288,6 @@ impl Claude {
         changed
     }
 
-    /// The user looked at the tab: a "waiting" mark goes; a question stays.
     pub fn clear_wait(&mut self) -> bool {
         if self.info.attention == Attention::Wait {
             self.info.attention = Attention::None;
@@ -346,7 +296,6 @@ impl Claude {
         false
     }
 
-    /// The edits for the inline diff and their generation (`ClaudeInfo::patch_gen`).
     pub fn patches(&self) -> (u64, Vec<haetty_proto::wire::WirePatch>) {
         (self.patches.gen, self.patches.list())
     }
@@ -355,7 +304,6 @@ impl Claude {
         self.edits.back().map(EditRec::view)
     }
 
-    /// A kept edit by its tool call id (stage PL: a correction's evidence); `None` once it has been dropped.
     pub fn edit_by(&self, id: &str) -> Option<EditView> {
         self.edits.iter().rev().find(|e| !id.is_empty() && e.id == id).map(EditRec::view)
     }
@@ -382,10 +330,8 @@ mod tests {
             ("blocked", "no network", 20, false)
         );
         assert_eq!((c.info.turns, c.info.busy), (1, false));
-        // A new turn: the old report is not the latest any more.
         c.hook("UserPromptSubmit", &j(r#"{"session_id":"s"}"#), 30, None);
         assert!(c.info.report.is_none());
-        // A final message without a report: none (no guess from the old one).
         c.hook("Stop", &j(r#"{"session_id":"s","last_assistant_message":"I fixed it."}"#), 40, None);
         assert!(c.info.report.is_none());
         assert_eq!(c.info.turns, 2);
@@ -396,11 +342,9 @@ mod tests {
         assert_eq!(c.info.background, 0);
         c.hook("Stop", &j(r#"{"background_tasks":[]}"#), 47, None);
         assert_eq!((c.info.background, c.info.turns), (0, 4));
-        // No final message and a transcript that is not one: none.
         c.hook("UserPromptSubmit", &j("{}"), 50, None);
         c.hook("Stop", &j(r#"{"transcript_path":"/etc/passwd"}"#), 60, None);
         assert!(c.info.report.is_none());
-        // The payload never shows in Debug output.
         let mut c = Claude::default();
         c.hook("Stop", &j(r#"{"last_assistant_message":"STATUS: verified\nEVIDENCE: secret-ish"}"#), 1, None);
         assert!(!format!("{:?}", c.info).contains("secret-ish"));
@@ -414,7 +358,6 @@ mod tests {
         assert_eq!(c.info.claude_session, "s-1");
         c.hook("PermissionRequest", &j(r#"{"tool_name":"Bash"}"#), 20, None);
         assert!(c.input_held());
-        // An older event (its hook started before the request) must not release it.
         c.hook("Stop", &j("{}"), 15, None);
         assert!(c.input_held());
         c.hook("PreToolUse", &j(r#"{"tool_name":"Bash"}"#), 25, None);
@@ -445,8 +388,6 @@ mod tests {
 
     #[test]
     fn yes_hold_opens_at_the_turn_end_after_the_answer() {
-        // Recorded with Claude Code 2.1.319 (runs A, D, H): PreToolUse, PermissionRequest, the reminder about 6 s
-        // later while the dialog is open, the answer, PostToolUse, Stop.
         let mut c = Claude::default();
         c.hook("UserPromptSubmit", &j("{}"), 100, None);
         c.hook("PreToolUse", &j(r#"{"tool_name":"Write"}"#), 150, None);
@@ -463,8 +404,6 @@ mod tests {
 
     #[test]
     fn rejection_holds_the_input_until_the_persons_next_prompt() {
-        // Recorded (runs C, G, I): Esc gives no event, nothing comes for 90 s (no idle signal either), and the next
-        // prompt the person types does.
         let mut c = Claude::default();
         c.hook("UserPromptSubmit", &j("{}"), 100, None);
         c.hook("PermissionRequest", &j(r#"{"tool_name":"Write"}"#), 200, None);
@@ -480,7 +419,6 @@ mod tests {
 
     #[test]
     fn option_three_releases_at_the_prompt_the_person_typed() {
-        // Recorded (run E): the digit and the typed text are the person's input; the text came in as a prompt.
         let mut c = Claude::default();
         c.hook("UserPromptSubmit", &j("{}"), 100, None);
         c.hook("PermissionRequest", &j(r#"{"tool_name":"Write"}"#), 200, None);
@@ -495,8 +433,6 @@ mod tests {
 
     #[test]
     fn tool_and_subagent_events_never_release_the_input_or_the_mark() {
-        // A subagent's tool events carry agent_id, and a parallel call's tool can finish while a dialog waits (the hooks
-        // page): none of them is evidence about the dialog.
         let mut c = Claude::default();
         c.hook("PermissionRequest", &j("{}"), 20, None);
         assert!(c.human_input(25));
@@ -514,15 +450,12 @@ mod tests {
         let mut c = Claude::default();
         c.hook("PermissionRequest", &j("{}"), 20, None);
         assert!(c.human_input(30));
-        // The reminder of the same dialog, started after the answer (hook latency): no new mark, the hold stays.
         c.hook("Notification", &j(r#"{"notification_type":"permission_prompt"}"#), 31, None);
         assert_eq!((c.info.attention, c.input_held()), (Attention::None, true));
-        // A question that started before the answer, arriving late: nothing.
         c.hook("PermissionRequest", &j("{}"), 25, None);
         assert_eq!((c.info.attention, c.input_held()), (Attention::None, true));
         c.hook("Stop", &j("{}"), 40, None);
         assert!(!c.input_held(), "the reminder did not block the release");
-        // A question older than the turn's end: nothing.
         c.hook("PermissionRequest", &j("{}"), 35, None);
         assert_eq!((c.info.attention, c.input_held()), (Attention::Wait, false));
     }
@@ -544,15 +477,12 @@ mod tests {
         let mut c = Claude::default();
         assert!(!c.human_input(5));
         assert_eq!(c.info, ClaudeInfo::default());
-        // A key before a question does not answer it.
         c.hook("PermissionRequest", &j("{}"), 10, None);
         assert_eq!((c.info.attention, c.input_held()), (Attention::Ask, true));
     }
 
     #[test]
     fn a_turn_end_after_the_question_releases_the_input_without_a_person() {
-        // P1b: a Stop or StopFailure that started after the question is the turn's end, so no dialog of that turn is
-        // open; it opens the hold although no person's input came (an answer typed outside haetty, or none needed).
         for end in ["Stop", "StopFailure"] {
             let mut c = Claude::default();
             c.hook("UserPromptSubmit", &j("{}"), 10, None);
@@ -561,7 +491,6 @@ mod tests {
             assert!(c.input_held(), "{end}: a tool's end is not the turn's end");
             c.hook(end, &j("{}"), 30, None);
             assert_eq!((c.info.attention, c.input_held()), (Attention::Wait, false), "{end}");
-            // A turn end older than the question still changes nothing.
             c.hook("PermissionRequest", &j("{}"), 40, None);
             c.hook(end, &j("{}"), 35, None);
             assert_eq!((c.info.attention, c.input_held()), (Attention::Ask, true), "{end}: older than the question");
@@ -571,18 +500,15 @@ mod tests {
     #[test]
     fn out_of_order_events_never_clear_a_newer_question() {
         let mut c = Claude::default();
-        // Two questions; the older one's report arrives last.
         c.hook("PermissionRequest", &j("{}"), 30, None);
         c.hook("PermissionRequest", &j("{}"), 20, None);
         c.hook("PostToolUse", &j(r#"{"tool_name":"Bash"}"#), 25, None);
         assert!(c.input_held(), "25 is older than the newest question (30)");
-        // A SessionStart / SessionEnd that started before the question.
         c.hook("SessionStart", &j(r#"{"source":"clear"}"#), 10, None);
         c.hook("SessionEnd", &j("{}"), 12, None);
         assert!(c.input_held(), "older session events do not clear it");
         c.hook("SessionStart", &j(r#"{"source":"resume"}"#), 40, None);
         assert_eq!(c.info.attention, Attention::None, "a later SessionStart clears the mark");
-        // Notification ask with an older time keeps the newest time.
         c.hook("PermissionRequest", &j("{}"), 50, None);
         c.hook("Notification", &j(r#"{"notification_type":"permission_prompt"}"#), 45, None);
         c.hook("Stop", &j("{}"), 48, None);
@@ -594,8 +520,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_resumed_session_shows_the_report_its_transcript_has() {
-        // After a restart the daemon has no report in memory; the transcript of the resumed session has it (kramers
-        // 2026-11-09: the worker mark stayed `–` until the next turn).
         let d = haetty_testkit::run_dir("state-resume").join("projects").join("-p");
         std::fs::create_dir_all(&d).unwrap();
         let f = d.join("r.jsonl");
@@ -609,7 +533,6 @@ mod tests {
         c.hook("SessionStart", &j(&start), 1_000, None);
         assert_eq!(c.info.report.as_ref().map(|r| r.status.as_str()), Some("verified"));
         assert_eq!((c.info.turns, c.info.busy), (0, false), "a restart is not a turn");
-        // A new session has no transcript yet: no report, and no guess.
         let mut fresh = Claude::default();
         fresh.hook(
             "SessionStart",
@@ -635,7 +558,6 @@ mod tests {
         assert_eq!((e.before.0.as_str(), e.after.0.as_str()), ("a\nb\n", "a\nB\nc\n"));
         assert_eq!((e.meta.added, e.meta.removed, e.meta.agent.as_str()), (2, 1, "main"));
         assert_eq!(c.info.files_changed, 1);
-        // Without a snapshot: counted, not diffable.
         let w = j(
             r#"{"tool_name":"Edit","tool_use_id":"t2","tool_input":{"file_path":"/p/b.rs","old_string":"x","new_string":"y"}}"#,
         );
