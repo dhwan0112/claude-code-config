@@ -2,6 +2,8 @@
 
 ## After 0.10.0: Windows fixes from kramers (2026-12-17)
 
+- **A leading UTF-8 byte order mark in a hook or status-line payload is accepted** (Windows PowerShell 5.1 writes one).
+  `Json::parse` skips one leading U+FEFF, so the daemon no longer drops such a payload as "not JSON".
 - **`Client::disconnect()` alone now ends the connection on Windows.** It replaces the client's writer stream with a
   closed one, so the pipe handle is closed once the reader thread has ended (before, the writer kept it open until
   the client was dropped).
