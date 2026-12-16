@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -u
-cd "$(git rev-parse --show-toplevel)/haetty" 2> /dev/null || exit 0
+top=$(git rev-parse --show-toplevel 2> /dev/null) || exit 0
+[ -z "${GIT_DIR:-}" ] || export GIT_WORK_TREE=$top
+cd "$top/haetty" 2> /dev/null || exit 0
 staged=()
 while IFS= read -r -d '' f; do staged+=("$f"); done < <(git diff --cached --name-only -z --diff-filter=ACMR --relative -- .)
 [ ${#staged[@]} -gt 0 ] || exit 0

@@ -104,5 +104,17 @@ printf 'docs\n' >> "$r/other/notes.md"; git -C "$r" commit -qam "Docs"
 git -C "$r" checkout -q main
 push pushed "a branch without haetty changes, not checked out" docs-only FAKE_FAIL=build
 nolog "no cargo for it" "cargo"
+wt=$HAETTY_RUN/linked
+git -C "$r" worktree add -q -b linked "$wt" main
+echo seven >> "$wt/haetty/a.sh"; git -C "$wt" add -A
+: > "$FAKE_LOG"
+before=$(git -C "$wt" rev-parse HEAD)
+(cd "$wt/haetty" && git commit -q -m "Linked") > "$HAETTY_RUN/out.txt" 2>&1
+if [ "$(git -C "$wt" rev-parse HEAD)" != "$before" ]; then ok "a staged script in a linked worktree (committed)"; else bad "a staged script in a linked worktree: blocked, wanted committed"; fi
+logs "shellcheck read the linked worktree's script" "shellcheck -S warning -x -P SCRIPTDIR -- a.sh"
+echo eight >> "$wt/haetty/a.sh"; git -C "$wt" add -A; echo nine >> "$wt/haetty/a.sh"
+before=$(git -C "$wt" rev-parse HEAD)
+(cd "$wt/haetty" && git commit -q -m "Linked unstaged") > "$HAETTY_RUN/out.txt" 2>&1
+if [ "$(git -C "$wt" rev-parse HEAD)" = "$before" ]; then ok "an unstaged change in a linked worktree (blocked)"; else bad "an unstaged change in a linked worktree: committed, wanted blocked"; fi
 echo "TOTAL hooks: $pass passed, $fail failed"
 [ "$fail" = 0 ]
