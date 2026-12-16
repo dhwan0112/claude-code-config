@@ -22,6 +22,7 @@ $Exempt = @(
 $NoGuard = [ordered]@{
     "scripts\e2e\windows\count.ps1" = "the pass and fail counts; it starts nothing"
     "scripts\e2e\windows\idle.ps1" = "the desktop's idle time; it starts nothing"
+    "scripts\e2e\windows\leftovers.ps1" = "lists processes and run folders at a catch-up's start and end; it starts nothing"
     "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
