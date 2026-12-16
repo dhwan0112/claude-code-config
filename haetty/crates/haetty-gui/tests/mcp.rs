@@ -371,3 +371,60 @@ fn install_shows_claude_codes_command_and_runs_it_after_enter() {
     assert!(code == Some(2) && out.contains("usage: haetty mcp"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[cfg(windows)]
+#[test]
+fn install_shows_claude_codes_command_and_runs_it_after_enter_on_windows() {
+    let dir = haetty_testkit::run_dir("mcp-install-win");
+    let bin_dir = dir.join("bin");
+    let claude = bin_dir.join("claude.exe");
+    haetty_testkit::fake::recording(&claude);
+    let started = std::path::PathBuf::from(format!("{}.started", claude.display()));
+    let system = std::env::var_os("SystemRoot").map_or_else(|| r"C:\Windows".into(), std::path::PathBuf::from);
+    let run = |args: &[&str], input: &str| {
+        let mut c = Command::new(bin());
+        c.arg("mcp")
+            .args(args)
+            .env("HAETTY_INSTANCE", "dev")
+            .env("HAETTY_STATE_DIR", dir.join("state"))
+            .env("PATH", format!("{};{}", bin_dir.display(), system.join("System32").display()))
+            .env_remove("HAETTY_PROXY_DIR")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        (out.status.code(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    let exe = haetty_cc::winpath::plain_path(&bin().canonicalize().unwrap()).to_string_lossy().into_owned();
+    let (code, shown) = run(&["install", "--print"], "");
+    let want = format!(
+        "claude mcp add --scope user haetty-dev -e HAETTY_INSTANCE=dev -- {} mcp",
+        haetty_cc::launch::quote_windows(&exe)
+    );
+    assert_eq!((code, shown.trim()), (Some(0), want.as_str()));
+    assert!(!started.exists(), "--print runs nothing");
+
+    let (code, out) = run(&["install"], "");
+    assert!(code == Some(1) && out.contains("cancelled") && !started.exists(), "end of input cancels: {out}");
+    let (code, out) = run(&["install"], "no\n");
+    assert!(code == Some(1) && !started.exists(), "anything but Enter cancels: {out}");
+
+    let (code, out) = run(&["install", "--scope", "local"], "\n");
+    assert_eq!(code, Some(0), "{out}");
+    let (_, args) = haetty_testkit::fake::started(&claude).expect("claude was run");
+    assert_eq!(
+        args,
+        ["mcp", "add", "--scope", "local", "haetty-dev", "-e", "HAETTY_INSTANCE=dev", "--", exe.as_str(), "mcp"]
+    );
+    std::fs::remove_file(&started).unwrap();
+    let (code, _) = run(&["uninstall", "--scope", "project"], "\n");
+    assert_eq!(code, Some(0));
+    let (_, args) = haetty_testkit::fake::started(&claude).expect("claude was run again");
+    assert_eq!(args, ["mcp", "remove", "--scope", "project", "haetty-dev"]);
+
+    let (code, out) = run(&["install", "--scope", "everywhere"], "");
+    assert!(code == Some(2) && out.contains("usage: haetty mcp"), "{out}");
+    haetty_testkit::remove_dir_all(&dir);
+}
