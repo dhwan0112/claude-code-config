@@ -2384,6 +2384,9 @@ impl Win {
             WKey::Named(n) => Some(*n),
             _ => None,
         };
+        if ev.state == ElementState::Pressed && ev.repeat && code.is_some_and(|c| self.swallowed.contains(&c)) {
+            return;
+        }
         let raw = RawKey {
             code,
             named,
