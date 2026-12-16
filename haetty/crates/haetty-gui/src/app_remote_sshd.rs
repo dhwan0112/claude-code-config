@@ -501,12 +501,13 @@ fn remote_tabs_through_the_test_sshd() {
     assert_eq!(w.realize(&live), [true, true]);
     check(&format!("after it ({ended}) the link came back to the same sessions"));
 
-    let refusals: [(&str, &str, &str); 3] = [
-        ("hostkey", "hostkey-back", "host key"),
-        ("unauth", "auth", "login was refused"),
-        ("old-haetty", "new-haetty", "(protocol "),
+    let install = format!("· Enter: haetty remote install {}", f.host);
+    let refusals: [(&str, &str, &str, &str); 3] = [
+        ("hostkey", "hostkey-back", "host key", "· Enter to retry"),
+        ("unauth", "auth", "login was refused", "· Enter to retry"),
+        ("old-haetty", "new-haetty", "(protocol ", &install),
     ];
-    for (make, undo, said) in refusals {
+    for (make, undo, said, offer) in refusals {
         if make == "old-haetty" {
             old_haetty(&f, true);
             f.ask("kick");
@@ -515,11 +516,7 @@ fn remote_tabs_through_the_test_sshd() {
         }
         let stopped = w.until(SOON, |w, _| matches!(w.link.state, State::Stopped(_)));
         let line = w.link.line().unwrap_or_default();
-        assert!(
-            stopped && line.contains(said) && line.ends_with("· Enter to retry"),
-            "{make}: {:?} {line}",
-            w.link.state
-        );
+        assert!(stopped && line.contains(said) && line.ends_with(offer), "{make}: {:?} {line}", w.link.state);
         let (a0, c0) = (w.attempts, f.connections());
         w.until(Duration::from_secs(20), |_, _| false);
         let c1 = f.connections();

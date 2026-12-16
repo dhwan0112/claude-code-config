@@ -98,13 +98,13 @@ shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/$1.png"; }
 waitlog() { local n=0; until [ "$(grep -c "$1" $W/gui.log 2>/dev/null)" -ge "${2:-1}" ]; do n=$((n+1)); [ $n -gt ${3:-80} ] && return 1; sleep 0.25; done; }
 pal() { key ctrl+shift+p; typ "$1"; key Return; }
 host_tab() { pal "SSH: connect"; waitlog "hosts: .* rows" "$1"; key slash; typ "$2"; key Return; key Return; }
-cd $W/home/projects/repo
+cd $W/home/projects/repo || exit 2
 T() { HAETTY_LOG=warn $BIN task new "$@" 2>&1; }
 
 NA=$(ls $W/in/*.args 2>/dev/null | wc -l)
 out=$(T --host test-n --title x)
 echo "$out" | grep -q "ssh-host.test-n.daemon = yes" && [ "$(ls $W/in/*.args 2>/dev/null | wc -l)" = "$NA" ] && ok "a host without daemon = yes: refused, no ssh run" || bad "no daemon line" "$out"
-out=$(T --host test-r --title x --repo '~/projects/none')
+out=$(T --host test-r --title x --repo '~'/projects/none)
 echo "$out" | grep -q "test-r: ~/projects/none is not a git repository there; nothing was made" && echo "$out" | grep -qF "ssh test-r 'git -C ~/projects/none fetch origin'" && ok "no repository: the path and the fetch command named" || bad "no repo" "$out"
 out=$(T --host test-r --title x --base nosuchbranch)
 echo "$out" | grep -q "test-r: ~/projects/repo has no commit nosuchbranch; nothing was made" && echo "$out" | grep -qF "ssh test-r 'git -C ~/projects/repo fetch origin'" && ok "no commit: the commit and the fetch command named (default repo ~/projects/repo)" || bad "no commit" "$out"
@@ -135,9 +135,10 @@ echo "$out" | python3 -Ic "import json,sys; d=json.load(sys.stdin); assert d['id
 WT=$(echo "$out" | python3 -Ic "import json,sys; print(json.load(sys.stdin)['worktree'])")
 [ "$(git -C "$WT" branch --show-current 2>/dev/null)" != "" ] && [ -f $W/rstate/tasks/t1.task ] && ok "the worktree and the record are in the remote run folder" || bad "remote made" "$(ls $W/rhome/projects $W/rstate)"
 [ ! -e $W/state/tasks/t1.task ] && [ ! -e $W/home/projects/repo-tasks ] && ok "no worktree and no record here" || bad "local made" "$(ls $W/state $W/home/projects)"
-[ ! -e $PWN ] && [ ! -e ${PWN}2 ] && [ ! -e ${PWN}3 ] && grep -qF "title=it's; touch $PWN" $W/rstate/tasks/t1.task && ok "a title with ' ; \$() and backticks arrived as one word, nothing ran" || bad "injection" "$(ls $W | grep pwned) $(grep title= $W/rstate/tasks/t1.task)"
+[ ! -e $PWN ] && [ ! -e ${PWN}2 ] && [ ! -e ${PWN}3 ] && grep -qF "title=it's; touch $PWN" $W/rstate/tasks/t1.task && ok "a title with ' ; \$() and backticks arrived as one word, nothing ran" || bad "injection" "$(grep pwned < <(ls $W)) $(grep title= $W/rstate/tasks/t1.task)"
 grep -qF "Handle CRLF" $W/rstate/tasks/t1.briefing.md 2>/dev/null && ok "the brief came on standard input (its text is in the remote's briefing)" || bad "brief" "$(ls $W/rstate/tasks)"
-A=$(cat $(ls -t $W/in/*.args | head -3) | tr '\n' ' ')
+mapfile -t af < <(ls -t $W/in/*.args | head -3)
+A=$(cat "${af[@]}" | tr '\n' ' ')
 echo "$A" | grep -q "CRLF" && bad "brief in argv" "$A" || ok "the brief is not on any ssh command line"
 echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "forwarding" "$A" || ok "no forwarding and no ssh option of haetty's own"
 n=0; until grep -q "^t1 " $W/rhome/fake.log 2>/dev/null || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
@@ -193,7 +194,7 @@ rbin send --list | grep -qi queued && ok "the message waits in the remote's queu
 
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
-( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )
+( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
 CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
 echo "TOTAL remotetask: $P passed, $F failed"
 exit $((F > 0))

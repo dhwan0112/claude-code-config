@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 PA_HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PA_SRC=${PA_SRC:-$(git -C "$PA_HERE" rev-parse --show-toplevel)}
 PA_ROOT=${PA_EVAL_ROOT:-$HOME/build/pa-eval}
@@ -12,10 +13,8 @@ pa_task() {
   BASE=$(git -C "$PA_SRC" rev-parse "$BASE") REF=$(git -C "$PA_SRC" rev-parse "$REF")
 }
 pa_ghostty_src() {
-  local d
-  for d in "$PA_ROOT"/ghostty-src; do
-    [ -f "$d/build.zig" ] && { echo "$d"; return 0; }
-  done
+  local d=$PA_ROOT/ghostty-src
+  [ -f "$d/build.zig" ] && { echo "$d"; return 0; }
   return 1
 }
 pa_fetch() {

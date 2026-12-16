@@ -26,11 +26,10 @@ for s in "$(rt_of haetty)" "$st_base/haetty" "$cf_base/haetty" "$(rt_of ccterm)"
 done
 inside() { local p=${1%/} s; for s in "${stable[@]}"; do case "$p" in "$s"|"$s"/*) return 0 ;; esac; done; return 1; }
 for n in SOCKET STATE_DIR CONFIG_DIR LOG_FILE; do
-  for pre in HAETTY_; do
-    v=$(printenv "$pre$n") || continue
-    [ -n "$v" ] || continue
-    inside "$(realpath -m "$v")" && die "$pre$n=$v points at the stable instance"
-  done
+  pre=HAETTY_
+  v=$(printenv "$pre$n") || continue
+  [ -n "$v" ] || continue
+  inside "$(realpath -m "$v")" && die "$pre$n=$v points at the stable instance"
 done
 sock=${HAETTY_SOCKET:-$(rt_of haetty-dev)/daemon.sock}
 state=${HAETTY_STATE_DIR:-$st_base/haetty-dev}

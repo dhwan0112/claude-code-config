@@ -1,5 +1,6 @@
+#!/usr/bin/env bash
 known_unlisted() {
-  local listed=",$1," st out= names t covered
+  local listed=",$1," st out='' names t covered
   names=$(printf '%s\n' "$1" | tr ',' '\n' | sed -n 's/^test=//p')
   for st in $2; do
     case "$listed" in *",$st,"*) continue ;; esac

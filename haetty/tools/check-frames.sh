@@ -16,7 +16,7 @@ names() {
 }
 linux=$(names "$ref/linux")
 [ -n "$linux" ] || { echo "frames: no Linux frame in $ref/linux, so nothing was checked"; exit 1; }
-owed= missing= only=
+owed='' missing='' only=
 for n in $linux; do
   [ -f "$ref/windows/$n.ccrf" ] && continue
   if grep -qF -- "\`$n\`" <<< "$pw"; then owed="$owed $n"; else missing="$missing $n"; fi

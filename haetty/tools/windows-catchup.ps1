@@ -36,6 +36,11 @@ $items = @(
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
+    @{ name = "processes"; script = "processes.ps1"; args = @("-Exe", $exe) },
+    @{ name = "fleet"; script = "fleet.ps1"; args = @("-Exe", $exe) },
+    @{ name = "links"; script = "links.ps1"; args = @("-Exe", $exe) },
+    @{ name = "themes"; script = "themes.ps1"; args = @("-Exe", $exe) },
+    @{ name = "remap"; script = "remap.ps1"; args = @("-Exe", $exe) },
     @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "tailscale"; script = "tailscale.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
@@ -86,7 +91,7 @@ function Version-Of([string]$File) {
     $o = $p.StandardOutput.ReadToEnd().Trim(); [void]$p.StandardError.ReadToEnd(); [void]$p.WaitForExit(10000)
     $o
 }
-$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
+$needed = @((Join-Path $root "scripts\test-guard.ps1"), (Join-Path $e2e "lib.ps1"), (Join-Path $e2e "count.ps1"), (Join-Path $e2e "kit.ps1"), (Join-Path $e2e "idle.ps1"), (Join-Path $e2e "leftovers.ps1"), (Join-Path $e2e "real-claude.ps1"), (Join-Path $e2e "soak-verdict.ps1"), (Join-Path $e2e "sshd.ps1"),
     (Join-Path $PSScriptRoot "heavy.ps1"), (Join-Path $PSScriptRoot "build.ps1"), (Join-Path $PSScriptRoot "windows-env.ps1"))
 
 if ($DryRun) {
@@ -118,6 +123,7 @@ if ($DryRun) {
         if ($i.notrun) { "  {0,-13} {1}" -f $i.name, $i.notrun; continue }
         "  {0,-13} pwsh -File scripts\e2e\windows\{1} {2}{3}" -f $i.name, $i.script, ($i.args -join ' '), $(if ($i.engine) { "   [HAETTY_E2E_ENGINE=$($i.engine)]" } else { "" })
     }
+    "  leftovers     pwsh -File scripts\e2e\windows\leftovers.ps1 -Mode before (at the start) and -Mode after (at the end): no process of the run left, the stable haetty's processes unchanged, no run folder left"
     if ($TaskFocusProbe) { "  focus-probe (task): the same script from a scheduled task 'haetty-catchup-focus' (run level Limited), removed afterwards" }
     "in Claude Code now: $([bool]($env:CLAUDECODE -or $env:CLAUDE_CODE_ENTRYPOINT)) (a real run refuses to start there)"
     if ($problems.Count) { "DRY RUN: $($problems.Count) problem(s):"; $problems | ForEach-Object { "  $_" }; exit 1 }
@@ -187,6 +193,8 @@ try {
     New-Item -ItemType Directory -Force "$OutDir\profile\local", "$OutDir\profile\roaming" | Out-Null
     $env:LOCALAPPDATA = "$OutDir\profile\local"; $env:APPDATA = "$OutDir\profile\roaming"
     Get-ChildItem env: | Where-Object { $_.Name -match '^CLAUDE_CODE_|^CLAUDECODE$|^CLAUDE_.*SESSION|^HAETTY_SESSION_ID$|^HAETTY_RUN$|^HAETTY_HEAVY_SLOT$' } | ForEach-Object { Remove-Item "env:$($_.Name)" }
+    $leftState = Join-Path $OutDir "leftovers-$stamp"
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $e2e "leftovers.ps1") -Mode before -State $leftState -Built "$bin;$targetDir" | Out-Null
     foreach ($i in $items) {
         if ($i.notrun) { $rows[$i.name] = $i.notrun; Say "$($i.name): $($i.notrun)"; continue }
         $why = Wait-Desktop
@@ -218,6 +226,13 @@ try {
             else { "FAIL (exit $rc; $total$before) - $log" }
         Say "$($i.name): $($rows[$i.name])"
     }
+    $llog = Join-Path $logs "leftovers.log"
+    $nf = @($rows.Values | Where-Object { "$_" -match '^FAIL' }).Count
+    & pwsh -NoProfile -ExecutionPolicy Bypass -File (Join-Path $e2e "leftovers.ps1") -Mode after -State $leftState -Failed $nf -Built "$bin;$targetDir" 2>&1 | ForEach-Object { "$_" } | Set-Content -Path $llog -Encoding utf8
+    $lrc = $LASTEXITCODE
+    $lt = Get-Content $llog | Where-Object { $_ -match '^TOTAL ' } | Select-Object -Last 1
+    $rows["leftovers"] = if ($lrc -eq 0) { "PASS ($lt)" } else { "FAIL (exit $lrc; $lt) - $llog" }
+    Say "leftovers: $($rows['leftovers'])"
     if ($TaskFocusProbe) {
         $why = Wait-Desktop
         if ($why) { $rows["focus-probe (task)"] = $why }

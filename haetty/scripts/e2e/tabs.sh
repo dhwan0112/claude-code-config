@@ -4,7 +4,7 @@ OUT=${1:-}
 W=$HAETTY_RUN/tabsrun; haetty_guard $W; mkdir -p $W/rt $W/xrt $W/bin $W/home $W/claude $W/state; chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-unset $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)=' | tr -d =) 2>/dev/null
+for _uv in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${_uv%=}" 2>/dev/null; done; unset _uv
 cat > $W/bin/claude <<EOF
 #!/bin/sh
 echo "\$\$ \$*" >> $W/claude-starts.log
@@ -26,7 +26,7 @@ R=$W/proj; mkdir -p $R; G="git -C $R -c user.name=t -c user.email=t@example.inva
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 $G init -q -b main; printf 'one\ntwo\nthree\n' > $R/a.txt; $G add .; $G commit -qm one; $G checkout -qb feat/x
 
-cd $R
+cd $R || exit 2
 setsid $BIN --cols 100 --rows 24 --restore-tabs false $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 A=$(ids | cut -d: -f1)

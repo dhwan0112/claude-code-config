@@ -11,10 +11,11 @@ EOF
 cp $H/.claude.json $H/.claude/.claude.json
 for v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)=' | tr -d =); do unset $v; done
 KEY="sk-ant-api03-$(printf 'A%.0s' $(seq 1 95))"
-cd $P
+cd $P || exit 2
 for tui in fullscreen default; do
   rm -f $W/raw-$tui.log
-  env HOME=$H CLAUDE_CONFIG_DIR=$H/.claude ANTHROPIC_API_KEY=$KEY $( [ $tui = fullscreen ] && echo CLAUDE_CODE_NO_FLICKER=1 ) \
+  nf=(); if [ $tui = fullscreen ]; then nf=(CLAUDE_CODE_NO_FLICKER=1); fi
+  env HOME=$H CLAUDE_CONFIG_DIR=$H/.claude ANTHROPIC_API_KEY=$KEY "${nf[@]}" \
     $HL --cols 120 --rows 36 --timeout 90 --raw-log $W/raw-$tui.log --cwd $P \
     -e "wait-idle 3000 60000" -e "type 안녕 hello world" -e "key shift+Enter" -e "type second line with 한글 and emoji 🎉" \
     -e "wait-idle 800 5000" -e "type /" -e "wait-idle 800 5000" -e "key Escape" -e "key ctrl+u" -e "type ?" -e "wait-idle 800 5000" \

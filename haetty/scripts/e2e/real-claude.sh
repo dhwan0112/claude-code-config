@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 real_claude_path() {
   local c=$1 d
   case "${c##*/}" in

@@ -22,7 +22,7 @@ commit() {
 }
 
 push() {
-  (cd "$HAETTY_RUN/$1/repo" && HAETTY_REPO="$HAETTY_RUN/$1/repo" HAETTY_DROPBOX= bash haetty/tools/stage/push.sh) \
+  (cd "$HAETTY_RUN/$1/repo" && HAETTY_REPO="$HAETTY_RUN/$1/repo" HAETTY_DROPBOX='' bash haetty/tools/stage/push.sh) \
     > "$HAETTY_RUN/$1.out" 2>&1
   echo $?
 }

@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 . "$HAETTY_TEST_TMP/record-$1.env"
 key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 typ() { xdotool type --delay 20 "$1"; sleep 0.3; key Return; }

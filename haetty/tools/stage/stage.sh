@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -e
 S=$(cd "$(dirname "$0")" && pwd); . "$S/../machine.sh"; M=$HAETTY_REPO; WTROOT=$HAETTY_WTROOT; W=$HAETTY_WORK; mkdir -p "$W"
 case "$1" in

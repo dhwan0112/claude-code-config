@@ -22,19 +22,34 @@ stage in `docs/history/`.
      0 failing, 39 known. The other 211 results do not depend on the 35 lines (`main`'s list is a subset).
    - Decided 2026-12-16 ("재판정 인정"): the re-judged result, 0 failing and 39 known, is the check-range result for
      this release (record: `history/2026-12-16-rel7-rejudge.md`). Nothing else is open before the tag.
-   - Yours, in your own terminal, in `~/projects/claude-code-config/haetty` (checked 2026-12-16: `04b1b9b` has
-     version 0.10.0 in `Cargo.toml`, no `haetty-v0.10.0` tag exists here or on origin, no `release-0.10.0/`
-     folder is in the way; `rel/0.10.0` is not on origin, the tag push carries its commit):
+   - 2026-12-17: the tag `haetty-v0.10.0` exists locally (annotated, object `60e58d8`, commit `04b1b9b`) and
+     `release-0.10.0/` holds the built and signed assets (01:57). The tag's push was refused by the pre-push hook
+     twice over: it compared the tag object with HEAD (fixed in `533281f`), and its build got git's hook variables
+     (fixed in `f579576`). A dry-run push with the fixed hooks passed (build, 570 unit tests, "new tag").
+   - Yours, in your own terminal (the tag's own checkout has the old hooks, so the fixed ones are named):
 
      ```
-     git tag -a haetty-v0.10.0 -m "haetty 0.10.0" 04b1b9b
-     git push origin haetty-v0.10.0
-     HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-v0.10.0
+     cd ~/projects/claude-code-config
+     git worktree add --detach /tmp/haetty-tag haetty-v0.10.0
+     cd /tmp/haetty-tag
+     git -c core.hooksPath=/home/kim/projects/claude-code-config/haetty/tools/hooks push origin haetty-v0.10.0
+     git ls-remote --tags origin 'haetty-v0.10.0*'
+     cd ~/projects/claude-code-config
+     git worktree remove /tmp/haetty-tag
      ```
 
-     `release.sh` builds both targets from the tag (about 15 min), asks for the minisign password and makes a
-     draft. Look at the draft on GitHub (four assets, the notes), then publish it. The CHANGELOG heading still
-     says "candidate", as 0.9.0's did at its tag.
+     `ls-remote` must print two lines (`refs/tags/haetty-v0.10.0` and `refs/tags/haetty-v0.10.0^{}` = `04b1b9b`).
+     Then the draft, from the files already signed:
+
+     ```
+     cd ~/projects/claude-code-config/haetty/release-0.10.0
+     gh release create haetty-v0.10.0 haetty-0.10.0-x86_64-linux.tar.gz haetty-0.10.0-x86_64-windows.zip manifest.json manifest.json.minisig --draft --title "haetty 0.10.0" --notes-file notes.md
+     ```
+
+     or built and signed again (about 15 min): `cd ~/projects/claude-code-config/haetty && mv release-0.10.0
+     release-0.10.0.first && HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-v0.10.0`.
+     Look at the draft on GitHub (four assets, the notes), then publish it. After that: the move into haetty,
+     `history/2026-12-17-move-into-haetty.md`.
 2. **Layer 3 on pauli** (2026-12-15).
    - Needed: whether haetty's full and long checks should run on pauli. haetty's documents name no pauli CI: the
      gate, check-range and the candidate check run on kramers through `tools/heavy.sh`.
@@ -76,3 +91,13 @@ stage in `docs/history/`.
       Claude Code's own settings is not seen, so with `at-once` and such a default an outside brief would run without
       any question. The build now starts at once only for the plain claude command without permission flags, and the
       setting's help says this limit. If that is not enough, the other option above (no `at-once`) is the safe one.
+8. **Windows: eight choices before the code is written** (2026-12-17).
+   - Needed: the decisions 6–13 of `history/2026-12-17-windows-left.md`, section C (PowerShell and cmd shell
+     integration; Windows as a `remote install` target; the integrated look; copy-on-select; `remote check`'s
+     questions; a POSIX sshd host; F1 and the inheritance race; `integration off`).
+   - Recommended, for a first complete Windows version: 6 say "not on Windows" now, build later; 7 bridge-only;
+     8 keep Native; 9 to the clipboard, as on Linux; 10 keep and document; 11 document; 12 accept as known and
+     keep the count in the soak; 13 as proposed.
+   - Follows: each "build it" becomes a line of section A for kramers; each "document" a README and CHANGELOG line.
+     Nothing else in sections A and B waits for these.
+

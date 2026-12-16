@@ -2,7 +2,7 @@
 B=$1 T=$2
 rm -rf "$T" && mkdir -p "$T/r/haetty/docs" "$T/home" && mkdir -m 700 "$T/xrt"
 export HOME=$T/home HAETTY_INSTANCE=dev HAETTY_SOCKET=$T/none.sock HAETTY_STATE_DIR=$T/st HAETTY_CONFIG_DIR=$T/cfg
-export XDG_RUNTIME_DIR=$T/xrt DISPLAY= WAYLAND_DISPLAY= HAETTY_LOG=warn
+export XDG_RUNTIME_DIR=$T/xrt DISPLAY='' WAYLAND_DISPLAY='' HAETTY_LOG=warn
 R=$T/r
 git -C "$R" init -q
 cat > "$R/haetty/docs/RULES.md" <<'MD'

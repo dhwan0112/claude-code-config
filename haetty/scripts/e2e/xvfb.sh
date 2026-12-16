@@ -16,7 +16,7 @@ if command -v Xvfb > /dev/null && [ -w /tmp/.X11-unix ]; then
 fi
 X=${HAETTY_XROOT:-}
 [ -n "$X" ] && [ -x "$X/usr/bin/Xvfb" ] || { echo "xvfb.sh: no usable Xvfb (install xvfb, or set HAETTY_XROOT)" >&2; exit 77; }
-export XNS_UID=$(id -u) XNS_GID=$(id -g) XNS_X=$X XNS_RUN=$HAETTY_RUN XNS_N=$n
+XNS_UID=$(id -u); XNS_GID=$(id -g); export XNS_UID XNS_GID XNS_X=$X XNS_RUN=$HAETTY_RUN XNS_N=$n
 exec unshare -rm sh -c '
   mkdir -p $XNS_RUN/xns-up; cp $XNS_X/usr/bin/xkbcomp $XNS_RUN/xns-up/
   mount -t overlay overlay -o lowerdir=$XNS_RUN/xns-up:/usr/bin /usr/bin || { echo OVERLAY_FAIL; exit 1; }

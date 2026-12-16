@@ -11,7 +11,7 @@ stable() {
     case $e in "$opt"/*) echo "${p#/proc/} $(started "${p#/proc/}") $e" ;; esac
   done | sort
 }
-folders() { { ls -d "$base"/haetty-run.* 2>/dev/null; ls -d /tmp/haetty* /tmp/ccterm* 2>/dev/null | grep -vx "$base"; } | sort; }
+folders() { { ls -d "$base"/haetty-run.* 2>/dev/null; grep -vx "$base" < <(ls -d /tmp/haetty* /tmp/ccterm* 2>/dev/null); } | sort; }
 if [ "$mode" = before ]; then
   started $$ > "$st/start"
   stable > "$st/stable"

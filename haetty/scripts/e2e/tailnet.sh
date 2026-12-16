@@ -195,7 +195,7 @@ start() {
 }
 conn_args() { grep -Lx -e '-G' $W/in/*.args 2> /dev/null; }
 nargs() { conn_args | wc -l; }
-lastargs() { tr '\n' ' ' < "$(ls -t $(conn_args) | head -1)"; }
+lastargs() { local ca; mapfile -t ca < <(conn_args); tr '\n' ' ' < "$(ls -t "${ca[@]}" | head -1)"; }
 
 start --restore-tabs false
 L0=$(lcount) A0=$(nargs)
@@ -291,7 +291,7 @@ grep -q "has no session there any more" $W/gui.log && bad "gone" "a session was 
 kill $GP; haetty_reap 20 $GP
 
 haetty_stop_daemon "$BIN"
-( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )
+( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
 kill $LAP $RLP 2> /dev/null; haetty_reap 10 $LAP; haetty_reap 10 $RLP
 if [ $SSHD_UP = 1 ]; then CH=$(pgrep -P $SP); kill $SP $CH 2> /dev/null; haetty_reap 10 $SP; fi
 echo "TOTAL tailnetrun: $P passed, $F failed"

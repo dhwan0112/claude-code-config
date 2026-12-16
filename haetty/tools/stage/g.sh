@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 . "$(dirname "$0")/e.sh"
 set -o pipefail
 fail=0

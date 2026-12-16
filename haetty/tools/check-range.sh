@@ -46,7 +46,7 @@ where() {
   local w; w=$(echo "$1" | grep -E '^ *--> ' | sort -u | head -3 | sed 's/^ *--> //' | paste -sd' ')
   [ -n "$w" ] && echo "$w" || echo "$1" | grep -m1 -E '^(warning|error)' | cut -c1-120
 }
-fails=0 knowns=0 n=0 last_code= last_result= last_commit= last_steps= last_failed= last_broken=0
+fails=0 knowns=0 n=0 last_code='' last_result='' last_commit='' last_steps='' last_failed='' last_broken=0
 for c in $commits; do
   n=$((n + 1))
   short=$(git -C "$top" rev-parse --short=7 "$c")
@@ -60,7 +60,7 @@ for c in $commits; do
     haetty_guard "$wt"
     git -C "$top" worktree add -q --detach "$wt" "$c" || { echo "$short  ERROR worktree"; exit 2; }
     cd "$wt/haetty" || exit 2
-    why= steps= failed= broken=0
+    why='' steps='' failed='' broken=0
     cargo fmt --all -- --check > "$wt.fmt.log" 2>&1 || { why="fmt: $(grep -m1 '^Diff in' "$wt.fmt.log" | cut -c1-90)"; steps=fmt; }
     if grep -q 'check-test-portability' tools/check-range.sh && ! python3 -I tools/check-test-portability.py > "$wt.port.log" 2>&1; then
       why="${why:+$why; }portability: $(grep -m1 -v '^test portability' "$wt.port.log" | cut -c1-100)"; steps="$steps portability"

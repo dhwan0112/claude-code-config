@@ -5,8 +5,8 @@ W=$HAETTY_RUN/diffrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin 
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-export PATH=$W/bin:$PATH SHELL=/bin/sh ENV= PS1='$ ' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
-unset $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)=' | tr -d =) 2>/dev/null
+export PATH=$W/bin:$PATH SHELL=/bin/sh ENV='' PS1='$ ' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+for _uv in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${_uv%=}" 2>/dev/null; done; unset _uv
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 SID=4d1f0c55-6a43-4b5e-9a0e-3f1c2b7d8e90
 R=$W/work; G="git -C $R -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false"
@@ -16,7 +16,7 @@ for i in $(seq 1 30); do echo "pub const C$i: u32 = $i;"; done > $R/src/lib.rs
 for i in $(seq 1 60); do echo "pub fn u$i() {}"; done > $R/src/util.rs
 $G add .; $G commit -qm base
 KEY=$(echo "$R" | sed 's/[^A-Za-z0-9]/-/g'); TP=$W/claude/projects/$KEY/$SID.jsonl
-mkdir -p $(dirname $TP); echo '{"type":"user","message":{"content":"hi"}}' > $TP
+mkdir -p "$(dirname $TP)"; echo '{"type":"user","message":{"content":"hi"}}' > $TP
 cat > $W/bin/claude <<EOS
 #!/bin/sh
 h() { printf '%s' "\$2" | $BIN hook \$1 > /dev/null 2>&1; }
@@ -58,15 +58,15 @@ start() {
   setsid $BIN "$@" > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
-  eval $(xdotool getwindowgeometry --shell $GW)
+  eval "$(xdotool getwindowgeometry --shell $GW)"
 }
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
-cd $R
+cd $R || exit 2
 cells() {
   CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 ))
 }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
-click() { xdotool mousemove --window $GW $(cx $1) $(cy $2); sleep 0.3; xdotool click 1; sleep 1; }
+click() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.3; xdotool click 1; sleep 1; }
 same() {
   python3 -I - $W/$1.ppm $W/$2.ppm $(( OX + TC*CW )) <<'EOP'
 import sys
