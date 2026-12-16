@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.10.0: Windows fixes from kramers (2026-12-17)
+
+- **`Client::disconnect()` alone now ends the connection on Windows.** It replaces the client's writer stream with a
+  closed one, so the pipe handle is closed once the reader thread has ended (before, the writer kept it open until
+  the client was dropped).
+- Windows: unverified (cross-compiled only). Record: `docs/history/2026-12-17-windows-kr.md`.
+
 ## After 0.10.0: FL, the Fleet screen (2026-12-16)
 
 - **The Fleet screen** (Ctrl+Shift+F or the palette's "Fleet"). One list for this machine, every host with

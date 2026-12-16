@@ -394,7 +394,11 @@ impl Client {
     }
 
     pub fn disconnect(&self) {
-        self.shared.writer.lock().unwrap_or_else(|p| p.into_inner()).shutdown();
+        let mut w = self.shared.writer.lock().unwrap_or_else(|p| p.into_inner());
+        w.shutdown();
+        let ended = Stream::pipes(io::empty(), io::sink());
+        ended.shutdown();
+        *w = ended;
     }
 
     pub fn next_reply(&self, timeout: Duration) -> Option<DaemonMsg> {
@@ -866,5 +870,49 @@ mod refusal_text {
         let t = ConnectError::Refused("protocol version 24, daemon speaks 23".into()).to_string();
         assert!(t.starts_with("a haetty daemon of another version is running (protocol version 24, daemon speaks 23)."));
         assert!(!t.contains("  "), "{t}");
+    }
+}
+
+#[cfg(test)]
+mod disconnect {
+    use super::*;
+    use crate::transport::Listener;
+    use std::io::Read;
+
+    fn endpoint() -> Endpoint {
+        #[cfg(windows)]
+        return Endpoint(format!(r"\\.\pipe\haetty-test-disconnect-{}", std::process::id()).into());
+        #[cfg(unix)]
+        return Endpoint(
+            std::env::var_os("HAETTY_TEST_TMP")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(format!("dc{}", std::process::id()))
+                .join("s"),
+        );
+    }
+
+    #[test]
+    fn disconnect_alone_ends_the_connection_for_the_daemon_and_later_sends_fail() {
+        let ep = endpoint();
+        let listener = Listener::bind(&ep).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut s = listener.accept().unwrap();
+            let _: ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &DaemonMsg::Welcome { version: VERSION, daemon_pid: 1 }).unwrap();
+            let mut b = [0u8; 64];
+            let _ = tx.send(s.read(&mut b).ok());
+        });
+        let client = Client::connect_with(&ep, Role::Control, "t", Duration::from_secs(5)).unwrap();
+        client.disconnect();
+        let seen = rx.recv_timeout(Duration::from_secs(5));
+        let later = client.close("x");
+        #[cfg(unix)]
+        if let Some(dir) = ep.0.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+        assert_eq!(seen, Ok(Some(0)), "the daemon did not see the client go");
+        assert!(later.is_err());
     }
 }
