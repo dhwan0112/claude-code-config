@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 E2E=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$E2E/../../tools/heavy.sh" --label "$(basename "$0") $*" -- bash "$0" "$@"
 REPO=$(cd "$E2E/../.." && pwd)

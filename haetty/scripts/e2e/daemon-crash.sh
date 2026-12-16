@@ -14,7 +14,7 @@ P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1
 J() { HAETTY_LOG=warn $BIN status --json; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.6; }
 SID=cccccccc-0000-4000-8000-000000000003
-cd $W/proj
+cd $W/proj || exit 2
 setsid $BIN --cols 90 --rows 20 --restore-tabs false $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 key ctrl+shift+t; sleep 1

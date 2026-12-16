@@ -9,7 +9,7 @@ logged() { grep -c "$1" $W/gui.log; }
 sizes() { HAETTY_LOG=warn $BIN status --json | python3 -I "$E2E/sizes.py"; }
 setsid $BIN --cols 60 --rows 10 --restore-tabs false --decorations integrated sh -c 'printf "$ ls\nCargo.toml  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
-eval $(xdotool getwindowgeometry --shell $GW)
+eval "$(xdotool getwindowgeometry --shell $GW)"
 grep -q "decorations: Integrated on X11 -> Integrated" $W/gui.log && ok "integrated on request (X11)" || bad "decorations" "$(grep decorations: $W/gui.log)"
 grep -m1 "title buttons from" $W/gui.log | sed 's/^/  /'
 s=$(sizes); [ "$s" = "sh=60x10" ] && ok "the program keeps its 60x10 (the title row is extra)" || bad "size" "$s"
@@ -23,7 +23,7 @@ d = open(sys.argv[1], "rb").read(); p = d.split(maxsplit=4); w = int(p[1]); px =
 x0, y0, cw, ch = map(int, sys.argv[2:])
 print(sum(1 for y in range(y0, y0 + ch) for x in range(x0, x0 + cw) if px[(y*w + x)*3:(y*w + x)*3 + 3] == bytes([0xce, 0xce, 0xce])))
 EOF
-xdotool mousemove --window $GW $(btn 2) $ty; sleep 0.8
+xdotool mousemove --window $GW "$(btn 2)" $ty; sleep 0.8
 python3 -I - $W/f.ppm $(( OX + 57*CW )) $OY $(( 3*CW )) $CH > $W/h1 <<'EOF'
 import sys
 d = open(sys.argv[1], "rb").read(); p = d.split(maxsplit=4); w = int(p[1]); px = p[4]
@@ -32,28 +32,28 @@ print(sum(1 for y in range(y0, y0 + ch) for x in range(x0, x0 + cw) if px[(y*w +
 EOF
 [ "$(cat $W/h0)" = 0 ] && [ "$(cat $W/h1)" -gt 0 ] && ok "close glyph: dim, foreground colour under the pointer ($(cat $W/h1) px)" || bad "hover" "$(cat $W/h0) -> $(cat $W/h1)"
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-hover-close.png"
-xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.5
+xdotool mousemove --window $GW "$(btn 1)" "$ty" click 1; sleep 0.5
 [ "$(logged 'maximize button -> maximized true')" -ge 1 ] && ok "maximize button: set_maximized(true)" || bad "maximize" "$(grep 'title bar' $W/gui.log | tail -2)"
-xdotool mousemove --window $GW $(btn 0) $ty click 1; sleep 0.5
+xdotool mousemove --window $GW "$(btn 0)" "$ty" click 1; sleep 0.5
 [ "$(logged 'title bar: minimize')" -ge 1 ] && ok "minimize button: set_minimized" || bad "minimize" "$(grep 'title bar' $W/gui.log | tail -2)"
-xdotool mousemove --window $GW $(( OX + 20*CW )) $ty mousedown 1 mousemove --window $GW $(btn 2) $ty mouseup 1; sleep 0.5
+xdotool mousemove --window $GW $(( OX + 20*CW )) "$ty" mousedown 1 mousemove --window $GW "$(btn 2)" "$ty" mouseup 1; sleep 0.5
 [ "$(logged 'title bar: close')" = 0 ] && kill -0 $GP 2>/dev/null && ok "press on the title, release on close: nothing closes" || bad "release elsewhere" "closed"
-xdotool mousemove --window $GW $(( OX + 30*CW )) $ty click 1; sleep 0.6
+xdotool mousemove --window $GW $(( OX + 30*CW )) "$ty" click 1; sleep 0.6
 d0=$(logged 'title bar: drag_window'); [ "$d0" -ge 1 ] && ok "press on empty title space: drag_window" || bad "drag" "$d0"
-xdotool mousemove --window $GW $(( OX + 30*CW )) $ty click --repeat 2 --delay 120 1; sleep 0.5
+xdotool mousemove --window $GW $(( OX + 30*CW )) "$ty" click --repeat 2 --delay 120 1; sleep 0.5
 [ "$(logged 'double click -> maximized')" -ge 1 ] && ok "double click: maximize toggled" || bad "double click" "$(grep 'title bar' $W/gui.log | tail -2)"
 xdotool mousemove --window $GW 2 $(( HEIGHT / 2 )) click 1; sleep 0.5
 [ "$(logged 'drag_resize_window West')" -ge 1 ] && ok "left edge: drag_resize_window West" || bad "edge" "$(grep 'title bar' $W/gui.log | tail -2)"
 xdotool mousemove --window $GW $(( WIDTH - 2 )) $(( HEIGHT - 2 )) click 1; sleep 0.5
 [ "$(logged 'drag_resize_window SouthEast')" -ge 1 ] && ok "corner: drag_resize_window SouthEast" || bad "corner" "$(grep 'title bar' $W/gui.log | tail -2)"
 n0=$(grep -c 'title bar' $W/gui.log)
-xdotool mousemove --window $GW $(( OX + 30*CW )) $ty click 3; sleep 0.4
+xdotool mousemove --window $GW $(( OX + 30*CW )) "$ty" click 3; sleep 0.4
 [ "$(grep -c 'title bar' $W/gui.log)" = "$n0" ] && kill -0 $GP 2>/dev/null && ok "right click on the title row: no action ($n0 title-bar lines before and after)" || bad "right click" "$(grep 'title bar' $W/gui.log | tail -2)"
 xdotool windowfocus $GW; sleep 0.3; xdotool key ctrl+shift+t; sleep 1.5
-xdotool mousemove --window $GW $(( OX + 2*CW )) $ty click 1; sleep 0.6
+xdotool mousemove --window $GW $(( OX + 2*CW )) "$ty" click 1; sleep 0.6
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-two-tabs.png"
 s=$(sizes); [ "$s" = "sh=60x10 sh=60x10" ] && ok "second tab: same 60x10, no resize of the first (the title row was already there)" || bad "two tabs" "$s"
-xdotool mousemove --window $GW $(btn 2) $ty click 1
+xdotool mousemove --window $GW "$(btn 2)" "$ty" click 1
 for i in $(seq 1 20); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
 kill -0 $GP 2>/dev/null && bad "close button" "window still there" || ok "close button: the window closed ($(logged 'title bar: close') close)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
@@ -67,14 +67,14 @@ for ov in settings:ctrl+comma sessions:ctrl+shift+o palette:ctrl+shift+p; do
   [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/linux-x11-integrated-$name-open.png"
   case $name in settings) seen='settings: opened' ;; sessions) seen='sessions: ' ;; *) seen='' ;; esac
   [ -z "$seen" ] || { [ "$(logged "$seen")" -ge 1 ] && ok "$name: opened" || bad "$name" "not opened"; }
-  xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.6
+  xdotool mousemove --window $GW "$(btn 1)" "$ty" click 1; sleep 0.6
   xprop -id $GW _NET_WM_STATE | grep -q _NET_WM_STATE_MAXIMIZED_HORZ && ok "$name open: maximize button -> _NET_WM_STATE has MAXIMIZED" || bad "$name maximize" "$(xprop -id $GW _NET_WM_STATE; grep 'title bar' $W/gui.log | tail -1)"
-  xdotool mousemove --window $GW $(btn 1) $ty click 1; sleep 0.6
+  xdotool mousemove --window $GW "$(btn 1)" "$ty" click 1; sleep 0.6
   xprop -id $GW _NET_WM_STATE | grep -q MAXIMIZED && bad "$name restore" "$(xprop -id $GW _NET_WM_STATE)" || ok "$name open: maximize again -> restored"
-  xdotool mousemove --window $GW $(btn 0) $ty click 1; sleep 0.6
+  xdotool mousemove --window $GW "$(btn 0)" "$ty" click 1; sleep 0.6
   xwininfo -id $GW | grep -q IsUnMapped && xprop -id $GW WM_STATE | grep -q Iconic && ok "$name open: minimize button -> the window hides (Iconic)" || bad "$name minimize" "$(xwininfo -id $GW | grep 'Map State')"
   xdotool windowmap --sync $GW; sleep 0.8
-  xdotool mousemove --window $GW $(btn 2) $ty click 1
+  xdotool mousemove --window $GW "$(btn 2)" "$ty" click 1
   for i in $(seq 1 25); do kill -0 $GP 2>/dev/null || break; sleep 0.2; done
   kill -0 $GP 2>/dev/null && bad "$name close" "window still there" || ok "$name open: close button -> the window closed"
   kill $GP 2>/dev/null; haetty_reap 20 $GP

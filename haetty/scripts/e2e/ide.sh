@@ -5,8 +5,8 @@ W=$HAETTY_RUN/iderun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-export PATH=$W/bin:$PATH SHELL=/bin/sh ENV= PS1='$ '
-unset $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)=' | tr -d =) 2>/dev/null
+export PATH=$W/bin:$PATH SHELL=/bin/sh ENV='' PS1='$ '
+for _uv in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${_uv%=}" 2>/dev/null; done; unset _uv
 unset HAETTY_IDE_PORT HAETTY_PROXIED HAETTY_PROXY_DIR HAETTY_CLAUDE_SETTINGS HAETTY_SESSION_ID
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 printf 'ide-integration = true\nrestore-tabs = false\n' > $W/cfg/config
@@ -33,7 +33,7 @@ start() {
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 }
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
-cd $W/work
+cd $W/work || exit 2
 
 start --cols 110 --rows 30 --restore-tabs false
 typ "claude"; sleep 2

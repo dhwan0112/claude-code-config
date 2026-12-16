@@ -5,7 +5,7 @@ W=$HAETTY_RUN/selrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bin $
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-export PATH=$W/bin:$PATH SHELL=$(command -v zsh) ENV= GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+SHELL=$(command -v zsh); export PATH=$W/bin:$PATH SHELL ENV='' GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 unset HAETTY_IDE_PORT HAETTY_PROXIED HAETTY_PROXY_DIR HAETTY_CLAUDE_SETTINGS HAETTY_SESSION_ID ZDOTDIR
 [ -x "$SHELL" ] || { echo "SKIP select.sh: no zsh"; exit 0; }
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
@@ -19,7 +19,7 @@ $G init -q -b main
 for i in $(seq 1 20); do echo "fn f$i() -> u32 { $i }"; done > $R/src/main.rs
 $G add src; $G commit -qm base
 KEY=$(echo "$R" | sed 's/[^A-Za-z0-9]/-/g'); TP=$W/claude/projects/$KEY/$SID.jsonl
-mkdir -p $(dirname $TP); echo '{"type":"user","message":{"content":"hi"}}' > $TP
+mkdir -p "$(dirname $TP)"; echo '{"type":"user","message":{"content":"hi"}}' > $TP
 cat > $W/bin/claude <<EOS
 #!/bin/sh
 h() { printf '%s' "\$2" | $BIN hook \$1 > /dev/null 2>&1; }
@@ -46,7 +46,7 @@ clip() { xclip -o -selection "${1:-clipboard}" 2>/dev/null; }
 setclip() { printf '%s' "$2" | xclip -i -selection "$1"; sleep 0.3; }
 cells() { CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 )); }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
-to() { xdotool mousemove --window $GW $(cx $1) $(cy $2); sleep 0.15; }
+to() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.15; }
 drag() {
   [ -n "${5:-}" ] && xdotool keydown $5
   to $1 $2; xdotool mousedown 1; sleep 0.15; to $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 )); to $3 $4; xdotool mouseup 1
@@ -60,10 +60,10 @@ start() {
   setsid $BIN "$@" > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
-  eval $(xdotool getwindowgeometry --shell $GW)
+  eval "$(xdotool getwindowgeometry --shell $GW)"
 }
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
-cd $W/work
+cd $W/work || exit 2
 
 start --cols 100 --rows 24 --restore-tabs false; cells 100 24
 typ "clear; cat lines.txt"; sleep 0.8

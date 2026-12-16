@@ -41,7 +41,7 @@ cr=$($BIN status --json | python3 -Ic 'import json,sys; s=json.load(sys.stdin)["
 cp $W/resize.ppm $OUT/resize.ppm 2>/dev/null
 stop
 
-( . "$E2E/claude-home.sh"; cd "$CCPROJ"
+( . "$E2E/claude-home.sh"; cd "$CCPROJ" || exit 2
   [ -x "$CLAUDE" ] || { echo SKIP > $W/ctrlc.n; exit 0; }
   n=0
   for r in 1 2 3; do
@@ -102,8 +102,8 @@ stop
 
 mkdir -p $W/proj1 $W/proj2
 B=0; B=$(count)
-( cd $W/proj1; gui ts1 sh -c 'exec sleep 600'; sleep 1; focus $GW; sleep 0.3
-  cd $W/proj2; xdotool key ctrl+shift+t; sleep 1.5
+( cd $W/proj1 || exit 2; gui ts1 sh -c 'exec sleep 600'; sleep 1; focus $GW; sleep 0.3
+  cd $W/proj2 || exit 2; xdotool key ctrl+shift+t; sleep 1.5
   rows=$(grep -vc '^#' $HAETTY_STATE_DIR/tabs/last.tsv 2>/dev/null)
   [ "$rows" = 2 ] && echo "PASS tab set last has 2 tabs" || echo "FAIL tab set last :: rows=$rows"
   wm=$(xprop -id $GW WM_CLASS 2>/dev/null); icon=$(xprop -id $GW _NET_WM_ICON 2>/dev/null | head -c 60)
@@ -136,12 +136,12 @@ starts() { wc -l < $W/claude-starts.log; }
 resumes() { grep -o -- "--resume [0-9a-f-]*" $W/claude-starts.log | sort | uniq -c | awk '{print $1"x"$3}' | tr '\n' ' '; }
 haetty_stop_daemon "$BIN"; sleep 0.5
 haetty_guard $HAETTY_STATE_DIR/tabs; rm -rf $HAETTY_STATE_DIR/tabs
-mkdir -p $W/proj9; cd $W/proj9
+mkdir -p $W/proj9; cd $W/proj9 || exit 2
 KEY=$(python3 -Ic "import sys; print(''.join(c if c.isalnum() else '-' for c in sys.argv[1]))" "$W/proj9")
 mkdir -p "$W/ccfg/projects/$KEY"; touch "$W/ccfg/projects/$KEY/aaaa-1111.jsonl" "$W/ccfg/projects/$KEY/bbbb-2222.jsonl"
 RESTORE=1 gui r1 $FC/claude; sleep 1.5; focus $GW; xdotool key ctrl+shift+t
 for i in $(seq 1 50); do
-  ids=($(HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(" ".join(x["id"] for x in json.load(sys.stdin)["sessions"]))'))
+  read -ra ids < <(HAETTY_LOG=warn $BIN status --json | python3 -Ic 'import json,sys; print(" ".join(x["id"] for x in json.load(sys.stdin)["sessions"]))')
   [ ${#ids[@]} -ge 2 ] && break; sleep 0.2
 done
 echo "  sessions: ${ids[*]}"

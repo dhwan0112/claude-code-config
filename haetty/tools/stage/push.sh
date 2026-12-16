@@ -1,5 +1,6 @@
+#!/usr/bin/env bash
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../machine.sh"
-cd "$HAETTY_REPO"
+cd "$HAETTY_REPO" || exit 2
 attr=$(git log origin/main..HEAD --format=%B | grep -ci 'co-authored\|claude-session\|generated with')
 echo "attribution: $attr"
 [ "$attr" = 0 ] || { echo "NOT PUSHED: unpushed commits name an AI co-author or generator (rule 43); reword them and push again"; exit 1; }

@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 D="$(dirname "$0")"
 . "$D/e.sh"
 bash "$D/msg-check.sh" "$1" || exit 1

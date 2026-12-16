@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 _hm=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ -f "$_hm/machines/$(hostname).env" ] && . "$_hm/machines/$(hostname).env"
 : "${HAETTY_REPO:=$HOME/projects/claude-code-config}"

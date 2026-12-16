@@ -45,8 +45,8 @@ gui_case() {
   [ "$kind" = claude ] && [ -z "$CL" ] && { echo "== $kind $tabs: SKIP (no claude on PATH)"; return; }
   echo "== GUI + daemon, $tabs tab(s), 120x36, $( [ "$kind" = claude ] && echo 'Claude Code idle, little scrollback' || echo 'scrollback filled, idle' )"
   (
-    if [ "$kind" = claude ]; then . "$E2E/claude-home.sh" && cd "$CCPROJ"; prog=$CL; set --; args=
-    else cd "$W"; prog=sh; script='i=0; while [ $i -lt 12000 ]; do printf "%0119d\n" $i; i=$((i+1)); done; exec sleep 600'
+    if [ "$kind" = claude ]; then . "$E2E/claude-home.sh" && { cd "$CCPROJ" || exit 2; }; prog=$CL; set --; args=
+    else cd "$W" || exit 2; prog="sh"; script='i=0; while [ $i -lt 12000 ]; do printf "%0119d\n" $i; i=$((i+1)); done; exec sleep 600'
       set -- -c "$script"; args="-c$(printf '\x1f')$script"; fi
     mkdir -p $W/state/tabs; : > $W/state/tabs/last.tsv
     for i in $(seq 2 $tabs); do printf 'tab%s\t%s\t%s\t%s\t\t0\t0\n' $i "$PWD" "$prog" "$args" >> $W/state/tabs/last.tsv; done
