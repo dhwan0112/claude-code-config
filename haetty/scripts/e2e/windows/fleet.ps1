@@ -49,7 +49,7 @@ function Send-Hook([string]$Name, [hashtable]$More) {
     $psi = New-Object System.Diagnostics.ProcessStartInfo '<<HAETTY>>'
     $psi.Arguments = "hook $Name"; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.CreateNoWindow = $true
     $p = [System.Diagnostics.Process]::Start($psi)
-    $p.StandardInput.Write(($j | ConvertTo-Json -Compress)); $p.StandardInput.Close()
+    $b = [Text.UTF8Encoding]::new($false).GetBytes(($j | ConvertTo-Json -Compress)); $p.StandardInput.BaseStream.Write($b, 0, $b.Length); $p.StandardInput.Close()
     [void]$p.WaitForExit(10000)
 }
 Send-Hook "SessionStart" @{ source = "startup"; model = "claude-haiku-5-5" }

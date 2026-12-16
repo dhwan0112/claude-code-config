@@ -381,7 +381,7 @@ public static class OscSsh {
                 Start-Sleep 1
                 if (-not (Log-Count 'program status')) { Ok "window: off: no record taken" } else { Bad "window: status off" (& $log 'program status') }
             }
-        } catch { Script-Error $_ } finally { Stop-All }
+        } catch { Script-Error $_ } finally { Stop-All; Copy-Item -LiteralPath "$W\gui.log" "$W\gui-$mode.log" -ErrorAction SilentlyContinue }
     }
 }
 if ($Window) { Invoke-WindowHalf }
