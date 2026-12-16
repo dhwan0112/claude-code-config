@@ -232,7 +232,7 @@ pub fn alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| !r.trim_start().starts_with('Z')))
+            .is_ok_and(|s| s.rsplit_once(')').is_some_and(|(_, r)| !r.trim_start().starts_with(['Z', 'X'])))
     }
     #[cfg(windows)]
     {

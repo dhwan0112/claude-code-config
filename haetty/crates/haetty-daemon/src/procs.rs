@@ -196,7 +196,7 @@ mod sys {
         if st.start != start {
             return Err("that process id belongs to another process now".into());
         }
-        if st.state == 'Z' {
+        if matches!(st.state, 'Z' | 'X') {
             return Err("that process has already ended".into());
         }
         let mut at = st;
