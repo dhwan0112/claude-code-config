@@ -100,4 +100,16 @@ stage in `docs/history/`.
      keep the count in the soak; 13 as proposed.
    - Follows: each "build it" becomes a line of section A for kramers; each "document" a README and CHANGELOG line.
      Nothing else in sections A and B waits for these.
+9. **Windows: a notification when the window is unfocused** (2026-12-17, PW6's list of what Windows lacks).
+   - Today a tab that starts waiting or asking flashes the taskbar only on Windows; Linux also shows a `notify-send`
+     notification (README "Notifications"; design/04: "Windows toast notifications are not done").
+   - Needed: whether Windows gets one, and which kind.
+     - (a) A tray balloon (`Shell_NotifyIconW` with `NIF_INFO`), which Windows 10 and 11 show as a toast. No new
+       crate (two more `windows-sys` features); haetty's tray icon is there only while the notice is. Turned off by
+       `notifications = false`, as `notify-send` is. Recommended.
+     - (b) A real toast (WinRT): needs an AppUserModelID and a Start menu shortcut, so `tools/install-stable.ps1` (a
+       protected area) changes, and the `windows` crate.
+     - (c) The taskbar flash only, as now.
+   - Follows: (a) is a change in `app.rs`'s `notify` for kramers and a look by you (a notification can only be
+     seen); (b) a stage of its own; (c) nothing.
 
