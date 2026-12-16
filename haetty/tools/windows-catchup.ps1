@@ -36,6 +36,7 @@ $items = @(
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
+    @{ name = "processes"; script = "processes.ps1"; args = @("-Exe", $exe) },
     @{ name = "ssh"; script = "ssh.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "tailscale"; script = "tailscale.ps1"; args = @("-Exe", $exe, "-Window") },
     @{ name = "remote"; script = "remote.ps1"; args = @("-Exe", $exe, "-Window") },
