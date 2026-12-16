@@ -825,6 +825,15 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let fleet_screen = screen(COLS, ROWS, &["$ ", "", ""], Some((0, 2)));
+    let fleet = |v: &crate::fleetview::FleetView| {
+        Compose { settings: Some((v.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&fleet_screen) }.build()
+    };
+    out.push(("fleet-list", fleet(&fleet_sample(false, false, false)), None, None));
+    out.push(("fleet-waiting", fleet(&fleet_sample(true, false, false)), None, None));
+    out.push(("fleet-as-of", fleet(&fleet_sample(false, true, false)), None, None));
+    out.push(("fleet-folded", fleet(&fleet_sample(false, false, true)), None, None));
+
     let s = screen(COLS, ROWS, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
     out.push(("shell-gear", Compose { gear: Some(gear(true)), ..compose(&s) }.build(), None, None));
     let mut panel = crate::settings::SettingsPanel::default();
@@ -1687,6 +1696,36 @@ fn hosts_ts_sample() -> crate::hostview::HostView {
     hosts[0].ts_ip = Some("100.64.0.2".into());
     v.set_hosts(hosts, true);
     v.ts_hosts = vec!["pauli".into()];
+    v
+}
+
+fn fleet_sample(waiting: bool, as_of: bool, folded: bool) -> crate::fleetview::FleetView {
+    use crate::fleetview::{FleetView, Link, Machine, Row, State};
+    let mut here = vec![
+        Row::tab("s1", "fix the parser", State::Running, "~/src/app"),
+        Row::tab("s2", "write the docs", State::Verified, "~/src/docs"),
+        Row::tab("s3", "old shell", State::Ended, "~"),
+    ];
+    let mut there = vec![
+        Row::tab("t1", "build the release", State::Running, "~/work/rel"),
+        Row::tab("t2", "scan the logs", State::Background, "~/work/logs"),
+    ];
+    if waiting {
+        here.insert(0, Row::tab("s4", "migrate the schema", State::Asks, "~/src/db"));
+        there.insert(0, Row::tab("t3", "review the diff", State::NeedsReview, "~/work/rel"));
+        here[0].question = "Do you want to run the migration?".into();
+    }
+    let link = if as_of { Link::AsOf(13 * 3_600_000 + 5 * 60_000) } else { Link::Connected };
+    let machines = vec![
+        Machine::new(None, Link::Local, 28, here),
+        Machine::new(Some("alpha".into()), link, 28, there),
+        Machine::new(Some("beta".into()), Link::Unknown, 0, vec![]),
+    ];
+    let mut v = FleetView::new(machines);
+    if folded {
+        v.key("down", 8);
+        v.key("z", 8);
+    }
     v
 }
 

@@ -178,6 +178,24 @@ away. Functions stay; what changes is when they are visible.
   and the age of that read after it closes; nothing is read for it. No accent colour; a tab never shown the overlay
   has no such line, so existing frames are unchanged. Reference frames `processes-list`, `processes-term`,
   `processes-refused`, `processes-sidebar`.
+- Fleet (stage FL, DESIGN §2 change, approved FL-1 by the person 2026-12-14; design/16 §16.3): the palette's `Fleet` or
+  Ctrl+Shift+F opens an overlay over the terminal, like the Processes screen, grey only. Head line (machines, rows), a
+  keys line, one reserved line for what `s` showed, then the waiting line and one block for each machine. The waiting
+  line reads `Waiting for you · N · MACHINE: TAB (STATE) · w: next (K/N)`, or `Waiting for you · nothing`, dim then; it
+  counts the tabs that ask, the asks addressed to the person and the workers that need review, on this machine, on
+  connected machines and in SSH tabs, and Enter on it goes to the one it names. A block starts with a heading
+  `▾ NAME · connected · protocol N · R rows` (`▸` when folded; `this machine` for the window's own; `as of HH:MM UTC`
+  in place of `connected` for a machine that is not connected, which shows the last list it gave, never counted in the
+  waiting line; `no daemon: open tabs only` for a host without the daemon, with only its open SSH tabs). A row is a
+  glyph, the state in words (`asks you`, `needs review`, `blocked`, `working`, `background`, `idle`, `done`, `ended`),
+  the title, ` · N proc` once read, and the question's first line or `why: …` for a blocked worker; waiting rows come
+  first and are bold. At most 200 rows for a machine, then `… N more not shown`. Keys: ↑/↓ select, Enter goes to the
+  tab (or attaches the machine's session, or opens that host's tab as R2 does, its login questions waiting on the
+  tab's line), `s` shows the row's summary on the reserved line, `z` folds a machine, `w` the next waiting row, Esc
+  closes. The window reads only while the screen is open: every 2 s, one question at a time for each machine, and
+  never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
+  unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
+  `fleet-folded`.
 - Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
   `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
   (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start
