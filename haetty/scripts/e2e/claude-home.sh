@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 for v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${v%=}"; done
 [ -n "${HAETTY_RUN:-}" ] || { echo "claude-home.sh: no HAETTY_RUN (scripts/test-guard.sh first)" >&2; exit 3; }
 export CCHOME=$HAETTY_RUN/cchome

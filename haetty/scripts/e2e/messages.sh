@@ -37,7 +37,7 @@ inof() { cat "$W/in/$(pid $1).in" 2>/dev/null | tr '\r' '\n'; }
 R=$W/proj; mkdir -p $R; G="git -C $R -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false"
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 $G init -q -b main; echo one > $R/a.txt; $G add .; $G commit -qm one
-cd $R
+cd $R || exit 2
 setsid $BIN --cols 160 --rows 32 --restore-tabs false $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 C=$(q "s['cwd'].rstrip('/')=='$R'" id)

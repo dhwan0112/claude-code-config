@@ -5,7 +5,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); PROJECT=$(cd "$HERE/.." && pwd)
 REPO=$(git -C "$PROJECT" rev-parse --show-toplevel)
 command -v cargo > /dev/null || { [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"; }
 . "$HERE/machine.sh"
-REF= OUT= MIN=0.0.0
+REF='' OUT='' MIN=0.0.0
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT=${2:?}; shift 2 ;;

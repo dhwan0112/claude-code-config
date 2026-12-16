@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 HAETTY_REAL_HOME=${HAETTY_REAL_HOME:-$HOME}
 HAETTY_REAL_XDG_CONFIG_HOME=${HAETTY_REAL_XDG_CONFIG_HOME-${XDG_CONFIG_HOME:-}}
 HAETTY_REAL_XDG_DATA_HOME=${HAETTY_REAL_XDG_DATA_HOME-${XDG_DATA_HOME:-}}
@@ -21,11 +22,11 @@ _haetty_norm() {
   else
     case "$p" in /*) ;; *) p=$PWD/$p ;; esac
   fi
-  local IFS=/ out=() part
+  local IFS=/ segs=() part
   for part in $p; do
-    case "$part" in ''|.) ;; ..) [ ${#out[@]} -gt 0 ] && out=("${out[@]:0:${#out[@]}-1}") ;; *) out+=("$part") ;; esac
+    case "$part" in ''|.) ;; ..) [ ${#segs[@]} -gt 0 ] && segs=("${segs[@]:0:${#segs[@]}-1}") ;; *) segs+=("$part") ;; esac
   done
-  printf '%s' "$lead"; printf '/%s' "${out[@]}"
+  printf '%s' "$lead"; printf '/%s' "${segs[@]}"
 }
 
 _haetty_protected() {
@@ -122,7 +123,7 @@ haetty_reap() {
 }
 
 haetty_guard_claude() {
-  local d keep=() zig
+  local d kept=() zig
   [ -n "${HAETTY_RUN:-}" ] || _haetty_refuse "haetty_guard_init was not called"
   zig=$(command -v zig 2>/dev/null || true)
   local IFS=:
@@ -130,9 +131,9 @@ haetty_guard_claude() {
     if [ -n "$d" ] && { [ -x "$d/claude" ] || [ -x "$d/claude.cmd" ]; } && ! _haetty_inside "$d" "$HAETTY_RUN"; then
       continue
     fi
-    keep+=("$d")
+    kept+=("$d")
   done
-  PATH="${keep[*]}"
+  PATH="${kept[*]}"
   export PATH
   unset IFS
   if [ -n "$zig" ] && ! command -v zig > /dev/null 2>&1; then

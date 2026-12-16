@@ -74,7 +74,7 @@ night)
     echo "-- linux.csv"; cat "$out/linux.csv" 2> /dev/null || echo "(none)"
   } > "$out/result-$stamp.txt"
   cp "$out/result-$stamp.txt" "$out/latest.txt"
-  exec {HOLD[1]}>&-; wait "$HOLD_PID" 2> /dev/null
+  eval "exec ${HOLD[1]}>&-"; wait "$HOLD_PID" 2> /dev/null
   bash "$0" clean
   head -2 "$out/latest.txt"
   [ "$lin" = PASS ]

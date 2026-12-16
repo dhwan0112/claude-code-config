@@ -30,7 +30,7 @@ export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 $G init -q -b main; echo one > $R/a.txt; $G add .; $G commit -qm one
 printf '# Fix the parser\n\nHandle CRLF line ends; cargo test passes.\n' > $W/brief.md
 
-cd $R
+cd $R || exit 2
 out=$(HAETTY_LOG=warn $BIN task new --title "Fix the parser" 2>&1)
 [ $? = 1 ] && echo "$out" | grep -q "no haetty daemon runs" && [ ! -d $W/proj-tasks ] && ok "no daemon: refused before anything is made" || bad "no daemon" "$out"
 setsid $BIN --cols 150 --rows 30 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!

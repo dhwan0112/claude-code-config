@@ -14,7 +14,7 @@ printf '#!/bin/sh\nexec python3 -I %s %s "$@"\n' "$E2E/trust-fake.py" "$W/claude
 C=$(real_claude_path $V)
 [ "${C##*/}" = claude ] && [ "$(readlink -f $C)" = "$(readlink -f $V)" ] && ok "a versions/X.Y.Z claude is started through a link named claude ($C)" || bad "path" "$C"
 [ "$(real_claude_path /usr/local/bin/claude)" = /usr/local/bin/claude ] && ok "a path already named claude is kept" || bad "kept" "$(real_claude_path /usr/local/bin/claude)"
-cd $W/proj
+cd $W/proj || exit 2
 setsid $BIN --cols 100 --rows 30 --restore-tabs false $C > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 grep -q -- '--settings' $W/claude.log && ok "the linked claude gets haetty's integration (--settings)" || bad "integration" "$(head -1 $W/claude.log)"

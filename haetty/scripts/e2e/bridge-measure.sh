@@ -131,7 +131,7 @@ for RUN in $(seq 1 $RUNS); do
   daemon_start
   L0=$(cut -d' ' -f1-3 /proc/loadavg)
   echo "== pass $RUN of $RUNS, load $L0 (waited $n x 60 s for it below $QUIET_LOAD)"
-  rec load.start $(cut -d' ' -f1 /proc/loadavg)
+  rec load.start "$(cut -d' ' -f1 /proc/loadavg)"
   echo "== key -> frame, 120x36, 300 keys (cat in a session; relay = bridge-relay.py)"
   $LAT 100 --socket $W/rt/d.sock > /dev/null 2>&1
   lat a.direct $W/rt/d.sock
@@ -148,12 +148,12 @@ for RUN in $(seq 1 $RUNS); do
   bytes idle-shell 30 bash --norc --noprofile -i
   bytes idle-fake-claude 30 bash $W/fake/fake-claude.sh
   daemon_stop
-  rec load.end $(cut -d' ' -f1 /proc/loadavg)
+  rec load.end "$(cut -d' ' -f1 /proc/loadavg)"
   echo "== load at the end: $(cut -d' ' -f1-3 /proc/loadavg)"
 done
 
 if [ $HAVE_SSH = 1 ]; then
-  ( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )
+  ( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
   CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
 fi
 echo "== summary (median of $RUNS pass(es); min-max in brackets)"

@@ -17,7 +17,7 @@ R=$W/proj; mkdir -p $R; G="git -C $R -c user.name=t -c user.email=t@example.inva
 $G init -q -b main; echo one > $R/a.txt; $G add .; $G commit -qm one
 setsid $BIN daemon > $W/daemon.log 2>&1 < /dev/null & DP=$!
 n=0; until [ -S $W/rt/d.sock ] || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
-cd $R
+cd $R || exit 2
 out=$($BIN task new --title "login check" 2>&1); echo "task new: $out"
 SID=$(echo "$out" | sed -n 's/.*session \([^,]*\),.*/\1/p')
 PIDS=$($BIN status --json | python3 -Ic "import json,sys; print([s['pid'] for s in json.load(sys.stdin)['sessions'] if s['id']=='$SID'][0])")

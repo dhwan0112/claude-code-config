@@ -5,8 +5,8 @@ W=$HAETTY_RUN/sidebarrun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/b
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-export PATH=$W/bin:$PATH SHELL=/bin/sh ENV= PS1='$ '
-unset $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)=' | tr -d =) 2>/dev/null
+export PATH=$W/bin:$PATH SHELL=/bin/sh ENV='' PS1='$ '
+for _uv in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*)='); do unset "${_uv%=}" 2>/dev/null; done; unset _uv
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 SID=0f0fc5c9-9b5a-4538-81fb-def23b2a894b
 KEY=$(echo "$W/work" | sed 's/[^A-Za-z0-9]/-/g')
@@ -57,7 +57,7 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.5; }
 typ() { xdotool type --delay 20 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/ph-$1.png" 2> /dev/null; }
 waitfor() { for i in $(seq 1 50); do grep -q "$1" "$2" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
-cd $W/work
+cd $W/work || exit 2
 start() {
   setsid $BIN "$@" > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2

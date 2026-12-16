@@ -24,9 +24,9 @@ gitdir() {
 }
 G=$(gitdir) || G=
 F=$G/haetty-claim
-holder= since= note=
+holder='' since='' note=
 load() {
-  holder= since= note=
+  holder='' since='' note=
   [ -n "$G" ] && [ -f "$F" ] || return 1
   IFS=$'\t' read -r holder since note < "$F"
   return 0

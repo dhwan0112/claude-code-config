@@ -105,7 +105,7 @@ S2=$(cd $OPTD/$NAME 2>/dev/null && sha256sum haetty haetty-headless LICENSE)
 [ -x $OPTD/$NAME/haetty ] && [ "$(stat -c %a $OPTD/$NAME)" = 555 ] && [ "$(stat -c %a $OPTD/$NAME/haetty)" = 555 ] && ok "the files are executable and the folder read-only, as the layout leaves them" || bad "modes" "$(stat -c '%n %a' $OPTD/$NAME $OPTD/$NAME/*)"
 grep -q "^version=$NAME$" $OPTD/$NAME/INSTALLED && grep -q "^commit=$COMMIT$" $OPTD/$NAME/INSTALLED && grep -q "^source=remote-install$" $OPTD/$NAME/INSTALLED && ok "INSTALLED is written like the layout's" || bad "installed" "$(cat $OPTD/$NAME/INSTALLED 2>&1)"
 [ "$(readlink $LINK)" = "$OPTD/$NAME/haetty" ] && ok "no haetty was linked: ~/.local/bin/haetty now points into the folder" || bad "link" "$(readlink $LINK)"
-ls -A $OPTD | grep -q '\.part' && bad "part" "$(copied)" || ok "no .part folder is left"
+grep -q '\.part' <(ls -A $OPTD) && bad "part" "$(copied)" || ok "no .part folder is left"
 echo "$OUT" | grep -q "ssh " && bad "output" "the output shows an ssh command line" || ok "the output shows no ssh command line"
 A=$(for f in $W/in/*.args; do sed '/^--$/q' $f; done | tr '\n' ' ')
 echo "$A" | grep -qE -- '(^| )-(A|L|R|D|o)( |$)' && bad "ssh options" "$A" || ok "no ssh option of haetty's own; no forwarding"

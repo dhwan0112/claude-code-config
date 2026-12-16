@@ -5,7 +5,7 @@ W=$HAETTY_RUN/inlinerun; haetty_guard $W; rm -rf $W; mkdir -p $W/rt $W/xrt $W/bi
 chmod 700 $W/rt $W/xrt
 export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg XDG_RUNTIME_DIR=$W/xrt
 export HAETTY_LOG=debug HAETTY_LOG_FILE=$W/gui.log HAETTY_DUMP_FRAME=$W/f.ppm CLAUDE_CONFIG_DIR=$W/claude HOME=$W/home
-export PATH=$W/bin:$PATH SHELL=/bin/sh ENV= PS1='$ '
+export PATH=$W/bin:$PATH SHELL=/bin/sh ENV='' PS1='$ '
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
 printf 'restore-tabs = false\nobserve-new-tabs = true\n' > $W/cfg/config
 printf '"""calc"""\n\nimport math\n\nSCALE = 10\n\n\ndef add(a, b):\n    # add two numbers\n    return a + b\n' > $W/work/a.py
@@ -20,19 +20,19 @@ shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/pd-real-$1.png"
 clip() { xclip -o -selection clipboard 2>/dev/null; }
 cells() { CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 )); }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
-to() { xdotool mousemove --window $GW $(cx $1) $(cy $2); sleep 0.15; }
+to() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.15; }
 resizes() { grep -c "resize session" $W/gui.log; }
 redrawn() { grep -o "inline diff: [0-9]* block(s) redrawn" $W/gui.log | tail -1 | grep -o "[0-9]*"; }
 until_redrawn() { for i in $(seq 1 40); do [ "$(redrawn)" = "$1" ] && return 0; sleep 0.1; done; return 1; }
 sid() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print(json.load(sys.stdin)['sessions'][-1]['id'])"; }
 cols() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print(json.load(sys.stdin)['sessions'][-1]['cols'])"; }
 row_of() { HAETTY_LOG=warn $BIN screen --json "$(sid)" | python3 -Ic "import json,sys; l=json.load(sys.stdin)['lines']; print(next(i for i,t in enumerate(l) if sys.argv[1] in t))" "$1"; }
-grid_to() { xdotool windowsize --sync $GW $(( $1 * CW + 20 )) $HEIGHT; sleep 1.2; eval $(xdotool getwindowgeometry --shell $GW); cells $1 40; }
+grid_to() { xdotool windowsize --sync $GW $(( $1 * CW + 20 )) $HEIGHT; sleep 1.2; eval "$(xdotool getwindowgeometry --shell $GW)"; cells $1 40; }
 setsid $BIN --cols 160 --rows 40 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
-eval $(xdotool getwindowgeometry --shell $GW); cells 160 40
-cd $W/work
+eval "$(xdotool getwindowgeometry --shell $GW)"; cells 160 40
+cd $W/work || exit 2
 typ "claude"; sleep 2
 grep -q "fake claude ready" <(HAETTY_LOG=warn $BIN screen "$(sid)") && ok "the fake claude runs in a Claude Code tab" || bad "start" "$(HAETTY_LOG=warn $BIN screen "$(sid)" | tail -3)"
 c0=$(cols); r0=$(resizes)

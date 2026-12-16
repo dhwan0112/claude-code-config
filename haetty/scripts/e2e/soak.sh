@@ -23,7 +23,7 @@ printf '#!/bin/sh\necho "worker in $PWD"\nsleep 3\n' > $W/bin/claude; chmod +x $
 theme() { printf 'theme = %s\nscrollback-limit = %s\nworker-command = %s\n' "$1" "$SOAK_LIMIT" "$W/bin/claude" > $W/cfg/config; }
 theme "IBM 5153 CGA"
 for m in 0 1 2; do printf 'tab%s\t%s\t/bin/sh\t%s\x1f%s\t\t0\t0\n' $m $R $W/tab.sh $m; done > $W/state/tabs/last.tsv
-cd $R
+cd $R || exit 2
 setsid $BIN --cols 120 --rows 36 $W/tab.sh 3 > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 15 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 3
 J() { HAETTY_LOG=warn $BIN status --json; }

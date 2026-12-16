@@ -213,7 +213,7 @@ shot r4-e2e-3-as-of
 sleep 1; [ "$(ls $W/in/*.args | wc -l)" = "$NA" ] && ok "R4: no ssh was run to list a host" || bad "ssh" "$NA -> $(ls $W/in/*.args | wc -l)"
 kill $GP; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
-( export $REMOTE_ENV HOME=$W/rhome; haetty_stop_daemon "$BIN" )
+( export ${REMOTE_ENV?} HOME=$W/rhome; haetty_stop_daemon "$BIN" )
 TP=$(cat $W/tick.pid 2>/dev/null); [ -n "$TP" ] && kill "$TP" 2>/dev/null && haetty_reap 5 "$TP"
 sleep 0.5; t3=$(cat $W/tick 2>/dev/null); sleep 0.6; [ -n "$TP" ] && [ "$(cat $W/tick 2>/dev/null)" = "$t3" ] && ok "the remote tab's background loop is stopped by its pid" || bad "loop" "$TP"
 CH=$(pgrep -P $SP); kill $SP $CH 2>/dev/null; haetty_reap 10 $SP
