@@ -1,7 +1,7 @@
 # haetty — instructions for Claude Code
 
 A lightweight terminal for running Claude Code, on Windows and Linux both. What a check enforces is not repeated
-here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this file small.
+here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this file small.
 
 ## Always read
 
@@ -32,8 +32,8 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
   asset's sha256, the release commit's tests, both soaks) and the person's short confirmation each time; backup →
   replace → `--version` check → back to the backup on failure (RULES #17). Nothing running is stopped.
 - Tags, signing, releases: the person's. A tag needs the full Linux candidate check (`tools/candidate-check.sh`,
-  the short soak included) and check-range with 0 failing. `gh release`: only `view` and `list`. The release's
-  CHANGELOG section says "Windows: verified / unverified / known problems".
+  the short soak included) and check-range with 0 failing; it may reuse stored passes, never for the tagged
+  commit. `gh release`: only `view` and `list`. The release's CHANGELOG section says "Windows: verified / unverified / known problems".
 - Protected areas change only with the person's review, in a commit of their own that says "protected area,
   approved" (or "DESIGN §2 change, approved" with its reference frames): `docs/DESIGN.md` §2 and the reference
   frames; the hook output rules (observe-only, no stdout, exit 0: `crates/haetty-cc/src/report.rs`); the IPC role
@@ -52,7 +52,7 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
   xterm clause gives the reason, otherwise into `docs/vtdiff/known-candidates.txt` for the person; changing or
   removing one needs the person's approval.
 
-## Autonomous work (2026-12-15)
+## Autonomous work
 
 - After a pushed stage, start the next in HANDOFF's order without asking.
 - A reversible choice takes the recommended option; the record's "Choices made" says why.
@@ -71,7 +71,7 @@ here: every rule and what holds it is in [docs/RULES.md](docs/RULES.md); `tools/
 - Keep a recovery path: do not remove or break ccx (tmux) while haetty is not the proven default.
 - Outer design (DESIGN §2): events never change the layout; no accent colour on an idle screen; no sounds, pop-ups or
   animations.
-- One session per worktree and branch; one stage per session.
+- One session per worktree and branch.
 - No comments in code, doc comments included (RULES #33): usage and contracts go to `docs/code/`, the why to the
   commit body and `docs/history/` (`change-trail`), decisions to the record's "Choices made".
 - The same mistake or instruction twice becomes an enforcement, not text (`encode-in-structure`); an incident that

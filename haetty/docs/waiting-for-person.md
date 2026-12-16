@@ -6,36 +6,73 @@ stage in `docs/history/`.
 
 ## Open
 
-1. **0.10.0: two more flaky tests in old commits, then the tag** (2026-12-16, stage REL10).
-   - The sixth candidate check (`2e20dfb`) passed every step but check-range: 203 commits, 33 known, 3 failing.
-     Each of the three failed one test that a later commit fixed, and nothing else:
-     - `every_kind_of_peer_that_is_not_the_person_s_allowed_node_is_refused_with_its_reason` in `bf58728` and
-       `415880a` (the inherited socket, fixed by `f1d5476`). 9 commits carry the unfixed test: `0c8d9e0`, `bf58728`,
-       `136cf2d`, `dc945dd`, `f081938`, `415880a`, `ac24b5b`, `40470ba`, `e9c4b77`.
-     - `a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain_child_ends_at_once` in
-       `fcd77fc` (fixed by `ffaece0` and `c27db4f`). 7 commits carry it: `fcd77fc`, `4fb8645`, `db988c2`, `8c9d909`,
-       `554078c`, `ffaece0`, `7cb9273`.
-   - Needed: your approval to add `tools/known-gate-failures` lines naming only these two tests (`test=NAME`) for
-     those 16 commits. Any other failing test there stays a FAIL.
-   - Follows: approved, the lines go onto the candidate in a branch `release/0.10.0` (from `2e20dfb`, without the
-     later work on `main`), the seventh check runs there (about 9 hours), and on PASS these commands are yours,
-     with COMMIT the checked commit this file will then name:
+1. **Tag, sign and publish 0.10.0** (2026-12-16).
+   - The candidate is `04b1b9b`, the tip of the branch `rel/0.10.0` (`main` at `55845b7` plus the named-test lines
+     approved on 2026-12-16; record: `docs/history/2026-12-16-rel7.md` on that branch).
+   - Seventh candidate check, ended 2026-12-16 22:22: **FAIL: check-range** (`/var/tmp/haetty-cand/c7.out`).
+     run-all, both soaks, the soak verdict, install and release: exit 0. check-range `haetty-v0.9.0..04b1b9b`:
+     215 commits, 4 failing, 35 known.
+   - The 4 (`ffaece0`, `7cb9273`, `7f27c97`, `b2132f4`; two builds, the other two have the same code) fail only
+     `a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain_child_ends_at_once`
+     ("SIGKILL ends it", `tests/procs.rs:221`): the process-end test whose cause `55845b7` fixed. All four have
+     their approved line in `rel/0.10.0`'s `tools/known-gate-failures`.
+   - Why they still counted: the session started the check from the main checkout, so check-range read `main`'s
+     list, which lacks the 35 lines approved for `rel/0.10.0`. The session's mistake, not a defect of the candidate.
+     Judged with the candidate's own list (`known_unlisted`, same stored test output): all 4 are KNOWN, which gives
+     0 failing, 39 known. The other 211 results do not depend on the 35 lines (`main`'s list is a subset).
+   - Decided 2026-12-16 ("재판정 인정"): the re-judged result, 0 failing and 39 known, is the check-range result for
+     this release (record: `history/2026-12-16-rel7-rejudge.md`). Nothing else is open before the tag.
+   - Yours, in your own terminal, in `~/projects/claude-code-config/haetty` (checked 2026-12-16: `04b1b9b` has
+     version 0.10.0 in `Cargo.toml`, no `haetty-v0.10.0` tag exists here or on origin, no `release-0.10.0/`
+     folder is in the way; `rel/0.10.0` is not on origin, the tag push carries its commit):
 
      ```
-     git tag -a haetty-v0.10.0 -m "haetty 0.10.0" COMMIT
+     git tag -a haetty-v0.10.0 -m "haetty 0.10.0" 04b1b9b
      git push origin haetty-v0.10.0
      HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-v0.10.0
      ```
 
-     Then look at the draft release on GitHub and publish it. Not approved, 0.10.0 cannot be tagged under the
-     "check-range with 0 failing" rule while these commits are in its range.
-2. **shellcheck on kramers** (2026-12-15, the layered hooks).
-   - Needed: `sudo apt install shellcheck` (Ubuntu 26.04 offers 0.11.0-2). A session does not use sudo.
-   - Follows: the pre-commit hook refuses a commit that stages a `*.sh` while shellcheck is missing, so the hooks
-     are turned on (`tools/install-hooks.sh`) only after it is installed. Until then they are written and
-     self-tested, but off.
-3. **Layer 3 on pauli** (2026-12-15).
+     `release.sh` builds both targets from the tag (about 15 min), asks for the minisign password and makes a
+     draft. Look at the draft on GitHub (four assets, the notes), then publish it. The CHANGELOG heading still
+     says "candidate", as 0.9.0's did at its tag.
+2. **Layer 3 on pauli** (2026-12-15).
    - Needed: whether haetty's full and long checks should run on pauli. haetty's documents name no pauli CI: the
      gate, check-range and the candidate check run on kramers through `tools/heavy.sh`.
    - Follows: "keep kramers" changes nothing. "pauli", and a stage is proposed for a runner there, with its folders
      kept apart from RAPID's and Rakazo's.
+   - Decided 2026-12-16: this is answered after one release made with the check-range result store (record:
+     `history/2026-12-16-faster-candidate-check-proposal.md`, "Decision"). Nothing to answer before then.
+3. **Fleet: what counts as "Waiting for you"** (2026-12-16, stage FL).
+   - The code has no `needs_answer` state, so the line counts tabs and workers that ask (a permission question or an
+     open ask message) and workers in `needs review`. Recommended and built: keep `needs review` in the count.
+   - Follows: "asks only", and `needs review` leaves the line and stays a row state.
+4. **P9, the auto-mode deny check: how many real Claude Code runs** (2026-12-16).
+   - Needed: the stage text says "look with a real Claude Code, minimally" and gives no number. A session starts the
+     real claude only where a stage allows "N real runs".
+   - Recommended: 2 (dev instance, haiku), in the same session as the Code Mode check (2 runs, already allowed), so
+     one login serves both.
+   - Follows: with a number, the hook sequence is recorded and a proposal written (the input hold is a protected
+     area, nothing is changed). Without one, the item stays open.
+5. **P9, `haetty merge TASK` (C11): how it learns the gate** (2026-12-16).
+   - Needed: the stage text says "rebase, fast-forward, the gate in a slot", but haetty has no setting that names a
+     gate.
+   - Recommended: a setting `merge-gate = COMMAND`, run in the task's worktree after the rebase and before the
+     fast-forward; empty means no gate. A failed gate then leaves the base branch where it was.
+   - Other options: run it after the fast-forward; or no gate in the command (it prints the next step).
+   - Follows: the pure part (the plan of steps, with tests) is being written now; the command is wired after this.
+6. **`tools/install-stable.sh`: three shellcheck findings** (2026-12-16, a protected area).
+   - Needed: review of a spelling-only change, `REF= VERSION= TRIPLE=` written as `REF='' VERSION='' TRIPLE=''`
+     (SC1007). No behaviour changes.
+   - Follows: until then the pre-commit hook refuses a commit that stages this file.
+7. **D1: who starts a held worker under `mcp-task-start = at-once`** (2026-12-16).
+    - Needed: the tool's own connection cannot start a session (by design), so the build lets the person's open
+      window send the start, marked as the person's, because of the setting and without a click. With no window open
+      the worker stays held. It is never done when the worker command bypasses permission questions.
+    - Recommended: accept it (the setting is the person's own, written in their config), and keep `held` the default.
+    - Other option: drop `at-once`; every outside task then waits for the click.
+    - Also for information: the limit of 3 counts tasks the person has not removed yet, and two tool processes
+      started in the same instant could both pass the count (the daemon holds at most 8 waiting workers).
+    - Found in review (2026-12-16): haetty sees only the worker's command line. A permission default written in
+      Claude Code's own settings is not seen, so with `at-once` and such a default an outside brief would run without
+      any question. The build now starts at once only for the plain claude command without permission flags, and the
+      setting's help says this limit. If that is not enough, the other option above (no `at-once`) is the safe one.
