@@ -20,6 +20,6 @@ if [ -n "$other" ] || ! git diff --quiet HEAD -- .; then
   echo "pre-push: the build and the unit tests run on this checkout, so it must be the pushed commit with nothing changed under haetty/; push$other from a clean checkout of it"
   exit 1
 fi
-bash tools/heavy.sh --label "pre-push build+unit tests $PWD" -- bash tools/hooks/cargo-checks.sh push && exit 0
+bash tools/heavy.sh --label "pre-push build+unit tests $PWD" -- env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX bash tools/hooks/cargo-checks.sh push && exit 0
 echo "pre-push: NOT PUSHED. Fix it and push again; never git push --no-verify."
 exit 1

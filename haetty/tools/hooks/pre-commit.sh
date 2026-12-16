@@ -30,7 +30,7 @@ if [ ${#shells[@]} -gt 0 ]; then
   fi
 fi
 if [ $rust = 1 ]; then
-  bash tools/heavy.sh --label "pre-commit fmt+clippy $PWD" -- bash tools/hooks/cargo-checks.sh commit || fail=1
+  bash tools/heavy.sh --label "pre-commit fmt+clippy $PWD" -- env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_PREFIX bash tools/hooks/cargo-checks.sh commit || fail=1
 fi
 [ $fail = 0 ] || echo "pre-commit: NOT COMMITTED. Fix what is listed and commit again; never git commit --no-verify."
 exit $fail

@@ -7,6 +7,7 @@ mkdir -p "$HOME" "$HAETTY_RUN/fake"
 cat > "$HAETTY_RUN/fake/cargo" << 'EOF'
 #!/usr/bin/env bash
 echo "cargo $*" >> "$FAKE_LOG"
+[ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_INDEX_FILE:-}" ] || echo "cargo saw git variables" >> "$FAKE_LOG"
 case "$1:${FAKE_FAIL:-}" in
   fmt:fmt) echo "Diff in src/lib.rs"; exit 1 ;;
   clippy:clippy) echo "warning: unused variable: \`x\`" ;;
@@ -140,5 +141,14 @@ tagpush pushed "the same tag from a detached worktree of its commit" "$tw" v-old
 logs "the build ran in the worktree" "cargo build --workspace --all-targets"
 git -C "$r" tag v-light
 tagpush pushed "a lightweight tag of the checked-out commit" "$r" v-light X=1
+printf 'fn main() { let _x = 8; }\n' > "$tw/haetty/src/main.rs"; git -C "$tw" add -A
+: > "$FAKE_LOG"
+(cd "$tw/haetty" && git commit -q -m "Eight") > "$HAETTY_RUN/out.txt" 2>&1
+logs "clippy ran for a commit in a linked worktree" "cargo clippy --all-targets"
+nolog "the commit's cargo got none of git's hook variables" "cargo saw git variables"
+git -C "$tw" tag -a v-wt -m "wt"
+tagpush pushed "an annotated tag of a commit made in the worktree" "$tw" v-wt X=1
+logs "the build ran for it" "cargo build --workspace --all-targets"
+nolog "the push's cargo got none of git's hook variables" "cargo saw git variables"
 echo "TOTAL hooks: $pass passed, $fail failed"
 [ "$fail" = 0 ]
