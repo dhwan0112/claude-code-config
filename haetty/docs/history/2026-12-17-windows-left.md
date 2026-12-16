@@ -1,0 +1,86 @@
+# What is left for the Windows version (2026-12-17)
+
+Asked by the person on 2026-12-17: list what is left on Windows, start what can run in parallel on `windows/*`
+branches, and say what is blocked or theirs. Compiled by reading HANDOFF's PW list, STAGES "PW", person-checks,
+CHANGELOG's "Windows:" lines, dev-commands and the records of PW5, TS, TM and FL, and by comparing file names;
+nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus FL, SC and hook fixes).
+
+## Who does what
+
+- **The Windows PC's session** (branch `windows/2026-12-17-pw6`, started 2026-12-17): every `.ps1`
+  (`scripts/e2e/windows/`, `tools/*.ps1`), the Windows reference frames, the soaks and all runs on Windows. Rust
+  defects it finds go under "For kramers" in its record.
+- **kramers** (branch `windows/2026-12-17-kr`): Rust in `crates/` only, checked by cross-compiling
+  (`cargo clippy --target x86_64-pc-windows-gnu`), never run. kramers merges both branches (OPERATING "Windows").
+- **The person at the Windows PC (KDH02):** section C.
+
+## A. Code that can be written on kramers (cross-compiled only)
+
+| Item | Where | Size | State |
+|---|---|---|---|
+| A hook or status-line payload with a byte order mark (PowerShell 5.1) is refused | CHANGELOG 0.10.0 known problems; input side of `haetty-cc` | small | started 2026-12-17 |
+| `Client::disconnect()` alone does not end a connection on Windows | CHANGELOG 0.6.0 known problems; `haetty-proto` client | small | started 2026-12-17 |
+| The tailnet listener's Windows side: LocalAPI named pipe, Wintun address | `haetty-daemon/src/tailnet/localapi.rs` (`Unsupported` stub), HANDOFF PW "TS" | large | next; the listener's admission rules are RULES #152–#153 (protected, approved for TS): the Windows pipe must not change them |
+| `haetty remote tailnet-setup` on Windows: a Task Scheduler entry at logon | `haetty-gui/src/tailnet_setup.rs` ("not on Windows yet") | medium | after the listener |
+| A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | open |
+| A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | open |
+| A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |
+| R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | open |
+| A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | waits for decision C-7 |
+| The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | waits for decision C-8 |
+
+## B. To run on the Windows PC (its session)
+
+- Record the 14 reference frames Linux has and Windows lacks: `fleet-list`, `fleet-waiting`, `fleet-as-of`,
+  `fleet-folded`, `processes-list`, `processes-term`, `processes-refused`, `processes-sidebar`, `remote-tab-ts`,
+  `remote-tab-refused`, `remote-tab-update`, `hosts-ts-row`, `sessions-hosts-overlay`, `workers-host`.
+- The one-hour soak (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`), owed for `28f3108`, `3cf5291`,
+  `1d46e12`, `19e1141`; a real night of `tools/overnight-soak.ps1`.
+- Twins that do not exist: `processes.ps1` (TM), a twin of `fleet.sh` (FL), `ide` (STAGES asks for it). 31 Linux
+  e2e scripts have no `.ps1` of the same name; most are Linux tools (`xvfb`, `engine*`, `leftovers`, `run-all`) and
+  need none.
+- Runs again on the tip: `tools\gate.ps1`, `sessions.ps1` (R3's empty first open, fixed in 0.9.0), `update.ps1`
+  (never run), `proxy-tab.ps1` in a release build, `real-runs.ps1` without `-Real`, the `-Window` halves of
+  `ssh.ps1`, `tailscale.ps1` and `remote.ps1`, `bridge-measure`'s figures, TM's Processes screen in a cmd tab
+  (`x` on a child, the `top` row, Esc), the TS window side to a Linux remote, R7's `--host` commands against a
+  Linux remote, `handoff --to new-window`, a display scale other than 100 %.
+- After kramers' fixes of section A: what each record's "For the Windows PC" list names.
+
+## C. The person's, at KDH02
+
+Looking and real devices:
+
+1. A Linux remote from a Windows window with the real ssh setup; Windows' own OpenSSH server as a remote
+   (`ssh-host.NAME.shell`); a host that asks a password or OTP.
+2. The real Tailscale: a device row, Enter, the `ts` mark, the refusal line, sleep and wake.
+3. A real Claude Code: `real-runs.ps1 -Real` (at most the starts its text allows), the editor server, `claude` in
+   cmd, PowerShell and Git Bash, a profile with `HOME` ≠ `USERPROFILE`.
+4. The look: theme, the Settings button, Hangul preedit, 125 % and 150 % scale, touchpad selection, the
+   side-by-side diff in real use (person-checks 24, 33, 37–39).
+5. The 0.10.0 zip itself: install it (`install-stable.ps1 haetty-v0.10.0` or the in-app update), start it, open a
+   tab, run Claude Code once.
+
+Decisions (each also in `docs/waiting-for-person.md`):
+
+6. Shell integration in PowerShell and cmd: build it, or say "not on Windows" in README and the sidebar hint.
+7. Is a Windows machine to become a `remote install` target, or does it stay bridge-only.
+8. The integrated title and tab look on Windows: build it, or keep Native.
+9. Copy-on-select on Windows: to the clipboard, or nothing.
+10. `haetty remote check` cannot ask for a passphrase, password or host key on Windows: keep, or give it a console.
+11. A Windows host behind a POSIX sshd (MSYS, Cygwin) gets no remote tabs: support, or document.
+12. F1 (a silent console under heavy load, 3 of 320) and the console inheritance race: accept as known, or a stage.
+13. `integration off` on Windows (HANDOFF PW "Open", a proposal).
+
+## Sources that disagree
+
+- STAGES "PW" W5 says the editor server reads `/dev/urandom`; the code uses `BCryptGenRandom` on Windows and
+  CHANGELOG 0.6.0 says it starts there. STAGES is the person's text and is left as it is.
+- person-checks item 29 says `tabs.ps1` and `orchestrator.ps1` were not run; PW5's record says they ran.
+- HANDOFF's PW list does not name three of CHANGELOG 0.10.0's known problems (the tab closed at start, the byte
+  order mark, the POSIX sshd).
+- STAGES W4 (`claude.cmd` calling a console-subsystem proxy) is not in HANDOFF's PW list; its state was not found.
+
+## Not verified
+
+Everything here is from reading. No Windows run, no build. The list of items was compiled by a read-only helper
+and spot-checked against HANDOFF and CHANGELOG, not line by line.
