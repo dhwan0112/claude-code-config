@@ -506,7 +506,7 @@ fn a_session_made_over_the_tailnet_gets_the_daemon_s_environment_not_the_client_
     let rig = start(plan);
     rig.listening();
     let out = rig.dir.join("env.txt");
-    let script = format!("env > '{}'; sleep 20", out.display());
+    let script = format!("env > '{0}.part'; mv '{0}.part' '{0}'; sleep 20", out.display());
     let c = rig.over("127.0.0.3");
     let mut sp = spec("sh", &["-c", &script]);
     sp.env = vec![("TS_CLIENT_ONLY".into(), "yes".into()), ("TERM".into(), "dumb".into())];
