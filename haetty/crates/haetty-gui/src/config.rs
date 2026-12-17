@@ -1685,11 +1685,26 @@ pub fn child_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String,
         .into_iter()
         .filter(|(k, _)| !CHILD_MARKERS.contains(&k.as_str()))
         .filter(|(k, _)| !haetty_core::TERMINAL_ENV.iter().any(|(t, _)| t == k))
+        .map(|(k, v)| {
+            let path = if cfg!(windows) { k.eq_ignore_ascii_case("PATH") } else { k == "PATH" };
+            let v = if path { path_once(&v, cfg!(windows)) } else { v };
+            (k, v)
+        })
         .collect();
     if saving {
         saving_env(&mut env);
     }
     env
+}
+
+pub fn path_once(value: &str, windows: bool) -> String {
+    let sep = if windows { ";" } else { ":" };
+    let key = |e: &str| match windows {
+        true => e.trim_end_matches(['\\', '/']).to_ascii_lowercase(),
+        false => e.to_string(),
+    };
+    let mut seen = std::collections::HashSet::new();
+    value.split(sep).filter(|e| seen.insert(key(e))).collect::<Vec<_>>().join(sep)
 }
 
 pub fn start_folder(cwd: Option<std::path::PathBuf>, system_root: Option<&str>, home: Option<&str>) -> Option<String> {
@@ -2328,6 +2343,36 @@ mod tests {
         assert_eq!(get("MAX_MCP_OUTPUT_TOKENS").as_deref(), Some("12000"));
         assert_eq!(get("PATH").as_deref(), Some("/bin"));
         assert_eq!(env.len(), 3);
+    }
+
+    #[test]
+    fn a_path_entry_given_twice_is_passed_on_once_in_its_first_place() {
+        let windows = [
+            r"C:\Python314\Scripts\",
+            r"C:\WINDOWS\system32",
+            r"C:\Users\p\bin",
+            r"c:\python314\scripts",
+            r"C:\WINDOWS\System32\",
+            r"C:\Program Files\Cloudflare\Cloudflare WARP\",
+            r"C:\Program Files\Cloudflare\Cloudflare WARP\",
+            r"C:\Users\p\bin2",
+        ]
+        .join(";");
+        let once = [
+            r"C:\Python314\Scripts\",
+            r"C:\WINDOWS\system32",
+            r"C:\Users\p\bin",
+            r"C:\Program Files\Cloudflare\Cloudflare WARP\",
+            r"C:\Users\p\bin2",
+        ]
+        .join(";");
+        assert_eq!(path_once(&windows, true), once);
+        assert_eq!(path_once("/usr/bin:/bin:/usr/bin:/Bin:/bin", false), "/usr/bin:/bin:/Bin", "case counts on Unix");
+        assert_eq!(path_once("", true), "");
+        let (name, value, want) =
+            if cfg!(windows) { ("Path", windows, once) } else { ("PATH", "/a:/b:/a".to_string(), "/a:/b".to_string()) };
+        let env = child_env(vec![(name.to_string(), value), ("HOME".to_string(), "/h".to_string())], false);
+        assert_eq!(env, vec![(name.to_string(), want), ("HOME".to_string(), "/h".to_string())]);
     }
 
     #[test]
