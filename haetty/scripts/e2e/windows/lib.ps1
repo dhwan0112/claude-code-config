@@ -147,7 +147,7 @@ public static class FakeClaude {
             "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + line.Substring(i).TrimStart(' ', '\t'));
         p.UseShellExecute = false;
         Process c = Process.Start(p);
-        c.WaitForExit();
+        if (!c.WaitForExit(6 * 3600 * 1000)) { c.Kill(); return 124; }
         return c.ExitCode;
     }
 }
