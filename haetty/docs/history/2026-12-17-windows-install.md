@@ -63,12 +63,13 @@ registry), and no haetty process was ended.
   again until then.
 - How the deps copy was started, from the shell's own records (read only: `UserAssist`, decoded): the Start menu's
   `haetty.lnk` was started once, at 18:57:45, and started `current\haetty.exe` (once, 18:57:45). That window started
-  daemon 121304 (its parent, PID 310908, no longer runs) and restored a tab, then went away. At 18:58:24 the shell
+  daemon 121304 (its parent, PID 310908, no longer runs) and restored a tab; the person closed it (their answer,
+  waiting-for-person 9: not a window that closed by itself). At 18:58:24 the shell
   started the deps copy (once), not through `haetty.lnk`. The deps copy is also in the Program Compatibility
   Assistant's store, so it had shown a window before. The shortcut works. The second launch came from another place
   in the shell, most likely the taskbar or Start's recent list, which tie the window's explicit AppUserModelID
-  (`product::app_id`; `haetty.lnk` carries none) to the program they last saw with it. Why the first window went
-  away and what was clicked at 18:58:24 is the person's (waiting-for-person 9).
+  (`product::app_id`; `haetty.lnk` carries none) to the program they last saw with it. What was clicked at
+  18:58:24 is the person's (waiting-for-person 9).
 - Found on the way: the stable tab sets hold a test tab. `tabs\previous.tsv` (and so each start today, 18:48, 18:53,
   18:57:45: `session_created ... powershell.exe cwd=C:\proj`) is `powershell -File \tab.ps1 -Mode 3` in `C:\proj`,
   the shape of `soak.ps1`'s tab with an empty run folder: the 2026-11-07 incident (history/2026-11-06-07-stages-t-u-v.md,
@@ -196,6 +197,6 @@ The person: take the session's recommendations for the open decisions, and leave
 
 - No haetty window was started from these builds (the person's stable window hosts this session), so items 1-3 are
   shown by unit tests only, not on the screen.
-- What was clicked at 18:58:24 and why the first window went away (item 1, above).
+- What was clicked at 18:58:24 (item 1, above; the first window the person closed).
 - The shortcut's id on the person's machine and the taskbar's relaunch after it (the person's next install).
 - Real Claude Code 2.1.351 (item 4).

@@ -104,16 +104,16 @@ stage in `docs/history/`.
    - Seen: on 2026-12-17 the open haetty window (PID 158448) runs
      `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`. Windows'
      own launch records show the Start menu's `haetty.lnk` started `current\haetty.exe` at 18:57:45 (that window
-     started the daemon, then went away), and the shell started the deps copy at 18:58:24, not through the shortcut.
+     started the daemon; you closed it), and the shell started the deps copy at 18:58:24, not through the shortcut.
      That copy is why the sidebar warned and the first tab opened in `System32` (both fixed for any start).
    - Decided (the person: "the session's recommendations"): `install-stable.ps1` gives `haetty.lnk` the window's
      AppUserModelID `io.github.dhwan0112.haetty` (`tools/windows-shortcut.ps1`; `-Prefix` self-test 23 of 23). Your
      shortcut gets it at your next `install-stable.ps1` run from a checkout that has it; the installed one was not
      changed.
    - Yours only, nothing here does them:
-     1. Remember what happened to the first window at 18:57:45 (closed by you, or it closed by itself) and what you
-        clicked at 18:58:24 (the taskbar, Start's recent list, a pinned item). A window that closed by itself would
-        be a defect of its own.
+     1. Answered in part (2026-12-17): you closed the first window of 18:57:45 yourself, so it is not a window that
+        closed by itself. Still open: what you clicked at 18:58:24 (the taskbar, Start's recent list, a pinned
+        item).
      2. After that next install: close the deps-copy window (while it runs, a build into `target-win\stable-install`
         cannot replace its file), open haetty from the Start menu, and in PowerShell
         `Get-Process haetty | Select-Object Id, Path`. Expected: `current\haetty.exe`. A taskbar pin made before:
