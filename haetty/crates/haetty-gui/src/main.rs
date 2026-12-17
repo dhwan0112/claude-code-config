@@ -122,6 +122,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "sessions",
     "ps",
     "fleet",
+    "hosts",
     "mcp",
     "ssh",
     "bridge",
@@ -154,6 +155,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "sessions",
     "ps",
     "fleet",
+    "hosts",
     "mcp",
     "ssh",
     "bridge",
@@ -192,6 +194,7 @@ pub enum Command {
     Sessions { json: bool },
     Ps { json: bool, session: Option<String> },
     Fleet { json: bool, own: bool },
+    Hosts(Vec<String>),
     Mcp,
     McpAdmin(mcp::Admin),
 }
@@ -362,6 +365,11 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
                 Ok(Command::Fleet { json: true, own: true })
             }
             _ => Err("usage: haetty fleet [--json] [--self]".into()),
+        },
+        Some("hosts") => match &args[1..] {
+            [] => Ok(Command::Hosts(vec![])),
+            [f, h] if f == "--dispatch-again" && !h.starts_with('-') => Ok(Command::Hosts(args[1..].to_vec())),
+            _ => Err("usage: haetty hosts [--dispatch-again HOST]".into()),
         },
         Some("ssh") => match &args[1..] {
             [l] if l == "--list" => Ok(Command::SshList { json: false }),
@@ -894,6 +902,11 @@ fn main() {
             let (text, code) = fleetcli::cli(json, own);
             exit_with(&text, code)
         }
+        Command::Hosts(a) => {
+            init_log(None);
+            let (text, code) = dispatchstate::cli(&a);
+            exit_with(&text, code)
+        }
         Command::Mcp => {
             init_log(None);
             std::process::exit(mcp::main())
@@ -1128,6 +1141,9 @@ mod tests {
             &["fleet", "x"],
             &["fleet", "--json", "--json"],
             &["fleet", "--self", "--self"],
+            &["hosts", "x"],
+            &["hosts", "--dispatch-again"],
+            &["hosts", "--dispatch-again", "-x"],
             &["fleet", "--self", "x"],
             &["ps", "--bogus"],
             &["lesson"],

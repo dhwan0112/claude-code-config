@@ -616,7 +616,7 @@ mod tests {
         let mut ops = vec![];
         let silent = report(&[("t7", "no_report", "ended")]);
         let mut runner = |_h: &str, _c: &str| {
-            dispatchstate::update_at(&path, |s| s.hosts.remove("pauli").is_some());
+            dispatchstate::update_at(&path, |s| s.lift("pauli"));
             Ok(answer(0, &silent, ""))
         };
         let (text, code) =

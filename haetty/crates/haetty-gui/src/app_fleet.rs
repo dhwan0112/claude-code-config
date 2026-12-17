@@ -169,8 +169,26 @@ impl Win {
         next.map(|n| now + Duration::from_millis(n.saturating_sub(ms)))
     }
 
+    fn fleet_judge(&self) {
+        let seen: Vec<(String, Vec<(String, crate::dispatch::Phase)>)> = self
+            .cfg
+            .ssh_hosts
+            .iter()
+            .filter(|(_, s)| s.daemon)
+            .filter_map(|(h, _)| {
+                self.link_of(h).and_then(|l| l.up())?;
+                let (tasks, sessions) = (self.host_tasks.get(h)?, self.host_sessions.get(h)?);
+                Some((h.clone(), crate::dispatch::observed(tasks, sessions)))
+            })
+            .collect();
+        if !seen.is_empty() {
+            crate::dispatchstate::judge_hosts(&seen, crate::app::now_ms());
+        }
+    }
+
     fn fleet_rebuild(&mut self) -> bool {
         let machines = self.fleet_machines();
+        self.fleet_judge();
         match self.fleet_view.as_mut() {
             Some(v) if v.machines() != machines.as_slice() => {
                 v.set_machines(machines);

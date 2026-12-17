@@ -101,6 +101,12 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "hosts",
+        usage: "haetty hosts [--dispatch-again HOST]",
+        about: "the hosts with ssh-host.NAME.daemon = yes: max-workers, priority and whether dispatch (`--host any:…`) has put a \"not now\" mark on it because a worker it started sent no report for 10 minutes; only this command or the palette's \"Dispatch to HOST again\" lifts a mark, haetty never does",
+        options: &[("--dispatch-again HOST", "lift the \"not now\" mark of HOST")],
+    },
+    Sub {
         name: "ssh",
         usage: "haetty ssh [--claude] HOST | haetty ssh --list [--json]",
         about: "a window whose tab is the system's ssh to HOST (a name of ~/.ssh/config or a Tailscale device), with COLORTERM and TERM_PROGRAM passed through the remote command; --claude runs ssh-host.HOST.command (default claude) there; --list prints the Hosts screen's rows",

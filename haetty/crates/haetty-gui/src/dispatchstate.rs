@@ -161,6 +161,16 @@ impl State {
             Op::Chose { session, text, now } => self.chose(session, text, *now),
         }
     }
+
+    pub fn lift(&mut self, host: &str) -> bool {
+        match self.hosts.get_mut(host) {
+            Some(h) if h.mark.is_some() || !h.pending.is_empty() => {
+                *h = HostState::default();
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 pub fn load_at(path: &Path) -> State {
@@ -242,6 +252,15 @@ pub fn commit_at(path: &Path, ops: &[Op]) -> bool {
     })
 }
 
+pub fn judge_hosts(hosts: &[(String, Vec<(String, Phase)>)], now: u64) {
+    let path = file();
+    if !path.exists() {
+        return;
+    }
+    let ops: Vec<Op> = hosts.iter().map(|(h, seen)| Op::Judged { host: h.clone(), seen: seen.clone(), now }).collect();
+    commit_at(&path, &ops);
+}
+
 pub fn task_of(text: &str) -> Option<String> {
     let t = text.trim();
     let id = match Json::parse(t).ok() {
@@ -250,6 +269,56 @@ pub fn task_of(text: &str) -> Option<String> {
     };
     let digits = id.strip_prefix('t')?;
     (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then_some(id)
+}
+
+pub fn cli(args: &[String]) -> (String, i32) {
+    cli_at(&file(), args)
+}
+
+pub fn cli_at(path: &Path, args: &[String]) -> (String, i32) {
+    match args {
+        [] => {
+            let mut notes = vec![];
+            let state = load_noting(path, &mut |m| notes.push(m.to_string()));
+            let mut text = list_text(&state);
+            for n in notes {
+                eprintln!("haetty hosts: {n}");
+            }
+            if text.is_empty() {
+                text = "no host".into();
+            }
+            (text, 0)
+        }
+        [f, host] if f == "--dispatch-again" && crate::hostrun::host_ok(host) => {
+            if update_at(path, |s| s.lift(host)) {
+                (format!("{host}: dispatch is on again; the mark is gone"), 0)
+            } else if load_at(path).hosts.get(host.as_str()).is_none_or(|h| h.mark.is_none() && h.pending.is_empty()) {
+                (format!("{host}: no \"not now\" mark is set"), 0)
+            } else {
+                (format!("{host}: the state file could not be written ({})", path.display()), 1)
+            }
+        }
+        _ => ("usage: haetty hosts [--dispatch-again HOST]".into(), 2),
+    }
+}
+
+fn list_text(state: &State) -> String {
+    let (cfg, _) = crate::config::reread(&[]);
+    let rows: Vec<String> = cfg
+        .ssh_hosts
+        .iter()
+        .filter(|(_, s)| s.daemon)
+        .map(|(n, s)| {
+            let max = s.max_workers.map_or("none".to_string(), |m| m.to_string());
+            let mark = state.mark_text(n).unwrap_or_else(|| "open for dispatch".into());
+            format!("{n}  max-workers {max}  priority {}  {mark}", s.priority)
+        })
+        .collect();
+    if rows.is_empty() {
+        "no host has ssh-host.NAME.daemon = yes in the config file".into()
+    } else {
+        rows.join("\n")
+    }
 }
 
 #[cfg(test)]
@@ -312,7 +381,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mark_stays_until_it_is_cleared() {
+    fn only_the_person_lifts_a_mark() {
         let mut s = pending("pauli", "t7");
         s.judge("pauli", &seen("t7", Phase::Ended), T0);
         s.started("pauli", "t8", T0 + 1);
@@ -320,6 +389,9 @@ mod tests {
         assert_eq!(s.mark_text("pauli").as_deref(), Some("not now (a worker did not start: t7)"));
         s.judge("pauli", &[], T0 + NOT_NOW_MS * 9);
         assert!(s.mark_text("pauli").is_some(), "time does not lift it");
+        assert!(s.lift("pauli"));
+        assert_eq!(s.mark_text("pauli"), None);
+        assert!(!s.lift("pauli") && !s.lift("nowhere"));
     }
 
     #[test]
@@ -368,10 +440,7 @@ mod tests {
         }));
         let snapshot = load_at(&path);
         assert!(snapshot.mark_text("pauli").is_some());
-        assert!(
-            update_at(&path, |s| s.hosts.remove("pauli").is_some()),
-            "the person lifts it while a dispatch is probing"
-        );
+        assert!(update_at(&path, |s| s.lift("pauli")), "the person lifts it while a dispatch is probing");
         let ops = [
             Op::Judged { host: "pauli".into(), seen: seen("t7", Phase::Ended), now: T0 + 100 },
             Op::Started { host: "dirac".into(), task: "t1".into(), now: T0 + 100 },
@@ -438,6 +507,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("dispatch.json.bad")).unwrap(), "{\"hosts\": {oops");
         assert!(commit_at(&path, &[Op::Started { host: "p".into(), task: "t1".into(), now: T0 }]));
         assert_eq!(load_at(&path).hosts["p"].pending.len(), 1);
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_person_lifts_the_mark_from_the_command_line() {
+        let dir = haetty_testkit::run_dir("dispatch-state-file");
+        let path = dir.join("state/dispatch.json");
+        assert_eq!(load_at(&path), State::default());
+        assert!(commit_at(
+            &path,
+            &[
+                Op::Started { host: "pauli".into(), task: "t7".into(), now: T0 },
+                Op::Judged { host: "pauli".into(), seen: seen("t7", Phase::Ended), now: T0 + 1 },
+            ]
+        ));
+        assert_eq!(load_at(&path).mark_text("pauli").as_deref(), Some("not now (a worker did not start: t7)"));
+        assert!(!commit_at(&path, &[]), "nothing to write");
+        let go = |a: &[&str]| cli_at(&path, &a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let (text, code) = go(&["--dispatch-again", "pauli"]);
+        assert_eq!((text.as_str(), code), ("pauli: dispatch is on again; the mark is gone", 0));
+        assert_eq!(load_at(&path).mark_text("pauli"), None);
+        assert_eq!(go(&["--dispatch-again", "pauli"]).0, "pauli: no \"not now\" mark is set");
+        assert_eq!(go(&["--dispatch-again"]).1, 2);
+        assert_eq!(go(&["--dispatch-again", "-x"]).1, 2);
+        assert_eq!(go(&["pauli"]).1, 2);
         haetty_testkit::remove_dir_all(&dir);
     }
 }
