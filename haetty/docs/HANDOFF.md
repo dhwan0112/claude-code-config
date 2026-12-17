@@ -6,9 +6,9 @@ else to read and when).
 
 ## 1. Current state
 
-- **Version `haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; draft by this session
-  at their request, signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
-  It needs glibc 2.43: not pauli. B29 builds (2026-12-13) need 2.35 at most (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
+- **Version `haetty-v0.10.0` = `04b1b9b`** (protocol 29, published by the person 2026-12-17:
+  [history/2026-12-16-rel7-rejudge.md](history/2026-12-16-rel7-rejudge.md)). Its builds need glibc 2.35 at most
+  (design/16 item 29). `main` after it: FL, SC, R8 (protocol 30), AD, P9.
 - **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
   2026-12-13 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
   0.8.0-e47b335eb44c`). The windows open then and their daemon stay 0.8.0 until all close
@@ -29,7 +29,7 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
-  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0 candidate `2e20dfb`, not tagged: [waiting-for-person.md](waiting-for-person.md) item 1), NC (no comments in code, hooks off; 2026-12-16) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
+  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a

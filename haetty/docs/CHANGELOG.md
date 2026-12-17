@@ -73,7 +73,7 @@ remote daemon together with the windows.
   `fleet-on-HOST.json` in its state folder.
 - Windows: unverified (reference frames and the e2e twin are on the PW list).
 
-## 0.10.0 (2026-12-14, candidate)
+## 0.10.0 (2026-12-14; published 2026-12-17)
 
 **Protocol 29** (TS raised it to 28, TM to 29). A 0.9.x daemon and 0.10.0 windows and commands refuse each other
 with both versions, so update every machine that runs a remote daemon. Stages: PW5's Windows work, R6, R7, TS, D29,

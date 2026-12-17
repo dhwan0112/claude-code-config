@@ -6,50 +6,6 @@ stage in `docs/history/`.
 
 ## Open
 
-1. **Tag, sign and publish 0.10.0** (2026-12-16).
-   - The candidate is `04b1b9b`, the tip of the branch `rel/0.10.0` (`main` at `55845b7` plus the named-test lines
-     approved on 2026-12-16; record: `docs/history/2026-12-16-rel7.md` on that branch).
-   - Seventh candidate check, ended 2026-12-16 22:22: **FAIL: check-range** (`/var/tmp/haetty-cand/c7.out`).
-     run-all, both soaks, the soak verdict, install and release: exit 0. check-range `haetty-v0.9.0..04b1b9b`:
-     215 commits, 4 failing, 35 known.
-   - The 4 (`ffaece0`, `7cb9273`, `7f27c97`, `b2132f4`; two builds, the other two have the same code) fail only
-     `a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain_child_ends_at_once`
-     ("SIGKILL ends it", `tests/procs.rs:221`): the process-end test whose cause `55845b7` fixed. All four have
-     their approved line in `rel/0.10.0`'s `tools/known-gate-failures`.
-   - Why they still counted: the session started the check from the main checkout, so check-range read `main`'s
-     list, which lacks the 35 lines approved for `rel/0.10.0`. The session's mistake, not a defect of the candidate.
-     Judged with the candidate's own list (`known_unlisted`, same stored test output): all 4 are KNOWN, which gives
-     0 failing, 39 known. The other 211 results do not depend on the 35 lines (`main`'s list is a subset).
-   - Decided 2026-12-16 ("재판정 인정"): the re-judged result, 0 failing and 39 known, is the check-range result for
-     this release (record: `history/2026-12-16-rel7-rejudge.md`). Nothing else is open before the tag.
-   - 2026-12-17: the tag `haetty-v0.10.0` exists locally (annotated, object `60e58d8`, commit `04b1b9b`) and
-     `release-0.10.0/` holds the built and signed assets (01:57). The tag's push was refused by the pre-push hook
-     twice over: it compared the tag object with HEAD (fixed in `533281f`), and its build got git's hook variables
-     (fixed in `f579576`). A dry-run push with the fixed hooks passed (build, 570 unit tests, "new tag").
-   - Yours, in your own terminal (the tag's own checkout has the old hooks, so the fixed ones are named):
-
-     ```
-     cd ~/projects/claude-code-config
-     git worktree add --detach /tmp/haetty-tag haetty-v0.10.0
-     cd /tmp/haetty-tag
-     git -c core.hooksPath=/home/kim/projects/claude-code-config/haetty/tools/hooks push origin haetty-v0.10.0
-     git ls-remote --tags origin 'haetty-v0.10.0*'
-     cd ~/projects/claude-code-config
-     git worktree remove /tmp/haetty-tag
-     ```
-
-     `ls-remote` must print two lines (`refs/tags/haetty-v0.10.0` and `refs/tags/haetty-v0.10.0^{}` = `04b1b9b`).
-     Then the draft, from the files already signed:
-
-     ```
-     cd ~/projects/claude-code-config/haetty/release-0.10.0
-     gh release create haetty-v0.10.0 haetty-0.10.0-x86_64-linux.tar.gz haetty-0.10.0-x86_64-windows.zip manifest.json manifest.json.minisig --draft --title "haetty 0.10.0" --notes-file notes.md
-     ```
-
-     or built and signed again (about 15 min): `cd ~/projects/claude-code-config/haetty && mv release-0.10.0
-     release-0.10.0.first && HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-v0.10.0`.
-     Look at the draft on GitHub (four assets, the notes), then publish it. After that: the move into haetty,
-     `history/2026-12-17-move-into-haetty.md`.
 2. **Layer 3 on pauli** (2026-12-15).
    - Needed: whether haetty's full and long checks should run on pauli. haetty's documents name no pauli CI: the
      gate, check-range and the candidate check run on kramers through `tools/heavy.sh`.

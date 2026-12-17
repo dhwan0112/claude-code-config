@@ -44,5 +44,22 @@ the tag rule's wording (a check-range run that ends with 0 failing) and holds fo
 - Stage FC (after 0.10.0): the candidate check takes the list of the commit it checks, or refuses to start when the
   list beside the script differs from the candidate's; a second such mistake must not be possible
   (`encode-in-structure`).
-- Not verified: the tag, the signature and the published release are the person's and had not been made when this
-  was written.
+- The tag, the signature and the published release: see "Released" below.
+
+## Released (2026-12-17)
+
+The person pushed the tag and published the release themselves and said so ("릴리즈 했음", 2026-12-17); this closes
+item 1 of `waiting-for-person.md`. The tag push had been refused twice by the pre-push hook before that (it compared
+the tag object with HEAD, fixed in `533281f`; its build inherited git's hook variables, fixed in `f579576`).
+
+Read back by the session the same day, nothing changed:
+
+- `git ls-remote --tags origin`: `refs/tags/haetty-v0.10.0` = `60e58d8` (annotated), `^{}` = `04b1b9b`.
+- `gh release view haetty-v0.10.0`: published 2026-12-17T09:38:55Z, not a draft, not a prerelease, marked Latest; four
+  assets: `haetty-0.10.0-x86_64-linux.tar.gz` (5631332 B), `haetty-0.10.0-x86_64-windows.zip` (5279496 B),
+  `manifest.json`, `manifest.json.minisig`.
+- The four downloaded assets: `minisign -V` with `assets/update/haetty.pub` verifies `manifest.json`; the manifest
+  names version 0.10.0 and commit `04b1b9b`, and both archives have the sha256 it lists; all four files are
+  byte-identical to `release-0.10.0/` on kramers.
+- Not verified: the archives were not unpacked or run; `haetty update` against the published release was not tried;
+  the stable install on kramers is still 0.9.0 (replacing it needs the strict check and the person's OK).
