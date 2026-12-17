@@ -9,6 +9,9 @@
   window narrower than `sidebar-min-cols` (121 columns), a Claude Code tab's status row shows a dim `▐` beside the
   settings button, so a sidebar that only opens over the terminal is not mistaken for a missing one. It depends only
   on the window width and the settings; reference frame `sidebar-narrow`.
+- **Not user-visible yet: the helper behind `haetty merge TASK`** (C11): rebase the task branch onto its base, an
+  optional gate, then a fast-forward of the base. It never pushes and stops with one line on a conflict. It is not in
+  the command table until the gate's name is decided.
 
 ## After 0.10.0: Windows fixes from kramers (2026-12-17)
 

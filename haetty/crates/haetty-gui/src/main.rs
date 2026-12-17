@@ -36,6 +36,8 @@ mod lessoncli;
 mod lessonview;
 mod links;
 mod mcp;
+#[cfg(test)]
+mod mergecli;
 mod migrate;
 mod mouse_route;
 mod msgcli;

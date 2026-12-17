@@ -595,6 +595,17 @@ Tests check: argument parsing of `wait`, `run`, `log`, `--version`; reserved sub
 - `shown_line`: every word is quoted for a POSIX shell. On Windows `claude` is shown by its name and other words in double quotes where needed, the one spelling cmd, PowerShell and Git Bash read alike (a quoted program path starts nothing in PowerShell; cmd knows no single quotes).
 - `answer_line` reads a line of standard input. On Windows, when that is at its end and the proxy folder's console `haetty.exe` started this windowed program from a tab's terminal (it cannot hand the terminal on as input and says so in the environment), it reads a line of that terminal.
 
+### `crates/haetty-gui/src/mergecli.rs`
+
+The pure half of `haetty merge TASK` (stage P9, C11). **Not wired yet:** `main.rs` declares it as `#[cfg(test)] mod mergecli;`, there is no `Command` for it, no entry in the command table, `help.rs` or the palette, and it is not in the shipped binary. The person has not decided how the gate is named (a setting, a flag, or the repository's own file), and the module cannot be used without one, so only its tests run for now. The wiring is a `Command::Merge`, a call of `run` with `Real`, and the gate string.
+
+- `parse_merge`: exactly one task id, no flags. `find_task` reads the task files (`tasks::load_all`).
+- `inspect` asks git (through a `Runner`) for the `RepoState`: base worktree dirty, task worktree dirty, base branch checked out in the task's repository, commits the task's branch has beyond the base. Untracked files do not count as dirty.
+- `plan(task, state, gate)` is pure: refuses a dirty base worktree, a dirty task worktree, a base that is not checked out, and nothing to merge, each with one line naming the task; otherwise `Rebase`, `Gate` (only for a non-blank gate), `FastForward`.
+- `execute` runs the steps. A rebase that stops with a conflict is aborted at once and the answer is one line saying so; the task branch and the base are as they were. A failed gate or a fast-forward that is refused leaves the base where it was, because the base only moves in the last step (`git merge --ff-only` in the base worktree).
+- `Runner` is the injectable part: `git(dir, args)` and `gate(dir, command)`. `Real` runs git through `gitview::run_git` (120 s) and the gate as a program with its words split on spaces (no shell), in the task's worktree. `guarded_git` allows only `rebase`, `merge`, `status`, `rev-parse` and `rev-list`; anything else, the sending of commits to a remote above all, is refused. A source test keeps the product half of the file free of that word.
+- Tests use a real temporary repository under `HAETTY_TEST_TMP` and a runner whose gate is a recorded stub.
+
 ### `crates/haetty-gui/src/migrate.rs`
 
 First start under the new name (haetty, formerly ccterm): when the old config file or saved tab sets exist and haetty has none, they are copied; the originals stay. A daemon of the old name that is still running is only reported, never touched: its sessions keep running until its last ccterm window closes (DESIGN.md §3.9). `run` does nothing when the config or state directory is overridden (`HAETTY_CONFIG_DIR`, `HAETTY_STATE_DIR`: tests, scripts). `Report` is for the log and the window's first hint.
