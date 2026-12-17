@@ -97,6 +97,32 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\..
 - Not ported: the themes' frame dumps.
 - Exit code 2 also when the window lost the front or somebody typed.
 
+### `scripts/e2e/windows/dispatch.ps1`
+
+`task new --host any:A,B|auto` (stage AD) through a real sshd on Windows: the Linux `dispatch.sh`, check for check,
+on the test sshd of `sshd.ps1`. No window, no key.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\dispatch.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- One fixture serves the hosts `test-a` and `test-b` through forced-login keys that set each host's own pipe, state
+  and config folder (the first checks prove it); `test-bad` is a key the sshd refuses, `test-n` a host without
+  `daemon = yes`. The remote `haetty` is a POSIX wrapper that answers `fleet --json --self` from a canned file when
+  there is one, else runs the copied build; `haetty-headless.exe` must lie beside `-Exe`.
+- A recording `ssh.exe` (compiled with Windows PowerShell 5.1's `Add-Type`) stands first on the client's `PATH`,
+  writes its arguments and runs Windows' own ssh.exe: the probes are seen to use `-oBatchMode=yes` and a connect
+  timeout, and the `daemon = no` host is never contacted.
+- Checks: the ranking (workers, load per CPU, memory under 1 GiB, name, priority, `max-workers`, unknown load last),
+  refusals with every reason, `--host auto`, `--dry-run` writing nothing, a real start on the chosen host with the
+  record there only, the state file, the "not now" mark after 10 minutes and `haetty hosts --dispatch-again`, and last
+  the copied build's own `fleet --json --self` answering with a known load on the Windows remote.
+- The remote daemons are started by the script (the bridge is not used) and stopped by PID and start time. A daemon
+  with no session and no client leaves after 10 s, so each one gets a `haetty events --follow` client for the run,
+  stopped the same way. Afterwards no process of the fixture is left and none showed a window.
+- Exit code: the number of failed checks. Without Git for Windows' sshd.exe it says so and passes nothing.
+
 ### `scripts/e2e/windows/focus-probe.ps1`
 
 Can this session bring a haetty window to the foreground? (Stage W1: the night runs of 2026-11-10 and 11-11 stopped at their first focus check; this is that check alone, with `lib.ps1`'s DIAG lines around it.)
@@ -304,6 +330,26 @@ Rules:
 - The dev instance gets no `ANTHROPIC_*` and no `CLAUDE_*` variable but `CLAUDE_CONFIG_DIR` (names are printed, never a value), and `DISABLE_AUTOUPDATER=1` and `DISABLE_UPDATES=1` (Claude Code's documented switches), so no claude of the run updates an install.
 - No permission question is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no further start.
 - Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped. Two or three failed checks also exit 2 or 3: read the output, not the code (a refusal prints "refusing", a stop "TOTAL aborted", a run "TOTAL real-runs: N passed, M failed").
+
+### `scripts/e2e/windows/remote-messages.ps1`
+
+Messages between two machines through the window's link (stage R8; the Linux `remote-messages.sh`), in a window,
+against the test sshd of `sshd.ps1`: the "far" machine is a second dev instance behind it (`test-r`), the "near"
+one the window's own. Fake claudes on both sides.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- Before the window: through a login, the remote side's `HAETTY_*` are the fixture's letter for letter (a dev
+  instance on a test pipe) and its `haetty` is the copy in the fixture's bin; otherwise it refuses.
+- Checks: the bridge is up and relays messages (`ssh-host.test-r.messages = both`), a worker `t1` on each machine,
+  `send test-r:t1` and back with haetty's own header and the sender's machine name, a pair that is `off` at the
+  receiver refused with its reason, the 31st message of the hour refused, the palette's "Stop messages from HOST" and
+  "Receive messages from HOST", and after the window closed "not connected" at once; no message text in the log, no
+  window of the fixture.
+- Not run yet (2026-12-17): written while the desk was in use; its first window run is in the parity record.
 
 ### `scripts/e2e/windows/remote.ps1`
 

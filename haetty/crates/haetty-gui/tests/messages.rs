@@ -311,7 +311,7 @@ fn a_remote_message_waits_through_a_question_and_arrives_whole_with_haettys_head
         "y".repeat(2100)
     );
     let plain = |s: String| s.replace("\u{1b}[200~", "").replace("\u{1b}[201~", "").replace('\n', "\r");
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(20);
     while plain(read(&b.got)) != plain(want.clone()) {
         assert!(Instant::now() < end, "the remote message did not arrive whole: {:?}", read(&b.got));
         std::thread::sleep(Duration::from_millis(10));

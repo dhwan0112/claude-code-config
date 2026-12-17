@@ -15,6 +15,22 @@
 - New daemon messages `CreateHeld` and `StartHeld`; a new connection role for the task tool that can only create a held
   session (with the daemon's own environment); starting needs the person's own connection.
 - Windows: unverified (the e2e `held.sh`, the Workers line and the unix-only tests are on the PW list).
+## After 0.10.0: the Windows catch-up of 2026-12-18 (parity)
+
+- **A Windows host now reports its load and available memory to a choosing haetty** (`haetty fleet --self`, AD).
+  The load is the number of busy CPUs over one second (Windows has no load average; two `GetSystemTimes` readings),
+  the memory is the available physical memory. Before, both were unknown and a Windows host ranked after every host
+  of equal workers. `haetty fleet --self` on Windows takes one second longer.
+- Windows reference frames of R8, AD and P9 (`message-log-remote`, `palette-message-hosts`, `dispatch-log`,
+  `dispatch-palette`, `fleet-not-now`, `sidebar-narrow`).
+- Windows end-to-end: `dispatch.ps1`, the twin of `dispatch.sh` (choosing a host through a real sshd on Windows,
+  the probe through `ssh.exe -oBatchMode=yes`), and `remote-messages.ps1`, the twin of `remote-messages.sh`.
+- Tests: R8's stops file is replaced in place, and the Windows machine name is the computer's name in lower case; a
+  2.1 KiB remote message gets 20 s in `tests/messages.rs` (5 s ran out on a loaded Windows machine).
+- Windows: verified on Windows 11: the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on
+  `windows/2026-12-17-install`, and the one wait above), `dispatch.ps1` 37 of 37, the new tests. Unverified:
+  `remote-messages.ps1` (not yet run in a window). Known problems: the git hooks wait forever in Git Bash (no
+  `flock`); kramers commits the fix on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
 
 ## After 0.10.0: the Windows icon's black background (2026-12-17)
 
