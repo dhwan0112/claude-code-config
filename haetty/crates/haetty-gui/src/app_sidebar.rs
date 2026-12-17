@@ -523,13 +523,7 @@ impl Win {
         let asks: std::collections::HashMap<String, (u64, String)> = if tasks.is_empty() {
             Default::default()
         } else {
-            self.client
-                .messages(None)
-                .unwrap_or_default()
-                .into_iter()
-                .filter(|m| m.ask && matches!(m.state, MessageState::Queued | MessageState::Delivered))
-                .filter_map(|m| Some((m.from.clone()?, (m.id, haetty_cc::msg::first_line(&m.text.0)))))
-                .collect()
+            open_asks_of(self.client.messages(None).unwrap_or_default())
         };
         let changed = tasks != self.tasks || detached != self.detached_workers || asks != self.open_asks;
         self.tasks = tasks;
@@ -617,6 +611,14 @@ impl Win {
     }
 }
 
+fn open_asks_of(all: Vec<haetty_proto::wire::WireMessage>) -> std::collections::HashMap<String, (u64, String)> {
+    all.into_iter()
+        .filter(|m| m.ask && matches!(m.state, MessageState::Queued | MessageState::Delivered))
+        .filter(|m| m.remote.is_none())
+        .filter_map(|m| Some((m.from.clone()?, (m.id, haetty_cc::msg::first_line(&m.text.0)))))
+        .collect()
+}
+
 fn min(a: Option<Instant>, b: Option<Instant>) -> Option<Instant> {
     match (a, b) {
         (Some(x), Some(y)) => Some(x.min(y)),
@@ -657,6 +659,27 @@ fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_question_to_another_machine_is_not_one_the_person_here_can_answer() {
+        use haetty_proto::wire::{MessageState, RemoteMark, Secret, WireMessage};
+        let ask = |id: u64, remote: Option<RemoteMark>| WireMessage {
+            id,
+            from: Some(format!("s{id}")),
+            from_name: String::new(),
+            to: None,
+            ask: true,
+            state: MessageState::Queued,
+            at_ms: 0,
+            text: Secret("which one?".into()),
+            answer: None,
+            depth: 0,
+            remote,
+        };
+        let far = RemoteMark { host: "pauli".into(), tab: "t3".into(), out: true, note: String::new() };
+        let open = super::open_asks_of(vec![ask(1, None), ask(2, Some(far))]);
+        assert_eq!(open.keys().collect::<Vec<_>>(), vec!["s1"], "only the local question is listed");
+    }
+
     #[test]
     fn the_shown_file_row_is_marked() {
         use crate::ui::{put, Greys};

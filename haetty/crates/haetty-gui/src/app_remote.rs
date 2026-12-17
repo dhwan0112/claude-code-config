@@ -246,11 +246,34 @@ impl Win {
         self.recompose();
     }
 
+    fn start_relay(&mut self, k: usize) {
+        let host = self.links[k].host.clone();
+        if self.cfg.ssh_host(&host).messages == haetty_cc::msg::Mode::Off {
+            return;
+        }
+        let (Some(remote), Ok(ep)) = (self.links[k].shared(), haetty_proto::paths::Endpoint::default_for_user()) else {
+            return;
+        };
+        match crate::relay::Relay::start(&host, remote, &self.cfg.machine_name(), &ep) {
+            Ok(r) => {
+                let short = crate::hosts::short(&host);
+                if r.registered() {
+                    log::info!("remote {short}: relaying messages");
+                } else {
+                    log::warn!("remote {short}: another client holds the far name; the relay retries");
+                }
+                self.links[k].relay = Some(r);
+            }
+            Err(e) => log::warn!("remote {}: no message relay: {e}", crate::hosts::short(&host)),
+        }
+    }
+
     fn link_up(&mut self, k: usize, client: Client, live: Vec<SessionInfo>) {
         let host = self.links[k].host.clone();
         let pid = client.daemon_pid;
         super::app_query::answers_to(&client, &self.proxy, Some(host.clone()));
         self.links[k].connected(client);
+        self.start_relay(k);
         let ts = self.links[k].by_ts();
         self.ts_last.retain(|h| h != &host);
         if ts {

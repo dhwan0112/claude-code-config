@@ -248,6 +248,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
         ("haetty-cc/src/msg.rs", include_str!("../../haetty-cc/src/msg.rs")),
         ("haetty-daemon/src/messages.rs", include_str!("../../haetty-daemon/src/messages.rs")),
         ("haetty-gui/src/msgcli.rs", include_str!("../src/msgcli.rs")),
+        ("haetty-gui/src/relay.rs", include_str!("../src/relay.rs")),
         ("haetty-gui/src/hostrun.rs", include_str!("../src/hostrun.rs")),
         ("haetty-gui/src/coord.rs", include_str!("../src/coord.rs")),
         ("haetty-gui/src/wait.rs", include_str!("../src/wait.rs")),
@@ -256,6 +257,189 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
     ] {
         assert!(!src.contains("Origin::Human"), "{name} must not send Human input");
     }
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_remote_message_waits_through_a_question_and_arrives_whole_with_haettys_header() {
+    let dir = haetty_testkit::run_dir("messages-remote");
+    let ep = common::endpoint(&dir, "messages-remote");
+    let policy: haetty_daemon::Policy = Box::new(|h| haetty_daemon::HostPolicy {
+        mode: if h == "kramers" { haetty_cc::msg::Mode::Receive } else { haetty_cc::msg::Mode::Off },
+        bypass: false,
+    });
+    let _d = haetty_daemon::spawn_full(
+        Config {
+            endpoint: ep.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        },
+        None,
+        Some(policy),
+    );
+    let end = Instant::now() + Duration::from_secs(5);
+    let client = loop {
+        match Client::connect(&ep, Role::Control, "messages-remote-test") {
+            Ok(c) => break c,
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => panic!("daemon: {e}"),
+        }
+    };
+    let b = fake(&client, &dir, "b");
+    let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
+    relay.relay("kramers", true).unwrap();
+    assert!(relay.sync(Duration::from_secs(5)));
+
+    hook(&ep, &b.id, "SessionStart", &format!(r#"{{"session_id":"c-{}"}}"#, b.id));
+    hook(&ep, &b.id, "UserPromptSubmit", &format!(r#"{{"session_id":"c-{}","permission_mode":"default"}}"#, b.id));
+    hook(&ep, &b.id, "PermissionRequest", &format!(r#"{{"session_id":"c-{}","tool_name":"Bash"}}"#, b.id));
+    claude_until(&b.s, |i| i.asking);
+    let body = format!("go\u{1b}[2~ on\n{}", "y".repeat(2100));
+    let m = relay.relay_in("kramers", "t3", &b.id, false, 1, &body).unwrap().unwrap();
+    assert_eq!(state(&client, m), MessageState::Queued, "held while it asks, not refused");
+    assert_eq!(settled(&b.got), "", "0 bytes while the permission question is open");
+    b.s.handle.write(Origin::Human, b"1".to_vec());
+    until("the person's answer did not arrive", || read(&b.got) == "1");
+    assert_eq!(settled(&b.got), "1", "no message is ever the answer");
+    hook(&ep, &b.id, "PostToolUse", &format!(r#"{{"session_id":"c-{}","tool_name":"Bash"}}"#, b.id));
+    assert_eq!(settled(&b.got), "1");
+    turn_ends(&ep, &b, 1);
+    let want = format!(
+        "1[haetty: message from kramers:t3, 2.1 KiB, reply with haetty send kramers:t3]\ngo[2~ on\n{}\r",
+        "y".repeat(2100)
+    );
+    let plain = |s: String| s.replace("\u{1b}[200~", "").replace("\u{1b}[201~", "").replace('\n', "\r");
+    let end = Instant::now() + Duration::from_secs(5);
+    while plain(read(&b.got)) != plain(want.clone()) {
+        assert!(Instant::now() < end, "the remote message did not arrive whole: {:?}", read(&b.got));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(state(&client, m), MessageState::Delivered);
+    let log = client.session_log(&b.id).unwrap();
+    let line = log.iter().find(|e| e.kind == "message_delivered").unwrap();
+    let field = |k: &str| line.fields.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str());
+    assert_eq!((field("from"), field("size"), field("depth")), (Some("kramers:t3"), Some("2.1 KiB"), Some("1")));
+    assert!(!line.fields.iter().any(|(_, v)| v.contains("yyyy")), "the log never holds the content");
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
+    let dir = haetty_testkit::run_dir("messages-cli");
+    let ep = common::endpoint(&dir, "messages-cli");
+    let policy: haetty_daemon::Policy = Box::new(|h| haetty_daemon::HostPolicy {
+        mode: if h == "pauli" { haetty_cc::msg::Mode::Both } else { haetty_cc::msg::Mode::Off },
+        bypass: false,
+    });
+    let _d = haetty_daemon::spawn_full(
+        Config {
+            endpoint: ep.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: None,
+            health_every: haetty_daemon::HEALTH_EVERY,
+        },
+        None,
+        Some(policy),
+    );
+    let end = Instant::now() + Duration::from_secs(5);
+    let client = loop {
+        match Client::connect(&ep, Role::Control, "messages-cli-test") {
+            Ok(c) => break c,
+            Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => panic!("daemon: {e}"),
+        }
+    };
+    let a = fake(&client, &dir, "a");
+    let send = |args: &[&str]| {
+        let mut c = Command::new(common::bin());
+        c.arg("send").args(args);
+        in_tab(&mut c, &ep, &dir, Some(&a.id));
+        ran(&mut c)
+    };
+    let (code, _, err) = send(&["pauli:t3", "hi"]);
+    assert_eq!((code, err.as_str()), (Some(1), "haetty send: pauli: not connected (no window holds its link)"));
+    let (code, _, err) = send(&["dirac:t3", "hi"]);
+    assert_eq!(code, Some(1));
+    assert!(err.contains("off here") && err.contains("ssh-host.dirac.messages"), "{err}");
+
+    let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    relay.on_outgoing(move |m| {
+        let _ = tx.lock().unwrap().send(m);
+    });
+    relay.relay("pauli", true).unwrap();
+    assert!(relay.sync(Duration::from_secs(5)));
+    let answer = |ok: Result<u64, String>| {
+        let m = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(m.remote.as_ref().map(|r| (r.host.as_str(), r.tab.as_str())), Some(("pauli", "t3")));
+        relay.relay_result(m.id, ok).unwrap();
+        m
+    };
+    let mut c = Command::new(common::bin());
+    c.args(["send", "pauli:t3", "hello over there"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    let h = std::thread::spawn(move || ran(&mut c));
+    let m = answer(Ok(5));
+    assert_eq!((m.text.0.as_str(), m.depth, m.from.as_deref()), ("hello over there", 1, Some(a.id.as_str())));
+    let (code, out, _) = h.join().unwrap();
+    assert_eq!(code, Some(0));
+    assert!(
+        out.contains("accepted by pauli for t3") && out.contains("may still be refused or withdrawn there"),
+        "success here is not delivery there: {out}"
+    );
+
+    let mut c = Command::new(common::bin());
+    c.args(["send", "pauli:t3", "never mind"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    let h = std::thread::spawn(move || ran(&mut c));
+    let waiting = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let mut cancel = Command::new(common::bin());
+    cancel.args(["send", "--cancel", &waiting.id.to_string()]);
+    in_tab(&mut cancel, &ep, &dir, Some(&a.id));
+    let (code, out, _) = ran(&mut cancel);
+    assert_eq!(code, Some(0));
+    assert!(out.contains("withdrawn here; if the window had begun to hand it over, it arrives anyway"), "{out}");
+    let (code, _, err) = h.join().unwrap();
+    assert_eq!((code, err.as_str()), (Some(1), "haetty send: withdrawn"));
+
+    let mut c = Command::new(common::bin());
+    c.args(["send", "pauli:t3", "again"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    let h = std::thread::spawn(move || ran(&mut c));
+    answer(Err("pauli: refused: messages from kramers are off here".into()));
+    let (code, _, err) = h.join().unwrap();
+    assert_eq!((code, err.as_str()), (Some(1), "haetty send: pauli: refused: messages from kramers are off here"));
+
+    let mut c = Command::new(common::bin());
+    c.args(["ask", "--timeout", "2", "Which branch?"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    c.env("HAETTY_COORDINATOR", "dirac:s9");
+    let (code, out, err) = ran(&mut c);
+    assert_eq!(code, Some(124), "{out} {err}");
+    assert!(err.contains("are off here") && err.contains("asking the person here instead"), "{err}");
+    assert!(
+        err.contains("no answer within 2 s"),
+        "it asked the person, as before the messages between machines: {err}"
+    );
+    let mut c = Command::new(common::bin());
+    c.args(["ask", "--to", "dirac:t3", "--timeout", "2", "Which branch?"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    let (code, _, err) = ran(&mut c);
+    assert_eq!(code, Some(1), "a named machine is not routed around: {err}");
+
+    let mut c = Command::new(common::bin());
+    c.args(["ask", "--to", "pauli:t3", "--timeout", "30", "Which branch?"]);
+    in_tab(&mut c, &ep, &dir, Some(&a.id));
+    let h = std::thread::spawn(move || ran(&mut c));
+    answer(Ok(6));
+    std::thread::sleep(Duration::from_millis(500));
+    relay.disconnect();
+    let (code, _, err) = h.join().unwrap();
+    assert_eq!((code, err.as_str()), (Some(124), "haetty ask: the link to pauli dropped"));
     haetty_testkit::remove_dir_all(&dir);
 }
 

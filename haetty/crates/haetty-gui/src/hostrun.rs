@@ -61,6 +61,9 @@ pub fn task_words(n: &NewTask, repo: &str) -> Vec<String> {
         w.extend(lit(&["--brief", "-"]));
     }
     w.extend(["--repo".to_string(), path_word(repo)]);
+    if let Some(c) = &n.coordinator {
+        w.extend(["--coordinator".to_string(), quote(c)]);
+    }
     if let Some(b) = &n.base {
         w.extend(["--base".to_string(), quote(b)]);
     }
@@ -209,7 +212,9 @@ fn task_new_inner(n: &NewTask, host: &str) -> Result<Answer, String> {
         return Err(format!("{base}: not a branch or commit"));
     }
     preflight(host, &repo, &base)?;
-    let cmd = remote_haetty(&task_words(n, &repo));
+    let mut n = n.clone();
+    n.coordinator = coordinator_here(&cfg, host);
+    let cmd = remote_haetty(&task_words(&n, &repo));
     log::info!("remote task: task new sent to {host}");
     run_ssh(host, &cmd, Some(brief.unwrap_or_default().as_bytes()))
 }
@@ -248,7 +253,22 @@ pub fn handoff_words(h: &crate::msgcli::Handoff, repo: &str) -> Vec<String> {
         w.extend(["--model".to_string(), quote(&h.model)]);
     }
     w.extend(["--repo".to_string(), path_word(repo)]);
+    if let Some(c) = &h.coordinator {
+        w.extend(["--coordinator".to_string(), quote(c)]);
+    }
     w
+}
+
+pub fn coordinator_here(cfg: &crate::config::Config, host: &str) -> Option<String> {
+    coordinator_of(cfg, host, std::env::var(haetty_proto::product::SESSION_ENV).ok())
+}
+
+fn coordinator_of(cfg: &crate::config::Config, host: &str, own: Option<String>) -> Option<String> {
+    if !cfg.ssh_host(host).messages.receives() {
+        return None;
+    }
+    let own = own.filter(|s| !s.is_empty())?;
+    Some(format!("{}:{own}", cfg.machine_name()))
 }
 
 fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> Result<Answer, String> {
@@ -263,7 +283,9 @@ fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> Resul
     };
     preflight(host, &repo, "HEAD")?;
     log::info!("remote handoff: the summary sent to {host}");
-    run_ssh(host, &remote_haetty(&handoff_words(h, &repo)), Some(summary.as_bytes()))
+    let mut h = h.clone();
+    h.coordinator = coordinator_here(&cfg, host);
+    run_ssh(host, &remote_haetty(&handoff_words(&h, &repo)), Some(summary.as_bytes()))
 }
 
 pub fn wait_worker(w: &WorkerWait, host: &str, timeout: Duration) -> (String, i32) {
@@ -321,6 +343,26 @@ pub fn wait_words(w: &WorkerWait, secs: u64) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_remote_worker_gets_a_coordinator_only_where_this_machine_takes_its_messages() {
+        let mut cfg = crate::config::Config::default();
+        let mut keys = crate::keymap::Keymap::default();
+        let bad = cfg.apply_file(
+            "machine-name = kramers\nssh-host.on.messages = both\nssh-host.rx.messages = receive\n\
+             ssh-host.tx.messages = send\nssh-host.off.messages = off\n",
+            &mut keys,
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        let own = || Some("s5".to_string());
+        assert_eq!(coordinator_of(&cfg, "on", own()).as_deref(), Some("kramers:s5"));
+        assert_eq!(coordinator_of(&cfg, "rx", own()).as_deref(), Some("kramers:s5"));
+        for host in ["tx", "off", "unlisted"] {
+            assert_eq!(coordinator_of(&cfg, host, own()), None, "{host}: a plain `haetty ask` there asks the person");
+        }
+        assert_eq!(coordinator_of(&cfg, "on", None), None);
+        assert_eq!(coordinator_of(&cfg, "on", Some(String::new())), None);
+    }
+
     use super::*;
     use crate::coord::NewTask;
 
@@ -492,7 +534,10 @@ mod tests {
             summary: Some("/local/s.md".into()),
             host: Some("p".into()),
             repo: None,
+            coordinator: None,
         };
+        let with = crate::msgcli::Handoff { coordinator: Some("kramers:s5".into()), ..h.clone() };
+        assert!(remote_haetty(&handoff_words(&with, "r")).ends_with("--repo r --coordinator 'kramers:s5'"));
         let cmd = remote_haetty(&handoff_words(&h, "~/projects/x"));
         assert!(cmd.ends_with("handoff --summary - --to worktree --model 'it'\\''s' --repo ~/projects/x"), "{cmd}");
         assert!(!cmd.contains("s.md"), "{cmd}");

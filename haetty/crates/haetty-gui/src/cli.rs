@@ -11,7 +11,11 @@ pub fn daemon() -> i32 {
         }
     };
     let settings: haetty_daemon::tailnet::Provider = Box::new(|| crate::config::reread(&[]).0.tailnet);
-    match haetty_daemon::run_with(cfg, Some(settings)) {
+    let policy: haetty_daemon::Policy = Box::new(|host| {
+        let h = crate::config::reread(&[]).0.ssh_host(host);
+        haetty_daemon::HostPolicy { mode: h.messages, bypass: h.messages_bypass }
+    });
+    match haetty_daemon::run_full(cfg, Some(settings), Some(policy)) {
         Ok(()) => 0,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log::info!("daemon: {e}; exiting");

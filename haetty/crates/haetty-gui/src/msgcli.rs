@@ -8,14 +8,15 @@ use haetty_proto::{Client, ConnectError, Role, SessionInfo, SessionState};
 use crate::cli::json_str;
 use crate::tasks::{self, Task};
 
-pub const COORDINATOR_ENV: &str = "HAETTY_COORDINATOR";
+pub const COORDINATOR_ENV: &str = msg::COORDINATOR_ENV;
 pub const ATTACH_ENV: &str = "HAETTY_ATTACH";
 
-pub const SEND_USAGE: &str = "usage: haetty send SESSION|TASK TEXT [--wait [--timeout S]] | haetty send SESSION|TASK \
+pub const SEND_USAGE: &str =
+    "usage: haetty send [HOST:]SESSION|TASK TEXT [--wait [--timeout S]] | haetty send SESSION|TASK \
      --file FILE [--wait] | haetty send --cancel ID | haetty send --list [--json]";
 pub const ASK_TIMEOUT: u64 = 110;
 
-pub const ASK_USAGE: &str = "usage: haetty ask [--to SESSION|TASK] [--timeout SECONDS] QUESTION";
+pub const ASK_USAGE: &str = "usage: haetty ask [--to [HOST:]SESSION|TASK] [--timeout SECONDS] QUESTION";
 pub const HANDOFF_USAGE: &str =
     "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST] [--repo DIR]";
 
@@ -93,17 +94,19 @@ pub enum Where {
     Worktree,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Handoff {
     pub to: Where,
     pub model: String,
     pub summary: Option<String>,
     pub host: Option<String>,
     pub repo: Option<String>,
+    pub coordinator: Option<String>,
 }
 
 pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
-    let mut h = Handoff { to: Where::NewTab, model: String::new(), summary: None, host: None, repo: None };
+    let mut h =
+        Handoff { to: Where::NewTab, model: String::new(), summary: None, host: None, repo: None, coordinator: None };
     let mut it = args.iter();
     while let Some(x) = it.next() {
         let v = it.next().ok_or(HANDOFF_USAGE)?;
@@ -120,6 +123,7 @@ pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
             "--summary" => h.summary = Some(v.clone()),
             "--host" if crate::hostrun::host_ok(v) => h.host = Some(v.clone()),
             "--repo" if !v.is_empty() => h.repo = Some(v.clone()),
+            "--coordinator" if msg::parse_address(v).is_ok_and(|a| a.host.is_some()) => h.coordinator = Some(v.clone()),
             _ => return Err(HANDOFF_USAGE.into()),
         }
     }
@@ -184,8 +188,14 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
     let r = |e: std::io::Error| e.to_string();
     match cmd {
         Send::Cancel(id) => {
+            let outgoing =
+                c.messages(None).map_err(r)?.iter().any(|m| m.id == *id && m.remote.as_ref().is_some_and(|x| x.out));
             c.cancel_message(*id).map_err(r)??;
-            Ok(format!("message {id} withdrawn"))
+            Ok(if outgoing {
+                format!("message {id} withdrawn here; if the window had begun to hand it over, it arrives anyway")
+            } else {
+                format!("message {id} withdrawn")
+            })
         }
         Send::List { json } => {
             let all = c.messages(None).map_err(r)?;
@@ -203,9 +213,15 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
             };
             let list = c.list_sessions().map_err(r)?;
             let tasks = tasks::load_all(&tasks::dir());
-            let to = resolve(to, &list, &tasks)?;
             let from = own_session(&list);
             let name = from.as_deref().map(|f| name_of(f, &list, &tasks)).unwrap_or_default();
+            let to = match route(to)? {
+                Route::Remote { host, tab } => {
+                    return send_remote(&c, from.as_deref(), &name, &host, &tab, &text);
+                }
+                Route::Local(t) => t,
+            };
+            let to = resolve(&to, &list, &tasks)?;
             let id = c.send_message(from.as_deref(), &name, Some(&to), false, &text).map_err(r)??;
             let mut state = c.messages(Some(&to)).map_err(r)?.into_iter().find(|m| m.id == id).map(|m| m.state);
             if let Some(secs) = wait {
@@ -233,6 +249,86 @@ fn send_inner(cmd: &Send) -> Result<String, String> {
             })
         }
     }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Route {
+    Local(String),
+    Remote { host: String, tab: String },
+}
+
+pub fn route_for(raw: &str, own: &str) -> Result<Route, String> {
+    let a = msg::parse_address(raw)?;
+    Ok(match a.host {
+        Some(h) if h != own => Route::Remote { host: h, tab: a.tab },
+        _ => Route::Local(a.tab),
+    })
+}
+
+fn route(raw: &str) -> Result<Route, String> {
+    if !raw.contains(':') {
+        return Ok(Route::Local(raw.to_string()));
+    }
+    let (cfg, _) = crate::config::reread(&[]);
+    route_for(raw, &cfg.machine_name())
+}
+
+pub const RELAY_WAIT: Duration = Duration::from_secs(crate::relay::HAND_OVER_WORST.as_secs() + 7);
+
+fn await_relay(c: &Client, id: u64, host: &str) -> Result<WireMessage, String> {
+    let end = Instant::now() + RELAY_WAIT;
+    loop {
+        let m = c.messages(None).map_err(|e| e.to_string())?.into_iter().find(|m| m.id == id);
+        match m {
+            Some(m) if m.state != MessageState::Queued => return Ok(m),
+            None => return Err(format!("message {id} is gone")),
+            Some(_) if Instant::now() >= end => {
+                let _ = c.cancel_message(id);
+                return Err(format!(
+                    "{host}: not confirmed: no answer from the window that holds its link within {} s; withdrawn \
+                     here, but a message the window had already begun to hand over may have arrived",
+                    RELAY_WAIT.as_secs()
+                ));
+            }
+            Some(_) => std::thread::sleep(Duration::from_millis(100)),
+        }
+    }
+}
+
+fn note_of(m: &WireMessage) -> String {
+    m.remote.as_ref().map(|r| r.note.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| "withdrawn".into())
+}
+
+fn send_remote(
+    c: &Client,
+    from: Option<&str>,
+    name: &str,
+    host: &str,
+    tab: &str,
+    text: &str,
+) -> Result<String, String> {
+    let id = c.send_remote(from, name, tab, host, false, text).map_err(|e| e.to_string())??;
+    let m = await_relay(c, id, host)?;
+    match m.state {
+        MessageState::Cancelled => Err(note_of(&m)),
+        _ => Ok(format!(
+            "message {id} accepted by {host} for {tab}; it may still be refused or withdrawn there before it is \
+             delivered, and nothing here will say so"
+        )),
+    }
+}
+
+fn ask_remote(c: &Client, me: &str, name: &str, host: &str, tab: &str, question: &str) -> Result<u64, String> {
+    let id = c.send_remote(Some(me), name, tab, host, true, question).map_err(|e| e.to_string())??;
+    let m = await_relay(c, id, host)?;
+    if m.state == MessageState::Cancelled {
+        return Err(note_of(&m));
+    }
+    Ok(id)
+}
+
+pub fn policy_refusal(note: &str) -> bool {
+    note.contains(" are off here") || note.contains(": not connected") || note.contains(": refused: ")
 }
 
 fn who(s: &Option<String>) -> String {
@@ -282,20 +378,42 @@ pub fn ask(a: &Ask) -> (String, i32) {
     let list = c.list_sessions().unwrap_or_default();
     let tasks = tasks::load_all(&tasks::dir());
     let Some(me) = own_session(&list) else { return fail("run it in a haetty tab".into()) };
-    let to = match &a.to {
-        Some(t) => match resolve(t, &list, &tasks) {
-            Ok(s) => Some(s),
+    let from_env = a.to.is_none();
+    let target = a.to.clone().or_else(|| std::env::var(COORDINATOR_ENV).ok().filter(|c| c.contains(':')));
+    let (mut remote, to) = match target.as_deref().map(route) {
+        Some(Ok(Route::Remote { host, tab })) => (Some((host, tab)), None),
+        Some(Ok(Route::Local(tab))) => match resolve(&tab, &list, &tasks) {
+            Ok(s) => (None, Some(s)),
             Err(e) => return fail(e),
         },
-        None => std::env::var(COORDINATOR_ENV)
-            .ok()
-            .filter(|c| list.iter().any(|s| s.id == *c && s.state == SessionState::Running)),
+        Some(Err(e)) => return fail(e),
+        None => (
+            None,
+            std::env::var(COORDINATOR_ENV)
+                .ok()
+                .filter(|c| list.iter().any(|s| s.id == *c && s.state == SessionState::Running)),
+        ),
     };
     let name = name_of(&me, &list, &tasks);
-    let id = match c.send_message(Some(&me), &name, to.as_deref(), true, &a.question) {
-        Ok(Ok(id)) => id,
-        Ok(Err(e)) => return fail(e),
-        Err(e) => return fail(e.to_string()),
+    let mut sent = None;
+    if let Some((host, tab)) = &remote {
+        match ask_remote(&c, &me, &name, host, tab, &a.question) {
+            Ok(id) => sent = Some(id),
+            Err(e) if msg::is_link_dropped(&e) => return (format!("haetty ask: {e}"), 124),
+            Err(e) if from_env && policy_refusal(&e) => {
+                eprintln!("haetty ask: {e}; asking the person here instead");
+                remote = None;
+            }
+            Err(e) => return fail(e),
+        }
+    }
+    let id = match sent {
+        Some(id) => id,
+        None => match c.send_message(Some(&me), &name, to.as_deref(), true, &a.question) {
+            Ok(Ok(id)) => id,
+            Ok(Err(e)) => return fail(e),
+            Err(e) => return fail(e.to_string()),
+        },
     };
     let end = Instant::now() + Duration::from_secs(a.timeout);
     loop {
@@ -304,7 +422,12 @@ pub fn ask(a: &Ask) -> (String, i32) {
             Some(m) if m.state == MessageState::Answered => {
                 return (m.answer.as_ref().map(|t| t.0.clone()).unwrap_or_default(), 0);
             }
-            Some(m) if m.state == MessageState::Cancelled => return fail("the question was withdrawn".into()),
+            Some(m) if m.state == MessageState::Cancelled => {
+                let note = note_of(m);
+                let code = if msg::is_link_dropped(&note) { 124 } else { 1 };
+                let text = if remote.is_some() { note } else { "the question was withdrawn".into() };
+                return (format!("haetty ask: {text}"), code);
+            }
             None if c.is_lost() => return fail("the daemon is gone".into()),
             _ => {}
         }
@@ -432,7 +555,8 @@ fn handoff_inner(h: &Handoff) -> Result<String, String> {
     }
     let mut args = tasks::worker_args(base_args, &t);
     args.push(msg::handoff_prompt(&id, &parent, &file.to_string_lossy(), &text));
-    let (spec, observe) = crate::coord::spec(&cfg, program, args, &folder, me.as_deref());
+    let coordinator = h.coordinator.clone().or_else(|| me.clone());
+    let (spec, observe) = crate::coord::spec(&cfg, program, args, &folder, coordinator.as_deref());
     let sid = c.create(spec).map_err(|e| format!("the new session did not start: {e}"))?;
     if observe {
         let _ = c.set_observable(&sid, true);
@@ -454,6 +578,28 @@ fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_address_with_another_machine_is_routed_and_this_machine_s_own_name_is_local() {
+        assert_eq!(route_for("t3", "kramers"), Ok(Route::Local("t3".into())));
+        assert_eq!(route_for("kramers:t3", "kramers"), Ok(Route::Local("t3".into())));
+        assert_eq!(route_for("pauli:t3", "kramers"), Ok(Route::Remote { host: "pauli".into(), tab: "t3".into() }));
+        assert!(route_for("pauli:", "kramers").is_err());
+        assert!(route_for("-pauli:t3", "kramers").is_err());
+        assert_eq!(
+            parse_send(&v(&["pauli:t3", "hello"])),
+            Ok(Send::Text { to: "pauli:t3".into(), text: Some("hello".into()), file: None, wait: None })
+        );
+        assert_eq!(parse_ask(&v(&["--to", "pauli:t3", "q?"])).map(|a| a.to), Ok(Some("pauli:t3".to_string())));
+        assert_eq!(
+            parse_handoff(&v(&["--host", "p", "--coordinator", "kramers:s5"])).map(|h| h.coordinator),
+            Ok(Some("kramers:s5".to_string()))
+        );
+        assert!(
+            parse_handoff(&v(&["--coordinator", "s5"])).is_err(),
+            "a coordinator on another machine names its host"
+        );
+    }
+
     use super::*;
 
     fn v(s: &[&str]) -> Vec<String> {
@@ -490,7 +636,14 @@ mod tests {
         assert!(parse_ask(&v(&["--to", "t1"])).is_err(), "a question is needed");
         assert_eq!(
             parse_handoff(&v(&["--to", "worktree", "--model", "haiku"])),
-            Ok(Handoff { to: Where::Worktree, model: "haiku".into(), summary: None, host: None, repo: None })
+            Ok(Handoff {
+                to: Where::Worktree,
+                model: "haiku".into(),
+                summary: None,
+                host: None,
+                repo: None,
+                coordinator: None
+            })
         );
         assert!(parse_handoff(&v(&["--to", "elsewhere"])).is_err());
         assert!(parse_handoff(&v(&["--model", "-x"])).is_err());
@@ -500,7 +653,14 @@ mod tests {
     fn a_hand_over_to_a_new_window_on_the_command_line() {
         assert_eq!(
             parse_handoff(&v(&["--to", "new-window"])),
-            Ok(Handoff { to: Where::NewWindow, model: String::new(), summary: None, host: None, repo: None })
+            Ok(Handoff {
+                to: Where::NewWindow,
+                model: String::new(),
+                summary: None,
+                host: None,
+                repo: None,
+                coordinator: None
+            })
         );
         let file = r"C:\Users\someone\새 폴더 a\요약.md";
         assert_eq!(
@@ -510,7 +670,8 @@ mod tests {
                 model: "haiku".into(),
                 summary: Some(file.into()),
                 host: None,
-                repo: None
+                repo: None,
+                coordinator: None
             })
         );
         assert_eq!(where_word(Where::NewWindow), "new-window");

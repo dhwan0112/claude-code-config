@@ -86,6 +86,7 @@ pub struct Link {
     pub went: Way,
     pub ssh: bool,
     pub said: String,
+    pub relay: Option<crate::relay::Relay>,
     #[cfg(windows)]
     console: haetty_core::PtyOptions,
 }
@@ -110,6 +111,7 @@ impl Link {
             went: Way::Ssh,
             ssh: true,
             said: String::new(),
+            relay: None,
             #[cfg(windows)]
             console: haetty_core::PtyOptions {
                 conpty_dir: Some(haetty_proto::paths::state_dir().join("conpty")),
@@ -180,6 +182,7 @@ impl Link {
     }
 
     pub fn lost(&mut self, now: Instant) {
+        self.relay = None;
         self.client = None;
         self.drop_attempt();
         if !matches!(self.state, State::Stopped(_)) {
@@ -191,6 +194,7 @@ impl Link {
         if self.trying_ts {
             self.said = why.to_string();
         }
+        self.relay = None;
         let shown =
             if self.prompt.trim().is_empty() { why.to_string() } else { format!("{} {why}", self.prompt.trim()) };
         self.client = None;

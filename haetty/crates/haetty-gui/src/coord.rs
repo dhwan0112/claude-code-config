@@ -211,6 +211,7 @@ pub struct NewTask {
     pub json: bool,
     pub parent: Option<String>,
     pub host: Option<String>,
+    pub coordinator: Option<String>,
 }
 
 pub const TASK_USAGE: &str = "usage: haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] \
@@ -239,6 +240,9 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
             "--repo" => n.repo = Some(v),
             "--base" => n.base = Some(v),
             "--host" if crate::hostrun::host_ok(&v) => n.host = Some(v),
+            "--coordinator" if haetty_cc::msg::parse_address(&v).is_ok_and(|a| a.host.is_some()) => {
+                n.coordinator = Some(v)
+            }
             _ => return Err(TASK_USAGE.into()),
         }
     }
@@ -354,7 +358,7 @@ pub fn make(n: &NewTask) -> Result<(Task, String, bool), String> {
     }
     let mut args = tasks::worker_args(base_args, &t);
     args.push(tasks::prompt(&t));
-    let (spec, observe) = spec(&cfg, program, args, &t.worktree, parent.as_deref());
+    let (spec, observe) = spec(&cfg, program, args, &t.worktree, n.coordinator.as_deref().or(parent.as_deref()));
     let sid = client.create(spec).map_err(|e| format!("task {} made, worker not started: {e}", t.id))?;
     let observable = observe && client.set_observable(&sid, true).is_ok();
     client.disconnect();

@@ -1088,6 +1088,28 @@ impl Setting {
     }
 }
 
+pub fn system_name() -> String {
+    #[cfg(unix)]
+    let raw = {
+        let mut buf = [0u8; 256];
+        let ok = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len() - 1) } == 0;
+        let end = buf.iter().position(|b| *b == 0).unwrap_or(0);
+        if ok {
+            String::from_utf8_lossy(&buf[..end]).into_owned()
+        } else {
+            String::new()
+        }
+    };
+    #[cfg(windows)]
+    let raw = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let short = raw.split('.').next().unwrap_or("").trim().to_lowercase();
+    if haetty_cc::msg::valid_name(&short) {
+        short
+    } else {
+        "this-machine".into()
+    }
+}
+
 pub fn fmt_num(v: f64) -> String {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         format!("{}", v as i64)
@@ -1508,6 +1530,15 @@ impl Config {
 
     pub fn ssh_host(&self, name: &str) -> SshHost {
         self.ssh_hosts.get(name).cloned().unwrap_or_default()
+    }
+
+    pub fn machine_name(&self) -> String {
+        let own = self.machine_name.trim();
+        if own.is_empty() {
+            system_name()
+        } else {
+            own.to_string()
+        }
     }
 
     pub fn apply_file(&mut self, text: &str, keys: &mut crate::keymap::Keymap) -> Vec<String> {
@@ -2067,7 +2098,10 @@ mod tests {
         assert_eq!((c.ssh_host("dirac").messages, c.ssh_host("dirac").messages_bypass), (Mode::Receive, false));
         assert_eq!(c.ssh_host("x").messages, Mode::Off, "a bad line leaves the default");
         assert_eq!(c.ssh_host("unlisted").messages, Mode::Off, "a name the file does not list is off");
+        assert_eq!(c.machine_name(), "kramers");
         assert_eq!(c.value("machine-name").unwrap(), "kramers");
+        let unset = Config::default();
+        assert!(!unset.machine_name().is_empty() && !unset.machine_name().contains('.'), "{}", unset.machine_name());
         assert!(!is_cli_key("machine-name"), "file only");
         for bad in ["my machine", "-x", "a:b", "a/b", "kramers\u{1b}"] {
             let mut c = Config::default();

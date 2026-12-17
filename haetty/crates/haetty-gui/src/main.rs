@@ -40,6 +40,7 @@ mod procview;
 mod ps;
 #[cfg(test)]
 mod reftest;
+mod relay;
 mod remote;
 mod remote_install;
 mod render;
