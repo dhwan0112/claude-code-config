@@ -41,6 +41,28 @@ observing; `status`, `workers`, `agents` and `sessions` are haetty's own local c
 hidden one's folder and title included in `status`): a tool that should see only what the person allowed uses the
 first four (DESIGN.md §6.1; who applies the rule to the session list is decided with P7).
 
+## Messages between machines
+
+`haetty send HOST:TAB TEXT` and `haetty ask [--to HOST:TAB] QUESTION` reach a tab on another machine through the
+window's own ssh link to it (design/16 §16.2). Nothing is sent without three things: a window on this machine that
+holds the link to HOST (otherwise `HOST: not connected (no window holds its link)`), `ssh-host.HOST.messages = send
+| both` here, and `ssh-host.THISNAME.messages = receive | both` on HOST, where THISNAME is this machine's
+`machine-name`. The name is no stronger than the ssh login that carries it, so the receiver also limits what comes in:
+30 an hour from one machine, 16 KiB, a chain no deeper than 3 machines, and nothing to a session that runs without
+permission questions unless `ssh-host.THISNAME.messages-bypass = yes`. A message is program input: it waits for the
+receiving session's turn like a local one, never answers a permission question, and the person stops a machine with
+the palette's "Stop messages from HOST". Not in `haetty mcp`.
+
+What the sender is told. `haetty send HOST:TAB` ends with `accepted by HOST for TAB; it may still be refused or
+withdrawn there before it is delivered, and nothing here will say so`: the receiving daemon checks again when the turn
+comes (a session that began to run without permission questions, a stopped machine or tab, a closed session withdraw
+the message) and nothing travels back after it has said yes. Only `haetty ask` hears of a withdrawal, as its answer
+never comes. A `send` or `ask` that no window carries, or that the receiver refuses at once, says why on the spot.
+`HOST:TAB` in a reply is the sender's task id or session id; a send from a shell that is in no haetty session has no
+address to reply to, and counts as the deepest chain (3). A worker made with `--host` is given its coordinator
+(`HAETTY_COORDINATOR=MACHINE:SESSION`) only when this machine's `ssh-host.HOST.messages` is `receive` or `both`, and
+its plain `haetty ask` falls back to asking the person if the coordinator refuses for a policy reason.
+
 ## MCP: `haetty mcp`
 
 A Model Context Protocol server on standard input and output (JSON-RPC 2.0, one message per line, protocol versions

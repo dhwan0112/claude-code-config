@@ -252,6 +252,7 @@ delivers text to a session, within §8.4.
   The ask is withdrawn when its command ends (time limit: exit 124) or its connection goes.
 - **"Stop messages to this tab"** (palette): the queue emptied and further messages refused in one step;
   "Receive messages in this tab" undoes it. Default: receive.
+- **Between machines** (stage R8, protocol 30): `haetty send HOST:TAB` and `haetty ask` through the window's link, judged by the receiving daemon (pair policy, 30 an hour, 16 KiB, depth 3, stop flag, bypass) and delivered by the same rule as above; design/16 §16.2, [history/2026-12-16-r8.md](../history/2026-12-16-r8.md).
 - **`haetty handoff`**: without `--summary`, a message to the session itself (delivered when its turn ends) asks it to
   write the summary (done, left, files, end condition) to `<state>/handoffs/<session>-<ms>.md` and run `haetty
   handoff --summary FILE`. With it: a task record without a worktree (`session=`, `parent=`), the summary kept as

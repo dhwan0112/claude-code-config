@@ -106,6 +106,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 
 ### `crates/haetty-proto/src/wire.rs`
 
+Protocol 30 (stage R8): `SendMessage` has `host` and `depth`; `SetReceive` has `session: Option` and `host: Option` (exactly one); `Relay { host, on }` and `RelayResult { id, result }` are new, and `DaemonMsg::Outgoing` carries an outgoing message to its relay. `WireMessage` has `depth` and `remote: Option<RemoteMark>`. See `docs/code/haetty-daemon.md` for what each does. `Client` has `send_remote`, `relay_in`, `relay`, `relay_result`, `on_outgoing` and `set_receive_host`; `ping` no longer drains the replies while a request waits. `relay(host, true)` and `relay_result` wait for the daemon's `Synced` (a refusal comes back as their own error, and is not left for the next request on a shared link to find); `relay(host, false)` is fire and forget. `relay_in` and the other senders share one private `post`.
+
 Wire types and framing (DESIGN.md §3.6).
 
 - A frame is a `u32` little-endian length followed by a postcard-encoded message. `MAX_FRAME` is 32 MiB; a bigger length closes the connection. `read_msg` gives `UnexpectedEof` at a frame boundary when the peer closed the connection.

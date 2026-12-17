@@ -190,3 +190,14 @@ Git Bash) moved for stage PW to [history/2026-11-19-pm.md](history/2026-11-19-pm
     In Claude Code, `/theme` → "Dark mode (ANSI colors only)": its screen
     then uses the theme's colours.
 
+# Messages between machines (R8)
+
+  - With a real Claude Code started with `--dangerously-skip-permissions` on a machine whose config lists the other
+    one as `messages = both`: send it a message from the other machine; it must be refused with the line naming
+    `messages-bypass`, and delivered after `ssh-host.NAME.messages-bypass = yes`. Check the same after switching the
+    mode with Shift+Tab (the hook's `permission_mode` is what the daemon trusts). No fixture has seen a real
+    `bypassPermissions` payload yet.
+  - Bypass switched on (Shift+Tab) in an idle session in which no hook has fired since is not seen until the next
+    hook (the daemon knows the mode only from hooks and the launch flags): a message accepted in that gap is
+    withdrawn at delivery only if a hook has told the daemon by then. Check what Claude Code sends at the switch.
+

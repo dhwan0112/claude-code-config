@@ -1,5 +1,20 @@
 # Changelog
 
+## After 0.10.0: R8
+
+**Protocol 30.** Messages between machines (design/16 §16.2, decisions 22 to 24): update every machine that runs a
+remote daemon together with the windows.
+- `haetty send HOST:TAB TEXT` and `haetty ask [--to HOST:TAB]` go through the window's ssh link, in both directions;
+  with no window holding the link the answer is `HOST: not connected (no window holds its link)`. `haetty task new
+  --host` and `handoff --host` give the worker `HAETTY_COORDINATOR=MACHINE:SESSION`.
+- Off for every pair until `ssh-host.NAME.messages = receive | send | both`; `machine-name` names this machine to the
+  others. The receiver limits what comes in: 30 an hour, 16 KiB, depth 3, the per-host stop, and
+  `ssh-host.NAME.messages-bypass = yes` for a session that runs without permission questions.
+- A message from another machine is pasted behind `[haetty: message from pauli:t3, 2.1 KiB, reply with haetty send
+  pauli:t3]`; the sidebar Log says `message from pauli:t3 · 2.1 KiB`; the palette has "Stop messages from HOST" and
+  "Receive messages from HOST". A held message waits for the turn, also while a permission question is open.
+- Windows: unverified (the relay over named pipes and a PowerShell e2e: PW).
+
 ## After 0.10.0: FL, the Fleet screen (2026-12-16)
 
 - **The Fleet screen** (Ctrl+Shift+F or the palette's "Fleet"). One list for this machine, every host with

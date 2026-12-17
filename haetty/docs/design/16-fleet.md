@@ -46,6 +46,8 @@ machines that design/14 leaves out (F1 messages, F2 the Fleet screen, F3 choosin
 
 ## 16.2 F1: messages between machines (R8 redesigned)
 
+Built 2026-12-16 (stage R8, protocol 30): [history/2026-12-16-r8.md](../history/2026-12-16-r8.md). Where the build differs from the text below (outgoing messages are pushed to the relay, not read with `GetMessages`; the registration, result and push messages), the record's "IPC beyond the wording of the approval" lists each.
+
 **Address.** `HOST:TAB`, where TAB is a task id (`t3`), a session id or its start, as `haetty send` takes today.
 - `kramers:` or no host means this machine.
 - HOST is an `ssh-host` name or an ssh alias with `daemon = yes`.

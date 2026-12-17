@@ -36,7 +36,7 @@ Stages:
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
   1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7, TS, TM (done) →
-     FL (done 2026-12-16) → **R8** (next; R8-1…3, AD-1 given 2026-12-14) → **AD** (P10,
+     FL (done 2026-12-16) → R8 (done 2026-12-17; [record](history/2026-12-16-r8.md)) → **AD** (next; AD-1 given 2026-12-14; P10,
      design/16; 22–28, TM-1·2 and item 29's build decided 2026-12-13; FL needs FL-1·2, R8 R8-1…3, AD AD-1; 30–32
      design only) → **D1**. Content, tests,
      size: design/14 §14.9–§14.11, design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in

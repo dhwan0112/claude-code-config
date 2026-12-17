@@ -277,6 +277,14 @@ remote-install.sh
 - a release of another version or commit is refused after `uname`;
 - no remote daemon was started or touched.
 
+### `scripts/e2e/remote-messages.sh`
+
+```
+remote-messages.sh
+```
+
+Stage R8: messages between two machines through the window's link, with an isolated sshd and a fake claude as a task worker on each side: send in both directions (the header names the sender), a pair that is off at the receiver refused with its reason, the 31st message of an hour refused, the palette's Stop and Receive messages from HOST, and `not connected (no window holds its link)` after the window closed. Not run on kramers when it was written (a release check held the machine).
+
 ### `scripts/e2e/remote-task.sh`
 
 ```text
