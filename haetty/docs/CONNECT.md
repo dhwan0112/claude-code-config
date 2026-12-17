@@ -31,7 +31,10 @@ The instance is chosen by `HAETTY_INSTANCE` (stable when unset); `--help` after 
 | `haetty workers [--json]` | the orchestrator's tasks and their workers' states |
 | `haetty agents [--json] [SESSION]` | the subagents of observable Claude Code tabs |
 | `haetty ps [--json] [SESSION]` | the processes of the running sessions (pid, parent, cpu, memory, command line; `*` marks a process that left the session's tree); asks the daemon as Control, read only when run |
-| `haetty fleet [--json]` | every machine's sessions and workers and what waits for the person (this machine live; the others from the last list the window got, `as_of` in ms); observable tabs only, no command lines; read only; `hosts[]` has `name`, `host`, `state` (`local`; `connected` for a host whose file says `connected` and is at most 75 s old, the window writes it at each change and every 30 s while the link is up, and once as not connected at a loss or exit; otherwise `as_of`), `as_of` (ms, null for `local` and `connected`), `protocol`, `workers[]` (`session`, `task`, `title`, `state`, `why`, `cwd`) and `more`; `waiting[]` names the rows that wait on `local` and `connected` machines (never an `as_of` one). `why` (a blocked worker's blocker text) is printed for this machine only, and only by this command, never from a host's file |
+| `haetty fleet [--json]` | every machine's sessions and workers and what waits for the person (this machine live; the others from the last list the window got, `as_of` in ms); observable tabs only, no command lines; read only; `hosts[]` has `name`, `host`, `state` (`local`; `connected` for a host whose file says `connected` and is at most 75 s old, the window writes it at each change and every 30 s while the link is up, and once as not connected at a loss or exit; otherwise `as_of`), `as_of` (ms, null for `local` and `connected`), `protocol`, `workers[]` (`session`, `task`, `title`, `state`, `why`, `cwd`), `more` and `not_now` (stage AD: `a worker did not start: t7` while dispatch has put a "not now" mark on that host, else null; the plain output shows `pauli: not now (...)` after the heading); `waiting[]` names the rows that wait on `local` and `connected` machines (never an `as_of` one). `why` (a blocked worker's blocker text) is printed for this machine only, and only by this command, never from a host's file |
+| `haetty fleet --self [--json]` | only this machine: 1-minute load, CPUs, available memory (null where unknown: only Linux reads them) and each task's state; what another haetty reads over one `ssh -oBatchMode=yes HOST haetty fleet --json --self` when it chooses a host |
+| `haetty task new --host any:A,B\|auto [--dry-run]`, `haetty handoff --host any:A,B\|auto [--dry-run]` | choose the machine, then start there (below); no queue, no retry, never moved |
+| `haetty hosts [--dispatch-again HOST]` | the daemon hosts with max-workers, priority and a "not now" mark; the second form lifts the mark |
 | `haetty sessions [--json]` | Claude Code's conversations from their transcripts (open, detached, closed) |
 | `haetty log [FILE] [--grep T] [--lines A:B] [--tail N]` | the logs `haetty run` saved |
 
@@ -40,6 +43,25 @@ remote daemon of P7 is not built yet. `screen`, `events`, `wait` and `haetty mcp
 observing; `status`, `workers`, `agents` and `sessions` are haetty's own local commands and list every session (a
 hidden one's folder and title included in `status`): a tool that should see only what the person allowed uses the
 first four (DESIGN.md §6.1; who applies the rule to the session list is decided with P7).
+
+### Choosing the machine for a task
+
+A coordinating session spreads work by reading `haetty fleet --json` and calling `task new` for each task. Where it
+wants haetty to choose among hosts it names (`any:`), or among the hosts that said `ssh-host.NAME.dispatch = yes`
+(`auto`):
+
+```
+haetty fleet --json | jq '.hosts[] | {name, workers: (.workers|length), state}'
+haetty task new --host any:pauli,dirac --dry-run --title "fix parser"   # see the choice, start nothing
+haetty task new --host any:pauli,dirac --title "fix parser" --brief - < brief.md
+haetty wait worker any --until verified,blocked,needs_review
+```
+
+- The line `chose pauli: 1 worker, load 0.2; dirac: excluded (max-workers 2 reached)` comes first on standard error; the remote's own answer (task id, `--json`) is on standard output, so a script reads it as it reads `task new --host HOST`.
+- Rank: fewest running workers, then load per CPU (one decimal; memory under 1 GiB counts as full; an unknown load, such as a Windows host's, ranks after the known ones), then `ssh-host.NAME.priority` (higher first), then the name. The same input gives the same answer.
+- Left out, each with its reason: ssh that needs a question (BatchMode), a host without `daemon = yes`, the repository or the base commit missing there, another haetty version, `ssh-host.NAME.max-workers` reached, a "not now" mark.
+- With no fitting host the command exits 1 and lists every reason. Nothing is queued or retried, a task is never moved, nothing starts later.
+- A host gets a "not now" mark when a worker it was given sent no report for 10 minutes (Claude Code not logged in there, for example). Only the person lifts it: the palette's "Dispatch to HOST again" or `haetty hosts --dispatch-again HOST`.
 
 ## Messages between machines
 

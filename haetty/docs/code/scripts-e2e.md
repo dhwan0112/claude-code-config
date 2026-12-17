@@ -222,6 +222,14 @@ fleet.sh [PNG-DIR]
 
 The Fleet screen (stage FL), with the isolated sshd and the fake ssh of `remote.sh`. A local tab becomes a Claude Code session through hooks and asks; the palette opens "Fleet" and the waiting line shows it, `fleet --json` names the same row, Enter goes to the tab and closes the screen. Closed, the window logs no fleet line and runs no ssh. A host tab (`c`, a fake claude that asks on a file) connects; opening the screen starts no ssh (the fake ssh's argument files do not grow); the screen's row and waiting counts (the log line `fleet: R row(s), W waiting`) equal `fleet --json`; the window keeps `fleet-on-test-r.json` flagged connected. The window's `fleet: ask` lines must equal the reads its `closed after N read(s)` lines count, and none appear while the screen is closed. After the sshd is stopped the file is flagged not connected, `fleet --json` gives the host as `as_of` and it no longer makes the person wait. Frames `fleet-waiting`, `fleet-list`, `fleet-as-of`, `fleet-folded` (PNG-DIR). The remote tab is made observable through the palette ("Observing: allow"), since only observable rows reach the host file and `fleet --json`; Enter after `Home` (the selection stays where it was when the screen opened). Run through `xvfb.sh` with a release build; 29 checks, passed twice in a row on 2026-12-16 (not in the Windows list).
 
+### `scripts/e2e/dispatch.sh`
+
+```text
+dispatch.sh
+```
+
+Choosing a host (stage AD): no window. One isolated sshd and the aliases `test-a`, `test-b` (each picks its own remote state folder through `SetEnv HAETTY_FAKE_HOST` and `AcceptEnv`), `test-bad` (a key the sshd refuses) and `test-n` (no `daemon = yes`). The remote `haetty` is a wrapper that prints a canned `fleet --json --self` from a file and runs this build for everything else. Checks the rank (workers, load, memory under 1 GiB, priority, name, an unknown load last), `max-workers`, BatchMode failure with its reason, that no ssh is started for the `daemon = no` host or a marked host, `--dry-run` (nothing made, no state file written, the judging of the mark done in memory only), no fitting host (exit 1), a real start (the remote's answer on standard output, the line on standard error, the record on one host only, `dispatch.json` with the pending task and the choice for the tab), the "not now" mark after the file's clock is moved back 11 minutes and then written by a real choice (not a dry run), the built binary's own `fleet --json --self` on the remote side once the canned file is removed, `haetty hosts` and `--dispatch-again`, and `--host auto`. Everything it started (sshd, the remote dev daemons and their fake claude) is stopped by PID in one `trap` cleanup on every exit. Added to `run-all.sh`. Written in stage AD and not run there (a release check held the machine).
+
 ### `scripts/e2e/real-claude-login.sh`
 
 ```text

@@ -1,5 +1,27 @@
 # Changelog
 
+## After 0.10.0: AD, choosing the machine for a task (2026-12-16)
+
+- **`haetty task new --host any:pauli,dirac`** and the same on `handoff`: haetty asks each listed host (one
+  `ssh -oBatchMode=yes` each, one after another, 8 s to connect), chooses by a fixed rule (fewest running workers,
+  then load per CPU with memory under 1 GiB counting as full, then `ssh-host.NAME.priority`, then the name) and starts
+  there. The line `chose pauli: 1 worker, load 0.2; dirac: excluded (max-workers 2 reached)` is printed before the
+  start. `--dry-run` prints it and starts nothing.
+- **Left out, with the reason:** a host that asks a question over ssh, one without `daemon = yes`, a repository or base
+  commit that is missing, another haetty version, `ssh-host.NAME.max-workers` reached, a "not now" mark. With no
+  fitting host the command exits 1 and lists them. No queue, no retry, a task is never moved, nothing runs in the
+  background.
+- **`--host auto`** with `ssh-host.NAME.dispatch = yes`: the same rule over the hosts that said yes. New file-only keys
+  `ssh-host.NAME.max-workers`, `priority` and `dispatch`; a host named `auto` or `any` in the config is refused.
+- **"Not now":** a worker a dispatch started that sends no report for 10 minutes puts a mark on its host (judged at the
+  next choice and while the Fleet screen is open, never in the background). Only you lift it: the palette's "Dispatch to
+  HOST again" or `haetty hosts --dispatch-again HOST`. `haetty hosts` lists the daemon hosts and their marks.
+- **Fleet screen:** a marked host shows `pauli: not now (a worker did not start: t7)` after its heading, dim; `haetty fleet` prints it and `fleet --json` has `not_now` for each host.
+- **Sidebar Log:** a start from a tab leaves one line, `chose pauli: 1 worker, load 0.2`.
+- **`haetty fleet --self`** prints this machine's load, CPUs, available memory and tasks (what a choosing haetty reads).
+  No new message in the protocol (still 30). Windows: unverified; its load and memory are unknown, so a Windows host
+  ranks after Linux hosts of equal workers.
+
 ## After 0.10.0: R8
 
 **Protocol 30.** Messages between machines (design/16 §16.2, decisions 22 to 24): update every machine that runs a
