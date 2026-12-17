@@ -89,6 +89,15 @@ away. Functions stay; what changes is when they are visible.
   messages from HOST`; each opens a list of the machines whose `ssh-host.NAME.messages` allows receiving (the prompt
   `Stop messages from:` or `Receive messages from:`), Enter applies the choice and the hint line says what changed.
   No colour, glyph or layout is added. Reference frames `message-log-remote` and `palette-message-hosts`.
+- A held worker (stage D1, DESIGN §2 change, approved: R2 approval 6, decision 10; design/15 §15.2 (c)): a worker made
+  by a tool through `haetty mcp --tasks` has a session but no running program until the person starts it. Its line in
+  the sidebar's Workers reads `– t5 held · by bot · click to start · Fix the parser`: the id in the normal grey, the
+  hint `held · by NAME · click to start` in the dim grey (no accent, no glyph of its own, no sound), then the outside
+  title in the normal grey, last, so a long or crafted title is the part that is cut and cannot pass for the hint (its
+  control and Unicode format characters are dropped). A click, or Enter on the selected row with the sidebar focused,
+  starts the program and opens the tab. With `mcp-task-start = at-once` the person's window starts such a worker
+  itself, but only for the plain `claude` without permission options; otherwise the hint reads `held · by NAME ·
+  at-once ignored · click to start`. The layout does not change when a worker is held or started. Nothing else changes. Reference frame `workers-held`.
 - Lessons (stage PL, approved): a Claude Code tab with a correction candidate (§13.11) that no note followed gets one
   dim `✎` at the right end of its sidebar Lead's first line; a click (or Enter with the keyboard) opens the note line.
   It goes when a note is written or three turns later; nothing is recorded by itself. The note line is the palette

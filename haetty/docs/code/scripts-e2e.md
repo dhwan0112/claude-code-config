@@ -83,6 +83,14 @@ With `E2E_ENGINE=native scripts/e2e/run-all.sh`, `HAETTY_BIN` points at `engine-
 
 Does a firehose tab (`yes`) delay the daemon for everyone? Compares `haetty status` latency idle and under the firehose.
 
+### `scripts/e2e/held.sh`
+
+```text
+held.sh [PNG-DIR]
+```
+
+A worker made from outside starts held (stage D1; 14 checks, `TOTAL heldrun`). A GUI with one shell tab, started in a folder that is no repository (so the sidebar's Workers is near the top: the click is at 1100,65), the ssh markers of the calling login unset (`haetty mcp --tasks` refuses to serve with them and a moved config folder) and `mcp-task-repos` naming a repository; `haetty mcp --tasks bot` makes a task with `task_new` over stdio (a fake `claude` that logs its folder when it starts). Checks: the record says `by=bot`, the session is held, no claude ran, a click on the Workers line opens a second tab and the fake claude starts in the worktree; with `mcp-task-start = at-once` the window starts a plain claude by itself (the setting is read at the window's start, so the script closes the window and opens a new one after each change of the config file); a worker command that bypasses stays held; a fourth open task is refused; a start that fails (no such program) removes the session and the window and daemon go on. It stops the window by PID and the daemon on every exit path, and does nothing when no window was found.
+
 ### `scripts/e2e/ide.sh`
 
 ```text

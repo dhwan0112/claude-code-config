@@ -812,6 +812,7 @@ pub struct WorkerLine {
     pub blockers: Option<String>,
     pub next: Option<String>,
     pub tokens: Option<String>,
+    pub held: Option<(String, String)>,
 }
 
 pub fn fit_link(uri: &str, w: usize) -> String {

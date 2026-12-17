@@ -149,6 +149,7 @@ impl Win {
                     question: None,
                     summary: None,
                     host: named.then(|| crate::hosts::short(host).to_string()),
+                    held: None,
                 }
             })
             .collect()
@@ -240,6 +241,7 @@ impl Win {
                         .then(|| t.briefing.clone())
                         .filter(|b| !b.is_empty()),
                     host: None,
+                    held: l.held,
                 }
             })
             .collect()
@@ -356,6 +358,12 @@ impl Win {
             }
             Hit::Worker(sid) => {
                 if let Some(s) = self.detached_workers.iter().find(|s| s.id == sid).cloned() {
+                    if s.state == haetty_proto::SessionState::Held {
+                        if let Err(e) = self.client.start_held(&s.id, haetty_proto::wire::Origin::Human) {
+                            self.show_hint(format!("worker not started: {e}"));
+                            return;
+                        }
+                    }
                     if let Err(e) = self.reattach(&s) {
                         self.show_hint(format!("worker not opened: {e}"));
                     }
@@ -515,7 +523,10 @@ impl Win {
         let live = if tasks.is_empty() { vec![] } else { self.client.list_sessions().unwrap_or_default() };
         let detached: Vec<haetty_proto::SessionInfo> = live
             .iter()
-            .filter(|s| s.attached == 0 && s.state == haetty_proto::SessionState::Running)
+            .filter(|s| {
+                s.attached == 0
+                    && matches!(s.state, haetty_proto::SessionState::Running | haetty_proto::SessionState::Held)
+            })
             .filter(|s| self.tabs.iter().all(|t| t.session.id != s.id))
             .filter(|s| tasks.iter().any(|t| t.owns(&super::osc7_path(&s.cwd), &s.id)))
             .cloned()
@@ -525,12 +536,29 @@ impl Win {
         } else {
             open_asks_of(self.client.messages(None).unwrap_or_default())
         };
+        self.start_held_at_once(&tasks, &detached);
         let changed = tasks != self.tasks || detached != self.detached_workers || asks != self.open_asks;
         self.tasks = tasks;
         self.detached_workers = detached;
         self.open_asks = asks;
         let lessons = self.sync_lessons(&live);
         changed || lessons
+    }
+
+    fn start_held_at_once(&mut self, tasks: &[crate::tasks::Task], detached: &[haetty_proto::SessionInfo]) {
+        if !self.cfg.mcp_task_at_once {
+            return;
+        }
+        for s in detached.iter().filter(|s| s.state == haetty_proto::SessionState::Held) {
+            let Some(t) = tasks.iter().find(|t| t.owns(&super::osc7_path(&s.cwd), &s.id)) else { continue };
+            if t.by.is_empty() || self.at_once_refused(s) || !self.at_once_started.insert(s.id.clone()) {
+                continue;
+            }
+            log::info!("session {}: started at once (mcp-task-start) for task {} made by {}", s.id, t.id, t.by);
+            if let Err(e) = self.client.start_held(&s.id, haetty_proto::wire::Origin::Human) {
+                log::warn!("session {}: start failed: {e}", s.id);
+            }
+        }
     }
 
     pub(super) fn sidebar_tick(&mut self, now: Instant) -> Option<Instant> {

@@ -337,6 +337,7 @@ struct Win {
     closed: Vec<SavedTab>,
     tasks: Vec<Task>,
     detached_workers: Vec<SessionInfo>,
+    at_once_started: std::collections::HashSet<String>,
     open_asks: std::collections::HashMap<String, (u64, String)>,
     secondary: bool,
     workers_at: Option<Instant>,
@@ -576,6 +577,7 @@ impl App {
             closed: vec![],
             tasks: vec![],
             detached_workers: vec![],
+            at_once_started: Default::default(),
             open_asks: Default::default(),
             secondary: false,
             workers_at: None,
@@ -706,7 +708,7 @@ impl Win {
             }
             log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
         }
-        for s in live.iter().filter(|s| s.attached == 0 && s.state != SessionState::Running) {
+        for s in live.iter().filter(|s| s.attached == 0 && matches!(s.state, SessionState::Exited { .. })) {
             let _ = self.client.close(&s.id);
         }
         let detached: Vec<SessionInfo> =
@@ -1283,14 +1285,33 @@ impl Win {
                     .then(|| self.tab().claude.as_ref().and_then(|c| c.report.clone()))
                     .flatten();
                 let child = if t.parent == self.tab().session.id { "↳ " } else { "" };
+                let held = detached
+                    .filter(|s| s.state == SessionState::Held)
+                    .map(|s| (self.held_hint(t, s), tasks::plain(&t.title)));
+                let text = if held.is_some() {
+                    format!("{child}{glyph} {} ", t.id)
+                } else {
+                    format!("{child}{glyph} {} {} · {name}", t.id, t.title)
+                };
                 ui::WorkerLine {
-                    text: format!("{child}{glyph} {} {} · {name}", t.id, t.title),
+                    text,
+                    held,
                     blockers: report.as_ref().map(|r| first(&r.blockers.0)).filter(|s| !s.is_empty()),
                     next: report.as_ref().map(|r| first(&r.next_action.0)).filter(|s| !s.is_empty()),
                     tokens: self.worker_tab(&t.id).and_then(|w| self.token_line_of(w)),
                 }
             })
             .collect()
+    }
+
+    fn held_hint(&self, t: &Task, s: &SessionInfo) -> String {
+        let by: String = tasks::plain(&t.by).chars().take(32).collect();
+        let why = if self.at_once_refused(s) { " · at-once ignored" } else { "" };
+        format!("held · by {by}{why} · click to start")
+    }
+
+    fn at_once_refused(&self, s: &SessionInfo) -> bool {
+        self.cfg.mcp_task_at_once && !tasks::at_once_allowed(&s.program, &s.args)
     }
 
     fn start_task(&mut self, draft: &tasks::Draft, place: &str) {

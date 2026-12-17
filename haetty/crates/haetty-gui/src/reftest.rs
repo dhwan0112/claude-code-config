@@ -553,6 +553,27 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let rows = [
+        crate::sidebar::WorkerRow {
+            text: format!("{} t1 Fix the parser · running", W::Running.glyph()),
+            session: "s1".into(),
+            ..Default::default()
+        },
+        crate::sidebar::WorkerRow {
+            text: "– t5 ".into(),
+            session: "s5".into(),
+            held: Some(("held · by rakazo · click to start".into(), "Port the tests".into())),
+            ..Default::default()
+        },
+    ];
+    let panel = side(Some(&info), &rows, area, None);
+    out.push((
+        "workers-held",
+        Compose { tab_bar: Some(bar.clone()), panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+
     let lessons = crate::sidebar::LessonsModel {
         summary: "3 open · rules 137, 86 none".into(),
         waiting: vec!["names".into()],
@@ -2125,6 +2146,7 @@ fn remote_sidebar_parts(t: &Theme, g: Greys, cols: u16, rows: u16) -> (Vec<Cell>
         question: None,
         summary: None,
         host: None,
+        held: None,
     }];
     let tools = haetty_cc::toolset::Toolset {
         root: "/home/kim/src/parser".into(),

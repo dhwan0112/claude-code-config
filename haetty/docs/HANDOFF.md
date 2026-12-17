@@ -76,6 +76,7 @@ Stages:
   - R8: frames `message-log-remote`, `palette-message-hosts`; relay over named pipes; PowerShell e2e twin.
   - AD: frames `dispatch-log`, `dispatch-palette`, `fleet-not-now`.
   - P9: frame `sidebar-narrow`.
+  - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

@@ -70,6 +70,7 @@ pub struct WorkerRow {
     pub question: Option<String>,
     pub summary: Option<String>,
     pub host: Option<String>,
+    pub held: Option<(String, String)>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -239,7 +240,14 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
                     (None, 0) => String::new(),
                     (None, a) => format!("{a} agents"),
                 };
-                o.line(0, &[(&wr.text, g.normal, false)], Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
+                let mut left = vec![(wr.text.as_str(), g.normal, false)];
+                let title;
+                if let Some((hint, name)) = &wr.held {
+                    title = format!(" · {name}");
+                    left.push((hint.as_str(), g.dim, false));
+                    left.push((title.as_str(), g.normal, false));
+                }
+                o.line(0, &left, Some((&n, g.dim)), Some(Hit::Worker(wr.session.clone())));
                 if let Some(q) = &wr.question {
                     let hit = Some(Hit::Answer(wr.session.clone()));
                     o.line(2, &[("asks", g.dim, false), (" ", g.dim, false), (q, g.normal, false)], None, hit);
@@ -916,5 +924,41 @@ mod tests {
         };
         assert_eq!(log_text(&chose, 61_000), Some(("chose pauli: 1 worker, load 0.2".into(), "1m00".into())));
         assert_eq!(log_text(&LogEvent { kind: "correction".into(), ..e }, 61_000), None, "a candidate is a mark only");
+    }
+
+    #[test]
+    fn a_held_worker_line_leads_with_who_and_why_in_the_dim_grey_and_a_click_on_it_names_its_session() {
+        let g = greys();
+        let held = |title: &str| WorkerRow {
+            text: "– t5 ".into(),
+            session: "s5".into(),
+            held: Some(("held · by bot · click to start".into(), title.into())),
+            ..Default::default()
+        };
+        let rows = [
+            held("Fix the parser"),
+            WorkerRow { text: "… t6 Port the tests · running".into(), session: "s6".into(), ..Default::default() },
+        ];
+        let (plain, hits) = draw(&Model { workers: &rows, ..model(None, 62_000) }, 60, 30, g);
+        let all = text(&plain);
+        assert!(all.contains("– t5 held · by bot · click to start · Fix the parser"), "{all}");
+        assert!(!all.contains("running · held"), "{all}");
+        assert!(hits.iter().any(|(_, h)| matches!(h, Hit::Worker(s) if s == "s5")));
+        let y =
+            plain.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains("held")).unwrap();
+        let chars: Vec<String> = plain[y].iter().map(|c| c.text.clone()).collect();
+        let at = |w: &str| (0..chars.len()).find(|&i| chars[i..].concat().starts_with(w)).unwrap();
+        assert_eq!(plain[y][at("held")].fg, Some(g.dim), "the hint is dim");
+        assert_eq!(plain[y][at("Fix")].fg, Some(g.normal), "the title is normal");
+        assert_eq!(plain[y][at("t5")].fg, Some(g.normal));
+
+        let long = held(&"very long outside title ".repeat(10));
+        let (narrow, _) = draw(&Model { workers: &[long], ..model(None, 62_000) }, 34, 30, g);
+        let all = text(&narrow);
+        assert!(all.contains("held · by bot"), "the hint survives a narrow sidebar: {all}");
+        let imitation = held("held · by someone else · click to start");
+        let (rows2, _) = draw(&Model { workers: &[imitation], ..model(None, 62_000) }, 90, 30, g);
+        let line = text(&rows2).lines().find(|l| l.contains("t5")).unwrap().to_string();
+        assert!(line.starts_with("  – t5 held · by bot") || line.contains("– t5 held · by bot"), "{line}");
     }
 }
