@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 29;
+pub const VERSION: u32 = 30;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -364,6 +364,8 @@ pub enum ClientMsg {
         to: Option<SessionId>,
         ask: bool,
         text: Secret<String>,
+        host: Option<String>,
+        depth: u8,
     },
     CancelMessage {
         req: u32,
@@ -373,8 +375,17 @@ pub enum ClientMsg {
         session: Option<SessionId>,
     },
     SetReceive {
-        session: SessionId,
+        session: Option<SessionId>,
+        host: Option<String>,
         on: bool,
+    },
+    Relay {
+        host: String,
+        on: bool,
+    },
+    RelayResult {
+        id: u64,
+        result: Result<u64, String>,
     },
     Query {
         req: u32,
@@ -613,6 +624,14 @@ pub enum MessageState {
     Cancelled,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RemoteMark {
+    pub host: String,
+    pub tab: String,
+    pub out: bool,
+    pub note: String,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct WireMessage {
     pub id: u64,
@@ -624,6 +643,8 @@ pub struct WireMessage {
     pub at_ms: u64,
     pub text: Secret<String>,
     pub answer: Option<Secret<String>>,
+    pub depth: u8,
+    pub remote: Option<RemoteMark>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -776,6 +797,7 @@ pub enum DaemonMsg {
     Ide { session: SessionId, proposal: Option<Box<IdeProposal>> },
     MessageResult { req: u32, result: Result<u64, String> },
     Messages { session: Option<SessionId>, messages: Vec<WireMessage> },
+    Outgoing(Box<WireMessage>),
     Answer { req: u32, answer: crate::query::Answer },
     ProcessEnd { req: u32, result: Result<EndSignal, String> },
 }

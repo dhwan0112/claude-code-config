@@ -183,6 +183,23 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
         ClientMsg::GetEdit { session: id.clone(), id: None },
         ClientMsg::ListSessions,
         ClientMsg::Sync,
+        ClientMsg::Relay { host: "pauli".into(), on: true },
+        ClientMsg::Relay { host: "pauli".into(), on: false },
+        ClientMsg::RelayResult { id: 1, result: Ok(2) },
+        ClientMsg::RelayResult { id: 1, result: Err("pauli: refused".into()) },
+        ClientMsg::SetReceive { session: Some(id.clone()), host: Some("pauli".into()), on: false },
+        ClientMsg::SetReceive { session: None, host: None, on: true },
+        ClientMsg::SetReceive { session: None, host: Some("pauli".into()), on: false },
+        ClientMsg::SendMessage {
+            req: 1,
+            from: Some(id.clone()),
+            from_name: "t1".into(),
+            to: Some("t3".into()),
+            ask: true,
+            text: Secret("hello".into()),
+            host: Some("pauli".into()),
+            depth: 2,
+        },
     ];
     for i in 0..600 {
         let m = &base[i % base.len()];
@@ -202,6 +219,66 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
         poke(&ep, &bytes);
     }
     alive(&ep, &s, "mutated messages");
+    let hostile: Vec<ClientMsg> = vec![
+        ClientMsg::Relay { host: String::new(), on: true },
+        ClientMsg::Relay { host: "-x".into(), on: true },
+        ClientMsg::Relay { host: "a".repeat(100_000), on: true },
+        ClientMsg::Relay { host: "a b\u{1b}".into(), on: false },
+        ClientMsg::RelayResult { id: u64::MAX, result: Ok(u64::MAX) },
+        ClientMsg::RelayResult { id: 0, result: Err("x".repeat(100_000)) },
+        ClientMsg::SetReceive { session: None, host: None, on: false },
+        ClientMsg::SetReceive { session: Some(id.clone()), host: Some("pauli".into()), on: true },
+        ClientMsg::SetReceive { session: None, host: Some("a".repeat(100_000)), on: false },
+        ClientMsg::SetReceive { session: Some("nope".into()), host: None, on: false },
+        ClientMsg::SendMessage {
+            req: 7,
+            from: None,
+            from_name: "x".repeat(100_000),
+            to: None,
+            ask: true,
+            text: Secret(String::new()),
+            host: Some("pauli".into()),
+            depth: u8::MAX,
+        },
+        ClientMsg::SendMessage {
+            req: 8,
+            from: Some("nope".into()),
+            from_name: String::new(),
+            to: Some(String::new()),
+            ask: false,
+            text: Secret("x".repeat(1 << 20)),
+            host: Some("-".into()),
+            depth: 0,
+        },
+        ClientMsg::SendMessage {
+            req: 9,
+            from: None,
+            from_name: "t1".into(),
+            to: Some("t3".into()),
+            ask: false,
+            text: Secret("hi".into()),
+            host: Some("pauli".into()),
+            depth: 1,
+        },
+    ];
+    for (i, m) in hostile.iter().enumerate() {
+        for role in [Role::Control, Role::Observe, Role::Report] {
+            let mut bytes = hello(role, VERSION, MAGIC);
+            bytes.extend(frame(&postcard::to_stdvec(m).unwrap()));
+            bytes.extend(frame(&postcard::to_stdvec(&ClientMsg::Sync).unwrap()));
+            let got = poke(&ep, &bytes);
+            let mut cur = got.as_slice();
+            let mut replies = vec![];
+            while let Ok(r) = read_msg::<DaemonMsg>(&mut cur) {
+                replies.push(r);
+            }
+            assert!(
+                role == Role::Report || replies.iter().any(|r| matches!(r, DaemonMsg::Synced)),
+                "message {i} as {role:?} was answered with {replies:?}"
+            );
+        }
+    }
+    alive(&ep, &s, "hostile messages of the machine-to-machine kind");
     let c = Client::connect(&ep, Role::Control, "sizes").unwrap();
     let h = c.attach(&id, None).unwrap();
     for (cols, rows) in [(0u16, 0u16), (1, 1), (u16::MAX, u16::MAX), (1000, 3)] {

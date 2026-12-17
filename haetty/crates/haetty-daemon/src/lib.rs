@@ -7,7 +7,9 @@ mod procs;
 mod queries;
 pub mod tailnet;
 
-use std::collections::HashMap;
+pub use messages::{HostPolicy, Policy};
+
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -61,6 +63,15 @@ pub fn instance_run_dir(endpoint: &Endpoint, shared: PathBuf) -> PathBuf {
 
 type ClientId = u64;
 
+struct Outgoing {
+    host: String,
+    from: Option<SessionId>,
+    from_name: String,
+    to: Option<String>,
+    ask: bool,
+    text: String,
+}
+
 enum Ev {
     Hello(ClientId, Role, String, Via, Sender<DaemonMsg>),
     Msg(ClientId, ClientMsg),
@@ -83,6 +94,8 @@ struct Sess {
     receive: bool,
     typed: bool,
     delivering: bool,
+    depth: u8,
+    arriving: u8,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
 }
@@ -209,6 +222,10 @@ pub fn run(cfg: Config) -> io::Result<()> {
 }
 
 pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<()> {
+    run_full(cfg, settings, None)
+}
+
+pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option<Policy>) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
@@ -260,6 +277,10 @@ pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<
         queries: queries::Pool::new(cfg.state_dir.clone()),
         ending: procs::Escalation::default(),
         tailnet,
+        policy,
+        relays: Vec::new(),
+        stops: messages::load_stops(&cfg.state_dir.join(messages::STOPS_FILE)),
+        stops_path: cfg.state_dir.join(messages::STOPS_FILE),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -297,6 +318,14 @@ pub fn spawn(cfg: Config) -> std::thread::JoinHandle<io::Result<()>> {
 
 pub fn spawn_with(cfg: Config, settings: Option<tailnet::Provider>) -> std::thread::JoinHandle<io::Result<()>> {
     std::thread::spawn(move || run_with(cfg, settings))
+}
+
+pub fn spawn_full(
+    cfg: Config,
+    settings: Option<tailnet::Provider>,
+    policy: Option<Policy>,
+) -> std::thread::JoinHandle<io::Result<()>> {
+    std::thread::spawn(move || run_full(cfg, settings, policy))
 }
 
 fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<tailnet::Door>) {
@@ -415,6 +444,10 @@ struct Daemon {
     queries: queries::Pool,
     ending: procs::Escalation,
     tailnet: Option<tailnet::Handle>,
+    policy: Option<Policy>,
+    relays: Vec<(String, ClientId)>,
+    stops: BTreeSet<String>,
+    stops_path: PathBuf,
 }
 
 impl Daemon {
@@ -595,6 +628,7 @@ impl Daemon {
                 for ask in self.book.asks_of_client(id) {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
+                self.relay_gone(id);
             }
             Ev::Msg(id, m) => self.message(id, m),
             Ev::Session(sid, e) => self.session_event(sid, e),
@@ -900,10 +934,22 @@ impl Daemon {
                 let messages = self.book.list(session.as_deref());
                 self.reply(c, DaemonMsg::Messages { session, messages });
             }
-            ClientMsg::SendMessage { req, from, from_name, to, ask, text } => {
-                let result = self.send_message(c, messages::New { from, from_name, to, ask, text: text.0 });
+            ClientMsg::SendMessage { req, from, from_name, to, ask, text, host, depth } => {
+                let result = match host {
+                    None => self.send_message(
+                        c,
+                        messages::New { from, from_name, to, ask, text: text.0, depth: 0, remote: None },
+                    ),
+                    Some(h) if self.is_relay(c, &h) => self.receive_remote(&h, from_name, to, ask, depth, text.0),
+                    Some(_) if depth != 0 => {
+                        Err("a message that claims a depth comes only from the relay of its host".to_string())
+                    }
+                    Some(h) => self.send_out(c, Outgoing { host: h, from, from_name, to, ask, text: text.0 }),
+                };
                 self.reply(c, DaemonMsg::MessageResult { req, result });
             }
+            ClientMsg::Relay { host, on } => self.set_relay(c, host, on),
+            ClientMsg::RelayResult { id, result } => self.relay_result(c, id, result),
             ClientMsg::CancelMessage { req, id } => {
                 let result = match self.book.get(id).map(|m| m.state) {
                     None => Err(format!("no message {id}")),
@@ -911,7 +957,14 @@ impl Daemon {
                 };
                 self.reply(c, DaemonMsg::MessageResult { req, result });
             }
-            ClientMsg::SetReceive { session, on } => self.set_receive(&session, on),
+            ClientMsg::SetReceive { session: Some(session), host: None, on } => self.set_receive(&session, on),
+            ClientMsg::SetReceive { session: None, host: Some(_), .. }
+                if self.clients.get(&c).is_some_and(|cl| cl.via.is_remote()) =>
+            {
+                self.denied(c, "SetReceive of a host from another machine")
+            }
+            ClientMsg::SetReceive { session: None, host: Some(host), on } => self.set_receive_host(&host, on),
+            ClientMsg::SetReceive { .. } => self.denied(c, "SetReceive names a session or a host, not both"),
             ClientMsg::Query { req, query } => self.query(c, role, req, query),
             ClientMsg::EndProcess { req, session, origin, pid, start } => {
                 self.end_process(c, req, session, origin, pid, start)
@@ -1185,6 +1238,11 @@ impl Daemon {
         if let (Some(s), Some((busy, turns))) = (self.sessions.get_mut(sid), now) {
             let (was_busy, was_turns) = before.unwrap_or((false, 0));
             if busy && !was_busy {
+                if s.delivering {
+                    s.depth = s.arriving;
+                } else if s.typed {
+                    s.depth = 0;
+                }
                 s.typed = false;
                 s.delivering = false;
             }
@@ -1195,7 +1253,7 @@ impl Daemon {
         self.deliver(sid);
     }
 
-    fn send_message(&mut self, c: ClientId, n: messages::New) -> Result<u64, String> {
+    fn send_message(&mut self, c: ClientId, mut n: messages::New) -> Result<u64, String> {
         if n.text.trim().is_empty() {
             return Err("the message is empty".into());
         }
@@ -1213,10 +1271,16 @@ impl Daemon {
             }
         }
         let (from, to, ask, bytes) = (n.from.clone(), n.to.clone(), n.ask, n.text.len().to_string());
+        n.depth =
+            haetty_cc::msg::sent_depth(from.as_deref().and_then(|f| self.sessions.get(f)).map(|s| s.depth), false);
+        let depth = n.depth;
         let added = self.book.add(n, Some(c), now_ms())?;
         let id = match added {
             messages::Added::Queued(id) | messages::Added::Answered { id, .. } => id,
         };
+        if let messages::Added::Answered { ask, .. } = added {
+            self.raise_asker_depth(ask, depth);
+        }
         let ids = id.to_string();
         let from_s = from.clone().unwrap_or_else(|| "person".into());
         let to_s = to.clone().unwrap_or_else(|| "person".into());
@@ -1242,6 +1306,161 @@ impl Daemon {
             self.deliver(&t);
         }
         Ok(id)
+    }
+
+    fn policy_of(&self, host: &str) -> HostPolicy {
+        self.policy.as_ref().map(|p| p(host)).unwrap_or_default()
+    }
+
+    fn is_relay(&self, c: ClientId, host: &str) -> bool {
+        self.relays.iter().any(|(h, id)| *id == c && h == host)
+    }
+
+    fn set_relay(&mut self, c: ClientId, host: String, on: bool) {
+        if !haetty_cc::msg::valid_name(&host) {
+            self.denied(c, "Relay names a host with letters, digits and . _ @ - only");
+            return;
+        }
+        let was = self.is_relay(c, &host);
+        if on && !was {
+            if self.relays.iter().any(|(h, _)| *h == host) {
+                log::warn!("relay {host}: a second client asked to relay a host that is relayed; refused");
+                self.event("relay_refused", "", &[("host", &host), ("why", "taken")]);
+                self.denied(c, haetty_cc::msg::RELAY_TAKEN);
+                return;
+            }
+            if self.relays.iter().any(|(_, id)| *id == c) {
+                log::warn!("relay {host}: a client that relays another host asked for a second; refused");
+                self.event("relay_refused", "", &[("host", &host), ("why", "one_name")]);
+                self.denied(c, "a client relays one host");
+                return;
+            }
+            self.relays.push((host.clone(), c));
+            self.event("relay", "", &[("host", &host), ("on", "1")]);
+        } else if !on && was {
+            self.relays.retain(|(h, id)| !(*id == c && *h == host));
+            self.event("relay", "", &[("host", &host), ("on", "0")]);
+            self.relay_lost(&host);
+        }
+    }
+
+    fn relay_gone(&mut self, c: ClientId) {
+        let hosts: Vec<String> = self.relays.iter().filter(|(_, id)| *id == c).map(|(h, _)| h.clone()).collect();
+        self.relays.retain(|(_, id)| *id != c);
+        for h in hosts {
+            self.event("relay", "", &[("host", &h), ("on", "0")]);
+            self.relay_lost(&h);
+        }
+    }
+
+    fn relay_lost(&mut self, host: &str) {
+        if self.relays.iter().any(|(h, _)| h == host) {
+            return;
+        }
+        let why = haetty_cc::msg::link_dropped(host);
+        for m in self.book.lose_host(host, &why) {
+            let ids = m.id.to_string();
+            for sid in m.from.iter() {
+                self.event("message_cancelled", sid, &[("id", &ids), ("why", "link_dropped")]);
+                self.marks_changed(sid);
+            }
+        }
+    }
+
+    fn raise_asker_depth(&mut self, ask: u64, arriving: u8) {
+        let asker = self.book.get(ask).and_then(|m| m.from.clone());
+        if let Some(s) = asker.and_then(|a| self.sessions.get_mut(&a)) {
+            s.depth = s.depth.max(arriving);
+        }
+    }
+
+    fn send_out(&mut self, c: ClientId, out: Outgoing) -> Result<u64, String> {
+        let Outgoing { host, from, from_name, to, ask, text } = out;
+        let tab = to.filter(|t| !t.is_empty()).ok_or_else(|| format!("name a tab after {host}:"))?;
+        if text.trim().is_empty() {
+            return Err("the message is empty".into());
+        }
+        if text.len() > haetty_cc::msg::MAX_TEXT {
+            return Err(format!("the message is longer than {} KiB", haetty_cc::msg::MAX_TEXT >> 10));
+        }
+        if let Some(f) = from.as_deref().filter(|f| !self.sessions.contains_key(*f)) {
+            return Err(format!("no session {f}"));
+        }
+        if !self.policy_of(&host).mode.sends() {
+            return Err(format!("messages to {host} are off here (ssh-host.{host}.messages = send or both)"));
+        }
+        let Some(&(_, relay)) = self.relays.iter().find(|(h, _)| *h == host) else {
+            return Err(format!("{host}: not connected (no window holds its link)"));
+        };
+        let depth =
+            haetty_cc::msg::sent_depth(from.as_deref().and_then(|f| self.sessions.get(f)).map(|s| s.depth), true);
+        let bytes = text.len().to_string();
+        let mark = haetty_proto::wire::RemoteMark { host: host.clone(), tab, out: true, note: String::new() };
+        let n = messages::New { from: from.clone(), from_name, to: None, ask, text, depth, remote: Some(mark) };
+        let messages::Added::Queued(id) = self.book.add(n, Some(c), now_ms())? else {
+            return Err("an outgoing message cannot answer".into());
+        };
+        let ids = id.to_string();
+        let kind = if ask { "ask" } else { "message" };
+        if let Some(f) = &from {
+            self.event("message_sent", f, &[("id", &ids), ("to_host", &host), ("kind", kind), ("bytes", &bytes)]);
+            self.marks_changed(f);
+        }
+        let out = self.book.get(id).cloned();
+        let sent = out
+            .zip(self.clients.get(&relay))
+            .is_some_and(|(m, cl)| cl.tx.send(DaemonMsg::Outgoing(Box::new(m))).is_ok());
+        if !sent {
+            let _ = self.book.relayed(id, &host, Err(format!("{host}: not connected (no window holds its link)")));
+        }
+        Ok(id)
+    }
+
+    fn relay_result(&mut self, c: ClientId, id: u64, result: Result<u64, String>) {
+        let Some(host) = self.book.get(id).and_then(|m| m.remote.as_ref()).map(|r| r.host.clone()) else {
+            self.denied(c, "RelayResult for a message that is not outgoing");
+            return;
+        };
+        if !self.is_relay(c, &host) {
+            self.denied(c, "RelayResult from a client that does not relay that host");
+            return;
+        }
+        let ok = result.is_ok();
+        let Ok(m) = self.book.relayed(id, &host, result) else { return };
+        let ids = id.to_string();
+        for sid in m.from.iter() {
+            self.event("message_relayed", sid, &[("id", &ids), ("host", &host), ("ok", if ok { "1" } else { "0" })]);
+            self.marks_changed(sid);
+        }
+    }
+
+    fn receive_remote(
+        &mut self,
+        _host: &str,
+        _tab: String,
+        _to: Option<String>,
+        _ask: bool,
+        _depth: u8,
+        _text: String,
+    ) -> Result<u64, String> {
+        Err("messages from other machines are not taken yet".into())
+    }
+
+    fn set_receive_host(&mut self, host: &str, on: bool) {
+        if !haetty_cc::msg::valid_name(host) {
+            return;
+        }
+        let changed = if on { self.stops.remove(host) } else { self.stops.insert(host.to_string()) };
+        if !changed {
+            return;
+        }
+        if !on {
+            for id in self.book.queued_from(host) {
+                let _ = self.cancel_message(id, "stopped");
+            }
+        }
+        messages::save_stops(&self.stops_path, &self.stops);
+        self.event("messages_host", "", &[("host", host), ("on", if on { "1" } else { "0" })]);
     }
 
     fn cancel_message(&mut self, id: u64, why: &str) -> Result<(), String> {
@@ -1290,8 +1509,9 @@ impl Daemon {
         if haetty_cc::msg::deliverable(s.claude.as_ref().map(|c| &c.info), s.delivering, s.typed, to_self).is_err() {
             return;
         }
-        let (id, text) = (m.id, haetty_cc::msg::delivery_text(m));
+        let (id, text, depth) = (m.id, haetty_cc::msg::delivery_text(m), m.depth);
         let Some(s) = self.sessions.get_mut(sid) else { return };
+        s.arriving = depth;
         s.session.handle.paste(text);
         s.session.handle.write(b"\r".to_vec());
         s.delivering = true;
@@ -1411,6 +1631,12 @@ impl Daemon {
 
     fn create(&mut self, c: ClientId, req: u32, spec: CreateSpec) {
         let id = self.new_id();
+        let inherited_depth = spec
+            .env
+            .iter()
+            .find(|(k, _)| k == haetty_cc::msg::COORDINATOR_ENV)
+            .and_then(|(_, v)| self.sessions.get(v))
+            .map_or(0, |s| s.depth);
         let claude = self.claude_args(&id, &spec);
         let proxy = if claude.is_none() { self.proxy_env(&id, &spec) } else { None };
         let args = claude.as_ref().map_or(&spec.args, |(a, _)| a);
@@ -1507,6 +1733,8 @@ impl Daemon {
                         receive: true,
                         typed: false,
                         delivering: false,
+                        depth: inherited_depth,
+                        arriving: 0,
                         signals: Default::default(),
                         mark_turns: 0,
                     },
@@ -1565,6 +1793,8 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::CancelMessage { .. } => "CancelMessage",
         ClientMsg::GetMessages { .. } => "GetMessages",
         ClientMsg::SetReceive { .. } => "SetReceive",
+        ClientMsg::Relay { .. } => "Relay",
+        ClientMsg::RelayResult { .. } => "RelayResult",
         ClientMsg::Query { .. } => "Query",
         ClientMsg::EndProcess { .. } => "EndProcess",
     }

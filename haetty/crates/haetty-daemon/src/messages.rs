@@ -1,4 +1,5 @@
-use haetty_proto::wire::{MessageMarks, MessageState, Secret, SessionId, WireMessage};
+use haetty_cc::msg::Mode;
+use haetty_proto::wire::{MessageMarks, MessageState, RemoteMark, Secret, SessionId, WireMessage};
 
 const KEEP_FINISHED: usize = 200;
 
@@ -13,12 +14,50 @@ pub struct Book {
     next: u64,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HostPolicy {
+    pub mode: Mode,
+    pub bypass: bool,
+}
+
+pub type Policy = Box<dyn Fn(&str) -> HostPolicy + Send + 'static>;
+
 pub struct New {
     pub from: Option<SessionId>,
     pub from_name: String,
     pub to: Option<SessionId>,
     pub ask: bool,
     pub text: String,
+    pub depth: u8,
+    pub remote: Option<RemoteMark>,
+}
+
+pub const STOPS_FILE: &str = "message-stops";
+
+pub fn load_stops(path: &std::path::Path) -> std::collections::BTreeSet<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn write_atomically(path: &std::path::Path, text: String) {
+    let tmp = path.with_extension("tmp");
+    let done = std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, path));
+    if let Err(e) = done {
+        log::warn!("{}: {e}", path.display());
+    }
+}
+
+pub fn save_stops(path: &std::path::Path, stops: &std::collections::BTreeSet<String>) {
+    write_atomically(path, stops.iter().map(|h| format!("{h}\n")).collect());
+}
+
+fn route(m: &WireMessage) -> Option<&str> {
+    m.remote.as_ref().map(|r| r.host.as_str())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,13 +81,16 @@ impl Book {
             if self.open_ask_of(from).is_some() {
                 return Err(format!("session {from} already waits for an answer"));
             }
-        } else if n.to.is_none() {
+        } else if n.to.is_none() && !n.remote.as_ref().is_some_and(|r| r.out) {
             return Err("a message needs a receiver".into());
         }
         self.next += 1;
         let id = self.next;
+        let incoming_route = n.remote.as_ref().map(|r| r.host.clone());
         let ask_answered = match (&n.to, n.ask) {
-            (Some(to), false) => self.open_ask_of(to),
+            (Some(to), false) => {
+                self.open_ask_of(to).filter(|ask| self.get(*ask).is_some_and(|a| route(a) == incoming_route.as_deref()))
+            }
             _ => None,
         };
         let mut m = WireMessage {
@@ -61,6 +103,8 @@ impl Book {
             at_ms: now_ms,
             text: Secret(n.text),
             answer: None,
+            depth: n.depth,
+            remote: n.remote,
         };
         let added = match ask_answered {
             Some(ask) => {
@@ -98,6 +142,51 @@ impl Book {
 
     pub fn next_for(&self, sid: &str) -> Option<&WireMessage> {
         self.list.iter().map(|e| &e.m).find(|m| m.state == MessageState::Queued && m.to.as_deref() == Some(sid))
+    }
+
+    pub fn relayed(&mut self, id: u64, host: &str, result: Result<u64, String>) -> Result<WireMessage, String> {
+        let e = self
+            .list
+            .iter_mut()
+            .find(|e| {
+                e.m.id == id
+                    && e.m.state == MessageState::Queued
+                    && e.m.remote.as_ref().is_some_and(|r| r.out && r.host == host)
+            })
+            .ok_or(format!("no message {id} waits for the relay of {host}"))?;
+        match result {
+            Ok(_) => e.m.state = MessageState::Delivered,
+            Err(why) => {
+                e.m.state = MessageState::Cancelled;
+                if let Some(r) = e.m.remote.as_mut() {
+                    r.note = why;
+                }
+            }
+        }
+        Ok(e.m.clone())
+    }
+
+    pub fn lose_host(&mut self, host: &str, why: &str) -> Vec<WireMessage> {
+        let mut lost = vec![];
+        for e in self.list.iter_mut() {
+            let waits = e.m.state == MessageState::Queued || open_ask(&e.m);
+            if let (true, Some(r)) = (waits, e.m.remote.as_mut().filter(|r| r.out && r.host == host)) {
+                r.note = why.to_string();
+                e.m.state = MessageState::Cancelled;
+                lost.push(e.m.clone());
+            }
+        }
+        lost
+    }
+
+    pub fn queued_from(&self, host: &str) -> Vec<u64> {
+        self.list
+            .iter()
+            .filter(|e| {
+                e.m.state == MessageState::Queued && e.m.remote.as_ref().is_some_and(|r| !r.out && r.host == host)
+            })
+            .map(|e| e.m.id)
+            .collect()
     }
 
     pub fn delivered(&mut self, id: u64) {
@@ -179,6 +268,24 @@ mod tests {
             to: to.map(str::to_string),
             ask,
             text: text.into(),
+            depth: 0,
+            remote: None,
+        }
+    }
+
+    fn out(from: Option<&str>, host: &str, ask: bool) -> New {
+        New {
+            remote: Some(RemoteMark { host: host.into(), tab: "t3".into(), out: true, note: String::new() }),
+            ..new(from, None, ask, "to the other machine")
+        }
+    }
+
+    fn incoming(host: &str, to: &str, text: &str) -> New {
+        New {
+            from_name: format!("{host}:t3"),
+            depth: 1,
+            remote: Some(RemoteMark { host: host.into(), tab: "t3".into(), out: false, note: String::new() }),
+            ..new(None, Some(to), false, text)
         }
     }
 
@@ -198,6 +305,65 @@ mod tests {
         assert_eq!(b.open_ask_of("w"), None);
         assert_eq!(b.next_for("w"), None, "an answer is not pasted");
         assert!(matches!(b.add(new(Some("c"), Some("w"), false, "later"), None, 4), Ok(Added::Queued(_))));
+    }
+
+    #[test]
+    fn an_outgoing_message_waits_for_the_relay_and_ends_with_its_word() {
+        let mut b = Book::default();
+        assert!(b.add(out(None, "pauli", false), None, 0).is_ok(), "no receiver on this machine is needed");
+        let Ok(Added::Queued(m)) = b.add(out(Some("w"), "pauli", false), None, 0) else { panic!() };
+        assert_eq!(b.next_for("t3"), None, "an outgoing message is never pasted here");
+        assert!(b.relayed(m, "dirac", Ok(1)).is_err(), "only the relay of that host answers for it");
+        assert_eq!(b.relayed(m, "pauli", Ok(7)).unwrap().state, MessageState::Delivered);
+        assert!(b.relayed(m, "pauli", Ok(7)).is_err(), "once");
+        let Ok(Added::Queued(n)) = b.add(out(Some("w"), "pauli", false), None, 0) else { panic!() };
+        let done = b.relayed(n, "pauli", Err("pauli: refused: off".into())).unwrap();
+        assert_eq!(done.state, MessageState::Cancelled);
+        assert_eq!(done.remote.unwrap().note, "pauli: refused: off");
+    }
+
+    #[test]
+    fn a_dropped_link_withdraws_what_waits_on_it() {
+        let mut b = Book::default();
+        let Ok(Added::Queued(wait)) = b.add(out(Some("a"), "pauli", false), None, 0) else { panic!() };
+        let Ok(Added::Queued(ask)) = b.add(out(Some("w"), "pauli", true), Some(2), 0) else { panic!() };
+        b.relayed(ask, "pauli", Ok(1)).unwrap();
+        let Ok(Added::Queued(other)) = b.add(out(Some("c"), "dirac", false), None, 0) else { panic!() };
+        assert_eq!(b.open_ask_of("w"), Some(ask), "sent, and still waits for its answer");
+        let lost = b.lose_host("pauli", "the link to pauli dropped");
+        assert_eq!(lost.iter().map(|m| m.id).collect::<Vec<_>>(), vec![wait, ask]);
+        assert_eq!(b.open_ask_of("w"), None);
+        assert_eq!(b.get(ask).unwrap().remote.as_ref().unwrap().note, "the link to pauli dropped");
+        assert_eq!(b.get(other).unwrap().state, MessageState::Queued, "another host's link is not touched");
+    }
+
+    #[test]
+    fn only_the_host_that_was_asked_answers_the_ask() {
+        let mut b = Book::default();
+        let Ok(Added::Queued(ask)) = b.add(out(Some("w"), "pauli", true), Some(2), 0) else { panic!() };
+        b.relayed(ask, "pauli", Ok(1)).unwrap();
+        assert!(matches!(b.add(incoming("dirac", "w", "not yours"), None, 1), Ok(Added::Queued(_))), "another host");
+        assert!(
+            matches!(b.add(new(Some("c"), Some("w"), false, "local"), None, 2), Ok(Added::Queued(_))),
+            "a local one"
+        );
+        assert_eq!(b.open_ask_of("w"), Some(ask));
+        assert!(matches!(b.add(incoming("pauli", "w", "main"), None, 3), Ok(Added::Answered { .. })));
+        assert_eq!(b.get(ask).unwrap().answer.as_ref().map(|a| a.0.as_str()), Some("main"));
+        assert_eq!(b.open_ask_of("w"), None);
+    }
+
+    #[test]
+    fn what_one_host_sent_can_be_withdrawn_together() {
+        let mut b = Book::default();
+        let Ok(Added::Queued(a)) = b.add(incoming("pauli", "x", "1"), None, 0) else { panic!() };
+        let Ok(Added::Queued(c)) = b.add(incoming("pauli", "y", "2"), None, 0) else { panic!() };
+        let Ok(Added::Queued(d)) = b.add(incoming("dirac", "x", "3"), None, 0) else { panic!() };
+        let Ok(Added::Queued(l)) = b.add(new(None, Some("x"), false, "local"), None, 0) else { panic!() };
+        assert_eq!(b.queued_from("pauli"), vec![a, c]);
+        assert_eq!(b.queued_from("dirac"), vec![d]);
+        assert!(!b.queued_from("pauli").contains(&l));
+        assert_eq!(b.marks("y", true).last_from, "pauli:t3");
     }
 
     #[test]

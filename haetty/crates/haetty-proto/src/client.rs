@@ -54,9 +54,11 @@ struct Shared {
     heard: Mutex<Instant>,
     answers: Mutex<Option<AnswerFn>>,
     awaited: Mutex<Vec<u32>>,
+    outgoing: Mutex<Option<OutgoingFn>>,
 }
 
 type AnswerFn = Box<dyn Fn(u32, crate::query::Answer) + Send>;
+type OutgoingFn = Box<dyn Fn(WireMessage) + Send>;
 
 impl Shared {
     fn send(&self, msg: &ClientMsg) -> io::Result<()> {
@@ -109,6 +111,7 @@ impl Client {
             heard: Mutex::new(Instant::now()),
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
+            outgoing: Mutex::new(None),
         });
         let (rtx, rrx) = unbounded();
         let sh = shared.clone();
@@ -121,7 +124,9 @@ impl Client {
     }
 
     pub fn ping(&self) {
-        while self.replies.try_recv().is_ok() {}
+        if let Ok(_g) = self.request.try_lock() {
+            while self.replies.try_recv().is_ok() {}
+        }
         let _ = self.send(&ClientMsg::ListSessions);
     }
 
@@ -308,18 +313,73 @@ impl Client {
         ask: bool,
         text: &str,
     ) -> io::Result<Result<u64, String>> {
+        self.post(Post { from, from_name, to, ask, text, host: None, depth: 0 })
+    }
+
+    pub fn send_remote(
+        &self,
+        from: Option<&str>,
+        from_name: &str,
+        to: &str,
+        host: &str,
+        ask: bool,
+        text: &str,
+    ) -> io::Result<Result<u64, String>> {
+        self.post(Post { from, from_name, to: Some(to), ask, text, host: Some(host), depth: 0 })
+    }
+
+    fn post(&self, p: Post) -> io::Result<Result<u64, String>> {
         let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
         *g += 1;
         let req = *g;
         self.send(&ClientMsg::SendMessage {
             req,
-            from: from.map(str::to_owned),
-            from_name: from_name.to_owned(),
-            to: to.map(str::to_owned),
-            ask,
-            text: crate::wire::Secret(text.to_owned()),
+            from: p.from.map(str::to_owned),
+            from_name: p.from_name.to_owned(),
+            to: p.to.map(str::to_owned),
+            ask: p.ask,
+            text: crate::wire::Secret(p.text.to_owned()),
+            host: p.host.map(str::to_owned),
+            depth: p.depth,
         })?;
         self.message_result(req)
+    }
+
+    pub fn relay_in(
+        &self,
+        host: &str,
+        tab: &str,
+        to: &str,
+        ask: bool,
+        depth: u8,
+        text: &str,
+    ) -> io::Result<Result<u64, String>> {
+        self.post(Post { from: None, from_name: tab, to: Some(to), ask, text, host: Some(host), depth })
+    }
+
+    pub fn relay(&self, host: &str, on: bool) -> io::Result<()> {
+        if !on {
+            return self.send(&ClientMsg::Relay { host: host.to_owned(), on });
+        }
+        self.confirmed(&ClientMsg::Relay { host: host.to_owned(), on })
+    }
+
+    pub fn relay_result(&self, id: u64, result: Result<u64, String>) -> io::Result<()> {
+        self.confirmed(&ClientMsg::RelayResult { id, result })
+    }
+
+    fn confirmed(&self, msg: &ClientMsg) -> io::Result<()> {
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        self.send(msg)?;
+        self.send(&ClientMsg::Sync)?;
+        self.wait_reply(Duration::from_secs(5), |m| match m {
+            DaemonMsg::Synced => Some(()),
+            _ => None,
+        })
+    }
+
+    pub fn on_outgoing(&self, f: impl Fn(WireMessage) + Send + 'static) {
+        *self.shared.outgoing.lock().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
     }
 
     pub fn cancel_message(&self, id: u64) -> io::Result<Result<u64, String>> {
@@ -348,7 +408,11 @@ impl Client {
     }
 
     pub fn set_receive(&self, session: &str, on: bool) -> io::Result<()> {
-        self.send(&ClientMsg::SetReceive { session: session.to_owned(), on })
+        self.send(&ClientMsg::SetReceive { session: Some(session.to_owned()), host: None, on })
+    }
+
+    pub fn set_receive_host(&self, host: &str, on: bool) -> io::Result<()> {
+        self.send(&ClientMsg::SetReceive { session: None, host: Some(host.to_owned()), on })
     }
 
     pub fn list_sessions(&self) -> io::Result<Vec<SessionInfo>> {
@@ -476,6 +540,12 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
                 }
                 let _ = replies.send(DaemonMsg::NoSession { session });
             }
+            DaemonMsg::Outgoing(m) => {
+                let f = sh.outgoing.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(f) = f.as_ref() {
+                    f(*m);
+                }
+            }
             DaemonMsg::Answer { req, answer } => {
                 let awaited = sh.awaited.lock().unwrap_or_else(|p| p.into_inner()).contains(&req);
                 let f = sh.answers.lock().unwrap_or_else(|p| p.into_inner());
@@ -526,6 +596,7 @@ impl RemoteSession {
             heard: Mutex::new(Instant::now()),
             answers: Mutex::new(None),
             awaited: Mutex::new(Vec::new()),
+            outgoing: Mutex::new(None),
         });
         let (_, events) = unbounded();
         RemoteSession { id: id.to_owned(), handle: RemoteHandle { id: id.to_owned(), shared, pid: None }, events }
@@ -757,6 +828,16 @@ mod daemon_start {
         assert_eq!(arguments(&exe), ["daemon"]);
         haetty_testkit::remove_dir_all(&dir);
     }
+}
+
+struct Post<'a> {
+    from: Option<&'a str>,
+    from_name: &'a str,
+    to: Option<&'a str>,
+    ask: bool,
+    text: &'a str,
+    host: Option<&'a str>,
+    depth: u8,
 }
 
 pub struct Spawned {

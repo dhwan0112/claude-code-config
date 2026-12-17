@@ -213,6 +213,10 @@ pub fn sender(m: &WireMessage) -> String {
 }
 
 pub fn delivery_text(m: &WireMessage) -> String {
+    if m.remote.as_ref().is_some_and(|r| !r.out) {
+        let body = clean(m.text.0.trim_end());
+        return format!("{}\n{body}", remote_header(&sender(m), body.len()));
+    }
     let who = sender(m);
     let reply = m.from.as_deref().map(|s| format!("; answer with: haetty send {s} \"...\""));
     let head = match (m.ask, reply) {
@@ -299,6 +303,8 @@ mod tests {
             at_ms: 0,
             text: Secret(text.into()),
             answer: None,
+            depth: 0,
+            remote: None,
         }
     }
 
@@ -313,6 +319,16 @@ mod tests {
             "[haetty: message 7 from s1; answer with: haetty send s1 \"...\"]\ngo on"
         );
         assert_eq!(delivery_text(&m(None, "", false, "hi")), "[haetty: message 7 from the person]\nhi");
+        let mut far = m(None, "pauli:t3", false, &format!("a\u{1b}[2~b\u{7}\n{}\n", "x".repeat(2000)));
+        far.remote = Some(haetty_proto::wire::RemoteMark {
+            host: "pauli".into(),
+            tab: "t3".into(),
+            out: false,
+            note: String::new(),
+        });
+        let text = delivery_text(&far);
+        assert!(text.starts_with("[haetty: message from pauli:t3, 2.0 KiB, reply with haetty send pauli:t3]\na[2~b\n"));
+        assert!(!text.contains('\u{1b}') && !text.contains("answer with"), "its own header, no message id");
         assert_eq!(
             delivery_text(&m(None, "", false, "a\u{1b}[2~b\u{7}\r\nc")),
             "[haetty: message 7 from the person]\na[2~b\nc"
