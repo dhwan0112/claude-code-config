@@ -740,6 +740,8 @@ pub fn status_row_with(info: Option<&ClaudeInfo>, cols: usize, g: Greys, diff_ke
 pub const GEAR: &str = "\u{2699}\u{fe0e}";
 pub const GEAR_FALLBACK: &str = "\u{2261}";
 
+pub const NARROW_MARK: &str = "\u{2590}";
+
 pub fn status_row_gear(
     info: Option<&ClaudeInfo>,
     cols: usize,
@@ -747,13 +749,22 @@ pub fn status_row_gear(
     diff_key: &str,
     saving: bool,
     gear: bool,
+    narrow: bool,
 ) -> Vec<Cell> {
-    if !gear || cols < 4 {
+    let tail = 2 * usize::from(gear) + 2 * usize::from(narrow);
+    if tail == 0 || cols < tail + 2 {
         return status_row_with(info, cols, g, diff_key, saving);
     }
-    let mut row = status_row_with(info, cols - 2, g, diff_key, saving);
+    let mut row = status_row_with(info, cols - tail, g, diff_key, saving);
     let bg = row.last().and_then(|c| c.bg).unwrap_or(g.bg);
-    row.extend([blank(g.dim, bg), blank(g.dim, bg)]);
+    if narrow {
+        let mut mark = blank(g.dim, bg);
+        mark.text = NARROW_MARK.into();
+        row.extend([mark, blank(g.dim, bg)]);
+    }
+    if gear {
+        row.extend([blank(g.dim, bg), blank(g.dim, bg)]);
+    }
     row
 }
 
@@ -1512,6 +1523,25 @@ mod tests {
         let on = text(&status_row_with(Some(&info), 60, g, "", true));
         assert!(on.contains("◆ saving"), "{on}");
         assert!(!text(&status_row_with(Some(&info), 60, g, "", false)).contains("saving"));
+    }
+
+    #[test]
+    fn the_narrow_mark_sits_dim_beside_the_gear_and_changes_no_width() {
+        let g = Greys::from(FG, BG);
+        let info = ClaudeInfo { context_pct: Some(40.0), busy: true, ..ClaudeInfo::default() };
+        let plain = status_row_gear(Some(&info), 60, g, "", false, true, false);
+        let narrow = status_row_gear(Some(&info), 60, g, "", false, true, true);
+        assert_eq!(plain.len(), 60);
+        assert_eq!(narrow.len(), 60, "the row keeps its width");
+        assert!(!text(&plain).contains(NARROW_MARK));
+        assert_eq!(narrow[56].text, NARROW_MARK, "two cells left of the gear's two");
+        assert_eq!(narrow[56].fg, Some(g.dim), "the existing dim grey");
+        assert!(narrow[57..].iter().all(|c| c.text.is_empty()), "the gear's own cells stay empty");
+        assert_eq!(narrow.iter().filter(|c| c.text == NARROW_MARK).count(), 1);
+        assert!(text(&narrow).contains("ctx"), "the status text stays");
+        let no_gear = status_row_gear(Some(&info), 60, g, "", false, false, true);
+        assert_eq!(no_gear[58].text, NARROW_MARK, "without the gear the mark is at the right edge");
+        assert_eq!(status_row_gear(Some(&info), 5, g, "", false, true, true).len(), 5, "too narrow: no mark");
     }
 
     #[test]

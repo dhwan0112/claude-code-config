@@ -319,6 +319,12 @@ away. Functions stay; what changes is when they are visible.
   own (`HAETTY_UI`: `minimum-contrast` does not change it).
   - Claude Code tabs: always in the status row's last column, also while the row is still blank before Claude Code's
     first report. The row's items end two columns earlier; a long row is cut, the button never moves.
+  - **The narrow mark** (P9, the person's DESIGN §2 change, approved in advance: PQ, the person 2026-11-21 and
+    2026-11-22): while the sidebar is set to dock (`sidebar = auto`, not hidden with Ctrl+Shift+S) but the window is
+    narrower than `sidebar-min-cols` (or leaves the terminal fewer than 40 columns), so it only opens over the
+    terminal, the status row shows a dim `▐` two columns left of the button, in the existing dim grey and no new
+    colour. The row's items then end two columns earlier still. It follows only the window width and the settings,
+    never an event; it is not a button. Reference frame `sidebar-narrow`.
   - Other tabs: no row is reserved. The button is drawn over the last cell of the window only while the pointer is
     near the bottom-right corner (the last 6 columns of the bottom 2 rows) and goes when the pointer leaves or a key
     is typed. Never while the program has asked for mouse reports, nor over the palette, the diff view or the panel.

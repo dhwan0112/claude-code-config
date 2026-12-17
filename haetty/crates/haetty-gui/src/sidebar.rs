@@ -114,6 +114,10 @@ pub fn docked_cols(window_cols: u16, auto: bool, min_cols: u16, width: u16, show
     }
 }
 
+pub fn narrow(window_cols: u16, auto: bool, min_cols: u16, width: u16, shown: bool) -> bool {
+    auto && shown && docked_cols(window_cols, auto, min_cols, width, shown) == 0
+}
+
 pub const SHOWN_DONE: usize = 6;
 
 pub fn short_model(m: &str) -> String {
@@ -854,6 +858,26 @@ mod tests {
         assert_eq!(docked_cols(200, true, 121, 42, false), 0, "hidden by the person");
         assert_eq!(docked_cols(70, true, 60, 42, true), 0, "the terminal keeps 40 columns");
         assert_eq!(docked_cols(100, true, 60, 42, true), 42);
+    }
+
+    #[test]
+    fn the_mark_shows_only_when_the_sidebar_would_dock_in_a_wider_window() {
+        assert!(narrow(120, true, 121, 42, true), "one column short of sidebar-min-cols");
+        assert!(!narrow(121, true, 121, 42, true), "docked: no mark");
+        assert!(!narrow(200, true, 121, 42, true));
+        assert!(narrow(70, true, 60, 42, true), "the terminal keeps 40 columns");
+        assert!(!narrow(100, true, 60, 42, true));
+        for cols in 20..300 {
+            let docked = docked_cols(cols, true, 121, 42, true) > 0;
+            assert_eq!(narrow(cols, true, 121, 42, true), !docked, "{cols} columns");
+        }
+    }
+
+    #[test]
+    fn sidebar_hide_and_a_hidden_sidebar_show_no_mark() {
+        assert!(!narrow(100, false, 121, 42, true), "sidebar = hide");
+        assert!(!narrow(100, true, 121, 42, false), "hidden by the person");
+        assert!(!narrow(100, false, 121, 42, false));
     }
 
     #[test]

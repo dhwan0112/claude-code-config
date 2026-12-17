@@ -958,10 +958,17 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
 
     let s = screen(COLS, ROWS - 1, &["> fix the parser", ""], Some((2, 0)));
     let info = ClaudeInfo { context_pct: Some(12.0), ..Default::default() };
-    let status = ui::status_row_gear(Some(&info), COLS as usize, g, "ctrl+shift+d", false, true);
+    let status = ui::status_row_gear(Some(&info), COLS as usize, g, "ctrl+shift+d", false, true, false);
     out.push((
         "claude-gear-update",
         Compose { status: Some(status), gear: Some(gear(true)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
+    let status = ui::status_row_gear(Some(&info), COLS as usize, g, "ctrl+shift+d", false, true, true);
+    out.push((
+        "sidebar-narrow",
+        Compose { status: Some(status), gear: Some(gear(false)), ..compose(&s) }.build(),
         None,
         None,
     ));

@@ -5,6 +5,10 @@
 - **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while
   text is selected clears the selection and also reaches the program, so one press stops Claude Code. A live setting,
   also in the settings panel and as `--selection-esc`.
+- **A dim mark when the sidebar cannot dock** (DESIGN §2 change, approved in PQ). With the sidebar set to dock but the
+  window narrower than `sidebar-min-cols` (121 columns), a Claude Code tab's status row shows a dim `▐` beside the
+  settings button, so a sidebar that only opens over the terminal is not mistaken for a missing one. It depends only
+  on the window width and the settings; reference frame `sidebar-narrow`.
 
 ## After 0.10.0: Windows fixes from kramers (2026-12-17)
 

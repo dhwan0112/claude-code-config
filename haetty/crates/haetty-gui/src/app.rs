@@ -817,6 +817,16 @@ impl Win {
         ) > 0
     }
 
+    fn sidebar_narrow(&self) -> bool {
+        crate::sidebar::narrow(
+            self.grid.cols,
+            self.cfg.sidebar_auto,
+            self.cfg.sidebar_min_cols,
+            self.panel_width,
+            self.sidebar_shown,
+        )
+    }
+
     fn overlay_cols(&self) -> u16 {
         if self.panel_cols() == 0 && self.sidebar_overlay {
             self.panel_width.min(self.grid.cols.saturating_sub(10))
@@ -2073,7 +2083,16 @@ impl Win {
         let docked = self.panel_cols() as usize;
         let status = (tab.integrated && docked == 0).then(|| {
             let gear = gear_at.is_some();
-            ui::status_row_gear(tab.claude.as_deref(), self.grid.cols as usize, g, &diff_key, self.saving_mode, gear)
+            let narrow = self.sidebar_narrow();
+            ui::status_row_gear(
+                tab.claude.as_deref(),
+                self.grid.cols as usize,
+                g,
+                &diff_key,
+                self.saving_mode,
+                gear,
+                narrow,
+            )
         });
         let pc = docked.max(self.overlay_cols() as usize);
         let area = (self.grid.rows as usize).saturating_sub(self.top() as usize + usize::from(status.is_some()));

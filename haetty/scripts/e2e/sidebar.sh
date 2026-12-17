@@ -136,6 +136,19 @@ shot 7-agent-record
 key Escape
 key ctrl+shift+s
 stop
+for n in 120 121; do
+  rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
+  start --cols $n --rows 30 --restore-tabs false
+  typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
+  c=$(sess cols)
+  if [ $n = 120 ]; then
+    [ "$c" = 120 ] && ok "120 columns: the sidebar is over the terminal, the grid keeps 120" || bad "120 cols" "$c"
+  else
+    [ "$c" = 79 ] && ok "121 columns: the sidebar is docked, the terminal has 79" || bad "121 cols" "$c"
+  fi
+  shot 8-width-$n
+  stop
+done
 rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv $W/claude-args
 ZSH=$(command -v zsh) || bad "zsh" "not installed (the shell integration needs it)"
 mkdir -p $W/zhome/.local/bin; cp $W/bin/claude $W/zhome/.local/bin/claude

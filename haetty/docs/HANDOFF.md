@@ -1,34 +1,34 @@
 # haetty handoff
 
 What the next session needs: the current state, order of stages, PW list, open defects, what the person
-decides. Finished stages and dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
+decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
 ## 1. Current state
 
-- **Version** **`haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; draft by this session
+- **Version `haetty-v0.9.0` = `4abb43c`** (protocol 27, published by the person 2026-12-12; draft by this session
   at their request, signature theirs: [history/2026-12-12-r4r5.md](history/2026-12-12-r4r5.md)).
   It needs glibc 2.43: not pauli. B29 builds (2026-12-13) need 2.35 at most (design/16 item 29). `main` after it: the PW5 merge, RULES #151, R6, R7.
 - **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
   2026-12-13 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
   0.8.0-e47b335eb44c`). The windows open then and their daemon stay 0.8.0 until all close
   ([history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
-- **Pushed commits that fail the gate:** PW5's branch, 34 commits on Linux (merged 2026-12-12; fixed by `16fcf47`,
+- **Pushed commits that fail the gate:** PW5's branch, 34 Linux commits (merged 2026-12-12; fixed by `16fcf47`,
   `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
-  Windows" (`toolset.rs`; fixed `84572a0`); check-range did not run that step then (RULES #143 since `3d03df0`).
+  Windows" (`toolset.rs`; fixed `84572a0`); check-range skipped it then (RULES #143 since `3d03df0`).
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
   values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
 
 ## Next session
 
-Every stage report names the point(s) of [NORTH-STAR.md](NORTH-STAR.md) it moves; the person's stage text is in
+Each stage report names the point(s) of [NORTH-STAR.md](NORTH-STAR.md) it moves; the person's text is in
 [STAGES.md](STAGES.md) (the stage at hand only). Roles: kramers (Linux) develops and alone merges into `main`; the Windows PC develops and checks on `windows/<date>-<stage>` branches it pushes (no WSL there), and kramers
 runs the Linux gate, check-range and `run-all` on such a branch and merges it, never rewriting its history (the
 person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work, adds a PW line). After
 `/clear` the person says "next stage".
 
 Stages:
-- **Done:** every stage up to TS, then D29 (fixes: remote install's glibc check, `wait worker --host`'s version
+- **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0 candidate `2e20dfb`, not tagged: [waiting-for-person.md](waiting-for-person.md) item 1), NC (no comments in code, hooks off; 2026-12-16) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -78,6 +78,7 @@ Stages:
   - FL: frames `fleet-list`, `fleet-waiting`, `fleet-as-of`, `fleet-folded`, see [its record](history/2026-12-16-fl.md).
   - R8: frames `message-log-remote`, `palette-message-hosts`; relay over named pipes; PowerShell e2e twin.
   - AD: frames `dispatch-log`, `dispatch-palette`, `fleet-not-now`.
+  - P9: frame `sidebar-narrow`.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.
