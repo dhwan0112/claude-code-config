@@ -100,4 +100,20 @@ stage in `docs/history/`.
      keep the count in the soak; 13 as proposed.
    - Follows: each "build it" becomes a line of section A for kramers; each "document" a README and CHANGELOG line.
      Nothing else in sections A and B waits for these.
-
+9. **Windows: the window that opened from Start was the build's copy** (2026-12-17, `history/2026-12-17-windows-install.md`).
+   - Seen: on 2026-12-17 the open haetty window (PID 158448) runs
+     `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`, started
+     by `sihost.exe`, not `Programs\haetty\current\haetty.exe`; its daemon is the installed one. That is why the
+     sidebar warned and the first tab opened in `System32` (both fixed for any start). While it runs, that file
+     is in use: a new `install-stable.ps1` build into the same `stable-install` cache cannot replace it.
+   - Needed (1): close that window and open haetty again from the Start menu, then in PowerShell
+     `Get-Process haetty | Select-Object Id, Path`. Follows: `current\haetty.exe` means the shortcut works and the
+     deps copy came from somewhere else (Start's recent list or the taskbar); the deps path again means Start
+     itself launches it.
+   - Needed (2), a decision: give `install-stable.ps1`'s shortcut the window's AppUserModelID
+     (`System.AppUserModel.ID` = `product::app_id()`, `io.github.dhwan0112.haetty` for the stable instance), so Windows ties the window
+     to the shortcut and not to the program it last saw. Recommended if (1) shows the deps path again. Other
+     option: leave it. Follows: a `.ps1` change on a Windows branch, checked with `-Prefix` in a test folder.
+   - Needed (3), yours: your user PATH (registry) repeats the machine PATH from `C:\Python314\Scripts\` to
+     `Cloudflare WARP\`. haetty's tabs now get each entry once; other programs still get them twice. Removing the
+     copy from the user PATH (System Properties → Environment Variables) is your choice; nothing here changes it.

@@ -1,5 +1,19 @@
 # Changelog
 
+## After 0.10.0: the first Windows install's defects (2026-12-17)
+
+- **haetty's `--settings` now comes before Claude Code's other arguments** (Windows and Linux). Claude Code 2.1.351
+  refuses a `--settings` after a prompt, so `claude "a prompt"` typed in a haetty tab, and every orchestrator worker,
+  did not start. A `--` of the user's and what follows it stay last (before, haetty's `--settings` went after it and
+  was read as text). The user's own `--settings` is still merged.
+- **Windows: the sidebar no longer says "claude: haetty-headless.exe is missing" while the proxy works.** It now
+  looks at the daemon's proxy folder instead of beside the window's own program.
+- **Windows: a window started in the system folder opens its first tab in the home folder** (`%USERPROFILE%`), not
+  `C:\Windows\System32`.
+- **A tab's `PATH` gets each entry once, in its first place** (Windows: without ASCII case and a trailing `\`).
+- Windows: verified by unit and integration tests on the Windows PC; not in a window. Linux: unverified (kramers'
+  merge). Record: `docs/history/2026-12-17-windows-install.md`.
+
 ## After 0.10.0: P9 (2026-12-16)
 
 - **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while

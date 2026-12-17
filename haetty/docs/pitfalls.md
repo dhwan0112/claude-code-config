@@ -58,6 +58,9 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - Claude Code may stop idle background shells when memory runs low (seen on Windows too, against its docs, U3): keep long runs outside Claude Code.
 - Replacing a running daemon's binary file in place: since P2b the hooks use the file now at that path (a new build there may speak another protocol than the running daemon); still start a new build beside, never `mv` over a running one (P13, history/2026-11-19-pm.md).
 - Claude Code with `blockReadsOutsideWorkingDirectories` asks before any Read outside its folders: briefs, test output and frame dumps a worker must open belong inside its worktree (PM).
+- On the Windows PC `tools/hooks/pre-commit` waits until killed: `tools/heavy.sh` needs `flock`, which Git Bash lacks; run its checks under `tools\heavy.ps1` (2026-12-17-windows-install).
+- A haetty window started from a build's `target-*\...\dist\deps` copy has no `haetty-headless.exe` beside it and may start in `System32`: read the window's image path (`Get-Process -Id PID`) before judging an install.
+- A Windows test fake made from a copy of `powershell.exe` with `-File script` refuses a leading `--settings`: use a compiled launcher (`haetty_testkit::fake::named`).
 - In a tab of a daemon older than PI, `haetty` and `claude` are not the proxy's when `.zshrc` puts `~/.local/bin` first; call `$HAETTY_PROXY_DIR/haetty` there (P2b; the shell integration fixes it from PI on).
 - `script -c CMD` runs `$SHELL -c CMD`: dash drops `BASH_FUNC_…%%` variables (haetty's bash hook) and a zsh `$SHELL` reads haetty's `.zshenv` first in a non-interactive shell; test shells as the tab's own program (PI).
 - `haetty …` with a non-zero exit prints its line on stderr: an e2e check of that line captures `2>&1` (P2b).
