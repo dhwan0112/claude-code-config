@@ -16,8 +16,18 @@ struct Server {
 
 impl Server {
     fn start(dir: &std::path::Path, ep: &haetty_proto::paths::Endpoint) -> Server {
+        Server::start_with(dir, ep, &[])
+    }
+
+    fn start_with(dir: &std::path::Path, ep: &haetty_proto::paths::Endpoint, extra: &[&str]) -> Server {
         let mut c = Command::new(bin());
         c.arg("mcp")
+            .args(extra)
+            .env_remove("SSH_CONNECTION")
+            .env_remove("SSH_CLIENT")
+            .env_remove("SSH_TTY")
+            .env("HOME", dir.join("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("HAETTY_INSTANCE", "dev")
             .env("HAETTY_SOCKET", &ep.0)
             .env("HAETTY_STATE_DIR", dir.join("state"))
@@ -427,4 +437,318 @@ fn install_shows_claude_codes_command_and_runs_it_after_enter_on_windows() {
     let (code, out) = run(&["install", "--scope", "everywhere"], "");
     assert!(code == Some(2) && out.contains("usage: haetty mcp"), "{out}");
     haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+mod tasks {
+    use super::*;
+    use haetty_proto::wire::{Origin, SessionState};
+    use std::path::{Path, PathBuf};
+
+    fn git(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("HOME", dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+
+    fn repo(dir: &Path, name: &str) -> PathBuf {
+        let r = dir.join(name);
+        std::fs::create_dir_all(&r).unwrap();
+        git(&r, &["init", "-q", "-b", "main"]);
+        std::fs::write(r.join("a.txt"), "a\n").unwrap();
+        git(&r, &["add", "a.txt"]);
+        git(&r, &["commit", "-q", "-m", "first"]);
+        std::fs::canonicalize(&r).unwrap()
+    }
+
+    fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let marker = dir.join("claude-started.txt");
+        let fake = dir.join("bin/claude");
+        std::fs::write(&fake, format!("#!/bin/sh\necho started > '{}'\nexec sleep 60\n", marker.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (fake, marker)
+    }
+
+    fn settings(dir: &Path, lines: &[String]) {
+        std::fs::create_dir_all(dir.join("config")).unwrap();
+        std::fs::write(dir.join("config/config"), lines.join("\n") + "\n").unwrap();
+    }
+
+    struct Rig {
+        dir: PathBuf,
+        ep: haetty_proto::paths::Endpoint,
+        _d: TestDaemon,
+        marker: PathBuf,
+        repo: PathBuf,
+    }
+
+    fn rig(name: &str, worker_extra: &str, more: &[&str]) -> Rig {
+        let dir = haetty_testkit::run_dir(name);
+        let ep = endpoint(&dir, name);
+        let d = daemon(&dir, &ep);
+        let (fake, marker) = fake_claude(&dir);
+        let repo = repo(&dir, "repo");
+        let mut lines = vec![
+            format!("mcp-task-repos = {}", repo.display()),
+            format!("worker-command = {}{worker_extra}", fake.display()),
+        ];
+        lines.extend(more.iter().map(|m| m.to_string()));
+        settings(&dir, &lines);
+        assert!(connect(&ep, "test-control").sync(Duration::from_secs(5)));
+        Rig { dir, ep, _d: d, marker, repo }
+    }
+
+    fn init(s: &mut Server) {
+        s.ask(1, "initialize", r#"{"protocolVersion":"2025-06-18"}"#);
+        s.send(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
+    }
+
+    fn brief_args(repo: &Path, brief: &str) -> String {
+        format!(r#"{{"repo":"{}","brief":"{brief}"}}"#, repo.display())
+    }
+
+    fn held(ep: &haetty_proto::paths::Endpoint) -> Vec<haetty_proto::wire::SessionInfo> {
+        connect(ep, "test-list")
+            .list_sessions()
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.state == SessionState::Held)
+            .collect()
+    }
+
+    #[test]
+    fn no_task_tool_without_the_flag() {
+        let r = rig("mcp-task-off", "", &[]);
+        let mut s = Server::start(&r.dir, &r.ep);
+        init(&mut s);
+        let list = s.ask(2, "tools/list", "{}");
+        let names: Vec<&str> = list
+            .at(&["result", "tools"])
+            .and_then(Json::arr)
+            .unwrap()
+            .iter()
+            .filter_map(|t| t.get("name").and_then(Json::str))
+            .collect();
+        assert!(!names.contains(&"task_new"), "{names:?}");
+        let j = s.ask(3, "tools/call", &format!(r#"{{"name":"task_new","arguments":{}}}"#, brief_args(&r.repo, "x")));
+        assert_eq!(Server::error_code(&j), Some(-32602.0), "{j}");
+        assert!(held(&r.ep).is_empty() && !r.dir.join("repo-tasks").exists());
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn a_repo_not_listed_is_refused() {
+        let r = rig("mcp-task-repo", "", &[]);
+        let other = repo(&r.dir, "other");
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let list = s.ask(2, "tools/list", "{}");
+        let tool = list
+            .at(&["result", "tools"])
+            .and_then(Json::arr)
+            .unwrap()
+            .iter()
+            .find(|t| t.get("name").and_then(Json::str) == Some("task_new"))
+            .expect("the tool with the flag")
+            .clone();
+        assert_eq!(tool.at(&["annotations", "readOnlyHint"]).and_then(Json::bool), Some(false), "{tool}");
+        for (id, asked) in [(3, other.clone()), (4, r.repo.join("sub")), (5, r.dir.join("nowhere"))] {
+            std::fs::create_dir_all(r.repo.join("sub")).unwrap();
+            let (text, failed) = s.tool(id, "task_new", &brief_args(&asked, "do it"));
+            assert!(failed, "{asked:?}: {text}");
+            assert!(!text.contains(&other.display().to_string()) || text.contains("not a repository listed"), "{text}");
+        }
+        let (text, _) = s.tool(6, "task_new", &brief_args(&other, "do it"));
+        assert!(text.contains("not a repository listed in mcp-task-repos"), "{text}");
+        assert!(held(&r.ep).is_empty(), "no session was made");
+        assert!(!r.dir.join("other-tasks").exists() && !r.dir.join("repo-tasks").exists(), "no worktree was made");
+        assert!(
+            !r.dir.join("state/tasks").exists() || std::fs::read_dir(r.dir.join("state/tasks")).unwrap().count() == 0
+        );
+        settings(&r.dir, &[]);
+        let (text, failed) = s.tool(7, "task_new", &brief_args(&r.repo, "do it"));
+        assert!(failed && text.contains("not a repository listed in mcp-task-repos"), "{text}");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn a_held_worker_runs_no_claude_until_a_control_start() {
+        let r = rig("mcp-task-held", "", &[]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, "# Fix the parser\\nDone when tests pass."));
+        assert!(!failed, "{text}");
+        let j = Json::parse(&text).unwrap();
+        assert_eq!(j.get("state").and_then(Json::str), Some("held"));
+        let session = j.get("session").and_then(Json::str).unwrap().to_string();
+        let file = std::fs::read_to_string(r.dir.join("state/tasks/t1.task")).unwrap();
+        assert!(file.contains("by=rakazo\n") && file.contains("title=Fix the parser\n"), "{file}");
+        assert!(Path::new(j.get("worktree").and_then(Json::str).unwrap()).exists());
+        let ctl = connect(&r.ep, "test-control");
+        let info = ctl.list_sessions().unwrap().into_iter().find(|i| i.id == session).unwrap();
+        assert_eq!((info.state, info.pid), (SessionState::Held, None));
+        std::thread::sleep(Duration::from_millis(1200));
+        assert!(!r.marker.exists(), "no claude ran while held");
+        ctl.start_held(&session, Origin::Human).unwrap();
+        let end = Instant::now() + Duration::from_secs(10);
+        while !r.marker.exists() {
+            assert!(Instant::now() < end, "claude did not start after the Control start");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(
+            ctl.list_sessions().unwrap().into_iter().find(|i| i.id == session).unwrap().state,
+            SessionState::Running
+        );
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn the_fourth_open_task_is_refused() {
+        let r = rig("mcp-task-four", "", &[]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        for i in 0..3 {
+            let (text, failed) = s.tool(2 + i, "task_new", &brief_args(&r.repo, &format!("job {i}")));
+            assert!(!failed, "{text}");
+        }
+        let (text, failed) = s.tool(9, "task_new", &brief_args(&r.repo, "job 3"));
+        assert!(failed && text.contains("at most 3"), "{text}");
+        assert_eq!(held(&r.ep).len(), 3);
+        assert_eq!(std::fs::read_dir(r.dir.join("repo-tasks")).unwrap().count(), 3, "no fourth worktree");
+        assert!(!r.marker.exists());
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn a_brief_over_16_kib_is_refused() {
+        let r = rig("mcp-task-size", "", &[]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, &"x".repeat(16 * 1024 + 1)));
+        assert!(failed && text.contains("at most 16 KiB"), "{}", &text[..text.len().min(200)]);
+        assert!(held(&r.ep).is_empty() && !r.dir.join("repo-tasks").exists());
+        let (text, failed) = s.tool(3, "task_new", &brief_args(&r.repo, &"x".repeat(16 * 1024)));
+        assert!(!failed, "exactly 16 KiB is taken: {text}");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn at_once_stays_held_when_the_worker_command_bypasses() {
+        let r = rig("mcp-task-bypass", " --dangerously-skip-permissions", &["mcp-task-start = at-once"]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, "job"));
+        assert!(!failed, "{text}");
+        let j = Json::parse(&text).unwrap();
+        assert_eq!(j.get("state").and_then(Json::str), Some("held"));
+        assert!(j.get("start").and_then(Json::str).unwrap().contains("ignored"), "{text}");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(held(&r.ep).len(), 1);
+        assert!(!r.marker.exists(), "no claude ran");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn one_refusal_text_for_every_reason_a_repo_is_not_taken() {
+        let r = rig("mcp-task-same", "", &[]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let plain_file = r.dir.join("file.txt");
+        std::fs::write(&plain_file, "x").unwrap();
+        let folder = r.dir.join("not-git");
+        std::fs::create_dir_all(&folder).unwrap();
+        let other = repo(&r.dir, "other");
+        let mut texts = vec![];
+        for (i, asked) in [plain_file, folder, other, r.dir.join("missing")].iter().enumerate() {
+            let (text, failed) = s.tool(2 + i as u64, "task_new", &brief_args(asked, "job"));
+            assert!(failed, "{text}");
+            texts.push(text.replace(&asked.display().to_string(), "PATH"));
+        }
+        assert!(texts.iter().all(|t| *t == texts[0]), "{texts:?}");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn a_brief_with_a_nul_or_a_control_character_is_refused_before_anything_is_made() {
+        let r = rig("mcp-task-nul", "", &[]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        for (i, bad) in ["a\\u0000b", "a\\u001b[2Jb", "a\\rb", "a\\u202eb"].iter().enumerate() {
+            let (text, failed) = s.tool(2 + i as u64, "task_new", &brief_args(&r.repo, bad));
+            assert!(failed && text.contains("control characters"), "{bad}: {text}");
+        }
+        assert!(held(&r.ep).is_empty() && !r.dir.join("repo-tasks").exists());
+        assert!(
+            !r.dir.join("state/tasks").exists() || std::fs::read_dir(r.dir.join("state/tasks")).unwrap().count() == 0
+        );
+        let (text, failed) = s.tool(9, "task_new", &brief_args(&r.repo, "line one\\n\\tline two"));
+        assert!(!failed, "newline and tab are fine: {text}");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn at_once_starts_nothing_the_server_does_and_says_who_does() {
+        let r = rig("mcp-task-once", "", &["mcp-task-start = at-once"]);
+        let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+        init(&mut s);
+        let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, "job"));
+        assert!(!failed, "{text}");
+        assert!(text.contains("the person's window starts it"), "{text}");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(held(&r.ep).len(), 1, "the tool's own process started nothing");
+        assert!(!r.marker.exists());
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
+
+    #[test]
+    fn at_once_stays_held_for_every_permission_option_that_changes_the_questions() {
+        for (i, extra) in [
+            " --permission-mode acceptEdits",
+            " --allow-dangerously-skip-permissions",
+            " --settings /x/y.json",
+            " --allowedTools Bash",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let r = rig(&format!("mcp-task-opt{i}"), extra, &["mcp-task-start = at-once"]);
+            let mut s = Server::start_with(&r.dir, &r.ep, &["--tasks", "rakazo"]);
+            init(&mut s);
+            let (text, failed) = s.tool(2, "task_new", &brief_args(&r.repo, "job"));
+            assert!(!failed && text.contains("ignored"), "{extra}: {text}");
+            haetty_testkit::remove_dir_all(&r.dir);
+        }
+    }
+
+    #[test]
+    fn a_tasks_server_is_not_served_when_an_ssh_login_moved_its_folders() {
+        let r = rig("mcp-task-ssh", "", &[]);
+        let out = Command::new(bin())
+            .args(["mcp", "--tasks", "rakazo"])
+            .env("HAETTY_INSTANCE", "dev")
+            .env("HAETTY_SOCKET", &r.ep.0)
+            .env("HAETTY_STATE_DIR", r.dir.join("state"))
+            .env("HAETTY_CONFIG_DIR", r.dir.join("config"))
+            .env("SSH_CONNECTION", "1.2.3.4 5 6.7.8.9 22")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        assert!(out.stdout.is_empty());
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("HAETTY_CONFIG_DIR") && err.contains("restrict"), "{err}");
+        haetty_testkit::remove_dir_all(&r.dir);
+    }
 }

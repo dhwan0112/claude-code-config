@@ -110,7 +110,63 @@ fn git(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     gitview::run_git(top, args, Instant::now() + Duration::from_secs(10))
 }
 
+const LOCK_STALE: Duration = Duration::from_secs(60);
+const LOCK_WAIT: Duration = Duration::from_secs(15);
+
+pub struct Lock(PathBuf);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+pub fn lock(dir: &Path) -> Result<Lock, String> {
+    use std::io::Write as _;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join(".lock");
+    let end = Instant::now() + LOCK_WAIT;
+    loop {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                let _ = writeln!(f, "{}", std::process::id());
+                return Ok(Lock(path));
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                let old = std::fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age > LOCK_STALE);
+                if old {
+                    let _ = std::fs::remove_file(&path);
+                } else if Instant::now() >= end {
+                    return Err("another task is being made: try again".into());
+                } else {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+pub fn open_by_tools(dir: &Path) -> usize {
+    load_all(dir).iter().filter(|t| !t.by.is_empty() && Path::new(&t.worktree).exists()).count()
+}
+
 pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<Task, String> {
+    create_by(dir, draft, repo_dir, base, "", None)
+}
+
+pub fn create_by(
+    dir: &Path,
+    draft: &Draft,
+    repo_dir: &str,
+    base: &str,
+    by: &str,
+    limit: Option<usize>,
+) -> Result<Task, String> {
     let title = draft.title.trim();
     if title.is_empty() {
         return Err("a task needs a title".into());
@@ -124,6 +180,13 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
     }
     git(&top, &["rev-parse", "--verify", "-q", &format!("{base}^{{commit}}")])
         .map_err(|_| format!("{base}: not a branch or commit of {}", top.display()))?;
+    let _lock = lock(dir)?;
+    if let Some(n) = limit {
+        let open = open_by_tools(dir);
+        if open >= n {
+            return Err(format!("{open} tasks made from outside are still open: at most {n}"));
+        }
+    }
     let id = next_id(dir);
     let slug = orch::slug(title);
     let branch = format!("task/{id}-{slug}");
@@ -159,12 +222,75 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
         session: String::new(),
         parent: String::new(),
         lesson: String::new(),
-        by: String::new(),
+        by: by.to_string(),
     };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(&t.briefing, briefing_text(&t)).map_err(|e| e.to_string())?;
     save(dir, &t).map_err(|e| e.to_string())?;
     Ok(t)
+}
+
+pub fn remove_with_branch(dir: &Path, t: &Task) {
+    if remove(dir, t).is_ok() {
+        let _ = git(Path::new(&t.repo), &["branch", "-d", &t.branch]);
+    }
+}
+
+pub fn is_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{ad}'
+            | '\u{600}'..='\u{605}'
+            | '\u{61c}'
+            | '\u{6dd}'
+            | '\u{70f}'
+            | '\u{890}'..='\u{891}'
+            | '\u{8e2}'
+            | '\u{180e}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206f}'
+            | '\u{feff}'
+            | '\u{fff9}'..='\u{fffb}'
+            | '\u{110bd}'
+            | '\u{110cd}'
+            | '\u{13430}'..='\u{1343f}'
+            | '\u{1bca0}'..='\u{1bca3}'
+            | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0001}'
+            | '\u{e0020}'..='\u{e007f}'
+    )
+}
+
+pub fn plain(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control() && !is_format(*c)).collect()
+}
+
+pub fn at_once_allowed(program: &str, args: &[String]) -> bool {
+    let plain = Path::new(program).file_stem().is_some_and(|n| n == "claude");
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let (name, value) = match a.split_once('=') {
+            Some((n, v)) => (n, Some(v.to_string())),
+            None => (a.as_str(), None),
+        };
+        match name {
+            "--dangerously-skip-permissions"
+            | "--allow-dangerously-skip-permissions"
+            | "--settings"
+            | "--allowedTools"
+            | "--allowed-tools" => return false,
+            "--permission-mode" => {
+                let v = value.or_else(|| it.next().cloned());
+                if !v.is_some_and(|v| v == "default" || v == "plan") {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    plain
 }
 
 pub fn remove(dir: &Path, t: &Task) -> Result<(), String> {
@@ -215,6 +341,80 @@ mod tests {
         let old = parse("id=t3\ntitle=Old\nworktree=/w\n").unwrap();
         assert_eq!((old.scope.as_str(), old.model.as_str(), old.briefing.as_str()), ("", "", ""));
         assert_eq!(old.by, "", "a task file from before D1 has no sender");
+    }
+
+    #[test]
+    fn an_outside_title_loses_control_and_format_characters() {
+        assert_eq!(plain("Fix\u{202e}the\u{200b} parser\u{0}\u{feff}\n"), "Fixthe parser");
+        assert_eq!(plain("held \u{2066}· by x\u{2069}"), "held · by x");
+        assert_eq!(plain("한글 title"), "한글 title");
+    }
+
+    #[test]
+    fn at_once_only_for_the_plain_claude_with_no_permission_flags() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(at_once_allowed("claude", &a(&["--model", "opus"])));
+        assert!(at_once_allowed("/usr/bin/claude", &a(&["--permission-mode", "plan"])));
+        assert!(at_once_allowed("claude", &a(&["--permission-mode=default"])));
+        for bad in [
+            &["--dangerously-skip-permissions"][..],
+            &["--allow-dangerously-skip-permissions"],
+            &["--permission-mode", "bypassPermissions"],
+            &["--permission-mode=acceptEdits"],
+            &["--permission-mode", "auto"],
+            &["--permission-mode"],
+            &["--settings", "/x.json"],
+            &["--settings=/x.json"],
+            &["--allowedTools", "Bash"],
+            &["--allowed-tools=Bash"],
+        ] {
+            assert!(!at_once_allowed("claude", &a(bad)), "{bad:?}");
+        }
+        assert!(!at_once_allowed("/opt/wrapper", &[]) && !at_once_allowed("claude-wrapper", &[]));
+    }
+
+    #[test]
+    fn creators_in_parallel_get_distinct_ids_and_the_limit_holds() {
+        let Some(r) = repo("tasks-lock") else { return };
+        std::fs::write(r.join("a.txt"), "a\n").unwrap();
+        assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "one"]));
+        let dir = r.parent().unwrap().join("tasks");
+        let top = r.to_string_lossy().into_owned();
+        let draft = |n: usize| Draft { title: format!("job {n}"), ..Default::default() };
+        let made: Vec<Task> = std::thread::scope(|s| {
+            let hs: Vec<_> = (0..2)
+                .map(|n| {
+                    let (dir, top, d) = (&dir, &top, draft(n));
+                    s.spawn(move || create_by(dir, &d, top, "main", "bot", Some(3)).unwrap())
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_ne!(made[0].id, made[1].id);
+        assert!(made.iter().all(|t| t.by == "bot"));
+        assert!(load_all(&dir).iter().all(|t| t.by == "bot"), "every record was written with its sender");
+        create_by(&dir, &draft(2), &top, "main", "bot", Some(3)).unwrap();
+        let err = create_by(&dir, &draft(3), &top, "main", "bot", Some(3)).unwrap_err();
+        assert!(err.contains("at most 3"), "{err}");
+        assert!(!dir.join(".lock").exists(), "the lock is released");
+        let own = create(&dir, &draft(4), &top, "main").unwrap();
+        assert_eq!(own.by, "");
+        remove_with_branch(&dir, &own);
+        assert!(git(&r, &["rev-parse", "--verify", "-q", &format!("refs/heads/{}", own.branch)]).is_err());
+        assert!(!Path::new(&own.worktree).exists());
+    }
+
+    #[test]
+    fn a_stale_lock_is_taken_over() {
+        let dir = haetty_testkit::run_dir("tasks-stale").join("tasks");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join(".lock");
+        std::fs::write(&p, "1\n").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(600);
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(old).unwrap();
+        let l = lock(&dir).unwrap();
+        drop(l);
+        assert!(!p.exists());
     }
 
     #[cfg(windows)]

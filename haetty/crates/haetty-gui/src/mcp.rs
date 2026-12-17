@@ -77,7 +77,15 @@ pub const TOOLS: &[Tool] = &[
 
 pub type Out = Arc<Mutex<Box<dyn Write + Send>>>;
 
-pub fn main() -> i32 {
+pub fn main(tasks: Option<String>) -> i32 {
+    if let Some(name) = tasks {
+        let has = |n: &str| std::env::var_os(n).is_some();
+        if let Some(line) = crate::mcptask::environment_refusal(has) {
+            eprintln!("{line}");
+            return 1;
+        }
+        crate::mcptask::enable(name);
+    }
     let out: Out = Arc::new(Mutex::new(Box::new(std::io::stdout())));
     serve(&mut std::io::stdin().lock(), &out);
     0
@@ -235,7 +243,10 @@ fn handle(text: &str, out: &Out, calls: &Arc<Calls>) {
     let answer = match method {
         "initialize" => response(id, initialize(&params)),
         "ping" => response(id, Json::Obj(vec![])),
-        "tools/list" => response(id, obj([("tools", Json::Arr(TOOLS.iter().map(tool_json).collect()))])),
+        "tools/list" => response(
+            id,
+            obj([("tools", Json::Arr(TOOLS.iter().chain(crate::mcptask::tool()).map(tool_json).collect()))]),
+        ),
         "tools/call" => return call(id, &params, out, calls),
         _ => error(id, -32601, &format!("method not found: {method}")),
     };
@@ -251,7 +262,10 @@ fn initialize(params: &Json) -> Json {
         ("serverInfo", obj([("name", s("haetty")), ("version", s(env!("HAETTY_BUILD_VERSION")))])),
         (
             "instructions",
-            s("Read-only view of the haetty terminal: only tabs the person allows observing. Nothing here types into a tab or answers a permission question."),
+            s(format!(
+                "Read-only view of the haetty terminal: only tabs the person allows observing. Nothing here types into a tab or answers a permission question.{}",
+                if crate::mcptask::enabled().is_some() { crate::mcptask::instructions() } else { "" }
+            )),
         ),
     ])
 }
@@ -261,7 +275,10 @@ fn tool_json(t: &Tool) -> Json {
         ("name", s(t.name)),
         ("description", s(t.about)),
         ("inputSchema", Json::parse(t.schema).unwrap_or(Json::Null)),
-        ("annotations", obj([("readOnlyHint", Json::Bool(true)), ("openWorldHint", Json::Bool(false))])),
+        (
+            "annotations",
+            obj([("readOnlyHint", Json::Bool(t.name != "task_new")), ("openWorldHint", Json::Bool(false))]),
+        ),
     ])
 }
 
@@ -269,7 +286,7 @@ fn call(id: Json, params: &Json, out: &Out, calls: &Arc<Calls>) {
     let Some(name) = params.get("name").and_then(Json::str) else {
         return send(out, &error(id, -32602, "tools/call needs a tool name"));
     };
-    let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
+    let Some(tool) = TOOLS.iter().chain(crate::mcptask::tool()).find(|t| t.name == name) else {
         return send(out, &error(id, -32602, &format!("unknown tool: {name}")));
     };
     let args = match params.get("arguments") {
@@ -321,6 +338,7 @@ pub fn run(name: &str, a: &Json) -> Result<String, String> {
         "processes" => processes(opt_str(a, "session")?.as_deref()),
         "fleet" => fleet(),
         "run_log" => run_log(a),
+        "task_new" => crate::mcptask::task_new(a),
         _ => Err(format!("unknown tool: {name}")),
     }
 }
@@ -700,16 +718,22 @@ mod tests {
     #[test]
     fn the_tools_only_read_and_their_schemas_parse() {
         let mut names = HashSet::new();
-        for t in TOOLS {
+        let mut excepted = 0;
+        for t in TOOLS.iter().chain([&crate::mcptask::TASK_TOOL]) {
             assert!(names.insert(t.name), "{} twice", t.name);
             let schema = Json::parse(t.schema).unwrap_or_else(|e| panic!("{}: {e}", t.name));
             assert_eq!(schema.get("type").and_then(Json::str), Some("object"), "{}", t.name);
             assert!(t.about.len() <= 130, "{}: keep the description short", t.name);
+            if t.name == crate::mcptask::TASK_TOOL.name {
+                excepted += 1;
+                continue;
+            }
             for verb in ["send", "type", "write", "key", "paste", "input", "create", "task", "answer", "close", "kill"]
             {
                 assert!(!t.name.contains(verb), "{} sounds like input", t.name);
             }
         }
+        assert_eq!(excepted, 1, "task_new is the one named exception");
     }
 
     fn lines(input: &[u8]) -> Vec<String> {

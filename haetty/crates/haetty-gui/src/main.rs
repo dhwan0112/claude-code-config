@@ -36,6 +36,7 @@ mod lessoncli;
 mod lessonview;
 mod links;
 mod mcp;
+mod mcptask;
 #[cfg(test)]
 mod mergecli;
 mod migrate;
@@ -197,7 +198,7 @@ pub enum Command {
     Ps { json: bool, session: Option<String> },
     Fleet { json: bool, own: bool },
     Hosts(Vec<String>),
-    Mcp,
+    Mcp(Option<String>),
     McpAdmin(mcp::Admin),
 }
 
@@ -400,7 +401,10 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
                 .into()),
         },
-        Some("mcp") if args.len() == 1 => Ok(Command::Mcp),
+        Some("mcp") if args.len() == 1 => Ok(Command::Mcp(None)),
+        Some("mcp") if args.len() == 3 && args[1] == "--tasks" && mcptask::name_ok(&args[2]) => {
+            Ok(Command::Mcp(Some(args[2].clone())))
+        }
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
@@ -909,9 +913,9 @@ fn main() {
             let (text, code) = dispatchstate::cli(&a);
             exit_with(&text, code)
         }
-        Command::Mcp => {
+        Command::Mcp(tasks) => {
             init_log(None);
-            std::process::exit(mcp::main())
+            std::process::exit(mcp::main(tasks))
         }
         Command::McpAdmin(a) => {
             init_log(None);
