@@ -78,6 +78,7 @@ Stages:
     every process in the job is listed. Esc closes, and nothing is read afterwards. Also: `procs.rs`'s job-object reader,
     `haetty ps`, a Windows twin of `scripts/e2e/processes.sh`.
   - FL: frames `fleet-list`, `fleet-waiting`, `fleet-as-of`, `fleet-folded`, see [its record](history/2026-12-16-fl.md).
+  - R8: frames `message-log-remote`, `palette-message-hosts`; relay over named pipes; PowerShell e2e twin.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

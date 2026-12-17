@@ -597,7 +597,58 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
+    let said = |seq: u64, ago: u64, from: &str, size: &str, depth: &str| haetty_proto::wire::LogEvent {
+        seq,
+        ms: NOW_MS - ago,
+        kind: "message_delivered".into(),
+        session: "s1".into(),
+        fields: vec![("from".into(), from.into()), ("size".into(), size.into()), ("depth".into(), depth.into())],
+    };
+    let log = [said(1, 95_000, "pauli:t3", "2.1 KiB", "1"), said(2, 20_000, "pauli:t3", "512 B", "2")];
+    let rows: [crate::sidebar::WorkerRow; 0] = [];
+    let info = ClaudeInfo { turns: 3, name: "Fix the parser".into(), updated_ms: NOW_MS - 2_000, ..Default::default() };
+    let m = crate::sidebar::Model {
+        claude: Some(&info),
+        folder: "~/projects/haetty".into(),
+        root: "/home/u/projects/haetty".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &rows,
+        log: &log,
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: None,
+    };
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, area, g).0;
+    let s = screen(
+        COLS - PANEL_COLS as u16,
+        area as u16,
+        &["[haetty: message from pauli:t3, 512 B, reply with haetty send pauli:t3]", "", "> "],
+        Some((2, 2)),
+    );
+    out.push((
+        "message-log-remote",
+        Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s) }.build(),
+        None,
+        None,
+    ));
     let keys = crate::keymap::Keymap::default();
+    let hosts =
+        ui::Palette::message_hosts(vec![("pauli".into(), "both".into()), ("dirac".into(), "receive".into())], true);
+    let s = screen(COLS, ROWS, &["> ", ""], Some((2, 0)));
+    out.push(("palette-message-hosts", Compose { palette: Some((&hosts, &keys)), ..compose(&s) }.build(), None, None));
     let mut note =
         ui::Palette::note("rejected · src/parser.rs:12-18 is attached".into(), vec!["names".into(), "stable".into()]);
     note.query = "the loop bound again".into();

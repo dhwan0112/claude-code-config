@@ -407,6 +407,7 @@ struct Win {
     lessons_at: Option<Instant>,
     sidebar_second: Option<Instant>,
     agent_pick: Vec<usize>,
+    message_hosts: Vec<String>,
     diff: Option<DiffView>,
     diff_pref: Option<diffview::DiffLayoutPref>,
     last_slow_draw: Option<Instant>,
@@ -637,6 +638,7 @@ impl App {
             lessons_at: None,
             sidebar_second: None,
             agent_pick: vec![],
+            message_hosts: vec![],
             diff: None,
             diff_pref: None,
             last_slow_draw: None,
@@ -1675,6 +1677,17 @@ impl Win {
                 self.palette = Some(Palette::host_task(hosts));
                 self.recompose();
             }
+            Action::StopMessagesFrom | Action::ReceiveMessagesFrom => {
+                let stop = a == Action::StopMessagesFrom;
+                let mut hosts: Vec<String> =
+                    self.cfg.ssh_hosts.iter().filter(|(_, s)| s.messages.receives()).map(|(n, _)| n.clone()).collect();
+                hosts.sort();
+                let items =
+                    hosts.iter().map(|h| (h.clone(), self.cfg.ssh_host(h).messages.word().to_string())).collect();
+                self.message_hosts = hosts;
+                self.palette = Some(Palette::message_hosts(items, stop));
+                self.recompose();
+            }
             Action::MessageWorker => {
                 if self.tab().task.is_none() {
                     self.show_hint("not a worker tab (palette: New task)".into());
@@ -2431,6 +2444,18 @@ impl Win {
                 let pick = p.current();
                 self.palette = None;
                 match pick {
+                    Some(Pick::MessageHost(i, stop)) => {
+                        if let Some(h) = self.message_hosts.get(i).cloned() {
+                            match self.client.set_receive_host(&h, !stop) {
+                                Ok(()) if stop => {
+                                    self.show_hint(format!("messages from {h} stopped; waiting ones withdrawn"))
+                                }
+                                Ok(()) => self.show_hint(format!("messages from {h} are received again")),
+                                Err(e) => self.show_hint(format!("not changed: {e}")),
+                            }
+                        }
+                        self.recompose();
+                    }
                     Some(Pick::Agent(i)) => {
                         if let Some(&t) = self.agent_pick.get(i) {
                             if t < self.tabs.len() {

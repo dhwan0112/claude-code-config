@@ -81,6 +81,14 @@ away. Functions stay; what changes is when they are visible.
   same keys, Esc closes it). "Move tab to new window" opens a second window only from the person's palette choice;
   `haetty handoff --to new-tab` leaves the new session detached (opened from its Workers line), as `haetty task new`
   does. Nothing else changes; dumps `docs/look/pt-*`.
+- Messages between machines (stage R8, DESIGN §2 change, approved R8-3 by the person 2026-12-14 and 2026-12-16;
+  design/16 §16.2): a message from another machine is pasted behind haetty's own line `[haetty: message from
+  pauli:t3, 2.1 KiB, reply with haetty send pauli:t3]` (a size under 1 KiB reads `512 B`). The sidebar's Log gets one
+  line for it, `message from pauli:t3 · 2.1 KiB` (` · depth 2` is added from depth 2 on; never the content), and the
+  tab keeps the existing `✉` mark. The command palette gets two entries, `Stop messages from HOST` and `Receive
+  messages from HOST`; each opens a list of the machines whose `ssh-host.NAME.messages` allows receiving (the prompt
+  `Stop messages from:` or `Receive messages from:`), Enter applies the choice and the hint line says what changed.
+  No colour, glyph or layout is added. Reference frames `message-log-remote` and `palette-message-hosts`.
 - Lessons (stage PL, approved): a Claude Code tab with a correction candidate (§13.11) that no note followed gets one
   dim `✎` at the right end of its sidebar Lead's first line; a click (or Enter with the keyboard) opens the note line.
   It goes when a note is written or three turns later; nothing is recorded by itself. The note line is the palette

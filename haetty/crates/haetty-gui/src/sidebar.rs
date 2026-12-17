@@ -601,6 +601,11 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
         "agent_end" => format!("{} done", f("agent")),
         "edit" => format!("{} edit {}", f("agent"), f("file")),
         "ask" => format!("{} asks {}", f("agent"), f("tool")),
+        "message_delivered" if !f("from").is_empty() => {
+            let depth = f("depth").parse::<u8>().unwrap_or(1);
+            let deep = if depth > 1 { format!(" · depth {depth}") } else { String::new() };
+            format!("message from {} · {}{deep}", f("from"), f("size"))
+        }
         "turn_end" => "turn ended".into(),
         "turn_failed" => "turn failed".into(),
         "compact" => "compacted".into(),
@@ -869,6 +874,16 @@ mod tests {
             ..e.clone()
         };
         assert_eq!(log_text(&caught, 61_000), Some(("caught by exec bits".into(), "1m00".into())));
+        let said = |fields: &[(&str, &str)]| LogEvent {
+            kind: "message_delivered".into(),
+            fields: fields.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            ..e.clone()
+        };
+        let far = said(&[("id", "4"), ("from", "pauli:t3"), ("size", "2.1 KiB"), ("depth", "1")]);
+        assert_eq!(log_text(&far, 61_000), Some(("message from pauli:t3 · 2.1 KiB".into(), "1m00".into())));
+        let deep = said(&[("from", "pauli:t3"), ("size", "9 B"), ("depth", "3")]);
+        assert_eq!(log_text(&deep, 61_000).unwrap().0, "message from pauli:t3 · 9 B · depth 3");
+        assert_eq!(log_text(&said(&[("id", "4")]), 61_000), None, "a local message has no line");
         assert_eq!(log_text(&LogEvent { kind: "correction".into(), ..e }, 61_000), None, "a candidate is a mark only");
     }
 }

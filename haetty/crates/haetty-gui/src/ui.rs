@@ -268,6 +268,7 @@ pub enum PaletteMode {
     },
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
+    MessageHosts(Vec<(String, String)>, bool),
     Note {
         step: u8,
         note: String,
@@ -296,6 +297,7 @@ pub enum Pick {
     Answer(String, String),
     Task(usize),
     Agent(usize),
+    MessageHost(usize, bool),
     Note(String, String, bool),
     Group(String, String),
     NameConversation(String, String),
@@ -369,6 +371,10 @@ impl Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Agents(items) }
     }
 
+    pub fn message_hosts(items: Vec<(String, String)>, stop: bool) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::MessageHosts(items, stop) }
+    }
+
     pub fn tasks(items: Vec<(String, String)>) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Tasks(items) }
     }
@@ -435,7 +441,11 @@ impl Palette {
     }
 
     fn closed_matches(&self) -> Vec<usize> {
-        let (PaletteMode::Closed(items) | PaletteMode::Tasks(items) | PaletteMode::Agents(items)) = &self.mode else {
+        let (PaletteMode::Closed(items)
+        | PaletteMode::Tasks(items)
+        | PaletteMode::Agents(items)
+        | PaletteMode::MessageHosts(items, _)) = &self.mode
+        else {
             return vec![];
         };
         (0..items.len()).filter(|&i| words_match(&self.query, &format!("{} {}", items[i].0, items[i].1))).collect()
@@ -449,6 +459,9 @@ impl Palette {
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
+            PaletteMode::MessageHosts(_, stop) => {
+                self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
+            }
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
             PaletteMode::HostTask { host: Some(h), .. } if !self.query.trim().is_empty() => {
@@ -476,7 +489,9 @@ impl Palette {
             | PaletteMode::HostTask { host: Some(_), .. }
             | PaletteMode::Message
             | PaletteMode::Answer { .. } => 0,
-            PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) => self.closed_matches().len(),
+            PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) | PaletteMode::MessageHosts(..) => {
+                self.closed_matches().len()
+            }
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
             PaletteMode::Note { step: 0, .. } => 0,
             PaletteMode::Note { .. } | PaletteMode::Group { .. } => self.group_items().len(),
@@ -510,12 +525,16 @@ impl Palette {
                 String::new(),
                 false,
             )],
-            PaletteMode::Closed(list) | PaletteMode::Tasks(list) | PaletteMode::Agents(list) => {
+            PaletteMode::Closed(list)
+            | PaletteMode::Tasks(list)
+            | PaletteMode::Agents(list)
+            | PaletteMode::MessageHosts(list, _) => {
                 let m = self.closed_matches();
                 if list.is_empty() {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
+                        PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
                         _ => "No tasks.",
                     };
                     vec![(none.into(), String::new(), false)]
@@ -579,6 +598,8 @@ impl Palette {
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",
+            PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
+            PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
             PaletteMode::NewTask { step: 0, .. } => "Task title: ",
             PaletteMode::NewTask { step: 1, .. } => "Description: ",
             PaletteMode::NewTask { step: 2, .. } => "Scope (optional, blank: the whole repository): ",
