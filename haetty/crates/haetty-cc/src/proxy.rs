@@ -132,7 +132,7 @@ fn executable(_: &Path) -> bool {
 }
 
 pub fn with_settings(args: &[String], base: &Path, cwd: Option<&Path>, pid: u32) -> Result<Vec<String>, String> {
-    let (mut rest, user) = settings::split_user_settings(args);
+    let (rest, user) = settings::split_user_settings(args);
     let file = match user {
         None => base.to_path_buf(),
         Some(v) => {
@@ -149,9 +149,7 @@ pub fn with_settings(args: &[String], base: &Path, cwd: Option<&Path>, pid: u32)
             p
         }
     };
-    rest.push("--settings".into());
-    rest.push(file.to_string_lossy().into_owned());
-    Ok(rest)
+    Ok(settings::ours_first(&file, rest))
 }
 
 fn write_private(p: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -293,6 +291,29 @@ mod tests {
     }
 
     #[test]
+    fn the_injected_settings_come_before_a_prompt_given_as_an_argument() {
+        let dir = haetty_testkit::run_dir("proxy-prompt-arg");
+        let base = dir.join("settings-s1.json");
+        std::fs::write(&base, r#"{"hooks":{}}"#).unwrap();
+        let ours = base.to_string_lossy().into_owned();
+        for (given, want) in [
+            (v(&["fix the tests"]), v(&["--settings", &ours, "fix the tests"])),
+            (v(&["--model", "haiku", "fix it"]), v(&["--settings", &ours, "--model", "haiku", "fix it"])),
+            (v(&["fix it", "--", "--settings", "x"]), v(&["--settings", &ours, "fix it", "--", "--settings", "x"])),
+            (v(&["--", "-p"]), v(&["--settings", &ours, "--", "-p"])),
+            (v(&[]), v(&["--settings", &ours])),
+        ] {
+            assert_eq!(with_settings(&given, &base, Some(&dir), 7).unwrap(), want, "{given:?}");
+        }
+        let user = dir.join("user.json");
+        std::fs::write(&user, r#"{"model":"haiku"}"#).unwrap();
+        let merged = dir.join("settings-s1-p7.json").to_string_lossy().into_owned();
+        let given = v(&["--settings", &user.to_string_lossy(), "fix it"]);
+        assert_eq!(with_settings(&given, &base, Some(&dir), 7).unwrap(), v(&["--settings", &merged, "fix it"]));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_merged_settings_file_is_written_whole_also_where_it_cannot_be_made_private() {
         let dir = haetty_testkit::run_dir("proxy-private-refused");
         let p = dir.join("settings-s1-p7.json");
@@ -329,7 +350,7 @@ mod tests {
         let args = v(&["--settings", &user.to_string_lossy(), "hello"]);
         let out = with_settings(&args, &base, Some(&dir), 7).unwrap();
         let merged = dir.join("settings-s1-p7.json");
-        assert_eq!(out, v(&["hello", "--settings", &merged.to_string_lossy()]), "the same file beside the session's");
+        assert_eq!(out, v(&["--settings", &merged.to_string_lossy(), "hello"]), "the same file beside the session's");
         let text = std::fs::read_to_string(&merged).unwrap();
         assert!(text.contains(r#""model":"haiku""#) && text.contains("ours"), "the merged text: {text}");
         let entries = access_entries(&merged);

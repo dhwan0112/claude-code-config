@@ -15,8 +15,8 @@ if (Test-Path "$W\state\tasks\t1.task") { Ok "task file tasks\t1.task" } else { 
 $st = (Get-Content "$W\claude-starts.log" -ErrorAction SilentlyContinue | Select-Object -Last 1)
 $parts = "$st" -split '\|', 3
 if ($parts.Count -eq 3 -and $parts[1].TrimEnd('\') -eq $WT) { Ok "worker started in the worktree" } else { Bad "worker folder" "$st" }
-if ($parts.Count -eq 3 -and $parts[2].StartsWith("[haetty task t1: Fix the parser]") -and $parts[2] -match '\[--settings\]' -and $parts[2] -notmatch 'dangerously|permission-mode') {
-    Ok "worker arguments: the task prompt, then only haetty's --settings" } else { Bad "worker args" "$st" }
+if ($parts.Count -eq 3 -and $parts[2] -match '^\[--settings\]\[[^\]]+\]\[haetty task t1: Fix the parser\]' -and ([regex]::Matches($parts[2], '\[--[a-z]')).Count -eq 1 -and $parts[2] -notmatch 'dangerously|permission-mode') {
+    Ok "worker arguments: only haetty's --settings, then the task prompt" } else { Bad "worker args" "$st" }
 $S = (Worker).session
 if ((Worker).state -eq "no report" -and $S) { Ok "status --json: worker t1, its session, no report yet" } else { Bad "status json" ((Status).workers | ConvertTo-Json -Compress) }
 Report $S "hook SessionStart" '{"session_id":"cc-1"}'; Report $S "hook UserPromptSubmit" '{"session_id":"cc-1"}'; Start-Sleep 0.5

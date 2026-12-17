@@ -71,9 +71,11 @@ fn one_line(s: &str) -> String {
 }
 
 fn given(dir: &Path, s: &SessionInfo, through: &dyn Fn(&str) -> String) -> Vec<String> {
-    let mut v: Vec<String> = s.args.iter().map(|a| through(a)).collect();
-    v.push("--settings".into());
-    v.push(dir.join("rt").join(format!("settings-{}.json", s.id)).to_string_lossy().into_owned());
+    let mut v = vec![
+        "--settings".into(),
+        dir.join("rt").join(format!("settings-{}.json", s.id)).to_string_lossy().into_owned(),
+    ];
+    v.extend(s.args.iter().map(|a| through(a)));
     v
 }
 

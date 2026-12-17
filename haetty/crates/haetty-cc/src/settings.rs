@@ -216,6 +216,12 @@ pub fn split_user_settings(args: &[String]) -> (Vec<String>, Option<String>) {
     (rest, value)
 }
 
+pub fn ours_first(file: &std::path::Path, rest: Vec<String>) -> Vec<String> {
+    let mut args = vec!["--settings".to_string(), file.to_string_lossy().into_owned()];
+    args.extend(rest);
+    args
+}
+
 pub fn load_user(value: &str, cwd: Option<&std::path::Path>) -> Result<Json, String> {
     let t = value.trim_start();
     if t.starts_with('{') {
