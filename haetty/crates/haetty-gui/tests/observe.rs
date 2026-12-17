@@ -362,3 +362,33 @@ fn a_bridged_observer_sees_hidden_sessions_as_ids_and_a_bridged_session_gets_the
     common::close_sessions(&c);
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_task_connection_lists_nothing_and_an_observer_creates_and_starts_nothing() {
+    let dir = haetty_testkit::run_dir("observe-task");
+    let ep = endpoint(&dir, "observe-task");
+    let mut d = daemon(&dir, &ep);
+    let c = connect(&ep, "test-control");
+    let hidden = c.create(marked("hidden-task-view", &dir.join("a-input.txt"))).unwrap();
+    assert!(c.sync(Duration::from_secs(5)));
+
+    let t = Client::connect(&ep, Role::Task, "bot").unwrap();
+    assert_eq!(t.list_sessions().unwrap_err().kind(), ErrorKind::PermissionDenied, "a task connection lists nothing");
+    assert!(!hidden.is_empty());
+
+    let o = Client::connect(&ep, Role::Observe, "watch").unwrap();
+    let held = c.create_held(marked("held-task", &dir.join("b-input.txt")), "bot").unwrap();
+    for m in [
+        ClientMsg::CreateHeld { req: 9, spec: marked("x", &dir.join("c.txt")), by: "bot".into() },
+        ClientMsg::StartHeld { session: held.clone(), origin: Origin::Human },
+    ] {
+        o.send(&m).unwrap();
+        assert!(matches!(o.next_reply(Duration::from_secs(3)), Some(DaemonMsg::Denied { .. })), "{m:?}");
+    }
+    assert!(!dir.join("b-input.txt").exists(), "the held program never ran");
+    drop(t);
+    common::close_sessions(&c);
+    d.kill().unwrap();
+    d.wait().unwrap();
+    haetty_testkit::remove_dir_all(&dir);
+}

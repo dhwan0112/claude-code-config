@@ -234,6 +234,50 @@ fn taken_over(s: &mut haetty_proto::transport::Stream, m: ClientMsg) -> bool {
 }
 
 #[test]
+fn a_task_connection_answers_no_question_and_starts_nothing() {
+    let (dir, ep, gui, id) = fake_claude("permission-d1");
+    hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
+    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+    assert_eq!(info(&gui, &id).attention, Attention::Ask);
+    let task = Client::connect(&ep, Role::Task, "bot").unwrap();
+    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    let held = gui.create_held(CreateSpec { program: "sh".into(), ..plain_spec() }, "bot").unwrap();
+    for m in [
+        ClientMsg::Write { session: id.clone(), origin: Origin::Human, bytes: Secret(b"y\r".to_vec()) },
+        ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) },
+        ClientMsg::StartHeld { session: held.clone(), origin: Origin::Human },
+    ] {
+        assert!(!taken(&task, m.clone()), "{m:?}");
+    }
+    assert_eq!(info(&gui, &id).attention, Attention::Ask, "nothing answered");
+    assert_eq!(info(&gui, &held).state, haetty_proto::SessionState::Held, "nothing started");
+    gui.close(&id).unwrap();
+    gui.close(&held).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn plain_spec() -> CreateSpec {
+    CreateSpec {
+        program: String::new(),
+        args: vec![],
+        cwd: None,
+        env: vec![],
+        size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
+        scrollback_limit: 100_000,
+        default_fg: [200, 200, 200],
+        default_bg: [20, 20, 20],
+        palette: vec![],
+        cursor_color: None,
+        claude_integration: false,
+        shell_integration: false,
+        ide_integration: false,
+        program_status: false,
+        engine: String::new(),
+    }
+}
+
+#[test]
 fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none() {
     let (dir, ep, gui, id) = fake_claude("permission-r2");
     hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);

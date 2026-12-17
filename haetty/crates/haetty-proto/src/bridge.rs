@@ -65,8 +65,8 @@ pub fn serve(
         HelloRead::Hello { via: Via::Tailnet { .. }, .. } => {
             return refuse(&mut output, "a client cannot choose to come through the tailnet".into())
         }
-        HelloRead::Hello { role: Role::Report, .. } => {
-            return refuse(&mut output, "Report is not accepted through a bridge".into())
+        HelloRead::Hello { role: role @ (Role::Report | Role::Task), .. } => {
+            return refuse(&mut output, format!("{role:?} is not accepted through a bridge"))
         }
         HelloRead::Hello { role, .. } if observe && role != Role::Observe => {
             return refuse(&mut output, "this bridge carries Observe only (haetty bridge --observe)".into())

@@ -437,6 +437,29 @@ impl Client {
         .map_err(io::Error::other)
     }
 
+    pub fn create_held(&self, spec: CreateSpec, by: &str) -> io::Result<SessionId> {
+        let mut g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        *g += 1;
+        let req = *g;
+        self.send(&ClientMsg::CreateHeld { req, spec, by: by.to_owned() })?;
+        self.wait_reply(Duration::from_secs(10), |m| match m {
+            DaemonMsg::Created { req: r, session } if r == req => Some(Ok(session)),
+            DaemonMsg::CreateFailed { req: r, error } if r == req => Some(Err(error)),
+            _ => None,
+        })?
+        .map_err(io::Error::other)
+    }
+
+    pub fn start_held(&self, session: &str, origin: crate::wire::Origin) -> io::Result<()> {
+        let _g = self.request.lock().unwrap_or_else(|p| p.into_inner());
+        self.send(&ClientMsg::StartHeld { session: session.to_owned(), origin })?;
+        self.send(&ClientMsg::Sync)?;
+        self.wait_reply(Duration::from_secs(10), |m| match m {
+            DaemonMsg::Synced => Some(()),
+            _ => None,
+        })
+    }
+
     pub fn attach(&self, id: &str, pid: Option<u32>) -> io::Result<RemoteSession> {
         let (tx, rx) = unbounded();
         self.shared

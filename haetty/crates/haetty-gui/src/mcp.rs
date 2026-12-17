@@ -399,6 +399,7 @@ fn sessions() -> Result<String, String> {
 fn session_json(s: &SessionInfo) -> String {
     let (state, code) = match s.state {
         SessionState::Running => ("running", "null".to_string()),
+        SessionState::Held => ("held", "null".to_string()),
         SessionState::Exited { code } => ("exited", code.map_or("null".into(), |c| c.to_string())),
     };
     let program = Path::new(&s.program).file_name().map_or(s.program.clone(), |n| n.to_string_lossy().into_owned());

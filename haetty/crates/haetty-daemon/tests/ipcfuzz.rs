@@ -102,7 +102,7 @@ fn spec() -> CreateSpec {
 fn alive(ep: &Endpoint, s: &haetty_proto::RemoteSession, what: &str) {
     let c = Client::connect(ep, Role::Observe, "check").unwrap_or_else(|e| panic!("{what}: daemon gone: {e}"));
     let list = c.list_sessions().unwrap_or_else(|e| panic!("{what}: list: {e}"));
-    assert_eq!(list.len(), 1, "{what}");
+    assert_eq!(list.iter().filter(|s| s.state != haetty_proto::SessionState::Held).count(), 1, "{what}");
     let before = s.handle.snapshot().map(|x| x.text()).unwrap_or_default();
     let end = Instant::now() + Duration::from_secs(5);
     loop {
@@ -200,6 +200,9 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
             host: Some("pauli".into()),
             depth: 2,
         },
+        ClientMsg::CreateHeld { req: 1, spec: spec(), by: "fuzz".into() },
+        ClientMsg::StartHeld { session: id.clone(), origin: Origin::Human },
+        ClientMsg::StartHeld { session: id.clone(), origin: Origin::Program },
     ];
     for i in 0..600 {
         let m = &base[i % base.len()];
@@ -214,7 +217,7 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
                 }
             }
         }
-        let mut bytes = hello(*[&Role::Control, &Role::Observe][i % 2], VERSION, MAGIC);
+        let mut bytes = hello(*[&Role::Control, &Role::Observe, &Role::Task][i % 3], VERSION, MAGIC);
         bytes.extend(frame(&body));
         poke(&ep, &bytes);
     }
@@ -293,6 +296,9 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
     assert!(matches!(w, DaemonMsg::Welcome { .. }), "{w:?}");
     write_msg(&mut ok, &ClientMsg::ListSessions).unwrap();
     let l: DaemonMsg = read_msg(&mut ok).unwrap();
-    assert!(matches!(l, DaemonMsg::Sessions(ref v) if v.len() == 1), "{l:?}");
+    assert!(
+        matches!(l, DaemonMsg::Sessions(ref v) if v.iter().filter(|s| s.state != haetty_proto::SessionState::Held).count() == 1),
+        "{l:?}"
+    );
     haetty_testkit::remove_dir_all(&dir);
 }

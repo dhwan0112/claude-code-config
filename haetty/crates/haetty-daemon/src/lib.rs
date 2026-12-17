@@ -80,8 +80,41 @@ enum Ev {
     Ide(SessionId, ide::IdeEv),
 }
 
-struct Sess {
+const MAX_HELD: usize = 8;
+const MAX_BY: usize = 64;
+
+struct Held {
+    spec: CreateSpec,
+    by: String,
+}
+
+struct Launched {
     session: Session,
+    claude: Option<Claude>,
+    settings_file: Option<PathBuf>,
+    proxy: bool,
+    ide: Option<ide::Server>,
+}
+
+struct Slot(Option<Session>);
+
+impl Slot {
+    fn live(&self) -> Option<&Session> {
+        self.0.as_ref()
+    }
+}
+
+impl std::ops::Deref for Slot {
+    type Target = Session;
+
+    fn deref(&self) -> &Session {
+        self.0.as_ref().expect("a held session has no program; Daemon::message stops its input")
+    }
+}
+
+struct Sess {
+    session: Slot,
+    held: Option<Held>,
     info: SessionInfo,
     latest: Option<Arc<Snapshot>>,
     claude: Option<Claude>,
@@ -182,6 +215,10 @@ fn answers(m: &ClientMsg) -> bool {
 }
 
 impl Sess {
+    fn snapshot(&self) -> Option<Snapshot> {
+        self.session.live().and_then(|l| l.handle.snapshot())
+    }
+
     fn input_held(&self) -> bool {
         self.claude.as_ref().is_some_and(Claude::input_held)
     }
@@ -371,12 +408,14 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
             return;
         }
     };
-    if role == Role::Report && via.is_remote() {
+    if matches!(role, Role::Report | Role::Task) && via.is_remote() {
         if let Some(d) = &door {
             d.refused("report");
         }
-        let _ =
-            write_msg(&mut s, &DaemonMsg::Refused { reason: format!("Report is not accepted through {}", via.way()) });
+        let _ = write_msg(
+            &mut s,
+            &DaemonMsg::Refused { reason: format!("{role:?} is not accepted through {}", via.way()) },
+        );
         return;
     }
     if role != Role::Observe && door.as_ref().is_some_and(tailnet::Door::observe_only) {
@@ -588,7 +627,7 @@ impl Daemon {
             return;
         }
         if s.latest.is_none() {
-            s.latest = s.session.handle.snapshot().map(Arc::new);
+            s.latest = s.snapshot().map(Arc::new);
         }
         let snap = s.latest.clone().unwrap_or_default();
         let claude = s.claude.as_ref().map(|cl| ObservedClaude {
@@ -677,7 +716,7 @@ impl Daemon {
             SessionEvent::Wakeup => {
                 let Some(s) = self.sessions.get_mut(&sid) else { return };
                 let mut slow = None;
-                if let Some(snap) = s.session.handle.snapshot() {
+                if let Some(snap) = s.snapshot() {
                     s.info.title.clone_from(&snap.title);
                     if !snap.pwd.is_empty() {
                         s.info.cwd.clone_from(&snap.pwd);
@@ -768,6 +807,8 @@ impl Daemon {
             (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
             (ClientMsg::Sync, _) => true,
             (_, Role::Report) => false,
+            (ClientMsg::CreateHeld { .. }, Role::Task) => true,
+            (_, Role::Task) => false,
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
             (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
             (
@@ -834,13 +875,20 @@ impl Daemon {
                 }
                 self.create(c, req, spec)
             }
+            ClientMsg::CreateHeld { req, mut spec, by } => {
+                if self.clients.get(&c).is_some_and(|cl| cl.role == Role::Task) {
+                    spec.env = haetty_proto::bridge::environment();
+                }
+                self.create_held(c, req, spec, by)
+            }
+            ClientMsg::StartHeld { session, origin } => self.start_held(c, session, origin),
             ClientMsg::Attach { session } => {
                 let Some(s) = self.sessions.get_mut(&session) else {
                     self.reply(c, DaemonMsg::NoSession { session });
                     return;
                 };
                 if s.latest.is_none() {
-                    s.latest = s.session.handle.snapshot().map(Arc::new);
+                    s.latest = s.snapshot().map(Arc::new);
                 }
                 let claude = s.claude.as_ref().map(|cl| Box::new(cl.info.clone()));
                 if let Some(cl) = self.clients.get_mut(&c) {
@@ -863,24 +911,7 @@ impl Daemon {
                 }
                 self.push_frames(&session);
             }
-            ClientMsg::Close { session } => {
-                for id in self.book.waiting_for(&session) {
-                    let _ = self.cancel_message(id, "closed");
-                }
-                if let Some(mut s) = self.sessions.remove(&session) {
-                    s.drop_settings_file();
-                    if let Some(f) = s.lat.summary() {
-                        self.log_latency(&session, f);
-                    }
-                    self.event("session_closed", &session, &[]);
-                    self.queries.forget(&session);
-                    for cl in self.clients.values_mut() {
-                        if cl.subs.remove(&session).is_some() {
-                            let _ = cl.tx.send(DaemonMsg::NoSession { session: session.clone() });
-                        }
-                    }
-                }
-            }
+            ClientMsg::Close { session } => self.drop_session(&session),
             ClientMsg::Hook { session, event, json, ts_ms, snapshot } => {
                 if let Some(sid) = session.as_deref() {
                     self.note_mode(sid, &json.0);
@@ -997,7 +1028,8 @@ impl Daemon {
             }
             ClientMsg::GetRows { session, from, count } => match self.sessions.get(&session) {
                 Some(s) => {
-                    let rows = s.session.handle.rows(from, count.min(MAX_ROWS)).unwrap_or_default();
+                    let rows =
+                        s.session.live().and_then(|l| l.handle.rows(from, count.min(MAX_ROWS))).unwrap_or_default();
                     self.reply(c, DaemonMsg::Rows { session, rows: Secret(haetty_proto::wire::rows_to_wire(&rows)) });
                 }
                 None => self.reply(c, DaemonMsg::NoSession { session }),
@@ -1020,7 +1052,15 @@ impl Daemon {
                 self.event(&kind, "", &refs);
             }
             ClientMsg::IdeAnswer { session, origin, id, accept } => self.ide_answer(c, session, origin, id, accept),
-            input => self.input(c, input),
+            input => {
+                let held = held_target(&input)
+                    .filter(|id| self.sessions.get(*id).is_some_and(|s| s.held.is_some() || s.session.live().is_none()))
+                    .map(str::to_owned);
+                match held {
+                    Some(id) => self.held_input(c, &id, input),
+                    None => self.input(c, input),
+                }
+            }
         }
     }
 
@@ -1609,7 +1649,7 @@ impl Daemon {
     fn deliver(&mut self, sid: &str) {
         loop {
             let Some(s) = self.sessions.get(sid) else { return };
-            if !s.receive || s.input_held() {
+            if !s.receive || s.input_held() || s.held.is_some() || s.session.live().is_none() {
                 return;
             }
             let Some(m) = self.book.next_for(sid) else { return };
@@ -1762,18 +1802,11 @@ impl Daemon {
         }
     }
 
-    fn create(&mut self, c: ClientId, req: u32, spec: CreateSpec) {
-        let id = self.new_id();
-        let inherited_depth = spec
-            .env
-            .iter()
-            .find(|(k, _)| k == haetty_cc::msg::COORDINATOR_ENV)
-            .and_then(|(_, v)| self.sessions.get(v))
-            .map_or(0, |s| s.depth);
-        let claude = self.claude_args(&id, &spec);
-        let proxy = if claude.is_none() { self.proxy_env(&id, &spec) } else { None };
+    fn launch(&mut self, id: &str, spec: &CreateSpec, announce: bool) -> Result<Launched, String> {
+        let claude = self.claude_args(id, spec);
+        let proxy = if claude.is_none() { self.proxy_env(id, spec) } else { None };
         let args = claude.as_ref().map_or(&spec.args, |(a, _)| a);
-        let ide = self.ide_server(&id, &spec, claude.is_some() || proxy.is_some());
+        let ide = self.ide_server(id, spec, claude.is_some() || proxy.is_some());
         let mut cmd = CommandSpec::new(&spec.program).args(args);
         if let Some(cwd) = &spec.cwd {
             cmd = cmd.cwd(cwd);
@@ -1788,7 +1821,7 @@ impl Daemon {
             let name = if claude.is_some() { haetty_cc::ide::SSE_PORT_ENV } else { haetty_cc::ide::PORT_ENV };
             cmd = cmd.env(name, srv.port.to_string());
         }
-        cmd = cmd.env(product::SESSION_ENV, &id);
+        cmd = cmd.env(product::SESSION_ENV, id);
         cmd = cmd.env(product::INSTANCE_ENV, product::instance());
         let mut cfg = SessionConfig::new(cmd);
         cfg.size = GridSize::from(spec.size);
@@ -1806,32 +1839,9 @@ impl Daemon {
         }
         match Session::spawn(cfg) {
             Ok(session) => {
-                let info = SessionInfo {
-                    id: id.clone(),
-                    program: spec.program.clone(),
-                    title: String::new(),
-                    cwd: spec.cwd.clone().unwrap_or_default(),
-                    state: SessionState::Running,
-                    created_ms: now_ms(),
-                    pid: session.handle.pid(),
-                    cols: spec.size.cols,
-                    rows: spec.size.rows,
-                    args: spec.args.clone(),
-                    attached: 0,
-                    claude_session: String::new(),
-                    attention: Attention::None,
-                    busy: false,
-                    turns: 0,
-                    background: 0,
-                    report: None,
-                    observable: false,
-                    scrollback: 0,
-                    messages: MessageMarks::default(),
-                    pty: session.handle.backend().to_string(),
-                };
                 let events = session.events.clone();
                 let tx = self.tx.clone();
-                let sid = id.clone();
+                let sid = id.to_string();
                 let _ = std::thread::Builder::new().name(format!("haetty-sess-{id}")).spawn(move || {
                     for e in events {
                         if tx.send(Ev::Session(sid.clone(), e)).is_err() {
@@ -1839,53 +1849,232 @@ impl Daemon {
                         }
                     }
                 });
-                self.event("session_created", &id, &[("program", &spec.program), ("cwd", &info.cwd)]);
-                log::info!("session {id}: {} (pid {:?}) in {:?}", spec.program, info.pid, spec.cwd);
+                if announce {
+                    self.event(
+                        "session_created",
+                        id,
+                        &[("program", &spec.program), ("cwd", spec.cwd.as_deref().unwrap_or_default())],
+                    );
+                }
+                log::info!("session {id}: {} (pid {:?}) in {:?}", spec.program, session.handle.pid(), spec.cwd);
                 let is_proxy = proxy.is_some();
                 if let Some(srv) = &ide {
-                    self.event("ide_server", &id, &[("port", &srv.port.to_string())]);
+                    self.event("ide_server", id, &[("port", &srv.port.to_string())]);
                 }
                 let (claude, settings_file) = match (claude, proxy) {
                     (Some((_, p)), _) => (Some(Claude::default()), Some(p)),
                     (None, Some((_, p))) => (None, Some(p)),
                     (None, None) => (None, None),
                 };
-                self.sessions.insert(
-                    id.clone(),
-                    Sess {
-                        session,
-                        info,
-                        latest: None,
-                        claude,
-                        settings_file,
-                        proxy: is_proxy,
-                        launch_args: vec![],
-                        ide,
-                        recent: Default::default(),
-                        lat: Latency::default(),
-                        receive: true,
-                        typed: false,
-                        delivering: false,
-                        depth: inherited_depth,
-                        arriving: 0,
-                        hook_mode: None,
-                        spawn_args: spec.args.clone(),
-                        signals: Default::default(),
-                        mark_turns: 0,
-                    },
-                );
-                let now = self.health_sample();
-                self.health.seen(&now);
-                self.reply(c, DaemonMsg::Created { req, session: id });
+                Ok(Launched { session, claude, settings_file, proxy: is_proxy, ide })
             }
             Err(e) => {
                 for p in [claude.map(|(_, p)| p), proxy.map(|(_, p)| p)].into_iter().flatten() {
                     let _ = std::fs::remove_file(p);
                 }
-                self.event("error", &id, &[("what", "create failed"), ("program", &spec.program)]);
-                self.reply(c, DaemonMsg::CreateFailed { req, error: format!("cannot start {:?}: {e}", spec.program) })
+                self.event("error", id, &[("what", "create failed"), ("program", &spec.program)]);
+                Err(format!("cannot start {:?}: {e}", spec.program))
             }
         }
+    }
+
+    fn new_sess(slot: Slot, info: SessionInfo, spec: &CreateSpec) -> Sess {
+        Sess {
+            session: slot,
+            held: None,
+            info,
+            latest: None,
+            claude: None,
+            settings_file: None,
+            proxy: false,
+            launch_args: vec![],
+            ide: None,
+            recent: Default::default(),
+            lat: Latency::default(),
+            receive: true,
+            typed: false,
+            delivering: false,
+            depth: 0,
+            arriving: 0,
+            hook_mode: None,
+            spawn_args: spec.args.clone(),
+            signals: Default::default(),
+            mark_turns: 0,
+        }
+    }
+
+    fn new_info(id: &str, spec: &CreateSpec, state: SessionState, pid: Option<u32>, pty: String) -> SessionInfo {
+        SessionInfo {
+            id: id.to_string(),
+            program: spec.program.clone(),
+            title: String::new(),
+            cwd: spec.cwd.clone().unwrap_or_default(),
+            state,
+            created_ms: now_ms(),
+            pid,
+            cols: spec.size.cols,
+            rows: spec.size.rows,
+            args: spec.args.clone(),
+            attached: 0,
+            claude_session: String::new(),
+            attention: Attention::None,
+            busy: false,
+            turns: 0,
+            background: 0,
+            report: None,
+            observable: false,
+            scrollback: 0,
+            messages: MessageMarks::default(),
+            pty,
+        }
+    }
+
+    fn inherited_depth(&self, spec: &CreateSpec) -> u8 {
+        spec.env
+            .iter()
+            .find(|(k, _)| k == haetty_cc::msg::COORDINATOR_ENV)
+            .and_then(|(_, v)| self.sessions.get(v))
+            .map_or(0, |s| s.depth)
+    }
+
+    fn create(&mut self, c: ClientId, req: u32, spec: CreateSpec) {
+        let id = self.new_id();
+        let depth = self.inherited_depth(&spec);
+        match self.launch(&id, &spec, true) {
+            Ok(l) => {
+                let info = Self::new_info(
+                    &id,
+                    &spec,
+                    SessionState::Running,
+                    l.session.handle.pid(),
+                    l.session.handle.backend().to_string(),
+                );
+                let mut sess = Self::new_sess(Slot(Some(l.session)), info, &spec);
+                sess.depth = depth;
+                sess.claude = l.claude;
+                sess.settings_file = l.settings_file;
+                sess.proxy = l.proxy;
+                sess.ide = l.ide;
+                self.sessions.insert(id.clone(), sess);
+                let now = self.health_sample();
+                self.health.seen(&now);
+                self.reply(c, DaemonMsg::Created { req, session: id });
+            }
+            Err(error) => self.reply(c, DaemonMsg::CreateFailed { req, error }),
+        }
+    }
+
+    fn create_held(&mut self, c: ClientId, req: u32, spec: CreateSpec, by: String) {
+        let by: String = by.chars().filter(|ch| !ch.is_control()).take(MAX_BY).collect();
+        let waiting = self.sessions.values().filter(|s| s.held.is_some()).count();
+        if waiting >= MAX_HELD {
+            let error = format!("{waiting} sessions already wait to be started");
+            self.reply(c, DaemonMsg::CreateFailed { req, error });
+            return;
+        }
+        let id = self.new_id();
+        let info = Self::new_info(&id, &spec, SessionState::Held, None, String::new());
+        let mut sess = Self::new_sess(Slot(None), info, &spec);
+        sess.depth = self.inherited_depth(&spec);
+        sess.held = Some(Held { spec: spec.clone(), by: by.clone() });
+        self.sessions.insert(id.clone(), sess);
+        self.event(
+            "session_created",
+            &id,
+            &[("program", &spec.program), ("cwd", spec.cwd.as_deref().unwrap_or_default())],
+        );
+        self.event("session_held", &id, &[("by", &by)]);
+        let now = self.health_sample();
+        self.health.seen(&now);
+        self.reply(c, DaemonMsg::Created { req, session: id });
+    }
+
+    fn drop_session(&mut self, session: &str) {
+        for id in self.book.waiting_for(session) {
+            let _ = self.cancel_message(id, "closed");
+        }
+        if let Some(mut s) = self.sessions.remove(session) {
+            s.drop_settings_file();
+            if let Some(f) = s.lat.summary() {
+                self.log_latency(session, f);
+            }
+            self.event("session_closed", session, &[]);
+            self.queries.forget(session);
+            for cl in self.clients.values_mut() {
+                if cl.subs.remove(session).is_some() {
+                    let _ = cl.tx.send(DaemonMsg::NoSession { session: session.to_string() });
+                }
+            }
+        }
+    }
+
+    fn held_input(&mut self, c: ClientId, session: &str, m: ClientMsg) {
+        match m {
+            ClientMsg::Key { .. } | ClientMsg::Paste { .. } | ClientMsg::Write { .. } => {
+                self.denied(c, &format!("{} to a session that has not been started", msg_name(&m)))
+            }
+            ClientMsg::Resize { size, .. } => {
+                if let Some(s) = self.sessions.get_mut(session) {
+                    s.info.cols = size.cols;
+                    s.info.rows = size.rows;
+                    if let Some(h) = s.held.as_mut() {
+                        h.spec.size = size;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn start_held(&mut self, c: ClientId, session: SessionId, origin: Origin) {
+        if origin != Origin::Human {
+            self.denied(c, "StartHeld from a program");
+            return;
+        }
+        let Some(s) = self.sessions.get_mut(&session) else {
+            self.reply(c, DaemonMsg::NoSession { session });
+            return;
+        };
+        let Some(held) = s.held.take() else {
+            self.denied(c, "StartHeld: the session is not held");
+            return;
+        };
+        let spec = held.spec;
+        match self.launch(&session, &spec, false) {
+            Ok(l) => {
+                let Some(s) = self.sessions.get_mut(&session) else { return };
+                s.info.state = SessionState::Running;
+                s.info.pid = l.session.handle.pid();
+                s.info.pty = l.session.handle.backend().to_string();
+                s.session = Slot(Some(l.session));
+                s.claude = l.claude;
+                s.settings_file = l.settings_file;
+                s.proxy = l.proxy;
+                s.ide = l.ide;
+                self.event("held_started", &session, &[("by", &held.by)]);
+            }
+            Err(error) => {
+                self.event("held_start_failed", &session, &[("by", &held.by)]);
+                self.drop_session(&session);
+                self.denied(c, &format!("StartHeld: {error}"));
+            }
+        }
+    }
+}
+
+fn held_target(m: &ClientMsg) -> Option<&str> {
+    match m {
+        ClientMsg::Key { session, .. }
+        | ClientMsg::Mouse { session, .. }
+        | ClientMsg::Wheel { session, .. }
+        | ClientMsg::Paste { session, .. }
+        | ClientMsg::Write { session, .. }
+        | ClientMsg::Focus { session, .. }
+        | ClientMsg::Resize { session, .. }
+        | ClientMsg::Scroll { session, .. }
+        | ClientMsg::SetColorScheme { session, .. }
+        | ClientMsg::SetTheme { session, .. } => Some(session),
+        _ => None,
     }
 }
 
@@ -1894,6 +2083,8 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::Hello { .. } => "Hello",
         ClientMsg::ListSessions => "ListSessions",
         ClientMsg::Create { .. } => "Create",
+        ClientMsg::CreateHeld { .. } => "CreateHeld",
+        ClientMsg::StartHeld { .. } => "StartHeld",
         ClientMsg::Attach { .. } => "Attach",
         ClientMsg::Detach { .. } => "Detach",
         ClientMsg::NextFrame { .. } => "NextFrame",

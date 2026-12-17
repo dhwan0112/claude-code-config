@@ -290,6 +290,7 @@ pub fn observe_screen(id: &str, json: bool) -> (String, i32) {
 pub fn screen_json(v: &ScreenView) -> String {
     let (state, code) = match v.state {
         SessionState::Running => ("running", "null".to_string()),
+        SessionState::Held => ("held", "null".to_string()),
         SessionState::Exited { code } => ("exited", code.map_or("null".into(), |c| c.to_string())),
     };
     let cursor = v.cursor.map_or("null".into(), |(x, y)| format!(r#"{{"x":{x},"y":{y}}}"#));
@@ -320,6 +321,7 @@ pub fn screen_json(v: &ScreenView) -> String {
 fn screen_text(v: &ScreenView) -> String {
     let state = match v.state {
         SessionState::Running => "running".to_string(),
+        SessionState::Held => "held".to_string(),
         SessionState::Exited { code } => format!("exited {}", code.map_or("?".into(), |c| c.to_string())),
     };
     let mut s = format!("{}  {}  {}  {}x{}  {}\ntitle: {}\n", v.id, v.program, state, v.cols, v.rows, v.cwd, v.title);
@@ -342,6 +344,7 @@ fn status_text(pid: u32, list: &[SessionInfo]) -> String {
     for s in list {
         let state = match s.state {
             SessionState::Running => "running".to_string(),
+            SessionState::Held => "held".to_string(),
             SessionState::Exited { code } => format!("exited {}", code.map_or("?".into(), |c| c.to_string())),
         };
         out.push_str(&format!("\n{}  {}  {}  {}  {}", s.id, rfc3339(s.created_ms), state, s.cwd, s.title));
@@ -382,6 +385,7 @@ pub fn status_json(pid: u32, list: &[SessionInfo]) -> String {
         .map(|s| {
             let (state, code) = match s.state {
                 SessionState::Running => ("running", "null".to_string()),
+                SessionState::Held => ("held", "null".to_string()),
                 SessionState::Exited { code } => ("exited", code.map_or("null".into(), |c| c.to_string())),
             };
             format!(
