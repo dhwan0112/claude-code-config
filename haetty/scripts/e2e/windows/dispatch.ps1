@@ -23,6 +23,7 @@ foreach ($d in $W, "$W\bin", "$W\in", "$W\state", "$W\cfg", "$W\claude", "$W\hom
 $GIB = [int64]1073741824
 $RUNNING = '{"task":"t1","state":"running","seen":"alive"}'
 $script:Daemons = @{}
+$script:Holders = @{}
 
 $fakeSource = @'
 using System; using System.IO; using System.Text; using System.Diagnostics; using System.Runtime.InteropServices;
@@ -145,18 +146,24 @@ function Start-RemoteDaemon([string]$H) {
     foreach ($k in $he.Keys) { $e["$k"] = [string]$he[$k] }
     $e["HAETTY_LOG"] = "info"; $e["HAETTY_LOG_FILE"] = "$W\rdaemon-$H.log"
     $t = Start-TestSshdTool (Join-Path $S.RemoteBin "haetty.exe") @("daemon") $e -OnlyEnvironment
-    $script:Daemons[$H] = [pscustomobject]@{ Id = $t.Process.Id; Start = $t.Process.StartTime; Run = $t }
+    $script:Daemons[$H] = [pscustomobject]@{ Id = $t.Process.Id; Start = $t.Process.StartTime; Run = $t; Env = $e }
 }
 
-function Ensure-RemoteDaemon([string]$H) {
-    $pipe = (Host-Env $H)["HAETTY_SOCKET"]
-    if (Test-Path -LiteralPath $pipe) { return }
-    Start-RemoteDaemon $H
-    if (-not (Wait-Until { Test-Path -LiteralPath $pipe } 15000)) { Bad "daemon $H" "its pipe did not appear again" }
+function Hold-RemoteDaemon([string]$H) {
+    $e = @{}
+    foreach ($k in $script:Daemons[$H].Env.Keys) { $e[$k] = $script:Daemons[$H].Env[$k] }
+    $e["HAETTY_LOG_FILE"] = "$W\rhold-$H.log"
+    $t = Start-TestSshdTool (Join-Path $S.RemoteBin "haetty.exe") @("events", "--follow") $e -OnlyEnvironment
+    $script:Holders[$H] = [pscustomobject]@{ Id = $t.Process.Id; Start = $t.Process.StartTime; Run = $t }
 }
 
 function Stop-RemoteDaemons {
     $left = @()
+    foreach ($h in @($script:Holders.Keys)) {
+        $d = $script:Holders[$h]
+        [void](Stop-TestSshdProcess $d.Id $d.Start 5000)
+        if (Get-Process -Id $d.Id -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -eq $d.Start }) { $left += "events --follow of $h ($($d.Id))" }
+    }
     foreach ($h in @($script:Daemons.Keys)) {
         $d = $script:Daemons[$h]
         [void](Stop-TestSshdProcess $d.Id $d.Start 5000)
@@ -177,6 +184,7 @@ function Show($R) { Plain "exit $($R.rc): $($R.all -replace "`r?`n", ' | ')" }
 function Args-Files { @(Get-ChildItem -LiteralPath "$W\in" -Filter "ssh-*.args" -ErrorAction SilentlyContinue) }
 function Dispatch-Json { $f = "$W\state\dispatch.json"; if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } else { $null } }
 
+$env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-dispatch-$PID-here"
 $S = $null
 try {
     $S = Start-TestSshd -Dir "$W\s" -GitRoot $GitRoot
@@ -251,6 +259,7 @@ try {
     foreach ($h in "a", "b") {
         $he = Host-Env $h
         if (-not (Wait-Until { Test-Path -LiteralPath $he["HAETTY_SOCKET"] } 15000)) { Bad "daemon $h" "its pipe did not appear: $(Plain ((Get-Content -LiteralPath "$W\rdaemon-$h.log" -Tail 3 -ErrorAction SilentlyContinue) -join ' | '))" }
+        Hold-RemoteDaemon $h
     }
     Cfg 'ssh-host.test-a.daemon = yes', 'ssh-host.test-b.daemon = yes'
     Canned a 0.1 2 (8 * $GIB) ''
@@ -274,7 +283,6 @@ try {
     $sum = (Get-FileHash -LiteralPath $p).Hash
     $r = D "any:test-a,test-b"
     if ((Has $r "chose test-b:") -and (Has $r "test-a: excluded (not now (a worker did not start: t1))") -and (Get-FileHash -LiteralPath $p).Hash -eq $sum) { Ok "a dry run judges in memory and writes nothing" } else { Bad "dry judge" (Show $r) }
-    Ensure-RemoteDaemon b
     $r = Run-Cli @("task", "new", "--title", "two", "--host", "any:test-a,test-b") @{} $Repo 120000
     if ($r.rc -eq 0 -and (Test-Path "$W\rstate-b\tasks\t1.task")) { Ok "a real choice after 10 minutes without a sign starts on test-b" } else { Bad "real choice" (Show $r) }
     $j = Dispatch-Json
@@ -302,7 +310,7 @@ try {
 } finally {
     $left = @(Stop-RemoteDaemons)
     if ($left.Count -eq 0) { Ok "the two remote dev daemons were stopped by PID and start time" } else { Bad "daemons" ($left -join ', ') }
-    if ($env:HAETTY_SOCKET -and (Test-Path -LiteralPath $env:HAETTY_SOCKET)) {
+    if ($env:HAETTY_INSTANCE -eq "dev" -and $env:HAETTY_SOCKET -eq "\\.\pipe\haetty-e2e-dispatch-$PID-here" -and (Test-Path -LiteralPath $env:HAETTY_SOCKET)) {
         $d = $null; try { $d = ((Run-Cli @("status", "--json")).out | ConvertFrom-Json).daemon_pid } catch {}
         Write-Host "INFO a dev daemon of this side was running (pid $d): stopped by its PID"
         if ($d) { Stop-Process -Id $d -Force -ErrorAction SilentlyContinue }

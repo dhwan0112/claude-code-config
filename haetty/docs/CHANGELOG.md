@@ -15,7 +15,7 @@
 - Windows: verified on Windows 11: the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on
   `windows/2026-12-17-install`, and the one wait above), `dispatch.ps1` 37 of 37, the new tests. Unverified:
   `remote-messages.ps1` (not yet run in a window). Known problems: the git hooks wait forever in Git Bash (no
-  `flock`); the fix is on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
+  `flock`); kramers commits the fix on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
 
 ## After 0.10.0: the Windows icon's black background (2026-12-17)
 

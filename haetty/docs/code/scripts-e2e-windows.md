@@ -118,9 +118,9 @@ pwsh -NoProfile -File scripts\e2e\windows\dispatch.ps1 -Exe C:\...\release\haett
   refusals with every reason, `--host auto`, `--dry-run` writing nothing, a real start on the chosen host with the
   record there only, the state file, the "not now" mark after 10 minutes and `haetty hosts --dispatch-again`, and last
   the copied build's own `fleet --json --self` answering with a known load on the Windows remote.
-- The remote daemons are started by the script (the bridge is not used) and stopped by PID and start time; a daemon
-  with no session leaves after 10 s by itself, so the script starts a host's daemon again before a step that needs
-  it. Afterwards no process of the fixture is left and none showed a window.
+- The remote daemons are started by the script (the bridge is not used) and stopped by PID and start time. A daemon
+  with no session and no client leaves after 10 s, so each one gets a `haetty events --follow` client for the run,
+  stopped the same way. Afterwards no process of the fixture is left and none showed a window.
 - Exit code: the number of failed checks. Without Git for Windows' sshd.exe it says so and passes nothing.
 
 ### `scripts/e2e/windows/focus-probe.ps1`

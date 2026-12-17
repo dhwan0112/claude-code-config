@@ -66,6 +66,7 @@ function Host-Tab([string]$Name) {
 function Show($R) { Plain "exit $($R.rc): $($R.all -replace "`r?`n", ' | ')" }
 function Input-Of([int]$FakePid) { Fake-In $FakePid }
 
+$env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-e2e-rmsg-$PID"
 $S = $null
 try {
     $S = Start-TestSshd -Dir "$W\s" -GitRoot $GitRoot -HostAlias "test-r"
@@ -152,7 +153,7 @@ try {
 } catch {
     Script-Error $_
 } finally {
-    try { Stop-All } catch {}
+    if ($env:HAETTY_INSTANCE -eq "dev" -and $env:HAETTY_SOCKET -eq "\\.\pipe\haetty-e2e-rmsg-$PID") { try { Stop-All } catch {} }
     if ($S) {
         $left = @(Stop-TestSshd $S)
         if ($left.Count -eq 0) { Ok "Stop-TestSshd: no process of the fixture left (the remote daemon and its sessions included)" } else { Bad "Stop-TestSshd" "left: $($left -join ', ')" }

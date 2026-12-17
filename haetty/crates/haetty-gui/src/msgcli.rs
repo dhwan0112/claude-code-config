@@ -792,8 +792,8 @@ mod tests {
     #[test]
     fn on_windows_the_machine_name_by_default_is_the_computer_name_in_lower_case() {
         let raw = std::env::var("COMPUTERNAME").expect("Windows sets COMPUTERNAME");
-        let want = raw.split('.').next().unwrap_or("").trim().to_lowercase();
-        assert!(haetty_cc::msg::valid_name(&want), "this computer's name is a valid machine name");
+        let short = raw.split('.').next().unwrap_or("").trim().to_lowercase();
+        let want = if haetty_cc::msg::valid_name(&short) { short } else { "this-machine".to_string() };
         let name = crate::config::system_name();
         assert_eq!(name, want);
         assert_eq!(crate::config::Config::default().machine_name(), want, "without machine-name in the file");
