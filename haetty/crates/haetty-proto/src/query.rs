@@ -194,6 +194,7 @@ pub struct Task {
     pub session: String,
     pub parent: String,
     pub lesson: String,
+    pub by: String,
 }
 
 impl Task {
@@ -255,6 +256,7 @@ pub fn format_task(t: &Task) -> String {
         ("session", &t.session),
         ("parent", &t.parent),
         ("lesson", &t.lesson),
+        ("by", &t.by),
     ] {
         s.push_str(&format!("{k}={}\n", esc(v)));
     }
@@ -283,6 +285,7 @@ pub fn parse_task(text: &str) -> Option<Task> {
             "session" => t.session = v,
             "parent" => t.parent = v,
             "lesson" => t.lesson = v,
+            "by" => t.by = v,
             _ => {}
         }
     }

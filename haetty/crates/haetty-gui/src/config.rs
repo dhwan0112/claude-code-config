@@ -109,6 +109,8 @@ pub struct Config {
     pub worker_command: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
+    pub mcp_task_repos: Vec<String>,
+    pub mcp_task_at_once: bool,
     pub notifications: bool,
     pub theme: String,
     pub colors: Vec<(String, String)>,
@@ -165,6 +167,8 @@ impl Default for Config {
             worker_command: "claude".into(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
+            mcp_task_repos: vec![],
+            mcp_task_at_once: false,
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -831,6 +835,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "mcp-task-repos",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: no repository, so `haetty mcp --tasks` makes no task"),
+        doc: "the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only)",
+        line: "The repositories an outside tool may make tasks in.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "mcp-task-start",
+        kind: Kind::Choice(&["held", "at-once"]),
+        default: "held",
+        default_note: None,
+        doc: "`held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only)",
+        line: "Whether a worker made by an outside tool waits for your click.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1434,6 +1462,11 @@ impl Config {
                 }
                 self.machine_name = name;
             }
+            "mcp-task-repos" => {
+                self.mcp_task_repos =
+                    text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
+            }
+            "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
             k if theme::KEYS.contains(&k) => {
                 Theme::base().set(k, value)?;
                 self.colors.push((k.to_string(), value.to_string()));
@@ -1534,6 +1567,8 @@ impl Config {
             "update-url" => self.update_url.clone(),
             "update-keep" => self.update_keep.to_string(),
             "machine-name" => self.machine_name.clone(),
+            "mcp-task-repos" => self.mcp_task_repos.join(", "),
+            "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
             }
@@ -1915,6 +1950,8 @@ mod tests {
             worker_command: "claude".into(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
+            mcp_task_repos: vec![],
+            mcp_task_at_once: false,
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -2130,12 +2167,32 @@ mod tests {
                         | "selection-word-chars"
                         | "tailnet-allow"
                         | "machine-name"
+                        | "mcp-task-repos"
                 )
             })
             .filter(|k| !k.starts_with("ssh-host."))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
+    }
+
+    #[test]
+    fn the_task_settings_default_to_no_repository_and_a_held_start_and_read_back_as_written() {
+        let c = Config::default();
+        assert!(c.mcp_task_repos.is_empty() && !c.mcp_task_at_once);
+        assert_eq!(c.value("mcp-task-repos").unwrap(), "");
+        assert_eq!(c.value("mcp-task-start").unwrap(), "held");
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "mcp-task-repos = /a/one, /b/two with space ,,\nmcp-task-start = at-once\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert_eq!(c.mcp_task_repos, ["/a/one", "/b/two with space"]);
+        assert!(c.mcp_task_at_once);
+        assert_eq!(c.value("mcp-task-repos").unwrap(), "/a/one, /b/two with space");
+        assert!(c.set("mcp-task-start", "sometimes").is_err());
+        assert!(!is_cli_key("mcp-task-repos") && !is_cli_key("mcp-task-start"), "file only");
     }
 
     #[test]

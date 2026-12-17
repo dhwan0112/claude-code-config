@@ -159,6 +159,7 @@ pub fn create(dir: &Path, draft: &Draft, repo_dir: &str, base: &str) -> Result<T
         session: String::new(),
         parent: String::new(),
         lesson: String::new(),
+        by: String::new(),
     };
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     std::fs::write(&t.briefing, briefing_text(&t)).map_err(|e| e.to_string())?;
@@ -200,6 +201,7 @@ mod tests {
             session: String::new(),
             parent: "s9".into(),
             lesson: "names".into(),
+            by: "rakazo".into(),
         };
         assert_eq!(parse(&format(&t)), Some(t.clone()));
         assert!(parse("# x\nid=t1\n").is_none(), "no worktree: not a task");
@@ -209,8 +211,10 @@ mod tests {
         assert!(t.is_folder("/r-tasks/t12-fix-parser/") && !t.is_folder("/r-tasks/t1"));
         assert!(is_prompt_arg(&prompt(&t)) && !is_prompt_arg("haetty task t1: x"));
         assert!(prompt(&t).contains("## Scope\n\nparser.rs only\n") && !prompt(&t).contains("/state/tasks/"));
+        assert!(format(&t).contains("by=rakazo\n"));
         let old = parse("id=t3\ntitle=Old\nworktree=/w\n").unwrap();
         assert_eq!((old.scope.as_str(), old.model.as_str(), old.briefing.as_str()), ("", "", ""));
+        assert_eq!(old.by, "", "a task file from before D1 has no sender");
     }
 
     #[cfg(windows)]
