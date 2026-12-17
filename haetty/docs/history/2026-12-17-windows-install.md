@@ -160,6 +160,25 @@ registry), and no haetty process was ended.
 9. Not verified anywhere: a real Claude Code 2.1.351 with the new order. A real run needs the person's approval
    (CLAUDE.md); none was approved for this list.
 
+## After the person's answer: the shortcut's AppUserModelID
+
+The person: take the session's recommendations for the open decisions, and leave what only they can do as a list
+(waiting-for-person 9).
+
+- `tools/windows-shortcut.ps1` (new): sets and reads `System.AppUserModel.ID` on a `.lnk` through the shell's
+  property store (C# by `Add-Type`; PowerShell 7 and 5.1). `install-stable.ps1` gives `haetty.lnk` the stable
+  window's id, `io.github.dhwan0112.haetty`, after it saves the shortcut. A Rust test,
+  `product::tests::the_windows_installer_gives_the_start_menu_shortcut_the_stable_windows_app_id`, holds the
+  installer's and its self-test's id equal to `product::APP_ID`.
+- `test-install-stable.ps1` checks the id, and takes `-TargetDir`: the default cargo cache,
+  `target-win\stable-install`, holds the deps copy that runs as the person's window, so the runs here built into
+  `target-win\install-test` instead.
+- Failing first: `test-install-stable.ps1 haetty-v0.10.0 HEAD -TargetDir ...`: 21 passed, 1 failed
+  ("shortcut AppUserModelID: []"); the Rust test failed. After: 23 passed, 0 failed (the real `Programs\haetty`,
+  Start menu and user PATH unchanged, its own check); the Rust test passed. The real `haetty.lnk` read afterwards:
+  written 18:56:50, no id, target `current\haetty.exe`.
+- Not verified: that the taskbar then relaunches through the shortcut (needs the person's install and a window).
+
 ## Choices made
 
 - Item 4: `ours_first` in `haetty_cc::settings`, so the proxy and the daemon cannot differ again.
@@ -170,12 +189,13 @@ registry), and no haetty process was ended.
 - Item 2: only `%SystemRoot%`, `System32` and `SysWOW64` count as "inherited", not every folder under `%SystemRoot%`.
 - Item 3: dedup in the window, not in the daemon's protected `proxy_env`; Unix compares exactly (no case folding,
   no trailing-slash rule), so nothing there changes but an exact repeat.
-- The installer was not changed (no `-Prefix` run was needed): giving the shortcut the window's AppUserModelID is a
-  proposal for the person, since it is not shown to be the cause.
+- The shortcut's AppUserModelID: first a proposal (waiting-for-person 9); the person then said to take the
+  session's recommendations, so `install-stable.ps1` sets it (above).
 
 ## Not verified
 
 - No haetty window was started from these builds (the person's stable window hosts this session), so items 1-3 are
   shown by unit tests only, not on the screen.
 - What was clicked at 18:58:24 and why the first window went away (item 1, above).
+- The shortcut's id on the person's machine and the taskbar's relaunch after it (the person's next install).
 - Real Claude Code 2.1.351 (item 4).

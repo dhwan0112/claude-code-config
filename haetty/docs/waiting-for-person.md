@@ -105,23 +105,23 @@ stage in `docs/history/`.
      `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`. Windows'
      own launch records show the Start menu's `haetty.lnk` started `current\haetty.exe` at 18:57:45 (that window
      started the daemon, then went away), and the shell started the deps copy at 18:58:24, not through the shortcut.
-     That copy is why the sidebar warned and the first tab opened in `System32` (both fixed for any start). While it
-     runs, that file is in use: a new `install-stable.ps1` build into the same `stable-install` cache cannot replace it.
-   - Needed (1): what happened to the first window at 18:57:45 (closed, or it closed by itself), and what you clicked
-     at 18:58:24 (the taskbar, Start's recent list, a pinned item). Then close the window and open haetty from the
-     Start menu's haetty entry, and in PowerShell `Get-Process haetty | Select-Object Id, Path`. Follows:
-     `current\haetty.exe` means only that other place holds the deps copy (unpin and pin it again from the new window);
-     the deps path again means Start itself does.
-   - Needed (2), a decision: give `install-stable.ps1`'s shortcut the window's AppUserModelID
-     (`System.AppUserModel.ID` = `product::app_id()`, `io.github.dhwan0112.haetty` for the stable instance), so Windows
-     ties the window to the shortcut and not to the program it last saw. Recommended if (1) shows a window that went
-     away by itself or the deps path again. Other option: leave it. Follows: a `.ps1` change on a Windows branch,
-     checked with `-Prefix` in a test folder.
-   - Needed (3), yours: your user PATH (registry) repeats the machine PATH from `C:\Python314\Scripts\` to
-     `Cloudflare WARP\`. haetty's tabs now get each entry once; other programs still get them twice. Removing the
-     copy from the user PATH (System Properties → Environment Variables) is your choice; nothing here changes it.
-   - Needed (4), yours: the stable tab sets hold a test tab from the 2026-11-07 soak incident
-     (`%LOCALAPPDATA%\haetty\tabs\previous.tsv`: `powershell -File \tab.ps1 -Mode 3` in `C:\proj`), restored at each start
-     today; `last.tsv` holds two `cmd` tabs in `System32`. Close those tabs in the window (or delete the two files
-     while haetty is closed); a session here does not write the stable state. `C:\proj` from that incident may also
-     still exist.
+     That copy is why the sidebar warned and the first tab opened in `System32` (both fixed for any start).
+   - Decided (the person: "the session's recommendations"): `install-stable.ps1` gives `haetty.lnk` the window's
+     AppUserModelID `io.github.dhwan0112.haetty` (`tools/windows-shortcut.ps1`; `-Prefix` self-test 23 of 23). Your
+     shortcut gets it at your next `install-stable.ps1` run from a checkout that has it; the installed one was not
+     changed.
+   - Yours only, nothing here does them:
+     1. Remember what happened to the first window at 18:57:45 (closed by you, or it closed by itself) and what you
+        clicked at 18:58:24 (the taskbar, Start's recent list, a pinned item). A window that closed by itself would
+        be a defect of its own.
+     2. After that next install: close the deps-copy window (while it runs, a build into `target-win\stable-install`
+        cannot replace its file), open haetty from the Start menu, and in PowerShell
+        `Get-Process haetty | Select-Object Id, Path`. Expected: `current\haetty.exe`. A taskbar pin made before:
+        unpin it and pin again from the new window.
+     3. Your user PATH (registry) repeats the machine PATH from `C:\Python314\Scripts\` to `Cloudflare WARP\`.
+        haetty's tabs now get each entry once; other programs still get them twice. Removing the copy (System
+        Properties → Environment Variables) is your choice.
+     4. The stable tab sets: `%LOCALAPPDATA%\haetty\tabs\previous.tsv` holds a test tab from the 2026-11-07 soak
+        incident (`powershell -File \tab.ps1 -Mode 3` in `C:\proj`), restored at each start today; `last.tsv` holds
+        two `cmd` tabs in `System32`. Close those tabs in the window, or delete the two files while haetty is closed.
+        `C:\proj` from that incident still exists.
