@@ -148,6 +148,47 @@ argument `mcp`. OpenCode, after its current (V2) documentation, not tried here (
 { "mcp": { "servers": { "haetty": { "type": "local", "command": ["haetty", "mcp"] } } } }
 ```
 
+### Making tasks: `haetty mcp --tasks NAME`
+
+The forced command decides it, not the tool. `haetty mcp --tasks NAME` (NAME: letters, digits, `.`, `-`, `_`, at most
+32 characters) is the same server plus one tool, which is not listed and not callable without the flag:
+
+| tool | arguments | gives |
+|---|---|---|
+| `task_new` | `repo`, `brief` (at most 16 KiB), `model` (optional) | `{"id","branch","worktree","session","state":"held","by","start"}`: the same worktree task as `haetty task new`, its record saying `by=NAME` |
+
+- Only a repository named in `mcp-task-repos` (comma-separated absolute folders in the config file; empty: none), and
+  `repo` must be exactly its top folder. A path that is not a folder, not a git repository or not listed gets the same
+  answer, so a caller cannot probe the machine's paths. At most 3 tasks made from outside may be open (a record with `by`
+  whose worktree still exists; removing the task closes it); the count, the id and the record are made under one lock
+  file in the tasks folder, so two tools at once cannot pass the limit together. A brief of at most 16 KiB with no
+  control characters except newline and tab (and no Unicode format characters such as bidi or zero-width ones) is
+  taken. The checks run in the `haetty mcp` process before anything is made.
+- The worker starts **held**: the session exists and the sidebar's Workers shows `– t5 held · by NAME · click to start
+  · TITLE` (the hint dim, in front of the outside title), but no `claude` runs until the person's click on that line,
+  or Enter on it with the sidebar focused and the row selected. The worker has the daemon's own environment, never the
+  ssh login's.
+- `mcp-task-start = at-once` lets the person's window start such a worker itself. It does so only when the worker
+  command is the plain `claude` and its arguments have none of `--dangerously-skip-permissions`,
+  `--allow-dangerously-skip-permissions`, a `--permission-mode` other than `default` or `plan`, `--settings`,
+  `--allowedTools`, `--allowed-tools`; otherwise the worker stays held and the line says `at-once ignored`. **A
+  permission default set in Claude Code's own settings (a `defaultMode` of bypass or auto, allow rules) is not read by
+  haetty and not seen: with such a default, `at-once` runs an outside brief without questions.** Leave `at-once` off
+  unless Claude Code's own settings ask.
+- The tool is not read-only (`readOnlyHint` false). The server still has no way to type into a tab, answer a permission
+  question or start a held worker: it uses only the observer connection and the task connection (`Role::Task`, which
+  can create a held session and nothing else, not even list sessions).
+- A forced command in `authorized_keys` for the key of such a tool:
+  `command="/home/USER/.local/bin/haetty mcp --tasks rakazo",restrict ssh-ed25519 AAAA…` (the name after `--tasks` is
+  what the task record says; use one name for each tool). `restrict` is needed (no pty, no forwarding, no
+  environment: do not add `environment=` or an `AcceptEnv` beyond the default for this key's login). A key without
+  `command=` and `restrict` is a full login. `haetty mcp --tasks` refuses to serve (exit 1, a line on standard error)
+  when its process has an ssh marker (`SSH_CONNECTION`, `SSH_CLIENT` or `SSH_TTY`) and `HAETTY_CONFIG_DIR`,
+  `HAETTY_STATE_DIR`, `HAETTY_SOCKET`, `XDG_CONFIG_HOME` or `XDG_STATE_HOME` is set, because the login then moved the
+  settings or the daemon. It cannot tell a variable set by the server's own `.ssh/environment` or a `~/.pam_environment`
+  from one the client sent, and it does not look at other variables (`HOME`, `PATH`): the forced command's account and
+  its login files are the person's to keep clean.
+
 ## The event log
 
 `events.log` in the instance's state folder, one JSON object per line; `haetty events --json` and the MCP `events`

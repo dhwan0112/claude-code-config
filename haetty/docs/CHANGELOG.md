@@ -1,10 +1,27 @@
 # Changelog
 
+## After 0.10.0: D1, tasks made from outside (2026-12-17)
+
+**Protocol 31.** Update every machine that runs a remote daemon together with the windows.
+- `haetty mcp --tasks NAME` adds the tool `task_new { repo, brief, model? }`: the same worktree task as `haetty task new`,
+  only for repositories in the new setting `mcp-task-repos`, at most 3 open at a time, a brief of at most 16 KiB, the
+  record saying `by=NAME`. Without the flag the tool does not exist.
+- The worker starts held: no `claude` runs until your click on the Workers line `held · by NAME · click to start`
+  (dim, before the outside title) or Enter on it. `mcp-task-start = at-once` starts it from your window without the
+  click, but only for the plain `claude` with no permission option on its command line; a permission default in
+  Claude Code's own settings is not seen, so with one `at-once` runs an outside brief without questions.
+- `haetty mcp --tasks` refuses a brief with control characters, gives one refusal text for every repository it will
+  not take, counts and numbers tasks under one lock file, and is not served when an ssh login moved its settings.
+- New daemon messages `CreateHeld` and `StartHeld`; a new connection role for the task tool that can only create a held
+  session (with the daemon's own environment); starting needs the person's own connection.
+- Windows: unverified (the e2e `held.sh`, the Workers line and the unix-only tests are on the PW list).
+
 ## After 0.10.0: the Windows icon's black background (2026-12-17)
 
 - **Windows only:** the icon of `haetty.exe` and its window has a black background (`#000000`, was `#23140E`); the
   bar, the `>` and the underscore are as before. Linux's icon is unchanged. Windows: unverified (the `.ico` was built
   on kramers and its eight entries read back; not looked at on a Windows desktop).
+
 
 ## After 0.10.0: P9 (2026-12-16)
 

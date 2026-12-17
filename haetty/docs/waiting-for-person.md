@@ -35,18 +35,6 @@ stage in `docs/history/`.
    - Needed: review of a spelling-only change, `REF= VERSION= TRIPLE=` written as `REF='' VERSION='' TRIPLE=''`
      (SC1007). No behaviour changes.
    - Follows: until then the pre-commit hook refuses a commit that stages this file.
-7. **D1: who starts a held worker under `mcp-task-start = at-once`** (2026-12-16).
-    - Needed: the tool's own connection cannot start a session (by design), so the build lets the person's open
-      window send the start, marked as the person's, because of the setting and without a click. With no window open
-      the worker stays held. It is never done when the worker command bypasses permission questions.
-    - Recommended: accept it (the setting is the person's own, written in their config), and keep `held` the default.
-    - Other option: drop `at-once`; every outside task then waits for the click.
-    - Also for information: the limit of 3 counts tasks the person has not removed yet, and two tool processes
-      started in the same instant could both pass the count (the daemon holds at most 8 waiting workers).
-    - Found in review (2026-12-16): haetty sees only the worker's command line. A permission default written in
-      Claude Code's own settings is not seen, so with `at-once` and such a default an outside brief would run without
-      any question. The build now starts at once only for the plain claude command without permission flags, and the
-      setting's help says this limit. If that is not enough, the other option above (no `at-once`) is the safe one.
 8. **Windows: eight choices before the code is written** (2026-12-17).
    - Needed: the decisions 6–13 of `history/2026-12-17-windows-left.md`, section C (PowerShell and cmd shell
      integration; Windows as a `remote install` target; the integrated look; copy-on-select; `remote check`'s

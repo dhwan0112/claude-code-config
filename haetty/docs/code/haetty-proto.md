@@ -51,6 +51,7 @@ The observe-only client (DESIGN.md §3.7, §6.1): what `haetty events`, `haetty 
 - `screen`, `processes` and `claude` give `PermissionDenied` when observing the session is off. `processes` returns the first program's id and rows without command lines (stage TM).
 - `sessions`: a session whose observing is off keeps only its `id` and `observable: false` (DESIGN.md §6.1); `observable_sessions` lists only those that allow observing, whole.
 - A test checks that the source names no message beyond its five requests and `Hello`.
+- `taskclient.rs` is the counterpart that can create a held session (stage D1).
 
 ### `crates/haetty-proto/src/paths.rs`
 
@@ -93,6 +94,13 @@ The read-only queries of a daemon about the files of its own machine (stage R3, 
 - A `Task` (DESIGN.md §8.1) is one file `tasks/<id>.task` per task in the state folder, `key=value` lines with `\`, newline and tab escaped. Blank `scope` means the whole repository; blank `model`/`effort` mean Claude Code's default. `briefing` is a copy of what the first prompt carries, beside the task record, not in the repository. `session` is set when the task has no worktree of its own (`haetty handoff` to a new tab or window). `load_tasks` returns every task of the directory by number. `is_folder` ignores a trailing separator and, on Windows, spelling differences (`same_folder_spelling`).
 - Transcript and file text in answers is never logged.
 
+### `crates/haetty-proto/src/taskclient.rs`
+
+The connection of a tool that makes tasks (stage D1, `haetty mcp --tasks`): `TaskClient` says `Hello` with `Role::Task` and can then send only `CreateHeld`.
+
+- `create_held(spec, by)` makes a session that runs nothing until a Control connection starts it, and answers its id; a refusal (the daemon holds at most 8 waiting sessions) is an error.
+- Like `ObserverClient` it has no method that takes a `ClientMsg`, no input and no start; the daemon refuses every other message from `Role::Task`, and the role is refused through a bridge or the tailnet. A test checks that the source names no message beyond `Hello` and `CreateHeld`, no `Origin` and no other role.
+
 ### `crates/haetty-proto/src/transport.rs`
 
 Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe on Windows. Both give a `Stream` (`Read + Write`, clonable so one thread reads while another writes) and a `Listener`. A `Stream` can also be a child's standard input and output (`ssh HOST haetty bridge`, design/14 §14.4), a TCP connection or any pair of pipes (tests).
@@ -106,6 +114,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 
 ### `crates/haetty-proto/src/wire.rs`
 
+Protocol 31 (stage D1): `Role::Task`, `SessionState::Held`, `CreateHeld { req, spec, by }` (answered `Created` or `CreateFailed`) and `StartHeld { session, origin }` (no answer; the state shows in `ListSessions`). Control may send both; `StartHeld` also needs `Origin::Human`. `Role::Task` may send only `CreateHeld` (and `Sync`). `Client::start_held` sends `StartHeld` and a `Sync` and waits for it: a `Denied` before the `Synced` is the error (a program that cannot start removes the session and answers `Denied`).
+
 Protocol 30 (stage R8): `SendMessage` has `host` and `depth`; `SetReceive` has `session: Option` and `host: Option` (exactly one); `Relay { host, on }` and `RelayResult { id, result }` are new, and `DaemonMsg::Outgoing` carries an outgoing message to its relay. `WireMessage` has `depth` and `remote: Option<RemoteMark>`. See `docs/code/haetty-daemon.md` for what each does. `Client` has `send_remote`, `relay_in`, `relay`, `relay_result`, `on_outgoing` and `set_receive_host`; `ping` no longer drains the replies while a request waits. `relay(host, true)` and `relay_result` wait for the daemon's `Synced` (a refusal comes back as their own error, and is not left for the next request on a shared link to find); `relay(host, false)` is fire and forget. `relay_in` and the other senders share one private `post`.
 
 Wire types and framing (DESIGN.md §3.6).
@@ -113,7 +123,7 @@ Wire types and framing (DESIGN.md §3.6).
 - A frame is a `u32` little-endian length followed by a postcard-encoded message. `MAX_FRAME` is 32 MiB; a bigger length closes the connection. `read_msg` gives `UnexpectedEof` at a frame boundary when the peer closed the connection.
 - postcard encodes enum variants by index and a receiver cannot skip one it does not know: any new variant or field bumps `VERSION` (an older daemon refuses the newer client in `Hello`, which the GUI explains). `read_hello` reads the first frame: a `Hello` of this version, `HelloRead::Version` of another one (its fields after the version are not read), or something else.
 - Text that came from the user or a program (pastes, hook payloads, file contents) is wrapped in `Secret`, whose `Debug` shows only its size. Message, screen, row, patch, link and file text is never logged; event-log lines carry derived fields only.
-- Roles: `Control` is the local GUI (input and session management); `Observe` is read-only (lists and frames, never input); `Report` is for hook and status-line processes and may send only `Hook` and `StatusLine`.
+- Roles: `Task` is a tool that makes tasks (`TaskClient`, stage D1). `Control` is the local GUI (input and session management); `Observe` is read-only (lists and frames, never input); `Report` is for hook and status-line processes and may send only `Hook` and `StatusLine`.
 - `Via` (version 25; design/14 §14.5, §14.14): a client always says `Direct`; `haetty bridge` replaces it with `Bridge` and its own environment; the daemon's tailnet listener sets `Tailnet` itself (version 28). A `Hello` that claims `Tailnet` anywhere else is refused. `Via::is_remote` is the one question every rule that treats a remote client differently asks. It is the last field of `Hello`, so an older daemon still reads the version and refuses.
 - `Origin` (DESIGN.md §3.7): while a session waits for a Claude Code permission answer, only `Human` input is accepted.
 - `CreateSpec`: the environment is used for the child only and never written to disk (DESIGN.md §3.6). `palette` is the theme's colours 0–15 (empty: the daemon's default; 16–255 are never themed; version 5); `engine` is `ghostty` or `native` (empty: the daemon's default; DESIGN.md §10.4; version 9); `shell_integration` (version 17, DESIGN.md §13.8) and `ide_integration` (version 18, DESIGN.md §13.9) as named; `program_status` answers OSC 7501's probe (version 26).

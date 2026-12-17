@@ -579,7 +579,7 @@ Tests check: argument parsing of `wait`, `run`, `log`, `--version`; reserved sub
 - Every tool only reads: the tabs that allow observing, a tab's screen, the event log, a wait for one condition, the worker and agent tables, the saved run logs.
 - It talks to the daemon only through `ObserverClient` (role Observe) and never starts a daemon.
 - A tab whose observing is off does not exist for it (`observable_sessions`): it is in no list and its id is answered like an unknown one. `worker_rows` leaves out a task whose session cannot be seen, so the reduced list cannot tell "observing off" from "session gone".
-- No tool types into a tab, makes a task or answers a permission question.
+- No tool types into a tab or answers a permission question; none makes a task unless the server was started with `--tasks NAME` (`mcptask.rs`: `tools/list` and `tools/call` then include `task_new`, whose `readOnlyHint` is false, and `initialize`'s instructions say so).
 - `PROTOCOLS` lists the protocol versions it speaks, newest first.
 - `serve` reads until input ends. Each tool call runs on its own thread, so a long wait does not hold back a ping or another call. At the end, calls still running get `LAST_CALLS` (2 s) to answer. A call the client cancelled has its answer dropped; the server does not exit before every started call is answered or dropped (`Calls::finish`, `Calls::answered`).
 - A UTF-8 byte order mark before the first message is accepted (`BYTE_ORDER_MARK`): Windows PowerShell's pipeline puts it there once `$OutputEncoding` is UTF-8, and so do files saved by Notepad or PowerShell 5.1.
@@ -609,6 +609,16 @@ The pure half of `haetty merge TASK` (stage P9, C11). **Not wired yet:** `main.r
 ### `crates/haetty-gui/src/migrate.rs`
 
 First start under the new name (haetty, formerly ccterm): when the old config file or saved tab sets exist and haetty has none, they are copied; the originals stay. A daemon of the old name that is still running is only reported, never touched: its sessions keep running until its last ccterm window closes (DESIGN.md §3.9). `run` does nothing when the config or state directory is overridden (`HAETTY_CONFIG_DIR`, `HAETTY_STATE_DIR`: tests, scripts). `Report` is for the log and the window's first hint.
+
+### `crates/haetty-gui/src/mcptask.rs`
+
+`haetty mcp --tasks NAME` (stage D1; DESIGN.md §8, design/15 §15.2 (c)): the one tool `task_new { repo, brief, model? }`, present only after `enable(NAME)` (`name_ok`: letters, digits, `. - _`, up to 32 characters, not starting with `-`).
+
+- The checks run here, in the `haetty mcp` process, before `tasks::create`: `listed` (the repository must be exactly the top folder of a `mcp-task-repos` entry, compared as canonical paths; an empty list refuses all; one text for every reason), `plain_brief` (no control character but newline and tab, no format character), the brief at most `MAX_BRIEF` 16 KiB, and `tasks::create_by` with `Some(MAX_OPEN)`: under the tasks folder's lock file it counts the records with `by` set whose worktree still exists (at most 3), takes the next id and writes the record with `by`. `environment_refusal`: not served when an ssh marker and a variable that moves the config, state or socket folder arrive together. A refusal says what, never the list. The daemon enforces only the hold.
+- The daemon is reached through `TaskClient` (connected first, so no worktree is made when no daemon runs); the session is made with `CreateHeld`, the task record gets `by=NAME`; when the session cannot be made, the task, its worktree and its branch are removed again (`tasks::remove_with_branch`).
+- The title is the first non-empty line of the brief (leading `#` and control characters dropped, 60 characters); the brief is the task's description, as `haetty task new --brief`. `model` is checked by `tasks::flag_value`.
+- The answer is JSON: `id`, `branch`, `worktree`, `session`, `state` (always `held`), `by` and `start`, which says whether the person's window starts the worker at once (`mcp-task-start = at-once`) or why that is ignored (the worker command is not the plain `claude` or has a permission option: `tasks::at_once_allowed`).
+- A test checks that the source names no `ClientMsg`, `Role`, `Origin` or `StartHeld`.
 
 ### `crates/haetty-gui/src/mouse_route.rs`
 
@@ -841,6 +851,7 @@ Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an
 The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the right, the terminal's own background, a 1 px low-contrast line on its left, no boxes. Sections top to bottom: Lead (session, model and effort, context, limits, cost), Agents, Files, Workers, Log, and a footer (folder and branch, last update). A shell tab shows its folder, branch and git change summary, then the same Workers and Log. Greys only; an agent waiting for a permission answer gets the colour-9 `?`, usage at 80 % / 95 % the state colours of §2.2. Nothing blinks.
 
 - Every section folds except the Lead and the footer.
+- `WorkerRow::held` (stage D1): (hint, title) of a held worker: the row reads `– t5 ` then the hint `held · by NAME · click to start` (`· at-once ignored` before the click text) in the dim grey, then ` · ` and the outside title (control and format characters dropped, `tasks::plain`), so a long title is what gets cut; the row's `Hit::Worker` click starts the worker (`Win::sidebar_act` sends `StartHeld` with `Origin::Human`) and opens its tab. A held session is listed with the task's detached workers; `Win::start_held_at_once` does the same for `mcp-task-start = at-once` (once per session, only for a task with `by` set and a worker `tasks::at_once_allowed`).
 - `Hit` is what a click on a sidebar row (or Enter on it in the overlay) does: open an agent's record, a worker's tab, a file's diff, write the answer to a worker's open `haetty ask` (`Answer`), the correction note line (`Note`, stage PL), the Lessons overlay, a task's summary file read-only (`Summary`), the session browser (stage P4), Connections (stage P5), Processes (stage TM).
 - `docked_cols`: the docked sidebar's columns (with its line), or 0: `sidebar = auto`, shown by the person, and a window of at least `min_cols` (and room for 40 terminal columns). Its inputs are the window and the settings only, never a tab or an event, so a tab's terminal size changes only when the person resizes the window or toggles it.
 - `narrow(window_cols, auto, min_cols, width, shown)` (P9): true when the sidebar is automatic and shown but `docked_cols` is 0, so it can only open over the terminal. Pure, from the window width and the settings only; `App::sidebar_narrow` feeds it the same inputs as `panel_cols`.
@@ -900,6 +911,8 @@ Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the
 - `create`: a branch and a worktree beside the repository, the record, and the briefing file. The model and effort are checked before anything is made. The worker tab is opened by the caller.
 - `remove` is the person's cleanup: `git worktree remove` without `--force` (a worktree with changes is refused, and its briefing stays with it), then the task file. The branch stays.
 - A task file from before the optional answers has them blank.
+- `create_by` takes the lock file `.lock` of the tasks folder (created new, taken over after 60 s, waited for up to 15 s) across the count of tasks made from outside, `next_id`, the worktree and the save, and writes `by` in the record. `remove_with_branch` also deletes the branch with `git branch -d`. `at_once_allowed`, `plain` and `is_format` are described with `mcptask.rs` and the Workers line.
+- `by` (stage D1) is the name of the tool that made the task through `haetty mcp --tasks`; empty for the person's own tasks.
 
 ### `crates/haetty-gui/src/titlebar.rs`
 
