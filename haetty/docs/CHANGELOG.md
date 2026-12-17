@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.10.0: the Windows catch-up of 2026-12-18 (parity)
+
+- **A Windows host now reports its load and available memory to a choosing haetty** (`haetty fleet --self`, AD).
+  The load is the number of busy CPUs over one second (Windows has no load average; two `GetSystemTimes` readings),
+  the memory is the available physical memory. Before, both were unknown and a Windows host ranked after every host
+  of equal workers. `haetty fleet --self` on Windows takes one second longer.
+- Windows reference frames of R8, AD and P9 (`message-log-remote`, `palette-message-hosts`, `dispatch-log`,
+  `dispatch-palette`, `fleet-not-now`, `sidebar-narrow`).
+- Windows: verified on Windows 11 (the tests named in the record). Record: `docs/history/2026-12-18-parity.md`.
+
 ## After 0.10.0: P9 (2026-12-16)
 
 - **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while

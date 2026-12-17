@@ -102,10 +102,12 @@ impl Own {
     }
 }
 
+#[cfg(any(not(windows), test))]
 pub fn parse_loadavg(text: &str) -> Option<f64> {
     text.split_whitespace().next()?.parse().ok().filter(|l: &f64| l.is_finite() && *l >= 0.0)
 }
 
+#[cfg(any(not(windows), test))]
 pub fn parse_meminfo(text: &str) -> Option<u64> {
     let line = text.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
     let (n, unit) = line.trim().split_once(' ').unwrap_or((line.trim(), "kB"));
@@ -113,6 +115,30 @@ pub fn parse_meminfo(text: &str) -> Option<u64> {
     (unit.trim() == "kB").then(|| n.saturating_mul(1024))
 }
 
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CpuTimes {
+    pub idle: u64,
+    pub kernel: u64,
+    pub user: u64,
+}
+
+#[cfg(any(windows, test))]
+pub fn busy_cpus(a: CpuTimes, b: CpuTimes, cpus: u32) -> Option<f64> {
+    let idle = b.idle.checked_sub(a.idle)?;
+    let kernel = b.kernel.checked_sub(a.kernel)?;
+    let total = kernel.checked_add(b.user.checked_sub(a.user)?)?;
+    if total == 0 || idle > kernel || cpus == 0 {
+        return None;
+    }
+    let busy = (total - idle) as f64 / total as f64 * f64::from(cpus);
+    Some((busy * 100.0).round() / 100.0)
+}
+
+#[cfg(windows)]
+pub const LOAD_SAMPLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+#[cfg(not(windows))]
 pub fn read_load() -> crate::dispatch::Load {
     let cpus = std::thread::available_parallelism().ok().map(|n| n.get() as u32);
     let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
@@ -120,6 +146,42 @@ pub fn read_load() -> crate::dispatch::Load {
         load1: parse_loadavg(&read("/proc/loadavg")),
         cpus,
         mem_available: parse_meminfo(&read("/proc/meminfo")),
+    }
+}
+
+#[cfg(windows)]
+pub fn read_load() -> crate::dispatch::Load {
+    let cpus = std::thread::available_parallelism().ok().map(|n| n.get() as u32);
+    let load1 = cpus.and_then(|c| {
+        let a = win_load::cpu_times()?;
+        std::thread::sleep(LOAD_SAMPLE);
+        busy_cpus(a, win_load::cpu_times()?, c)
+    });
+    crate::dispatch::Load { load1, cpus, mem_available: win_load::mem_available() }
+}
+
+#[cfg(windows)]
+mod win_load {
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+
+    fn ticks(f: &FILETIME) -> u64 {
+        (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
+    }
+
+    pub fn cpu_times() -> Option<super::CpuTimes> {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut idle, mut kernel, mut user) = (zero, zero, zero);
+        let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) };
+        (ok != 0).then(|| super::CpuTimes { idle: ticks(&idle), kernel: ticks(&kernel), user: ticks(&user) })
+    }
+
+    pub fn mem_available() -> Option<u64> {
+        let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        let ok = unsafe { GlobalMemoryStatusEx(&mut m) };
+        (ok != 0 && m.ullTotalPhys > 0).then_some(m.ullAvailPhys)
     }
 }
 
@@ -278,6 +340,31 @@ mod tests {
         assert_eq!(parse_meminfo(mem), Some(2_048_000 * 1024));
         assert_eq!(parse_meminfo("MemTotal: 1 kB\n"), None);
         assert_eq!(parse_meminfo("MemAvailable: lots kB\n"), None);
+    }
+
+    #[test]
+    fn two_system_time_samples_give_the_busy_cpus() {
+        let t = |idle, kernel, user| CpuTimes { idle, kernel, user };
+        let a = t(1000, 1500, 500);
+        assert_eq!(busy_cpus(a, t(1400, 2100, 900), 8), Some(4.8));
+        assert_eq!(busy_cpus(a, t(1400, 2000, 600), 8), Some(2.67));
+        assert_eq!(busy_cpus(a, t(1600, 2100, 500), 4), Some(0.0));
+        assert_eq!(busy_cpus(a, t(1000, 1600, 600), 2), Some(2.0));
+        assert_eq!(busy_cpus(a, a, 8), None);
+        assert_eq!(busy_cpus(a, t(1900, 1600, 600), 8), None);
+        assert_eq!(busy_cpus(a, t(900, 2000, 600), 8), None);
+        assert_eq!(busy_cpus(a, t(1400, 2000, 600), 0), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn this_windows_machine_reports_its_load_and_available_memory() {
+        let l = read_load();
+        let cpus = l.cpus.expect("cpus");
+        let load = l.load1.expect("load1 from GetSystemTimes");
+        assert!((0.0..=f64::from(cpus)).contains(&load), "{load} of {cpus}");
+        let mem = l.mem_available.expect("mem_available from GlobalMemoryStatusEx");
+        assert!(mem > 0);
     }
 
     #[test]
