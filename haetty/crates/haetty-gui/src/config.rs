@@ -57,6 +57,10 @@ pub enum RemoteShell {
     PowerShell,
 }
 
+pub fn reserved_host_name(name: &str) -> bool {
+    matches!(name, "auto" | "any") || name.starts_with("any:")
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub dir: String,
@@ -65,6 +69,8 @@ pub struct SshHost {
     pub shell: RemoteShell,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
+    pub max_workers: Option<u32>,
+    pub priority: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -691,6 +697,30 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host)",
         line: "The login shell of an SSH host that runs haetty's daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.max-workers",
+        kind: Kind::Text { empty_ok: true },
+        default: "none",
+        default_note: None,
+        doc: "how many running workers the SSH host NAME may have before `haetty task new --host any:…` and `haetty handoff --host any:…` leave it out of the choice: a number from 1, or `none` (the choice only; a task sent to NAME by name is never refused for it) (file only, one line per host)",
+        line: "How many workers a host may run before dispatch skips it.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.priority",
+        kind: Kind::Number { min: -100.0, max: 100.0, step: 1.0, int: true, clamp: false },
+        default: "0",
+        default_note: None,
+        doc: "the order of equally loaded hosts in the choice of `--host any:…`: higher first, then by name (a whole number from -100 to 100) (file only, one line per host)",
+        line: "Which host the choice prefers when two are equally busy.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1492,10 +1522,14 @@ impl Config {
         let bad = || {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
-                 ssh-host.NAME.shell, ssh-host.NAME.messages or ssh-host.NAME.messages-bypass)"
+                 ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
+                 ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
+        if reserved_host_name(name) {
+            return Err(format!("ssh-host.{name}: \"auto\" and \"any\" are words of --host, not host names"));
+        }
         let v = value.trim().to_string();
         let h = self.ssh_hosts.entry(name.to_string()).or_default();
         match field {
@@ -1523,6 +1557,19 @@ impl Config {
                     _ => return Err(format!("ssh-host.{name}.shell is posix, cmd or powershell, not {v:?}")),
                 }
             }
+            "max-workers" => {
+                h.max_workers = match v.to_lowercase().as_str() {
+                    "none" | "" => None,
+                    n => match n.parse::<u32>() {
+                        Ok(n) if n >= 1 => Some(n),
+                        _ => return Err(format!("ssh-host.{name}.max-workers is a number from 1 or none, not {v:?}")),
+                    },
+                }
+            }
+            "priority" => match v.parse::<i32>() {
+                Ok(n) if (-100..=100).contains(&n) => h.priority = n,
+                _ => return Err(format!("ssh-host.{name}.priority is a whole number from -100 to 100, not {v:?}")),
+            },
             _ => return Err(bad()),
         }
         Ok(())
@@ -2077,6 +2124,8 @@ mod tests {
         assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
+        assert_eq!(c.ssh_host("pauli").max_workers, None);
+        assert_eq!(c.ssh_host("pauli").priority, 0);
         assert_eq!(bad.len(), 4, "{bad:?}");
         assert!(bad[0].starts_with("line 4: unknown setting") && bad[1].starts_with("line 5:"), "{bad:?}");
         assert!(bad[2].starts_with("line 7:") && bad[2].contains("yes or no"), "{bad:?}");
@@ -2109,6 +2158,30 @@ mod tests {
             assert_eq!(c.machine_name, "");
         }
         assert!(Config::default().set("machine-name", "").is_ok(), "empty means the host name");
+    }
+
+    #[test]
+    fn dispatch_keys_of_a_host_are_checked() {
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "ssh-host.a.max-workers = 3\nssh-host.a.priority = -2\nssh-host.b.max-workers = none\n\
+             ssh-host.c.max-workers = 0\nssh-host.c.priority = 101\nssh-host.d.max-workers = many\n\
+             ssh-host.d.priority = high\nssh-host.auto.daemon = yes\nssh-host.any.dir = x\n\
+             ssh-host.any:a.daemon = yes\nssh-host.anyone.daemon = yes\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert_eq!((c.ssh_host("a").max_workers, c.ssh_host("a").priority), (Some(3), -2));
+        assert_eq!(c.ssh_host("b").max_workers, None);
+        assert_eq!(c.ssh_host("c"), SshHost::default());
+        assert_eq!(c.ssh_host("d"), SshHost::default());
+        assert!(c.ssh_host("anyone").daemon, "only the exact words are reserved");
+        for name in ["auto", "any", "any:a"] {
+            assert!(!c.ssh_hosts.contains_key(name), "{name} is not a host name");
+        }
+        assert_eq!(bad.len(), 7, "{bad:?}");
+        assert!(bad.iter().any(|l| l.starts_with("line 8:") && l.contains("not host names")), "{bad:?}");
+        assert!(bad.iter().any(|l| l.starts_with("line 4:") && l.contains("from 1 or none")), "{bad:?}");
+        assert!(bad.iter().any(|l| l.starts_with("line 5:") && l.contains("-100 to 100")), "{bad:?}");
     }
 
     fn rgb(v: u32) -> haetty_core::Rgb {
