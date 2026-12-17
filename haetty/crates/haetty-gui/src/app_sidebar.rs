@@ -95,7 +95,7 @@ impl Win {
             workers: &workers,
             log: &tab.log,
             unintegrated: tab.unintegrated && tab.claude.is_none(),
-            proxy_missing: self.cfg.claude_integration && proxy_missing() && tab.claude.is_none(),
+            proxy_missing: proxy_warning(self.cfg.claude_integration, proxy_missing, tab.claude.is_some()),
             folded: &self.folded,
             hidden: &hidden,
             tokens: tokens.as_deref(),
@@ -671,11 +671,41 @@ fn mark_row(row: &mut [haetty_core::Cell], g: Greys) {
 }
 
 fn proxy_missing() -> bool {
-    static MISSING: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *MISSING.get_or_init(|| {
-        cfg!(windows)
-            && !haetty_proto::product::exe_path().with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE).is_file()
-    })
+    static RUN: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    static SEEN: ProxySeen = ProxySeen::new();
+    cfg!(windows)
+        && RUN
+            .get_or_init(|| haetty_daemon::Config::default_for_user().ok().map(|c| c.run_dir))
+            .as_deref()
+            .is_some_and(|run| SEEN.missing(run))
+}
+
+struct ProxySeen(std::sync::atomic::AtomicBool);
+
+impl ProxySeen {
+    const fn new() -> Self {
+        Self(std::sync::atomic::AtomicBool::new(false))
+    }
+
+    fn missing(&self, run_dir: &std::path::Path) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.0.load(Relaxed) {
+            return false;
+        }
+        let missing = proxy_missing_in(run_dir);
+        if !missing {
+            self.0.store(true, Relaxed);
+        }
+        missing
+    }
+}
+
+fn proxy_warning(integration: bool, missing: fn() -> bool, claude_seen: bool) -> bool {
+    integration && !claude_seen && missing()
+}
+
+fn proxy_missing_in(run_dir: &std::path::Path) -> bool {
+    !run_dir.join("bin").join("claude.exe").is_file()
 }
 
 fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) -> (&'static str, &'static str) {
@@ -691,6 +721,47 @@ fn host_task_word(live: &[haetty_proto::SessionInfo], t: &crate::tasks::Task) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_proxy_is_missing_only_when_the_daemon_made_no_claude_in_its_folder() {
+        let run = haetty_testkit::run_dir("sidebar-proxy-missing");
+        assert!(
+            !run.join("haetty-headless.exe").is_file()
+                && !haetty_proto::product::exe_path().with_file_name("haetty-headless.exe").is_file(),
+            "no haetty-headless.exe beside this test program, as beside a build's deps copy of haetty.exe"
+        );
+        assert!(super::proxy_missing_in(&run), "no proxy folder: missing");
+        std::fs::create_dir_all(run.join("bin")).unwrap();
+        assert!(super::proxy_missing_in(&run), "an empty proxy folder: missing");
+        std::fs::write(run.join("bin").join("claude.exe"), b"x").unwrap();
+        assert!(
+            !super::proxy_missing_in(&run),
+            "the daemon made bin\\claude.exe: not missing, wherever this window's own program is"
+        );
+        haetty_testkit::remove_dir_all(&run);
+    }
+
+    #[test]
+    fn a_proxy_folder_the_daemon_makes_after_the_window_first_looked_is_seen() {
+        let run = haetty_testkit::run_dir("sidebar-proxy-later");
+        let seen = super::ProxySeen::new();
+        assert!(seen.missing(&run), "the window drew before the daemon made its proxy folder");
+        std::fs::create_dir_all(run.join("bin")).unwrap();
+        std::fs::write(run.join("bin").join("claude.exe"), b"x").unwrap();
+        assert!(!seen.missing(&run), "the daemon made bin\\claude.exe after the window first looked");
+        std::fs::remove_file(run.join("bin").join("claude.exe")).unwrap();
+        assert!(!seen.missing(&run), "once seen, the window does not look again");
+        haetty_testkit::remove_dir_all(&run);
+    }
+
+    #[test]
+    fn the_proxy_warning_goes_once_the_tab_has_claude_and_without_the_integration() {
+        use super::proxy_warning;
+        assert!(proxy_warning(true, || true, false));
+        assert!(!proxy_warning(true, || true, true), "claude seen in the tab");
+        assert!(!proxy_warning(false, || true, false), "claude-integration = false");
+        assert!(!proxy_warning(true, || false, false), "the proxy is there");
+    }
+
     #[test]
     fn a_question_to_another_machine_is_not_one_the_person_here_can_answer() {
         use haetty_proto::wire::{MessageState, RemoteMark, Secret, WireMessage};

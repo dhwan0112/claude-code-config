@@ -39,7 +39,7 @@ WT=$W/proj-tasks/t1-fix-the-parser
 [ -f $W/state/tasks/t1.task ] && ok "task file tasks/t1.task" || bad "task file" "$(ls $W/state/tasks 2>&1)"
 [ "$(tail -1 $W/worker-cwd.log)" = "$WT" ] && ok "worker started in the worktree" || bad "worker cwd" "$(cat $W/worker-cwd.log)"
 extra=$(grep -oE -- '--[a-z][a-z-]+' $W/worker-args.log | sort -u | paste -sd,)
-head -1 $W/worker-args.log | grep -qF "[haetty task t1: Fix the parser" &&! grep -qE -- "--dangerously|--permission-mode|--allow" $W/worker-args.log && [ "$extra" = "--settings" ] && ok "worker arguments: the task prompt, then only haettys own --settings (no permission flags)" || bad "worker args" "$extra"
+head -1 $W/worker-args.log | grep -q -- '^\[--settings\]\[[^]]*\]\[haetty task t1: Fix the parser' &&! grep -qE -- "--dangerously|--permission-mode|--allow" $W/worker-args.log && [ "$extra" = "--settings" ] && ok "worker arguments: only haettys own --settings, then the task prompt (no permission flags)" || bad "worker args" "$extra $(head -1 $W/worker-args.log | cut -c1-80)"
 grep -q "STATUS: verified | blocked | needs_review" $W/worker-args.log && ok "the prompt asks for the report" || bad "prompt" "-"
 S=$(J | python3 -Ic "import json,sys; print([s['id'] for s in json.load(sys.stdin)['sessions'] if s['cwd'].rstrip('/')=='$WT'][0])")
 [ "$(wk state)" = "no report" ] && [ "$(wk session)" = "$S" ] && ok "status --json: worker t1, its session, no report yet" || bad "status json" "$(J)"

@@ -1729,10 +1729,7 @@ impl Daemon {
             log::error!("session {id}: {}: {e}", path.display());
             return None;
         }
-        let mut args = rest;
-        args.push("--settings".into());
-        args.push(path.to_string_lossy().into_owned());
-        Some((args, path))
+        Some((settings::ours_first(&path, rest), path))
     }
 
     fn proxy_env(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<(String, String)>, PathBuf)> {

@@ -67,24 +67,16 @@ fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
 
 #[cfg(windows)]
 fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
-    let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let ps = Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
     let fake = dir.join(r"bin\claude.exe");
-    std::fs::copy(&ps, &fake).unwrap();
-    let script = dir.join("fake.ps1");
     let g = got.display().to_string().replace('\'', "''");
-    std::fs::write(
-        &script,
-        format!(
+    haetty_testkit::fake::named(
+        &fake,
+        &format!(
             "[IO.File]::WriteAllText('{g}.up', 'ready')\r\n\
              while ($true) {{ $k = [Console]::ReadKey($true); [IO.File]::AppendAllText('{g}', [string]$k.KeyChar) }}\r\n"
         ),
-    )
-    .unwrap();
-    let args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"];
-    let mut v: Vec<String> = args.iter().map(|a| a.to_string()).collect();
-    v.push(script.display().to_string());
-    (fake, v)
+    );
+    (fake, vec![])
 }
 
 #[test]

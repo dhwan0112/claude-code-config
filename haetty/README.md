@@ -1262,7 +1262,8 @@ pwsh -ExecutionPolicy Bypass -File \\wsl.localhost\Ubuntu\home\<you>\projects\cl
   `current\haetty.exe` (`-NoShortcut` to skip). Pin haetty from the Start
   menu or from a running window: the pin keeps `current\haetty.exe`, so it
   follows updates and rollbacks (the AppUserModelID is the same in every
-  version).
+  version, and the shortcut carries it, so Windows ties a haetty window to
+  the shortcut).
 - Rolling back: `-Activate <version>` re-points the junction (by hand:
   `cmd /c rmdir %LOCALAPPDATA%\Programs\haetty\current` then
   `New-Item -ItemType Junction -Path …\current -Target …\<version>`;

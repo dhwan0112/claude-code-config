@@ -594,7 +594,11 @@ impl App {
             pending_close: None,
             swallowed: HashSet::new(),
             command,
-            start_cwd: std::env::current_dir().ok().map(|d| d.to_string_lossy().into_owned()),
+            start_cwd: crate::config::start_folder(
+                std::env::current_dir().ok(),
+                std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
+                std::env::var("USERPROFILE").ok().filter(|h| cfg!(windows) && !h.is_empty()).as_deref(),
+            ),
             theme,
             integrated,
             buttons,

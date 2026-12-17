@@ -190,7 +190,9 @@ fn fake_claude(dir: &Path, args: &[&str]) -> CreateSpec {
     #[cfg(windows)]
     let exe = {
         let exe = bin.join("claude.exe");
-        haetty_testkit::fake::named(&exe, "Start-Sleep 60\n");
+        if !exe.is_file() {
+            haetty_testkit::fake::named(&exe, "Start-Sleep 60\n");
+        }
         exe
     };
     let mut sp = sleeper();

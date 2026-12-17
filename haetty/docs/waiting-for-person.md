@@ -57,3 +57,40 @@ stage in `docs/history/`.
    - Follows: (a) is a change in `app.rs`'s `notify` for kramers and a look by you (a notification can only be
      seen); (b) a stage of its own; (c) nothing.
 
+10. **Windows: the window that opened from Start was the build's copy** (2026-12-17, `history/2026-12-17-windows-install.md`).
+   - Seen: on 2026-12-17 the open haetty window (PID 158448) runs
+     `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`. Windows'
+     own launch records show the Start menu's `haetty.lnk` started `current\haetty.exe` at 18:57:45 (that window
+     started the daemon; you closed it about 8 s after the copy appeared), and the shell (`sihost.exe`) started the
+     deps copy at 18:58:24, not through the shortcut and not by you.
+     That copy is why the sidebar warned and the first tab opened in `System32` (both fixed for any start).
+   - Decided (the person: "the session's recommendations"): `install-stable.ps1` gives `haetty.lnk` the window's
+     AppUserModelID `io.github.dhwan0112.haetty` (`tools/windows-shortcut.ps1`; `-Prefix` self-test 23 of 23). Your
+     shortcut gets it at your next `install-stable.ps1` run from a checkout that has it; the installed one was not
+     changed.
+   - Yours only, nothing here does them:
+     1. Answered (2026-12-17): you closed the first window yourself, and at 18:58:24 you started League of Legends,
+        not haetty. What started the copy is not established (the record lists what is excluded); a Start or Search
+        result on the indexed build file fits. Two checks only you can make:
+        - Today at 15:11, 18:48 and 18:53 (before the install) the shell started another worktree's gate copy,
+          `C:\Users\Public\haetty-test-lpw6\gate-win\sizes\haetty.exe`, as the stable haetty. Did you open haetty
+          then by typing "haetty" in Start or Search?
+        - Type "haetty" in Start now, and read the path of each result ("Open file location"). Follows: a build or
+          test copy among them means Search can start one as haetty (proposal 5 below); only `haetty.lnk` means
+          that route is closed.
+     2. After that next install: close the deps-copy window (while it runs, a build into `target-win\stable-install`
+        cannot replace its file), open haetty from the Start menu, and in PowerShell
+        `Get-Process haetty | Select-Object Id, Path`. Expected: `current\haetty.exe`. A taskbar pin made before:
+        unpin it and pin again from the new window.
+     3. Your user PATH (registry) repeats the machine PATH from `C:\Python314\Scripts\` to `Cloudflare WARP\`.
+        haetty's tabs now get each entry once; other programs still get them twice. Removing the copy (System
+        Properties → Environment Variables) is your choice.
+     4. The stable tab sets: `%LOCALAPPDATA%\haetty\tabs\previous.tsv` holds a test tab from the 2026-11-07 soak
+        incident (`powershell -File \tab.ps1 -Mode 3` in `C:\proj`), restored at each start today; `last.tsv` holds
+        two `cmd` tabs in `System32`. Close those tabs in the window, or delete the two files while haetty is closed.
+        `C:\proj` from that incident still exists.
+     5. A decision, if check 1 shows build copies in Start: (a) yours: exclude `C:\Users\denny\haetty-pw` and
+        `C:\Users\Public\haetty-test*` from Windows Search (Settings → Privacy & security → Searching Windows →
+        Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
+        indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:
+        (a) at once, and (b) so every Windows machine and every new folder is covered. Other option: leave it.

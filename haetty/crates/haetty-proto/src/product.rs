@@ -78,6 +78,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_windows_installer_gives_the_start_menu_shortcut_the_stable_windows_app_id() {
+        let installer = include_str!("../../../tools/install-stable.ps1");
+        let check = include_str!("../../../tools/test-install-stable.ps1");
+        let id = format!("\"{APP_ID}\"");
+        assert!(
+            installer.contains(&format!("Set-HaettyShortcutAppId $lnk {id}")),
+            "install-stable.ps1 sets the stable window's AppUserModelID ({APP_ID}) on haetty.lnk"
+        );
+        assert!(check.contains(&format!("$id -eq {id}")), "test-install-stable.ps1 checks the same id");
+    }
+
+    #[test]
     fn a_replaced_executable_is_named_by_the_file_there_now() {
         let dir = std::env::temp_dir().join(format!("haetty-live-path-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -22,6 +22,21 @@
   bar, the `>` and the underscore are as before. Linux's icon is unchanged. Windows: unverified (the `.ico` was built
   on kramers and its eight entries read back; not looked at on a Windows desktop).
 
+## After 0.10.0: the first Windows install's defects (2026-12-17)
+
+- **haetty's `--settings` now comes before Claude Code's other arguments** (Windows and Linux). Claude Code 2.1.351
+  refuses a `--settings` after a prompt, so `claude "a prompt"` typed in a haetty tab, and every orchestrator worker,
+  did not start. A `--` of the user's and what follows it stay last (before, haetty's `--settings` went after it and
+  was read as text). The user's own `--settings` is still merged.
+- **Windows: the sidebar no longer says "claude: haetty-headless.exe is missing" while the proxy works.** It now
+  looks at the daemon's proxy folder instead of beside the window's own program.
+- **Windows: a window started in the system folder opens its first tab in the home folder** (`%USERPROFILE%`), not
+  `C:\Windows\System32`.
+- **A tab's `PATH` gets each entry once, in its first place** (Windows: without ASCII case and a trailing `\`).
+- **Windows: the Start menu shortcut carries the window's AppUserModelID** (`install-stable.ps1`), so the taskbar and
+  Start tie a haetty window to the shortcut and not to another program they saw with the same id.
+- Windows: verified by unit and integration tests on the Windows PC; not in a window. Linux: unverified (kramers'
+  merge). Record: `docs/history/2026-12-17-windows-install.md`.
 
 ## After 0.10.0: P9 (2026-12-16)
 

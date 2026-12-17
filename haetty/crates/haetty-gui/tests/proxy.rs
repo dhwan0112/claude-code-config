@@ -154,7 +154,11 @@ fn injects_the_settings_into_a_conversation_and_passes_the_rest() {
     let set = s.settings.to_string_lossy().into_owned();
     let (code, rec) = s.run(&["--model", "haiku", "fix it"], true, true, &[]);
     assert_eq!(code, 7, "the real claude's exit code: {rec:?}");
-    assert_eq!(args_of(&rec), ["--model", "haiku", "fix it", "--settings", set.as_str()]);
+    assert_eq!(
+        args_of(&rec),
+        ["--settings", set.as_str(), "--model", "haiku", "fix it"],
+        "haetty's --settings before the prompt, which Claude Code 2.1.351 requires"
+    );
     assert!(rec.contains(&"proxied=1".to_string()), "marked for recursion: {rec:?}");
     let path = rec.iter().find_map(|l| l.strip_prefix("path=")).unwrap();
     assert!(!std::env::split_paths(path).any(|p| p == s.proxy), "the proxy folder is off PATH: {path}");
@@ -180,9 +184,9 @@ fn merges_the_users_settings_and_execs_the_real_claude() {
     let (code, rec) = s.run(&["--settings", r#"{"model":"x","hooks":{"Stop":[]}}"#, "hi"], true, true, &[]);
     assert_eq!(code, 7);
     let a = args_of(&rec);
-    assert_eq!(a[..1], ["hi"], "the user's --settings is taken out: {a:?}");
-    assert_eq!(a[1], "--settings");
-    let merged = Path::new(a[2]);
+    assert_eq!(a[0], "--settings", "{a:?}");
+    assert_eq!(a[2..], ["hi"], "the user's --settings is taken out: {a:?}");
+    let merged = Path::new(a[1]);
     assert!(merged.file_name().unwrap().to_string_lossy().starts_with("settings-s1-p"), "{merged:?}");
     let text = std::fs::read_to_string(merged).unwrap();
     assert!(text.contains("\"model\"") && text.contains("statusLine"), "ours and the user's keys: {text}");

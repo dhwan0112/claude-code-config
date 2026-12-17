@@ -227,16 +227,18 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let mut sp = spec("");
     sp.program = fake.to_string_lossy().into_owned();
-    sp.args = vec!["--settings".into(), user.to_string_lossy().into_owned(), "--verbose".into()];
+    sp.args =
+        vec!["--settings".into(), user.to_string_lossy().into_owned(), "--verbose".into(), "fix the tests".into()];
     sp.env = vec![("ARGS_FILE".into(), args_file.to_string_lossy().into_owned())];
     sp.claude_integration = true;
     let id = gui.create(sp).unwrap();
     let s = gui.attach(&id, None).unwrap();
     wait_screen(&s, "READY", |sn| (0..sn.rows).any(|y| sn.row_text(y).contains("READY")));
     let args: Vec<String> = std::fs::read_to_string(&args_file).unwrap().lines().map(str::to_string).collect();
-    assert_eq!(args.len(), 3, "{args:?}");
-    assert_eq!(args[..2], ["--verbose".to_string(), "--settings".to_string()], "the user's --settings is replaced");
-    let path = args[2].clone();
+    assert_eq!(args.len(), 4, "{args:?}");
+    assert_eq!(args[0], "--settings", "haetty's --settings comes first, before a prompt: {args:?}");
+    assert_eq!(args[2..], ["--verbose".to_string(), "fix the tests".to_string()], "the user's --settings is replaced");
+    let path = args[1].clone();
     assert!(path.starts_with(&dir.join("rt").to_string_lossy().to_string()), "{path}");
     let file = std::fs::read_to_string(&path).unwrap();
     assert!(file.contains(r#""args":["hook","PreToolUse"]"#), "{file}");
@@ -377,16 +379,17 @@ fn a_claude_started_by_its_versions_path_starts_and_gets_the_settings() {
     let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
     let mut sp = spec("");
     sp.program = fake.to_string_lossy().into_owned();
-    sp.args = vec!["--verbose".into()];
+    sp.args = vec!["--verbose".into(), "fix the tests".into(), "--".into(), "-p".into()];
     sp.env = vec![("ARGS_FILE".into(), args_file.to_string_lossy().into_owned())];
     sp.claude_integration = true;
     let id = gui.create(sp).unwrap();
     let s = gui.attach(&id, None).unwrap();
     wait_screen(&s, "READY", |sn| (0..sn.rows).any(|y| sn.row_text(y).contains("READY")));
     let args: Vec<String> = std::fs::read_to_string(&args_file).unwrap().lines().map(str::to_string).collect();
-    assert_eq!(args.len(), 3, "{args:?}");
-    assert_eq!(args[..2], ["--verbose".to_string(), "--settings".to_string()]);
-    assert!(std::path::Path::new(&args[2]).is_file(), "{args:?}");
+    assert_eq!(args.len(), 6, "{args:?}");
+    assert_eq!(args[0], "--settings", "{args:?}");
+    assert!(std::path::Path::new(&args[1]).is_file(), "{args:?}");
+    assert_eq!(args[2..], ["--verbose", "fix the tests", "--", "-p"].map(str::to_string), "{args:?}");
     haetty_testkit::remove_dir_all(&dir);
 }
 

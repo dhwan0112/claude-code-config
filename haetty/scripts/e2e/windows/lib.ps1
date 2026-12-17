@@ -132,7 +132,28 @@ function New-HaettyRun([string]$Name, [switch]$NoDesktop) {
     $env:CLAUDE_CONFIG_DIR = "$w\claude"; $env:USERPROFILE = "$w\home"; $env:HOME = "$w\home"
     $env:GIT_CONFIG_NOSYSTEM = "1"; $env:GIT_CONFIG_GLOBAL = "NUL"
     $ps = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
-    Copy-Item $ps "$w\bin\claude.exe"
+    @'
+using System;
+using System.Diagnostics;
+public static class FakeClaude {
+    public static int Main(string[] a) {
+        string line = Environment.CommandLine;
+        int i = 0;
+        if (line.StartsWith("\"")) { i = line.IndexOf('"', 1); i = i < 0 ? line.Length : i + 1; }
+        else { while (i < line.Length && line[i] != ' ' && line[i] != '\t') i++; }
+        string self = System.Reflection.Assembly.GetEntryAssembly().Location;
+        string script = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(self), @"..\fake.ps1");
+        ProcessStartInfo p = new ProcessStartInfo(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + script + "\" " + line.Substring(i).TrimStart(' ', '\t'));
+        p.UseShellExecute = false;
+        Process c = Process.Start(p);
+        if (!c.WaitForExit(6 * 3600 * 1000)) { c.Kill(); return 124; }
+        return c.ExitCode;
+    }
+}
+'@ | Set-Content -Path "$w\fake-claude.cs" -Encoding utf8
+    & $ps -NoProfile -NonInteractive -Command "Add-Type -TypeDefinition ([IO.File]::ReadAllText('$w\fake-claude.cs')) -OutputAssembly '$w\bin\claude.exe' -OutputType ConsoleApplication" | Out-Null
+    if (-not (Test-Path "$w\bin\claude.exe")) { throw "lib.ps1: the fake claude.exe was not built" }
     @"
 `$a = (`$args | ForEach-Object { '[' + ((`$_ -split "``n")[0]) + ']' }) -join ''
 [IO.File]::AppendAllText('$w\claude-starts.log', "`$PID|`$PWD|`$a``n")
@@ -142,7 +163,7 @@ while (`$true) { `$k = [Console]::ReadKey(`$true); [IO.File]::AppendAllText('$w\
     $w
 }
 
-function Fake-Claude([string]$W) { ,@("$W\bin\claude.exe", @("-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "$W\fake.ps1")) }
+function Fake-Claude([string]$W) { ,@("$W\bin\claude.exe", @()) }
 
 function Engine-Args { if ($env:HAETTY_E2E_ENGINE) { @("--engine", $env:HAETTY_E2E_ENGINE) } else { @() } }
 
