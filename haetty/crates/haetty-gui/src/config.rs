@@ -63,6 +63,8 @@ pub struct SshHost {
     pub command: String,
     pub daemon: bool,
     pub shell: RemoteShell,
+    pub messages: haetty_cc::msg::Mode,
+    pub messages_bypass: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +100,7 @@ pub struct Config {
     pub selection_word_chars: String,
     pub worker_command: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
+    pub machine_name: String,
     pub notifications: bool,
     pub theme: String,
     pub colors: Vec<(String, String)>,
@@ -152,6 +155,7 @@ impl Default for Config {
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
             ssh_hosts: Default::default(),
+            machine_name: String::new(),
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -687,6 +691,42 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host)",
         line: "The login shell of an SSH host that runs haetty's daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.messages",
+        kind: Kind::Choice(&["off", "receive", "send", "both"]),
+        default: "off",
+        default_note: None,
+        doc: "which messages (`haetty send HOST:TAB`, `haetty ask`) may pass between this machine and the one the name NAME stands for: `receive` accepts them from NAME, `send` sends them to NAME, `both` does both, `off` neither. Each machine applies its own line: the receiver always checks it, whatever the sender's file says. NAME on the receiving side is the name the sending window declares (`machine-name`), which is no stronger than the ssh login that carries it; a name the file does not list counts as `off` (file only, one line per host)",
+        line: "Which messages may pass between this machine and an SSH host.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.messages-bypass",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether messages from the machine NAME may be delivered to a session that runs without permission questions (`bypassPermissions`, `--dangerously-skip-permissions`); without `yes` such a message is refused, because nothing then stands between the pasted text and its action (file only, one line per host)",
+        line: "Whether an SSH host's messages may reach sessions that run without permission questions.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "machine-name",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("this machine's host name"),
+        doc: "the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only)",
+        line: "The name this machine uses toward other machines' message settings.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1294,6 +1334,16 @@ impl Config {
                 self.update_url = t;
             }
             "update-keep" => self.update_keep = int() as u8,
+            "machine-name" => {
+                let name = text().trim().to_string();
+                if !name.is_empty() && !haetty_cc::msg::valid_name(&name) {
+                    return Err(format!(
+                        "machine-name: {name:?} is not a name; use letters, digits and . _ @ - (not first), at most {}",
+                        haetty_cc::msg::NAME_MAX
+                    ));
+                }
+                self.machine_name = name;
+            }
             k if theme::KEYS.contains(&k) => {
                 Theme::base().set(k, value)?;
                 self.colors.push((k.to_string(), value.to_string()));
@@ -1388,6 +1438,7 @@ impl Config {
             "update-channel" => "stable".into(),
             "update-url" => self.update_url.clone(),
             "update-keep" => self.update_keep.to_string(),
+            "machine-name" => self.machine_name.clone(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
             }
@@ -1418,8 +1469,8 @@ impl Config {
     fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
         let bad = || {
             format!(
-                "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon or \
-                 ssh-host.NAME.shell)"
+                "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
+                 ssh-host.NAME.shell, ssh-host.NAME.messages or ssh-host.NAME.messages-bypass)"
             )
         };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
@@ -1432,6 +1483,15 @@ impl Config {
                 "yes" | "true" | "1" => h.daemon = true,
                 "no" | "false" | "0" => h.daemon = false,
                 _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
+            },
+            "messages" => {
+                h.messages = haetty_cc::msg::Mode::parse(&v)
+                    .ok_or_else(|| format!("ssh-host.{name}.messages is off, receive, send or both, not {v:?}"))?
+            }
+            "messages-bypass" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.messages_bypass = true,
+                "no" | "false" | "0" => h.messages_bypass = false,
+                _ => return Err(format!("ssh-host.{name}.messages-bypass is yes or no, not {v:?}")),
             },
             "shell" => {
                 h.shell = match v.to_lowercase().as_str() {
@@ -1712,6 +1772,7 @@ mod tests {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
             ssh_hosts: Default::default(),
+            machine_name: String::new(),
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -1920,7 +1981,13 @@ mod tests {
             .filter(|k| {
                 !matches!(
                     *k,
-                    "theme" | "worker-command" | "keybind" | "font-family" | "selection-word-chars" | "tailnet-allow"
+                    "theme"
+                        | "worker-command"
+                        | "keybind"
+                        | "font-family"
+                        | "selection-word-chars"
+                        | "tailnet-allow"
+                        | "machine-name"
                 )
             })
             .filter(|k| !k.starts_with("ssh-host."))
@@ -1983,6 +2050,31 @@ mod tests {
         assert!(bad[0].starts_with("line 4: unknown setting") && bad[1].starts_with("line 5:"), "{bad:?}");
         assert!(bad[2].starts_with("line 7:") && bad[2].contains("yes or no"), "{bad:?}");
         assert!(bad[3].starts_with("line 10:") && bad[3].contains("posix, cmd or powershell"), "{bad:?}");
+    }
+
+    #[test]
+    fn the_message_keys_default_to_off_and_read_back() {
+        use haetty_cc::msg::Mode;
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "ssh-host.pauli.messages = both\nssh-host.pauli.messages-bypass = yes\nssh-host.dirac.messages = receive\n\
+             ssh-host.x.messages = sometimes\nssh-host.x.messages-bypass = maybe\nmachine-name = kramers\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(bad[0].contains("off, receive, send or both") && bad[1].contains("yes or no"), "{bad:?}");
+        assert_eq!((c.ssh_host("pauli").messages, c.ssh_host("pauli").messages_bypass), (Mode::Both, true));
+        assert_eq!((c.ssh_host("dirac").messages, c.ssh_host("dirac").messages_bypass), (Mode::Receive, false));
+        assert_eq!(c.ssh_host("x").messages, Mode::Off, "a bad line leaves the default");
+        assert_eq!(c.ssh_host("unlisted").messages, Mode::Off, "a name the file does not list is off");
+        assert_eq!(c.value("machine-name").unwrap(), "kramers");
+        assert!(!is_cli_key("machine-name"), "file only");
+        for bad in ["my machine", "-x", "a:b", "a/b", "kramers\u{1b}"] {
+            let mut c = Config::default();
+            assert!(c.set("machine-name", bad).unwrap_err().contains("is not a name"), "{bad:?}");
+            assert_eq!(c.machine_name, "");
+        }
+        assert!(Config::default().set("machine-name", "").is_ok(), "empty means the host name");
     }
 
     fn rgb(v: u32) -> haetty_core::Rgb {

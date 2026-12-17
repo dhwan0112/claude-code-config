@@ -5,6 +5,205 @@ use crate::orch::{self, Hold};
 pub const MAX_TEXT: usize = 32 << 10;
 pub const FIRST_LINE: usize = 60;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Off,
+    Receive,
+    Send,
+    Both,
+}
+
+impl Mode {
+    pub fn parse(s: &str) -> Option<Mode> {
+        match s.trim().to_lowercase().as_str() {
+            "off" => Some(Mode::Off),
+            "receive" => Some(Mode::Receive),
+            "send" => Some(Mode::Send),
+            "both" => Some(Mode::Both),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Off => "off",
+            Mode::Receive => "receive",
+            Mode::Send => "send",
+            Mode::Both => "both",
+        }
+    }
+
+    pub fn receives(self) -> bool {
+        matches!(self, Mode::Receive | Mode::Both)
+    }
+
+    pub fn sends(self) -> bool {
+        matches!(self, Mode::Send | Mode::Both)
+    }
+}
+
+pub const REMOTE_MAX: usize = 16 << 10;
+pub const REMOTE_PER_HOUR: usize = 30;
+pub const MAX_DEPTH: u8 = 3;
+pub const HOUR_MS: u64 = 3_600_000;
+pub const LABEL_MAX: usize = 40;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Address {
+    pub host: Option<String>,
+    pub tab: String,
+}
+
+pub const COORDINATOR_ENV: &str = "HAETTY_COORDINATOR";
+pub const RELAY_TAKEN: &str = "that host is relayed by another client already";
+pub const NAME_MAX: usize = 128;
+
+pub fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= NAME_MAX
+        && !s.starts_with('-')
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '@' | '-'))
+}
+
+pub fn usable_tab(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= LABEL_MAX
+        && s != "?"
+        && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@'))
+}
+
+pub fn parse_address(s: &str) -> Result<Address, String> {
+    let Some((host, tab)) = s.split_once(':') else {
+        return Ok(Address { host: None, tab: s.to_string() });
+    };
+    if !valid_name(host) {
+        return Err(format!("{s}: the part before : is not a host name"));
+    }
+    if tab.is_empty() || tab.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(format!("{s}: name a tab after {host}: (a task id such as t3, or a session id)"));
+    }
+    Ok(Address { host: Some(host.to_string()), tab: tab.to_string() })
+}
+
+pub fn link_dropped(host: &str) -> String {
+    format!("the link to {host} dropped")
+}
+
+pub fn is_link_dropped(note: &str) -> bool {
+    note.starts_with("the link to ") && note.ends_with(" dropped")
+}
+
+pub fn label_part(s: &str) -> String {
+    let kept: String = s.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '@')).collect();
+    if kept.is_empty() {
+        "?".into()
+    } else {
+        kept.chars().take(LABEL_MAX).collect()
+    }
+}
+
+pub fn remote_label(host: &str, tab: &str) -> String {
+    if !usable_tab(tab) {
+        return label_part(host);
+    }
+    format!("{}:{}", label_part(host), tab)
+}
+
+pub fn size_label(bytes: usize) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    format!("{:.1} KiB", bytes as f64 / 1024.0)
+}
+
+pub fn remote_header(label: &str, bytes: usize) -> String {
+    if label.contains(':') {
+        format!("[haetty: message from {label}, {}, reply with haetty send {label}]", size_label(bytes))
+    } else {
+        format!("[haetty: message from {label}, {}, no session to reply to]", size_label(bytes))
+    }
+}
+
+pub fn reply_tab(from: Option<&str>, from_name: &str) -> String {
+    let name = from_name.trim();
+    if usable_tab(name) {
+        return name.to_string();
+    }
+    from.filter(|f| usable_tab(f)).map(str::to_string).unwrap_or_default()
+}
+
+pub fn remote_text(text: &str) -> Result<String, String> {
+    let cleaned = clean(text);
+    if cleaned.trim().is_empty() {
+        return Err("the message is empty".into());
+    }
+    if cleaned.len() > REMOTE_MAX {
+        return Err(format!("the message is longer than {} KiB", REMOTE_MAX >> 10));
+    }
+    Ok(cleaned)
+}
+
+pub fn sent_depth(sender_depth: Option<u8>, remote: bool) -> u8 {
+    match sender_depth {
+        Some(d) => d.saturating_add(u8::from(remote)),
+        None if remote => MAX_DEPTH,
+        None => 0,
+    }
+}
+
+pub fn arrival_depth(claimed: u8) -> Result<u8, String> {
+    let d = claimed.max(1);
+    if d > MAX_DEPTH {
+        return Err(format!("the chain of messages is {d} machines deep; {MAX_DEPTH} is the limit"));
+    }
+    Ok(d)
+}
+
+#[derive(Debug, Default)]
+pub struct Hourly {
+    stamps: std::collections::VecDeque<u64>,
+}
+
+impl Hourly {
+    pub fn from_stamps(mut stamps: Vec<u64>, now_ms: u64) -> Hourly {
+        stamps.sort_unstable();
+        stamps.retain(|t| *t <= now_ms && now_ms - *t < HOUR_MS);
+        Hourly { stamps: stamps.into() }
+    }
+
+    pub fn stamps(&self) -> Vec<u64> {
+        self.stamps.iter().copied().collect()
+    }
+
+    pub fn admit(&mut self, now_ms: u64, limit: usize) -> Result<(), u64> {
+        while self.stamps.front().is_some_and(|t| now_ms.saturating_sub(*t) >= HOUR_MS) {
+            self.stamps.pop_front();
+        }
+        if self.stamps.len() >= limit {
+            let first = self.stamps.front().copied().unwrap_or(now_ms);
+            return Err((first + HOUR_MS).saturating_sub(now_ms));
+        }
+        self.stamps.push_back(now_ms);
+        Ok(())
+    }
+
+    pub fn clear(&mut self) {
+        self.stamps.clear();
+    }
+}
+
+pub fn permission_mode(hook_json: &str) -> Option<String> {
+    crate::json::Json::parse(hook_json).ok()?.get("permission_mode")?.str().map(str::to_string)
+}
+
+pub fn bypass(hook_mode: Option<&str>, launch_args: &[String]) -> bool {
+    match hook_mode {
+        Some(m) => m == "bypassPermissions",
+        None => crate::launch::bypasses(launch_args),
+    }
+}
+
 pub fn sender(m: &WireMessage) -> String {
     match (&m.from, m.from_name.trim()) {
         (_, n) if !n.is_empty() => n.to_string(),
@@ -118,6 +317,137 @@ mod tests {
             delivery_text(&m(None, "", false, "a\u{1b}[2~b\u{7}\r\nc")),
             "[haetty: message 7 from the person]\na[2~b\nc"
         );
+    }
+
+    #[test]
+    fn a_pair_mode_reads_and_says_what_it_allows() {
+        for (w, r, s) in [("off", false, false), ("receive", true, false), ("send", false, true), ("both", true, true)]
+        {
+            let m = Mode::parse(w).unwrap();
+            assert_eq!((m.word(), m.receives(), m.sends()), (w, r, s));
+        }
+        assert_eq!(Mode::parse(" Both "), Some(Mode::Both));
+        assert_eq!(Mode::parse("yes"), None);
+        assert_eq!(Mode::default(), Mode::Off, "a pair that is not listed is off");
+    }
+
+    #[test]
+    fn an_address_names_a_host_and_a_tab() {
+        let a = |s: &str| parse_address(s);
+        assert_eq!(a("t3"), Ok(Address { host: None, tab: "t3".into() }));
+        assert_eq!(a("pauli:t3"), Ok(Address { host: Some("pauli".into()), tab: "t3".into() }));
+        assert_eq!(a("me@pauli.lan:s2"), Ok(Address { host: Some("me@pauli.lan".into()), tab: "s2".into() }));
+        for bad in ["pauli:", ":t3", "-x:t3", "pa uli:t3", "pauli:t 3", "pauli:t\u{7}3", "a/b:t3"] {
+            assert!(a(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_dropped_link_has_one_wording() {
+        assert!(is_link_dropped(&link_dropped("pauli")));
+        assert!(!is_link_dropped("pauli: refused: it is off"));
+    }
+
+    #[test]
+    fn the_remote_header_is_haettys_own_line_with_a_clean_label() {
+        assert_eq!(
+            remote_header(&remote_label("pauli", "t3"), 2150),
+            "[haetty: message from pauli:t3, 2.1 KiB, reply with haetty send pauli:t3]"
+        );
+        assert_eq!(remote_label("pa]uli\n", "t3 ] fake"), "pauli", "an unusable tab leaves no address to reply to");
+        assert_eq!(remote_label("", "\u{1b}"), "?");
+        assert_eq!(remote_label("pauli", "my task"), "pauli");
+        assert_eq!(
+            remote_header(&remote_label("pauli", ""), 40),
+            "[haetty: message from pauli, 40 B, no session to reply to]"
+        );
+        assert_eq!(label_part(&"x".repeat(100)).len(), LABEL_MAX);
+        assert_eq!(
+            (size_label(0), size_label(1023), size_label(1024)),
+            ("0 B".into(), "1023 B".into(), "1.0 KiB".into())
+        );
+    }
+
+    #[test]
+    fn a_remote_text_is_measured_after_control_characters_go() {
+        let near = "x".repeat(REMOTE_MAX);
+        assert_eq!(remote_text(&near).map(|t| t.len()), Ok(REMOTE_MAX));
+        let padded = format!("{near}{}", "\u{1b}".repeat(5000));
+        assert_eq!(remote_text(&padded).map(|t| t.len()), Ok(REMOTE_MAX), "dropped bytes do not count");
+        assert!(remote_text(&format!("{near}y")).unwrap_err().contains("16 KiB"));
+        assert!(remote_text(" \u{7}\n").is_err(), "nothing is left");
+    }
+
+    #[test]
+    fn depth_counts_remote_hops_and_stops_at_three() {
+        assert_eq!(sent_depth(Some(0), true), 1);
+        assert_eq!(sent_depth(Some(2), true), 3);
+        assert_eq!(sent_depth(Some(3), true), 4);
+        assert_eq!(sent_depth(Some(2), false), 2, "a local hop keeps the depth");
+        assert_eq!(sent_depth(None, true), MAX_DEPTH, "a send with no session cannot show its chain: the most");
+        assert_eq!(sent_depth(None, false), 0);
+        assert_eq!(arrival_depth(0), Ok(1), "a claim of 0 still crossed a machine");
+        assert_eq!(arrival_depth(3), Ok(3));
+        assert!(arrival_depth(4).unwrap_err().contains("3 is the limit"));
+        assert!(arrival_depth(255).is_err());
+    }
+
+    #[test]
+    fn a_reply_address_is_a_task_or_session_id_that_resolves_else_nothing() {
+        assert_eq!(reply_tab(Some("s4"), "t3"), "t3");
+        assert_eq!(reply_tab(Some("s4"), "my task"), "s4");
+        assert_eq!(reply_tab(Some("s4"), ""), "s4");
+        assert_eq!(reply_tab(None, ""), "");
+        assert_eq!(reply_tab(None, "a b"), "");
+        assert_eq!(reply_tab(Some("s 4"), "x y"), "");
+        assert_eq!(reply_tab(None, &"x".repeat(41)), "");
+    }
+
+    #[test]
+    fn a_host_name_has_one_rule_for_the_address_the_relay_and_the_config() {
+        for ok in ["pauli", "a.b_c@d-e", "kramers-e2e"] {
+            assert!(valid_name(ok), "{ok}");
+        }
+        for bad in ["", "-x", "a b", "a:b", "a/b", &"x".repeat(NAME_MAX + 1)] {
+            assert!(!valid_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_hours_come_back_from_a_file_without_the_stale_ones() {
+        let h = Hourly::from_stamps(vec![5, 20, HOUR_MS + 10, 2 * HOUR_MS], HOUR_MS + 20);
+        assert_eq!(h.stamps(), vec![HOUR_MS + 10], "an old stamp and one from the future are dropped");
+        let mut full = Hourly::from_stamps((0..30).map(|k| 1000 + k).collect(), 2000);
+        assert!(full.admit(2000, 30).is_err(), "a restart does not clear the count");
+    }
+
+    #[test]
+    fn thirty_an_hour_slide_with_the_clock() {
+        let mut h = Hourly::default();
+        for k in 0..30 {
+            assert_eq!(h.admit(k * 1000, 30), Ok(()), "{k}");
+        }
+        assert_eq!(h.admit(40_000, 30), Err(HOUR_MS - 40_000), "the 31st waits for the first to age out");
+        assert_eq!(h.admit(HOUR_MS, 30), Ok(()), "the first aged out");
+        assert!(h.admit(HOUR_MS + 500, 30).is_err(), "and 30 are in the hour again");
+        h.clear();
+        assert_eq!(h.admit(HOUR_MS + 600, 30), Ok(()));
+        assert!(Hourly::default().admit(0, 0).is_err(), "a limit of 0 admits nothing");
+    }
+
+    #[test]
+    fn bypass_comes_from_the_hook_and_else_from_the_launch() {
+        let j = r#"{"session_id":"x","permission_mode":"bypassPermissions","hook_event_name":"Stop"}"#;
+        assert_eq!(permission_mode(j).as_deref(), Some("bypassPermissions"));
+        assert_eq!(permission_mode(r#"{"permission_mode":"auto"}"#).as_deref(), Some("auto"));
+        assert_eq!(permission_mode(r#"{"a":1}"#), None);
+        assert_eq!(permission_mode("not json"), None);
+        let args: Vec<String> = vec!["--dangerously-skip-permissions".into()];
+        assert!(bypass(Some("bypassPermissions"), &[]));
+        assert!(!bypass(Some("default"), &args), "the mode the hook reports is the current one");
+        assert!(!bypass(Some("auto"), &args));
+        assert!(bypass(None, &args), "before a hook, the launch tells");
+        assert!(!bypass(None, &[]));
     }
 
     #[test]
