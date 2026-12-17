@@ -10,7 +10,7 @@ registry), and no haetty process was ended.
 | Item | Commit | Test (Windows, failed first, then passed) |
 |---|---|---|
 | 4 `--settings` after a prompt (protected area, approved for this item) | `5dfc519` | `proxy::tests::the_injected_settings_come_before_a_prompt_given_as_an_argument`; daemon `claude_reports_reach_the_client_and_gate_program_input`, `a_claude_started_by_its_versions_path_starts_and_gets_the_settings`; gui `tests/proxy.rs` `injects_the_settings_into_a_conversation_and_passes_the_rest`, `merges_the_users_settings_and_execs_the_real_claude` |
-| 1 "claude: haetty-headless.exe is missing" | `91f9a7a` | `app_sidebar::tests::the_proxy_is_missing_only_when_the_daemon_made_no_claude_in_its_folder` |
+| 1 "claude: haetty-headless.exe is missing" | `91f9a7a`, and after the gate the order with the daemon's start | `app_sidebar::tests::the_proxy_is_missing_only_when_the_daemon_made_no_claude_in_its_folder`, `a_proxy_folder_the_daemon_makes_after_the_window_first_looked_is_seen` |
 | 2 the first tab in `C:\WINDOWS\system32` | `6e7d354` | `config::tests::a_window_started_in_the_system_folder_opens_its_first_tab_at_home` |
 | 3 the system PATH twice in a tab | `97efa79` | `config::tests::a_path_entry_given_twice_is_passed_on_once_in_its_first_place` |
 | 4, follow-up: Windows fake claudes that were a copy of `powershell.exe` | `048e523`, `4ffdc9f` | gui `tests/orchestrator.rs` (failed in the gate after `5dfc519`, ok after); `lib.ps1`'s launcher compiled and started alone |
@@ -55,12 +55,25 @@ registry), and no haetty process was ended.
   run dir; `proxy_folder` fills it or removes the stale files when it cannot). The warning still shows only while the
   tab has no `claude` and the integration is on (`proxy_warning`, with its own test: the line goes once claude is
   seen in the tab).
-- Not established: how the shell came to start the deps copy. The Start menu's `haetty.lnk` targets
-  `current\haetty.exe` (WorkingDirectory `%USERPROFILE%`) and carries no AppUserModelID; the window sets an explicit
-  one (`product::app_id`, `main.rs` `set_app_user_model_id`). A likely route: Windows ties a window with an explicit
-  AppUserModelID that no shortcut carries to the program of a window that showed it before, and offers that program
-  again (Start's recent list, the taskbar). Which earlier run showed it from the deps copy is not known (events.log
-  has daemons at 18:48 and 18:53 whose program it does not name). The person: waiting-for-person.
+- The order with the daemon's start (found after the gate, from a review): the daemon answers a window's `Hello`
+  from the client's own thread as soon as it listens, and makes the proxy folder after that (`run_with`:
+  `Listener::bind`, the accept thread, then `proxy_folder`, which reads both programs whole to compare them). A
+  window that starts the daemon on a fresh install can draw before the folder is there; a cache of the first answer
+  (the `OnceLock` the person named) would then keep the warning for good. `ProxySeen` keeps only "found" and looks
+  again until then.
+- How the deps copy was started, from the shell's own records (read only: `UserAssist`, decoded): the Start menu's
+  `haetty.lnk` was started once, at 18:57:45, and started `current\haetty.exe` (once, 18:57:45). That window started
+  daemon 121304 (its parent, PID 310908, no longer runs) and restored a tab, then went away. At 18:58:24 the shell
+  started the deps copy (once), not through `haetty.lnk`. The deps copy is also in the Program Compatibility
+  Assistant's store, so it had shown a window before. The shortcut works. The second launch came from another place
+  in the shell, most likely the taskbar or Start's recent list, which tie the window's explicit AppUserModelID
+  (`product::app_id`; `haetty.lnk` carries none) to the program they last saw with it. Why the first window went
+  away and what was clicked at 18:58:24 is the person's (waiting-for-person 9).
+- Found on the way: the stable tab sets hold a test tab. `tabs\previous.tsv` (and so each start today, 18:48, 18:53,
+  18:57:45: `session_created ... powershell.exe cwd=C:\proj`) is `powershell -File \tab.ps1 -Mode 3` in `C:\proj`,
+  the shape of `soak.ps1`'s tab with an empty run folder: the 2026-11-07 incident (history/2026-11-06-07-stages-t-u-v.md,
+  trial 3, fixed in `eab766f`) also wrote into the real state folder, and its first line in `events.log` is
+  2026-11-07 10:45. Not changed here (the stable state is read only): waiting-for-person 9.
 
 ## 2. The first tab in `C:\WINDOWS\system32`
 
@@ -104,6 +117,9 @@ registry), and no haetty process was ended.
   (`workers-host`, `fleet-list`, `processes-*`, `remote-tab-*`, `message-log-remote`, `sidebar-narrow`, ...; HANDOFF's
   PW list). `windows/2026-12-17-pw6` adds fourteen of them (`b12f275`; its record says the gate fails without them).
   The 40 frames that exist were identical; nothing here changed a frame.
+- After run 3, from a review: `ProxySeen` (item 1) and `soak.ps1`'s worker. Checked by the `haetty-gui` program's
+  tests (all of them, Windows), the pre-commit checks and a PowerShell parse of `soak.ps1`, `lib.ps1` and
+  `orchestrator.ps1`; not by a fourth gate run.
 
 ## For kramers
 
@@ -120,15 +136,28 @@ registry), and no haetty process was ended.
    x86_64-pc-windows-gnu` with warnings failing, under `tools\heavy.ps1`'s slot. A proposal: `pre-commit.sh` uses
    `tools\heavy.ps1`'s slot on Windows (or skips the slot there).
 4. A flake on Windows under load, not fixed here: `dispatchstate::tests::two_writers_at_once_lose_nothing_and_a_stale_lock_is_broken`
-   (AD) failed once in gate run 2 (`commit_at` returned false at `dispatchstate.rs:513`); alone it passed 10 of 10.
-   By reading: `dispatchstate::lock` returns `None` on any error but `AlreadyExists`, and on Windows `create_new` on a
-   lock file whose delete is still pending fails with access denied (`STATUS_DELETE_PENDING`), the case PW5's M1
-   fixed for the lessons lock (`4888237`). The same retry would fit here.
+   (AD) failed twice in four full runs of the `haetty-gui` program (gate run 2, and the run after gate run 3, both
+   times `commit_at` returned false at `dispatchstate.rs:513`); alone it passed 10 of 10. `commit_at` is false from
+   three places, and no run here named which: `dispatchstate::lock` returns `None` on any error but `AlreadyExists`,
+   and on Windows `create_new` on a lock file whose delete is still pending fails with access denied
+   (`STATUS_DELETE_PENDING`), the case PW5's M1 fixed for the lessons lock (`4888237`); `save_at`'s write and
+   rename; or the 3 s lock limit (`LOCK_TRIES` x 20 ms) under the gate's load. The way `4888237` was found would
+   settle it: a temporary label on each step, the test alone a few hundred times under load.
 5. `tests/relay.rs` (R8) had not run on Windows: its `fake_claude` rewrote a running `claude.exe` (`4b45fa0`).
 6. HANDOFF's PW list was not changed here: the always-read text had 5 bytes left of its 24,000 (`tools/check-docs.py`).
    A line for it, when merging: "Install (2026-12-17): items 1-3 in a window (the sidebar line, the first tab's
    folder from Start, PATH once); the window scripts with `lib.ps1`'s new fake claude; waiting-for-person 9."
-7. Not verified anywhere: a real Claude Code 2.1.351 with the new order. A real run needs the person's approval
+7. Item 3 is Linux too: `child_env` drops an exact repeat of a `PATH` entry there (no case folding, no trailing `/`
+   rule); a tab's `PATH` with a repeat changes, what a name resolves to does not.
+8. Searched for the argument order (item 4) beyond the tests that failed: `scripts` and `tools` for `--settings`
+   in any quoting, reads of a fixed position (`head -1`, `tail -1`, `[0]`, `[-1]`) and Unix fakes that are a system
+   program. Every other check looks for `--settings` anywhere or drops it; `coordinator.sh` line 47 matches
+   `[--model][haiku]` anywhere in the line; the `rec.py` fakes put their own fixed arguments before `"$@"`;
+   `sessions.sh`'s `bin2/claude` (a copy of bash) is typed by hand, not started by haetty. `soak.ps1` was the one
+   Windows script that started `bin\claude.exe` with switches of its own (`-NoProfile ... -File worker.ps1`), which
+   `lib.ps1`'s new launcher would have passed to `fake.ps1`; it now writes its worker as `fake.ps1`. Not run here (a
+   soak needs an idle desktop).
+9. Not verified anywhere: a real Claude Code 2.1.351 with the new order. A real run needs the person's approval
    (CLAUDE.md); none was approved for this list.
 
 ## Choices made
@@ -136,6 +165,8 @@ registry), and no haetty process was ended.
 - Item 4: `ours_first` in `haetty_cc::settings`, so the proxy and the daemon cannot differ again.
 - Item 1: the window reads the daemon's folder instead of looking beside its own program; a protocol field
   ("proxy made") would be exact but is a protocol change for one line of text.
+- Item 1, after the gate: keep only "found" (`ProxySeen`) rather than look on every draw; while the folder is
+  missing the window looks on each sidebar draw, which is the rare case.
 - Item 2: only `%SystemRoot%`, `System32` and `SysWOW64` count as "inherited", not every folder under `%SystemRoot%`.
 - Item 3: dedup in the window, not in the daemon's protected `proxy_env`; Unix compares exactly (no case folding,
   no trailing-slash rule), so nothing there changes but an exact repeat.
@@ -146,5 +177,5 @@ registry), and no haetty process was ended.
 
 - No haetty window was started from these builds (the person's stable window hosts this session), so items 1-3 are
   shown by unit tests only, not on the screen.
-- How the deps copy was started (item 1, above).
+- What was clicked at 18:58:24 and why the first window went away (item 1, above).
 - Real Claude Code 2.1.351 (item 4).

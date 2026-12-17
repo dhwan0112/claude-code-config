@@ -102,18 +102,26 @@ stage in `docs/history/`.
      Nothing else in sections A and B waits for these.
 9. **Windows: the window that opened from Start was the build's copy** (2026-12-17, `history/2026-12-17-windows-install.md`).
    - Seen: on 2026-12-17 the open haetty window (PID 158448) runs
-     `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`, started
-     by `sihost.exe`, not `Programs\haetty\current\haetty.exe`; its daemon is the installed one. That is why the
-     sidebar warned and the first tab opened in `System32` (both fixed for any start). While it runs, that file
-     is in use: a new `install-stable.ps1` build into the same `stable-install` cache cannot replace it.
-   - Needed (1): close that window and open haetty again from the Start menu, then in PowerShell
-     `Get-Process haetty | Select-Object Id, Path`. Follows: `current\haetty.exe` means the shortcut works and the
-     deps copy came from somewhere else (Start's recent list or the taskbar); the deps path again means Start
-     itself launches it.
+     `wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`. Windows'
+     own launch records show the Start menu's `haetty.lnk` started `current\haetty.exe` at 18:57:45 (that window
+     started the daemon, then went away), and the shell started the deps copy at 18:58:24, not through the shortcut.
+     That copy is why the sidebar warned and the first tab opened in `System32` (both fixed for any start). While it
+     runs, that file is in use: a new `install-stable.ps1` build into the same `stable-install` cache cannot replace it.
+   - Needed (1): what happened to the first window at 18:57:45 (closed, or it closed by itself), and what you clicked
+     at 18:58:24 (the taskbar, Start's recent list, a pinned item). Then close the window and open haetty from the
+     Start menu's haetty entry, and in PowerShell `Get-Process haetty | Select-Object Id, Path`. Follows:
+     `current\haetty.exe` means only that other place holds the deps copy (unpin and pin it again from the new window);
+     the deps path again means Start itself does.
    - Needed (2), a decision: give `install-stable.ps1`'s shortcut the window's AppUserModelID
-     (`System.AppUserModel.ID` = `product::app_id()`, `io.github.dhwan0112.haetty` for the stable instance), so Windows ties the window
-     to the shortcut and not to the program it last saw. Recommended if (1) shows the deps path again. Other
-     option: leave it. Follows: a `.ps1` change on a Windows branch, checked with `-Prefix` in a test folder.
+     (`System.AppUserModel.ID` = `product::app_id()`, `io.github.dhwan0112.haetty` for the stable instance), so Windows
+     ties the window to the shortcut and not to the program it last saw. Recommended if (1) shows a window that went
+     away by itself or the deps path again. Other option: leave it. Follows: a `.ps1` change on a Windows branch,
+     checked with `-Prefix` in a test folder.
    - Needed (3), yours: your user PATH (registry) repeats the machine PATH from `C:\Python314\Scripts\` to
      `Cloudflare WARP\`. haetty's tabs now get each entry once; other programs still get them twice. Removing the
      copy from the user PATH (System Properties → Environment Variables) is your choice; nothing here changes it.
+   - Needed (4), yours: the stable tab sets hold a test tab from the 2026-11-07 soak incident
+     (`%LOCALAPPDATA%\haetty\tabs\previous.tsv`: `powershell -File \tab.ps1 -Mode 3` in `C:\proj`), restored at each start
+     today; `last.tsv` holds two `cmd` tabs in `System32`. Close those tabs in the window (or delete the two files
+     while haetty is closed); a session here does not write the stable state. `C:\proj` from that incident may also
+     still exist.
