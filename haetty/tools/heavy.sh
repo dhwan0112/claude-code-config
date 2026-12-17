@@ -24,7 +24,18 @@ holders() {
   done
   echo "$busy$who"
 }
+winslot() {
+  local ps1 pw
+  ps1=$(dirname "$0")/heavy.ps1
+  pw=$(command -v pwsh 2> /dev/null || command -v powershell.exe 2> /dev/null)
+  case "$(uname -s)" in
+    MINGW* | MSYS*) [ -f "$ps1" ] && [ -n "$pw" ] && [ -n "${BASH:-}" ] && exec "$pw" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$ps1")" "$@" ;;
+  esac
+  echo "heavy: no flock here and no tools/heavy.ps1 to take a slot through: nothing run: $label" >&2
+  exit 2
+}
 if [ $mode = status ]; then
+  command -v flock > /dev/null 2>&1 || winslot -Status
   h=$(holders); busy=${h%% *}
   echo "heavy slots ($slots, $dir):${h#"$busy"}"
   exit "$busy"
@@ -34,6 +45,10 @@ if [ $mode = run ]; then
   [ -z "${HAETTY_HEAVY_SLOT:-}" ] || exec "$@"
   claim=$(dirname "$0")/worktree-claim.sh
   if [ -f "$claim" ]; then bash "$claim" check; [ $? != 1 ] || exit 3; fi
+fi
+if ! command -v flock > /dev/null 2>&1; then
+  [ $mode = run ] || { echo "heavy: --hold needs flock: nothing held: $label" >&2; exit 2; }
+  winslot -Label "$label" -- "$(cygpath -w "$BASH")" "$0" --label "$label" -- "$@"
 fi
 t0=$(date +%s) said=0 got=
 while :; do

@@ -1,6 +1,15 @@
 #!/usr/bin/env bash
 set -u
 cd "$(dirname "$0")/../.." || exit 2
+case "$(uname -s)" in
+  MINGW* | MSYS*)
+    if [ -z "${CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER:-}" ]; then
+      exec pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "\$ErrorActionPreference = 'Stop'; . '$(cygpath -w "$PWD/tools/windows-env.ps1")'; [void](Set-HaettyBuildEnv); & '$(cygpath -w "$BASH")' '$(cygpath -w "$PWD/tools/hooks/cargo-checks.sh")' '${1:-}'; exit \$LASTEXITCODE"
+    fi
+    export CARGO_BUILD_TARGET=x86_64-pc-windows-gnu
+    : "${CARGO_TARGET_DIR:=$PWD/target}"
+    ;;
+esac
 . tools/machine.sh
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$HAETTY_REPO/haetty/target}
 case "${1:-}" in

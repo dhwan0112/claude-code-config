@@ -265,6 +265,7 @@ tools/heavy.sh --status                         the slots and who holds them; ex
 - Every start and end goes to `$HAETTY_HEAVY_DIR/heavy.log` (default `/tmp/haetty-heavy`): time, slot, seconds waited for it, label. A job that has to wait says so on stderr.
 - The command does not inherit the lock: a daemon it leaves behind cannot keep a slot. If `heavy.sh` itself is killed, its slot is free again at once.
 - In a worktree someone claimed (`tools/worktree-claim.sh`) a job runs only under the holder's name, `HAETTY_CLAIM=NAME`: under another name or none it is refused (exit 3) before it takes or waits for a slot. A nested job was asked at its outer one; `--hold` and `--status` are not asked. A worktree without a claim: nothing changes.
+- Without `flock(1)` (Git Bash on Windows): in Git Bash or MSYS, with `tools/heavy.ps1` beside it and `pwsh` (or `powershell.exe`) on `PATH`, a run takes its slot through `heavy.ps1` (the Windows slots, `%PUBLIC%\haetty-heavy`) and runs the command in a nested `heavy.sh` inside it, whose exit status it returns (a command that cannot start: 127). `--status` shows `heavy.ps1 -Status`. Anywhere else, and for `--hold`, it prints one line and exits 2 without running anything: never a run without a slot.
 
 ### `tools/hooks/pre-commit`, `tools/hooks/commit-msg`, `tools/hooks/pre-push`
 
@@ -294,6 +295,11 @@ cargo-checks.sh commit|push
 ```
 
 - Reads `tools/machine.sh`; `CARGO_TARGET_DIR` defaults to `$HAETTY_REPO/haetty/target`, as in `tools/stage/e.sh`.
+- Git Bash or MSYS (Windows): without the build environment (`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER` unset) it
+  runs itself again from `pwsh` after `tools/windows-env.ps1`'s `Set-HaettyBuildEnv` (target directory `target-win`
+  unless `CARGO_TARGET_DIR` is set); with it, `CARGO_BUILD_TARGET=x86_64-pc-windows-gnu`, the gate's target, and
+  `CARGO_TARGET_DIR` defaults to `haetty/target`. This happens before `tools/machine.sh`, whose Linux defaults
+  (`HAETTY_ZIG_BIN`) would point the build environment at a Linux path.
 - `commit`: `cargo fmt --all -- --check`, then `cargo clippy --all-targets`; any `warning` or `error` line fails, as
   in the gate's clippy step, so the two share their cache.
 - `push`: `cargo build --workspace --all-targets`, then `cargo test --workspace --lib --bins` with `HAETTY_TEST_TMP`
@@ -708,7 +714,10 @@ Self-test of the git hooks: a scratch repository and a bare remote in the run di
 there only, a fake `cargo` and `shellcheck` first on `PATH`, `HOME` in the run directory and `HAETTY_HEAVY_SLOT` set
 so no real heavy slot is taken. It covers the cases a hook blocks (co-author line, comment, shellcheck warning, no
 shellcheck, fmt, clippy warning, unstaged change, failing build, failing unit test, a branch that is not checked out)
-and passes (clean script, clean Rust change, changes outside `haetty/`), and which cargo commands ran.
+and passes (clean script, clean Rust change, changes outside `haetty/`), and which cargo commands ran. In Git Bash
+or MSYS it adds the Windows cases (cargo gets the gnu target; without `flock`: a job in a private `heavy.ps1` slot
+returns its exit status and the slot is logged and given back, a command that cannot start fails, no `heavy.ps1`
+means one line and exit 2 with nothing run); elsewhere it says `SKIP` for them.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-hooks.sh
