@@ -1,5 +1,6 @@
 use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use haetty_update::exact::{self, Exact};
 use haetty_update::flow::Origin;
@@ -260,6 +261,7 @@ pub fn parse_sums(out: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+#[derive(Debug)]
 pub(crate) struct Answer {
     pub(crate) code: i32,
     pub(crate) out: String,
@@ -267,19 +269,93 @@ pub(crate) struct Answer {
 }
 
 pub(crate) fn ssh(host: &str, cmd: &str, input: Option<&[u8]>) -> Result<Answer, String> {
+    ssh_with(host, cmd, input, &[], None)
+}
+
+pub(crate) fn ssh_batch(host: &str, cmd: &str, input: Option<&[u8]>, seconds: u64) -> Result<Answer, String> {
+    let connect = format!("-oConnectTimeout={}", seconds.min(30));
+    ssh_with(host, cmd, input, &["-oBatchMode=yes", &connect], Some(Duration::from_secs(seconds.saturating_mul(3))))
+}
+
+fn ssh_with(
+    host: &str,
+    cmd: &str,
+    input: Option<&[u8]>,
+    options: &[&str],
+    limit: Option<Duration>,
+) -> Result<Answer, String> {
+    if cfg!(test) {
+        panic!("a unit test reached the real ssh");
+    }
     let mut c = Command::new("ssh");
-    c.args(crate::hosts::config_args()).args(["-T", "--", host]).arg(cmd);
+    c.args(crate::hosts::config_args()).args(options).args(["-T", "--", host]).arg(cmd);
     crate::hosts::without_console_window(&mut c);
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = c.spawn().map_err(|e| format!("{host}: ssh: {e}"))?;
+    match limit {
+        Some(limit) => run_limited(c, host, input, limit),
+        None => {
+            let mut child = c.spawn().map_err(|e| format!("{host}: ssh: {e}"))?;
+            if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {
+                let _ = si.write_all(bytes);
+            }
+            let o = child.wait_with_output().map_err(|e| format!("{host}: ssh: {e}"))?;
+            Ok(Answer {
+                code: o.status.code().unwrap_or(-1),
+                out: String::from_utf8_lossy(&o.stdout).into_owned(),
+                err: String::from_utf8_lossy(&o.stderr).into_owned(),
+            })
+        }
+    }
+}
+
+pub(crate) const MAX_READ: u64 = 1 << 20;
+const DRAIN_WAIT: Duration = Duration::from_secs(2);
+
+fn drain(which: usize, r: Option<impl std::io::Read + Send + 'static>, tx: std::sync::mpsc::Sender<(usize, Vec<u8>)>) {
+    use std::io::Read as _;
+    let Some(mut r) = r else { return };
+    std::thread::spawn(move || {
+        let mut kept = Vec::new();
+        let _ = r.by_ref().take(MAX_READ).read_to_end(&mut kept);
+        let _ = std::io::copy(&mut r, &mut std::io::sink());
+        let _ = tx.send((which, kept));
+    });
+}
+
+pub(crate) fn run_limited(mut c: Command, who: &str, input: Option<&[u8]>, limit: Duration) -> Result<Answer, String> {
+    let mut child = c.spawn().map_err(|e| format!("{who}: {e}"))?;
     if let (Some(bytes), Some(mut si)) = (input, child.stdin.take()) {
         let _ = si.write_all(bytes);
     }
-    let o = child.wait_with_output().map_err(|e| format!("{host}: ssh: {e}"))?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    drain(0, child.stdout.take(), tx.clone());
+    drain(1, child.stderr.take(), tx);
+    let t0 = Instant::now();
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.code().unwrap_or(-1),
+            Ok(None) if t0.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("{who}: no answer in {:.0} s", limit.as_secs_f64()));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(format!("{who}: {e}")),
+        }
+    };
+    let mut parts = [Vec::new(), Vec::new()];
+    let until = Instant::now() + DRAIN_WAIT;
+    for _ in 0..2 {
+        match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((i, b)) => parts[i] = b,
+            Err(_) => break,
+        }
+    }
+    let [out, err] = parts;
     Ok(Answer {
-        code: o.status.code().unwrap_or(-1),
-        out: String::from_utf8_lossy(&o.stdout).into_owned(),
-        err: String::from_utf8_lossy(&o.stderr).into_owned(),
+        code,
+        out: String::from_utf8_lossy(&out).into_owned(),
+        err: String::from_utf8_lossy(&err).into_owned(),
     })
 }
 
@@ -428,6 +504,46 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    fn sh(script: &str) -> Command {
+        let mut c = Command::new("sh");
+        c.arg("-c").arg(script).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        c
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_that_hangs_is_killed_at_the_limit_and_nothing_waits_for_its_pipes() {
+        let t0 = Instant::now();
+        let e = run_limited(sh("sleep 5 & sleep 5"), "p", None, Duration::from_millis(300)).unwrap_err();
+        assert!(e.starts_with("p: no answer in"), "{e}");
+        assert!(t0.elapsed() < Duration::from_secs(5), "returned at the limit, not when the pipes closed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_is_read_from_the_remote_is_capped_and_the_rest_is_drained() {
+        let a = run_limited(sh("head -c 3000000 /dev/zero; echo oops >&2; exit 3"), "p", None, Duration::from_secs(20))
+            .unwrap();
+        assert_eq!(a.code, 3);
+        assert_eq!(a.out.len() as u64, MAX_READ);
+        assert_eq!(a.err.trim(), "oops");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_answer_in_time_is_returned_whole() {
+        let a = run_limited(sh("echo hi; echo bad >&2"), "p", Some(b"x"), Duration::from_secs(10)).unwrap();
+        assert_eq!((a.code, a.out.as_str(), a.err.as_str()), (0, "hi\n", "bad\n"));
+    }
+
+    #[test]
+    #[should_panic(expected = "a unit test reached the real ssh")]
+    fn no_unit_test_starts_ssh() {
+        let _ = ssh("nowhere", "true", None);
+    }
+
     use haetty_update::manifest::{Asset, Manifest};
     use haetty_update::version::Version;
 

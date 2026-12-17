@@ -93,9 +93,12 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "fleet",
-        usage: "haetty fleet [--json]",
+        usage: "haetty fleet [--json] [--self]",
         about: "every machine's sessions and workers in one list: this machine live from its daemon, each other machine from the last list its daemon gave the window (with its as_of time in ms); state is one of asks, needs_review, blocked, running, background, no_report, verified, ended; the \"waiting\" array names what waits for the person; read only, observable tabs only, no command lines; a machine the window never reached is not listed",
-        options: &[("--json", "one JSON object: hosts (name, host, state, as_of, protocol, workers, more) and waiting")],
+        options: &[
+            ("--json", "one JSON object: hosts (name, host, state, as_of, protocol, workers, more) and waiting"),
+            ("--self", "only this machine's load for `--host any:…`: the 1-minute load average, CPUs, available memory (Linux; null elsewhere) and the state of each task; with --json one JSON object"),
+        ],
     },
     Sub {
         name: "ssh",
@@ -132,7 +135,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "task",
-        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST] [--json]",
+        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST] [--dry-run] [--json]",
         about: "make an orchestrator task and its worker, as the palette's New task does; the worker session stays detached until the person opens it in the window",
         options: &[
             ("--title TEXT", "the task's title (needed)"),
@@ -142,7 +145,8 @@ pub const SUBS: &[Sub] = &[
             ("--model MODEL", "Claude Code's --model for the worker"),
             ("--effort LEVEL", "Claude Code's --effort for the worker"),
             ("--repo DIR", "the repository (default: the current folder; with --host a path on that machine)"),
-            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME"),
+            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME. `any:HOST,HOST` lets haetty choose among the listed hosts (each with daemon = yes): fewest running workers first, then the lowest load, then ssh-host.NAME.priority, then the name; a host at ssh-host.NAME.max-workers, one whose repository, commit or haetty version does not match, one that asks a question over ssh and one with a \"not now\" mark are left out, each with its reason; no queue, no retry, nothing moves later"),
+            ("--dry-run", "with --host any:…: choose and print the choice, start nothing"),
             ("--base BRANCH", "the base branch (default: the repository's current branch)"),
             ("--json", "print the task as JSON"),
         ],
@@ -171,7 +175,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "handoff",
-        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST] [--repo DIR]",
+        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST] [--repo DIR] [--dry-run]",
         about: "hand this session's work to a new one: it writes a summary (what was done, what is left, the files, the end condition), and a new session starts with it; its report: haetty wait worker ID",
         options: &[
             ("--to WHERE", "new-tab (default; detached until opened from the sidebar), new-window, or worktree (a task on a new branch)"),
@@ -179,6 +183,7 @@ pub const SUBS: &[Sub] = &[
             ("--summary FILE", "the summary is written: start the new session now"),
             ("--host HOST", "start it on that machine: the summary is sent on standard input to its haetty (new-tab or worktree)"),
             ("--repo DIR", "the folder to start from (with --host a path on that machine; default ~/projects/NAME)"),
+            ("--dry-run", "with --host any:HOST,HOST: choose and print the choice, start nothing (the rule is that of task new)"),
         ],
     },
     Sub {

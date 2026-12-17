@@ -18,7 +18,7 @@ pub const ASK_TIMEOUT: u64 = 110;
 
 pub const ASK_USAGE: &str = "usage: haetty ask [--to [HOST:]SESSION|TASK] [--timeout SECONDS] QUESTION";
 pub const HANDOFF_USAGE: &str =
-    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST] [--repo DIR]";
+    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST] [--repo DIR] [--dry-run]";
 
 #[derive(Debug, PartialEq)]
 pub enum Send {
@@ -102,13 +102,25 @@ pub struct Handoff {
     pub host: Option<String>,
     pub repo: Option<String>,
     pub coordinator: Option<String>,
+    pub dry_run: bool,
 }
 
 pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
-    let mut h =
-        Handoff { to: Where::NewTab, model: String::new(), summary: None, host: None, repo: None, coordinator: None };
+    let mut h = Handoff {
+        to: Where::NewTab,
+        model: String::new(),
+        summary: None,
+        host: None,
+        repo: None,
+        coordinator: None,
+        dry_run: false,
+    };
     let mut it = args.iter();
     while let Some(x) = it.next() {
+        if x == "--dry-run" {
+            h.dry_run = true;
+            continue;
+        }
         let v = it.next().ok_or(HANDOFF_USAGE)?;
         match x.as_str() {
             "--to" => {
@@ -121,11 +133,14 @@ pub fn parse_handoff(args: &[String]) -> Result<Handoff, String> {
             }
             "--model" => h.model = tasks::flag_value(v).map_err(|e| format!("--model: {e}"))?,
             "--summary" => h.summary = Some(v.clone()),
-            "--host" if crate::hostrun::host_ok(v) => h.host = Some(v.clone()),
+            "--host" if crate::dispatch::parse_spec(v).is_some() => h.host = Some(v.clone()),
             "--repo" if !v.is_empty() => h.repo = Some(v.clone()),
             "--coordinator" if msg::parse_address(v).is_ok_and(|a| a.host.is_some()) => h.coordinator = Some(v.clone()),
             _ => return Err(HANDOFF_USAGE.into()),
         }
+    }
+    if h.dry_run && !h.host.as_deref().is_some_and(crate::dispatch::chooses) {
+        return Err(HANDOFF_USAGE.into());
     }
     Ok(h)
 }
@@ -464,6 +479,10 @@ fn command_word(path: &str) -> String {
 }
 
 fn handoff_inner(h: &Handoff) -> Result<String, String> {
+    if let (true, Some(pool)) = (h.dry_run, h.host.as_deref().and_then(crate::dispatch::pool)) {
+        let (out, code) = crate::hostrun::handoff_dry_run(h, &pool);
+        return if code == 0 { Ok(out) } else { Err(out) };
+    }
     if let (Some(host), Some(summary)) = (&h.host, &h.summary) {
         let text = read_text(summary)?;
         if text.trim().is_empty() {
@@ -642,7 +661,8 @@ mod tests {
                 summary: None,
                 host: None,
                 repo: None,
-                coordinator: None
+                coordinator: None,
+                dry_run: false
             })
         );
         assert!(parse_handoff(&v(&["--to", "elsewhere"])).is_err());
@@ -659,7 +679,8 @@ mod tests {
                 summary: None,
                 host: None,
                 repo: None,
-                coordinator: None
+                coordinator: None,
+                dry_run: false
             })
         );
         let file = r"C:\Users\someone\새 폴더 a\요약.md";
@@ -671,7 +692,8 @@ mod tests {
                 summary: Some(file.into()),
                 host: None,
                 repo: None,
-                coordinator: None
+                coordinator: None,
+                dry_run: false
             })
         );
         assert_eq!(where_word(Where::NewWindow), "new-window");
@@ -682,6 +704,21 @@ mod tests {
             &["--to", "new-window", "extra"],
             &["new-window"],
             &["--to=new-window"],
+        ] {
+            assert_eq!(parse_handoff(&v(bad)), Err(HANDOFF_USAGE.to_string()), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_hand_over_may_name_a_pool_of_hosts_and_a_dry_run_needs_one() {
+        let h = parse_handoff(&v(&["--host", "any:pauli,dirac", "--dry-run", "--to", "worktree"])).unwrap();
+        assert_eq!((h.host.as_deref(), h.dry_run, h.to), (Some("any:pauli,dirac"), true, Where::Worktree));
+        assert!(parse_handoff(&v(&["--host", "pauli"])).is_ok());
+        for bad in [
+            &["--dry-run"][..],
+            &["--host", "pauli", "--dry-run"],
+            &["--host", "any:", "--dry-run"],
+            &["--host", "any"],
         ] {
             assert_eq!(parse_handoff(&v(bad)), Err(HANDOFF_USAGE.to_string()), "{bad:?}");
         }

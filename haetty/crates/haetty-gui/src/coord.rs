@@ -212,10 +212,11 @@ pub struct NewTask {
     pub parent: Option<String>,
     pub host: Option<String>,
     pub coordinator: Option<String>,
+    pub dry_run: bool,
 }
 
 pub const TASK_USAGE: &str = "usage: haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] \
-     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST] [--json]";
+     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST] [--dry-run] [--json]";
 
 pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
     let Some((first, rest)) = args.split_first() else { return Err(TASK_USAGE.into()) };
@@ -229,6 +230,10 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
             n.json = true;
             continue;
         }
+        if a == "--dry-run" {
+            n.dry_run = true;
+            continue;
+        }
         let v = it.next().ok_or_else(|| format!("{a} needs a value\n{TASK_USAGE}"))?.clone();
         match a.as_str() {
             "--title" => n.draft.title = v,
@@ -239,7 +244,7 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
             "--effort" => n.draft.effort = v,
             "--repo" => n.repo = Some(v),
             "--base" => n.base = Some(v),
-            "--host" if crate::hostrun::host_ok(&v) => n.host = Some(v),
+            "--host" if crate::dispatch::parse_spec(&v).is_some() => n.host = Some(v),
             "--coordinator" if haetty_cc::msg::parse_address(&v).is_ok_and(|a| a.host.is_some()) => {
                 n.coordinator = Some(v)
             }
@@ -248,6 +253,9 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
     }
     if n.draft.title.trim().is_empty() {
         return Err(format!("a task needs --title\n{TASK_USAGE}"));
+    }
+    if n.dry_run && !n.host.as_deref().is_some_and(crate::dispatch::chooses) {
+        return Err(format!("--dry-run needs --host any:HOST,HOST\n{TASK_USAGE}"));
     }
     Ok(n)
 }
@@ -515,6 +523,25 @@ mod tests {
         assert!(parse_task(&v(&["new", "--title"])).is_err());
         assert!(parse_task(&v(&["list"])).is_err());
         assert!(parse_task(&v(&["new", "--title", "x", "--force", "y"])).is_err());
+    }
+
+    #[test]
+    fn task_new_may_name_a_pool_and_a_dry_run_needs_one() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let n = parse_task(&v(&["new", "--title", "x", "--host", "any:pauli,dirac", "--dry-run"])).unwrap();
+        assert_eq!((n.host.as_deref(), n.dry_run), (Some("any:pauli,dirac"), true));
+        assert!(parse_task(&v(&["new", "--title", "x", "--host", "pauli"])).is_ok());
+        for bad in [
+            &["--dry-run"][..],
+            &["--host", "pauli", "--dry-run"],
+            &["--host", "any:a,", "--dry-run"],
+            &["--host", "any"],
+            &["--host", "any:a b"],
+        ] {
+            let mut a = v(&["new", "--title", "x"]);
+            a.extend(v(bad));
+            assert!(parse_task(&a).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

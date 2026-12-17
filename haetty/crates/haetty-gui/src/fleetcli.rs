@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use haetty_cc::json::Json;
 use haetty_proto::query::Task;
 use haetty_proto::wire::{MessageState, SessionInfo, VERSION};
 use haetty_proto::{Client, ConnectError, Role};
@@ -66,7 +67,155 @@ pub fn json(sessions: &[SessionInfo]) -> String {
     fleetview::json(&machines(sessions, &HashMap::new(), false))
 }
 
-pub fn cli(json: bool) -> (String, i32) {
+pub struct Seen {
+    pub task: String,
+    pub state: fleetview::State,
+    pub phase: crate::dispatch::Phase,
+}
+
+pub struct Own {
+    pub load: crate::dispatch::Load,
+    pub tasks: Vec<Seen>,
+    pub other_running: usize,
+}
+
+fn counts(state: fleetview::State) -> bool {
+    !matches!(state, fleetview::State::Verified | fleetview::State::Ended)
+}
+
+impl Own {
+    pub fn running(&self) -> usize {
+        self.tasks.iter().filter(|t| counts(t.state)).count() + self.other_running
+    }
+
+    pub fn seen(&self) -> Vec<(String, crate::dispatch::Phase)> {
+        self.tasks.iter().map(|t| (t.task.clone(), t.phase)).collect()
+    }
+}
+
+pub fn parse_loadavg(text: &str) -> Option<f64> {
+    text.split_whitespace().next()?.parse().ok().filter(|l: &f64| l.is_finite() && *l >= 0.0)
+}
+
+pub fn parse_meminfo(text: &str) -> Option<u64> {
+    let line = text.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
+    let (n, unit) = line.trim().split_once(' ').unwrap_or((line.trim(), "kB"));
+    let n: u64 = n.parse().ok()?;
+    (unit.trim() == "kB").then(|| n.saturating_mul(1024))
+}
+
+pub fn read_load() -> crate::dispatch::Load {
+    let cpus = std::thread::available_parallelism().ok().map(|n| n.get() as u32);
+    let read = |p: &str| std::fs::read_to_string(p).unwrap_or_default();
+    crate::dispatch::Load {
+        load1: parse_loadavg(&read("/proc/loadavg")),
+        cpus,
+        mem_available: parse_meminfo(&read("/proc/meminfo")),
+    }
+}
+
+fn num_json<T: std::fmt::Display>(v: Option<T>) -> String {
+    v.map_or("null".into(), |v| v.to_string())
+}
+
+pub fn own_json(o: &Own) -> String {
+    let tasks: Vec<String> = o
+        .tasks
+        .iter()
+        .map(|t| {
+            format!(
+                r#"{{"task":{},"state":"{}","seen":"{}"}}"#,
+                crate::cli::json_str(&t.task),
+                t.state.key(),
+                t.phase.key()
+            )
+        })
+        .collect();
+    format!(
+        r#"{{"self":true,"version":{},"load1":{},"cpus":{},"mem_available":{},"other_running":{},"workers":[{}]}}"#,
+        crate::cli::json_str(&crate::version_line()),
+        num_json(o.load.load1),
+        num_json(o.load.cpus),
+        num_json(o.load.mem_available),
+        o.other_running,
+        tasks.join(",")
+    )
+}
+
+pub fn own_text(o: &Own) -> String {
+    let mem = o
+        .load
+        .mem_available
+        .map_or("memory unknown".to_string(), |m| format!("{:.1} GiB available", m as f64 / f64::from(1u32 << 30)));
+    let cpus = o.load.cpus.map_or("cpus unknown".to_string(), |c| format!("{c} cpus"));
+    let load = o.load.load1.map_or("load unknown".to_string(), |l| format!("load {l:.2}"));
+    format!("{load} · {cpus} · {mem} · {}", crate::dispatch::workers_text(o.running()))
+}
+
+pub fn parse_own(text: &str) -> Option<Own> {
+    let j = Json::parse(text.trim()).ok()?;
+    j.get("self")?.bool().filter(|b| *b)?;
+    let tasks = j
+        .get("workers")?
+        .arr()?
+        .iter()
+        .filter_map(|w| {
+            Some(Seen {
+                task: w.get("task")?.str()?.to_string(),
+                state: fleetview::State::parse(w.get("state")?.str()?)?,
+                phase: w
+                    .get("seen")
+                    .and_then(Json::str)
+                    .and_then(crate::dispatch::Phase::parse)
+                    .unwrap_or(crate::dispatch::Phase::Alive),
+            })
+        })
+        .collect();
+    let load = crate::dispatch::Load {
+        load1: j.get("load1").and_then(Json::num),
+        cpus: j.get("cpus").and_then(Json::num).map(|n| n as u32),
+        mem_available: j.get("mem_available").and_then(Json::num).map(|n| n as u64),
+    };
+    let other_running = j.get("other_running").and_then(Json::num).map_or(0, |n| n as usize);
+    Some(Own { load, tasks, other_running })
+}
+
+pub fn own_from(tasks: &[Task], sessions: &[SessionInfo], load: crate::dispatch::Load) -> Own {
+    let phases = crate::dispatch::observed(tasks, sessions);
+    let mut own = Own { load, tasks: vec![], other_running: 0 };
+    for r in fleetview::rows(sessions, tasks, &HashMap::new()).into_iter().filter(|r| !r.task.is_empty()) {
+        if !r.observable {
+            own.other_running += usize::from(counts(r.state));
+            continue;
+        }
+        let phase = phases.iter().find(|(id, _)| *id == r.task).map_or(crate::dispatch::Phase::Missing, |(_, p)| *p);
+        own.tasks.push(Seen { task: r.task, state: r.state, phase });
+    }
+    own
+}
+
+fn own_cli(json: bool) -> (String, i32) {
+    let sessions = || -> Result<Vec<SessionInfo>, String> {
+        let ep = haetty_proto::paths::Endpoint::default_for_user().map_err(|e| e.to_string())?;
+        match Client::connect(&ep, Role::Control, "fleet") {
+            Ok(c) => c.list_sessions().map_err(|e| e.to_string()),
+            Err(ConnectError::NotRunning) => Ok(vec![]),
+            Err(e) => Err(e.to_string()),
+        }
+    };
+    match sessions() {
+        Ok(list) => {
+            let o = own_from(&crate::tasks::load_all(&crate::tasks::dir()), &list, read_load());
+            (if json { own_json(&o) } else { own_text(&o) }, 0)
+        }
+        Err(e) => (format!("haetty fleet: {e}"), 1),
+    }
+}
+
+pub fn cli(json: bool, own: bool) -> (String, i32) {
+    if own {
+        return own_cli(json);
+    }
     let run = || -> Result<Vec<Machine>, String> {
         let ep = haetty_proto::paths::Endpoint::default_for_user().map_err(|e| e.to_string())?;
         let c = match Client::connect(&ep, Role::Control, "fleet") {
@@ -106,6 +255,79 @@ mod tests {
 
     fn task(id: &str, session: &str) -> Task {
         Task { id: id.into(), title: format!("title-{id}"), session: session.into(), ..Task::default() }
+    }
+
+    #[test]
+    fn the_kernel_files_give_the_load_and_the_available_memory() {
+        assert_eq!(parse_loadavg("0.21 0.30 0.28 1/523 12345\n"), Some(0.21));
+        assert_eq!(parse_loadavg(""), None);
+        assert_eq!(parse_loadavg("nan 1 1"), None);
+        assert_eq!(parse_loadavg("-1 1 1"), None);
+        let mem = "MemTotal:       16384000 kB\nMemFree:  100 kB\nMemAvailable:    2048000 kB\nBuffers: 1 kB\n";
+        assert_eq!(parse_meminfo(mem), Some(2_048_000 * 1024));
+        assert_eq!(parse_meminfo("MemTotal: 1 kB\n"), None);
+        assert_eq!(parse_meminfo("MemAvailable: lots kB\n"), None);
+    }
+
+    #[test]
+    fn the_self_report_reads_back_as_written_and_unknown_values_are_null() {
+        use crate::dispatch::Phase;
+        let seen = |t: &str, state, phase| Seen { task: t.into(), state, phase };
+        let o = Own {
+            load: crate::dispatch::Load { load1: Some(0.5), cpus: Some(8), mem_available: Some(1 << 33) },
+            tasks: vec![
+                seen("t1", fleetview::State::Running, Phase::Alive),
+                seen("t2", fleetview::State::Verified, Phase::Alive),
+                seen("t3", fleetview::State::NoReport, Phase::Silent),
+            ],
+            other_running: 2,
+        };
+        let text = own_json(&o);
+        let back = parse_own(&text).unwrap();
+        assert_eq!(back.load, o.load);
+        assert_eq!(
+            back.seen(),
+            [("t1".into(), Phase::Alive), ("t2".into(), Phase::Alive), ("t3".into(), Phase::Silent)]
+        );
+        assert_eq!((back.running(), back.other_running), (4, 2));
+        let none = Own {
+            load: crate::dispatch::Load { load1: None, cpus: Some(4), mem_available: None },
+            tasks: vec![],
+            other_running: 0,
+        };
+        let t = own_json(&none);
+        assert!(t.contains(r#""load1":null,"cpus":4,"mem_available":null,"other_running":0,"workers":[]"#), "{t}");
+        assert_eq!(parse_own(&t).unwrap().load, none.load);
+        assert!(parse_own("{}").is_none() && parse_own("not json").is_none());
+        assert!(parse_own(r#"{"hosts":[]}"#).is_none(), "a full fleet answer is not a self report");
+        let old =
+            r#"{"self":true,"load1":1,"cpus":1,"mem_available":null,"workers":[{"task":"t1","state":"running"}]}"#;
+        assert_eq!(parse_own(old).unwrap().seen(), [("t1".into(), Phase::Alive)], "no sign of trouble when not said");
+        assert_eq!(own_text(&o), "load 0.50 · 8 cpus · 8.0 GiB available · 4 workers");
+    }
+
+    #[test]
+    fn every_task_of_the_machine_is_counted_and_a_hidden_one_is_only_a_number() {
+        let mut tasks = vec![];
+        let mut sessions = vec![];
+        for i in 0..205 {
+            let id = format!("t{i}");
+            tasks.push(task(&id, &format!("s{i}")));
+            let mut s = visible(&format!("s{i}"));
+            s.busy = true;
+            sessions.push(s);
+        }
+        for i in 0..3 {
+            tasks.push(Task { title: format!("secret-title-{i}"), ..task(&format!("h{i}"), &format!("hs{i}")) });
+            let mut s = visible(&format!("hs{i}"));
+            s.busy = true;
+            s.observable = false;
+            sessions.push(s);
+        }
+        let o = own_from(&tasks, &sessions, crate::dispatch::Load::default());
+        assert_eq!((o.tasks.len(), o.other_running, o.running()), (205, 3, 208), "more than the screen's 200 rows");
+        let j = own_json(&o);
+        assert!(!j.contains("\"h0\"") && !j.contains("secret"), "a hidden task has no id or title in the report");
     }
 
     #[test]

@@ -13,6 +13,9 @@ mod convos;
 mod coord;
 mod damage;
 mod diffview;
+mod dispatch;
+mod dispatchrun;
+mod dispatchstate;
 mod emoji;
 mod fgproc;
 mod fleetcli;
@@ -188,7 +191,7 @@ pub enum Command {
     Lesson(Vec<String>),
     Sessions { json: bool },
     Ps { json: bool, session: Option<String> },
-    Fleet { json: bool },
+    Fleet { json: bool, own: bool },
     Mcp,
     McpAdmin(mcp::Admin),
 }
@@ -352,9 +355,13 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             Ok(Command::Ps { json, session })
         }
         Some("fleet") => match &args[1..] {
-            [] => Ok(Command::Fleet { json: false }),
-            [j] if j == "--json" => Ok(Command::Fleet { json: true }),
-            _ => Err("usage: haetty fleet [--json]".into()),
+            [] => Ok(Command::Fleet { json: false, own: false }),
+            [j] if j == "--json" => Ok(Command::Fleet { json: true, own: false }),
+            [s] if s == "--self" => Ok(Command::Fleet { json: false, own: true }),
+            [a, b] if (a == "--json" && b == "--self") || (a == "--self" && b == "--json") => {
+                Ok(Command::Fleet { json: true, own: true })
+            }
+            _ => Err("usage: haetty fleet [--json] [--self]".into()),
         },
         Some("ssh") => match &args[1..] {
             [l] if l == "--list" => Ok(Command::SshList { json: false }),
@@ -882,9 +889,9 @@ fn main() {
             let (text, code) = ps::cli(json, session.as_deref());
             exit_with(&text, code)
         }
-        Command::Fleet { json } => {
+        Command::Fleet { json, own } => {
             init_log(None);
-            let (text, code) = fleetcli::cli(json);
+            let (text, code) = fleetcli::cli(json, own);
             exit_with(&text, code)
         }
         Command::Mcp => {
@@ -1120,6 +1127,8 @@ mod tests {
             &["ps", "a", "b"],
             &["fleet", "x"],
             &["fleet", "--json", "--json"],
+            &["fleet", "--self", "--self"],
+            &["fleet", "--self", "x"],
             &["ps", "--bogus"],
             &["lesson"],
             &["daemon", "x"],

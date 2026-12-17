@@ -34,7 +34,7 @@ pub fn path_word(p: &str) -> String {
     }
 }
 
-const RUN: &str = "h=\"$HOME/.local/bin/haetty\"; [ -x \"$h\" ] || h=haetty; ";
+pub(crate) const RUN: &str = "h=\"$HOME/.local/bin/haetty\"; [ -x \"$h\" ] || h=haetty; ";
 
 pub fn remote_haetty(words: &[String]) -> String {
     format!("{RUN}exec env -u DISPLAY -u WAYLAND_DISPLAY \"$h\" {}", words.join(" "))
@@ -136,7 +136,7 @@ pub fn missing_text(host: &str, found: &Found, repo: &str, base: &str) -> Option
     }
 }
 
-fn this_version() -> (String, String) {
+pub(crate) fn this_version() -> (String, String) {
     parse_version(&crate::version_line()).unwrap_or_default()
 }
 
@@ -157,14 +157,18 @@ pub fn read_preflight(out: &str) -> (Option<(String, String)>, Option<Found>) {
 }
 
 pub fn allowed(host: &str, set: &SshHost) -> Result<(), String> {
+    allowed_with(host, set, &|h| crate::hosts::resolve(h).is_some_and(|r| r.remote_command))
+}
+
+pub fn allowed_with(host: &str, set: &SshHost, remote_command: &dyn Fn(&str) -> bool) -> Result<(), String> {
     if !host_ok(host) {
         return Err(format!("{host}: not a host name"));
     }
-    let remote_command = set.daemon && crate::hosts::resolve(host).is_some_and(|r| r.remote_command);
-    crate::remote::bridge_command(host, set, false, remote_command).map(|_| ())
+    let rc = set.daemon && remote_command(host);
+    crate::remote::bridge_command(host, set, false, rc).map(|_| ())
 }
 
-fn ssh_text(host: &str, a: &Answer) -> String {
+pub(crate) fn ssh_text(host: &str, a: &Answer) -> String {
     let first = a.err.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     format!(
         "{host}: ssh failed (exit {}){}",
@@ -183,20 +187,29 @@ pub fn relay(host: &str, a: &Answer) -> (String, i32) {
 }
 
 pub fn task_new(n: &NewTask, host: &str) -> (String, i32) {
-    match task_new_inner(n, host) {
+    if let Some(pool) = crate::dispatch::pool(host) {
+        return crate::dispatchrun::dispatch(&pool, n.repo.as_deref(), n.base.as_deref(), n.dry_run, &mut |h| {
+            task_new_on(n, h, true)
+        });
+    }
+    task_new_on(n, host, false)
+}
+
+fn task_new_on(n: &NewTask, host: &str, preflighted: bool) -> (String, i32) {
+    match task_new_inner(n, host, preflighted) {
         Ok(a) => relay(host, &a),
         Err(e) => (e, 1),
     }
 }
 
-fn local_repo_name() -> Result<String, String> {
+pub(crate) fn local_repo_name() -> Result<String, String> {
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let (top, _) =
         crate::gitview::find_top(&cwd).ok_or("not in a git repository here: give --repo PATH (a path on the host)")?;
     top.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or_else(|| "the repository has no name".into())
 }
 
-fn task_new_inner(n: &NewTask, host: &str) -> Result<Answer, String> {
+fn task_new_inner(n: &NewTask, host: &str, preflighted: bool) -> Result<Answer, String> {
     let (cfg, _) = crate::config::reread(&[]);
     allowed(host, &cfg.ssh_host(host))?;
     let repo = match &n.repo {
@@ -211,7 +224,9 @@ fn task_new_inner(n: &NewTask, host: &str) -> Result<Answer, String> {
     if base.starts_with('-') {
         return Err(format!("{base}: not a branch or commit"));
     }
-    preflight(host, &repo, &base)?;
+    if !preflighted {
+        preflight(host, &repo, &base)?;
+    }
     let mut n = n.clone();
     n.coordinator = coordinator_here(&cfg, host);
     let cmd = remote_haetty(&task_words(&n, &repo));
@@ -239,8 +254,29 @@ fn preflight(host: &str, repo: &str, base: &str) -> Result<(), String> {
     }
 }
 
+const NEW_WINDOW_HERE: &str = "--to new-window is for this machine; use new-tab or worktree with --host";
+
 pub fn handoff(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> (String, i32) {
-    match handoff_inner(h, host, summary) {
+    if let Some(pool) = crate::dispatch::pool(host) {
+        if h.to == crate::msgcli::Where::NewWindow {
+            return (NEW_WINDOW_HERE.into(), 1);
+        }
+        return crate::dispatchrun::dispatch(&pool, h.repo.as_deref(), None, false, &mut |n| {
+            handoff_on(h, n, summary, true)
+        });
+    }
+    handoff_on(h, host, summary, false)
+}
+
+pub fn handoff_dry_run(h: &crate::msgcli::Handoff, pool: &[String]) -> (String, i32) {
+    if h.to == crate::msgcli::Where::NewWindow {
+        return (NEW_WINDOW_HERE.into(), 1);
+    }
+    crate::dispatchrun::dispatch(pool, h.repo.as_deref(), None, true, &mut |_| (String::new(), 0))
+}
+
+fn handoff_on(h: &crate::msgcli::Handoff, host: &str, summary: &str, preflighted: bool) -> (String, i32) {
+    match handoff_inner(h, host, summary, preflighted) {
         Ok(a) => relay(host, &a),
         Err(e) => (e, 1),
     }
@@ -271,17 +307,19 @@ fn coordinator_of(cfg: &crate::config::Config, host: &str, own: Option<String>) 
     Some(format!("{}:{own}", cfg.machine_name()))
 }
 
-fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> Result<Answer, String> {
+fn handoff_inner(h: &crate::msgcli::Handoff, host: &str, summary: &str, preflighted: bool) -> Result<Answer, String> {
     let (cfg, _) = crate::config::reread(&[]);
     allowed(host, &cfg.ssh_host(host))?;
     if h.to == crate::msgcli::Where::NewWindow {
-        return Err("--to new-window is for this machine; use new-tab or worktree with --host".into());
+        return Err(NEW_WINDOW_HERE.into());
     }
     let repo = match &h.repo {
         Some(r) => r.clone(),
         None => default_repo(&local_repo_name()?),
     };
-    preflight(host, &repo, "HEAD")?;
+    if !preflighted {
+        preflight(host, &repo, "HEAD")?;
+    }
     log::info!("remote handoff: the summary sent to {host}");
     let mut h = h.clone();
     h.coordinator = coordinator_here(&cfg, host);
@@ -527,6 +565,22 @@ mod tests {
     }
 
     #[test]
+    fn a_hand_over_to_a_new_window_is_refused_for_a_pool_before_any_host_is_asked() {
+        let h = crate::msgcli::Handoff {
+            to: crate::msgcli::Where::NewWindow,
+            model: String::new(),
+            summary: Some("/s.md".into()),
+            host: Some("any:a,b".into()),
+            repo: None,
+            coordinator: None,
+            dry_run: false,
+        };
+        let refused = ("--to new-window is for this machine; use new-tab or worktree with --host".to_string(), 1);
+        assert_eq!(handoff(&h, "any:a,b", "text"), refused);
+        assert_eq!(handoff_dry_run(&h, &["a".to_string()]), refused);
+    }
+
+    #[test]
     fn handoff_words_keep_the_summary_off_the_command_line() {
         let h = crate::msgcli::Handoff {
             to: crate::msgcli::Where::Worktree,
@@ -535,6 +589,7 @@ mod tests {
             host: Some("p".into()),
             repo: None,
             coordinator: None,
+            dry_run: false,
         };
         let with = crate::msgcli::Handoff { coordinator: Some("kramers:s5".into()), ..h.clone() };
         assert!(remote_haetty(&handoff_words(&with, "r")).ends_with("--repo r --coordinator 'kramers:s5'"));

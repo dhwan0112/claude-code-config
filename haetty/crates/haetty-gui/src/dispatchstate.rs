@@ -1,0 +1,443 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use haetty_cc::json::Json;
+
+use crate::cli::json_str;
+use crate::dispatch::Phase;
+
+pub const NOT_NOW_MS: u64 = 10 * 60 * 1000;
+pub const GRACE_MS: u64 = 60_000;
+pub const MAX_CHOICES: usize = 20;
+const LOCK_STALE: Duration = Duration::from_secs(30);
+const LOCK_TRIES: u32 = 150;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entry {
+    pub task: String,
+    pub at: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostState {
+    pub pending: Vec<Entry>,
+    pub mark: Option<Entry>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    pub at: u64,
+    pub session: String,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct State {
+    pub hosts: BTreeMap<String, HostState>,
+    pub choices: Vec<Choice>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Op {
+    Judged { host: String, seen: Vec<(String, Phase)>, now: u64 },
+    Started { host: String, task: String, now: u64 },
+    Chose { session: String, text: String, now: u64 },
+}
+
+pub fn file() -> PathBuf {
+    haetty_proto::paths::state_dir().join("dispatch.json")
+}
+
+fn entry_json(e: &Entry) -> String {
+    format!(r#"{{"task":{},"at":{}}}"#, json_str(&e.task), e.at)
+}
+
+fn entry_of(j: &Json) -> Option<Entry> {
+    Some(Entry { task: j.get("task")?.str()?.to_string(), at: j.get("at")?.num()? as u64 })
+}
+
+impl State {
+    pub fn parse(text: &str) -> Result<State, String> {
+        let mut s = State::default();
+        if text.trim().is_empty() {
+            return Ok(s);
+        }
+        let j = Json::parse(text)?;
+        if !matches!(j, Json::Obj(_)) {
+            return Err("not an object".into());
+        }
+        if let Some(list) = j.get("choices").and_then(Json::arr) {
+            s.choices = list
+                .iter()
+                .filter_map(|c| {
+                    Some(Choice {
+                        at: c.get("at")?.num()? as u64,
+                        session: c.get("session")?.str()?.to_string(),
+                        text: c.get("text")?.str()?.to_string(),
+                    })
+                })
+                .collect();
+        }
+        if let Some(Json::Obj(hosts)) = j.get("hosts") {
+            for (name, h) in hosts {
+                let pending = h.get("pending").and_then(Json::arr).map(|a| a.iter().filter_map(entry_of).collect());
+                let mark = h.get("mark").and_then(entry_of);
+                s.hosts.insert(name.clone(), HostState { pending: pending.unwrap_or_default(), mark });
+            }
+        }
+        Ok(s)
+    }
+
+    pub fn text(&self) -> String {
+        let hosts: Vec<String> = self
+            .hosts
+            .iter()
+            .filter(|(_, h)| !h.pending.is_empty() || h.mark.is_some())
+            .map(|(n, h)| {
+                let pending: Vec<String> = h.pending.iter().map(entry_json).collect();
+                let mark = h.mark.as_ref().map_or("null".to_string(), entry_json);
+                format!(r#"{}:{{"pending":[{}],"mark":{mark}}}"#, json_str(n), pending.join(","))
+            })
+            .collect();
+        let choices: Vec<String> = self
+            .choices
+            .iter()
+            .map(|c| format!(r#"{{"at":{},"session":{},"text":{}}}"#, c.at, json_str(&c.session), json_str(&c.text)))
+            .collect();
+        format!(r#"{{"hosts":{{{}}},"choices":[{}]}}"#, hosts.join(","), choices.join(","))
+    }
+
+    pub fn mark_text(&self, host: &str) -> Option<String> {
+        let m = self.hosts.get(host)?.mark.as_ref()?;
+        Some(format!("not now (a worker did not start: {})", m.task))
+    }
+
+    pub fn marked(&self) -> Vec<(String, String)> {
+        self.hosts.keys().filter_map(|h| Some((h.clone(), self.mark_text(h)?))).collect()
+    }
+
+    pub fn started(&mut self, host: &str, task: &str, now: u64) {
+        let h = self.hosts.entry(host.to_string()).or_default();
+        h.pending.retain(|e| e.task != task);
+        h.pending.push(Entry { task: task.to_string(), at: now });
+        let extra = h.pending.len().saturating_sub(32);
+        h.pending.drain(..extra);
+    }
+
+    pub fn chose(&mut self, session: &str, text: &str, now: u64) {
+        self.choices.push(Choice { at: now, session: session.to_string(), text: text.to_string() });
+        let extra = self.choices.len().saturating_sub(MAX_CHOICES);
+        self.choices.drain(..extra);
+    }
+
+    pub fn judge(&mut self, host: &str, seen: &[(String, Phase)], now: u64) {
+        let Some(h) = self.hosts.get_mut(host) else { return };
+        let mut marked = h.mark.clone();
+        h.pending.retain(|e| {
+            let phase = seen.iter().find(|(t, _)| *t == e.task).map_or(Phase::Missing, |(_, p)| *p);
+            let age = now.saturating_sub(e.at);
+            match phase {
+                Phase::Alive => false,
+                Phase::Missing => age < GRACE_MS,
+                Phase::Ended => {
+                    marked.get_or_insert(e.clone());
+                    false
+                }
+                Phase::Silent if age >= NOT_NOW_MS => {
+                    marked.get_or_insert(e.clone());
+                    false
+                }
+                Phase::Silent => true,
+            }
+        });
+        h.mark = marked;
+    }
+
+    pub fn apply(&mut self, op: &Op) {
+        match op {
+            Op::Judged { host, seen, now } => self.judge(host, seen, *now),
+            Op::Started { host, task, now } => self.started(host, task, *now),
+            Op::Chose { session, text, now } => self.chose(session, text, *now),
+        }
+    }
+}
+
+pub fn load_at(path: &Path) -> State {
+    load_noting(path, &mut |m| log::warn!("{m}"))
+}
+
+pub fn load_noting(path: &Path, note: &mut dyn FnMut(&str)) -> State {
+    let Ok(text) = std::fs::read_to_string(path) else { return State::default() };
+    match State::parse(&text) {
+        Ok(s) => s,
+        Err(e) => {
+            let bad = path.with_extension("json.bad");
+            let moved = std::fs::rename(path, &bad).is_ok();
+            let kept = if moved { format!("kept as {}", bad.display()) } else { "could not be moved aside".into() };
+            note(&format!("{} is damaged ({e}); {kept}; starting with no marks", path.display()));
+            State::default()
+        }
+    }
+}
+
+pub fn save_at(path: &Path, s: &State) -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    std::fs::write(&tmp, s.text())?;
+    std::fs::rename(&tmp, path)
+}
+
+struct Lock(PathBuf);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+fn lock(path: &Path) -> Option<Lock> {
+    let lock_path = path.with_extension("lock");
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).ok()?;
+    }
+    for _ in 0..LOCK_TRIES {
+        match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
+            Ok(_) => return Some(Lock(lock_path)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                let age = std::fs::metadata(&lock_path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| SystemTime::now().duration_since(t).ok());
+                if age.is_some_and(|a| a > LOCK_STALE) {
+                    let _ = std::fs::remove_file(&lock_path);
+                } else {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
+pub fn update_at(path: &Path, f: impl FnOnce(&mut State) -> bool) -> bool {
+    let Some(_guard) = lock(path) else { return false };
+    let mut s = load_at(path);
+    if !f(&mut s) {
+        return false;
+    }
+    save_at(path, &s).is_ok()
+}
+
+pub fn commit_at(path: &Path, ops: &[Op]) -> bool {
+    update_at(path, |s| {
+        let before = s.clone();
+        for op in ops {
+            s.apply(op);
+        }
+        *s != before
+    })
+}
+
+pub fn task_of(text: &str) -> Option<String> {
+    let t = text.trim();
+    let id = match Json::parse(t).ok() {
+        Some(j) => j.get("id")?.str()?.to_string(),
+        None => t.split_whitespace().next()?.to_string(),
+    };
+    let digits = id.strip_prefix('t')?;
+    (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit())).then_some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const T0: u64 = 1_000_000;
+
+    fn seen(t: &str, p: Phase) -> Vec<(String, Phase)> {
+        vec![(t.to_string(), p)]
+    }
+
+    fn pending(host: &str, task: &str) -> State {
+        let mut s = State::default();
+        s.started(host, task, T0);
+        s
+    }
+
+    #[test]
+    fn a_ledger_reads_back_as_written() {
+        let mut s = State::default();
+        s.started("pauli", "t7", T0);
+        s.started("dirac", "t2", T0 + 5);
+        s.hosts.get_mut("dirac").unwrap().mark = Some(Entry { task: "t1".into(), at: 3 });
+        s.chose("s-1", "chose pauli: 1 worker, load 0.2", T0);
+        assert_eq!(State::parse(&s.text()), Ok(s.clone()));
+        assert_eq!(State::parse(""), Ok(State::default()));
+        assert_eq!(State::parse("{}"), Ok(State::default()));
+        assert!(State::parse("not json").is_err() && State::parse("[1]").is_err());
+        assert_eq!(s.mark_text("dirac").as_deref(), Some("not now (a worker did not start: t1)"));
+        assert_eq!(s.mark_text("pauli"), None);
+        assert_eq!(s.marked(), [("dirac".to_string(), "not now (a worker did not start: t1)".to_string())]);
+    }
+
+    #[test]
+    fn a_silent_worker_marks_its_host_only_after_ten_minutes() {
+        let mut s = pending("pauli", "t7");
+        s.judge("pauli", &seen("t7", Phase::Silent), T0 + NOT_NOW_MS - 1);
+        assert_eq!(s.mark_text("pauli"), None);
+        assert_eq!(s.hosts["pauli"].pending.len(), 1);
+        s.judge("pauli", &seen("t7", Phase::Silent), T0 + NOT_NOW_MS);
+        assert_eq!(s.mark_text("pauli").as_deref(), Some("not now (a worker did not start: t7)"));
+        assert!(s.hosts["pauli"].pending.is_empty());
+    }
+
+    #[test]
+    fn a_worker_that_showed_any_sign_of_life_started_even_if_it_is_idle_without_a_report_later() {
+        let mut s = pending("pauli", "t7");
+        s.judge("pauli", &seen("t7", Phase::Alive), T0 + NOT_NOW_MS * 5);
+        assert_eq!(s.mark_text("pauli"), None);
+        assert!(s.hosts["pauli"].pending.is_empty());
+    }
+
+    #[test]
+    fn a_session_that_ended_at_once_without_a_sign_counts_as_not_started_within_the_ten_minutes() {
+        let mut s = pending("pauli", "t7");
+        s.judge("pauli", &seen("t7", Phase::Ended), T0 + 5_000);
+        assert_eq!(s.mark_text("pauli").as_deref(), Some("not now (a worker did not start: t7)"));
+        assert!(s.hosts["pauli"].pending.is_empty());
+    }
+
+    #[test]
+    fn a_mark_stays_until_it_is_cleared() {
+        let mut s = pending("pauli", "t7");
+        s.judge("pauli", &seen("t7", Phase::Ended), T0);
+        s.started("pauli", "t8", T0 + 1);
+        s.judge("pauli", &seen("t8", Phase::Alive), T0 + NOT_NOW_MS * 3);
+        assert_eq!(s.mark_text("pauli").as_deref(), Some("not now (a worker did not start: t7)"));
+        s.judge("pauli", &[], T0 + NOT_NOW_MS * 9);
+        assert!(s.mark_text("pauli").is_some(), "time does not lift it");
+    }
+
+    #[test]
+    fn a_task_absent_from_the_list_is_forgotten_only_after_a_grace_period() {
+        let mut s = pending("pauli", "t7");
+        s.judge("pauli", &seen("t1", Phase::Alive), T0 + GRACE_MS - 1);
+        assert_eq!(s.hosts["pauli"].pending.len(), 1, "a list read a moment after the start may not have it yet");
+        s.judge("pauli", &seen("t1", Phase::Alive), T0 + GRACE_MS);
+        assert!(s.hosts["pauli"].pending.is_empty());
+        assert_eq!(s.mark_text("pauli"), None);
+        s.judge("unknown", &[], T0);
+        assert!(!s.hosts.contains_key("unknown"));
+    }
+
+    #[test]
+    fn the_pending_list_and_the_choices_stay_short() {
+        let mut s = State::default();
+        for i in 0..100 {
+            s.started("p", &format!("t{i}"), T0 + i);
+            s.chose("s-1", "x", T0 + i);
+        }
+        assert_eq!(s.hosts["p"].pending.len(), 32);
+        assert_eq!(s.hosts["p"].pending.last().unwrap().task, "t99");
+        assert_eq!(s.choices.len(), MAX_CHOICES);
+        assert_eq!(s.choices.last().unwrap().at, T0 + 99);
+    }
+
+    #[test]
+    fn the_task_id_is_read_from_the_remote_s_answer() {
+        assert_eq!(task_of("t7 on task/t7-x in /w: session s-1, detached").as_deref(), Some("t7"));
+        assert_eq!(task_of(r#"{"id":"t12","branch":"b","session":"s"}"#).as_deref(), Some("t12"));
+        for no in ["", "message 5: the session writes", "{\"id\":\"x\"}", "t", "t1x", "{}", "[]"] {
+            assert_eq!(task_of(no), None, "{no:?}");
+        }
+    }
+
+    #[test]
+    fn operations_apply_to_the_file_as_it_is_now_so_a_lift_made_meanwhile_stays_lifted() {
+        let dir = haetty_testkit::run_dir("dispatch-state-lost-update");
+        let path = dir.join("state/dispatch.json");
+        let mut marked = pending("pauli", "t7");
+        marked.judge("pauli", &seen("t7", Phase::Ended), T0);
+        assert!(update_at(&path, |s| {
+            *s = marked.clone();
+            true
+        }));
+        let snapshot = load_at(&path);
+        assert!(snapshot.mark_text("pauli").is_some());
+        assert!(
+            update_at(&path, |s| s.hosts.remove("pauli").is_some()),
+            "the person lifts it while a dispatch is probing"
+        );
+        let ops = [
+            Op::Judged { host: "pauli".into(), seen: seen("t7", Phase::Ended), now: T0 + 100 },
+            Op::Started { host: "dirac".into(), task: "t1".into(), now: T0 + 100 },
+        ];
+        assert!(commit_at(&path, &ops));
+        let now = load_at(&path);
+        assert_eq!(now.mark_text("pauli"), None, "a mark the person lifted does not come back");
+        assert_eq!(now.hosts["dirac"].pending.len(), 1);
+        let other = [Op::Started { host: "pauli".into(), task: "t9".into(), now: T0 + 200 }];
+        let mut marked_meanwhile = load_at(&path);
+        marked_meanwhile.hosts.entry("dirac".into()).or_default().mark = Some(Entry { task: "t1".into(), at: 1 });
+        assert!(update_at(&path, |s| {
+            *s = marked_meanwhile.clone();
+            true
+        }));
+        assert!(commit_at(&path, &other));
+        let after = load_at(&path);
+        assert!(after.mark_text("dirac").is_some(), "a mark set meanwhile is not lost");
+        assert_eq!(after.hosts["pauli"].pending.len(), 1);
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_writers_at_once_lose_nothing_and_a_stale_lock_is_broken() {
+        let dir = haetty_testkit::run_dir("dispatch-state-lock");
+        let path = dir.join("dispatch.json");
+        let threads: Vec<_> = (0..6)
+            .map(|i| {
+                let p = path.clone();
+                std::thread::spawn(move || {
+                    for j in 0..5 {
+                        let op = Op::Started { host: format!("h{i}"), task: format!("t{j}"), now: T0 };
+                        assert!(commit_at(&p, &[op]));
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            t.join().unwrap();
+        }
+        let s = load_at(&path);
+        assert_eq!(s.hosts.len(), 6);
+        assert!(s.hosts.values().all(|h| h.pending.len() == 5));
+        assert!(!path.with_extension("lock").exists(), "the lock is gone");
+        std::fs::write(path.with_extension("lock"), "").unwrap();
+        let old = std::time::SystemTime::now() - Duration::from_secs(120);
+        std::fs::File::options().write(true).open(path.with_extension("lock")).unwrap().set_modified(old).unwrap();
+        assert!(commit_at(&path, &[Op::Started { host: "late".into(), task: "t1".into(), now: T0 }]));
+        assert!(load_at(&path).hosts.contains_key("late"));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_damaged_file_is_moved_aside_with_one_line_and_the_work_goes_on_with_no_marks() {
+        let dir = haetty_testkit::run_dir("dispatch-state-bad");
+        let path = dir.join("dispatch.json");
+        std::fs::write(&path, "{\"hosts\": {oops").unwrap();
+        let mut notes = vec![];
+        let s = load_noting(&path, &mut |m| notes.push(m.to_string()));
+        assert_eq!(s, State::default());
+        assert_eq!(notes.len(), 1, "{notes:?}");
+        assert!(notes[0].contains("is damaged") && notes[0].contains("dispatch.json.bad"), "{notes:?}");
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(dir.join("dispatch.json.bad")).unwrap(), "{\"hosts\": {oops");
+        assert!(commit_at(&path, &[Op::Started { host: "p".into(), task: "t1".into(), now: T0 }]));
+        assert_eq!(load_at(&path).hosts["p"].pending.len(), 1);
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}
