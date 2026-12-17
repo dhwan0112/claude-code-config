@@ -583,7 +583,11 @@ impl Win {
         }
         if self.cfg.sidebar_log && self.tabs[i].log_at.is_none_or(|t| now.duration_since(t) >= LOG_EVERY) {
             self.tabs[i].log_at = Some(now);
-            if let Some(Ok(l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
+            if let Some(Ok(mut l)) = self.client_of(i).map(|c| c.session_log(&self.tabs[i].session.id)) {
+                if self.tabs[i].remote.is_none() {
+                    l.extend(crate::dispatchstate::load().log_events(&self.tabs[i].session.id));
+                    l.sort_by_key(|e| e.ms);
+                }
                 if l != self.tabs[i].log {
                     self.tabs[i].log = l;
                     redraw = true;

@@ -408,6 +408,7 @@ struct Win {
     sidebar_second: Option<Instant>,
     agent_pick: Vec<usize>,
     message_hosts: Vec<String>,
+    dispatch_pick: Vec<String>,
     diff: Option<DiffView>,
     diff_pref: Option<diffview::DiffLayoutPref>,
     last_slow_draw: Option<Instant>,
@@ -639,6 +640,7 @@ impl App {
             sidebar_second: None,
             agent_pick: vec![],
             message_hosts: vec![],
+            dispatch_pick: vec![],
             diff: None,
             diff_pref: None,
             last_slow_draw: None,
@@ -1671,6 +1673,13 @@ impl Win {
                 self.palette = Some(Palette::new_task(prefill));
                 self.recompose();
             }
+            Action::DispatchAgain => {
+                let marked = crate::dispatchstate::load().marked();
+                self.dispatch_pick = marked.iter().map(|(h, _)| h.clone()).collect();
+                let items = marked;
+                self.palette = Some(Palette::dispatch(items));
+                self.recompose();
+            }
             Action::NewTaskOnHost => {
                 let hosts: Vec<String> =
                     self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
@@ -2463,6 +2472,18 @@ impl Win {
                             }
                         }
                         self.recompose();
+                    }
+                    Some(Pick::Dispatch(i)) => {
+                        let note = match self.dispatch_pick.get(i).cloned() {
+                            Some(h) if crate::dispatchstate::update(|s| s.lift(&h)) => {
+                                format!("dispatch to {} is on again", crate::hosts::short(&h))
+                            }
+                            Some(h) => format!("{}: no mark to lift", crate::hosts::short(&h)),
+                            None => "no host chosen".to_string(),
+                        };
+                        self.recompose();
+                        self.show_hint(note);
+                        return;
                     }
                     Some(Pick::Action(a)) => {
                         self.recompose();

@@ -108,9 +108,13 @@ impl State {
         format!(r#"{{"hosts":{{{}}},"choices":[{}]}}"#, hosts.join(","), choices.join(","))
     }
 
-    pub fn mark_text(&self, host: &str) -> Option<String> {
+    pub fn reason(&self, host: &str) -> Option<String> {
         let m = self.hosts.get(host)?.mark.as_ref()?;
-        Some(format!("not now (a worker did not start: {})", m.task))
+        Some(format!("a worker did not start: {}", m.task))
+    }
+
+    pub fn mark_text(&self, host: &str) -> Option<String> {
+        self.reason(host).map(|r| format!("not now ({r})"))
     }
 
     pub fn marked(&self) -> Vec<(String, String)> {
@@ -171,6 +175,24 @@ impl State {
             _ => false,
         }
     }
+
+    pub fn log_events(&self, session: &str) -> Vec<haetty_proto::wire::LogEvent> {
+        self.choices
+            .iter()
+            .filter(|c| c.session == session)
+            .map(|c| haetty_proto::wire::LogEvent {
+                seq: 0,
+                ms: c.at,
+                kind: "dispatch".into(),
+                session: session.into(),
+                fields: vec![("line".into(), c.text.clone())],
+            })
+            .collect()
+    }
+}
+
+pub fn load() -> State {
+    load_at(&file())
 }
 
 pub fn load_at(path: &Path) -> State {
@@ -240,6 +262,10 @@ pub fn update_at(path: &Path, f: impl FnOnce(&mut State) -> bool) -> bool {
         return false;
     }
     save_at(path, &s).is_ok()
+}
+
+pub fn update(f: impl FnOnce(&mut State) -> bool) -> bool {
+    update_at(&file(), f)
 }
 
 pub fn commit_at(path: &Path, ops: &[Op]) -> bool {
@@ -417,6 +443,17 @@ mod tests {
         assert_eq!(s.hosts["p"].pending.last().unwrap().task, "t99");
         assert_eq!(s.choices.len(), MAX_CHOICES);
         assert_eq!(s.choices.last().unwrap().at, T0 + 99);
+    }
+
+    #[test]
+    fn a_choice_is_kept_for_its_tab() {
+        let mut s = State::default();
+        s.chose("s-1", "chose pauli: 1 worker, load 0.2", T0);
+        s.chose("s-2", "chose dirac: 0 workers, load 0.0", T0 + 1);
+        let e = s.log_events("s-1");
+        assert_eq!((e.len(), e[0].kind.as_str(), e[0].ms), (1, "dispatch", T0));
+        assert_eq!(e[0].fields, [("line".to_string(), "chose pauli: 1 worker, load 0.2".to_string())]);
+        assert!(s.log_events("s-3").is_empty());
     }
 
     #[test]

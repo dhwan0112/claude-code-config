@@ -63,6 +63,15 @@ pub fn machines(sessions: &[SessionInfo], asks: &HashMap<String, String>, contro
     out
 }
 
+pub fn with_marks(list: Vec<Machine>, state: &crate::dispatchstate::State) -> Vec<Machine> {
+    list.into_iter()
+        .map(|m| {
+            let reason = m.host.as_deref().and_then(|h| state.reason(h));
+            m.with_not_now(reason)
+        })
+        .collect()
+}
+
 pub fn json(sessions: &[SessionInfo]) -> String {
     fleetview::json(&machines(sessions, &HashMap::new(), false))
 }
@@ -220,7 +229,9 @@ pub fn cli(json: bool, own: bool) -> (String, i32) {
         let ep = haetty_proto::paths::Endpoint::default_for_user().map_err(|e| e.to_string())?;
         let c = match Client::connect(&ep, Role::Control, "fleet") {
             Ok(c) => c,
-            Err(ConnectError::NotRunning) => return Ok(machines(&[], &HashMap::new(), true)),
+            Err(ConnectError::NotRunning) => {
+                return Ok(with_marks(machines(&[], &HashMap::new(), true), &crate::dispatchstate::load()))
+            }
             Err(e) => return Err(e.to_string()),
         };
         let sessions = c.list_sessions().map_err(|e| e.to_string())?;
@@ -231,7 +242,7 @@ pub fn cli(json: bool, own: bool) -> (String, i32) {
             .filter(|m| m.ask && matches!(m.state, MessageState::Queued | MessageState::Delivered))
             .filter_map(|m| Some((m.from.clone()?, haetty_cc::msg::first_line(&m.text.0))))
             .collect();
-        Ok(machines(&sessions, &asks, true))
+        Ok(with_marks(machines(&sessions, &asks, true), &crate::dispatchstate::load()))
     };
     match run() {
         Ok(list) => (if json { fleetview::json(&list) } else { FleetView::plain(&list) }, 0),

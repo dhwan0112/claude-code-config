@@ -269,6 +269,7 @@ pub enum PaletteMode {
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
     MessageHosts(Vec<(String, String)>, bool),
+    Dispatch(Vec<(String, String)>),
     Note {
         step: u8,
         note: String,
@@ -298,6 +299,7 @@ pub enum Pick {
     Task(usize),
     Agent(usize),
     MessageHost(usize, bool),
+    Dispatch(usize),
     Note(String, String, bool),
     Group(String, String),
     NameConversation(String, String),
@@ -375,6 +377,10 @@ impl Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::MessageHosts(items, stop) }
     }
 
+    pub fn dispatch(items: Vec<(String, String)>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Dispatch(items) }
+    }
+
     pub fn tasks(items: Vec<(String, String)>) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Tasks(items) }
     }
@@ -444,7 +450,8 @@ impl Palette {
         let (PaletteMode::Closed(items)
         | PaletteMode::Tasks(items)
         | PaletteMode::Agents(items)
-        | PaletteMode::MessageHosts(items, _)) = &self.mode
+        | PaletteMode::MessageHosts(items, _)
+        | PaletteMode::Dispatch(items)) = &self.mode
         else {
             return vec![];
         };
@@ -462,6 +469,7 @@ impl Palette {
             PaletteMode::MessageHosts(_, stop) => {
                 self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
             }
+            PaletteMode::Dispatch(_) => self.closed_matches().get(self.selected).copied().map(Pick::Dispatch),
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
             PaletteMode::HostTask { host: Some(h), .. } if !self.query.trim().is_empty() => {
@@ -489,9 +497,11 @@ impl Palette {
             | PaletteMode::HostTask { host: Some(_), .. }
             | PaletteMode::Message
             | PaletteMode::Answer { .. } => 0,
-            PaletteMode::Closed(_) | PaletteMode::Tasks(_) | PaletteMode::Agents(_) | PaletteMode::MessageHosts(..) => {
-                self.closed_matches().len()
-            }
+            PaletteMode::Closed(_)
+            | PaletteMode::Tasks(_)
+            | PaletteMode::Agents(_)
+            | PaletteMode::MessageHosts(..)
+            | PaletteMode::Dispatch(_) => self.closed_matches().len(),
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
             PaletteMode::Note { step: 0, .. } => 0,
             PaletteMode::Note { .. } | PaletteMode::Group { .. } => self.group_items().len(),
@@ -528,13 +538,15 @@ impl Palette {
             PaletteMode::Closed(list)
             | PaletteMode::Tasks(list)
             | PaletteMode::Agents(list)
-            | PaletteMode::MessageHosts(list, _) => {
+            | PaletteMode::MessageHosts(list, _)
+            | PaletteMode::Dispatch(list) => {
                 let m = self.closed_matches();
                 if list.is_empty() {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
                         PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
+                        PaletteMode::Dispatch(_) => "No host has a \"not now\" mark.",
                         _ => "No tasks.",
                     };
                     vec![(none.into(), String::new(), false)]
@@ -600,6 +612,7 @@ impl Palette {
             PaletteMode::Agents(_) => "Go to agent: ",
             PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
             PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
+            PaletteMode::Dispatch(_) => "Dispatch again to: ",
             PaletteMode::NewTask { step: 0, .. } => "Task title: ",
             PaletteMode::NewTask { step: 1, .. } => "Description: ",
             PaletteMode::NewTask { step: 2, .. } => "Scope (optional, blank: the whole repository): ",
@@ -1192,6 +1205,40 @@ mod tests {
         let l = line(&grid[1]);
         assert!(l.contains("my tab") && l.contains("…") && l.contains("claude · resume"), "{l}");
         assert_eq!(fit_left("abcdef", 4), "…def");
+    }
+
+    #[test]
+    fn the_dispatch_entry_lists_the_marked_hosts_and_an_empty_list_says_so() {
+        let a = Palette { query: "dispatch".into(), ..Palette::default() };
+        assert_eq!(a.current(), Some(Pick::Action(Action::DispatchAgain)));
+        assert_eq!(Action::DispatchAgain.label(), "Dispatch to HOST again");
+        assert_eq!(Action::parse("dispatch_again"), Some(Action::DispatchAgain));
+        let mut d = Palette::dispatch(vec![
+            ("pauli".into(), "not now (a worker did not start: t7)".into()),
+            ("dirac".into(), "not now (a worker did not start: t2)".into()),
+        ]);
+        assert_eq!(d.current(), Some(Pick::Dispatch(0)));
+        d.move_by(1);
+        assert_eq!(d.current(), Some(Pick::Dispatch(1)));
+        d.query = "pauli".into();
+        d.selected = 0;
+        assert_eq!(d.current(), Some(Pick::Dispatch(0)));
+        let g = Greys::from(FG, BG);
+        let line = |r: &Vec<Cell>| r.iter().map(|c| c.text.clone()).collect::<String>();
+        d.query.clear();
+        let mut grid = vec![vec![Cell::default(); 80]; 5];
+        d.draw(&mut grid, 0, &Keymap::default(), g);
+        assert!(line(&grid[0]).contains("Dispatch again to:"), "{}", line(&grid[0]));
+        assert!(
+            line(&grid[1]).contains("pauli") && line(&grid[1]).contains("a worker did not start: t7"),
+            "{}",
+            line(&grid[1])
+        );
+        let none = Palette::dispatch(vec![]);
+        assert_eq!(none.current(), None);
+        let mut grid = vec![vec![Cell::default(); 80]; 4];
+        none.draw(&mut grid, 0, &Keymap::default(), g);
+        assert!(line(&grid[1]).contains("No host has a \"not now\" mark."), "{}", line(&grid[1]));
     }
 
     #[test]

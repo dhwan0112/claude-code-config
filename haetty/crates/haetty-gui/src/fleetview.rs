@@ -7,7 +7,7 @@ use haetty_proto::query::Task;
 use haetty_proto::wire::{Attention, SessionInfo, SessionState};
 
 use crate::cli::json_str;
-use crate::ui::{blank, fit, put, Greys};
+use crate::ui::{blank, fit, put, width, Greys};
 
 pub const EVERY_MS: u64 = 2000;
 pub const GIVE_UP_MS: u64 = 5000;
@@ -262,6 +262,7 @@ pub struct Machine {
     pub protocol: u32,
     pub rows: Vec<Row>,
     pub more: usize,
+    pub not_now: Option<String>,
 }
 
 impl Machine {
@@ -272,7 +273,16 @@ impl Machine {
             None => "this machine".to_string(),
             Some(h) => crate::hosts::short(h).to_string(),
         };
-        Machine { host, name, link, protocol, rows, more }
+        Machine { host, name, link, protocol, rows, more, not_now: None }
+    }
+
+    pub fn with_not_now(mut self, reason: Option<String>) -> Machine {
+        self.not_now = reason;
+        self
+    }
+
+    fn note(&self) -> Option<String> {
+        self.not_now.as_ref().map(|r| format!("{}: not now ({r})", self.name))
     }
 
     fn heading(&self) -> String {
@@ -334,13 +344,14 @@ pub fn json(machines: &[Machine]) -> String {
             };
             let name = if m.host.is_none() { "local" } else { m.name.as_str() };
             format!(
-                r#"{{"name":{},"host":{},"state":"{}","as_of":{as_of},"protocol":{},"workers":[{}],"more":{}}}"#,
+                r#"{{"name":{},"host":{},"state":"{}","as_of":{as_of},"protocol":{},"workers":[{}],"more":{},"not_now":{}}}"#,
                 json_str(name),
                 opt_json(m.host.as_deref()),
                 m.link.key(),
                 m.protocol,
                 rows_json(m, true),
-                m.more
+                m.more,
+                opt_json(m.not_now.as_deref())
             )
         })
         .collect();
@@ -775,6 +786,11 @@ impl FleetView {
         format!("Waiting for you · {} · {}: {} ({}){more}", w.len(), m.name, r.title, r.state.word())
     }
 
+    fn head_parts(&self, mi: usize) -> (String, Option<String>) {
+        let m = &self.machines[mi];
+        (format!("{} {}", if self.folded.contains(&m.host) { "▸" } else { "▾" }, m.heading()), m.note())
+    }
+
     fn row_text(&self, m: &Machine, r: &Row) -> String {
         let mut t = format!("  {} {:<WORD_W$} {}", r.state.glyph(), r.state.word(), r.title);
         if let Some(n) = self.procs.get(&(m.host.clone(), r.session.clone())) {
@@ -792,10 +808,10 @@ impl FleetView {
         match l {
             Line::Waiting => self.waiting_text(),
             Line::Gap => String::new(),
-            Line::Head(mi) => {
-                let m = &self.machines[*mi];
-                format!("{} {}", if self.folded.contains(&m.host) { "▸" } else { "▾" }, m.heading())
-            }
+            Line::Head(mi) => match self.head_parts(*mi) {
+                (h, Some(n)) => format!("{h}  {n}"),
+                (h, None) => h,
+            },
             Line::Row(mi, ri) => self.row_text(&self.machines[*mi], &self.machines[*mi].rows[*ri]),
             Line::More(mi) => format!("  … {} more not shown", self.machines[*mi].more),
             Line::Empty(mi) => match self.machines[*mi].link {
@@ -813,7 +829,10 @@ impl FleetView {
     pub fn plain(machines: &[Machine]) -> String {
         let mut out = String::new();
         for m in machines {
-            out.push_str(&format!("{}\n", m.heading()));
+            match m.note() {
+                Some(n) => out.push_str(&format!("{}  {n}\n", m.heading())),
+                None => out.push_str(&format!("{}\n", m.heading())),
+            }
             for r in &m.rows {
                 let why = if r.why.is_empty() { String::new() } else { format!(" · why: {}", r.why) };
                 out.push_str(&format!("  {} {:<WORD_W$} {}{why}\n", r.state.glyph(), r.state.word(), r.title));
@@ -875,6 +894,18 @@ impl FleetView {
                     put(row, 0, "›", g.normal, g.bg, false);
                 }
             }
+            if let Line::Head(mi) = l {
+                let (head, note) = self.head_parts(*mi);
+                text(&mut out, y, &head, fg, bold, g, inner);
+                if let (Some(n), Some(row)) = (note, out.get_mut(y)) {
+                    let x = 2 + width(&fit(&head, inner)) + 2;
+                    let room = (2 + inner).saturating_sub(x);
+                    if room > 0 {
+                        put(row, x, &fit(&n, room), g.dim, g.bg, false);
+                    }
+                }
+                continue;
+            }
             let t = self.line_text(l);
             text(&mut out, y, &t, fg, bold, g, inner);
         }
@@ -926,6 +957,64 @@ mod tests {
 
     fn pauli(link: Link, rows: Vec<Row>) -> Machine {
         Machine::new(Some("kim@pauli".into()), link, 29, rows)
+    }
+
+    fn marked() -> Machine {
+        pauli(Link::Connected, vec![]).with_not_now(Some("a worker did not start: t7".into()))
+    }
+
+    #[test]
+    fn a_not_now_mark_follows_the_heading_on_the_same_line_and_nothing_moves() {
+        let plain = FleetView::new(vec![local(vec![]), pauli(Link::Connected, vec![])]);
+        let with = FleetView::new(vec![local(vec![]), marked()]);
+        assert_eq!(plain.list().len(), with.list().len(), "no line is added");
+        let head = with.list().into_iter().find(|l| l.contains("pauli")).unwrap();
+        assert!(head.ends_with("  pauli: not now (a worker did not start: t7)"), "{head}");
+        assert!(plain.list().iter().all(|l| !l.contains("not now")));
+        assert!(FleetView::plain(&[marked()])
+            .lines()
+            .next()
+            .unwrap()
+            .ends_with("pauli: not now (a worker did not start: t7)"));
+        assert!(!FleetView::plain(&[pauli(Link::Connected, vec![])]).contains("not now"));
+    }
+
+    #[test]
+    fn the_not_now_text_is_dim_and_cut_at_the_width_and_never_moves_the_heading() {
+        let g = Greys::from(haetty_core::Rgb { r: 220, g: 220, b: 220 }, haetty_core::Rgb { r: 10, g: 10, b: 10 });
+        let v = FleetView::new(vec![marked()]);
+        let row_of = |w: usize| -> (Vec<Cell>, usize) {
+            let grid = v.draw(w, 8, g);
+            let y = (0..grid.len())
+                .find(|&y| grid[y].iter().map(|c| c.text.clone()).collect::<String>().contains("pauli"))
+                .unwrap();
+            (grid[y].clone(), y)
+        };
+        let (wide, y) = row_of(150);
+        let line: String = wide.iter().map(|c| c.text.clone()).collect();
+        assert!(line.contains("pauli: not now (a worker did not start: t7)"), "{line}");
+        let col = wide.iter().position(|c| c.text == ":").unwrap();
+        assert_eq!(wide[col].fg, Some(g.dim));
+        assert_eq!(wide[2].fg, Some(g.strong), "the heading keeps its own colour");
+        for w in [40usize, 60, 80] {
+            let (r, y2) = row_of(w);
+            assert_eq!(y2, y, "the heading line keeps its place");
+            assert!(r.iter().map(|c| c.text.clone()).collect::<String>().trim_end().chars().count() <= w);
+        }
+        let (narrow, _) = row_of(40);
+        assert!(!narrow
+            .iter()
+            .map(|c| c.text.clone())
+            .collect::<String>()
+            .contains("not now (a worker did not start: t7)"));
+    }
+
+    #[test]
+    fn the_json_has_a_not_now_field_for_each_host() {
+        let j = json(&[local(vec![]), marked(), pauli(Link::Connected, vec![])]);
+        assert!(j.contains(r#""more":0,"not_now":null}"#), "{j}");
+        assert!(j.contains(r#""not_now":"a worker did not start: t7""#), "{j}");
+        assert_eq!(j.matches("\"not_now\"").count(), 3);
     }
 
     #[test]

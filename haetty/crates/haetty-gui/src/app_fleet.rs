@@ -76,6 +76,7 @@ impl Win {
     fn fleet_machines(&mut self) -> Vec<Machine> {
         let asks: HashMap<String, String> = self.open_asks.iter().map(|(k, (_, q))| (k.clone(), q.clone())).collect();
         let rows = fleetview::rows(&self.fleet_local, &self.tasks, &asks);
+        let marks = crate::dispatchstate::load();
         let mut out = vec![Machine::new(None, Link::Local, VERSION, rows)];
         let hosts: Vec<String> = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
         for h in &hosts {
@@ -104,7 +105,7 @@ impl Win {
             tabs.entry(h).or_default().push(Row::tab(&t.session.id, &t.name(), state, &t.folder().unwrap_or_default()));
         }
         out.extend(tabs.into_iter().map(|(h, rows)| Machine::new(Some(h), Link::Tabs, 0, rows)));
-        out
+        crate::fleetcli::with_marks(out, &marks)
     }
 
     pub(super) fn fleet_keep_host(&mut self, host: &str) {
@@ -187,8 +188,8 @@ impl Win {
     }
 
     fn fleet_rebuild(&mut self) -> bool {
-        let machines = self.fleet_machines();
         self.fleet_judge();
+        let machines = self.fleet_machines();
         match self.fleet_view.as_mut() {
             Some(v) if v.machines() != machines.as_slice() => {
                 v.set_machines(machines);

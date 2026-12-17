@@ -613,6 +613,7 @@ fn log_text(e: &LogEvent, now_ms: u64) -> Option<(String, String)> {
         "claude_started" => "claude started".into(),
         "claude_ended" => "claude ended".into(),
         "lesson_caught" => format!("caught by {}", f("group")),
+        "dispatch" => f("line").to_string(),
         _ => return None,
     };
     Some((t, age(now_ms.saturating_sub(e.ms))))
@@ -884,6 +885,12 @@ mod tests {
         let deep = said(&[("from", "pauli:t3"), ("size", "9 B"), ("depth", "3")]);
         assert_eq!(log_text(&deep, 61_000).unwrap().0, "message from pauli:t3 · 9 B · depth 3");
         assert_eq!(log_text(&said(&[("id", "4")]), 61_000), None, "a local message has no line");
+        let chose = LogEvent {
+            kind: "dispatch".into(),
+            fields: vec![("line".into(), "chose pauli: 1 worker, load 0.2".into())],
+            ..e.clone()
+        };
+        assert_eq!(log_text(&chose, 61_000), Some(("chose pauli: 1 worker, load 0.2".into(), "1m00".into())));
         assert_eq!(log_text(&LogEvent { kind: "correction".into(), ..e }, 61_000), None, "a candidate is a mark only");
     }
 }

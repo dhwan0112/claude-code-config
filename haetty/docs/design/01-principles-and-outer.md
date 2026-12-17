@@ -204,6 +204,19 @@ away. Functions stay; what changes is when they are visible.
   never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
   `fleet-folded`.
+- Choosing a machine (stage AD, DESIGN §2 change, approved AD-1 by the person 2026-12-14; design/16 §16.4): three small
+  additions and nothing else. (1) The sidebar's Log section gets one line when `haetty task new` or `haetty handoff`
+  with `--host any:A,B` started something from that tab: `chose pauli: 1 worker, load 0.2`, grey like the other Log
+  lines, with the age on the right; a `--dry-run` leaves none, and a tab that never dispatched has no such line, so
+  existing frames are unchanged. (2) The palette's `Dispatch to HOST again` opens a list of the hosts that carry a "not
+  now" mark (`pauli  not now (a worker did not start: t7)`), Enter lifts the mark of the selected one and the hint says
+  `dispatch to pauli is on again`; with no mark the list says `No host has a "not now" mark.` Nothing opens by itself.
+  (3) On the Fleet screen a host that carries a "not now" mark gets one dim text after its heading on the same line,
+  in the existing grey, `pauli: not now (a worker did not start: t7)`, cut at the width; the heading keeps its line and
+  its colour, a host without a mark looks as before, and the text is read from the dispatch state only while the
+  screen is open (the person's decision 2026-12-16, "Item 8: include the \"not now\" indicator on the Fleet screen in
+  AD-1"). There is no new colour, sound or pop-up, and no layout change. Reference frames `dispatch-log`,
+  `dispatch-palette` and `fleet-not-now`.
 - Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
   `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
   (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start

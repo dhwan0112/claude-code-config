@@ -884,6 +884,70 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push(("fleet-waiting", fleet(&fleet_sample(true, false, false)), None, None));
     out.push(("fleet-as-of", fleet(&fleet_sample(false, true, false)), None, None));
     out.push(("fleet-folded", fleet(&fleet_sample(false, false, true)), None, None));
+    out.push(("fleet-not-now", fleet(&fleet_not_now_sample()), None, None));
+
+    let chose = [
+        haetty_proto::wire::LogEvent {
+            seq: 1,
+            ms: NOW_MS - 150_000,
+            kind: "turn_end".into(),
+            session: "s".into(),
+            fields: vec![],
+        },
+        haetty_proto::wire::LogEvent {
+            seq: 2,
+            ms: NOW_MS - 60_000,
+            kind: "dispatch".into(),
+            session: "s".into(),
+            fields: vec![("line".into(), "chose pauli: 1 worker, load 0.2".into())],
+        },
+    ];
+    let info_d =
+        ClaudeInfo { turns: 2, name: "Wire the server".into(), updated_ms: NOW_MS - 2_000, ..Default::default() };
+    let m = crate::sidebar::Model {
+        claude: Some(&info_d),
+        folder: "~/projects/haetty".into(),
+        root: "/home/u/projects/haetty".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &chose,
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: None,
+    };
+    let panel = crate::sidebar::draw(&m, PANEL_COLS, ROWS as usize, g).0;
+    let s_log = screen(COLS - PANEL_COLS as u16, ROWS, &["> ", ""], Some((2, 0)));
+    out.push((
+        "dispatch-log",
+        Compose { panel: Some(panel), gear: Some(gear(false)), ..compose(&s_log) }.build(),
+        None,
+        None,
+    ));
+    let dispatch_keys = crate::keymap::Keymap::default();
+    let dispatch_pal = ui::Palette::dispatch(vec![
+        ("pauli".into(), "not now (a worker did not start: t7)".into()),
+        ("dirac".into(), "not now (a worker did not start: t2)".into()),
+    ]);
+    let s_pal = screen(COLS, ROWS, &["> ", ""], Some((2, 0)));
+    out.push((
+        "dispatch-palette",
+        Compose { palette: Some((&dispatch_pal, &dispatch_keys)), ..compose(&s_pal) }.build(),
+        None,
+        None,
+    ));
 
     let s = screen(COLS, ROWS, &["$ ls", "Cargo.toml  README.md  crates  docs", "$ "], Some((2, 2)));
     out.push(("shell-gear", Compose { gear: Some(gear(true)), ..compose(&s) }.build(), None, None));
@@ -1778,6 +1842,18 @@ fn fleet_sample(waiting: bool, as_of: bool, folded: bool) -> crate::fleetview::F
         v.key("z", 8);
     }
     v
+}
+
+fn fleet_not_now_sample() -> crate::fleetview::FleetView {
+    use crate::fleetview::{FleetView, Link, Machine, Row, State};
+    let here = vec![Row::tab("s1", "fix the parser", State::Running, "~/src/app")];
+    let there = vec![Row::tab("t1", "build the release", State::Running, "~/work/rel")];
+    FleetView::new(vec![
+        Machine::new(None, Link::Local, 28, here),
+        Machine::new(Some("pauli".into()), Link::Connected, 28, there)
+            .with_not_now(Some("a worker did not start: t7".into())),
+        Machine::new(Some("beta".into()), Link::Unknown, 0, vec![]),
+    ])
 }
 
 fn procs_sample() -> crate::procview::ProcView {
