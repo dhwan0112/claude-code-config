@@ -61,15 +61,42 @@ registry), and no haetty process was ended.
   window that starts the daemon on a fresh install can draw before the folder is there; a cache of the first answer
   (the `OnceLock` the person named) would then keep the warning for good. `ProxySeen` keeps only "found" and looks
   again until then.
-- How the deps copy was started, from the shell's own records (read only: `UserAssist`, decoded): the Start menu's
-  `haetty.lnk` was started once, at 18:57:45, and started `current\haetty.exe` (once, 18:57:45). That window started
-  daemon 121304 (its parent, PID 310908, no longer runs) and restored a tab; the person closed it (their answer,
-  waiting-for-person 9: not a window that closed by itself). At 18:58:24 the shell
-  started the deps copy (once), not through `haetty.lnk`. The deps copy is also in the Program Compatibility
-  Assistant's store, so it had shown a window before. The shortcut works. The second launch came from another place
-  in the shell, most likely the taskbar or Start's recent list, which tie the window's explicit AppUserModelID
-  (`product::app_id`; `haetty.lnk` carries none) to the program they last saw with it. What was clicked at
-  18:58:24 is the person's (waiting-for-person 9).
+- What started the deps copy at 18:58:24 (the person's answers and the machine's own records, read only; the earlier
+  text here, "the taskbar or Start's recent list tie the window's AppUserModelID to the program they last saw",
+  is withdrawn, see the last point):
+  - The person: they closed the first window themselves, and at 18:58:24 they started League of Legends, not
+    haetty.
+  - The order: the Start menu's `haetty.lnk` started `current\haetty.exe` at 18:57:45 (`UserAssist`, decoded), and
+    that window started daemon 121304 (its parent, PID 310908, no longer runs). The deps copy started at
+    18:58:24.87 (PID 158448, parent `sihost.exe`, the Shell Infrastructure Host of the sign-in at 15:01) and made
+    its `cmd` tab at 18:58:25.03. The first window's tab was closed at 18:58:32.5; `session_closed` comes only
+    from a window's `Close`, and closing a window closes its tabs (`close_window`), so the first window was still
+    open when the copy started and was closed about 8 s later. Nothing in haetty restarted anything: its own
+    restart paths (`updater::relaunch`, `restart_after_close`) start the program as their child, and the
+    `update\up` file of 18:58:25 is the start mark every window of the "single" form writes (`mark_up`).
+  - League of Legends: its Start shortcut (`League of Legends.lnk`, all users) has 6 launches; the shell keeps only
+    the last time, 19:18:11, so an 18:58 launch leaves no trace there, and every Riot process running now started
+    at 19:18 or later. A launch from that shortcut has `explorer.exe` as its parent; the deps copy had `sihost.exe`, so it was
+    not a click on a Start shortcut. Nothing found ties the League launch to the haetty start, or rules it out.
+  - The deps file was made at 18:56:48 by the stable install's own build (`dist\haetty.exe` is the same file, a
+    hard link); before 18:58:24 it ran only as the installer's console commands (`--help`, `install-layout put`:
+    no window, no shell). So no earlier window of that program existed for the shell to remember, and its entry
+    in the Program Compatibility Assistant's store can be from its own start.
+  - It is not a one-off. `UserAssist` holds a shell start of
+    `C:\Users\Public\haetty-test-lpw6\gate-win\sizes\haetty.exe` (another worktree's gate copy) 3 times, the last at
+    18:53:58.676, and the stable `events.log` has exactly three daemon starts today before the install: 15:11:53,
+    18:48:22, 18:53:58. The gate only writes stripped copies there and never runs them (`tools/gate.ps1`, "sizes").
+    Those starts ran a stray build as the stable instance (no `HAETTY_INSTANCE`), so they wrote the real stable
+    state (`events.log`, `tabs`, `update\check` at 18:50:11) and restored the test tab below.
+  - Windows Search indexes build and test copies of `haetty*.exe` under `C:\Users` and `C:\Users\Public` (`deps`
+    files included; `Search.CollatorDSO`). Both strays were in the index before they were started: the deps copy
+    from 18:56:55, the `sizes` copy from 06:50 that morning. A shell start recorded under the program's own path
+    (not a `.lnk`), from `sihost.exe`, of the newest `haetty*.exe` each time fits a Start or Search result on an
+    indexed file. That is a fit, not a finding: whether a search was open at 18:58:24 is not known.
+  - Not established: what made the shell start the deps copy at 18:58:24. Excluded: haetty itself (it registers no
+    notification, jump list or restart with the shell, and its restarts would have a haetty parent), the
+    installer, a Start shortcut, the gate. The shortcut's AppUserModelID (below) is not shown to be the cause or
+    the cure: a search result names a file, not an id. The person: waiting-for-person 9.
 - Found on the way: the stable tab sets hold a test tab. `tabs\previous.tsv` (and so each start today, 18:48, 18:53,
   18:57:45: `session_created ... powershell.exe cwd=C:\proj`) is `powershell -File \tab.ps1 -Mode 3` in `C:\proj`,
   the shape of `soak.ps1`'s tab with an empty run folder: the 2026-11-07 incident (history/2026-11-06-07-stages-t-u-v.md,
@@ -179,6 +206,11 @@ The person: take the session's recommendations for the open decisions, and leave
   Start menu and user PATH unchanged, its own check); the Rust test passed. The real `haetty.lnk` read afterwards:
   written 18:56:50, no id, target `current\haetty.exe`.
 - Not verified: that the taskbar then relaunches through the shortcut (needs the person's install and a window).
+- Corrected after the person's later answer (League of Legends at 18:58:24): `9e87e1f`'s message says the taskbar
+  and Start tie a window's id to the program they last saw with it. No window of the deps program existed before
+  18:58:24 (above), so that reasoning does not explain this start. The change stays for what it does: the Start
+  entry and the window are one app to Windows (at 18:56:53 the shell registered `haetty.lnk` under the id
+  `...\current\haetty.exe`, its path, while the window says `io.github.dhwan0112.haetty`).
 
 ## Choices made
 
@@ -191,12 +223,15 @@ The person: take the session's recommendations for the open decisions, and leave
 - Item 3: dedup in the window, not in the daemon's protected `proxy_env`; Unix compares exactly (no case folding,
   no trailing-slash rule), so nothing there changes but an exact repeat.
 - The shortcut's AppUserModelID: first a proposal (waiting-for-person 9); the person then said to take the
-  session's recommendations, so `install-stable.ps1` sets it (above).
+  session's recommendations, so `install-stable.ps1` sets it (above). It is not shown to be the cause of, or the
+  cure for, the start at 18:58:24.
+- The search index route: written as a proposal (waiting-for-person 9), not built, since the cause is not
+  established.
 
 ## Not verified
 
 - No haetty window was started from these builds (the person's stable window hosts this session), so items 1-3 are
   shown by unit tests only, not on the screen.
-- What was clicked at 18:58:24 (item 1, above; the first window the person closed).
+- What started the deps copy at 18:58:24 (item 1, above: not the person, not haetty; a search result fits).
 - The shortcut's id on the person's machine and the taskbar's relaunch after it (the person's next install).
 - Real Claude Code 2.1.351 (item 4).
