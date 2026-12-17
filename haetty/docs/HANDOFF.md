@@ -73,9 +73,8 @@ Stages:
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - Decisions: `waiting-for-person.md` items 8 (eight Windows choices) and 9 (a notification when unfocused).
-  - R8: frames `message-log-remote`, `palette-message-hosts`; relay over named pipes; PowerShell e2e twin.
-  - AD: frames `dispatch-log`, `dispatch-palette`, `fleet-not-now`.
-  - P9: frame `sidebar-narrow`.
+  - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
+    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
     (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
     `USERPROFILE`.

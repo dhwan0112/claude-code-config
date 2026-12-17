@@ -8,7 +8,14 @@
   of equal workers. `haetty fleet --self` on Windows takes one second longer.
 - Windows reference frames of R8, AD and P9 (`message-log-remote`, `palette-message-hosts`, `dispatch-log`,
   `dispatch-palette`, `fleet-not-now`, `sidebar-narrow`).
-- Windows: verified on Windows 11 (the tests named in the record). Record: `docs/history/2026-12-18-parity.md`.
+- Windows end-to-end: `dispatch.ps1`, the twin of `dispatch.sh` (choosing a host through a real sshd on Windows,
+  the probe through `ssh.exe -oBatchMode=yes`), and `remote-messages.ps1`, the twin of `remote-messages.sh`.
+- Tests: R8's stops file is replaced in place, and the Windows machine name is the computer's name in lower case; a
+  2.1 KiB remote message gets 20 s in `tests/messages.rs` (5 s ran out on a loaded Windows machine).
+- Windows: verified on Windows 11: the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on
+  `windows/2026-12-17-install`, and the one wait above), `dispatch.ps1` 37 of 37, the new tests. Unverified:
+  `remote-messages.ps1` (not yet run in a window). Known problems: the git hooks wait forever in Git Bash (no
+  `flock`); the fix is on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
 
 ## After 0.10.0: P9 (2026-12-16)
 

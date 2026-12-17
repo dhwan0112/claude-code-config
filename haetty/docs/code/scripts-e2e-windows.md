@@ -331,6 +331,26 @@ Rules:
 - No permission question is ever answered: seen (status attention Ask, the hook's `ask` event, or the prompt on the screen), nothing is pressed, claude is ended by its process handle, FAIL (asked for permission). No login: NOT-RUN (no login) and no further start.
 - Exit code: the number of failed checks; 77 no scenario ran; 3 refused; 2 stopped. Two or three failed checks also exit 2 or 3: read the output, not the code (a refusal prints "refusing", a stop "TOTAL aborted", a run "TOTAL real-runs: N passed, M failed").
 
+### `scripts/e2e/windows/remote-messages.ps1`
+
+Messages between two machines through the window's link (stage R8; the Linux `remote-messages.sh`), in a window,
+against the test sshd of `sshd.ps1`: the "far" machine is a second dev instance behind it (`test-r`), the "near"
+one the window's own. Fake claudes on both sides.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- Before the window: through a login, the remote side's `HAETTY_*` are the fixture's letter for letter (a dev
+  instance on a test pipe) and its `haetty` is the copy in the fixture's bin; otherwise it refuses.
+- Checks: the bridge is up and relays messages (`ssh-host.test-r.messages = both`), a worker `t1` on each machine,
+  `send test-r:t1` and back with haetty's own header and the sender's machine name, a pair that is `off` at the
+  receiver refused with its reason, the 31st message of the hour refused, the palette's "Stop messages from HOST" and
+  "Receive messages from HOST", and after the window closed "not connected" at once; no message text in the log, no
+  window of the fixture.
+- Not run yet (2026-12-17): written while the desk was in use; its first window run is in the parity record.
+
 ### `scripts/e2e/windows/remote.ps1`
 
 Remote-daemon tabs on Windows (stage R2, design/14 §14.8-§14.9; counterpart of `scripts/e2e/remote.sh`). The remote is a second haetty instance on this machine (own pipe, state, config and home in the run folder) behind the test sshd of `sshd.ps1` (MSYS sshd.exe on 127.0.0.1, POSIX login shell) with `ssh-host.NAME.daemon = yes`; the local side is a dev instance of the same run folder.

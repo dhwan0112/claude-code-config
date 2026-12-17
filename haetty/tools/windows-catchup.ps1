@@ -31,6 +31,7 @@ $items = @(
     @{ name = "select"; script = "select.ps1"; args = @("-Exe", $exe) },
     @{ name = "inline-diff"; script = "inline-diff.ps1"; args = @("-Exe", $exe) },
     @{ name = "messages"; script = "messages.ps1"; args = @("-Exe", $exe) },
+    @{ name = "remote-messages"; script = "remote-messages.ps1"; args = @("-Exe", $exe) },
     @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
