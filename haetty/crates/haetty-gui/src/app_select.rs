@@ -5,7 +5,7 @@ use haetty_proto::paths::Endpoint;
 use haetty_proto::{Client, Role};
 use winit::event_loop::EventLoopProxy;
 
-use crate::config::CopyOnSelect;
+use crate::config::{CopyOnSelect, SelectionEsc};
 use crate::selection::{self, Point, Rows, Selection, Unit};
 
 use super::{UserEvent, Win};
@@ -439,6 +439,10 @@ impl Win {
     }
 }
 
+pub(super) fn esc_with_selection(mode: SelectionEsc) -> (bool, bool) {
+    (true, mode == SelectionEsc::ClearAndSend)
+}
+
 fn mark(frame: &mut Snapshot, x: u16, y: u16, overlay: bool) {
     let cols = frame.cols as usize;
     if let Some(c) = frame.cells.get_mut(y as usize * cols + x as usize) {
@@ -492,4 +496,20 @@ fn copy_in_background(session: String, b: (Point, Point), rect: bool, to: Target
         }
     };
     let _ = proxy.send_event(ev);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn esc_with_a_selection_clears_only_by_default() {
+        let default = crate::config::Config::default().selection_esc;
+        assert_eq!(esc_with_selection(default), (true, false));
+    }
+
+    #[test]
+    fn clear_and_send_clears_and_lets_the_key_through() {
+        assert_eq!(esc_with_selection(SelectionEsc::ClearAndSend), (true, true));
+    }
 }

@@ -104,6 +104,7 @@ pub struct Config {
     pub program_status: bool,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
+    pub selection_esc: SelectionEsc,
     pub selection_word_chars: String,
     pub worker_command: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
@@ -158,6 +159,7 @@ impl Default for Config {
             program_status: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
+            selection_esc: SelectionEsc::Clear,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
@@ -261,6 +263,11 @@ pub enum CopyOnSelect {
     Off,
     Primary,
     Both,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectionEsc {
+    Clear,
+    ClearAndSend,
 }
 const U64_MAX: f64 = u64::MAX as f64;
 const fn num(min: f64, max: f64, step: f64, int: bool, clamp: bool) -> Kind {
@@ -386,6 +393,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`true` / `false` — a key that types something clears the selection (Esc and a click outside it always do)",
         line: "Typing clears the selection.",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "selection-esc",
+        kind: Kind::Choice(&["clear", "clear-and-send"]),
+        default: "clear",
+        default_note: None,
+        doc: "`clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code",
+        line: "Esc with a selection: clear it only, or clear it and also send Esc to the program.",
         group: Group::Terminal,
         when: When::Live,
         panel: true,
@@ -1342,6 +1361,12 @@ impl Config {
                 }
             }
             "selection-clear-on-typing" => self.selection_clear_on_typing = flag(),
+            "selection-esc" => {
+                self.selection_esc = match text().as_str() {
+                    "clear-and-send" => SelectionEsc::ClearAndSend,
+                    _ => SelectionEsc::Clear,
+                }
+            }
             "selection-word-chars" => self.selection_word_chars = text(),
             "worker-command" => self.worker_command = text(),
             "tailnet-listen" => {
@@ -1478,6 +1503,11 @@ impl Config {
             }
             .into(),
             "selection-clear-on-typing" => b(self.selection_clear_on_typing),
+            "selection-esc" => match self.selection_esc {
+                SelectionEsc::Clear => "clear",
+                SelectionEsc::ClearAndSend => "clear-and-send",
+            }
+            .into(),
             "selection-word-chars" => self.selection_word_chars.clone(),
             "worker-command" => self.worker_command.clone(),
             "tailnet-listen" => match self.tailnet.mode {
@@ -1835,6 +1865,21 @@ mod tests {
     }
 
     #[test]
+    fn selection_esc_parses_rejects_and_round_trips() {
+        let mut c = Config::default();
+        assert_eq!(c.selection_esc, SelectionEsc::Clear);
+        assert_eq!(c.value("selection-esc").as_deref(), Some("clear"));
+        for (text, want) in [("clear-and-send", SelectionEsc::ClearAndSend), ("clear", SelectionEsc::Clear)] {
+            c.set("selection-esc", text).unwrap();
+            assert_eq!(c.selection_esc, want);
+            assert_eq!(c.value("selection-esc").as_deref(), Some(text));
+        }
+        c.set("selection-esc", "clear-and-send").unwrap();
+        assert!(c.set("selection-esc", "send").unwrap_err().starts_with("invalid value"));
+        assert_eq!(c.selection_esc, SelectionEsc::ClearAndSend, "a rejected value changes nothing");
+    }
+
+    #[test]
     fn existing_config_files_read_as_before() {
         let defaults = Config {
             window_padding_x: 10.0,
@@ -1865,6 +1910,7 @@ mod tests {
             program_status: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
+            selection_esc: SelectionEsc::Clear,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
             ssh_hosts: Default::default(),

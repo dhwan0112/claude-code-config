@@ -133,9 +133,10 @@ the program gets. The behaviour follows Ghostty's.
   primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection:
   there `true` copies nothing (the default does not write every mouse selection over the clipboard), `clipboard`
   copies to the clipboard, and a middle click pastes nothing.
-- New output does not move a selection off its text. It goes with a click outside it, Esc (which is then not sent to
-  the program), typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size
-  change, or the rows leaving the scrollback.
+- New output does not move a selection off its text. It goes with a click outside it, Esc (by default not sent to
+  the program; `selection-esc = clear-and-send` sends it as well, so the first Esc also reaches Claude Code),
+  typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size change, or the
+  rows leaving the scrollback.
 - A program that uses the mouse (vim, Claude Code's fullscreen renderer, htop) gets the mouse as before; hold Shift
   to select with haetty instead (Shift+middle click pastes). The diff overlay and an agent's record select their
   own text the same way; the sidebar, the tab bar and the settings panel do not.
@@ -331,6 +332,7 @@ keybind = ctrl+shift+n=new_tab
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
+| `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
 | `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |

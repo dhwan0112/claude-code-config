@@ -24,6 +24,9 @@ try:
             if b:
                 log.write(b)
                 log.flush()
+                if b == b"\x1b":
+                    with open(os.path.join(d, "esc.bin"), "ab") as esc:
+                        esc.write(b)
             if not rewritten and os.path.exists(os.path.join(d, "rewrite")):
                 out.write("\x1b[HALT changed row \x1b[K")
                 out.flush()

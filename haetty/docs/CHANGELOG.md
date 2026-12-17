@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.10.0: P9 (2026-12-16)
+
+- **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while
+  text is selected clears the selection and also reaches the program, so one press stops Claude Code. A live setting,
+  also in the settings panel and as `--selection-esc`.
+
 ## After 0.10.0: Windows fixes from kramers (2026-12-17)
 
 - **A leading UTF-8 byte order mark in a hook or status-line payload is accepted** (Windows PowerShell 5.1 writes one).

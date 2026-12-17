@@ -2260,9 +2260,14 @@ impl Win {
             && self.palette.is_none()
             && self.settings_panel.is_none()
         {
-            self.clear_selection();
-            self.swallowed.insert(KeyCode::Escape);
-            return;
+            let (clear, send) = app_select::esc_with_selection(self.cfg.selection_esc);
+            if clear {
+                self.clear_selection();
+            }
+            if !send {
+                self.swallowed.insert(KeyCode::Escape);
+                return;
+            }
         }
         if ev.state == ElementState::Released {
             if code.is_some_and(|c| self.swallowed.remove(&c)) || self.settings_panel.is_some() {

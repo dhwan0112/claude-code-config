@@ -124,6 +124,9 @@ drag 0 0 6 0 shift
 [ "$(stat -c %s $W/mouse.bin)" = "$s0" ] && ok "Shift+drag: no byte reaches the program" || bad "shift to program" "$(stat -c %s $W/mouse.bin) vs $s0"
 [ "$(clip primary)" = "ALT one" ] && ok "Shift+drag on the alternate screen selects \"ALT one\"" || bad "alt select" "$(clip primary)"
 shot alt
+drag 0 0 6 0 shift; key Escape
+[ ! -s $W/esc.bin ] && ok "selection-esc = clear (default): the Esc over a selection does not reach the program" || bad "esc to program" "$(od -c $W/esc.bin | head -2)"
+drag 0 0 6 0 shift
 touch $W/rewrite; sleep 0.8; setclip clipboard sentinel; copy
 [ "$(clip)" = sentinel ] && ok "the program rewrote the selected row: the selection is gone" || bad "rewrite" "$(clip)"
 touch $W/quit; sleep 0.8
@@ -136,6 +139,14 @@ clip | grep -q "f5() -> u32 { 50 }" && ok "a selection inside the diff overlay c
 shot diff
 key Escape; key Escape
 [ "$(grid)" = "$g0" ] && ok "the grid is still $g0" || bad "grid end" "$(grid)"
+stop
+rm -f $W/quit $W/rewrite $W/esc.bin $W/mouse.bin
+start --cols 100 --rows 24 --restore-tabs false --selection-esc clear-and-send; cells 100 24
+typ "python3 -I $E2E/select-prog.py $W"; sleep 1.2
+drag 0 0 6 0 shift; key Escape; setclip clipboard sentinel; copy
+[ "$(clip)" = sentinel ] && ok "selection-esc = clear-and-send: the Esc cleared the selection" || bad "esc clear" "$(clip)"
+[ "$(stat -c %s $W/esc.bin 2>/dev/null)" = 1 ] && ok "...and reached the program as one Esc byte" || bad "esc send" "$(od -c $W/esc.bin 2>&1 | head -2)"
+touch $W/quit; sleep 0.8
 stop
 echo "TOTAL select.sh: $P passed, $F failed"
 [ $F = 0 ]
