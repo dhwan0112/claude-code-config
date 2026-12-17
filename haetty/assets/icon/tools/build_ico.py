@@ -39,7 +39,7 @@ def build_ico(out_path, png_paths):
 
 def main():
     if len(sys.argv) == 1:
-        build_ico("haetty.ico", ["png/haetty-%d.png" % s for s in DEFAULT_SIZES])
+        build_ico("haetty.ico", ["windows/png/haetty-%d.png" % s for s in DEFAULT_SIZES])
     elif len(sys.argv) >= 3:
         build_ico(sys.argv[1], sys.argv[2:])
     else:
