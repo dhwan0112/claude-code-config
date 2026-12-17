@@ -56,6 +56,38 @@ pub fn save_stops(path: &std::path::Path, stops: &std::collections::BTreeSet<Str
     write_atomically(path, stops.iter().map(|h| format!("{h}\n")).collect());
 }
 
+pub const HOURS_FILE: &str = "message-hours";
+
+pub type Hours = std::collections::HashMap<String, haetty_cc::msg::Hourly>;
+
+pub fn load_hours(path: &std::path::Path, now_ms: u64) -> Hours {
+    let mut hours = Hours::new();
+    for line in std::fs::read_to_string(path).unwrap_or_default().lines() {
+        let mut words = line.split_whitespace();
+        let Some(host) = words.next().filter(|h| haetty_cc::msg::valid_name(h)) else { continue };
+        let stamps: Vec<u64> = words.filter_map(|w| w.parse().ok()).collect();
+        let h = haetty_cc::msg::Hourly::from_stamps(stamps, now_ms);
+        if !h.stamps().is_empty() {
+            hours.insert(host.to_string(), h);
+        }
+    }
+    hours
+}
+
+pub fn save_hours(path: &std::path::Path, hours: &Hours) {
+    let mut names: Vec<&String> = hours.keys().collect();
+    names.sort();
+    let text: String = names
+        .into_iter()
+        .filter(|h| !hours[*h].stamps().is_empty())
+        .map(|h| {
+            let stamps: Vec<String> = hours[h].stamps().iter().map(u64::to_string).collect();
+            format!("{h} {}\n", stamps.join(" "))
+        })
+        .collect();
+    write_atomically(path, text);
+}
+
 fn route(m: &WireMessage) -> Option<&str> {
     m.remote.as_ref().map(|r| r.host.as_str())
 }
@@ -260,6 +292,28 @@ impl Book {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hours_are_kept_in_a_file_and_read_back_without_what_aged_out() {
+        let dir = std::env::temp_dir().join(format!("haetty-hours-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(HOURS_FILE);
+        let mut hours = Hours::new();
+        for k in 0..3u64 {
+            let _ = hours.entry("pauli".into()).or_default().admit(1000 + k, 30);
+        }
+        let _ = hours.entry("old".into()).or_default().admit(1, 30);
+        save_hours(&path, &hours);
+        let back = load_hours(&path, 5000);
+        assert_eq!(back["pauli"].stamps(), vec![1000, 1001, 1002]);
+        assert!(back.contains_key("old"));
+        let later = load_hours(&path, haetty_cc::msg::HOUR_MS + 1001);
+        assert!(!later.contains_key("old"), "an hour old: gone");
+        assert_eq!(later["pauli"].stamps(), vec![1002]);
+        std::fs::write(&path, "-bad 1 2\npauli x y\n\n").unwrap();
+        assert!(load_hours(&path, 5000).is_empty(), "a bad name or no numbers read as nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn new(from: Option<&str>, to: Option<&str>, ask: bool, text: &str) -> New {
         New {

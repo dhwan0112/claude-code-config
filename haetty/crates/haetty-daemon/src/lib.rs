@@ -96,6 +96,8 @@ struct Sess {
     delivering: bool,
     depth: u8,
     arriving: u8,
+    hook_mode: Option<String>,
+    spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
 }
@@ -182,6 +184,11 @@ fn answers(m: &ClientMsg) -> bool {
 impl Sess {
     fn input_held(&self) -> bool {
         self.claude.as_ref().is_some_and(Claude::input_held)
+    }
+
+    fn bypass(&self) -> bool {
+        let args = if self.launch_args.is_empty() { &self.spawn_args } else { &self.launch_args };
+        haetty_cc::msg::bypass(self.hook_mode.as_deref(), args)
     }
 
     fn human_input(&mut self) -> bool {
@@ -281,6 +288,8 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         relays: Vec::new(),
         stops: messages::load_stops(&cfg.state_dir.join(messages::STOPS_FILE)),
         stops_path: cfg.state_dir.join(messages::STOPS_FILE),
+        hourly: messages::load_hours(&cfg.state_dir.join(messages::HOURS_FILE), now_ms()),
+        hours_path: cfg.state_dir.join(messages::HOURS_FILE),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -448,6 +457,8 @@ struct Daemon {
     relays: Vec<(String, ClientId)>,
     stops: BTreeSet<String>,
     stops_path: PathBuf,
+    hourly: messages::Hours,
+    hours_path: PathBuf,
 }
 
 impl Daemon {
@@ -871,6 +882,9 @@ impl Daemon {
                 }
             }
             ClientMsg::Hook { session, event, json, ts_ms, snapshot } => {
+                if let Some(sid) = session.as_deref() {
+                    self.note_mode(sid, &json.0);
+                }
                 let before = session.as_deref().and_then(|sid| self.turn_of(sid));
                 self.claude_report(session.clone(), |cl, j| cl.hook(&event, j, ts_ms, snapshot), &json.0, &event);
                 if let Some(sid) = session {
@@ -1434,16 +1448,105 @@ impl Daemon {
         }
     }
 
+    fn note_mode(&mut self, sid: &str, json: &str) {
+        if !json.contains("\"permission_mode\"") {
+            return;
+        }
+        let Some(mode) = haetty_cc::msg::permission_mode(json) else { return };
+        if let Some(s) = self.sessions.get_mut(sid).filter(|s| s.hook_mode.as_deref() != Some(mode.as_str())) {
+            s.hook_mode = Some(mode);
+        }
+    }
+
+    fn remote_refusal(&self, host: &str, sid: &str) -> Result<(), (&'static str, String)> {
+        let policy = self.policy_of(host);
+        if !policy.mode.receives() {
+            return Err((
+                "off",
+                format!("messages from {host} are off here (ssh-host.{host}.messages = receive or both)"),
+            ));
+        }
+        if self.stops.contains(host) {
+            return Err(("stopped", format!("messages from {host} are stopped here")));
+        }
+        let Some(s) = self.sessions.get(sid) else { return Err(("gone", format!("no session {sid}"))) };
+        if !s.receive {
+            return Err(("tab_stopped", format!("session {sid} does not receive messages")));
+        }
+        if s.bypass() && !policy.bypass {
+            return Err((
+                "bypass",
+                format!(
+                    "session {sid} runs without permission questions; messages from {host} reach it only with \
+                     ssh-host.{host}.messages-bypass = yes"
+                ),
+            ));
+        }
+        Ok(())
+    }
+
     fn receive_remote(
         &mut self,
-        _host: &str,
-        _tab: String,
-        _to: Option<String>,
+        host: &str,
+        tab: String,
+        to: Option<String>,
         _ask: bool,
-        _depth: u8,
-        _text: String,
+        depth: u8,
+        text: String,
     ) -> Result<u64, String> {
-        Err("messages from other machines are not taken yet".into())
+        let to = to.filter(|t| !t.is_empty()).ok_or_else(|| "name a tab to receive the message".to_string())?;
+        self.remote_refusal(host, &to).map_err(|(_, why)| why)?;
+        let text = haetty_cc::msg::remote_text(&text)?;
+        let depth = haetty_cc::msg::arrival_depth(depth)?;
+        if let Err(wait_ms) =
+            self.hourly.entry(host.to_string()).or_default().admit(now_ms(), haetty_cc::msg::REMOTE_PER_HOUR)
+        {
+            return Err(format!(
+                "more than {} messages from {host} in an hour; the next is taken in {} min",
+                haetty_cc::msg::REMOTE_PER_HOUR,
+                wait_ms.div_ceil(60_000)
+            ));
+        }
+        messages::save_hours(&self.hours_path, &self.hourly);
+        let tab = if haetty_cc::msg::usable_tab(&tab) { tab } else { String::new() };
+        let label = haetty_cc::msg::remote_label(host, &tab);
+        let bytes = text.len();
+        let mark = haetty_proto::wire::RemoteMark { host: host.to_string(), tab, out: false, note: String::new() };
+        let n = messages::New {
+            from: None,
+            from_name: label.clone(),
+            to: Some(to.clone()),
+            ask: false,
+            text,
+            depth,
+            remote: Some(mark),
+        };
+        let added = self.book.add(n, None, now_ms())?;
+        let id = match added {
+            messages::Added::Queued(id) | messages::Added::Answered { id, .. } => id,
+        };
+        if let messages::Added::Answered { ask, .. } = added {
+            self.raise_asker_depth(ask, depth);
+        }
+        let (ids, bytes, depth_s) = (id.to_string(), bytes.to_string(), depth.to_string());
+        match added {
+            messages::Added::Answered { ask, .. } => {
+                let a = ask.to_string();
+                self.event(
+                    "message_answered",
+                    &to,
+                    &[("id", &ids), ("ask", &a), ("from", &label), ("bytes", &bytes), ("depth", &depth_s)],
+                );
+            }
+            messages::Added::Queued(_) => self.event(
+                "message_queued",
+                &to,
+                &[("id", &ids), ("from", &label), ("kind", "remote"), ("bytes", &bytes), ("depth", &depth_s)],
+            ),
+        }
+        self.marks_changed(&to);
+        self.deliver(&to);
+        Ok(id)
     }
 
     fn set_receive_host(&mut self, host: &str, on: bool) {
@@ -1454,7 +1557,11 @@ impl Daemon {
         if !changed {
             return;
         }
-        if !on {
+        if on {
+            if self.hourly.remove(host).is_some() {
+                messages::save_hours(&self.hours_path, &self.hourly);
+            }
+        } else {
             for id in self.book.queued_from(host) {
                 let _ = self.cancel_message(id, "stopped");
             }
@@ -1500,24 +1607,50 @@ impl Daemon {
     }
 
     fn deliver(&mut self, sid: &str) {
-        let Some(s) = self.sessions.get(sid) else { return };
-        if !s.receive || s.input_held() {
+        loop {
+            let Some(s) = self.sessions.get(sid) else { return };
+            if !s.receive || s.input_held() {
+                return;
+            }
+            let Some(m) = self.book.next_for(sid) else { return };
+            if let Some(host) = m.remote.as_ref().filter(|r| !r.out).map(|r| r.host.clone()) {
+                if let Err((key, _)) = self.remote_refusal(&host, sid) {
+                    let id = m.id;
+                    let _ = self.cancel_message(id, key);
+                    continue;
+                }
+            }
+            let Some(m) = self.book.next_for(sid) else { return };
+            let to_self = m.from.as_deref() == Some(sid);
+            if haetty_cc::msg::deliverable(s.claude.as_ref().map(|c| &c.info), s.delivering, s.typed, to_self).is_err()
+            {
+                return;
+            }
+            let (id, text, depth) = (m.id, haetty_cc::msg::delivery_text(m), m.depth);
+            let remote = m.remote.as_ref().filter(|r| !r.out).map(|_| {
+                (
+                    haetty_cc::msg::sender(m),
+                    haetty_cc::msg::size_label(haetty_cc::msg::clean(m.text.0.trim_end()).len()),
+                )
+            });
+            let Some(s) = self.sessions.get_mut(sid) else { return };
+            s.arriving = depth;
+            s.session.handle.paste(text);
+            s.session.handle.write(b"\r".to_vec());
+            s.delivering = true;
+            self.book.delivered(id);
+            let ids = id.to_string();
+            match remote {
+                Some((from, size)) => self.event(
+                    "message_delivered",
+                    sid,
+                    &[("id", &ids), ("from", &from), ("size", &size), ("depth", &depth.to_string())],
+                ),
+                None => self.event("message_delivered", sid, &[("id", &ids)]),
+            }
+            self.marks_changed(sid);
             return;
         }
-        let Some(m) = self.book.next_for(sid) else { return };
-        let to_self = m.from.as_deref() == Some(sid);
-        if haetty_cc::msg::deliverable(s.claude.as_ref().map(|c| &c.info), s.delivering, s.typed, to_self).is_err() {
-            return;
-        }
-        let (id, text, depth) = (m.id, haetty_cc::msg::delivery_text(m), m.depth);
-        let Some(s) = self.sessions.get_mut(sid) else { return };
-        s.arriving = depth;
-        s.session.handle.paste(text);
-        s.session.handle.write(b"\r".to_vec());
-        s.delivering = true;
-        self.book.delivered(id);
-        self.event("message_delivered", sid, &[("id", &id.to_string())]);
-        self.marks_changed(sid);
     }
 
     fn log_latency(&mut self, sid: &str, f: Vec<(&'static str, String)>) {
@@ -1735,6 +1868,8 @@ impl Daemon {
                         delivering: false,
                         depth: inherited_depth,
                         arriving: 0,
+                        hook_mode: None,
+                        spawn_args: spec.args.clone(),
                         signals: Default::default(),
                         mark_turns: 0,
                     },
