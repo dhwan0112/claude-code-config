@@ -71,6 +71,7 @@ pub struct SshHost {
     pub messages_bypass: bool,
     pub max_workers: Option<u32>,
     pub priority: i32,
+    pub dispatch: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -697,6 +698,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the login shell of the SSH host NAME, which runs the command that starts `haetty bridge` there: `posix` (sh, bash, zsh: Linux, macOS), `cmd` or `powershell` (a Windows host with Windows' own OpenSSH server, whose default shell is cmd; its remote tabs then run `cmd.exe` or `powershell.exe` there instead of `/bin/sh`) (file only, one line per host)",
         line: "The login shell of an SSH host that runs haetty's daemon.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.dispatch",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether `haetty task new --host auto` and `haetty handoff --host auto` may choose the SSH host NAME (it also needs `daemon = yes`); `--host any:NAME,…` names its hosts and does not need it (file only, one line per host)",
+        line: "Whether `--host auto` may choose an SSH host.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -1523,7 +1536,7 @@ impl Config {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
                  ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
-                 ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
+                 ssh-host.NAME.dispatch, ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
         let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
@@ -1548,6 +1561,11 @@ impl Config {
                 "yes" | "true" | "1" => h.messages_bypass = true,
                 "no" | "false" | "0" => h.messages_bypass = false,
                 _ => return Err(format!("ssh-host.{name}.messages-bypass is yes or no, not {v:?}")),
+            },
+            "dispatch" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.dispatch = true,
+                "no" | "false" | "0" => h.dispatch = false,
+                _ => return Err(format!("ssh-host.{name}.dispatch is yes or no, not {v:?}")),
             },
             "shell" => {
                 h.shell = match v.to_lowercase().as_str() {
@@ -2166,7 +2184,7 @@ mod tests {
         let bad = c.apply_file(
             "ssh-host.a.max-workers = 3\nssh-host.a.priority = -2\nssh-host.b.max-workers = none\n\
              ssh-host.c.max-workers = 0\nssh-host.c.priority = 101\nssh-host.d.max-workers = many\n\
-             ssh-host.d.priority = high\nssh-host.auto.daemon = yes\nssh-host.any.dir = x\n\
+             ssh-host.d.priority = high\nssh-host.e.dispatch = yes\nssh-host.f.dispatch = maybe\nssh-host.auto.daemon = yes\nssh-host.any.dir = x\n\
              ssh-host.any:a.daemon = yes\nssh-host.anyone.daemon = yes\n",
             &mut crate::keymap::Keymap::default(),
         );
@@ -2174,12 +2192,13 @@ mod tests {
         assert_eq!(c.ssh_host("b").max_workers, None);
         assert_eq!(c.ssh_host("c"), SshHost::default());
         assert_eq!(c.ssh_host("d"), SshHost::default());
+        assert!(c.ssh_host("e").dispatch && !c.ssh_host("f").dispatch && !c.ssh_host("a").dispatch);
         assert!(c.ssh_host("anyone").daemon, "only the exact words are reserved");
         for name in ["auto", "any", "any:a"] {
             assert!(!c.ssh_hosts.contains_key(name), "{name} is not a host name");
         }
-        assert_eq!(bad.len(), 7, "{bad:?}");
-        assert!(bad.iter().any(|l| l.starts_with("line 8:") && l.contains("not host names")), "{bad:?}");
+        assert_eq!(bad.len(), 8, "{bad:?}");
+        assert!(bad.iter().any(|l| l.starts_with("line 10:") && l.contains("not host names")), "{bad:?}");
         assert!(bad.iter().any(|l| l.starts_with("line 4:") && l.contains("from 1 or none")), "{bad:?}");
         assert!(bad.iter().any(|l| l.starts_with("line 5:") && l.contains("-100 to 100")), "{bad:?}");
     }

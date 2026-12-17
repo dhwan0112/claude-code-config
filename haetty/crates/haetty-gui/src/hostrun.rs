@@ -188,9 +188,13 @@ pub fn relay(host: &str, a: &Answer) -> (String, i32) {
 
 pub fn task_new(n: &NewTask, host: &str) -> (String, i32) {
     if let Some(pool) = crate::dispatch::pool(host) {
-        return crate::dispatchrun::dispatch(&pool, n.repo.as_deref(), n.base.as_deref(), n.dry_run, &mut |h| {
-            task_new_on(n, h, true)
-        });
+        return crate::dispatchrun::dispatch(
+            pool.as_deref(),
+            n.repo.as_deref(),
+            n.base.as_deref(),
+            n.dry_run,
+            &mut |h| task_new_on(n, h, true),
+        );
     }
     task_new_on(n, host, false)
 }
@@ -261,14 +265,14 @@ pub fn handoff(h: &crate::msgcli::Handoff, host: &str, summary: &str) -> (String
         if h.to == crate::msgcli::Where::NewWindow {
             return (NEW_WINDOW_HERE.into(), 1);
         }
-        return crate::dispatchrun::dispatch(&pool, h.repo.as_deref(), None, false, &mut |n| {
+        return crate::dispatchrun::dispatch(pool.as_deref(), h.repo.as_deref(), None, false, &mut |n| {
             handoff_on(h, n, summary, true)
         });
     }
     handoff_on(h, host, summary, false)
 }
 
-pub fn handoff_dry_run(h: &crate::msgcli::Handoff, pool: &[String]) -> (String, i32) {
+pub fn handoff_dry_run(h: &crate::msgcli::Handoff, pool: Option<&[String]>) -> (String, i32) {
     if h.to == crate::msgcli::Where::NewWindow {
         return (NEW_WINDOW_HERE.into(), 1);
     }
@@ -577,7 +581,8 @@ mod tests {
         };
         let refused = ("--to new-window is for this machine; use new-tab or worktree with --host".to_string(), 1);
         assert_eq!(handoff(&h, "any:a,b", "text"), refused);
-        assert_eq!(handoff_dry_run(&h, &["a".to_string()]), refused);
+        assert_eq!(handoff(&h, "auto", "text"), refused);
+        assert_eq!(handoff_dry_run(&h, Some(&["a".to_string()])), refused);
     }
 
     #[test]

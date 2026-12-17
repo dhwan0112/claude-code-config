@@ -1,6 +1,7 @@
 use crate::hostrun::host_ok;
 
 pub const MEM_FULL: u64 = 1 << 30;
+pub const NOT_A_DISPATCH_HOST: &str = "not a dispatch host";
 
 pub fn clean(text: &str, max: usize) -> String {
     let plain: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
@@ -50,6 +51,7 @@ pub fn observed(tasks: &[crate::tasks::Task], sessions: &[haetty_proto::wire::Se
 pub enum Spec {
     One(String),
     Any(Vec<String>),
+    Auto,
 }
 
 pub fn parse_spec(v: &str) -> Option<Spec> {
@@ -66,6 +68,7 @@ pub fn parse_spec(v: &str) -> Option<Spec> {
             }
             Some(Spec::Any(names))
         }
+        None if v == "auto" => Some(Spec::Auto),
         None if host_ok(v) && !crate::config::reserved_host_name(v) => Some(Spec::One(v.to_string())),
         None => None,
     }
@@ -75,9 +78,10 @@ pub fn chooses(v: &str) -> bool {
     pool(v).is_some()
 }
 
-pub fn pool(v: &str) -> Option<Vec<String>> {
+pub fn pool(v: &str) -> Option<Option<Vec<String>>> {
     match parse_spec(v)? {
-        Spec::Any(names) => Some(names),
+        Spec::Any(names) => Some(Some(names)),
+        Spec::Auto => Some(None),
         Spec::One(_) => None,
     }
 }
@@ -188,7 +192,13 @@ impl Decision {
 
     fn rest(&self) -> Vec<String> {
         let mut parts: Vec<String> = self.eligible.iter().skip(1).map(Ranked::text).collect();
-        parts.extend(self.excluded.iter().map(|(n, why)| format!("{n}: excluded ({why})")));
+        parts.extend(self.excluded.iter().map(|(n, why)| {
+            if why == NOT_A_DISPATCH_HOST {
+                format!("{n}: {why}")
+            } else {
+                format!("{n}: excluded ({why})")
+            }
+        }));
         parts
     }
 
@@ -230,14 +240,15 @@ mod tests {
         assert_eq!(parse_spec("pauli"), Some(Spec::One("pauli".into())));
         assert_eq!(parse_spec("any:pauli,dirac"), Some(Spec::Any(vec!["pauli".into(), "dirac".into()])));
         assert_eq!(parse_spec("any:a,b,a"), Some(Spec::Any(vec!["a".into(), "b".into()])));
-        assert_eq!(parse_spec("auto"), None);
+        assert_eq!(parse_spec("auto"), Some(Spec::Auto));
         for bad in ["", "any:", "any:a,", "any:,a", "any:a,-x", "any:auto", "any:a:b", "any:a b", "-x", "any"] {
             assert_eq!(parse_spec(bad), None, "{bad:?}");
         }
         assert_eq!(parse_spec("host:22"), Some(Spec::One("host:22".into())));
-        assert_eq!(pool("any:a"), Some(vec!["a".to_string()]));
+        assert_eq!(pool("auto"), Some(None));
+        assert_eq!(pool("any:a"), Some(Some(vec!["a".to_string()])));
         assert_eq!(pool("a"), None);
-        assert!(chooses("any:a,b") && !chooses("a") && !chooses("auto"));
+        assert!(chooses("auto") && chooses("any:a,b") && !chooses("a"));
     }
 
     #[test]
@@ -352,13 +363,10 @@ mod tests {
                 name: "hpc1".into(),
                 priority: 0,
                 max_workers: None,
-                probe: Probe::Excluded("max-workers 2 reached".into()),
+                probe: Probe::Excluded(NOT_A_DISPATCH_HOST.into()),
             },
         ]);
-        assert_eq!(
-            d.line(),
-            "chose pauli: 1 worker, load 0.2; dirac: 3 workers, load 0.2; hpc1: excluded (max-workers 2 reached)"
-        );
+        assert_eq!(d.line(), "chose pauli: 1 worker, load 0.2; dirac: 3 workers, load 0.2; hpc1: not a dispatch host");
         assert_eq!(d.chosen().map(|c| c.name.as_str()), Some("pauli"));
     }
 

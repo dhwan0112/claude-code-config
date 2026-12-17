@@ -141,7 +141,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "task",
-        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST] [--dry-run] [--json]",
+        usage: "haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST|auto] [--dry-run] [--json]",
         about: "make an orchestrator task and its worker, as the palette's New task does; the worker session stays detached until the person opens it in the window",
         options: &[
             ("--title TEXT", "the task's title (needed)"),
@@ -151,8 +151,8 @@ pub const SUBS: &[Sub] = &[
             ("--model MODEL", "Claude Code's --model for the worker"),
             ("--effort LEVEL", "Claude Code's --effort for the worker"),
             ("--repo DIR", "the repository (default: the current folder; with --host a path on that machine)"),
-            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME. `any:HOST,HOST` lets haetty choose among the listed hosts (each with daemon = yes): fewest running workers first, then the lowest load, then ssh-host.NAME.priority, then the name; a host at ssh-host.NAME.max-workers, one whose repository, commit or haetty version does not match, one that asks a question over ssh and one with a \"not now\" mark are left out, each with its reason; no queue, no retry, nothing moves later"),
-            ("--dry-run", "with --host any:…: choose and print the choice, start nothing"),
+            ("--host HOST", "make the task on that machine (ssh-host.HOST.daemon = yes): its own haetty runs task new there, the brief on standard input; default repository there: ~/projects/NAME. `any:HOST,HOST` lets haetty choose among the listed hosts (each with daemon = yes) and `auto` among all hosts with ssh-host.NAME.dispatch = yes: fewest running workers first, then the lowest load, then ssh-host.NAME.priority, then the name; a host at ssh-host.NAME.max-workers, one whose repository, commit or haetty version does not match, one that asks a question over ssh and one with a \"not now\" mark are left out, each with its reason; no queue, no retry, nothing moves later"),
+            ("--dry-run", "with --host any:… or auto: choose and print the choice, start nothing"),
             ("--base BRANCH", "the base branch (default: the repository's current branch)"),
             ("--json", "print the task as JSON"),
         ],
@@ -181,7 +181,7 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "handoff",
-        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST] [--repo DIR] [--dry-run]",
+        usage: "haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST|auto] [--repo DIR] [--dry-run]",
         about: "hand this session's work to a new one: it writes a summary (what was done, what is left, the files, the end condition), and a new session starts with it; its report: haetty wait worker ID",
         options: &[
             ("--to WHERE", "new-tab (default; detached until opened from the sidebar), new-window, or worktree (a task on a new branch)"),
@@ -189,7 +189,7 @@ pub const SUBS: &[Sub] = &[
             ("--summary FILE", "the summary is written: start the new session now"),
             ("--host HOST", "start it on that machine: the summary is sent on standard input to its haetty (new-tab or worktree)"),
             ("--repo DIR", "the folder to start from (with --host a path on that machine; default ~/projects/NAME)"),
-            ("--dry-run", "with --host any:HOST,HOST: choose and print the choice, start nothing (the rule is that of task new)"),
+            ("--dry-run", "with --host any:HOST,HOST or auto: choose and print the choice, start nothing (the rule is that of task new)"),
         ],
     },
     Sub {

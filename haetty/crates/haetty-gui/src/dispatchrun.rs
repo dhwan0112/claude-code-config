@@ -1,5 +1,5 @@
 use crate::config::{Config, SshHost};
-use crate::dispatch::{choose, clean, Candidate, Probe};
+use crate::dispatch::{choose, clean, Candidate, Probe, NOT_A_DISPATCH_HOST};
 use crate::dispatchstate::{self, Op, State};
 use crate::fleetcli::Own;
 use crate::hostrun::{self, Found};
@@ -105,6 +105,7 @@ pub fn not_contacted(host: &str, set: &SshHost, remote_command: Resolve<'_>) -> 
 pub fn candidates(
     names: &[String],
     cfg: &Config,
+    need_dispatch: bool,
     remote_command: Resolve<'_>,
     mark: &dyn Fn(&str) -> Option<String>,
     probe: &mut dyn FnMut(&str) -> Probe,
@@ -113,10 +114,11 @@ pub fn candidates(
         .iter()
         .map(|n| {
             let set = cfg.ssh_host(n);
-            let probe = match (not_contacted(n, &set, remote_command), mark(n)) {
-                (Some(why), _) => Probe::Excluded(why),
-                (None, Some(m)) => Probe::Excluded(m),
-                (None, None) => probe(n),
+            let probe = match (not_contacted(n, &set, remote_command), need_dispatch && !set.dispatch, mark(n)) {
+                (Some(why), _, _) => Probe::Excluded(why),
+                (None, true, _) => Probe::Excluded(NOT_A_DISPATCH_HOST.into()),
+                (None, false, Some(m)) => Probe::Excluded(m),
+                (None, false, None) => probe(n),
             };
             Candidate { name: n.clone(), priority: set.priority, max_workers: set.max_workers, probe }
         })
@@ -129,6 +131,7 @@ pub struct Plan<'a> {
     pub base: &'a str,
     pub dry_run: bool,
     pub session: Option<&'a str>,
+    pub auto: bool,
     pub now: u64,
     pub remote_command: Resolve<'a>,
 }
@@ -157,7 +160,7 @@ pub fn run(
             }
             p
         };
-        choose(candidates(plan.names, cfg, plan.remote_command, &|h| marked.get(h).cloned(), &mut probe))
+        choose(candidates(plan.names, cfg, plan.auto, plan.remote_command, &|h| marked.get(h).cloned(), &mut probe))
     };
     let line = decision.line();
     match decision.chosen() {
@@ -192,7 +195,7 @@ pub fn real_resolve(host: &str) -> bool {
 }
 
 pub fn dispatch(
-    names: &[String],
+    names: Option<&[String]>,
     repo: Option<&str>,
     base: Option<&str>,
     dry_run: bool,
@@ -211,9 +214,25 @@ pub fn dispatch(
         return (format!("{base}: not a branch or commit"), 1);
     }
     let session = std::env::var(haetty_proto::product::SESSION_ENV).ok().filter(|s| !s.is_empty());
+    let auto = names.is_none();
+    let names: Vec<String> = match names {
+        Some(n) => n.to_vec(),
+        None => cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect(),
+    };
+    if names.is_empty() {
+        return ("haetty dispatch: no host has ssh-host.NAME.daemon = yes and ssh-host.NAME.dispatch = yes".into(), 1);
+    }
     let now = crate::app::now_ms();
-    let plan =
-        Plan { names, repo: &repo, base, dry_run, session: session.as_deref(), now, remote_command: &real_resolve };
+    let plan = Plan {
+        names: &names,
+        repo: &repo,
+        base,
+        dry_run,
+        session: session.as_deref(),
+        auto,
+        now,
+        remote_command: &real_resolve,
+    };
     let path = dispatchstate::file();
     let mut state = dispatchstate::load_noting(&path, &mut |m| eprintln!("haetty dispatch: {m}"));
     let mut ops = vec![];
@@ -320,7 +339,7 @@ mod tests {
         };
         let mark = |h: &str| (h == "marked").then(|| "not now (a worker did not start: t7)".to_string());
         let names: Vec<String> = ["yes", "marked", "no", "nowhere", "-x"].iter().map(|s| s.to_string()).collect();
-        let list = candidates(&names, &cfg, &no_remote_command, &mark, &mut probe);
+        let list = candidates(&names, &cfg, false, &no_remote_command, &mark, &mut probe);
         assert_eq!(*contacted.borrow(), ["yes"]);
         assert!(matches!(&list[1].probe, Probe::Excluded(w) if w.starts_with("not now")));
         for i in [2, 3] {
@@ -343,7 +362,7 @@ mod tests {
             Probe::Excluded("x".into())
         };
         let names = vec!["b".to_string(), "a".to_string()];
-        candidates(&names, &cfg, &no_remote_command, &|_| None, &mut probe);
+        candidates(&names, &cfg, false, &no_remote_command, &|_| None, &mut probe);
         assert_eq!(*order.borrow(), ["b", "a"]);
     }
 
@@ -408,7 +427,16 @@ mod tests {
     }
 
     fn plan<'a>(names: &'a [String], dry_run: bool, session: Option<&'a str>, now: u64) -> Plan<'a> {
-        Plan { names, repo: "~/r", base: "HEAD", dry_run, session, now, remote_command: &no_remote_command }
+        Plan {
+            names,
+            repo: "~/r",
+            base: "HEAD",
+            dry_run,
+            session,
+            auto: false,
+            now,
+            remote_command: &no_remote_command,
+        }
     }
 
     fn names(list: &[&str]) -> Vec<String> {
@@ -626,6 +654,26 @@ mod tests {
         assert!(finish(&path, false, &ops) || ops.iter().all(|o| matches!(o, Op::Judged { .. })));
         assert_eq!(dispatchstate::load_at(&path).mark_text("pauli"), None);
         haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auto_asks_only_the_hosts_that_say_dispatch_yes_and_names_the_others() {
+        let mut cfg = Config::default();
+        cfg.apply_file(
+            "ssh-host.pauli.daemon = yes\nssh-host.pauli.dispatch = yes\nssh-host.hpc1.daemon = yes\n\
+             ssh-host.dirac.dispatch = yes\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        let n = names(&["dirac", "hpc1", "pauli"]);
+        let asked = std::cell::RefCell::new(vec![]);
+        let mut p = plan(&n, true, None, 0);
+        p.auto = true;
+        let ((text, code), _) = go(&p, &cfg, &mut State::default(), &asked, &report(WORKING), &mut nothing_starts);
+        assert_eq!(code, 0);
+        assert_eq!(*asked.borrow(), ["pauli"], "hpc1 has no dispatch = yes and dirac no daemon = yes");
+        assert!(text.starts_with("chose pauli: 1 worker, load 0.2; "), "{text}");
+        assert!(text.contains("hpc1: not a dispatch host") && !text.contains("hpc1: excluded"), "{text}");
+        assert!(text.contains("dirac: excluded ("), "{text}");
     }
 
     #[test]

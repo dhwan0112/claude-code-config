@@ -18,7 +18,7 @@ pub const ASK_TIMEOUT: u64 = 110;
 
 pub const ASK_USAGE: &str = "usage: haetty ask [--to [HOST:]SESSION|TASK] [--timeout SECONDS] QUESTION";
 pub const HANDOFF_USAGE: &str =
-    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST] [--repo DIR] [--dry-run]";
+    "usage: haetty handoff [--to new-tab|new-window|worktree] [--model MODEL] [--summary FILE] [--host HOST|any:HOST,HOST|auto] [--repo DIR] [--dry-run]";
 
 #[derive(Debug, PartialEq)]
 pub enum Send {
@@ -480,7 +480,7 @@ fn command_word(path: &str) -> String {
 
 fn handoff_inner(h: &Handoff) -> Result<String, String> {
     if let (true, Some(pool)) = (h.dry_run, h.host.as_deref().and_then(crate::dispatch::pool)) {
-        let (out, code) = crate::hostrun::handoff_dry_run(h, &pool);
+        let (out, code) = crate::hostrun::handoff_dry_run(h, pool.as_deref());
         return if code == 0 { Ok(out) } else { Err(out) };
     }
     if let (Some(host), Some(summary)) = (&h.host, &h.summary) {
@@ -714,6 +714,8 @@ mod tests {
         let h = parse_handoff(&v(&["--host", "any:pauli,dirac", "--dry-run", "--to", "worktree"])).unwrap();
         assert_eq!((h.host.as_deref(), h.dry_run, h.to), (Some("any:pauli,dirac"), true, Where::Worktree));
         assert!(parse_handoff(&v(&["--host", "pauli"])).is_ok());
+        let auto = parse_handoff(&v(&["--host", "auto", "--dry-run"])).unwrap();
+        assert_eq!(auto.host.as_deref(), Some("auto"));
         for bad in [
             &["--dry-run"][..],
             &["--host", "pauli", "--dry-run"],

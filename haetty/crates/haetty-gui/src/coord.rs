@@ -216,7 +216,7 @@ pub struct NewTask {
 }
 
 pub const TASK_USAGE: &str = "usage: haetty task new --title TEXT [--brief FILE|-] [--scope TEXT] [--related TEXT] \
-     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST] [--dry-run] [--json]";
+     [--model MODEL] [--effort LEVEL] [--repo DIR] [--base BRANCH] [--host HOST|any:HOST,HOST|auto] [--dry-run] [--json]";
 
 pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
     let Some((first, rest)) = args.split_first() else { return Err(TASK_USAGE.into()) };
@@ -255,7 +255,7 @@ pub fn parse_task(args: &[String]) -> Result<NewTask, String> {
         return Err(format!("a task needs --title\n{TASK_USAGE}"));
     }
     if n.dry_run && !n.host.as_deref().is_some_and(crate::dispatch::chooses) {
-        return Err(format!("--dry-run needs --host any:HOST,HOST\n{TASK_USAGE}"));
+        return Err(format!("--dry-run needs --host any:HOST,HOST or --host auto\n{TASK_USAGE}"));
     }
     Ok(n)
 }
@@ -531,6 +531,8 @@ mod tests {
         let n = parse_task(&v(&["new", "--title", "x", "--host", "any:pauli,dirac", "--dry-run"])).unwrap();
         assert_eq!((n.host.as_deref(), n.dry_run), (Some("any:pauli,dirac"), true));
         assert!(parse_task(&v(&["new", "--title", "x", "--host", "pauli"])).is_ok());
+        let auto = parse_task(&v(&["new", "--title", "x", "--host", "auto", "--dry-run"])).unwrap();
+        assert_eq!((auto.host.as_deref(), auto.dry_run), (Some("auto"), true));
         for bad in [
             &["--dry-run"][..],
             &["--host", "pauli", "--dry-run"],
