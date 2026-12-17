@@ -14,11 +14,11 @@ switch ($Mode) {
   default { Start-Sleep 100000 }
 }
 '@ | Set-Content -Path "$W\tab.ps1" -Encoding utf8
-"Write-Host `"worker in `$PWD`"; Start-Sleep 3" | Set-Content -Path "$W\worker.ps1" -Encoding utf8
+"Write-Host `"worker in `$PWD`"; Start-Sleep 3" | Set-Content -Path "$W\fake.ps1" -Encoding utf8
 $SoakLimit = if ($Limit -gt 0) { $Limit } elseif ($Dur -ge 3600) { 800000 } else { 160000 }
 $SoakSample = if ($SampleS -gt 0) { $SampleS } elseif ($Dur -ge 3600) { 300 } else { 30 }
 function Theme([string]$name) {
-    "theme = $name`nscrollback-limit = $SoakLimit`nworker-command = $W\bin\claude.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $W\worker.ps1" | Set-Content "$W\cfg\config" -Encoding utf8
+    "theme = $name`nscrollback-limit = $SoakLimit`nworker-command = $W\bin\claude.exe" | Set-Content "$W\cfg\config" -Encoding utf8
 }
 Theme "IBM 5153 CGA"
 $tabArgs = @("-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "$W\tab.ps1", "-Mode")
