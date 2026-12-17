@@ -14,6 +14,7 @@ const MAX_DEPTH: usize = 128;
 
 impl Json {
     pub fn parse(text: &str) -> Result<Json, String> {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut p = Parser { s: text.as_bytes(), i: 0 };
         p.ws();
         let v = p.value(0)?;
@@ -317,6 +318,17 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_leading_byte_order_mark_is_accepted() {
+        let t = r#"{"a":[1,2],"b":"x"}"#;
+        let with = format!("\u{feff}{t}");
+        assert_eq!(with.as_bytes()[..3], [0xEF, 0xBB, 0xBF]);
+        assert_eq!(Json::parse(&with).unwrap(), Json::parse(t).unwrap());
+        assert_eq!(Json::parse(&format!("\u{feff}  {t}\n")).unwrap(), Json::parse(t).unwrap());
+        assert!(Json::parse("\u{feff}").is_err());
+        assert!(Json::parse(&format!("\u{feff}\u{feff}{t}")).is_err());
+    }
 
     #[test]
     fn parses_and_writes_back() {
