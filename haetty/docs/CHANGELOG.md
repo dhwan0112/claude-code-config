@@ -17,6 +17,12 @@
   `remote-messages.ps1` (not yet run in a window). Known problems: the git hooks wait forever in Git Bash (no
   `flock`); the fix is on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
 
+## After 0.10.0: the Windows icon's black background (2026-12-17)
+
+- **Windows only:** the icon of `haetty.exe` and its window has a black background (`#000000`, was `#23140E`); the
+  bar, the `>` and the underscore are as before. Linux's icon is unchanged. Windows: unverified (the `.ico` was built
+  on kramers and its eight entries read back; not looked at on a Windows desktop).
+
 ## After 0.10.0: P9 (2026-12-16)
 
 - **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while
