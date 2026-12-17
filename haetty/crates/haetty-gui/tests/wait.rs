@@ -153,11 +153,25 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
 }
 
 #[cfg(unix)]
+fn fake_claude(dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
+    use std::os::unix::fs::PermissionsExt;
+    let bin_dir = dir.join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let claude = bin_dir.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\necho fake-claude-ready\ncat > /dev/null\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    spec(claude.to_str().unwrap(), &[])
+}
+
+#[cfg(windows)]
+fn fake_claude(_dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
+    spec("cmd", &["/c", "echo fake-claude-ready& ping -n 120 127.0.0.1 > nul"])
+}
+
 #[test]
 fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
     use haetty_proto::wire::{ClientMsg, Secret};
     use haetty_proto::{Client, Role};
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let dir = haetty_testkit::run_dir("wait-cli-events");
@@ -167,12 +181,7 @@ fn a_turn_end_and_a_permission_ask_end_the_event_waits() {
     let mut d = daemon(&dir, &ep);
     let c = connect(&ep, "test-control");
 
-    let bin_dir = dir.join("bin");
-    std::fs::create_dir_all(&bin_dir).unwrap();
-    let claude = bin_dir.join("claude");
-    std::fs::write(&claude, "#!/bin/sh\necho fake-claude-ready\ncat > /dev/null\n").unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let mut s = spec(claude.to_str().unwrap(), &[]);
+    let mut s = fake_claude(&dir);
     s.claude_integration = true;
     let id = c.create(s).unwrap();
     c.set_observable(&id, true).unwrap();

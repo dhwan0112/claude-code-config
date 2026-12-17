@@ -369,6 +369,7 @@ function Invoke-WindowHalf {
         if (Wait-Until { (Log-Count "remote test-p: ssh asks a question on the tab's line") -ge 1 } 40000) { Ok "window: the passphrase question waits on the tab's line" } else { Bad "window: question" (Log-Lines 'remote') }
         Snap "passphrase"
         Send-Text $script:Passphrase; Keys "{ENTER}"
+        Snap "passphrase-sent" 1500
         if (Wait-Until { (Log-Count 'remote test-p: connected') -ge 1 } 60000) { Ok "window: the typed answer logged in: $(Log-Lines 'remote test-p: connected')" } else { Bad "window: login" (Log-Lines 'remote') }
         Write-Host "INFO window: test-p's own tab: $(Log-Lines 'remote test-p: tab') (test-p's login is the fixture's POSIX shell on a Windows remote daemon: its tab's /bin/sh cannot start there)"
         $logs = @("$W\gui.log") + @(Get-ChildItem "$W\state", "$($S.Dir)\rstate" -Filter *.log -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })

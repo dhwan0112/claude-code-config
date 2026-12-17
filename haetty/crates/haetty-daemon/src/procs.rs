@@ -287,6 +287,54 @@ mod sys {
 
     use super::{Proc, Sig};
 
+    const MAX_COMMAND: usize = 4096;
+    const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtQueryInformationProcess(
+            process: windows_sys::Win32::Foundation::HANDLE,
+            class: u32,
+            info: *mut std::ffi::c_void,
+            length: u32,
+            returned: *mut u32,
+        ) -> i32;
+    }
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *const u16,
+    }
+
+    fn command_of(h: windows_sys::Win32::Foundation::HANDLE) -> Option<String> {
+        let mut size = (size_of::<UnicodeString>() + 2 * MAX_COMMAND) as u32;
+        for _ in 0..2 {
+            let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+            let mut got = 0u32;
+            let status = unsafe {
+                NtQueryInformationProcess(h, PROCESS_COMMAND_LINE_INFORMATION, buf.as_mut_ptr().cast(), size, &mut got)
+            };
+            if status < 0 && got > size {
+                size = got;
+                continue;
+            }
+            if status < 0 {
+                return None;
+            }
+            let us = unsafe { &*buf.as_ptr().cast::<UnicodeString>() };
+            if us.buffer.is_null() || us.length == 0 {
+                return None;
+            }
+            let units = (us.length as usize / 2).min(MAX_COMMAND);
+            let wide = unsafe { std::slice::from_raw_parts(us.buffer, units) };
+            let s = String::from_utf16_lossy(wide);
+            return Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        }
+        None
+    }
+
     fn ticks(t: FILETIME) -> u64 {
         (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
     }
@@ -342,17 +390,18 @@ mod sys {
         out
     }
 
-    pub fn list(root: u32, _session: &str, _commands: bool, daemon: u32) -> Vec<Proc> {
+    pub fn list(root: u32, _session: &str, commands: bool, daemon: u32) -> Vec<Proc> {
         let Some(ids) = haetty_pty::job_processes(root) else { return Vec::new() };
         let names = entries();
         let mut out = Vec::new();
         for pid in ids.into_iter().filter(|p| *p != daemon) {
             let Some((t, h)) = times_of(pid, 0) else { continue };
             let rss_kb = working_set_kb(h);
+            let command = if commands { command_of(h) } else { None };
             unsafe { CloseHandle(h) };
             let (ppid, name) =
                 names.iter().find(|(p, _, _)| *p == pid).map(|(_, pp, n)| (*pp, n.clone())).unwrap_or_default();
-            out.push(Proc { pid, ppid, start: t.start, name, command: None, cpu_ms: t.cpu_ms, rss_kb, left: false });
+            out.push(Proc { pid, ppid, start: t.start, name, command, cpu_ms: t.cpu_ms, rss_kb, left: false });
         }
         out.sort_by_key(|p| p.pid);
         out

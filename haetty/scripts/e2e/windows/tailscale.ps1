@@ -351,7 +351,9 @@ public static class OscSsh {
     reader.Start();
     reader.Join(3000);
     byte[] reply; lock (got) { reply = got.ToArray(); }
-    File.WriteAllBytes(Path.Combine(D, "reply-" + File.ReadAllText(Path.Combine(D, "mode")).Trim()), reply);
+    string mode = File.ReadAllText(Path.Combine(D, "mode")).Trim();
+    File.WriteAllBytes(Path.Combine(D, "reply-" + mode), reply);
+    for (int k = 0; k < 100 && !File.Exists(Path.Combine(D, "go-" + mode)); k++) Thread.Sleep(100);
     byte[] rest = Encoding.ASCII.GetBytes("remote$ claude\r\n\u001b]7501;state=blocked:kind=permission:msg=dHJ1c3QgdGhpcyBmb2xkZXI=\u001b\\");
     output.Write(rest, 0, rest.Length); output.Flush();
     Thread.Sleep(600000);
@@ -371,6 +373,8 @@ public static class OscSsh {
             Assert-Isolated @{} $W
             Open-Gui 120 30 "--" @("ssh", "-t", "--", "far") $W
             [void](Wait-Until { (Test-Path -LiteralPath "$S\reply-$mode") -and (Get-Item -LiteralPath "$S\reply-$mode").Length -gt 0 } 10000)
+            [void](Wait-Until { (Log-Count 'tab 1 = session') -ge 1 } 10000)
+            [IO.File]::WriteAllText("$S\go-$mode", "")
             $reply = if (Test-Path -LiteralPath "$S\reply-$mode") { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$S\reply-$mode")) -replace "`e", '^[' } else { "" }
             if ($mode -eq "on") {
                 if ($reply -match '^\^\[\]7501;\?\^\[\\\^\[\[\?.*c$') { Ok "window: program-status on: the probe answered before DA1" } else { Bad "window: probe on" $reply }
@@ -381,7 +385,7 @@ public static class OscSsh {
                 Start-Sleep 1
                 if (-not (Log-Count 'program status')) { Ok "window: off: no record taken" } else { Bad "window: status off" (& $log 'program status') }
             }
-        } catch { Script-Error $_ } finally { Stop-All }
+        } catch { Script-Error $_ } finally { Stop-All; Copy-Item -LiteralPath "$W\gui.log" "$W\gui-$mode.log" -ErrorAction SilentlyContinue }
     }
 }
 if ($Window) { Invoke-WindowHalf }

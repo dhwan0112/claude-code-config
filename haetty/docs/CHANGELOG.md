@@ -71,7 +71,26 @@ remote daemon together with the windows.
 - **`haetty fleet [--json]` and the MCP tool `fleet`** (read only): the same rows, observable tabs only, no command
   lines. Other machines come from the last list the window got, with `as_of`; the window keeps them in
   `fleet-on-HOST.json` in its state folder.
-- Windows: unverified (reference frames and the e2e twin are on the PW list).
+- Windows: checked in a window on 2026-12-17 (PW6, `docs/history/2026-12-17-pw6.md`): `fleet.ps1` (32 of 32, a
+  remote over the test sshd) and the four `fleet-*` reference frames. The same run checked 0.10.0's Windows items
+  that were unverified: the window halves of `ssh.ps1`, `tailscale.ps1` (OSC 7501 marks through ConPTY) and
+  `remote.ps1`, TM's Processes screen (`processes.ps1`), `update.ps1`, the fake Claude Code runs and the new
+  reference frames. Still unverified on Windows: real devices and a real Claude Code, R7's `--host` against a Linux
+  remote, the one-hour soak, a display scale other than 100 %.
+
+## After 0.10.0: Windows catch-up (2026-12-17, branch `windows/2026-12-17-wc`)
+
+The Windows PC's session compared Windows with Linux and caught up what it could
+(`docs/history/2026-12-17-pw6.md`, "Windows against Linux").
+- **Processes on Windows show command lines.** The Processes screen and `haetty ps` give a window that controls the
+  tab each process's command line, as on Linux (cut at 4096 characters; never to an observing client, never logged).
+  Until now Windows showed the name only.
+- **`haetty wait pid` on Windows holds the process from the start of the wait**, so a process ID reused during the
+  wait no longer makes it run to its timeout. The same holds for the updater's wait for the old daemon. A process
+  that may not be opened (another user's, an elevated one) is still looked up by ID (README "Known limits").
+- Tests that ran on Unix only now also run on Windows: `haetty wait` for an event, `haetty mcp install`, and the
+  process list (`tests/procs_windows.rs`, the twin of `tests/procs.rs`).
+- Linux: unchanged in behaviour (`PidWatch` falls back to the old check).
 
 ## 0.10.0 (2026-12-14; published 2026-12-17)
 

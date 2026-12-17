@@ -47,35 +47,32 @@ Stages:
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12); the next branch is `windows/<date>-pw6`.
-  Details, commands, decisions: [history/2026-12-06-pw5.md](history/2026-12-06-pw5.md).
-  - **The one-hour soak** (`windows-catchup.ps1 -Only soak-ghostty -SoakMinutes 60`): owed for the session job
-    object (`28f3108`), `3cf5291`, the batch-file command line (`1d46e12`) and a remote tab's `ssh.exe` console
-    (`19e1141`).
-  - Never run in a window: the `-Window` halves of `ssh.ps1`, `tailscale.ps1` (OSC 7501 through ConPTY) and
-    `remote.ps1`; `real-runs.ps1` (the editor server, Ctrl+C in a proxied tab, `haetty mcp`, an npm `claude.cmd`
-    worker; `-Real` is the person's decision); the catch-up on a build of the final tip; a display scale other than
-    100 %; `handoff --to new-window`'s own flag; a real night of `tools/overnight-soak.ps1`; a soak's `band:`
-    grid against `status --json`'s.
-  - The session browser's empty first open (R3; `sessions.ps1`'s `open`): fixed by R4 (0.9.0); run `-Only sessions` again.
-  - R4·R5 (2026-12-12): reference frame `sessions-hosts-overlay` (new); `haetty remote install` from a Windows window
-    (its ssh now without a console window, as `remote check`'s: no passphrase question there).
-  - R6 (2026-12-12): `scripts/e2e/bridge-measure.sh`'s figures from Windows (a Windows remote, a Windows client) into
-    its record; its relay and `attach` example need a named-pipe endpoint there.
-  - R7 (2026-12-12): reference frame `workers-host` (new); `task new --host`, `handoff --host`, `wait worker --host`
-    and "New task on host…" use `ssh.exe` and a POSIX shell on the remote only: check them against a Linux remote.
-  - TS (2026-12-13, window side): reference frames `remote-tab-ts`, `remote-tab-refused`, `remote-tab-update`,
-    `hosts-ts-row` (new). The window's tailnet way is plain TCP and builds here; check it from a Windows window to a
-    Linux remote with `tailnet-listen = on` (Enter on a device row: the tab, its `ts` mark, the refusal line, the
-    ssh bridge after a refusal, a reopened tab set, sleep and wake). The remote side's listener, its LocalAPI named
-    pipe, the Wintun address, the firewall prompt and the Task Scheduler entry are the daemon side's PW items
-    ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
-  - TM (2026-12-14): reference frames `processes-list`, `processes-term`, `processes-refused`, `processes-sidebar`
-    (new). In a cmd tab, Ctrl+Shift+K lists the session's job processes. `x` on a child shows `NAME (PID) ended at
-    once (TerminateProcess)` and it is gone at the next read; `x` on the `top` row sends nothing. The last line says
-    every process in the job is listed. Esc closes, and nothing is read afterwards. Also: `procs.rs`'s job-object reader,
-    `haetty ps`, a Windows twin of `scripts/e2e/processes.sh`.
-  - FL: frames `fleet-list`, `fleet-waiting`, `fleet-as-of`, `fleet-folded`, see [its record](history/2026-12-16-fl.md).
+  `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12). PW6 (2026-12-17) pushed
+  `windows/2026-12-17-pw6` (the fourteen frames, the twins `processes`, `fleet`, `links`, `themes`, `remap`,
+  `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in;
+  GATE fail=0, 715 tests at `6085e05`); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
+  [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
+  - Ran in a window on 2026-12-17 (build of `4b6872b`), all passing after script fixes: the `-Window` halves of
+    `ssh.ps1`, `tailscale.ps1` (OSC 7501 through ConPTY) and `remote.ps1`; `real-runs.ps1` without `-Real` (the
+    editor server, Ctrl+C in a proxied tab, `haetty mcp`, an npm `claude.cmd` worker); `sessions.ps1` (R3's first
+    open); `update.ps1`; `processes.ps1` (TM) and `fleet.ps1` (FL); the two ten-minute soaks. The sixty-minute soak and `processes.ps1` on the wc build did not
+    run: the screen saver held the desk (no window can come to the front then)
+  - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
+    under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
+    check of it either); a real night of `tools/overnight-soak.ps1`; a soak's `band:` grid against `status
+    --json`'s.
+  - R6: `bridge-measure.ps1` (PW6) gives R6's figures on Windows: the bridge adds 0.1 ms, the delay target holds at
+    20, 40 and 80 ms and missed at 10 ms in one of two passes; the idle loads match Linux (decision 19 holds); still to
+    check: a real Linux remote from a Windows window, and `-Runs 3`
+  - R4·R5, R7, TS: their frames are recorded (PW6); still to check from a Windows window against a real Linux
+    remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
+    host…" (they use `ssh.exe` and a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`
+    (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
+    set, sleep and wake). The remote side's listener, its LocalAPI named pipe, the Wintun address, the firewall
+    prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+  - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
+    lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
+  - Decisions: `waiting-for-person.md` items 8 (eight Windows choices) and 9 (a notification when unfocused).
   - R8: frames `message-log-remote`, `palette-message-hosts`; relay over named pipes; PowerShell e2e twin.
   - AD: frames `dispatch-log`, `dispatch-palette`, `fleet-not-now`.
   - P9: frame `sidebar-narrow`.
