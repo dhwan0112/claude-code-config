@@ -286,7 +286,9 @@ if (-not $NoShortcut) {
     New-Item -ItemType Directory -Force (Split-Path $lnk) | Out-Null
     $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
     $s.TargetPath = $exe; $s.WorkingDirectory = "%USERPROFILE%"; $s.Description = "haetty"; $s.Save()
-    "Start menu: $lnk -> $exe"
+    . (Join-Path $PSScriptRoot "windows-shortcut.ps1")
+    Set-HaettyShortcutAppId $lnk "io.github.dhwan0112.haetty"
+    "Start menu: $lnk -> $exe (AppUserModelID $(Get-HaettyShortcutAppId $lnk))"
 }
 $userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
 if (($userPath -split ';') -notcontains $Current) {

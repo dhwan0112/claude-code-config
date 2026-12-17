@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory, Position = 0)][string]$Ref1,
-    [Parameter(Mandatory, Position = 1)][string]$Ref2
+    [Parameter(Mandatory, Position = 1)][string]$Ref2,
+    [string]$TargetDir
 )
 . (Join-Path $PSScriptRoot "..\scripts\test-guard.ps1")
 foreach ($h in (Join-Path $PSScriptRoot "heavy.ps1")) { if (Test-Path $h) { . $h; break } }
@@ -14,6 +15,7 @@ $script:pass = 0; $script:fail = 0
 function Ok([string]$m) { $script:pass++; "PASS $m" }
 function Bad([string]$m, [string]$why) { $script:fail++; "FAIL ${m}: $why" }
 function Inst([string[]]$a) {
+    if ($TargetDir) { $a = @("-TargetDir", $TargetDir) + $a }
     $out = & pwsh -NoProfile -ExecutionPolicy Bypass -File $inst @a 2>&1 | Out-String
     @{ rc = $LASTEXITCODE; out = $out }
 }
@@ -83,6 +85,9 @@ try {
     $lnk = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\haetty.lnk"
     $t = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
     if ($t -eq (Join-Path $Cur "haetty.exe")) { Ok "Start menu shortcut -> current\haetty.exe" } else { Bad "shortcut" $t }
+    . (Join-Path $PSScriptRoot "windows-shortcut.ps1")
+    $id = Get-HaettyShortcutAppId $lnk
+    if ($id -eq "io.github.dhwan0112.haetty") { Ok "Start menu shortcut carries the window's AppUserModelID ($id)" } else { Bad "shortcut AppUserModelID" "[$id]" }
     if ($r1.out -match "PATH: not changed") { Ok "user PATH left alone in a test" } else { Bad "PATH" $r1.out }
     $rule = "Edit(//" + ($Root.Substring(0, 1).ToLower()) + "/" + ($Root.Substring(3) -replace '\\', '/') + "/**)"
     if ($r1.out.Contains($rule) -and $r1.out -match "blockWritesOutsideWorkingDirectories") { Ok "printed suggestion with $rule" } else { Bad "suggestion" "no $rule" }

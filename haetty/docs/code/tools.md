@@ -335,6 +335,11 @@ Layout (written by `haetty install-layout` when the built `haetty.exe` has it, e
                                       (PATH, the Start menu shortcut, a taskbar pin all use current\haetty.exe)
 ```
 
+- The Start menu shortcut `haetty.lnk` carries the stable window's AppUserModelID (`System.AppUserModel.ID` =
+  `io.github.dhwan0112.haetty`, `product::app_id()` of the stable instance; `tools/windows-shortcut.ps1`), so Windows
+  ties a haetty window to the shortcut and not to whichever program it last saw with that id. The id in the script
+  is held equal to `product::APP_ID` by `product::tests::the_windows_installer_gives_the_start_menu_shortcut_the_stable_windows_app_id`.
+
 - `<version>` = `<crate version>-<12-digit commit>`. Older versions stay; rollback = `-Activate VERSION` (re-points the junction; removing it never touches its target).
 - Nothing running is stopped: an open stable haetty keeps its version until all its windows are closed and its daemon has exited. The worktree is removed after the build; the cargo cache is kept.
 - Test isolation: with `HAETTY_TEST_TMP` or `HAETTY_RUN` set, every path written must lie in the test run directory (`scripts/test-guard.ps1`; the worktree goes there too), and the user PATH is never changed. A real prefix is refused before building anything.
@@ -718,7 +723,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-hooks.sh
 
 Self-test of `install-stable.ps1` (Windows). Installs two commits under a prefix inside the test run directory (never the real `%LOCALAPPDATA%`; `APPDATA`, for the Start menu shortcut, points into the run too). Checks:
 
-- the read-only files (`haetty-headless.exe` among them), the `current` junction, `--version`, the shortcut;
+- the read-only files (`haetty-headless.exe` among them), the `current` junction, `--version`, the shortcut and its
+  AppUserModelID;
 - rollback, reinstall (only activates);
 - that the user PATH and the real install folder are untouched;
 - that a real prefix is refused before anything is built;
@@ -726,7 +732,11 @@ Self-test of `install-stable.ps1` (Windows). Installs two commits under a prefix
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-stable.ps1 REF1 REF2 -TargetDir DIR
 ```
+
+- `-TargetDir DIR` is passed to every install: a cargo cache of the test's own. Use it while a program built in the
+  default cache (`target-win\stable-install`) runs, so no build of the test writes over a file in use.
 
 - Takes a heavy slot (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together.
 
@@ -851,6 +861,13 @@ It:
 - Isolation: every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `$env:PUBLIC\haetty-test`; `test-guard.ps1`); `LOCALAPPDATA` and `APPDATA` of the scripts point into `-OutDir\profile`, so the real profile is never touched. The computer is kept awake and the screen on while it runs.
 - `-DryRun`: nothing is built, started or sent: the scripts are parsed, the files and tools are checked and the plan is printed.
 - Exit code: 0, or 1 when the dry run found a problem, 2 when started from Claude Code.
+
+### `tools/windows-shortcut.ps1`
+
+Dot-sourced. `Set-HaettyShortcutAppId PATH ID` writes a shortcut's `System.AppUserModel.ID` (the shell's property
+store, `SHGetPropertyStoreFromParsingName` read-write, C# through `Add-Type`); `Get-HaettyShortcutAppId PATH` reads
+it (`$null` when there is none). Works in PowerShell 7 and Windows PowerShell 5.1. Used by `install-stable.ps1` and
+`test-install-stable.ps1`.
 
 ### `tools/windows-env.ps1`
 

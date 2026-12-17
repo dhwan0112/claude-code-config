@@ -11,6 +11,8 @@
 - **Windows: a window started in the system folder opens its first tab in the home folder** (`%USERPROFILE%`), not
   `C:\Windows\System32`.
 - **A tab's `PATH` gets each entry once, in its first place** (Windows: without ASCII case and a trailing `\`).
+- **Windows: the Start menu shortcut carries the window's AppUserModelID** (`install-stable.ps1`), so the taskbar and
+  Start tie a haetty window to the shortcut and not to another program they saw with the same id.
 - Windows: verified by unit and integration tests on the Windows PC; not in a window. Linux: unverified (kramers'
   merge). Record: `docs/history/2026-12-17-windows-install.md`.
 
