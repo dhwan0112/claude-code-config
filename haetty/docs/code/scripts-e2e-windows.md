@@ -97,6 +97,32 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File diff.ps1 -Exe C:\..
 - Not ported: the themes' frame dumps.
 - Exit code 2 also when the window lost the front or somebody typed.
 
+### `scripts/e2e/windows/dispatch.ps1`
+
+`task new --host any:A,B|auto` (stage AD) through a real sshd on Windows: the Linux `dispatch.sh`, check for check,
+on the test sshd of `sshd.ps1`. No window, no key.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
+pwsh -NoProfile -File scripts\e2e\windows\dispatch.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+```
+
+- One fixture serves the hosts `test-a` and `test-b` through forced-login keys that set each host's own pipe, state
+  and config folder (the first checks prove it); `test-bad` is a key the sshd refuses, `test-n` a host without
+  `daemon = yes`. The remote `haetty` is a POSIX wrapper that answers `fleet --json --self` from a canned file when
+  there is one, else runs the copied build; `haetty-headless.exe` must lie beside `-Exe`.
+- A recording `ssh.exe` (compiled with Windows PowerShell 5.1's `Add-Type`) stands first on the client's `PATH`,
+  writes its arguments and runs Windows' own ssh.exe: the probes are seen to use `-oBatchMode=yes` and a connect
+  timeout, and the `daemon = no` host is never contacted.
+- Checks: the ranking (workers, load per CPU, memory under 1 GiB, name, priority, `max-workers`, unknown load last),
+  refusals with every reason, `--host auto`, `--dry-run` writing nothing, a real start on the chosen host with the
+  record there only, the state file, the "not now" mark after 10 minutes and `haetty hosts --dispatch-again`, and last
+  the copied build's own `fleet --json --self` answering with a known load on the Windows remote.
+- The remote daemons are started by the script (the bridge is not used) and stopped by PID and start time; a daemon
+  with no session leaves after 10 s by itself, so the script starts a host's daemon again before a step that needs
+  it. Afterwards no process of the fixture is left and none showed a window.
+- Exit code: the number of failed checks. Without Git for Windows' sshd.exe it says so and passes nothing.
+
 ### `scripts/e2e/windows/focus-probe.ps1`
 
 Can this session bring a haetty window to the foreground? (Stage W1: the night runs of 2026-11-10 and 11-11 stopped at their first focus check; this is that check alone, with `lib.ps1`'s DIAG lines around it.)

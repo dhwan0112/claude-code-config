@@ -38,6 +38,7 @@ $items = @(
     @{ name = "connections"; script = "connections.ps1"; args = @("-Exe", $exe) },
     @{ name = "processes"; script = "processes.ps1"; args = @("-Exe", $exe) },
     @{ name = "fleet"; script = "fleet.ps1"; args = @("-Exe", $exe) },
+    @{ name = "dispatch"; script = "dispatch.ps1"; args = @("-Exe", $exe) },
     @{ name = "links"; script = "links.ps1"; args = @("-Exe", $exe) },
     @{ name = "themes"; script = "themes.ps1"; args = @("-Exe", $exe) },
     @{ name = "remap"; script = "remap.ps1"; args = @("-Exe", $exe) },
