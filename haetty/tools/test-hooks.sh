@@ -8,6 +8,7 @@ cat > "$HAETTY_RUN/fake/cargo" << 'EOF'
 #!/usr/bin/env bash
 echo "cargo $*" >> "$FAKE_LOG"
 [ -z "${GIT_DIR:-}${GIT_WORK_TREE:-}${GIT_INDEX_FILE:-}" ] || echo "cargo saw git variables" >> "$FAKE_LOG"
+[ -z "${CARGO_BUILD_TARGET:-}" ] || echo "cargo target $CARGO_BUILD_TARGET" >> "$FAKE_LOG"
 case "$1:${FAKE_FAIL:-}" in
   fmt:fmt) echo "Diff in src/lib.rs"; exit 1 ;;
   clippy:clippy) echo "warning: unused variable: \`x\`" ;;
@@ -20,6 +21,7 @@ EOF
 printf '#!/usr/bin/env bash\necho "shellcheck $*" >> "$FAKE_LOG"\nexit "${FAKE_SC_RC:-0}"\n' > "$HAETTY_RUN/fake/shellcheck"
 chmod +x "$HAETTY_RUN/fake/cargo" "$HAETTY_RUN/fake/shellcheck"
 export PATH=$HAETTY_RUN/fake:$PATH
+case "$(uname -s)" in MINGW* | MSYS*) export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=fake ;; esac
 remote=$HAETTY_RUN/remote.git r=$HAETTY_RUN/repo
 git init -q --bare "$remote"
 git init -q -b main "$r"
@@ -150,5 +152,30 @@ git -C "$tw" tag -a v-wt -m "wt"
 tagpush pushed "an annotated tag of a commit made in the worktree" "$tw" v-wt X=1
 logs "the build ran for it" "cargo build --workspace --all-targets"
 nolog "the push's cargo got none of git's hook variables" "cargo saw git variables"
+case "$(uname -s)" in
+  MINGW* | MSYS*)
+    printf 'fn main() { let _x = 9; }\n' > "$r/haetty/src/main.rs"; git -C "$r" add -A
+    commit committed "Windows: a Rust change" "Win" X=1
+    logs "Windows: cargo builds for x86_64-pc-windows-gnu" "cargo target x86_64-pc-windows-gnu"
+    if command -v flock > /dev/null 2>&1; then
+      echo "SKIP the Windows slot cases: flock is installed here"
+    else
+      hs=$HAETTY_RUN/heavy-win; mkdir -p "$hs"
+      cp "$here/heavy.sh" "$here/heavy.ps1" "$hs/"
+      (cd "$HAETTY_RUN" && env -u HAETTY_HEAVY_SLOT HAETTY_HEAVY_WINDIR="$(cygpath -w "$HAETTY_RUN/winslots")" bash "$hs/heavy.sh" --label win-test -- bash -c 'echo "slot=$HAETTY_HEAVY_SLOT"; exit 7') > "$HAETTY_RUN/out.txt" 2>&1
+      rc=$?
+      if [ $rc = 7 ] && grep -Eq '^slot=[0-9]+' "$HAETTY_RUN/out.txt"; then ok "Windows: without flock heavy.sh runs the job in a heavy.ps1 slot and passes its exit code on"; else bad "Windows: heavy.ps1 slot: exit $rc"; fi
+      if grep -q 'start' "$HAETTY_RUN/winslots/heavy.log" 2> /dev/null && grep -q 'end' "$HAETTY_RUN/winslots/heavy.log"; then ok "Windows: the slot was logged and given back"; else bad "Windows: no slot log"; fi
+      hn=$HAETTY_RUN/heavy-none; mkdir -p "$hn"; cp "$here/heavy.sh" "$hn/"
+      (cd "$HAETTY_RUN" && env -u HAETTY_HEAVY_SLOT bash "$hn/heavy.sh" --label none-test -- touch "$HAETTY_RUN/ran") > "$HAETTY_RUN/out.txt" 2>&1
+      rc=$?
+      if [ $rc = 2 ] && [ ! -e "$HAETTY_RUN/ran" ] && [ "$(wc -l < "$HAETTY_RUN/out.txt")" = 1 ]; then ok "Windows: no flock and no heavy.ps1: one line, exit 2, nothing run"; else bad "Windows: no slot: exit $rc"; fi
+      (cd "$HAETTY_RUN" && env -u HAETTY_HEAVY_SLOT HAETTY_HEAVY_WINDIR="$(cygpath -w "$HAETTY_RUN/winslots")" bash "$hs/heavy.sh" --label missing-test -- no-such-command-here) > "$HAETTY_RUN/out.txt" 2>&1
+      rc=$?
+      if [ $rc != 0 ]; then ok "Windows: a command that cannot start fails the slot run (exit $rc)"; else bad "Windows: a command that cannot start gave exit 0"; fi
+    fi
+    ;;
+  *) echo "SKIP the Windows cases (Git Bash only): $(uname -s)" ;;
+esac
 echo "TOTAL hooks: $pass passed, $fail failed"
 [ "$fail" = 0 ]
