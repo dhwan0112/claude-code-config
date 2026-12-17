@@ -10,7 +10,9 @@ regenerate the files after a design change.
 | --- | --- |
 | `haetty.svg` | The master drawing (256×256 canvas). |
 | `png/haetty-N.png` | Renders of `haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 128, 256, 512 px (8-bit RGBA, transparent margins). |
-| `haetty.ico` | Windows icon with the sizes 16, 20, 24, 32, 40, 48, 64, 256 (PNG-compressed entries). |
+| `windows/haetty.svg` | The Windows drawing: `haetty.svg` with the background `#000000` instead of `#23140E`, nothing else changed. |
+| `windows/png/haetty-N.png` | Renders of `windows/haetty.svg` at N = 16, 20, 24, 32, 40, 48, 64, 256 px. |
+| `haetty.ico` | Windows icon with the sizes 16, 20, 24, 32, 40, 48, 64, 256 (PNG-compressed entries), made from `windows/png/`. |
 | `tools/pngio.py` | Minimal PNG reader/writer (Python standard library only). |
 | `tools/build_ico.py` | Packs the PNGs into `haetty.ico`. |
 | `tools/magnify.py` | Nearest-neighbour upscaler used for the small-size check. |
@@ -56,6 +58,11 @@ and the `>` became solid #C8531F, the background #23140E; the underscore stays
 #B4B2AF. `haetty.svg` is the person's drawing as given (723 bytes); every file
 below was made again from it with the commands below.
 
+2026-12-17, at the person's request ("윈도우 로고 나머지는 냅두고 배경만 아예 검은색으로"): the Windows icon alone
+gets a black background. `windows/haetty.svg` is `haetty.svg` with the one fill `#23140E` changed to `#000000`
+(`sed 's/fill="#23140E"/fill="#000000"/' haetty.svg > windows/haetty.svg`); the bar, the `>`, the underscore and the
+faint outline are the same. Linux keeps `haetty.svg` and `png/`: nothing of theirs changed.
+
 ## Tools and versions
 
 - resvg 0.49.0 (CLI), installed with `cargo install resvg --root ~/m4/tools`
@@ -78,7 +85,10 @@ for n in 16 20 24 32 40 48 64 128 256 512; do
   resvg --width $n --height $n haetty.svg png/haetty-$n.png
 done
 
-# 2. Windows icon (reads png/haetty-{16,20,24,32,40,48,64,256}.png)
+# 2. Windows icon: its own renders, then the .ico (reads windows/png/haetty-{16,20,24,32,40,48,64,256}.png)
+for n in 16 20 24 32 40 48 64 256; do
+  resvg --width $n --height $n windows/haetty.svg windows/png/haetty-$n.png
+done
 python3 tools/build_ico.py
 
 # 3. Raw RGBA for the X11 window icon

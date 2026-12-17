@@ -6,7 +6,7 @@ Packs PNG files into one Windows `.ico` (Python standard library only).
 
 ```text
 python3 tools/build_ico.py                          (from assets/icon/)
-    reads png/haetty-{16,20,24,32,40,48,64,256}.png, writes haetty.ico
+    reads windows/png/haetty-{16,20,24,32,40,48,64,256}.png, writes haetty.ico
 python3 tools/build_ico.py OUT.ico IN1.png IN2.png ...
     explicit output and inputs
 ```
