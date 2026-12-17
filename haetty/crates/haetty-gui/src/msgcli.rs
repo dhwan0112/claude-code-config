@@ -787,4 +787,16 @@ mod tests {
         assert_eq!(name_of("a", &list, &tasks), "t1");
         assert_eq!(name_of("b", &list, &tasks), "t3");
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn on_windows_the_machine_name_by_default_is_the_computer_name_in_lower_case() {
+        let raw = std::env::var("COMPUTERNAME").expect("Windows sets COMPUTERNAME");
+        let want = raw.split('.').next().unwrap_or("").trim().to_lowercase();
+        assert!(haetty_cc::msg::valid_name(&want), "this computer's name is a valid machine name");
+        let name = crate::config::system_name();
+        assert_eq!(name, want);
+        assert_eq!(crate::config::Config::default().machine_name(), want, "without machine-name in the file");
+        assert_eq!(route_for("t1", &name), route_for(&format!("{want}:t1"), &name), "its own name is this machine");
+    }
 }

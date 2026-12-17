@@ -452,4 +452,21 @@ mod tests {
         assert!(b.list(None).len() <= KEEP_FINISHED + 1);
         assert_eq!(b.next_for("c").map(|m| m.id), Some(first), "a waiting message is never dropped");
     }
+
+    #[test]
+    fn the_stops_file_is_replaced_over_the_one_before() {
+        let dir = haetty_testkit::run_dir("message-stops");
+        let path = dir.join(STOPS_FILE);
+        let first: std::collections::BTreeSet<String> = ["pauli".into(), "dirac".into()].into();
+        save_stops(&path, &first);
+        assert_eq!(load_stops(&path), first);
+        let second: std::collections::BTreeSet<String> = ["kramers".into()].into();
+        save_stops(&path, &second);
+        assert_eq!(load_stops(&path), second, "the second save replaced the file that was there");
+        save_stops(&path, &Default::default());
+        assert!(load_stops(&path).is_empty());
+        assert!(!path.with_extension("tmp").exists(), "no temporary file is left");
+        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, [std::ffi::OsString::from(STOPS_FILE)]);
+    }
 }
