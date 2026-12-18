@@ -121,6 +121,7 @@ Behaviour:
 - KNOWN: a pushed commit listed in `tools/known-gate-failures` whose failing steps are all steps listed there; a step `test=NAME` covers only that one test's failure (`tools/known-gate-judge.sh`; history is not rewritten). Any other failure is FAIL. Every entry is a full hash, then steps from the five names; a malformed line is an error, never ignored.
 - The list is read from the file beside the script, or with `--known-at COMMIT` from that commit's own `tools/known-gate-failures` (an unknown commit, or one without the file, exits 2; a note says which list is used). A change of it inside the range is reported (a new entry needs the user's approval, `CLAUDE.md`). Tag conditions: "0 failing".
 - Options: `--no-windows` (skip the Windows clippy), `--no-test` (fmt and clippy only), `--keep` (keep worktrees), `--known-at COMMIT`, `--fresh COMMIT` (below).
+- A failing fmt or clippy step names its saved output in the line, as a failing test does: `(output: $HAETTY_RUN/check-<commit>.fmt.log)`, `….clippy-linux.log`, `….clippy-windows.log` (the whole output of that run; `…test.log` for the tests). A passing line is unchanged: one line per commit.
 - The result store (RULES #174; the person's decision of 2026-12-16): a folder outside the repository, `$HAETTY_CHECK_STORE`, else `$HAETTY_WORK/check-store`, one file per key. After a real run of a code state the script writes its file (atomically; a store that cannot be written changes nothing). Before a run it reads the file of the same key; a commit whose file holds a pass is reported `PASS (stored: checked DATE as COMMIT)` and not built, and the total ends `N from the store`. The key is the SHA-256 of `code_of` (the tree without documents), the output of `rustc -V`, `cargo -V` and `zig version`, the hashes of `tools/check-range.sh`, `tools/known-gate-judge.sh` and `scripts/test-guard.sh`, the options in effect (Windows clippy on or off, tests on or off) and `hostname`. So a change to any of those three scripts, a new toolchain, other options or another machine is a miss for every commit. The file (7 lines: format, key, commit, date, steps, broken, failed test names) is read strictly: another format, a key that is not its own name, a line missing or added, a symbolic link, a bad date, any failing step, a broken build or any failed test name is a miss. A fail is written for the record and never believed: that commit is built again. The store holds what failed, not the verdict, so a known list that changed is applied to a stored result as it is now; only a commit that is listed as known is built again. `--fresh COMMIT` never reads the store for the code state of that commit (a document-only tip carries the code state of the commit before it, which is then built too); it still writes. If a toolchain version cannot be read, the store is not used at all. Clear it with `rm -r "$HAETTY_WORK/check-store"`.
 - Builds use `$HAETTY_CHECK_TARGET`, else `$CARGO_TARGET_DIR`, else `<repo>/haetty/target`, the usual one, so the dependencies (libghostty-vt: Zig, a Ghostty checkout) are not built again; per commit only what changed is.
 - Zig comes from `tools/machine.sh` (`$HAETTY_ZIG_BIN`).
@@ -217,6 +218,23 @@ Steps:
 - the DLLs `haetty.exe` and `haetty-headless.exe` import (each must be in System32).
 
 Result: ends with `GATE fail=0` when every step passed, else `GATE fail=N (the steps)` after a `GATE STEP FAILED: …` line for each of them. Exit code: the number of failed steps. The full output of each step is in `$HAETTY_TEST_TMP\gate-win\<step>.log`.
+
+### `tools/gate-summary.sh`
+
+The gate's long output kept in a file and a bounded summary on the screen (stage P9; the idea of `haetty run`, written in shell because the gate runs on a fresh checkout before any haetty is built and must never call the stable one).
+
+```text
+tools/gate-summary.sh LOG                         summarize a gate log
+tools/gate-summary.sh --run LOG -- COMMAND [ARGS] run COMMAND with stdout and stderr in LOG, then summarize it; exit status = COMMAND's
+```
+
+- `scripts/gate.sh` runs itself through `--run "$HAETTY_TEST_TMP/gate-last.log"`; `tools/stage/c.sh` shows what the gate prints.
+- A log is the gate's own output: `== STEP` header lines, then the step's lines, `GATE STEP FAILED: NAME` after a failed step, `GATE fail=N`, then `== linkage` and its lists.
+- Passing: `gate: S steps, 0 failed; full output: LOG (L lines, B bytes)`, `cargo test: P passed, F failed, I ignored (N result lines)`, `self-tests: N scripts, P passed, F failed` (the `TOTAL` lines summed), the `docs:` line as it is (the always-read budget), `sizes (stripped bytes): …` (one line, base names), `linkage: N linux libraries, M windows DLLs`, and `GATE fail=0`.
+- Failing: each failed step's header, its first `HAETTY_GATE_STEP_LINES` (10) lines without `test result: ok` lines, `… N more lines in LOG` and its `GATE STEP FAILED` line (always shown); at most `HAETTY_GATE_FAIL_LINES` (40) such lines; lines are cut at 200 characters. Then the `gate:` line, `failed: NAMES`, the cargo test line and `GATE fail=N`. The sizes, linkage, docs and self-test lines are left out.
+- A log with no `GATE fail=` line (the gate was killed or ended early) prints `gate: no GATE line in the log: it ended before the verdict` and `GATE fail=1`; a missing log likewise. `--run` without `--` and a command, or no argument: exit 2.
+- The last line is the verdict, which `tools/stage/c.sh` reads (`^GATE fail=N$`). `HAETTY_GATE_VERBOSE=1` with `--run` prints the whole log instead.
+- Not used by `tools/gate.ps1` (Windows; unchanged) or `tools/stage/g.sh` (the fallback gate of a checkout without `scripts/gate.sh`).
 
 ### `tools/ghostty-ref/build.sh`
 
@@ -545,7 +563,8 @@ tools/release.sh COMMIT --out DIR                                  a dry run: as
 c.sh MSGFILE
 ```
 
-- Gate, then commit only the `haetty/` tree (no push). The gate's whole output is kept in `/tmp/haetty-test/gate-last.log`.
+- Gate, then commit only the `haetty/` tree (no push). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
+- It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
 - `msg-check.sh` runs before the gate.
 
@@ -700,6 +719,14 @@ HAETTY_TEST_TMP=/tmp/haetty-test tools/test-dev-run.sh      (uses the release bu
 
 - The fake runtime directory has no compositor: a desktop's `WAYLAND_DISPLAY` would send the GUI to Wayland and it would not start (kramers, GNOME Wayland, 2026-11-12); the script unsets it. The real start runs under Xvfb.
 - The script's exit line (a line that starts with `rc=`) is awaited with `haetty wait file`, not a sleep loop.
+
+### `tools/test-gate-summary.sh`
+
+Self-test of `tools/gate-summary.sh`, of the wrapper at the top of `scripts/gate.sh` and of `tools/stage/c.sh` (in the gate). Fixture logs in the gate's format: a passing log is at most 9 lines and ends with `GATE fail=0` (cargo test and `TOTAL` sums, the docs line, one sizes line, the linkage count, no build chatter); a failing log shows each failed step with its own lines and its `GATE STEP FAILED` line, names the steps, ends with its verdict and leaves out the sizes, linkage, docs and self-test lines; a 100-line step is cut at `HAETTY_GATE_STEP_LINES` and says where the rest is; a 500-character line is cut; a log with no verdict, a missing log and a wrong call fail; `--run` keeps standard output and error in the log, returns the command's exit status and prints the whole output with `HAETTY_GATE_VERBOSE=1`. The wrapper is the real top of `gate.sh` in a scratch folder with a fake step list: the whole output reaches `gate-last.log`, the arguments reach the inner run, the exit status is kept. `c.sh` runs in a scratch repository with fake gates: a passing summary commits and `c.sh` leaves the gate's log alone, a failing one commits nothing, an old unbounded gate is saved by `c.sh` and the screen stays bounded.
+
+```text
+tools/test-gate-summary.sh
+```
 
 ### `tools/test-heavy.ps1`
 

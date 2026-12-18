@@ -272,6 +272,8 @@ examples, what a Rakazo bot would really become able to do.
 
 - The token tools in the dev scripts: long output the `haetty run` way, polling waits replaced by `haetty wait`.
   Compare the number of screen lines one gate run prints, before and after.
+  Done 2026-12-18 ([history/2026-12-18-token-tools.md](history/2026-12-18-token-tools.md)): the gate prints 7 lines instead
+  of 112; the polling waits stay shell, the e2e ones are `waiting-for-person.md` 11.
 - Windows results and failure kinds: when `overnight-soak.ps1` ends, push a result summary to `checks/windows-<date>`;
   at start check that the haetty window really came to the foreground, else "NOT-RUN (foreground)" (record the
   foreground window's program name, the time without input, the way it was started). Code changed here, Windows

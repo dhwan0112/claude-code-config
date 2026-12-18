@@ -1,5 +1,18 @@
 # Changelog
 
+## After 0.10.0: P9, the dev scripts' output (2026-12-18)
+
+Tooling only; no change to the program.
+- `scripts/gate.sh` keeps its whole output in `$HAETTY_TEST_TMP/gate-last.log` and prints a summary. A passing run of
+  2026-12-18 printed 112 lines, 8415 bytes; it now prints 7 lines, 491 bytes. A failing step is shown with its first
+  lines and its `GATE STEP FAILED` line; `GATE fail=N` is still the last line. `HAETTY_GATE_VERBOSE=1` prints
+  everything. New `tools/gate-summary.sh` and its self-test `tools/test-gate-summary.sh` (in the gate).
+- `tools/stage/c.sh` shows the gate's summary (a passing gate: 8 lines instead of 25) and leaves `gate-last.log` to the
+  gate.
+- `tools/check-range.sh`: a failing fmt or clippy step names its saved output, as a failing test did.
+- Not changed: the polling loops in the scripts (shell, silent, no binary needed), the e2e scripts' `sleep`s and
+  `tools/gate.ps1`. See `docs/history/2026-12-18-token-tools.md`.
+
 ## After 0.10.0: FC, a faster candidate check (2026-12-18)
 
 Tooling only; no change to the program.

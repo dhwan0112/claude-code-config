@@ -120,19 +120,21 @@ for c in $commits; do
     git -C "$top" worktree add -q --detach "$wt" "$c" || { echo "$short  ERROR worktree"; exit 2; }
     cd "$wt/haetty" || exit 2
     why='' steps='' failed='' broken=0
-    cargo fmt --all -- --check > "$wt.fmt.log" 2>&1 || { why="fmt: $(grep -m1 '^Diff in' "$wt.fmt.log" | cut -c1-90)"; steps=fmt; }
+    cargo fmt --all -- --check > "$wt.fmt.log" 2>&1 || { why="fmt: $(grep -m1 '^Diff in' "$wt.fmt.log" | cut -c1-90) (output: $wt.fmt.log)"; steps=fmt; }
     if grep -q 'check-test-portability' tools/check-range.sh && ! python3 -I tools/check-test-portability.py > "$wt.port.log" 2>&1; then
       why="${why:+$why; }portability: $(grep -m1 -v '^test portability' "$wt.port.log" | cut -c1-100)"; steps="$steps portability"
     fi
     find crates -name '*.rs' -exec touch {} +
     out=$(cargo clippy --all-targets 2>&1)
     if echo "$out" | grep -qE '^(warning|error)'; then
-      why="${why:+$why; }clippy linux: $(where "$out")"; steps="$steps clippy-linux"
+      echo "$out" > "$wt.clippy-linux.log"
+      why="${why:+$why; }clippy linux: $(where "$out") (output: $wt.clippy-linux.log)"; steps="$steps clippy-linux"
     fi
     if [ $windows = 1 ]; then
       out=$(cargo clippy --all-targets --target x86_64-pc-windows-gnu 2>&1)
       if echo "$out" | grep -qE '^(warning|error)'; then
-        why="${why:+$why; }clippy windows: $(where "$out")"; steps="$steps clippy-windows"
+        echo "$out" > "$wt.clippy-windows.log"
+        why="${why:+$why; }clippy windows: $(where "$out") (output: $wt.clippy-windows.log)"; steps="$steps clippy-windows"
       fi
     fi
     if [ $test = 1 ]; then

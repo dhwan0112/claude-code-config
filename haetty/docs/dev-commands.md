@@ -320,6 +320,16 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 - Long jobs: `haetty run -- COMMAND` (the full output to a log, read in parts with `haetty log`), `haetty wait …`
   instead of a `sleep` loop, `haetty screen` before an image, `haetty tokens --top 10 PATH`. Big files in parts
   (`docs/tokens/partial-reads.md`).
+- The dev scripts follow the same idea in shell, because they must run on a fresh checkout before any haetty is built and
+  must never call the stable one: `scripts/gate.sh` keeps its whole output in `$HAETTY_TEST_TMP/gate-last.log` and prints
+  a summary (7 lines when it passes; `tools/gate-summary.sh`); read the log in parts with `grep -n`, `sed -n A,Bp`, or
+  `haetty log PATH --lines A:B`. `HAETTY_GATE_VERBOSE=1` prints everything. check-range's failing lines name their
+  saved output (fmt, clippy, test).
+- The scripts' own polling (`heavy.sh`'s slot loop, `candidate-check.sh`'s hold and PID loops, `dev-run.sh`'s socket
+  loop, `haetty_reap`) stays shell: it prints nothing, needs no binary, and the first two wait on `flock` or on two
+  conditions at once, which `haetty wait` does not do. Where a script already runs a built haetty and waits for a
+  file, screen or worker, use `haetty wait` (`tools/test-dev-run.sh`, `scripts/e2e/coordinator.sh`); the e2e
+  scripts' remaining `sleep` loops are `docs/waiting-for-person.md` 11.
 - When moving text, `tools/check-moved-lines.py OLD NEW…` shows nothing was lost.
 
 ## Layered checks: git hooks, then the gate (2026-12-15)

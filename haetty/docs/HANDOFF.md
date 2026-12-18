@@ -39,7 +39,7 @@ Stages:
      [AD](history/2026-12-16-ad.md); FL-1·2, R8-1…3 and AD-1 (2026-12-14) given) → D1 (done 2026-12-17; design/16
      22–28, TM-1·2, item 29's build decided 2026-12-13; 30–32 design only). Content, tests, size: design/14 §14.9–§14.11,
      design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in the order: D2, J1–J5.
-  9. **P9, next:** token tools, the auto-mode deny path (waiting 4), C11's wiring (waiting 5), the Code Mode check
+  9. **P9, next:** the auto-mode deny path (waiting 4), C11's wiring (waiting 5), the Code Mode check
      (`selection-esc` and the narrow-sidebar mark are done). The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and

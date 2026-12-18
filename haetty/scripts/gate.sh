@@ -3,7 +3,12 @@
 . tools/machine.sh
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE}
 [ ${#HAETTY_TEST_TMP} -le 32 ] || { echo "gate.sh: HAETTY_TEST_TMP is ${#HAETTY_TEST_TMP} characters; use a short base (at most 32), e.g. /tmp/haetty-test"; echo "GATE fail=1"; exit 1; }
+self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
 cd "$(dirname "$0")/.." || exit 2
+if [ -z "${HAETTY_GATE_INNER:-}" ]; then
+  mkdir -p "$HAETTY_TEST_TMP" || exit 2
+  HAETTY_GATE_INNER=1 exec bash tools/gate-summary.sh --run "$HAETTY_TEST_TMP/gate-last.log" -- bash "$self" "$@"
+fi
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$PWD/target}
 set -o pipefail
 fail=0
@@ -27,7 +32,7 @@ step "no unbounded wait in scripts"; bash tools/check-waits.sh || { fail=1; echo
 step "e2e scripts keep haetty away from the real ~/.claude"; bash tools/check-e2e-home.sh && bash tools/test-check-e2e-home.sh > "$HAETTY_TEST_TMP/gate-e2e-home.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-e2e-home.log" || { fail=1; echo "GATE STEP FAILED: e2e home"; }
 step "the build's shape: no UI framework, system libraries only"; bash tools/check-build-shape.sh "$CARGO_TARGET_DIR" || { fail=1; echo "GATE STEP FAILED: build shape"; }
 step "the text sessions read: sizes and pointers"; python3 -I tools/check-docs.py || { fail=1; echo "GATE STEP FAILED: docs"; }
-step "the wait, candidate, docs, known-failure, comment and git hook checks catch their old mistakes"; for t in check-waits candidate-check check-range-store check-docs msg-check known-gate-judge check-comments hooks; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
+step "the wait, candidate, docs, known-failure, comment and git hook checks catch their old mistakes"; for t in check-waits candidate-check check-range-store check-docs msg-check known-gate-judge check-comments hooks gate-summary; do bash tools/test-$t.sh > "$HAETTY_TEST_TMP/gate-$t.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-$t.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-$t.log"; echo "GATE STEP FAILED: test-$t"; }; done
 step "tests that would break on Windows"; python3 -I tools/check-test-portability.py || { fail=1; echo "GATE STEP FAILED: test portability"; }
 step "the test guard: old folders, size limit, bounded waits"; bash scripts/test-guard-selftest.sh > "$HAETTY_TEST_TMP/gate-guard.log" 2>&1 && tail -1 "$HAETTY_TEST_TMP/gate-guard.log" || { fail=1; grep -E "^FAIL" "$HAETTY_TEST_TMP/gate-guard.log"; echo "GATE STEP FAILED: test guard"; }
 step "no comments in code"; bash tools/check-comments.sh || { fail=1; echo "GATE STEP FAILED: comments"; }

@@ -58,6 +58,8 @@ case "\$*" in
   *--target*) echo "clippy-win @\$short" >> "$LOG" ;;
   *) echo "\$1 @\$short" >> "$LOG" ;;
 esac
+if [ "\$1" = fmt ] && grep -q FMT crates/x.rs; then echo "Diff in /w/crates/x.rs:1:"; exit 1; fi
+if [ "\$1" = clippy ] && grep -q CLIPPY crates/x.rs; then echo "warning: unused thing"; echo " --> crates/x.rs:1:1"; fi
 if [ "\$1" = test ]; then
   if grep -q BAD crates/x.rs; then
     echo "test x::bad_test ... FAILED"
@@ -236,6 +238,17 @@ n=$((n + 1)); : > "$LOG"
     GIT_DIR="$dec/.git" GIT_WORK_TREE="$dec" GIT_INDEX_FILE="$dec/.git/index" CARGO_TARGET_DIR="$HAETTY_RUN/target" PATH="$bin:$PATH" bash tools/check-range.sh --no-windows "$RANGE" ) > "$HAETTY_RUN/o$n" 2>&1
 rc=$?
 ok "$(t $rc = 1 -a "$(tests_run)" = 1 -a "$(grep -c 'TOTAL.*3 from the store' "$HAETTY_RUN/o$n")" = 1)" "stray GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE do not change the check: the scratch repository is the one checked (rc $rc)"
+echo CLIPPY > "$R/haetty/crates/x.rs"; kc=$(gc kc)
+echo FMT > "$R/haetty/crates/x.rs"; kf=$(gc kf)
+newstore 9
+cr --no-windows "$kc^..$kf"
+cl=$(line "$kc" | grep -o '(output: [^)]*)' | head -1 | sed 's/^(output: //; s/)$//')
+ok "$(t "$(line "$kc" | grep -c 'FAIL — clippy linux: crates/x.rs:1:1 (output: ')" = 1)" "a clippy failure names its saved output: $(line "$kc" | cut -c60-200)"
+ok "$([ -n "$cl" ] && grep -q 'warning: unused thing' "$cl" && echo 1 || echo 0)" "the named clippy log holds the whole output"
+cf=$(line "$kf" | grep -o '(output: [^)]*)' | head -1 | sed 's/^(output: //; s/)$//')
+ok "$(t "$(line "$kf" | grep -c 'FAIL — fmt: Diff in /w/crates/x.rs:1: (output: ')" = 1)" "a fmt failure names its saved output: $(line "$kf" | cut -c60-200)"
+ok "$([ -n "$cf" ] && grep -q 'Diff in /w/crates/x.rs:1:' "$cf" && echo 1 || echo 0)" "the named fmt log holds the whole output"
+ok "$(t "$(echo "$cl" | grep -c 'clippy-linux')" = 1)" "the clippy log is named for its step"
 ok "$(foreign_intact)" "a foreign haetty-run folder and a foreign repository with its worktree are left as they were"
 foreign_end
 

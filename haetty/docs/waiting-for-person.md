@@ -94,3 +94,12 @@ stage in `docs/history/`.
         Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
         indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:
         (a) at once, and (b) so every Windows machine and every new folder is covered. Other option: leave it.
+11. **P9, the e2e scripts' polling waits: convert them to `haetty wait`?** (2026-12-18, stage P9's token item).
+   - Today: `scripts/e2e/*.sh` hold 582 `sleep` calls. Most pace a GUI (`key`, `typ`, `shot`: sleeps after xdotool); the
+     polling ones are `waitlog` (9 copies, a log file that must hold a text), the sshd's "Server listening" loops and
+     the window-focus loops. Polling prints nothing, so it costs no tokens; `haetty wait file PATH --contains TEXT` would
+     only make the intent plain and the limit explicit. Nothing here was changed: it cannot be checked without running
+     the e2e scripts (a screen, xdotool, a pass of `run-all.sh`), which this stage was not allowed to do.
+   - Recommended: no change now. If wanted: a stage that may run `scripts/e2e/run-all.sh` once, converts only the file
+     and log waits (`waitlog`, the sshd loops) to `haetty wait file`, never the pacing sleeps.
+   - Follows: "no" changes nothing. "convert" is that stage.
