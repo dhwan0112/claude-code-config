@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
+. "$here/../scripts/test-guard.sh"
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+unset HAETTY_PROJ HAETTY_HEAVY_SLOT HAETTY_GATE_INNER
+haetty_guard_init HAETTY_TEST_TMP || exit 3
 pass=0 fail=0
 R=$HAETTY_RUN/repo
 mkdir -p "$R/tools" && git -C "$R" init -q && cp "$here/check-comments.sh" "$here/comments.awk" "$R/tools/"

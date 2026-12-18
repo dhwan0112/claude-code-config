@@ -18,6 +18,10 @@
   `haetty/issue-N` the message must end with `Fixes #N` and the top section of `docs/CHANGELOG.md` must have a line
   with `(#N)` (RULES #119, #120). The signal is the branch name that `stage.sh start issue-N` already makes; other
   branches are not checked.
+- The self-tests of `check-waits`, `check-comments`, `hooks` and `gate-summary` unset the inherited `GIT_*` variables
+  (`git rev-parse --local-env-vars`), `HAETTY_PROJ`, `HAETTY_HEAVY_SLOT` and `HAETTY_GATE_INNER` before the guard
+  starts: a caller's `GIT_DIR` or `GIT_WORK_TREE` made all of `check-waits` and `check-comments` fail, and
+  `GIT_OBJECT_DIRECTORY` broke `hooks` and `gate-summary` too. Tests only.
 
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 

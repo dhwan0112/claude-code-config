@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
+. "$here/../scripts/test-guard.sh"
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+unset HAETTY_PROJ HAETTY_HEAVY_SLOT HAETTY_GATE_INNER
+haetty_guard_init HAETTY_TEST_TMP || exit 3
 unset HAETTY_GATE_INNER HAETTY_GATE_VERBOSE HAETTY_GATE_STEP_LINES HAETTY_GATE_FAIL_LINES
 pass=0 fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
