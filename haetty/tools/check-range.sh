@@ -4,17 +4,19 @@ here=$(cd "$(dirname "$0")" && pwd)
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"
 . "$here/../scripts/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
-windows=1 test=1 keep=0 range=
-for a in "$@"; do
+windows=1 test=1 keep=0 range='' known_at=''
+while [ $# -gt 0 ]; do
+  a=$1; shift
   case "$a" in
     --no-windows) windows=0 ;;
     --no-test) test=0 ;;
     --keep) keep=1 ;;
-    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
+    --known-at) [ $# -gt 0 ] || { echo "check-range.sh: --known-at needs a commit" >&2; exit 2; }; known_at=$1; shift ;;
+    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh [--known-at COMMIT] RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
     *) range=$a ;;
   esac
 done
-[ -n "$range" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] RANGE" >&2; exit 2; }
+[ -n "$range" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] [--known-at COMMIT] RANGE" >&2; exit 2; }
 top=$(git -C "$here" rev-parse --show-toplevel) || exit 2
 export CARGO_TARGET_DIR=${HAETTY_CHECK_TARGET:-${CARGO_TARGET_DIR:-$top/haetty/target}}
 . "$here/machine.sh"
@@ -33,6 +35,12 @@ if [ -x /usr/bin/gnucat ] && [ "$(readlink -f "$(command -v cat)")" != /usr/bin/
   echo "note: GNU coreutils first on PATH ($gnubin), session markers removed"
 fi
 known_file=$here/known-gate-failures
+if [ -n "$known_at" ]; then
+  known_blob=$(git -C "$top" rev-parse --verify -q "$known_at^{commit}") || { echo "check-range.sh: --known-at: no commit $known_at" >&2; exit 2; }
+  known_file=$HAETTY_RUN/known-gate-failures.at-$known_blob
+  git -C "$here/.." show "$known_blob:./tools/known-gate-failures" > "$known_file" 2>/dev/null || { echo "check-range.sh: $known_at has no tools/known-gate-failures" >&2; exit 2; }
+  echo "note: the known list is $known_at's own, not the one beside this script"
+fi
 if [ -f "$known_file" ]; then
   bad=$(grep -vE '^(#|$)' "$known_file" | awk -F'\t' '$1 !~ /^[0-9a-f]{40}$/ || $2 !~ /^(fmt|clippy-linux|clippy-windows|test|portability|test=[A-Za-z0-9_:]+)(,(fmt|clippy-linux|clippy-windows|test|portability|test=[A-Za-z0-9_:]+))*$/ || NF < 5')
   [ -z "$bad" ] || { echo "check-range.sh: malformed line(s) in $known_file:" >&2; echo "$bad" >&2; exit 2; }
