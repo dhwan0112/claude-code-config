@@ -1,11 +1,15 @@
 # Changelog
 
-## After 0.10.0: false slow_input samples (2026-12-18)
+## After 0.10.0: false slow_input samples, the palette's Close tab (2026-12-18)
 
 - The key to screen clock no longer starts from a key release or a modifier (the window forwards a release after every
   press, and nothing answers it): an idle tab logged `slow_input` of 16 and 38 seconds, and the next real key was
   measured from the stale start. A clock older than 2 s gives no sample, no `slow_input` and no count in the
   per-session summary; a key after it restarts the clock. The 16 ms budget and real slow samples are unchanged.
+- The palette's Close tab on a tab with a running program shows its own hint, "Close tab again, or Ctrl+Shift+W,
+  closes this tab" (the key route keeps "Ctrl+Shift+W again closes this tab"); running the entry again within 3 s closes,
+  as the key does. A running tab never closes on one action. No reference frame shows either hint.
+  `scripts/e2e/regression.sh` covers both Enters.
 
 ## After 0.10.0: U13, the update's self-check and "Text file busy" (2026-12-18)
 

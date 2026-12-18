@@ -69,6 +69,25 @@ mod app_sidebar;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum CloseVia {
+    Key,
+    Palette,
+}
+
+fn close_confirmed(pending: Option<&(String, Instant)>, id: &str, now: Instant) -> bool {
+    pending.is_some_and(|(p, t)| p == id && now.saturating_duration_since(*t) < CONFIRM)
+}
+
+fn close_hint(via: CloseVia, key: Option<&str>) -> String {
+    match (via, key) {
+        (CloseVia::Key, Some(k)) => format!("{k} again closes this tab"),
+        (CloseVia::Key, None) => "Close tab again closes this tab".to_string(),
+        (CloseVia::Palette, Some(k)) => format!("Close tab again, or {k}, closes this tab"),
+        (CloseVia::Palette, None) => "Close tab again closes this tab".to_string(),
+    }
+}
+
 #[derive(Debug)]
 pub enum UserEvent {
     Session(String, SessionEvent),
@@ -1594,18 +1613,18 @@ impl Win {
             .collect()
     }
 
-    fn request_close(&mut self) {
+    fn request_close(&mut self, via: CloseVia) {
         let id = self.tab().session.id.clone();
         let running = self.tab().exited.is_none();
-        let confirmed = self.pending_close.as_ref().is_some_and(|(p, t)| *p == id && t.elapsed() < CONFIRM);
+        let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
         if !running || confirmed {
             self.pending_close = None;
             self.hint = None;
             self.close_tab(self.active);
         } else {
             self.pending_close = Some((id, Instant::now()));
-            let key = self.keys.chord_for(Action::CloseTab).map(|c| c.to_string()).unwrap_or_default();
-            self.show_hint(format!("{key} again closes this tab"));
+            let key = self.keys.chord_for(Action::CloseTab).map(|c| c.to_string());
+            self.show_hint(close_hint(via, key.as_deref()));
         }
     }
 
@@ -1623,7 +1642,7 @@ impl Win {
                     self.show_hint(format!("new tab failed: {e}"));
                 }
             }
-            Action::CloseTab => self.request_close(),
+            Action::CloseTab => self.request_close(CloseVia::Key),
             Action::NextTab => self.select((self.active + 1) % self.tabs.len()),
             Action::PreviousTab => self.select((self.active + self.tabs.len() - 1) % self.tabs.len()),
             Action::GotoTab(n) => self.select(n as usize - 1),
@@ -2534,6 +2553,11 @@ impl Win {
                         self.show_hint(note);
                         return;
                     }
+                    Some(Pick::Action(Action::CloseTab)) => {
+                        self.recompose();
+                        self.request_close(CloseVia::Palette);
+                        return;
+                    }
                     Some(Pick::Action(a)) => {
                         self.recompose();
                         self.run(a, Origin::Program);
@@ -3415,6 +3439,30 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn close_hint_names_what_the_person_can_do_from_where_they_started() {
+        use super::{close_hint, CloseVia};
+        assert_eq!(close_hint(CloseVia::Key, Some("Ctrl+Shift+W")), "Ctrl+Shift+W again closes this tab");
+        assert_eq!(
+            close_hint(CloseVia::Palette, Some("Ctrl+Shift+W")),
+            "Close tab again, or Ctrl+Shift+W, closes this tab"
+        );
+        assert_eq!(close_hint(CloseVia::Palette, None), "Close tab again closes this tab");
+        assert_eq!(close_hint(CloseVia::Key, None), "Close tab again closes this tab");
+    }
+
+    #[test]
+    fn a_running_tab_closes_only_on_a_second_action_of_the_same_tab_within_the_window() {
+        use super::{close_confirmed, CONFIRM};
+        use std::time::{Duration, Instant};
+        let t0 = Instant::now();
+        let pending = ("s1".to_string(), t0);
+        assert!(!close_confirmed(None, "s1", t0), "a first action never confirms");
+        assert!(close_confirmed(Some(&pending), "s1", t0 + Duration::from_secs(1)));
+        assert!(!close_confirmed(Some(&pending), "s2", t0 + Duration::from_secs(1)), "another tab");
+        assert!(!close_confirmed(Some(&pending), "s1", t0 + CONFIRM), "after the window");
+    }
+
     #[test]
     fn grid_kept_across_scales() {
         use super::{padding_style, GridSize, Layout};

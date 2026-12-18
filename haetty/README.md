@@ -203,8 +203,9 @@ settings); plain Ctrl+letter keys go to the program.
 
 - Close: while the program runs, the first Ctrl+Shift+W shows a hint over
   the bottom row ("Ctrl+Shift+W again closes this tab"); the same chord
-  again within 3 s closes the tab. There is no dialog. An exited tab closes
-  on the first press.
+  again within 3 s closes the tab; the palette's "Close tab" does the same
+  (its hint reads "Close tab again, or Ctrl+Shift+W, closes this tab"). There is
+  no dialog. An exited tab closes on the first press.
 - Command palette (Ctrl+Shift+P): lists every action with its shortcut.
   Type to filter, arrow keys to move, Enter to run, Esc to close.
 - Alt+digit is also bash/readline's numeric argument; rebind it if you need

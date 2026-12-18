@@ -262,7 +262,7 @@ Regression run (inside `xvfb.sh`). Isolated daemon (own socket and state dir). C
 - Ctrl+C twice exits Claude Code (6 s settle after start);
 - IME preedit with ibus-hangul over XIM. ibus-hangul >= 1.5.5 starts in Latin mode (gsettings `initial-input-mode='latin'`), so keys pass through without preedit. A private keyfile GSettings backend (and `XDG_CONFIG_HOME`: ibus keeps its address file there) makes the engine start in Hangul mode whatever the real user's dconf says, and keeps ibus from writing into the real `~/.config/ibus`;
 - late combining marks and VS16 in a later read than their base (`DESIGN.md §10.8`): the headless screen and the GUI frame show it, the frame byte for byte as when everything arrives in one read;
-- tabs: new tab gets the input, Alt+1 switches back, close needs two presses, palette runs actions, a config-file keybind works; tab bar frame dump;
+- tabs: new tab gets the input, Alt+1 switches back, close needs two presses (also from the palette's Close tab: the first Enter only warns, the hint frame is dumped), palette runs actions, a config-file keybind works; tab bar frame dump;
 - tab sets: "last" follows the tabs; a new window reopens them (set "previous"); `restore-tabs false` does not; install-desktop files; X11 `WM_CLASS` and window icon;
 - reattach after a crashed window (`DESIGN.md §3.8`) with a fake `claude` that logs every start with its arguments: after `kill -9` of the GUI, running sessions are reattached, nothing restarted, no `--resume`; with an explicit program one new tab; with the daemon gone too, tabs are restored from the tab set with `--resume` once per conversation; palette "attach detached";
 - frame dumps for Hangul two-cell and monochrome symbols (looked at by hand).

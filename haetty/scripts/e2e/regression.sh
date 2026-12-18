@@ -97,6 +97,11 @@ if wait_screen READY; then
   xdotool key ctrl+shift+n; sleep 1.5
   [ "$(count)" = 3 ] && ok "config keybind ctrl+shift+n" || bad "config keybind" "sessions=$(count)"
   cp $W/tabs.ppm $OUT/tabs-three.ppm
+  xdotool key ctrl+shift+p; sleep 0.4; xdotool type --delay 40 'close tab'; sleep 0.2; xdotool key Return; sleep 0.6
+  [ "$(count)" = 3 ] && ok "palette Close tab: the first Enter only warns" || bad "palette close confirm" "sessions=$(count)"
+  cp $W/tabs.ppm $OUT/tabs-palette-close-hint.ppm
+  xdotool key ctrl+shift+p; sleep 0.4; xdotool type --delay 40 'close tab'; sleep 0.2; xdotool key Return; sleep 1
+  [ "$(count)" = 2 ] && ok "palette Close tab: the second Enter closes" || bad "palette close" "sessions=$(count)"
 else bad "tabs" "probe not READY"; fi
 stop
 
