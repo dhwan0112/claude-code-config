@@ -20,8 +20,8 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 |---|---|---|---|
 | A hook or status-line payload with a byte order mark (PowerShell 5.1) is refused | CHANGELOG 0.10.0 known problems; input side of `haetty-cc` | small | started 2026-12-17 |
 | `Client::disconnect()` alone does not end a connection on Windows | CHANGELOG 0.6.0 known problems; `haetty-proto` client | small | started 2026-12-17 |
-| The tailnet listener's Windows side: LocalAPI named pipe, Wintun address | `haetty-daemon/src/tailnet/localapi.rs` (`Unsupported` stub), HANDOFF PW "TS" | large | next; the listener's admission rules are RULES #152–#153 (protected, approved for TS): the Windows pipe must not change them |
-| `haetty remote tailnet-setup` on Windows: a Task Scheduler entry at logon | `haetty-gui/src/tailnet_setup.rs` ("not on Windows yet") | medium | after the listener |
+| The tailnet listener's Windows side: LocalAPI named pipe, Wintun address | `haetty-daemon/src/tailnet/localapi.rs` (`Unsupported` stub), HANDOFF PW "TS" | large | built 2026-12-18 on `windows/2026-12-18-tn`, cross-compiled only, not run ([record](2026-12-18-windows-tailnet.md)); the admission rules are untouched |
+| `haetty remote tailnet-setup` on Windows: a Task Scheduler entry at logon | `haetty-gui/src/tailnet_setup.rs` ("not on Windows yet") | medium | built 2026-12-18 with `--uninstall`, not run ([record](2026-12-18-windows-tailnet.md)) |
 | A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | open |
 | A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | open |
 | A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |

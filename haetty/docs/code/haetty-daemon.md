@@ -178,14 +178,22 @@ The tailnet listener (design/14 §14.14.4, TS-3): bound only to this node's tail
 
 ### `crates/haetty-daemon/src/tailnet/localapi.rs`
 
-A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket, `status` and `whois`. Nothing of the answer is kept but the fields the admission rule reads.
+A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket (on Windows its named pipe, `pipe.rs`), `status` and `whois`. Nothing of the answer is kept but the fields the admission rule reads. The same requests, parsing and checks run on both platforms; only the way to tailscaled differs.
 
-- `ApiError`: `Unreachable` (no tailscaled socket could be connected to), `Http` (the answer was not 200), `Bad` (the answer was not what the API gives), `Unsupported` (a platform without the LocalAPI client).
+- `ApiError`: `Unreachable` (no tailscaled socket could be connected to), `Http` (the answer was not 200), `Bad` (the answer was not what the API gives), `Unsupported` (a platform that is neither Unix nor Windows). A pipe that closes without an answer is `Unreachable`.
 - `Status` is this node as `status` tells it; `Whois` a peer as `whois` tells it. `Whois.name` is `Node.Name` in lower case without its final dot; `short_name` is the name without the tailnet's suffix.
-- `parse_response` splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end).
-- `socket_paths`: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one.
-- `get`: `GET path` (with its query), returning the body of a 200 answer. A request may take a bounded time in all. The named pipe is Windows-only work (design/14 §14.14.6), not done on non-Unix.
+- `request` builds the one request both platforms send: `GET path`, `Host: local-tailscaled.sock`, `Connection: close`, no `Referer`, `Origin` or credential. `parse_response` splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end). `finish` is the body of a 200 answer, else `Http`.
+- `exchange` (Windows and tests): writes the request and reads until the answer is complete (its length or its last chunk), the stream ends, or 1 MiB; a read that fails after the time limit is `Timeout`.
+- `socket_paths`: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one (a pipe name on Windows); else the two Unix sockets, or on Windows `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled`.
+- `get`: `GET path` (with its query), returning the body of a 200 answer. A request may take a bounded time in all (`TIMEOUT`, 2 s).
+- Windows (unverified, record `history/2026-12-18-windows-tailnet.md`): the addresses to bind are still the status's `Self.TailscaleIPs` in the tailnet's ranges (`bind_list`), which are the Wintun adapter's; no adapter is read.
 - `status` is this node's status, without the peers; `whois` tells who an `IP:PORT` is.
+
+### `crates/haetty-daemon/src/tailnet/pipe.rs`
+
+Windows only: `get_from` is `localapi::get_from` over a named pipe. It dials the pipe with the transport's `dial` (a busy pipe is waited for within the time limit), sends `request`, and reads with `exchange`. A watcher thread ends the pipe's I/O (`Stream::shutdown`, which cancels pending I/O) when `TIMEOUT` passes, so a pipe that stays silent is a `Timeout`, not a blocked thread. No token, password or file is read; what the pipe needs is the Windows user's own right to open it (design/14 §14.14.2).
+
+- Tests (Windows, not run): a fake LocalAPI on a pipe of the test's own name (the daemon's `Listener`): the request carries the LocalAPI host and no `Referer`, `Origin` or `Authorization`; a chunked answer and an answer that keeps the pipe open after its length; a missing pipe, a silent one (2 s), one that closes without an answer, and a 404.
 
 ### `crates/haetty-daemon/tests/daemon.rs`
 

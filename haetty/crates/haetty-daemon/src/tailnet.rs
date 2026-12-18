@@ -1,6 +1,8 @@
 mod admit;
 mod listener;
 mod localapi;
+#[cfg(windows)]
+mod pipe;
 
 use std::net::IpAddr;
 
@@ -206,7 +208,7 @@ mod tests {
         assert!(not(readiness_of(&on(&["a"]), || Err(ApiError::Timeout), None)).contains("did not answer"));
         assert_eq!(
             not(readiness_of(&on(&["a"]), || Err(ApiError::Unsupported), None)),
-            "the tailnet listener is not on Windows yet"
+            "the tailnet listener is not on this platform"
         );
     }
 

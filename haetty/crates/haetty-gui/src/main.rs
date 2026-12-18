@@ -171,7 +171,7 @@ pub enum Command {
     Bridge { observe: bool },
     RemoteCheck { host: String },
     RemoteInstall { host: String, activate: bool },
-    RemoteTailnetSetup,
+    RemoteTailnetSetup { uninstall: bool },
     SshList { json: bool },
     Daemon,
     Status { json: bool },
@@ -397,8 +397,9 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
             [c, a, h] if c == "install" && a == "--activate" && !h.starts_with('-') => {
                 Ok(Command::RemoteInstall { host: h.clone(), activate: true })
             }
-            [c] if c == "tailnet-setup" => Ok(Command::RemoteTailnetSetup),
-            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup"
+            [c] if c == "tailnet-setup" => Ok(Command::RemoteTailnetSetup { uninstall: false }),
+            [c, u] if c == "tailnet-setup" && u == "--uninstall" => Ok(Command::RemoteTailnetSetup { uninstall: true }),
+            _ => Err("usage: haetty remote check HOST | haetty remote install HOST [--activate] | haetty remote tailnet-setup [--uninstall]"
                 .into()),
         },
         Some("mcp") if args.len() == 1 => Ok(Command::Mcp(None)),
@@ -884,10 +885,10 @@ fn main() {
             );
             std::process::exit(code)
         }
-        Command::RemoteTailnetSetup => {
+        Command::RemoteTailnetSetup { uninstall } => {
             init_log(None);
             let stdin = std::io::stdin();
-            std::process::exit(tailnet_setup::run(&mut stdin.lock(), &mut std::io::stdout()))
+            std::process::exit(tailnet_setup::run(&mut stdin.lock(), &mut std::io::stdout(), uninstall))
         }
         Command::SshList { json } => {
             init_log(None);
@@ -1069,6 +1070,13 @@ mod tests {
     fn implemented_subcommands_come_first() {
         assert!(matches!(parse_command(vec!["daemon".into()]), Ok(Command::Daemon)));
         assert!(matches!(parse_command(vec!["status".into()]), Ok(Command::Status { json: false })));
+        let setup = |a: &[&str]| parse_command(a.iter().map(|s| s.to_string()).collect());
+        assert!(matches!(setup(&["remote", "tailnet-setup"]), Ok(Command::RemoteTailnetSetup { uninstall: false })));
+        assert!(matches!(
+            setup(&["remote", "tailnet-setup", "--uninstall"]),
+            Ok(Command::RemoteTailnetSetup { uninstall: true })
+        ));
+        assert!(setup(&["remote", "tailnet-setup", "--bogus"]).is_err());
         assert!(parse_command(vec!["wait".into(), "pid".into(), "7".into()]).is_ok());
         let bad_timeout = vec!["wait".into(), "--timeout".into(), "x".into(), "pid".into(), "7".into()];
         assert!(parse_command(bad_timeout).unwrap_err().starts_with("error: usage"));

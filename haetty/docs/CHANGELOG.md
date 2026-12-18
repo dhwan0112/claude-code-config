@@ -1,5 +1,22 @@
 # Changelog
 
+## After 0.10.0: WTN, the tailnet listener and `tailnet-setup` on Windows (2026-12-18)
+
+Windows unverified: written on Linux and cross-compiled only (`windows/2026-12-18-tn`); nothing ran on Windows.
+- **The listener's Windows side:** the daemon asks the installed Tailscale over its named pipe
+  (`\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled`) the same two questions as over the Unix socket
+  (`status`, `whois`) with the same request, and feeds the same admission rules (RULES #152, #153): nothing in
+  `admit.rs` or `listener.rs` changed. It binds the tailnet addresses `status` names (the Wintun adapter's); no token,
+  password or file is read. A pipe that does not answer in 2 s, answers with an error or closes is "not ready".
+- **`haetty remote tailnet-setup` on Windows:** shows a Task Scheduler task that starts `haetty daemon` at this user's
+  logon (no elevation, no password) and on a bare Enter imports it with `schtasks /Create /XML` and starts it.
+  `haetty remote tailnet-setup --uninstall` shows and, on Enter, deletes that task (Windows; on Linux it names the two
+  manual steps). The config lines, the firewall and the Windows user are the person's steps, printed, never run.
+- The "not on Windows yet" message of an unavailable listener now says "not on this platform" (only a platform that is
+  neither Unix nor Windows).
+- Known problems: what the Windows PC must run is in `docs/history/2026-12-18-windows-tailnet.md` (the pipe's
+  answer, the bind, the task import); a dev instance's task starts through `cmd.exe`, which may flash a console.
+
 ## After 0.10.0: U13, the update's self-check and "Text file busy" (2026-12-18)
 
 - `haetty-update`: the self-check of a new version (`flow::self_check`, `--version` of the probe or the new version

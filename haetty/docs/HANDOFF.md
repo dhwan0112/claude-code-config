@@ -68,8 +68,8 @@ Stages:
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
     host…" (they use `ssh.exe` and a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`
     (Enter on a device row: the tab, its `ts` mark, the refusal line, the ssh bridge after a refusal, a reopened tab
-    set, sleep and wake). The remote side's listener, its LocalAPI named pipe, the Wintun address, the firewall
-    prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    set, sleep and wake). The remote side (pipe, Wintun bind, firewall prompt, Task Scheduler entry) is built, unrun:
+    [history/2026-12-18-windows-tailnet.md](history/2026-12-18-windows-tailnet.md).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
   - Decisions: `waiting-for-person.md` items 8 (eight Windows choices) and 9 (a notification when unfocused).

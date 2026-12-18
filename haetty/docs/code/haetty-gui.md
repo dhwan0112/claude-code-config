@@ -898,6 +898,9 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 - It shows what it would do and runs only on a bare Enter, and only what belongs to the person's own user: the unit file under `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user` when set, `unit_dir`), `systemctl --user daemon-reload` and `systemctl --user enable --now`.
 - Machine settings such as `loginctl enable-linger` are printed as a step the person runs (`machine_steps`); haetty never runs them, and it writes nothing into the config file.
 - The unit's name is one per instance (`unit_name`), so a dev instance never touches the stable one's unit.
+- Windows (unverified, record `history/2026-12-18-windows-tailnet.md`): a Task Scheduler task instead of the unit, one per instance (`task_name`: `haetty-daemon`, `haetty-daemon-dev`). `task_xml` is its definition: a logon trigger and principal of this user's SID (`LeastPrivilege`, `InteractiveToken`, no password, no elevation), `IgnoreNew`, no time limit, restart on failure three times a minute apart, and the action `haetty.exe daemon` (for an instance `cmd.exe /d /s /c "set HAETTY_INSTANCE=NAME&& "EXE" daemon"`, refused when the path has a character cmd.exe would read). `run_task` reads whether the task exists (`schtasks /Query /TN NAME /XML`, which is also its old definition, kept as `NAME.task.bak.xml` in the state folder), shows the plan and the definition, and on a bare Enter writes the definition as UTF-16 (`utf16_file`) to a new file in the temp folder, runs `schtasks /Create /TN NAME /XML FILE /F` and `schtasks /Run /TN NAME`, and removes the file even when it failed. `schtasks` is `%SystemRoot%\System32\schtasks.exe`; the tests name another with `HAETTY_TEST_SCHTASKS` (read only with `HAETTY_TEST_TMP`).
+- `--uninstall` (Windows; on Linux it prints the two manual steps and exits 2): shows `schtasks /Delete /TN NAME /F` and runs it on a bare Enter; no task, nothing to do. A running daemon is not stopped.
+- `task_machine_steps` prints what stays the person's: the config lines, that the daemon must run as the Windows user who uses Tailscale, and that Windows Defender Firewall may ask about `haetty.exe`. haetty runs no firewall command.
 - Windows (a Task Scheduler entry at logon) is not written yet.
 
 ### `crates/haetty-gui/src/tasks.rs`
@@ -1207,6 +1210,10 @@ Unix only. Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `ha
 ### `crates/haetty-gui/tests/tailnet_setup.rs`
 
 Unix only. `haetty remote tailnet-setup` (stage TS, decision 33d): shows the unit and the commands and runs them only on a bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked; the home is the test's own.
+
+### `crates/haetty-gui/tests/tailnet_setup_windows.rs`
+
+Windows only, not run. The twin of `tailnet_setup.rs`: a fake `schtasks.exe` (`haetty_testkit::fake::named`, named by `HAETTY_TEST_SCHTASKS`) logs its arguments and copies the imported file; nothing is written or run without a bare Enter; Enter gives `/Query`, `/Create` with a UTF-16 file for this user's SID without elevation, `/Run`, the file removed and an old definition kept; a failing `/Create` is reported and nothing is run; `--uninstall` asks first and runs only `/Delete`.
 
 ### `crates/haetty-gui/tests/threads.rs`
 

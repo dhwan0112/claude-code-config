@@ -3,11 +3,14 @@ use std::time::Duration;
 
 use haetty_cc::Json;
 
-#[cfg_attr(not(unix), allow(dead_code))]
 pub const TIMEOUT: Duration = Duration::from_secs(2);
 
+#[cfg(unix)]
 const SOCKETS: [&str; 2] = ["/run/tailscale/tailscaled.sock", "/var/run/tailscale/tailscaled.sock"];
-#[cfg_attr(not(unix), allow(dead_code))]
+#[cfg(windows)]
+const SOCKETS: [&str; 1] = [r"\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled"];
+#[cfg(not(any(unix, windows)))]
+const SOCKETS: [&str; 0] = [];
 const MAX_RESPONSE: usize = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,7 +29,7 @@ impl std::fmt::Display for ApiError {
             ApiError::Timeout => f.write_str("tailscaled did not answer in time"),
             ApiError::Http(code) => write!(f, "tailscaled answered {code}"),
             ApiError::Bad(why) => write!(f, "tailscaled gave an unreadable answer ({why})"),
-            ApiError::Unsupported => f.write_str("the tailnet listener is not on Windows yet"),
+            ApiError::Unsupported => f.write_str("the tailnet listener is not on this platform"),
         }
     }
 }
@@ -119,11 +122,17 @@ impl Whois {
     }
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
-pub fn parse_response(raw: &[u8]) -> Result<(u16, Vec<u8>), ApiError> {
+struct Head<'a> {
+    code: u16,
+    chunked: bool,
+    length: Option<usize>,
+    body: &'a [u8],
+}
+
+fn head(raw: &[u8]) -> Result<Head<'_>, ApiError> {
     let end = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| bad("no header end"))?;
-    let head = std::str::from_utf8(&raw[..end]).map_err(|_| bad("header"))?;
-    let mut lines = head.split("\r\n");
+    let text = std::str::from_utf8(&raw[..end]).map_err(|_| bad("header"))?;
+    let mut lines = text.split("\r\n");
     let code = lines
         .next()
         .and_then(|l| l.split(' ').nth(1))
@@ -136,20 +145,90 @@ pub fn parse_response(raw: &[u8]) -> Result<(u16, Vec<u8>), ApiError> {
             .find(|(k, _)| k.trim().eq_ignore_ascii_case(name))
             .map(|(_, v)| v.trim().to_string())
     };
-    let body = &raw[end + 4..];
-    if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
-        return Ok((code, dechunk(body)?));
-    }
-    if let Some(n) = header("content-length").and_then(|v| v.parse::<usize>().ok()) {
-        if body.len() < n {
-            return Err(bad("short body"));
-        }
-        return Ok((code, body[..n].to_vec()));
-    }
-    Ok((code, body.to_vec()))
+    Ok(Head {
+        code,
+        chunked: header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")),
+        length: header("content-length").and_then(|v| v.parse::<usize>().ok()),
+        body: &raw[end + 4..],
+    })
 }
 
-#[cfg_attr(not(unix), allow(dead_code))]
+pub fn parse_response(raw: &[u8]) -> Result<(u16, Vec<u8>), ApiError> {
+    let h = head(raw)?;
+    if h.chunked {
+        return Ok((h.code, dechunk(h.body)?));
+    }
+    if let Some(n) = h.length {
+        if h.body.len() < n {
+            return Err(bad("short body"));
+        }
+        return Ok((h.code, h.body[..n].to_vec()));
+    }
+    Ok((h.code, h.body.to_vec()))
+}
+
+pub fn request(path: &str) -> String {
+    format!(
+        "GET {path} HTTP/1.1\r\nHost: local-tailscaled.sock\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
+    )
+}
+
+pub fn finish(raw: &[u8]) -> Result<Vec<u8>, ApiError> {
+    let (code, body) = parse_response(raw)?;
+    if code == 200 {
+        Ok(body)
+    } else {
+        Err(ApiError::Http(code))
+    }
+}
+
+#[cfg(any(windows, test))]
+fn complete(raw: &[u8]) -> bool {
+    match head(raw) {
+        Ok(h) if h.chunked => dechunk(h.body).is_ok(),
+        Ok(h) => h.length.is_some_and(|n| h.body.len() >= n),
+        Err(_) => false,
+    }
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn exchange(
+    s: &mut (impl std::io::Read + std::io::Write),
+    request: &str,
+    timed_out: impl Fn() -> bool,
+) -> Result<Vec<u8>, ApiError> {
+    let io = |e: std::io::Error| {
+        if timed_out() {
+            ApiError::Timeout
+        } else {
+            ApiError::Unreachable(format!("{:?}", e.kind()))
+        }
+    };
+    s.write_all(request.as_bytes()).map_err(io)?;
+    let mut raw = vec![];
+    let mut buf = [0u8; 8192];
+    while !complete(&raw) {
+        match s.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                raw.extend_from_slice(&buf[..n]);
+                if raw.len() > MAX_RESPONSE {
+                    return Err(bad("too long"));
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(io(e)),
+        }
+    }
+    if !complete(&raw) && timed_out() {
+        return Err(ApiError::Timeout);
+    }
+    if raw.is_empty() {
+        return Err(ApiError::Unreachable("closed without an answer".into()));
+    }
+    finish(&raw)
+}
+
 fn dechunk(mut rest: &[u8]) -> Result<Vec<u8>, ApiError> {
     let mut out = vec![];
     loop {
@@ -205,10 +284,7 @@ fn get_from(sockets: &[String], path: &str) -> Result<Vec<u8>, ApiError> {
         k => ApiError::Unreachable(format!("{k:?}")),
     };
     s.set_write_timeout(Some(TIMEOUT)).map_err(io)?;
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nHost: local-tailscaled.sock\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
-    );
-    s.write_all(request.as_bytes()).map_err(io)?;
+    s.write_all(request(path).as_bytes()).map_err(io)?;
     let mut raw = vec![];
     let mut buf = [0u8; 8192];
     loop {
@@ -229,15 +305,15 @@ fn get_from(sockets: &[String], path: &str) -> Result<Vec<u8>, ApiError> {
             Err(e) => return Err(io(e)),
         }
     }
-    let (code, body) = parse_response(&raw)?;
-    if code == 200 {
-        Ok(body)
-    } else {
-        Err(ApiError::Http(code))
-    }
+    finish(&raw)
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn get_from(pipes: &[String], path: &str) -> Result<Vec<u8>, ApiError> {
+    super::pipe::get_from(pipes, path)
+}
+
+#[cfg(not(any(unix, windows)))]
 fn get_from(_sockets: &[String], _path: &str) -> Result<Vec<u8>, ApiError> {
     Err(ApiError::Unsupported)
 }
@@ -304,6 +380,93 @@ mod tests {
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc").is_err());
         assert!(parse_response(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\nabc").is_err());
         assert!(parse_response(b"garbage").is_err());
+    }
+
+    #[test]
+    fn the_request_is_a_get_for_the_localapi_host_with_no_referer_origin_or_credential() {
+        let r = request("/localapi/v0/status?peers=false");
+        assert_eq!(
+            r,
+            "GET /localapi/v0/status?peers=false HTTP/1.1\r\nHost: local-tailscaled.sock\r\nConnection: close\r\nAccept: application/json\r\n\r\n"
+        );
+        let lower = r.to_lowercase();
+        assert!(!lower.contains("referer") && !lower.contains("origin") && !lower.contains("authorization"));
+    }
+
+    #[test]
+    fn an_answer_is_finished_only_when_its_length_or_its_last_chunk_is_there() {
+        assert!(!complete(b""));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n"));
+        assert!(complete(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n"));
+        assert!(!complete(b"HTTP/1.1 200 OK\r\n\r\nno length: only the end tells"));
+        assert_eq!(finish(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}").unwrap(), b"{}");
+        assert_eq!(finish(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"), Err(ApiError::Http(403)));
+    }
+
+    struct Wire {
+        said: Vec<u8>,
+        parts: std::collections::VecDeque<std::io::Result<Vec<u8>>>,
+    }
+
+    impl std::io::Read for Wire {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.parts.pop_front() {
+                None => Ok(0),
+                Some(Err(e)) => Err(e),
+                Some(Ok(p)) => {
+                    buf[..p.len()].copy_from_slice(&p);
+                    Ok(p.len())
+                }
+            }
+        }
+    }
+
+    impl std::io::Write for Wire {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.said.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn wire(parts: Vec<std::io::Result<Vec<u8>>>) -> Wire {
+        Wire { said: vec![], parts: parts.into() }
+    }
+
+    #[test]
+    fn an_exchange_sends_the_request_reads_parts_and_stops_at_a_complete_answer() {
+        let mut w = wire(vec![
+            Ok(b"HTTP/1.1 200 OK\r\nContent-Le".to_vec()),
+            Ok(b"ngth: 5\r\n\r\nhe".to_vec()),
+            Ok(b"llo".to_vec()),
+            Err(std::io::Error::other("read after the end")),
+        ]);
+        assert_eq!(exchange(&mut w, &request("/x"), || false).unwrap(), b"hello");
+        assert!(w.said.starts_with(b"GET /x HTTP/1.1\r\n"));
+    }
+
+    #[test]
+    fn an_exchange_that_ends_early_is_empty_late_or_too_long_is_an_error() {
+        let mut empty = wire(vec![]);
+        assert!(matches!(exchange(&mut empty, &request("/x"), || false), Err(ApiError::Unreachable(_))));
+        let mut cut = wire(vec![Ok(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nabc".to_vec())]);
+        assert!(matches!(exchange(&mut cut, &request("/x"), || false), Err(ApiError::Bad(_))));
+        let mut late = wire(vec![Err(std::io::Error::other("cancelled"))]);
+        assert_eq!(exchange(&mut late, &request("/x"), || true), Err(ApiError::Timeout));
+        let mut broken = wire(vec![Err(std::io::Error::other("reset"))]);
+        assert!(matches!(exchange(&mut broken, &request("/x"), || false), Err(ApiError::Unreachable(_))));
+        let mut huge = wire(vec![Ok(b"HTTP/1.1 200 OK\r\nContent-Length: 4000000\r\n\r\n".to_vec())]);
+        for _ in 0..200 {
+            huge.parts.push_back(Ok(vec![b'x'; 8000]));
+        }
+        assert_eq!(exchange(&mut huge, &request("/x"), || false), Err(bad("too long")));
+        let mut refused = wire(vec![Ok(b"HTTP/1.1 404 Not Found\r\nContent-Length: 8\r\n\r\nno match".to_vec())]);
+        assert_eq!(exchange(&mut refused, &request("/x"), || false), Err(ApiError::Http(404)));
     }
 
     #[cfg(unix)]
