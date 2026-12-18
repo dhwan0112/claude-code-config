@@ -94,3 +94,14 @@ stage in `docs/history/`.
         Excluded folders); (b) a tool change on a Windows branch: the build and test folders get the "not content
         indexed" attribute when they are made, checked first on this PC that the index then drops them. Recommended:
         (a) at once, and (b) so every Windows machine and every new folder is covered. Other option: leave it.
+11. **The Windows tailnet listener: does TS's protected-area approval cover the Windows transport, and is
+    `tailnet-setup --uninstall` wanted?** (2026-12-18, branch `windows/2026-12-18-tn`, not in main).
+   - Today: on that branch `localapi.rs` reads Tailscale's LocalAPI over the named pipe
+     `\\.\pipe\ProtectedPrefix\Administrators\Tailscale\tailscaled` and feeds the unchanged admission rules
+     (`admit.rs`, `listener.rs`, RULES #152, #153). The evidence is the same kind (`status`, `whois`), but it comes by
+     a new way, and that the pipe needs no token and can only be made by an administrator are assumptions
+     (`history/2026-12-18-windows-tailnet.md`, 13 rows). `haetty remote tailnet-setup --uninstall` is a new flag.
+   - Recommended: yes to both, with the merge to main only after the Windows PC ran the record's list and the two
+     pipe assumptions held.
+   - Follows: "yes" lets the branch merge after those runs. "no" to the transport keeps the listener off on
+     Windows; "no" to the flag removes it from the branch.
