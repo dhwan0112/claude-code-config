@@ -25,7 +25,7 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 | A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | investigated 2026-12-18: no fix without a lasting side effect; options in [2026-12-18-windows-batch-folder.md](2026-12-18-windows-batch-folder.md), waits for the person (`waiting-for-person.md` 12) |
 | A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | open |
 | A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |
-| R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | open |
+| R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | already done by PW6 (`4b85815`, `012dc5b`: `bridge-measure.ps1` with a C# named-pipe relay; `attach` and `latency` take a pipe name); nothing left to build, see [2026-12-18-windows-r6-pipe.md](2026-12-18-windows-r6-pipe.md) |
 | A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | waits for decision C-7 |
 | The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | waits for decision C-8 |
 

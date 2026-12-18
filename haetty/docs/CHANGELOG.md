@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.10.0: R6's named-pipe endpoint was already there (2026-12-18)
+
+- No code changed. The relay and the `attach` example already speak to the daemon over its named pipe on Windows (PW6,
+  `bridge-measure.ps1`); the old "needs a named-pipe endpoint" item is closed in the records. Windows: unverified here
+  (cross-compiled only). Record: `docs/history/2026-12-18-windows-r6-pipe.md`.
+
 ## After 0.10.0: false slow_input samples, the palette's Close tab (2026-12-18)
 
 - The key to screen clock no longer starts from a key release or a modifier (the window forwards a release after every

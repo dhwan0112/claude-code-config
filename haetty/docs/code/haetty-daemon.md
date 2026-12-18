@@ -8,7 +8,7 @@ A client that creates one session on a daemon (or a relay in front of `haetty br
 cargo run --release -p haetty-daemon --example attach -- --socket PATH --secs N -- PROGRAM [ARGS...]
 ```
 
-`PS1=$ ` is set for the program. The session is closed at the end.
+`PS1=$ ` is set for the program. The session is closed at the end. `PATH` is a Unix socket path, or on Windows a pipe name (`\\.\pipe\NAME`): it goes unchanged into `Endpoint`, and `Client::connect` takes the same pipe transport and the same per-user pipe checks as every other client (Role::Control). On Windows the relay in front of it is the C# `relay.exe` that `scripts/e2e/windows/bridge-measure.ps1` builds; `bridge-relay.py` is the Unix relay.
 
 ### `crates/haetty-daemon/examples/latency.rs`
 
