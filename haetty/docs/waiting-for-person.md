@@ -116,3 +116,16 @@ stage in `docs/history/`.
    - Recommended: (a), or (b) if starting in `C:\Windows` is judged worse than not starting.
    - Follows: (b) is a small change in `haetty-pty`'s Windows spawn with pure, Linux-tested logic; (c) needs a
      design for removing the mapping.
+13. **The Tailscale line `tailscale: in use by another account`: is it a DESIGN §2 change?** (2026-12-19, proposals
+    row D10, `history/2026-12-19-tailscale-in-use.md`).
+   - Today: when another Windows account owns the Tailscale service, `tailscale status` exits 1 and the Hosts screen
+     says "Tailscale service not running · start it in an elevated prompt: net start Tailscale", which cannot help.
+     `docs/design/01-principles-and-outer.md` §2 words the failed read as "tailscaled not running · start it: ...". The
+     code and its test are written and kept in the record (a diff, no reference frame changes); with the change that
+     one case reads `tailscale: in use by another account`. The other half of PW5 report item 9 (a text after a
+     refused change: "the last one was not done: its tab says why") is not built: it is a new §2 text.
+   - Recommended: yes, it is a DESIGN §2 change and approved: one dim line in a place that already shows the state, no
+     new colour, layout or event. Then design/01 §2 gets the sentence in the same commit ("DESIGN §2 change,
+     approved").
+   - Follows: "yes" applies the record's diff with its docs and the §2 sentence; "no" drops the row and the record
+     stays as the reason. The refused-change text stays open either way until it is asked.

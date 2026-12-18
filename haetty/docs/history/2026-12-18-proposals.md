@@ -26,8 +26,8 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 
 | Source record | Proposal | Rough size | Recommendation | Protected area? |
 |---|---|---|---|---|
-| [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
 | [2026-12-16-faster-candidate-check-proposal.md](2026-12-16-faster-candidate-check-proposal.md) | Stage FC, adopted 2026-12-16 "after 0.10.0 is released": steady timing tests, a store of each commit's check-range result, a known-list change re-judges the store. 0.10.0 is out; `tools/` has no `test-check-range-store.sh` | a stage: `tools/check-range.sh`, `candidate-check.sh`, `known-gate-judge.sh`, a self-test, a RULES row, `docs/code/tools.md`, SELF-HOSTING, dev-commands | build: the person decided; only the order waits | no (the tag rule sentence in CLAUDE.md is already there) |
+| [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | decide first: [waiting 13](../waiting-for-person.md), the line may be a DESIGN §2 change; the code is written, in [2026-12-19-tailscale-in-use.md](2026-12-19-tailscale-in-use.md) | build | maybe: DESIGN §2 words the line |
 | [2026-11-17-ph-harness.md](2026-11-17-ph-harness.md) | The advisor tool's tokens (a server-side tool, only in the main transcript): haetty would read the transcript for it | small to a stage: `haetty-cc` transcript reading, the sidebar's tokens | decide first: is the advisor's cost wanted in the sidebar | no |
 | [2026-11-17-ph-harness.md](2026-11-17-ph-harness.md) | `decorations = auto` on Xfce picks `native`; `integrated` there would change the default look (xfwm4 does not read the dark-bar property) | small: the `auto` rule, DESIGN §3.12 text, reference frames | decide first: the person's look choice | yes: DESIGN §2 |
 | [2026-11-27-pk.md](2026-11-27-pk.md) | Preload the `no-comments` skill into the workers that may write (`worker-fast`, `worker-deep`). `~/.claude/agents/worker-fast.md` lists `verify` and `lammpkeeper` only. unclear: NC (2026-12-16) made code comments a hook-checked rule, which may make it moot | small: the person's agent files (outside the repository) | decide first: the person's config; show the change, then edit | yes: the person's settings |
@@ -52,7 +52,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 25 rows (2 build, 20 decide first, 3 drop).
+Count: 25 rows (1 build, 21 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
