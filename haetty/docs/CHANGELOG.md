@@ -1,5 +1,20 @@
 # Changelog
 
+## After 0.10.0: FC, a faster candidate check (2026-12-18)
+
+Tooling only; no change to the program.
+- `tools/candidate-check.sh` judges a commit with that commit's own scripts: it refuses to start (exit 2) when
+  `tools/known-gate-failures`, `known-gate-judge.sh` or `check-range.sh` beside it differ from the candidate's, runs every
+  step in the tree it checks (it used to run in `$HAETTY_PROJ`, the main checkout or the `current-wt` folder), and gives
+  check-range `--known-at COMMIT --fresh COMMIT`. This ends the mistake of 0.10.0's seventh check (RULES #173).
+- `tools/check-range.sh` has a result store (`$HAETTY_WORK/check-store`): a commit whose code state, toolchain, scripts,
+  options and machine match a stored pass is not built again (`PASS (stored: …)`); a stored fail is never believed, and
+  `--fresh COMMIT` builds that commit's code state although it is stored. A change of the known list re-judges stored
+  results instead of rebuilding them (RULES #174). New options `--known-at COMMIT` and `--fresh COMMIT`.
+- New self-test `tools/test-check-range-store.sh` (in the gate); `tools/test-candidate-check.sh` reproduces the
+  2026-12-16 mistake (also under hostile `HAETTY_PROJ` and git variables). Not done: step F (the timing tests), which is Rust.
+- Windows: unaffected (shell tooling, Linux only).
+
 ## After 0.10.0: D1, tasks made from outside (2026-12-17)
 
 **Protocol 31.** Update every machine that runs a remote daemon together with the windows.

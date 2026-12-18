@@ -128,7 +128,16 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    (with the install test and a `release.sh` dry run) one after another,
    check-range last, holding every heavy slot so nothing runs beside run-all
    (about 50 min plus check-range); `OUTDIR/steps.txt` ends with
-   `CANDIDATE <commit>: PASS`.
+   `CANDIDATE <commit>: PASS`. Run it from a checkout of `<commit>` itself: it
+   refuses when `tools/known-gate-failures`, `known-gate-judge.sh` or
+   `check-range.sh` beside it differ from the commit's (RULES #173), and it
+   gives check-range the commit's own list. check-range reuses a commit's
+   stored pass (`$HAETTY_WORK/check-store`, written by every check-range run,
+   the push's too) when code, toolchain, the three scripts, options and
+   machine match; the tagged commit's code state is always built fresh
+   (RULES #174). Changing `tools/check-range.sh`, `known-gate-judge.sh` or
+   `scripts/test-guard.sh` makes every stored result a miss: do it before the
+   pushes of a release, not between them and the check.
 
    The results go into `HANDOFF.md` and the release's history record. The
    one-hour soak (`tools/overnight-soak-linux.sh night`) is not a tag

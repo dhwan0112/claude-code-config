@@ -305,6 +305,16 @@ Use it to check behaviour against a real Claude Code before and after a change.
 `HAETTY_DUMP_FRAME=f.ppm haetty ...` writes every GUI frame to a file, which
 is how rendering can be checked without a screen capture.
 
+## The check-range result store (FC, 2026-12-18)
+
+`tools/check-range.sh` keeps each code state's result in `$HAETTY_CHECK_STORE`, else `$HAETTY_WORK/check-store` (on
+kramers `~/m4/check-store`; outside the repository, one file per key, nothing else reads it). Every run writes it
+(`tools/stage/push.sh` too), a later run on the same machine with the same toolchain, scripts and options reuses a
+pass (`PASS (stored: …)`, and `N from the store` in the total); a fail is always built again. To see what is stored:
+`grep -h '^commit=' ~/m4/check-store/*`; to clear it: `rm -r ~/m4/check-store` (the next run builds everything).
+`--fresh COMMIT` skips it for that commit's code state (the candidate check gives its commit); `--known-at COMMIT`
+reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #174.
+
 ## Long jobs (moved from CLAUDE.md, 2026-12-15)
 
 - Long jobs: `haetty run -- COMMAND` (the full output to a log, read in parts with `haetty log`), `haetty wait …`

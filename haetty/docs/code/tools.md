@@ -29,7 +29,10 @@ tools/candidate-check.sh PREVIOUS-TAG COMMIT OUTDIR      e.g. haetty-v0.6.1 5829
 
 - `OUTDIR` gets `steps.txt` (each step, its exit code and times; the last line is `CANDIDATE <commit>: PASS` or `FAIL: …`) and one log per step.
 - `COMMIT` must be the checked-out HEAD, with no change in the tree.
-- Tests: `CANDIDATE_CHECK_STEPS=CMD` runs `CMD STEP-NAME` instead of each step (`tools/test-candidate-check.sh`).
+- The scripts beside it are the candidate's (RULES #173): `tools/known-gate-failures`, `tools/known-gate-judge.sh` and `tools/check-range.sh` must be byte-identical to `COMMIT`'s, or the script exits 2 before it holds a slot or runs a step ("refusing: … check out COMMIT and run its script"). This is checked in the fake-step mode too. check-range then gets `--known-at COMMIT` (the list is read from the commit itself) and `--fresh COMMIT` (the candidate's code state is built, never read from the result store).
+- Every step runs in the checked-out tree. `tools/stage/e.sh`, which it sources, changes into `$HAETTY_PROJ` (the `current-wt` file, else the main checkout); the script sets `HAETTY_PROJ` to its own tree first and changes back after, so a check started in a stage or release worktree no longer runs the main checkout's scripts and list. This is the likely cause of the 2026-12-16 mistake (history/2026-12-16-rel7-rejudge.md); the launch command was not recovered.
+- Git's own variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, … from `git rev-parse --local-env-vars`) are unset first, so a check started from a git hook or with a stray `GIT_DIR` still checks its own tree; `check-range.sh` does the same.
+- Tests: `CANDIDATE_CHECK_STEPS=CMD` runs `CMD STEP-NAME ARGS…` instead of each step (`tools/test-candidate-check.sh`).
 
 ### `tools/check-build-shape.sh`
 
@@ -116,8 +119,9 @@ Behaviour:
 - A commit whose code is the same as the last one checked (it changes only Markdown or other docs under `haetty/`) gets that commit's result (`same code as …`) instead of a second run. `code_of` defines the code: `haetty/` without Markdown and `docs/`.
 - Prints one line per commit (PASS, KNOWN or FAIL) and a summary; exits with the number of FAIL commits (at most 125).
 - KNOWN: a pushed commit listed in `tools/known-gate-failures` whose failing steps are all steps listed there; a step `test=NAME` covers only that one test's failure (`tools/known-gate-judge.sh`; history is not rewritten). Any other failure is FAIL. Every entry is a full hash, then steps from the five names; a malformed line is an error, never ignored.
-- The list is read from this checkout; a change of it inside the range is reported (a new entry needs the user's approval, `CLAUDE.md`). Tag conditions: "0 failing".
-- Options: `--no-windows` (skip the Windows clippy), `--no-test` (fmt and clippy only), `--keep` (keep worktrees).
+- The list is read from the file beside the script, or with `--known-at COMMIT` from that commit's own `tools/known-gate-failures` (an unknown commit, or one without the file, exits 2; a note says which list is used). A change of it inside the range is reported (a new entry needs the user's approval, `CLAUDE.md`). Tag conditions: "0 failing".
+- Options: `--no-windows` (skip the Windows clippy), `--no-test` (fmt and clippy only), `--keep` (keep worktrees), `--known-at COMMIT`, `--fresh COMMIT` (below).
+- The result store (RULES #174; the person's decision of 2026-12-16): a folder outside the repository, `$HAETTY_CHECK_STORE`, else `$HAETTY_WORK/check-store`, one file per key. After a real run of a code state the script writes its file (atomically; a store that cannot be written changes nothing). Before a run it reads the file of the same key; a commit whose file holds a pass is reported `PASS (stored: checked DATE as COMMIT)` and not built, and the total ends `N from the store`. The key is the SHA-256 of `code_of` (the tree without documents), the output of `rustc -V`, `cargo -V` and `zig version`, the hashes of `tools/check-range.sh`, `tools/known-gate-judge.sh` and `scripts/test-guard.sh`, the options in effect (Windows clippy on or off, tests on or off) and `hostname`. So a change to any of those three scripts, a new toolchain, other options or another machine is a miss for every commit. The file (7 lines: format, key, commit, date, steps, broken, failed test names) is read strictly: another format, a key that is not its own name, a line missing or added, a symbolic link, a bad date, any failing step, a broken build or any failed test name is a miss. A fail is written for the record and never believed: that commit is built again. The store holds what failed, not the verdict, so a known list that changed is applied to a stored result as it is now; only a commit that is listed as known is built again. `--fresh COMMIT` never reads the store for the code state of that commit (a document-only tip carries the code state of the commit before it, which is then built too); it still writes. If a toolchain version cannot be read, the store is not used at all. Clear it with `rm -r "$HAETTY_WORK/check-store"`.
 - Builds use `$HAETTY_CHECK_TARGET`, else `$CARGO_TARGET_DIR`, else `<repo>/haetty/target`, the usual one, so the dependencies (libghostty-vt: Zig, a Ghostty checkout) are not built again; per commit only what changed is.
 - Zig comes from `tools/machine.sh` (`$HAETTY_ZIG_BIN`).
 - Takes at most two heavy slots (re-executes itself through `tools/heavy.sh` unless `HAETTY_HEAVY_SLOT` is set).
@@ -585,10 +589,19 @@ Self-test of `tools/candidate-check.sh` with fake steps and private heavy slots.
 - every step runs while all heavy slots are held (nothing else can run beside run-all);
 - a job started during the check waits until it has ended;
 - a failing step makes the result FAIL;
-- the slots are free afterwards.
+- the slots are free afterwards;
+- in a scratch repository of two commits whose known lists differ: run from the checkout whose list lacks the candidate's lines, the check is refused and no step runs (the 2026-12-16 mistake); a differing `known-gate-judge.sh` is refused too; from the candidate's own checkout it runs, passes `--known-at COMMIT --fresh COMMIT` to check-range, and every step runs in that checkout although `$HAETTY_WORK/current-wt` names another folder; with a hostile `HAETTY_PROJ` (another checkout) and stray `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` it still checks its own tree, and a foreign `haetty-run.*` folder and a foreign repository with its worktree are left as they were. The test unsets `HAETTY_PROJ` and git's variables itself (as the gate's caller may set them).
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-candidate-check.sh
+```
+
+### `tools/test-check-range-store.sh`
+
+Self-test of the result store, `--fresh` and `--known-at` of `tools/check-range.sh` (RULES #174, #173) in a scratch repository with fake `cargo`, `rustc`, `zig`, `rustup` and `hostname` (a commit whose `crates/x.rs` holds `BAD` fails its test). Checks: an empty store builds everything and stores every result; a second run builds only the commit whose stored result is a fail and reports the others `stored`; a reused result is not written again; `--fresh` builds the tip, and the code state of a document-only tip, though stored; a new code state is a miss; a changed `rustc`, `cargo` or `zig` version, machine name, `check-range.sh`, `known-gate-judge.sh` or `test-guard.sh` is a miss for every commit, and putting them back makes hits again; results stored without the Windows clippy, or with `--no-test`, are not reused by a run that has them; twelve kinds of damaged store file (garbage, empty, other format, stored fail, broken build, failed name on a pass, a missing line, an extra line, cut short, bad date, another key's file, a symbolic link) are each a miss for that commit only; an unwritable store or an unreadable toolchain version changes nothing; a known-list change re-judges (KNOWN, one commit built); `--known-at` reads that commit's list, not the one beside the script, in both directions, and refuses an unknown commit; stray `GIT_DIR`, `GIT_WORK_TREE` and `GIT_INDEX_FILE` change nothing, and a foreign `haetty-run.*` folder and a foreign repository with its worktree are left as they were.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-range-store.sh
 ```
 
 ### `tools/test-check-docs.sh`
