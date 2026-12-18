@@ -91,3 +91,8 @@ check-range-store: 52 passed, 0 failed. Also `test-candidate-check.sh` (15), `te
 Broken on purpose, the new checks fail: the `GATE STEP FAILED` line dropped from a cut step (2 fail), the sizes shown
 on failure, `--run` writing no log (4), `--run` losing the exit status (2), the wrapper removed from `gate.sh` (2), the
 gate's log moved (1), `c.sh` always overwriting the gate's log (1), `c.sh` unbounded (1), the clippy log not saved (1).
+
+## Decision (2026-12-18)
+
+Waiting item 11 (the e2e scripts' polling waits): the person decided "11-13 권장안대로", the recommendation: no change;
+the polling loops in `scripts/e2e/*.sh` stay. The item left `waiting-for-person.md`.

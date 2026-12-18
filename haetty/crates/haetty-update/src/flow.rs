@@ -239,16 +239,28 @@ fn replace_headless_beside(exe: &Path, files: &[(String, Vec<u8>)]) -> Result<()
 }
 
 pub fn self_check(exe: &Path, commit: &str) -> Result<(), String> {
-    let out = std::process::Command::new(exe)
-        .arg("--version")
-        .env_remove("HAETTY_INSTANCE")
-        .output()
-        .map_err(|e| format!("the new version does not start: {e}"))?;
+    let out = run_version(exe).map_err(|e| format!("the new version does not start: {e}"))?;
     let v = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
     if !v.contains(&commit[..commit.len().min(12)]) {
         return Err(format!("the new version reports {:?}, not commit {}", v.trim(), &commit[..commit.len().min(12)]));
     }
     Ok(())
+}
+
+const BUSY_TRIES: u32 = 8;
+const BUSY_PAUSE: std::time::Duration = std::time::Duration::from_millis(50);
+
+fn run_version(exe: &Path) -> std::io::Result<std::process::Output> {
+    let mut tries = 1;
+    loop {
+        match std::process::Command::new(exe).arg("--version").env_remove("HAETTY_INSTANCE").output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < BUSY_TRIES => {
+                tries += 1;
+                std::thread::sleep(BUSY_PAUSE);
+            }
+            other => return other,
+        }
+    }
 }
 
 pub fn dir(state_dir: &Path) -> PathBuf {
@@ -276,5 +288,37 @@ mod tests {
         assert!(!lone.join(layout::headless_name()).exists(), "nothing is added where there was none");
         haetty_testkit::remove_dir_all(&dir);
         haetty_testkit::remove_dir_all(&lone);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_self_check_starts_a_program_that_another_thread_still_holds_open_for_writing() {
+        let dir = haetty_testkit::run_dir("flow-self-check-busy");
+        let exe = dir.join("probe");
+        haetty_testkit::executable_script(&exe, "#!/bin/sh\necho haetty 0.0.0 0123456789ab\n");
+        let held = std::fs::OpenOptions::new().append(true).open(&exe).unwrap();
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            drop(held);
+        });
+        let checked = self_check(&exe, "0123456789abcdef");
+        release.join().unwrap();
+        assert_eq!(checked, Ok(()));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_self_check_gives_up_on_a_program_that_stays_busy_and_keeps_its_message() {
+        let dir = haetty_testkit::run_dir("flow-self-check-stays-busy");
+        let exe = dir.join("probe");
+        haetty_testkit::executable_script(&exe, "#!/bin/sh\necho haetty 0.0.0 0123456789ab\n");
+        let _held = std::fs::OpenOptions::new().append(true).open(&exe).unwrap();
+        let err = self_check(&exe, "0123456789abcdef").unwrap_err();
+        assert!(err.starts_with("the new version does not start: "), "{err}");
+        assert!(err.contains("os error 26"), "{err}");
+        let gone = self_check(&dir.join("nope"), "0123456789ab").unwrap_err();
+        assert!(gone.starts_with("the new version does not start: "), "{gone}");
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.10.0: U13, the update's self-check and "Text file busy" (2026-12-18)
+
+- `haetty-update`: the self-check of a new version (`flow::self_check`, `--version` of the probe or the new version
+  folder) tries the start up to 8 times, 50 ms apart, when the start is refused with "Text file busy" (os error 26,
+  `ErrorKind::ExecutableFileBusy`; another thread's fork held the file open for writing). No other error is retried;
+  the message "the new version does not start: ..." is unchanged. What the update verifies is not changed. Record:
+  `docs/history/2026-12-18-update-busy.md`.
+
 ## After 0.10.0: P9, the dev scripts' output (2026-12-18)
 
 Tooling only; no change to the program.
