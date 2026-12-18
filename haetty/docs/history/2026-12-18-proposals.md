@@ -27,7 +27,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | Source record | Proposal | Rough size | Recommendation | Protected area? |
 |---|---|---|---|---|
 | [2026-12-01-pl.md](2026-12-01-pl.md) | The person's-edit signal ignores a file whose change is only a trailing newline or whitespace (an editor's format-on-save) | small: the daemon's lesson signals and a test | build: removes a false mark; no look change | no |
-| [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4) | An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | small: a hook or gate step | build: the false positives (README, tests) decide its worth; try on one range first | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
 | [2026-12-06-pw5-reports.md](2026-12-06-pw5-reports.md) (item 3) | `haetty --version` (or `status`) prints the protocol, so a remote's build can be judged at a glance. `version_line()` in `main.rs` prints version, commit, date, instance only. unclear: `status` was not read | small: `main.rs`, a test | build | no |
 | [2026-12-16-faster-candidate-check-proposal.md](2026-12-16-faster-candidate-check-proposal.md) | Stage FC, adopted 2026-12-16 "after 0.10.0 is released": steady timing tests, a store of each commit's check-range result, a known-list change re-judges the store. 0.10.0 is out; `tools/` has no `test-check-range-store.sh` | a stage: `tools/check-range.sh`, `candidate-check.sh`, `known-gate-judge.sh`, a self-test, a RULES row, `docs/code/tools.md`, SELF-HOSTING, dev-commands | build: the person decided; only the order waits | no (the tag rule sentence in CLAUDE.md is already there) |
@@ -55,7 +54,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 28 rows (5 build, 20 decide first, 3 drop).
+Count: 27 rows (4 build, 20 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +89,37 @@ Count: 28 rows (5 build, 20 decide first, 3 drop).
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (A2): Lines for `scripts/gate.sh`: the self-tests of `check-test-portability` and `check-frames`, and the step "reference scenes have their frames on both sides". `gate.sh` runs neither self-test; `tools/gate.ps1` runs `check-frames`. unclear: RULES #142 is held by a `cargo test`, so the frames step may be meant for Windows only | this commit: the two self-tests are in `scripts/gate.sh`'s self-test loop; no frames step on Linux, because the cargo test of RULES #142 is that step and `tools/gate.ps1` already runs `tools/check-frames.sh` (the test is Unix only) |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 2): `tools/release.sh` refuses a CHANGELOG section without a "Windows:" line (RULES #46) | this commit: the refusal in `tools/release.sh`, read from the commit before any build, and `tools/test-release.sh` |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 5): For issue stages: `Fixes #N` in the message and the `(#N)` CHANGELOG line (RULES #119, #120) | this commit: `tools/stage/msg-check.sh` checks `Fixes #N` and `(#N)` on a branch `haetty/issue-N` (the name `stage.sh start issue-N` makes; OPERATING "An issue", RULES #116); `tools/test-msg-check.sh` has the cases |
+| [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4): An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | measured 2026-12-19 and not built: every Hangul line added outside `docs/history/` in the last two release ranges was legitimate (see "The Hangul check, measured" below) |
 
-Count: 29 rows closed.
+Count: 30 rows closed.
+
+### The Hangul check, measured (2026-12-19)
+
+RULES #42 (code, comments, docs and commit messages in English) has no check. The proposal was an added-lines check for
+Hangul outside test fixtures and `docs/history/`, built only if few false positives and a clear exception list. Measured
+read-only, with `git log -p --no-merges haetty-v0.10.0..2e324b6 -- haetty` and `grep -P` on the added lines for
+U+AC00 to U+D7A3, U+1100 to U+11FF and U+3130 to U+318F (the same on `haetty-v0.9.0..haetty-v0.10.0` and
+`haetty-v0.8.0..haetty-v0.9.0`):
+
+| range | commits (no merges) | added lines | with Hangul | in `docs/history/` | elsewhere |
+|---|---|---|---|---|---|
+| 0.10.0..`2e324b6` | 109 | 18216 | 18 | 14 | 4 |
+| 0.9.0..0.10.0 | 183 | 31113 | 110 | 86 | 24 |
+| 0.8.0..0.9.0 | 17 | 6959 | 133 | 133 | 0 |
+
+- The four of the newest range: two strings in `#[cfg(test)]` code of `crates/haetty-gui/src/` (`tasks.rs`, `mcptask.rs`:
+  text that must pass through whole) and two verbatim quotes of the person's words in `docs/waiting-for-person.md` and
+  `assets/icon/README.md`. The 24 of the middle range: tests with Hangul names and text (`gitview_cases.rs` 8,
+  `remote.rs` 4, `paths.rs` 2, `query_paths.rs` 1), Hangul typed or expected by the Windows e2e scripts (`ssh.ps1` 5,
+  `proxy-tab.ps1` 1), glyph and width examples in `docs/code/haetty-gui.md` (2), one quote of the person in a design
+  file. None is a violation of #42: 0 of 28 outside `docs/history/`.
+- The commit messages of the newest range have 11 lines with Hangul, all quotes of the person's replies.
+- Why not built: the product is about Hangul (width, IME, rename, paths), so its tests carry Hangul in `src/` files as
+  well as `tests/` (at `2e324b6` 70 text files outside `docs/history/`, `docs/look/` and `assets/` hold some, 45 of them Rust files under `crates/`, 17 in `crates/haetty-gui/src/`): a path list cannot tell a
+  test module from product code, and a list wide enough to pass them (`crates/**`, `scripts/e2e/**`, `docs/history/`,
+  quotes in `waiting-for-person.md`, READMEs, design files) leaves nothing to catch that `tools/check-comments.sh`
+  (no comments, the usual place of a Korean remark) does not. Running it by `#[cfg(test)]` or by quote marks needs a
+  parser, which is a tool bigger than the rule. Not built; the row is closed as measured.
 
 ## The person's checks that automatic tests replace
 
