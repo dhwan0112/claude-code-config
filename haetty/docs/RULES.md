@@ -171,8 +171,8 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 | 116 | An issue is one stage of its own (`stage.sh start issue-N …`). | `none` | OPERATING "An issue" |
 | 117 | An issue fix records the reproduction conditions and the environment of the check in the commit message. | `none` | OPERATING "An issue" 1 |
 | 118 | An issue fix has a regression test where possible, checked to fail without the fix; where not possible the commit says why. | `none` | OPERATING "An issue" 2 |
-| 119 | The issue commit message ends with `Fixes #N`. | `none` | OPERATING "An issue" 3 |
-| 120 | One CHANGELOG line under the unreleased version, with `(#N)` and the commit. | `none` | OPERATING "An issue" 4 |
+| 119 | The issue commit message ends with `Fixes #N`. | `tools/stage/msg-check.sh` (`c.sh` before the gate, the `commit-msg` hook): on a branch `haetty/issue-N` a message whose last line (blank and `#` lines ignored) is not `Fixes #N` is not committed; self-test `tools/test-msg-check.sh` in the gate. Other branches: not checked. | OPERATING "An issue" 3; `tools/stage/msg-check.sh` |
+| 120 | One CHANGELOG line under the unreleased version, with `(#N)` and the commit. | `tools/stage/msg-check.sh`, on a branch `haetty/issue-N` the top section of `docs/CHANGELOG.md` must hold `(#N)` (the commit's hash is not checked: it does not exist yet); self-test `tools/test-msg-check.sh`. Other branches: not checked. | OPERATING "An issue" 4; `tools/stage/msg-check.sh` |
 | 121 | What only Windows can show is marked "Windows unverified" and added to the Windows check list; it does not hold the stage. | `none` | OPERATING "An issue" 5; dev-commands "Windows check list" |
 | 122 | Windows checks and fixes are done once, in stage PW; until then no stage waits for a Windows result or does Windows-only work (no `windows/*` merges, `checks/windows-*` handling, `#[cfg(windows)]` defect fixes, `.ps1` changes, Windows reference frames or test ports). | `none` (the gate's Windows build and clippy stay and still fail a stage) | OPERATING "Windows: one catch-up stage" |
 | 123 | A new feature that needs Windows gets the least that builds (a fallback or "not supported on Windows yet") and one line in PW's list in HANDOFF. | Partial: the gate's Windows build and clippy catch a break; the fallback and the HANDOFF line: nothing. | OPERATING "Windows: one catch-up stage"; `scripts/gate.sh` |
@@ -255,5 +255,5 @@ Enforcement names: the gate = `scripts/gate.sh`; check-range = `tools/check-rang
 
 ## Rules without an enforcement
 
-Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 78 of 174.
-#4, #6, #8, #10, #18, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #47, #49, #50, #51, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #119, #120, #121, #122, #127, #129, #130, #131, #132, #135, #161
+Rows whose enforcement is `none` (a person or a session has to remember them; a note in the row says what covers a part, if anything): 76 of 174.
+#4, #6, #8, #10, #18, #23, #24, #29, #30, #31, #32, #34, #35, #36, #37, #38, #41, #42, #44, #45, #47, #49, #50, #51, #53, #54, #55, #57, #59, #60, #62, #63, #66, #67, #68, #70, #72, #74, #75, #76, #77, #80, #82, #83, #84, #87, #89, #90, #92, #94, #97, #98, #99, #100, #101, #102, #103, #106, #107, #108, #109, #111, #112, #115, #116, #117, #118, #121, #122, #127, #129, #130, #131, #132, #135, #161

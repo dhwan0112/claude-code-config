@@ -16,3 +16,14 @@ case "$(git var GIT_COMMITTER_IDENT 2>/dev/null)" in
   *"<$want>"*) ;;
   *) echo "NOT COMMITTED: the committer would not be the configured user <$want>"; exit 1 ;;
 esac
+branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+case "$branch" in
+  haetty/issue-[0-9]*)
+    n=${branch#haetty/issue-}; n=${n%%[!0-9]*}
+    last=$(grep -v '^#\([[:space:]]\|$\)' "$f" | sed -e 's/[[:space:]]*$//' -e '/^$/d' | tail -1)
+    [ "$last" = "Fixes #$n" ] || { echo "NOT COMMITTED: the branch $branch is issue #$n: the message must end with the line \"Fixes #$n\" (RULES #119), it ends with: $last"; exit 1; }
+    log=$(git rev-parse --show-toplevel)/haetty/docs/CHANGELOG.md
+    [ -f "$log" ] || { echo "NOT COMMITTED: issue #$n: no $log for the line with (#$n) (RULES #120)"; exit 1; }
+    awk '/^## / { if (seen) exit; seen = 1; next } seen' "$log" | grep -qF "(#$n)" \
+      || { echo "NOT COMMITTED: issue #$n: the top section of docs/CHANGELOG.md has no line with (#$n) (RULES #120)"; exit 1; } ;;
+esac

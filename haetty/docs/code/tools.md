@@ -599,6 +599,7 @@ msg-check.sh MSGFILE
 ```
 
 - Refuses a commit message that names an AI co-author or generator, and a commit whose author would not be the repository's configured user (RULES #43; `c.sh` runs it before the gate).
+- On an issue stage it also refuses a message whose last line (blank lines and `#` comment lines of an editor ignored) is not `Fixes #N` (RULES #119), and a `docs/CHANGELOG.md` whose top section, from the first `## ` to the next, has no `(#N)` (RULES #120). The signal is the branch name: `stage.sh start issue-N …` makes the branch `haetty/issue-N` (RULES #116, OPERATING "An issue"); `N` is the digits after `issue-` (`haetty/issue-7-repaint` is issue 7 too). Any other branch, and a detached HEAD, are not checked. It runs on every commit of that branch, `c.sh` before the gate and the `commit-msg` hook at `git commit`. The CHANGELOG is read from the working tree, and the commit hash that OPERATING asks for in that line cannot be known before the commit: only `(#N)` is checked.
 
 ### `tools/stage/push.sh`
 
@@ -835,7 +836,7 @@ tools/test-known-gate-judge.sh
 
 ### `tools/test-msg-check.sh`
 
-Self-test of `tools/stage/msg-check.sh` (RULES #43): co-author and generator lines are refused, another author is refused, a plain message by the configured user passes. Runs in a scratch repository in the run directory. The helper `judge` takes `WANT_EXIT DESC MESSAGE [ENV…]`.
+Self-test of `tools/stage/msg-check.sh` (RULES #43): co-author and generator lines are refused, another author is refused, a plain message by the configured user passes; on a branch `haetty/issue-N` the last line `Fixes #N` and a `(#N)` in the top section of the scratch repository's CHANGELOG are required (a wrong or longer number, a line not last, `(#N)` only in an older section, no CHANGELOG, `haetty/issue-N-name`), on another branch or a detached HEAD they are not. Runs in a scratch repository in the run directory; unsets the inherited `GIT_*` and `HAETTY_*` run and limit variables at its top. The helper `judge` takes `WANT_EXIT DESC MESSAGE [ENV…]`.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-msg-check.sh

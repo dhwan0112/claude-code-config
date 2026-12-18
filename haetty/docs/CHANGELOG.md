@@ -14,6 +14,10 @@
 - `tools/release.sh` refuses, before it builds or creates anything, a version whose CHANGELOG section has no
   "Windows: verified / unverified / known problems" line (RULES #46); the candidate check's dry run stops on it too.
   Every release section since 0.3.2 has the line. `tools/test-release.sh` (11 cases, a stub `cargo`) is in the gate.
+- `tools/stage/msg-check.sh` (the stage commit and the `commit-msg` hook) checks an issue stage's commit: on a branch
+  `haetty/issue-N` the message must end with `Fixes #N` and the top section of `docs/CHANGELOG.md` must have a line
+  with `(#N)` (RULES #119, #120). The signal is the branch name that `stage.sh start issue-N` already makes; other
+  branches are not checked.
 
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 
