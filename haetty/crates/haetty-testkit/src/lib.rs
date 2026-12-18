@@ -178,6 +178,22 @@ pub fn executable_script(path: impl AsRef<Path>, text: impl AsRef<[u8]>) {
     let _ = std::fs::remove_file(&side);
 }
 
+pub fn wait_for<T>(what: &str, limit: std::time::Duration, mut poll: impl FnMut() -> Option<T>) -> T {
+    let started = std::time::Instant::now();
+    loop {
+        if let Some(found) = poll() {
+            eprintln!("waited {} ms for {what} (limit {} ms)", started.elapsed().as_millis(), limit.as_millis());
+            return found;
+        }
+        assert!(started.elapsed() < limit, "timed out after {limit:?} waiting for {what}");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+pub fn wait_until(what: &str, limit: std::time::Duration, mut ready: impl FnMut() -> bool) {
+    wait_for(what, limit, || ready().then_some(()));
+}
+
 pub fn output_within(child: std::process::Child, limit: std::time::Duration, what: &str) -> std::process::Output {
     let id = child.id();
     let (tx, rx) = std::sync::mpsc::channel();

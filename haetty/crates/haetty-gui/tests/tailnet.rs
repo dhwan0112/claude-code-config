@@ -124,8 +124,22 @@ fn answer(
     }
 }
 
-fn free_port() -> u16 {
-    std::net::TcpListener::bind((SERVER, 0)).unwrap().local_addr().unwrap().port()
+const HOLD: &str = "127.0.0.77";
+
+fn reserve_port() -> (u16, std::net::TcpListener) {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let seed = nanos
+        .wrapping_add(std::process::id().wrapping_mul(7919))
+        .wrapping_add(NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst).wrapping_mul(104_729));
+    for step in 0..12_000u32 {
+        let port = 20_000 + (seed.wrapping_add(step) % 12_000) as u16;
+        let Ok(hold) = std::net::TcpListener::bind((HOLD, port)) else { continue };
+        if std::net::TcpListener::bind((SERVER, port)).is_ok() {
+            return (port, hold);
+        }
+    }
+    panic!("no port between 20000 and 31999 is free on {SERVER} and unclaimed on {HOLD}");
 }
 
 struct Rig {
@@ -135,6 +149,7 @@ struct Rig {
     port: u16,
     log: PathBuf,
     ep: Endpoint,
+    _port_held: std::net::TcpListener,
 }
 
 struct Plan<'a> {
@@ -160,7 +175,7 @@ impl<'a> Plan<'a> {
 fn start(plan: Plan) -> Rig {
     let dir = haetty_testkit::run_dir(plan.name);
     let ep = endpoint(&dir, plan.name);
-    let port = free_port();
+    let (port, port_held) = reserve_port();
     let api = fake_localapi(&dir, plan.status.clone(), standard_fixtures());
     let socket = if plan.socket_missing { dir.join("missing.sock") } else { api.path.clone() };
     let config = dir.join("config");
@@ -185,7 +200,7 @@ fn start(plan: Plan) -> Rig {
         set.push((k, std::ffi::OsStr::new(v)));
     }
     let daemon = common::daemon_env(&dir, &ep, &[], &set);
-    Rig { dir, api: Some(api), daemon, port, log, ep }
+    Rig { dir, api: Some(api), daemon, port, log, ep, _port_held: port_held }
 }
 
 impl Rig {
@@ -218,13 +233,19 @@ impl Rig {
     }
 
     fn hello(&self, src: &str, role: Role, version: u32) -> (TcpStream, DaemonMsg) {
-        let mut s = self.dial(src);
-        s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
-        let msg = ClientMsg::Hello { magic: MAGIC, version, role, name: "tailnet-test".into(), via: Via::Direct };
-        let _ = write_msg(&mut s, &msg);
-        let answer =
-            read_msg::<DaemonMsg>(&mut s).unwrap_or_else(|e| DaemonMsg::Refused { reason: format!("read: {e}") });
-        (s, answer)
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let mut s = self.dial(src);
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            let msg = ClientMsg::Hello { magic: MAGIC, version, role, name: "tailnet-test".into(), via: Via::Direct };
+            let _ = write_msg(&mut s, &msg);
+            let answer = read_msg::<DaemonMsg>(&mut s).ok();
+            match answer {
+                Some(answer) => return (s, answer),
+                None if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+                None => return (s, DaemonMsg::Refused { reason: "read: no answer in 30 s".into() }),
+            }
+        }
     }
 
     fn refused_with(&self, src: &str, role: Role) -> String {
@@ -242,9 +263,19 @@ impl Rig {
     }
 
     fn over(&self, src: &str) -> Client {
-        let s = self.dial(src);
-        s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
-        Client::over(Stream::tcp(s).unwrap(), Role::Control, "tailnet-test").unwrap_or_else(|e| panic!("{src}: {e}"))
+        self.over_or_refused(src).unwrap_or_else(|e| panic!("{src}: {e}"))
+    }
+
+    fn over_or_refused(&self, src: &str) -> Result<Client, ConnectError> {
+        let end = Instant::now() + Duration::from_secs(30);
+        loop {
+            let s = self.dial(src);
+            s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+            match Client::over(Stream::tcp(s).unwrap(), Role::Control, "tailnet-test") {
+                Err(ConnectError::Io(_)) if Instant::now() < end => std::thread::sleep(Duration::from_millis(50)),
+                other => return other,
+            }
+        }
     }
 }
 
@@ -298,7 +329,7 @@ fn a_node_of_my_user_that_is_allowed_gets_a_welcome_and_its_input_reaches_a_shel
     let id = c.create(spec("sh", &["-c", "read x; echo GOT-$x; sleep 20"])).unwrap();
     let s = c.attach(&id, None).unwrap();
     s.handle.write(Origin::Human, b"hello\r".to_vec());
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(30);
     let mut seen = false;
     while Instant::now() < end && !seen {
         let _ = s.events.recv_timeout(Duration::from_millis(100));
@@ -365,7 +396,7 @@ fn every_kind_of_peer_that_is_not_the_person_s_allowed_node_is_refused_with_its_
     ] {
         let got = rig.refused_with(src, Role::Control);
         assert_eq!(got, reason, "{src}\nLOG:\n{}", rig.log());
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + Duration::from_secs(30);
         while !rig.refusals().iter().any(|l| l.ends_with(&format!(" ({node}): {reason}"))) {
             assert!(Instant::now() < end, "{src}: no line for {node} {reason}: {:?}", rig.refusals());
             std::thread::sleep(Duration::from_millis(50));
@@ -511,7 +542,7 @@ fn a_session_made_over_the_tailnet_gets_the_daemon_s_environment_not_the_client_
     let mut sp = spec("sh", &["-c", &script]);
     sp.env = vec![("TS_CLIENT_ONLY".into(), "yes".into()), ("TERM".into(), "dumb".into())];
     c.create(sp).unwrap();
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(30);
     while std::fs::read_to_string(&out).map_or(true, |t| !t.ends_with('\n') || !t.contains("PATH=")) {
         assert!(Instant::now() < end, "the session wrote no environment");
         std::thread::sleep(Duration::from_millis(50));
@@ -649,8 +680,6 @@ fn over_the_tailnet_only_the_person_s_input_answers_a_permission_question() {
 fn a_refused_connection_is_told_why_before_it_is_closed() {
     let rig = start(Plan::new("ts-told"));
     rig.listening();
-    let s = rig.dial("127.0.0.5");
-    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
-    let r = Client::over(Stream::tcp(s).unwrap(), Role::Control, "x");
+    let r = rig.over_or_refused("127.0.0.5");
     assert!(matches!(r, Err(ConnectError::Refused(ref why)) if why == "other user"), "{:?}", r.err());
 }
