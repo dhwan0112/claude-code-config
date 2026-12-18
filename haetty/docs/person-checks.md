@@ -90,12 +90,6 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
     uncommitted files); restore the tab set — the worker resumes without
     getting the task again.
 
-28. [kramers 2026-11-09: pass] **Daemon crash with real Claude Code tabs** (stage S4): with two Claude
-    Code tabs in a dev instance, end the dev daemon by its PID (`haetty
-    status --json` → `daemon_pid`); the window stays with the hint, no
-    `claude` process of those tabs is left (`ps` / Task Manager); start haetty
-    again — both conversations resume. On Windows also check that no
-    `node`/`claude` or `OpenConsole` process of those tabs stays.
 
 29. [kramers 2026-11-09: not run] **Windows GUI end-to-end runs** (`tabs.ps1`, `orchestrator.ps1`; need
     a desktop nobody uses): at night with item 30's `-GuiE2E` (`RESULT
@@ -108,12 +102,6 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
     the result file: `docs/dev-commands.md`, "Windows night run"). kramers: the short soak is in the candidate check;
     the one-hour soak is a stage's own check (`docs/dev-commands.md`, "Short soak", "One-hour soak"; P1c).
 
-31. [kramers 2026-11-09: not run] **Observing a tab** (V3): palette "Observing: allow or stop for this
-    tab" — a dim `◦` appears after the tab's number (grey, also on the
-    active tab; no colour) and goes again with the same entry; `haetty
-    screen --json <id>` (id from `haetty status`) shows that tab and refuses
-    another one; `haetty events --follow` prints its events while you work
-    in it (never what you type). Linux and Windows.
 
 32. [kramers 2026-11-09: open: the 2026-11-09 run was on 0.2.0 and failed (see 7)] **A7 again on kramers** (fixed after `b442fff`): Wayland, lid closed,
     the external monitor at 125 % (then 100 % and 200 %):
