@@ -103,3 +103,21 @@ stage in `docs/history/`.
    - Recommended: no change now. If wanted: a stage that may run `scripts/e2e/run-all.sh` once, converts only the file
      and log waits (`waitlog`, the sshd loops) to `haetty wait file`, never the pacing sleeps.
    - Follows: "no" changes nothing. "convert" is that stage.
+12. **Stage FC, a change of only the known-failure list: reuse the other candidate steps too?** (2026-12-18, stage FC).
+   - Today: after a change of `tools/known-gate-failures` alone, check-range re-judges its stored results without
+     building, but `tools/candidate-check.sh` runs the other steps again (run-all, the two soaks, install, release
+     build: about 1 h). The adopted Decision in `history/2026-12-16-faster-candidate-check-proposal.md` covers only
+     the re-judging, so the wider reuse was not built.
+   - Recommended: no. The candidate is a new commit after a list change, and one hour buys a check of the commit that
+     is really published.
+   - Follows: "no" changes nothing. "reuse" is a small stage and widens the sentence in CLAUDE.md on what a release
+     check may skip.
+13. **The update's self-check can meet "Text file busy": fix it in the product?** (2026-12-18, found with the test
+    race, `5c6bda8`).
+   - Today: `crates/haetty-update/src/flow.rs` writes the probe of a new version, sets its mode and runs it in the
+     same process. The GUI starts ssh and git from other threads, so a start in that moment can keep the file open
+     for writing and the probe's start is refused (os error 26). It would show as "the new version does not start";
+     a second try works. Not seen in real use, only reasoned from the test failure.
+   - Recommended: yes, as a small stage: one retry on that one error, with a test. The update path is not in the
+     protected list, but it replaces binaries, so it waits for the person's word.
+   - Follows: "yes" is that stage. "no" leaves it; the note stays in `pitfalls.md`.
