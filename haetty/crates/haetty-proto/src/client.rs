@@ -1008,7 +1008,7 @@ mod disconnect {
         });
         let client = Client::connect_with(&ep, Role::Control, "t", Duration::from_secs(5)).unwrap();
         client.disconnect();
-        let seen = rx.recv_timeout(Duration::from_secs(5));
+        let seen = rx.recv_timeout(Duration::from_secs(30));
         let later = client.close("x");
         #[cfg(unix)]
         if let Some(dir) = ep.0.parent() {

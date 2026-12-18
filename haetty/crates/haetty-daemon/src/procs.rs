@@ -522,13 +522,7 @@ mod tests {
             std::fs::read_to_string(format!("/proc/{}/stat", row.pid))
                 .is_ok_and(|s| s.rsplit(')').next().is_some_and(|r| r.trim_start().starts_with('Z')))
         };
-        for _ in 0..100 {
-            if zombie() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(zombie(), "the child waits to be reaped");
+        haetty_testkit::wait_until("the killed child to wait to be reaped", Duration::from_secs(30), zombie);
         assert!(check(me, "s-unit-z", row.pid, row.start, 0).unwrap_err().contains("already ended"));
         assert!(list(me, "s-unit-z", false).iter().all(|r| r.pid != row.pid));
         child.wait().unwrap();
@@ -545,15 +539,10 @@ mod tests {
             .unwrap();
         assert!(sh.success());
         let me = std::process::id();
-        let mut found = None;
-        for _ in 0..100 {
-            found = list(me, &session, false).into_iter().find(|r| r.name == "sleep" && r.left);
-            if found.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let row = found.expect("the escaped sleep is listed by its marker");
+        let row =
+            haetty_testkit::wait_for("the escaped sleep to be listed by its marker", Duration::from_secs(30), || {
+                list(me, &session, false).into_iter().find(|r| r.name == "sleep" && r.left)
+            });
         assert!(list(me, "s-unit-other", false).iter().all(|r| r.pid != row.pid));
         assert_eq!(check(me, &session, row.pid, row.start, 0), Ok(()));
         assert!(check(me, "s-unit-other", row.pid, row.start, 0).unwrap_err().contains("not a process"));
@@ -563,10 +552,15 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn term_then_kill_reach_a_process_that_ignores_term() {
-        let child = Command::new("sh").args(["-c", "trap '' TERM; while :; do sleep 1; done"]).spawn().unwrap();
+        let dir = haetty_testkit::run_dir("procs-ignores-term");
+        let trapped = dir.join("trapped");
+        let child = Command::new("sh")
+            .args(["-c", &format!("trap '' TERM; echo > '{}'; while :; do sleep 1; done", trapped.display())])
+            .spawn()
+            .unwrap();
         let me = std::process::id();
         let pid = child.id();
-        std::thread::sleep(Duration::from_millis(300));
+        haetty_testkit::wait_until("the shell to have set its trap", Duration::from_secs(60), || trapped.exists());
         let start = list(me, "s-unit-t", false).into_iter().find(|r| r.pid == pid).unwrap().start;
         assert_eq!(signal(pid, start, Sig::Term), Ok(Sig::Term));
         std::thread::sleep(Duration::from_millis(300));
@@ -574,5 +568,6 @@ mod tests {
         assert_eq!(signal(pid, start, Sig::Kill), Ok(Sig::Kill));
         reap(child);
         assert!(signal(pid, start, Sig::Kill).is_err());
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

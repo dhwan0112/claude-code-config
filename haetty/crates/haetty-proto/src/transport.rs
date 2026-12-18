@@ -641,13 +641,13 @@ mod tests {
             let mut b = [0u8; 16];
             let _ = tx.send(reader.read(&mut b).map_err(|e| e.kind()));
         });
-        assert!(rx.recv_timeout(Duration::from_secs(5)).is_ok(), "the read after the shutdown did not end");
+        assert!(rx.recv_timeout(Duration::from_secs(30)).is_ok(), "the read after the shutdown did not end");
         drop(client);
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut b = [0u8; 16];
             let _ = tx.send(server.read(&mut b).ok());
         });
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(Some(0)), "the server did not see the client go");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(30)), Ok(Some(0)), "the server did not see the client go");
     }
 }

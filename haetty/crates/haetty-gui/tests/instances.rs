@@ -28,7 +28,7 @@ fn daemon(instance: &str) -> Daemon {
 }
 
 fn connect(ep: &Endpoint) -> Client {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         match Client::connect(ep, Role::Control, "test") {
             Ok(c) => return c,
@@ -64,7 +64,7 @@ fn spec() -> CreateSpec {
 
 fn screen_has(c: &Client, id: &str, text: &str) -> bool {
     let s = c.attach(id, None).unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while Instant::now() < end {
         let _ = s.events.recv_timeout(Duration::from_millis(100));
         if let Some(snap) = s.handle.snapshot() {

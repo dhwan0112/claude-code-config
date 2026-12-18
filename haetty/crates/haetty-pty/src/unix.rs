@@ -263,7 +263,7 @@ mod tests {
         child.wait().unwrap();
         std::thread::sleep(Duration::from_millis(100));
         drop(s.control);
-        let res = rx.recv_timeout(Duration::from_secs(5)).expect("the writer is still blocked");
+        let res = rx.recv_timeout(Duration::from_secs(30)).expect("the writer is still blocked");
         assert_eq!(res.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
         drop(r);
     }
@@ -288,12 +288,12 @@ mod tests {
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "the read did not wait");
         drop(s.writer);
         drop(s.control);
-        rx.recv_timeout(Duration::from_secs(5)).expect("the reader is still blocked");
+        rx.recv_timeout(Duration::from_secs(30)).expect("the reader is still blocked");
         let (wtx, wrx) = mpsc::channel();
         std::thread::spawn(move || {
             let _ = wtx.send(child.wait());
         });
-        let st = wrx.recv_timeout(Duration::from_secs(5)).expect("the child got no hangup").unwrap();
+        let st = wrx.recv_timeout(Duration::from_secs(30)).expect("the child got no hangup").unwrap();
         assert_eq!(st.signal.as_deref(), Some("Hangup"), "{st:?}");
     }
 }

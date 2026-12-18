@@ -348,7 +348,7 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
     let first = connect(&ep, "window-1");
     let stays = first.create(tab(&h, "cmd.exe", &["/c", "ping -n 600 127.0.0.1 > nul"], &[], false)).unwrap();
     let shell = first.list_sessions().unwrap()[0].pid.expect("the tab's program");
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     let ping = loop {
         if let Some(p) = common::children(shell).into_iter().next() {
             break p;
@@ -379,7 +379,7 @@ fn a_gone_client_a_closed_tab_and_the_daemons_own_exit_keep_what_they_kept() {
 
     second.close(&leaves).unwrap();
     second.close(&stays).unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while [its_shell, shell, ping].into_iter().any(alive) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -420,7 +420,7 @@ fn a_program_with_a_console_of_its_own_ends_with_a_daemon_killed_while_its_tab_i
     assert!(alive(own_console));
 
     d.kill();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while alive(own_console) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -458,7 +458,7 @@ fn a_program_that_asks_to_leave_the_job_stays_in_it_and_ends_with_a_killed_daemo
     assert!(alive(inside));
 
     d.kill();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while alive(inside) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(200));
     }

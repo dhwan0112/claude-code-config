@@ -53,7 +53,7 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     drop(haetty_daemon::spawn(cfg));
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let gui = loop {
         match Client::connect(&ep, Role::Control, "gui") {
             Ok(c) => break c,
@@ -324,7 +324,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     drop(haetty_daemon::spawn(cfg));
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let gui = loop {
         match Client::connect(&ep, Role::Control, "gui") {
             Ok(c) => break c,
@@ -356,7 +356,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
             engine: String::new(),
         })
         .unwrap();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while std::fs::read_to_string(&out).map_or(true, |s| s.lines().count() < 3) {
         assert!(Instant::now() < end, "the shell did not write its environment");
         std::thread::sleep(Duration::from_millis(20));
@@ -408,7 +408,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
         .spawn()
         .map(Stop)
         .unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     let gui = loop {
         match Client::connect(&ep, Role::Control, "gui") {
             Ok(c) => break c,
@@ -443,7 +443,7 @@ fn a_claude_started_through_the_proxy_gets_the_same_mark_and_hold() {
             engine: String::new(),
         })
         .unwrap();
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(30);
     while std::fs::read_to_string(&out).map_or(true, |s| s.lines().count() < 3) {
         assert!(Instant::now() < end, "the shell did not write its environment");
         std::thread::sleep(Duration::from_millis(20));

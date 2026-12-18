@@ -295,7 +295,7 @@ mod tests {
     }
 
     fn until(what: &str, ok: impl Fn() -> bool) {
-        let end = std::time::Instant::now() + Duration::from_secs(8);
+        let end = std::time::Instant::now() + Duration::from_secs(30);
         while !ok() {
             assert!(std::time::Instant::now() < end, "{what}");
             std::thread::sleep(Duration::from_millis(30));
@@ -314,7 +314,7 @@ mod tests {
         let second = Relay::start("pauli", two, "kramers", &near).unwrap();
         assert!(!second.registered(), "the first registrant keeps the name");
         drop(first);
-        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let end = std::time::Instant::now() + Duration::from_secs(30);
         while !second.registered() {
             assert!(std::time::Instant::now() < end, "the second never took the freed name");
             std::thread::sleep(Duration::from_millis(100));

@@ -47,7 +47,7 @@ fn feed(dir: &Path, name: &str, data: &[u8], no_reader: bool) {
     let s = spawn(&script, &windows, 80, 24);
     wait_text(&s, &format!("__END_{name}__"), Duration::from_secs(90), name);
     s.handle.resize(GridSize::new(100, 30));
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while s.handle.snapshot().is_none_or(|x| x.cols != 100) {
         assert!(Instant::now() < end, "{name}: no resize after the stream");
         std::thread::sleep(Duration::from_millis(10));

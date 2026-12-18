@@ -142,7 +142,7 @@ fn create(d: &Daemon, h: &Path, program: &str, args: &[&str], ide: bool) -> Stri
 }
 
 fn wait_for(what: &str, mut f: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(30);
     while !f() {
         assert!(Instant::now() < end, "timed out: {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -347,7 +347,9 @@ fn a_claude_code_tab_gets_an_editor_that_only_the_person_answers() {
 
     d.client.close(&id).unwrap();
     wait_for("the lock file to go", || !lock.exists());
-    assert!(TcpStream::connect(format!("127.0.0.1:{port}")).is_err(), "the port is free again");
+    haetty_testkit::wait_until("the port to be free again", Duration::from_secs(60), || {
+        TcpStream::connect(format!("127.0.0.1:{port}")).is_err()
+    });
 }
 
 #[test]

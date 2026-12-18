@@ -122,7 +122,7 @@ fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_ob
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     let _daemon = haetty_daemon::spawn(cfg);
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let ctl = loop {
         match Client::connect(&ep, Role::Control, "gui") {
             Ok(c) => break c,

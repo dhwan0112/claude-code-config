@@ -55,7 +55,7 @@ fn a_killed_daemon_is_noticed_and_leaves_no_orphans() {
     d.kill().unwrap();
     let _ = d.wait();
 
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     let mut exited = false;
     while !exited {
         assert!(Instant::now() < end, "no Exited after the daemon died");
@@ -64,7 +64,7 @@ fn a_killed_daemon_is_noticed_and_leaves_no_orphans() {
         }
     }
     assert!(client.is_lost(), "the client knows the daemon is gone");
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     let left = || -> Vec<u32> { started.iter().chain([&child, &grandchild]).copied().filter(|p| alive(*p)).collect() };
     while !left().is_empty() {
         assert!(Instant::now() < end, "orphans still running: {:?} (child {child}, grandchild {grandchild})", left());

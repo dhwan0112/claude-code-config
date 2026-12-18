@@ -36,6 +36,19 @@ fn programs() -> [(&'static str, Vec<&'static str>); 3] {
     }
 }
 
+fn steady_threads(pid: u32) -> usize {
+    let mut last = threads(pid);
+    let mut still = 0;
+    haetty_testkit::wait_until("the daemon's thread count to stop changing", Duration::from_secs(30), || {
+        std::thread::sleep(Duration::from_millis(100));
+        let now = threads(pid);
+        still = if now == last { still + 1 } else { 0 };
+        last = now;
+        still >= 5
+    });
+    last
+}
+
 #[test]
 fn closed_sessions_leave_no_threads() {
     let dir = haetty_testkit::run_dir("threads");
@@ -47,8 +60,10 @@ fn closed_sessions_leave_no_threads() {
     let (wp, wa) = &programs()[2];
     let warm = client.create(spec(wp, wa)).unwrap();
     client.close(&warm).unwrap();
-    std::thread::sleep(Duration::from_millis(800));
-    let base = threads(pid);
+    haetty_testkit::wait_until("the warm-up session to be gone", Duration::from_secs(30), || {
+        client.list_sessions().is_ok_and(|v| v.is_empty())
+    });
+    let base = steady_threads(pid);
     let progs = programs();
     for round in 0..20 {
         let ids: Vec<String> = progs.iter().map(|(p, a)| client.create(spec(p, a)).unwrap()).collect();

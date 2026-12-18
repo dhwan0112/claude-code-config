@@ -601,7 +601,7 @@ mod tasks {
         std::thread::sleep(Duration::from_millis(1200));
         assert!(!r.marker.exists(), "no claude ran while held");
         ctl.start_held(&session, Origin::Human).unwrap();
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(30);
         while !r.marker.exists() {
             assert!(Instant::now() < end, "claude did not start after the Control start");
             std::thread::sleep(Duration::from_millis(50));

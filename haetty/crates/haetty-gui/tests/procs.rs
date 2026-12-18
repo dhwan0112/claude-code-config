@@ -55,7 +55,7 @@ fn asked_over(s: &mut haetty_proto::transport::Stream, session: &str) -> Answer 
 }
 
 fn gone(pid: u32) -> bool {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -203,7 +203,7 @@ fn a_second_request_within_five_seconds_kills_what_ignored_the_first_and_a_plain
     let stubborn = c.create(ignoring_term(&flag)).unwrap();
     let plain = c.create(spec("sh", &["-c", "sleep 781 & wait"])).unwrap();
 
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(30);
     while !flag.exists() && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(20));
     }

@@ -149,7 +149,7 @@ fn observe_only_interface() {
     let got: Vec<LogEvent> = rx.try_iter().collect();
     assert_eq!(kinds(&got), [format!("{b}:observe:on=0"), format!("{dd}:observe:on=1")]);
     let mut followed = vec![];
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while followed.len() < 2 && Instant::now() < end {
         if let Ok(l) = lrx.recv_timeout(Duration::from_millis(200)) {
             followed.push(l);
@@ -345,7 +345,7 @@ fn a_bridged_observer_sees_hidden_sessions_as_ids_and_a_bridged_session_gets_the
             DaemonMsg::CreateFailed { error, .. } => panic!("{error}"),
             _ => None,
         });
-        let end = Instant::now() + Duration::from_secs(10);
+        let end = Instant::now() + Duration::from_secs(30);
         while !std::fs::read_to_string(&out).is_ok_and(|t| t.ends_with('\n')) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(50));
         }

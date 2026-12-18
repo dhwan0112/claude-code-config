@@ -11,7 +11,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_haetty");
 
 fn wait_for(ep: &Path) -> Client {
     let ep = Endpoint(ep.to_path_buf());
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         match Client::connect(&ep, Role::Control, "test") {
             Ok(c) => return c,

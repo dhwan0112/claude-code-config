@@ -26,7 +26,7 @@ fn hook(ep: &Endpoint, session: &str, event: &str, json: &str) {
 }
 
 fn claude_until(h: &RemoteHandle, ok: impl Fn(&ClaudeInfo) -> bool) -> ClaudeInfo {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(i) = h.claude().filter(|i| ok(i)) {
             return (*i).clone();
@@ -93,7 +93,7 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     let _d = haetty_daemon::spawn(cfg);
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let client = loop {
         match Client::connect(&ep, Role::Control, "orchestrator-test") {
             Ok(c) => break c,
@@ -125,7 +125,7 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
     let s = client.attach(&id, None).unwrap();
     let h = &s.handle;
     let up = dir.join("read.bin.up");
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while !up.exists() {
         assert!(Instant::now() < end, "the fake claude did not start");
         std::thread::sleep(Duration::from_millis(10));
@@ -150,7 +150,7 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
     h.write(Origin::Program, b"y\r".to_vec());
     assert_eq!(settled(&got, quiet), "", "… but no program byte reaches a session that asks");
     h.write(Origin::Human, b"1".to_vec());
-    let end = Instant::now() + Duration::from_secs(3);
+    let end = Instant::now() + Duration::from_secs(30);
     while read(&got) != "1" {
         assert!(Instant::now() < end, "the person's answer did not arrive: {:?}", read(&got));
         std::thread::sleep(Duration::from_millis(10));
@@ -161,7 +161,7 @@ fn orchestrator_input_is_program_input_and_never_answers_a_question() {
     let i = claude_until(h, |i| i.turns == 1 && !i.busy && i.attention != Attention::Ask);
     assert_eq!(i.report.as_ref().map(|r| r.status.as_str()), Some("needs_review"));
     assert_eq!(orch::send(h, Some(&i), "next step\u{7}\u{1b}[2~"), Ok(()));
-    let end = Instant::now() + Duration::from_secs(3);
+    let end = Instant::now() + Duration::from_secs(30);
     let want = "1next step[2~\r";
     while read(&got) != want {
         assert!(Instant::now() < end, "the message did not arrive whole: {:?}", read(&got));

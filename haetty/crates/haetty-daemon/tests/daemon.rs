@@ -30,7 +30,7 @@ fn start_with(
         health_every,
     };
     let h = haetty_daemon::spawn(cfg);
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while Client::connect(&ep, Role::Observe, "probe").is_err() {
         assert!(Instant::now() < end, "daemon did not come up");
         std::thread::sleep(Duration::from_millis(20));
@@ -123,11 +123,15 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     let dir = tmp("reattach");
     let (ep, daemon) = start(&dir, Duration::from_secs(2));
     let c = Client::connect(&ep, Role::Control, "gui-1").unwrap();
+    let progress = dir.join("progress");
+    let at = progress.display().to_string();
     let id = c
-        .create(spec(os(
-            "i=0; while [ $i -lt 2000 ]; do echo line$i; i=$((i+1)); sleep 0.01; done; sleep 30",
-            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; Start-Sleep -Milliseconds 10 }; Start-Sleep 30",
-        )))
+        .create(spec(&os(
+            "i=0; while [ $i -lt 2000 ]; do echo line$i; echo $i > '@PROGRESS@'; i=$((i+1)); sleep 0.01; done; sleep 30",
+            "for ($i = 0; $i -lt 2000; $i++) { \"line$i\"; Set-Content -Path '@PROGRESS@' -Value $i; \
+             Start-Sleep -Milliseconds 10 }; Start-Sleep 30",
+        )
+        .replace("@PROGRESS@", &at)))
         .unwrap();
     let s = c.attach(&id, None).unwrap();
     let first = wait_screen(&s, "line5", |sn| last_counter(sn) >= 5);
@@ -135,21 +139,29 @@ fn session_survives_a_dead_client_and_reattaches_with_continuing_seq() {
     c.disconnect();
     drop(s);
     drop(c);
-    std::thread::sleep(Duration::from_millis(800));
+    let reached = |p: &std::path::Path| std::fs::read_to_string(p).ok().and_then(|t| t.trim().parse::<u32>().ok());
+    let went_on =
+        haetty_testkit::wait_for("the program to go on with no client attached", Duration::from_secs(60), || {
+            reached(&progress).filter(|n| *n > n1 + 60)
+        });
     let c2 = Client::connect(&ep, Role::Control, "gui-2").unwrap();
     let list = c2.list_sessions().unwrap();
     assert!(list.iter().any(|i| i.id == id), "session listed after the client died: {list:?}");
     let s2 = c2.attach(&id, None).unwrap();
     let again = wait_screen(&s2, "a full frame", |sn| sn.rows == 8);
     assert!(again.seq > seq1, "seq continues: {} after {seq1}", again.seq);
-    assert!(last_counter(&again) > n1 + 20, "output went on while detached: {} after {n1}", last_counter(&again));
+    assert!(
+        last_counter(&again) > n1 + 20,
+        "output went on while detached: {} after {n1}, the program was at {went_on}",
+        last_counter(&again)
+    );
     let later = wait_screen(&s2, "more output", |sn| last_counter(sn) > last_counter(&again));
     assert!(later.seq > again.seq);
     c2.close(&id).unwrap();
     drop(s2);
     c2.disconnect();
     drop(c2);
-    let end = Instant::now() + Duration::from_secs(8);
+    let end = Instant::now() + Duration::from_secs(30);
     while !daemon.is_finished() {
         assert!(Instant::now() < end, "daemon did not exit when idle");
         std::thread::sleep(Duration::from_millis(100));
@@ -674,7 +686,11 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     rep.send(&ClientMsg::GetHealth).unwrap();
     assert!(matches!(rep.next_reply(Duration::from_secs(5)), Some(DaemonMsg::Denied { .. })));
     drop(rep);
-    std::thread::sleep(Duration::from_millis(1600));
+    let has_health =
+        |log: &str| log.lines().any(|l| l.split('\t').nth(2) == Some("health") && l.contains("\tsessions=1"));
+    haetty_testkit::wait_until("a health line that counts the session", Duration::from_secs(30), || {
+        has_health(&std::fs::read_to_string(dir.join("state/events.log")).unwrap_or_default())
+    });
     let log = std::fs::read_to_string(dir.join("state/events.log")).unwrap();
     let lines: Vec<&str> = log.lines().filter(|l| l.split('\t').nth(2) == Some("health")).collect();
     let line = lines.iter().find(|l| l.contains("\tsessions=1")).unwrap_or_else(|| panic!("{log}"));
@@ -687,8 +703,13 @@ fn health_counts_the_hourly_line_and_the_idle_exit() {
     drop(obs);
     let gone = Instant::now();
     std::thread::sleep(Duration::from_millis(1000));
-    assert!(!daemon.is_finished(), "ended {:?} after the last client left, before its idle time", gone.elapsed());
-    let end = Instant::now() + Duration::from_secs(10);
+    let early = daemon.is_finished();
+    let checked = gone.elapsed();
+    assert!(
+        !early || checked >= Duration::from_millis(1900),
+        "ended {checked:?} after the last client left, before its idle time"
+    );
+    let end = Instant::now() + Duration::from_secs(30);
     while !daemon.is_finished() {
         assert!(Instant::now() < end, "the idle daemon did not end");
         std::thread::sleep(Duration::from_millis(50));

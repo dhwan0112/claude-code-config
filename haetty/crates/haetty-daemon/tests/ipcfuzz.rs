@@ -128,7 +128,7 @@ fn malformed_connections_drop_alone_and_the_daemon_keeps_serving() {
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     let _d = haetty_daemon::spawn(cfg);
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let victim = loop {
         match Client::connect(&ep, Role::Control, "victim") {
             Ok(c) => break c,

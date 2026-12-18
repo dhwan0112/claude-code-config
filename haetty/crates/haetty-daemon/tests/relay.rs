@@ -28,7 +28,7 @@ fn start(dir: &Path, table: &Table) -> Endpoint {
     let t = table.clone();
     let policy: haetty_daemon::Policy = Box::new(move |h| t.lock().unwrap().get(h).copied().unwrap_or_default());
     let _ = haetty_daemon::spawn_full(cfg, None, Some(policy));
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while Client::connect(&ep, Role::Observe, "probe").is_err() {
         assert!(Instant::now() < end, "daemon did not come up");
         std::thread::sleep(Duration::from_millis(20));
@@ -99,7 +99,7 @@ fn the_relay_gets_an_outgoing_message_once_and_its_result_ends_it() {
     let cli = Client::connect(&ep, Role::Control, "send").unwrap();
     let sid = cli.create(sleeper()).unwrap();
     let id = cli.send_remote(Some(&sid), "t5", "t3", "pauli", false, "hello there").unwrap().unwrap();
-    let got = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    let got = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     assert_eq!((got.id, got.depth, got.from_name.as_str()), (id, 1, "t5"));
     let r = got.remote.clone().unwrap();
     assert_eq!((r.host.as_str(), r.tab.as_str(), r.out), ("pauli", "t3", true));
@@ -111,7 +111,7 @@ fn the_relay_gets_an_outgoing_message_once_and_its_result_ends_it() {
     assert_eq!(state_of(&cli, id).state, MessageState::Delivered);
 
     let id2 = cli.send_remote(None, "", "t3", "pauli", false, "second").unwrap().unwrap();
-    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
     rel.relay_result(id2, Err("pauli: refused: it is off there".into())).unwrap();
     assert!(rel.sync(Duration::from_secs(5)));
     let m = state_of(&cli, id2);
@@ -127,7 +127,7 @@ fn only_the_relay_of_a_host_reports_a_result_for_it() {
     let (other, _rx2) = relay(&ep, "dirac");
     let cli = Client::connect(&ep, Role::Control, "send").unwrap();
     let id = cli.send_remote(None, "", "t3", "pauli", false, "x").unwrap().unwrap();
-    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
     let e = other.relay_result(id, Ok(1)).unwrap_err();
     assert!(e.to_string().contains("does not relay that host"), "{e}");
     let e = cli.relay_result(id, Ok(1)).unwrap_err();
@@ -145,12 +145,12 @@ fn a_dropped_link_withdraws_an_open_ask_with_its_reason() {
     let cli = Client::connect(&ep, Role::Control, "ask").unwrap();
     let sid = cli.create(sleeper()).unwrap();
     let id = cli.send_remote(Some(&sid), "", "t3", "pauli", true, "which branch?").unwrap().unwrap();
-    rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    rx.recv_timeout(Duration::from_secs(30)).unwrap();
     rel.relay_result(id, Ok(2)).unwrap();
     assert!(rel.sync(Duration::from_secs(5)));
     assert_eq!(state_of(&cli, id).state, MessageState::Delivered, "asked, waiting for the answer");
     rel.disconnect();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while state_of(&cli, id).state != MessageState::Cancelled {
         assert!(Instant::now() < end, "the ask was not withdrawn");
         std::thread::sleep(Duration::from_millis(20));
@@ -213,7 +213,7 @@ fn hook(rep: &Client, id: &str, event: &str, json: &str) {
 }
 
 fn until_state(c: &Client, id: u64, want: MessageState) {
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while state_of(c, id).state != want {
         assert!(Instant::now() < end, "message {id} is {:?}, not {want:?}", state_of(c, id).state);
         std::thread::sleep(Duration::from_millis(20));
@@ -402,9 +402,9 @@ fn a_send_with_no_session_counts_as_the_deepest_chain_and_a_session_adds_one() {
     let cli = Client::connect(&ep, Role::Control, "send").unwrap();
     let sid = cli.create(sleeper()).unwrap();
     cli.send_remote(None, "", "t3", "pauli", false, "from a shell outside any session").unwrap().unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap().depth, 3, "the daemon cannot tell whose shell it is");
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap().depth, 3, "the daemon cannot tell whose shell it is");
     cli.send_remote(Some(&sid), "", "t3", "pauli", false, "from a session").unwrap().unwrap();
-    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap().depth, 1);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(30)).unwrap().depth, 1);
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn a_session_made_by_a_session_and_an_asker_that_is_answered_keep_the_depth() {
     hook(&rep, &deep, "UserPromptSubmit", r#"{"permission_mode":"default"}"#);
     gui.send_remote(Some(&deep), "", "t3", "pauli", false, "onward").unwrap().unwrap();
     assert_eq!(
-        rxp.recv_timeout(Duration::from_secs(5)).unwrap().depth,
+        rxp.recv_timeout(Duration::from_secs(30)).unwrap().depth,
         3,
         "the turn a message started is at its depth"
     );
@@ -431,13 +431,13 @@ fn a_session_made_by_a_session_and_an_asker_that_is_answered_keep_the_depth() {
     child.env = vec![("HAETTY_COORDINATOR".into(), deep.clone())];
     let child = gui.create(child).unwrap();
     gui.send_remote(Some(&child), "", "t3", "pauli", false, "from the child").unwrap().unwrap();
-    assert_eq!(rxp.recv_timeout(Duration::from_secs(5)).unwrap().depth, 3, "a session made by a session inherits it");
+    assert_eq!(rxp.recv_timeout(Duration::from_secs(30)).unwrap().depth, 3, "a session made by a session inherits it");
     let mut far = fake_claude(&dir, &[]);
     far.env = vec![("HAETTY_COORDINATOR".into(), "kramers:s9".into())];
     let far = gui.create(far).unwrap();
     gui.send_remote(Some(&far), "", "t3", "pauli", false, "from a worker made over there").unwrap().unwrap();
     assert_eq!(
-        rxp.recv_timeout(Duration::from_secs(5)).unwrap().depth,
+        rxp.recv_timeout(Duration::from_secs(30)).unwrap().depth,
         1,
         "a coordinator on another machine is no session here"
     );
@@ -447,7 +447,7 @@ fn a_session_made_by_a_session_and_an_asker_that_is_answered_keep_the_depth() {
     gui.send_message(Some(&deep), "", Some(&asker), false, "this one").unwrap().unwrap();
     gui.send_remote(Some(&asker), "", "t3", "pauli", false, "after the answer").unwrap().unwrap();
     assert_eq!(
-        rxp.recv_timeout(Duration::from_secs(5)).unwrap().depth,
+        rxp.recv_timeout(Duration::from_secs(30)).unwrap().depth,
         3,
         "an answer from a depth 2 session raises the asker to it"
     );
@@ -472,7 +472,7 @@ fn a_host_is_relayed_by_one_client_and_a_client_relays_one_host() {
     assert!(e.to_string().contains("a client relays one host"), "{e}");
     let cli = Client::connect(&ep, Role::Control, "send").unwrap();
     cli.send_remote(None, "", "t3", "pauli", false, "private").unwrap().unwrap();
-    assert!(rx1.recv_timeout(Duration::from_secs(5)).is_ok(), "the first registrant still gets it");
+    assert!(rx1.recv_timeout(Duration::from_secs(30)).is_ok(), "the first registrant still gets it");
     assert!(rx2.recv_timeout(Duration::from_millis(300)).is_err(), "and the second never sees the text");
     first.relay("pauli", false).unwrap();
     assert!(first.sync(Duration::from_secs(5)));

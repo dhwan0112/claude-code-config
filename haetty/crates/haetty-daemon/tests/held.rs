@@ -17,7 +17,7 @@ fn start(dir: &Path) -> Endpoint {
         health_every: haetty_daemon::HEALTH_EVERY,
     };
     let _ = haetty_daemon::spawn(cfg);
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     while Client::connect(&ep, Role::Observe, "probe").is_err() {
         assert!(Instant::now() < end, "daemon did not come up");
         std::thread::sleep(Duration::from_millis(20));

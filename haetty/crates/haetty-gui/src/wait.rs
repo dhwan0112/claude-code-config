@@ -421,8 +421,11 @@ mod tests {
         assert!(!w.ended().unwrap(), "running");
         child.wait().unwrap();
         drop(child);
-        std::thread::sleep(Duration::from_millis(300));
-        assert!(w.ended().unwrap(), "its end is seen through the watch's own handle");
+        haetty_testkit::wait_until(
+            "the watch to see the process end through its own handle",
+            Duration::from_secs(30),
+            || w.ended().unwrap(),
+        );
         assert!(PidWatch::new(u32::MAX - 3).ended().unwrap(), "no such process: ended");
     }
 

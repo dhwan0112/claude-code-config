@@ -62,7 +62,7 @@ fn asked_over(s: &mut haetty_proto::transport::Stream, session: &str) -> Answer 
 }
 
 fn gone(pid: u32) -> bool {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }

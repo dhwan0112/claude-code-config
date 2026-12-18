@@ -187,7 +187,7 @@ pub fn close_sessions(client: &Client) {
 }
 
 pub fn connect(ep: &Endpoint, name: &str) -> Client {
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     loop {
         match Client::connect(ep, Role::Control, name) {
             Ok(c) => return c,

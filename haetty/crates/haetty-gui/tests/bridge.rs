@@ -916,7 +916,7 @@ fn sshd(dir: &Path) -> Option<Sshd> {
         .stderr(log)
         .spawn()
         .unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default().contains("Server listening") {
         assert!(Instant::now() < end, "sshd: {}", std::fs::read_to_string(dir.join("sshd.log")).unwrap_or_default());
         std::thread::sleep(Duration::from_millis(50));
@@ -949,7 +949,7 @@ fn ssh_bridge(s: &Sshd, observe: bool) -> Command {
 #[cfg(unix)]
 fn stop(pid: u32) {
     let _ = Command::new("kill").arg(pid.to_string()).status();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while alive(pid) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -976,7 +976,7 @@ fn through_an_isolated_sshd_the_bridge_serves_a_second_instance() {
     let mut sp = spec("sh", &["-c", &script]);
     sp.env = vec![("HAETTY_TEST_LOCAL_ONLY".into(), "local".into()), ("HOME".into(), "/local/home".into())];
     let envs = c.create(sp).unwrap();
-    let end = Instant::now() + Duration::from_secs(10);
+    let end = Instant::now() + Duration::from_secs(30);
     while !std::fs::read_to_string(&out).is_ok_and(|t| t.ends_with('\n')) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(50));
     }

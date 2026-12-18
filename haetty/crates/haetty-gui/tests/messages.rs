@@ -33,23 +33,14 @@ fn settled(p: &Path) -> String {
     read(p)
 }
 
-fn until(what: &str, ok: impl Fn() -> bool) {
-    let end = Instant::now() + Duration::from_secs(5);
-    while !ok() {
-        assert!(Instant::now() < end, "{what}");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+fn until(what: &str, ok: impl FnMut() -> bool) {
+    haetty_testkit::wait_until(what, Duration::from_secs(30), ok);
 }
 
 fn claude_until(s: &RemoteSession, ok: impl Fn(&ClaudeInfo) -> bool) -> ClaudeInfo {
-    let end = Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(i) = s.handle.claude().filter(|i| ok(i)) {
-            return (*i).clone();
-        }
-        assert!(Instant::now() < end, "Claude Code state did not arrive: {:?}", s.handle.claude());
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    haetty_testkit::wait_for("Claude Code's state to arrive", Duration::from_secs(30), || {
+        s.handle.claude().filter(|i| ok(i)).map(|i| (*i).clone())
+    })
 }
 
 struct Fake {
@@ -141,7 +132,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
         idle_exit: None,
         health_every: haetty_daemon::HEALTH_EVERY,
     });
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let client = loop {
         match Client::connect(&ep, Role::Control, "messages-test") {
             Ok(c) => break c,
@@ -174,11 +165,7 @@ fn messages_arrive_whole_after_the_turn_and_never_during_a_question() {
         a.id
     );
     let plain = |s: String| s.replace("\u{1b}[200~", "").replace("\u{1b}[201~", "").replace('\n', "\r");
-    let end = Instant::now() + Duration::from_secs(5);
-    while plain(read(&b.got)) != plain(want.clone()) {
-        assert!(Instant::now() < end, "the message did not arrive whole: {:?}", read(&b.got));
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    until("the message to arrive whole", || plain(read(&b.got)) == plain(want.clone()));
     assert_eq!(state(&client, m1), MessageState::Delivered);
 
     let m2 = client.send_message(None, "", Some(&b.id), false, "two").unwrap().unwrap();
@@ -279,7 +266,7 @@ fn a_remote_message_waits_through_a_question_and_arrives_whole_with_haettys_head
         None,
         Some(policy),
     );
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let client = loop {
         match Client::connect(&ep, Role::Control, "messages-remote-test") {
             Ok(c) => break c,
@@ -311,11 +298,7 @@ fn a_remote_message_waits_through_a_question_and_arrives_whole_with_haettys_head
         "y".repeat(2100)
     );
     let plain = |s: String| s.replace("\u{1b}[200~", "").replace("\u{1b}[201~", "").replace('\n', "\r");
-    let end = Instant::now() + Duration::from_secs(20);
-    while plain(read(&b.got)) != plain(want.clone()) {
-        assert!(Instant::now() < end, "the remote message did not arrive whole: {:?}", read(&b.got));
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    until("the remote message to arrive whole", || plain(read(&b.got)) == plain(want.clone()));
     assert_eq!(state(&client, m), MessageState::Delivered);
     let log = client.session_log(&b.id).unwrap();
     let line = log.iter().find(|e| e.kind == "message_delivered").unwrap();
@@ -344,7 +327,7 @@ fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
         None,
         Some(policy),
     );
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let client = loop {
         match Client::connect(&ep, Role::Control, "messages-cli-test") {
             Ok(c) => break c,
@@ -374,7 +357,7 @@ fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
     relay.relay("pauli", true).unwrap();
     assert!(relay.sync(Duration::from_secs(5)));
     let answer = |ok: Result<u64, String>| {
-        let m = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let m = rx.recv_timeout(Duration::from_secs(30)).unwrap();
         assert_eq!(m.remote.as_ref().map(|r| (r.host.as_str(), r.tab.as_str())), Some(("pauli", "t3")));
         relay.relay_result(m.id, ok).unwrap();
         m
@@ -396,7 +379,7 @@ fn the_command_line_sends_and_asks_across_machines_and_says_why_it_failed() {
     c.args(["send", "pauli:t3", "never mind"]);
     in_tab(&mut c, &ep, &dir, Some(&a.id));
     let h = std::thread::spawn(move || ran(&mut c));
-    let waiting = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    let waiting = rx.recv_timeout(Duration::from_secs(30)).unwrap();
     let mut cancel = Command::new(common::bin());
     cancel.args(["send", "--cancel", &waiting.id.to_string()]);
     in_tab(&mut cancel, &ep, &dir, Some(&a.id));

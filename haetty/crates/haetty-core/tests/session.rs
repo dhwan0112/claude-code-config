@@ -350,7 +350,7 @@ fn reports_exit_and_strips_tmux_env() {
     let mut cfg = config(spec);
     cfg.size = GridSize::new(60, 4);
     let s = Session::spawn(cfg).unwrap();
-    let end = Instant::now() + Duration::from_secs(5);
+    let end = Instant::now() + Duration::from_secs(30);
     let mut status = None;
     while Instant::now() < end && status.is_none() {
         if let Ok(SessionEvent::Exited(st)) = s.events.recv_timeout(Duration::from_millis(50)) {

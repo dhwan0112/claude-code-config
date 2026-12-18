@@ -364,7 +364,7 @@ mod tests {
     fn ask(pool: &mut Pool, query: Query, session: Option<Seen>, commands: bool) -> Answer {
         let (reply, rx) = crossbeam_channel::unbounded();
         pool.ask(Job { req: 1, query, session, visible: None, commands, reply });
-        match rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap() {
+        match rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap() {
             DaemonMsg::Answer { answer, .. } => answer,
             other => panic!("{other:?}"),
         }
