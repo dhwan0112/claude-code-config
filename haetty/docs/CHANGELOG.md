@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.10.0: the timing tests stop failing under load (2026-12-18)
+
+- Tests and the testkit only; no change to the program. `haetty_testkit::wait_for` / `wait_until` wait for an event with a
+  long limit and write the time waited to the test's output. The re-attach test no longer relies on how fast a shell
+  loop prints (it failed 96 of 96 runs at load 60 to 90 and passes now), the tailnet tests take their port with a
+  reservation on `127.0.0.77` instead of bind-and-drop and ask again when the daemon's four admission slots are busy, and
+  about 60 five to fifteen second limits on events are 30 s. The latency budget of the hook (250 ms) is left as it is.
+  Windows: unaffected (the changed waits compile for it, clippy 0; not run there). Record:
+  `docs/history/2026-12-18-f-timing-tests.md`.
+
 ## After 0.10.0: R6's named-pipe endpoint was already there (2026-12-18)
 
 - No code changed. The relay and the `attach` example already speak to the daemon over its named pipe on Windows (PW6,
