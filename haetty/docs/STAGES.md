@@ -306,6 +306,9 @@ examples, what a Rakazo bot would really become able to do.
   calls; `--resume` restore (a Code Mode session reopens only with the variable on). At most 2 real claude runs (dev
   instance, haiku). What is wrong is fixed; in a protected area only proposed. haetty never turns the variable on
   itself.
+  Done 2026-12-18 ([history/2026-12-18-code-mode.md](history/2026-12-18-code-mode.md)): two runs; hooks, Log, Files,
+  the question's mark and the side-by-side diff work unchanged; a reopened tab resumes without the variable and
+  Claude Code then leaves Code Mode; nothing to fix. Not checked: auto mode, the ten-minute limit, background.
 - Esc with a selection. Now, with a selection, Esc only clears it and does not reach the program, so the first Esc
   meant to stop Claude Code is lost. A setting `selection-esc = clear | clear-and-send` (default unchanged: `clear`),
   and a table of what other terminals do.
