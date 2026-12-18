@@ -89,6 +89,18 @@ fn patch_ranges(j: &Json, tool: &str) -> Vec<(u32, u32)> {
     out
 }
 
+fn trimmed_lines(s: &str) -> Vec<&str> {
+    let mut v: Vec<&str> = s.split('\n').map(|l| l.trim_end_matches([' ', '\t', '\r'])).collect();
+    while v.last().is_some_and(|l| l.is_empty()) {
+        v.pop();
+    }
+    v
+}
+
+fn only_trailing_whitespace(old: &str, new: &str) -> bool {
+    trimmed_lines(old) == trimmed_lines(new)
+}
+
 fn changed_lines(old: &str, new: &str) -> (u32, u32) {
     let a: Vec<&str> = old.lines().collect();
     let b: Vec<&str> = new.lines().collect();
@@ -168,10 +180,10 @@ impl Signals {
         let mut keep = VecDeque::new();
         for mut k in std::mem::take(&mut self.kept) {
             let Some(now) = read(&k.file) else { continue };
-            if now != k.text {
+            if now != k.text && !only_trailing_whitespace(&k.text, &now) {
                 out.push(cand(Kind::PersonEdit, &k.file, Some(changed_lines(&k.text, &now)), &k.last_id, ts));
-                k.text = now;
             }
+            k.text = now;
             keep.push_back(k);
         }
         self.kept = keep;
@@ -489,6 +501,31 @@ mod tests {
         assert!(feed_with(&mut s, &[stop(), up()], &reader).is_empty(), "deleted file gives nothing");
         std::fs::write(&path, "z").unwrap();
         assert!(feed_with(&mut s, &[stop(), up()], &reader).is_empty(), "and is forgotten");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_format_on_save_is_not_a_person_edit() {
+        let dir = temp("fmt");
+        let path = dir.join("a.txt");
+        let ps = path.to_str().unwrap().to_string();
+        std::fs::write(&path, "one\ntwo  \nthree").unwrap();
+        let mut s = Signals::default();
+        let w = format!(r#"{{"file_path":{ps:?},"content":"x"}}"#);
+        feed_with(&mut s, &[up(), tool("PostToolUse", "Write", "w1", &w), stop()], &reader);
+        for text in ["one\ntwo  \nthree\n", "one\ntwo\nthree\n\n\n", "one\r\ntwo\t\r\nthree\r\n"] {
+            std::fs::write(&path, text).unwrap();
+            assert!(feed_with(&mut s, &[up(), stop()], &reader).is_empty(), "{text:?}");
+        }
+        std::fs::write(&path, " one\ntwo\nthree\n").unwrap();
+        assert_eq!(kinds(&feed_with(&mut s, &[up(), stop()], &reader)), [Kind::PersonEdit], "indentation counts");
+        std::fs::write(&path, " one\ntwo\nTHREE  \n").unwrap();
+        let c = feed_with(&mut s, &[up(), stop()], &reader);
+        assert_eq!(
+            (kinds(&c), c[0].lines),
+            (vec![Kind::PersonEdit], Some((3, 3))),
+            "a real edit plus whitespace counts"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

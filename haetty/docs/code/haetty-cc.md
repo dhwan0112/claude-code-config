@@ -46,6 +46,7 @@ Correction candidates (stage PL, L1): moments where the person probably correcte
 - `KEEP_FILES` files are kept (text after Claude's edit); files larger than `KEEP_BYTES` are not.
 - `Candidate`: `file` is the absolute path as in the hook, or empty; `lines` is 1-based and inclusive; `evidence` is the `tool_use_id`, or empty.
 - `patch_ranges` takes the changed ranges of an edit's `structuredPatch`; a `Write` without one counts as the whole content. `changed_lines` trims the common prefix and suffix lines; a pure deletion is the line where it happened.
+- A person's edit (`PersonEdit`) is not made when the new text differs from the kept text only in trailing whitespace: spaces, tabs and `\r` at the end of a line, and empty lines at the end of the file (an editor's format-on-save). Indentation and any other changed character still count, and a real edit with whitespace changes beside it is reported. The kept text is the new one either way.
 
 ### `crates/haetty-cc/src/edit.rs`
 

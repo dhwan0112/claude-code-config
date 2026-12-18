@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.10.0: a format-on-save is not a person's edit (2026-12-19)
+
+- The lesson signal "the person changed Claude's line" no longer fires when the file differs from Claude's text only in
+  trailing whitespace (spaces, tabs, `\r` at a line's end, empty lines at the file's end). A real edit still counts, with
+  or without whitespace changes beside it. No change to the look. Windows: unverified (the test is platform-neutral).
+
 ## After 0.10.0: checks the gate and the stage scripts lacked (2026-12-19)
 
 - The Linux test guard's self-test shows that a file with several hard links counts once against
