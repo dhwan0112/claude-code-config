@@ -27,7 +27,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | Source record | Proposal | Rough size | Recommendation | Protected area? |
 |---|---|---|---|---|
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
-| [2026-12-06-pw5-reports.md](2026-12-06-pw5-reports.md) (item 3) | `haetty --version` (or `status`) prints the protocol, so a remote's build can be judged at a glance. `version_line()` in `main.rs` prints version, commit, date, instance only. unclear: `status` was not read | small: `main.rs`, a test | build | no |
 | [2026-12-16-faster-candidate-check-proposal.md](2026-12-16-faster-candidate-check-proposal.md) | Stage FC, adopted 2026-12-16 "after 0.10.0 is released": steady timing tests, a store of each commit's check-range result, a known-list change re-judges the store. 0.10.0 is out; `tools/` has no `test-check-range-store.sh` | a stage: `tools/check-range.sh`, `candidate-check.sh`, `known-gate-judge.sh`, a self-test, a RULES row, `docs/code/tools.md`, SELF-HOSTING, dev-commands | build: the person decided; only the order waits | no (the tag rule sentence in CLAUDE.md is already there) |
 | [2026-11-17-ph-harness.md](2026-11-17-ph-harness.md) | The advisor tool's tokens (a server-side tool, only in the main transcript): haetty would read the transcript for it | small to a stage: `haetty-cc` transcript reading, the sidebar's tokens | decide first: is the advisor's cost wanted in the sidebar | no |
 | [2026-11-17-ph-harness.md](2026-11-17-ph-harness.md) | `decorations = auto` on Xfce picks `native`; `integrated` there would change the default look (xfwm4 does not read the dark-bar property) | small: the `auto` rule, DESIGN §3.12 text, reference frames | decide first: the person's look choice | yes: DESIGN §2 |
@@ -53,7 +52,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 26 rows (3 build, 20 decide first, 3 drop).
+Count: 25 rows (2 build, 20 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +89,9 @@ Count: 26 rows (3 build, 20 decide first, 3 drop).
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 5): For issue stages: `Fixes #N` in the message and the `(#N)` CHANGELOG line (RULES #119, #120) | this commit: `tools/stage/msg-check.sh` checks `Fixes #N` and `(#N)` on a branch `haetty/issue-N` (the name `stage.sh start issue-N` makes; OPERATING "An issue", RULES #116); `tools/test-msg-check.sh` has the cases |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4): An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | measured 2026-12-19 and not built: every Hangul line added outside `docs/history/` in the last two release ranges was legitimate (see "The Hangul check, measured" below) |
 | PL: the person's-edit signal ignores a change of only trailing whitespace (format-on-save) | this commit: `crates/haetty-cc/src/correct.rs` `a_format_on_save_is_not_a_person_edit` |
+| PW5 reports item 3: `haetty --version` prints the protocol | this commit: `version_line()` in `crates/haetty-gui/src/main.rs` (`, protocol N` before the instance); `status` was read: it prints the pid and sessions (and the protocols only when they differ), so it is unchanged |
 
-Count: 31 rows closed.
+Count: 32 rows closed.
 
 ### The Hangul check, measured (2026-12-19)
 

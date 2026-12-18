@@ -11,7 +11,7 @@ pub const GUI_OPTIONS: &[(&str, &str)] = &[
     ("--font FAMILY", "short for --font-family"),
     ("--cols N", "columns of the first window (default 120)"),
     ("--rows N", "rows of the first window (default 36)"),
-    ("--version, -V", "version, commit, build date and instance"),
+    ("--version, -V", "version, commit, build date, protocol and instance"),
     ("--help, -h", "this help"),
 ];
 

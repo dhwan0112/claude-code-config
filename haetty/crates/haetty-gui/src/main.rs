@@ -522,10 +522,11 @@ fn load_config_file(o: &mut Options) {
 pub fn version_line() -> String {
     let inst = haetty_proto::product::instance();
     format!(
-        "haetty {} (commit {}, built {}, instance {})",
+        "haetty {} (commit {}, built {}, protocol {}, instance {})",
         env!("HAETTY_BUILD_VERSION"),
         env!("HAETTY_BUILD_COMMIT"),
         env!("HAETTY_BUILD_DATE"),
+        haetty_proto::wire::VERSION,
         if inst.is_empty() { "stable" } else { inst.as_str() }
     )
 }
@@ -1083,8 +1084,14 @@ mod tests {
             v.starts_with("haetty 0.")
                 && v.contains("(commit ")
                 && v.contains(", built 20")
-                && v.contains(", instance "),
+                && v.contains(&format!(", protocol {}, instance ", haetty_proto::wire::VERSION))
+                && !v.rsplit_once(", instance ").unwrap_or_default().1.contains(','),
             "{v}"
+        );
+        assert_eq!(
+            hostrun::parse_version(&v).map(|(_, c)| c),
+            Some(env!("HAETTY_BUILD_COMMIT").to_string()),
+            "a remote's version check still reads the commit: {v}"
         );
         let c = env!("HAETTY_BUILD_COMMIT");
         assert!(c == "unknown" || (c.len() == 12 && c.chars().all(|x| x.is_ascii_hexdigit())), "{c}");

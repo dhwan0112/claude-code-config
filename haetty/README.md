@@ -1212,7 +1212,7 @@ old daemon has exited (about 10 s later).
 `haetty --version` tells which build runs:
 
 ```text
-haetty 0.1.0 (commit 0a1b2c3d4e5f, built 2026-11-06, instance stable)
+haetty 0.1.0 (commit 0a1b2c3d4e5f, built 2026-11-06, protocol 31, instance stable)
 ```
 
 (`HAETTY_INSTANCE=dev haetty --version` says `instance dev`; the date is

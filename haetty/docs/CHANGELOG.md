@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.10.0: `haetty --version` prints the protocol (2026-12-19)
+
+- `haetty 0.10.0 (commit C, built D, protocol 31, instance stable)`: a remote's build can be judged at a glance (the
+  version number does not tell the protocol). The instance is still the last item, so the stable installer's check, the
+  remote version check and the dispatch probe read the line as before; `fleet --json --self`'s `version` string carries
+  the same text. `status` is unchanged. Windows: unverified here (the line is built by shared code; cross-compiled
+  only).
+
 ## After 0.10.0: a format-on-save is not a person's edit (2026-12-19)
 
 - The lesson signal "the person changed Claude's line" no longer fires when the file differs from Claude's text only in
