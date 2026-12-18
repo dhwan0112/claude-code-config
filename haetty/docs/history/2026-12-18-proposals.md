@@ -32,9 +32,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4) | An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | small: a hook or gate step | build: the false positives (README, tests) decide its worth; try on one range first | no |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 5) | For issue stages: `Fixes #N` in the message and the `(#N)` CHANGELOG line (RULES #119, #120) | small: `tools/stage/msg-check.sh` | build: only when the stage is an issue stage, so the check needs the branch name or a flag | no |
 | [2026-12-05-pw4.md](2026-12-05-pw4.md) (item 12) | The test guard counts a hard link once, by file id, not at full size (20 GB reported for 3 GB) | small: `scripts/test-guard.sh`, `.ps1` | build: it made helpers raise `HAETTY_TEST_TMP_MAX_MB` by hand | no |
-| [2026-12-06-pw5.md](2026-12-06-pw5.md) (W1) | RULES #21's row and OPERATING's "Helpers" line (one worktree per helper, claimed by `tools/worktree-claim.sh`); the text is in the record. RULES #21 still says `none` and neither file names `worktree-claim` | small: `docs/RULES.md`, `docs/OPERATING.md` (size limits of `check-docs.py`) | build: the tool exists and the rows do not say so | no |
-| [2026-12-06-pw5.md](2026-12-06-pw5.md) (H2) | RULES #150's Windows part: `tools\check-test-env.ps1`, gate step "test environments" (text in the record). RULES has no mention of `check-test-env` | small: `docs/RULES.md` | build | no |
-| [2026-12-06-pw5.md](2026-12-06-pw5.md) (E15) | A pitfall line: killing `Git\cmd\git.exe` leaves `mingw64\bin\git.exe` running with the pipes open (text in the record). `docs/pitfalls.md` has no such line | small: `docs/pitfalls.md` | build | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (A2) | Lines for `scripts/gate.sh`: the self-tests of `check-test-portability` and `check-frames`, and the step "reference scenes have their frames on both sides". `gate.sh` runs neither self-test; `tools/gate.ps1` runs `check-frames`. unclear: RULES #142 is held by a `cargo test`, so the frames step may be meant for Windows only | small: `scripts/gate.sh` | build, unclear: decide whether Linux needs the step | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
 | [2026-12-06-pw5-reports.md](2026-12-06-pw5-reports.md) (item 3) | `haetty --version` (or `status`) prints the protocol, so a remote's build can be judged at a glance. `version_line()` in `main.rs` prints version, commit, date, instance only. unclear: `status` was not read | small: `main.rs`, a test | build | no |
@@ -63,7 +60,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 36 rows (13 build, 20 decide first, 3 drop).
+Count: 33 rows (10 build, 20 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +87,11 @@ Count: 36 rows (13 build, 20 decide first, 3 drop).
 | the `.wslconfig` memory proposal (`memory=8GB`) | dropped by circumstance: the Windows PC builds without WSL since PW (2026-12-02); not re-verified on that PC |
 | design/15 item 7: which tool-use is allowed to other tools | decided 2026-12-05: (c) first; D1 built 2026-12-17 ([2026-12-16-d1.md](2026-12-16-d1.md)) |
 | design/14 item 29: the build for an older glibc | decided 2026-12-13, built in B29 ([2026-12-13-b29.md](2026-12-13-b29.md)) |
+| PW5 W1: one helper per worktree (RULES #21's row; OPERATING's "Helpers" item 7) | this commit: RULES #21 and OPERATING; the tool `tools/worktree-claim.sh` was built in W1 ([2026-12-06-pw5.md](2026-12-06-pw5.md)) |
+| PW5 H2: RULES #150's Windows part (`tools\check-test-env.ps1`, gate step "test environments") | this commit: RULES #150's row; the check and its gate step were built in H2 ([2026-12-06-pw5.md](2026-12-06-pw5.md)) |
+| PW5 E15: a killed `Git\cmd\git.exe` leaves `mingw64\bin\git.exe` running with the pipes open | this commit: `docs/pitfalls.md`, the last Windows line |
 
-Count: 21 rows closed.
+Count: 24 rows closed.
 
 ## The person's checks that automatic tests replace
 
