@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 here=$(cd "$(dirname "$0")" && pwd)
-. "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
+. "$here/../scripts/test-guard.sh"
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+unset HAETTY_PROJ HAETTY_HEAVY_SLOT HAETTY_GATE_INNER HAETTY_TEST_TMP_MAX_MB HAETTY_KEEP_HOURS HAETTY_KEEP_RUN HAETTY_RUN HAETTY_REFERENCE_DIR
+haetty_guard_init HAETTY_TEST_TMP || exit 3
 py=${HAETTY_PYTHON:-python3}
 pass=0 fail=0 n=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }

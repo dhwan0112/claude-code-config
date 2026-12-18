@@ -7,6 +7,10 @@
   counted a file once, and the Windows guard counts by file id since `37be45f`. Tests only. Windows: unaffected.
 - The gate checks that the hook code stays plain (RULES #12): `tools/check-hook-deps.sh` fails on `jq`, `flock` or a cache
   file or folder in `crates/haetty-cc/src/`; it passes on the sources as they are. Tools only. Windows: unaffected.
+- The gate's self-test loop now also runs `tools/test-check-test-portability.sh` and `tools/test-check-frames.sh`
+  (RULES #140 to #142); both unset the inherited `GIT_*`, `HAETTY_*` run and limit variables at their top. The Linux gate
+  has no step for `tools/check-frames.sh`: the cargo test `reftest::every_scene_has_a_windows_frame_or_a_line_in_pw` is
+  the same rule, and `tools\gate.ps1` runs the script because that test is Unix only. No reference frame changed.
 
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 
