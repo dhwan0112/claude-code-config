@@ -561,6 +561,7 @@ tools/release.sh haetty-vX.Y.Z [--out DIR] [--min-update-from V]   the person, i
 tools/release.sh COMMIT --out DIR                                  a dry run: assets and manifest only
 ```
 
+0. Before anything is built or created (also in a dry run): reads the version's `CHANGELOG` section from the commit (`git show COMMIT:haetty/docs/CHANGELOG.md`, from `## VERSION` to the next `## `) and refuses, exit 1 and "nothing was built", when it has no line that starts (after a list mark and `**`) with `Windows:` or `Windows,` and says `verified`, `unverified` or `known problem` (RULES #46; every release section since 0.3.2 has one). A missing section is refused the same way. The candidate check's dry run therefore stops on it too.
 1. Builds the tag's commit in a clean temporary worktree with the dist profile for `x86_64-unknown-linux-gnu` and `x86_64-pc-windows-gnu` (`haetty` and `haetty-headless`), `SOURCE_DATE_EPOCH` = the commit's time. A release never trusts the tests' key or CA: it stops when a binary holds the TEST-ONLY key or CA (`update-test` / `test-support` builds), and runs `tools/check-build-shape.sh` on the result (build shape and glibc floor).
 2. Packs `haetty-<ver>-x86_64-linux.tar.gz` (ustar, owner 0, the commit's time, sorted, `gzip -n`) and `haetty-<ver>-x86_64-windows.zip` (fixed times, sorted; Python's `zipfile` is a build tool here, never at run time), each with `LICENSE` and `THIRD-PARTY-NOTICES.md`: the same commit gives the same bytes (checked in stage PU: `docs/history/2026-11-16-pu-update.md`).
 3. Writes `manifest.json` with the built binary (`haetty release-manifest`, the same code that reads it): version, commit, build date, protocol, the lowest version that may update in-app, each asset's name, size and sha256, the `CHANGELOG` section of the version (from `## VERSION` to the next `## `). The built binary must have the subcommand (a commit before PU would take the word for a program and open a window); it runs with no display and an instance of its own (`HAETTY_INSTANCE=release`), so it can never reach the person's running haetty or its daemon.
@@ -846,6 +847,14 @@ Self-test of the attribution refusal in `tools/stage/push.sh` (rule 43; lesson L
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-push-attribution.sh
+```
+
+### `tools/test-release.sh`
+
+Self-test of the CHANGELOG refusal in `tools/release.sh` (RULES #46), on a scratch repository in the test run: a copy of `release.sh`, an empty `machine.sh`, a `Cargo.toml` of version 1.2.3 and one `CHANGELOG.md` per case. `cargo` on `PATH` is a stub that logs and fails, so a case that passes the refusal stops at the first build step and nothing is built, signed or uploaded (the real `cargo` is not on that `PATH`). A section without a Windows line, a line that says Windows with no verdict, a section of another version only, and a tag of such a commit are refused with no output folder and no `cargo` call; `**Windows: verified:**`, `**Windows, unverified:**`, a list item `- Windows: unverified.`, a heading without a date, `Windows: known problems` and the repository's own 0.10.0 section reach the build step. Unsets the inherited `GIT_*`, `HAETTY_*` run and limit variables, `HAETTY_RELEASE_TARGET`, `HAETTY_MINISIGN_KEY` and `TMPDIR` at its top.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-release.sh
 ```
 
 ### `tools/test-soak-verdict.sh`

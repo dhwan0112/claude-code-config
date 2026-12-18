@@ -11,6 +11,9 @@
   (RULES #140 to #142); both unset the inherited `GIT_*`, `HAETTY_*` run and limit variables at their top. The Linux gate
   has no step for `tools/check-frames.sh`: the cargo test `reftest::every_scene_has_a_windows_frame_or_a_line_in_pw` is
   the same rule, and `tools\gate.ps1` runs the script because that test is Unix only. No reference frame changed.
+- `tools/release.sh` refuses, before it builds or creates anything, a version whose CHANGELOG section has no
+  "Windows: verified / unverified / known problems" line (RULES #46); the candidate check's dry run stops on it too.
+  Every release section since 0.3.2 has the line. `tools/test-release.sh` (11 cases, a stub `cargo`) is in the gate.
 
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 

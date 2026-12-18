@@ -27,7 +27,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | Source record | Proposal | Rough size | Recommendation | Protected area? |
 |---|---|---|---|---|
 | [2026-12-01-pl.md](2026-12-01-pl.md) | The person's-edit signal ignores a file whose change is only a trailing newline or whitespace (an editor's format-on-save) | small: the daemon's lesson signals and a test | build: removes a false mark; no look change | no |
-| [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 2) | `tools/release.sh` refuses a CHANGELOG section without a "Windows:" line (RULES #46) | small: `tools/release.sh`, its test | build: the rule is written and only text holds it | no |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4) | An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | small: a hook or gate step | build: the false positives (README, tests) decide its worth; try on one range first | no |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 5) | For issue stages: `Fixes #N` in the message and the `(#N)` CHANGELOG line (RULES #119, #120) | small: `tools/stage/msg-check.sh` | build: only when the stage is an issue stage, so the check needs the branch name or a flag | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
@@ -57,7 +56,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 30 rows (7 build, 20 decide first, 3 drop).
+Count: 29 rows (6 build, 20 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +89,9 @@ Count: 30 rows (7 build, 20 decide first, 3 drop).
 | [2026-12-05-pw4.md](2026-12-05-pw4.md) (item 12): The test guard counts a hard link once, by file id, not at full size (20 GB reported for 3 GB) | `37be45f` (the Windows guard counts by file id; Linux's `du` always did) and this commit: the Linux self-test has the hard-link and copy cases, no change to the guard |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 3): A gate grep for `jq`, `flock` or a cache file path in `crates/haetty-cc/src/` (RULES #12) | this commit: `tools/check-hook-deps.sh` and its self-test; no earlier stage covered `flock` for the crate (`docs/pitfalls.md` names it for `tools/heavy.sh` only) |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (A2): Lines for `scripts/gate.sh`: the self-tests of `check-test-portability` and `check-frames`, and the step "reference scenes have their frames on both sides". `gate.sh` runs neither self-test; `tools/gate.ps1` runs `check-frames`. unclear: RULES #142 is held by a `cargo test`, so the frames step may be meant for Windows only | this commit: the two self-tests are in `scripts/gate.sh`'s self-test loop; no frames step on Linux, because the cargo test of RULES #142 is that step and `tools/gate.ps1` already runs `tools/check-frames.sh` (the test is Unix only) |
+| [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 2): `tools/release.sh` refuses a CHANGELOG section without a "Windows:" line (RULES #46) | this commit: the refusal in `tools/release.sh`, read from the commit before any build, and `tools/test-release.sh` |
 
-Count: 27 rows closed.
+Count: 28 rows closed.
 
 ## The person's checks that automatic tests replace
 
