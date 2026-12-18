@@ -18,11 +18,11 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 
 | Item | Where | Size | State |
 |---|---|---|---|
-| A hook or status-line payload with a byte order mark (PowerShell 5.1) is refused | CHANGELOG 0.10.0 known problems; input side of `haetty-cc` | small | started 2026-12-17 |
-| `Client::disconnect()` alone does not end a connection on Windows | CHANGELOG 0.6.0 known problems; `haetty-proto` client | small | started 2026-12-17 |
+| A hook or status-line payload with a byte order mark (PowerShell 5.1) is refused | CHANGELOG 0.10.0 known problems; input side of `haetty-cc` | small | in main since `35a9646` (`Json::parse` strips one leading U+FEFF; the Windows run of the hook is left to the Windows PC) |
+| `Client::disconnect()` alone does not end a connection on Windows | CHANGELOG 0.6.0 known problems; `haetty-proto` client | small | in main since `068e3b3` (`disconnect()` shuts the writer and swaps in an ended stream; test `disconnect` module in `client.rs`; the Windows run is left to the Windows PC) |
 | The tailnet listener's Windows side: LocalAPI named pipe, Wintun address | `haetty-daemon/src/tailnet/localapi.rs` (`Unsupported` stub), HANDOFF PW "TS" | large | next; the listener's admission rules are RULES #152–#153 (protected, approved for TS): the Windows pipe must not change them |
 | `haetty remote tailnet-setup` on Windows: a Task Scheduler entry at logon | `haetty-gui/src/tailnet_setup.rs` ("not on Windows yet") | medium | after the listener |
-| A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | open |
+| A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | investigated 2026-12-18: no fix without a lasting side effect; options in [2026-12-18-windows-batch-folder.md](2026-12-18-windows-batch-folder.md), waits for the person (`waiting-for-person.md` 12) |
 | A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | open |
 | A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |
 | R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | open |

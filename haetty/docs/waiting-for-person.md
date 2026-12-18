@@ -105,3 +105,14 @@ stage in `docs/history/`.
      pipe assumptions held.
    - Follows: "yes" lets the branch merge after those runs. "no" to the transport keeps the listener off on
      Windows; "no" to the flag removes it from the branch.
+12. **A batch-file program in a network folder starts in `C:\Windows`: leave it, refuse it, or map a drive?**
+    (2026-12-18, `history/2026-12-18-windows-batch-folder.md`).
+   - Today: `cmd.exe` takes no `\\server\share` folder as its current folder and starts in Windows' own folder, with
+     its own message in the tab. Every way to reach the network folder from a batch file has a lasting effect.
+   - Options: (a) leave it and keep the README sentence (nothing changes); (b) refuse to start the program with a
+     clear message (no side effect, the program does not run); (c) `pushd` a temporary drive letter (the letter and the
+     connection outlive a tab that is killed before `popd`); (d) the person turns cmd's UNC check off in the registry
+     (their machine, not haetty).
+   - Recommended: (a), or (b) if starting in `C:\Windows` is judged worse than not starting.
+   - Follows: (b) is a small change in `haetty-pty`'s Windows spawn with pure, Linux-tested logic; (c) needs a
+     design for removing the mapping.
