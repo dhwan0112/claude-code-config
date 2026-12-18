@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -u
+for _v in $(git rev-parse --local-env-vars); do unset "$_v"; done
 here=$(cd "$(dirname "$0")" && pwd)
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"
 . "$here/../scripts/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
-windows=1 test=1 keep=0 range='' known_at=''
+windows=1 test=1 keep=0 range='' known_at='' fresh_rev=''
 while [ $# -gt 0 ]; do
   a=$1; shift
   case "$a" in
@@ -12,11 +13,12 @@ while [ $# -gt 0 ]; do
     --no-test) test=0 ;;
     --keep) keep=1 ;;
     --known-at) [ $# -gt 0 ] || { echo "check-range.sh: --known-at needs a commit" >&2; exit 2; }; known_at=$1; shift ;;
-    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh [--known-at COMMIT] RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
+    --fresh) [ $# -gt 0 ] || { echo "check-range.sh: --fresh needs a commit" >&2; exit 2; }; fresh_rev=$1; shift ;;
+    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh [--known-at COMMIT] [--fresh COMMIT] RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
     *) range=$a ;;
   esac
 done
-[ -n "$range" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] [--known-at COMMIT] RANGE" >&2; exit 2; }
+[ -n "$range" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] [--known-at COMMIT] [--fresh COMMIT] RANGE" >&2; exit 2; }
 top=$(git -C "$here" rev-parse --show-toplevel) || exit 2
 export CARGO_TARGET_DIR=${HAETTY_CHECK_TARGET:-${CARGO_TARGET_DIR:-$top/haetty/target}}
 . "$here/machine.sh"
@@ -54,16 +56,65 @@ where() {
   local w; w=$(echo "$1" | grep -E '^ *--> ' | sort -u | head -3 | sed 's/^ *--> //' | paste -sd' ')
   [ -n "$w" ] && echo "$w" || echo "$1" | grep -m1 -E '^(warning|error)' | cut -c1-120
 }
-fails=0 knowns=0 n=0 last_code='' last_result='' last_commit='' last_steps='' last_failed='' last_broken=0
+code_fresh=
+if [ -n "$fresh_rev" ]; then
+  fresh_full=$(git -C "$top" rev-parse --verify -q "$fresh_rev^{commit}") || { echo "check-range.sh: --fresh: no commit $fresh_rev" >&2; exit 2; }
+  code_fresh=$(code_of "$fresh_full")
+fi
+store=${HAETTY_CHECK_STORE:-$HAETTY_WORK/check-store}
+use_store=1
+store_tools=$(printf '%s\n' "$(rustc -V 2>&1 && echo ok)" "$(cargo -V 2>&1 && echo ok)" "$(zig version 2>&1 && echo ok)")
+[ "$(printf '%s\n' "$store_tools" | grep -c '^ok$')" = 3 ] || { use_store=0; echo "note: a toolchain version could not be read: the result store is not used"; }
+store_base=$(printf '%s\n' "$store_tools" "check-range=$(sha256sum < "$here/check-range.sh")" "judge=$(sha256sum < "$here/known-gate-judge.sh")" "guard=$(sha256sum < "$here/../scripts/test-guard.sh")" "windows=$windows test=$test" "host=$(hostname)")
+store_key() { printf '%s\ncode=%s\n' "$store_base" "$1" | sha256sum | cut -d' ' -f1; }
+store_load() {
+  local f=$store/$1 line n=0 hdr=0 key='' sc='' sd='' steps=x broken=x failed=x
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case "$n:$line" in
+      1:"haetty-check-store 1") hdr=1 ;;
+      2:key=*) key=${line#key=} ;;
+      3:commit=*) sc=${line#commit=} ;;
+      4:date=*) sd=${line#date=} ;;
+      5:steps=*) steps=${line#steps=} ;;
+      6:broken=*) broken=${line#broken=} ;;
+      7:failed=*) failed=${line#failed=} ;;
+      *) return 1 ;;
+    esac
+  done < "$f"
+  [ "$n" = 7 ] && [ $hdr = 1 ] && [ "$key" = "$1" ] && [ -z "$steps" ] && [ "$broken" = 0 ] && [ -z "$failed" ] || return 1
+  [[ "$sc" =~ ^[0-9a-f]{7,40}$ ]] && [[ "$sd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  s_commit=$sc s_date=$sd
+}
+store_save() {
+  local tmp
+  [ $use_store = 1 ] || return 0
+  mkdir -p "$store" 2>/dev/null && tmp=$(mktemp "$store/.tmp.XXXXXX" 2>/dev/null) || return 0
+  printf 'haetty-check-store 1\nkey=%s\ncommit=%s\ndate=%s\nsteps=%s\nbroken=%s\nfailed=%s\n' "$1" "$2" "$(date +%F)" "$(echo $3)" "$4" "$(printf '%s\n' "$5" | paste -sd,)" > "$tmp" \
+    && mv -f "$tmp" "$store/$1" || rm -f "$tmp"
+}
+fails=0 knowns=0 reused=0 n=0 last_code='' last_result='' last_commit='' last_steps='' last_failed='' last_broken=0
 for c in $commits; do
   n=$((n + 1))
   short=$(git -C "$top" rev-parse --short=7 "$c")
   subj=$(git -C "$top" log -1 --format=%s "$c" | cut -c1-70)
   code=$(code_of "$c")
+  run=0
   if [ "$code" = "$last_code" ]; then
     why=$last_result steps=$last_steps failed=$last_failed broken=$last_broken same=" (same code as $last_commit)"
   else
-    same=
+    same='' key=''
+    [ $use_store = 1 ] && key=$(store_key "$code")
+    if [ -n "$key" ] && [ "$code" != "$code_fresh" ] && store_load "$key"; then
+      reused=$((reused + 1))
+      why='' steps='' failed='' broken=0 same=" (stored: checked $s_date as $s_commit)"
+      last_code=$code last_result='' last_commit=$short last_steps='' last_failed='' last_broken=0
+    else
+      run=1
+    fi
+  fi
+  if [ $run = 1 ]; then
     wt=$HAETTY_RUN/check-$short
     haetty_guard "$wt"
     git -C "$top" worktree add -q --detach "$wt" "$c" || { echo "$short  ERROR worktree"; exit 2; }
@@ -97,6 +148,7 @@ for c in $commits; do
     cd "$top" || exit 2
     [ $keep = 1 ] || git -C "$top" worktree remove --force "$wt"
     last_code=$code last_result=$why last_commit=$short last_steps=$steps last_failed=$failed last_broken=$broken
+    [ -z "$key" ] || store_save "$key" "$short" "$steps" "$broken" "$failed"
   fi
   listed=$(known_steps "$c")
   if [ -z "$steps" ]; then
@@ -114,6 +166,6 @@ done
 git -C "$top" worktree prune
 changed=$(git -C "$top" log --format=%h "$range" -- haetty/tools/known-gate-failures | paste -sd' ')
 [ -z "$changed" ] || echo "NOTE: tools/known-gate-failures changed in this range ($changed): every new entry needs the user's approval (CLAUDE.md)"
-echo "TOTAL check-range $range: $n commit(s) changing haetty/, $fails failing, $knowns known"
+echo "TOTAL check-range $range: $n commit(s) changing haetty/, $fails failing, $knowns known, $reused from the store"
 [ $fails -gt 125 ] && fails=125
 exit $fails

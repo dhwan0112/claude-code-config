@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+for _v in $(git rev-parse --local-env-vars); do unset "$_v"; done
 [ $# = 3 ] || { printf '%s\n' 'usage: tools/candidate-check.sh PREVIOUS-TAG COMMIT OUTDIR    (e.g. haetty-v0.9.0 147fbb4 /var/tmp/…/cand)' 'details: docs/code/tools.md'; exit 2; }
 prev=$1 commit=$2 O=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -78,7 +79,7 @@ step soak-native env E2E_ENGINE=native bash scripts/e2e/soak-short.sh "$O/soak-n
 step soak-verdict bash tools/test-soak-verdict.sh
 step install bash tools/test-install-stable.sh "$prev" "$commit"
 step release env -u HAETTY_TEST_TMP bash tools/release.sh "$commit" --out "$O/release"
-step check-range bash tools/check-range.sh --known-at "$cfull" "$prev..$commit"
+step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" "$prev..$commit"
 stable > "$O/stable-after.txt"
 if cmp -s "$O/stable-before.txt" "$O/stable-after.txt"; then
   say "stable: same PIDs and start times ($(wc -l < "$O/stable-before.txt"))"

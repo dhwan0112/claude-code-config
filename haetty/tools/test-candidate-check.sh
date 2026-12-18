@@ -2,7 +2,24 @@
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP || exit 3
 export HAETTY_HEAVY_DIR=$HAETTY_RUN/heavy HAETTY_HEAVY_SLOTS=2
-unset HAETTY_HEAVY_SLOT
+unset HAETTY_HEAVY_SLOT HAETTY_PROJ
+for v in $(git rev-parse --local-env-vars); do unset "$v"; done
+foreign_setup() {
+  sleep 600 & fpid=$!
+  fdir=$HAETTY_TEST_TMP/haetty-run.foreign-$$
+  mkdir -p "$fdir/check-0000000" && echo $fpid > "$fdir/.owner" && echo keep > "$fdir/check-0000000/marker"
+  dec=$HAETTY_RUN/decoy
+  git init -q "$dec"
+  ( cd "$dec" && echo a > a && git add a && git -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit -q -m d && git worktree add -q --detach "$HAETTY_RUN/decoy-wt" )
+  decoy_sig=$(git -C "$dec" worktree list --porcelain | md5sum)$(git -C "$dec" rev-parse HEAD)$(git -C "$dec" status --porcelain | md5sum)
+}
+foreign_intact() {
+  local sig
+  sig=$(git -C "$dec" worktree list --porcelain | md5sum)$(git -C "$dec" rev-parse HEAD)$(git -C "$dec" status --porcelain | md5sum)
+  [ -f "$fdir/check-0000000/marker" ] && [ -d "$HAETTY_RUN/decoy-wt" ] && [ "$sig" = "$decoy_sig" ] && echo 1 || echo 0
+}
+foreign_end() { kill "$fpid" 2>/dev/null; haetty_reap 5 "$fpid"; rm -rf "${fdir:?}"; }
+foreign_setup
 pass=0 fail=0
 ok() { if [ "$1" = 1 ]; then pass=$((pass + 1)); echo "PASS $2"; else fail=$((fail + 1)); echo "FAIL $2"; fi; }
 t() { [ "$@" ] && echo 1 || echo 0; }
@@ -68,7 +85,7 @@ git -C "$rp" checkout -q "$c2"
 CANDIDATE_CHECK_STEPS=$G2 HAETTY_WORK=$HAETTY_RUN/work bash "$rp/haetty/tools/candidate-check.sh" haetty-v0.0.0 "$c2" "$HAETTY_RUN/c4" > "$HAETTY_RUN/c4.out" 2>&1
 rc=$?
 ok "$(t $rc = 0 -a "$(tail -1 "$HAETTY_RUN/c4/steps.txt")" = "CANDIDATE $c2: PASS")" "the candidate's own checkout: runs (rc $rc)"
-ok "$(t "$(sed -n 's/^check-range //p' "$HAETTY_RUN/cr-args" | cut -d" " -f1-4)" = "bash tools/check-range.sh --known-at $c2")" "check-range gets the candidate's list : $(cut -c1-120 "$HAETTY_RUN/cr-args")"
+ok "$(t "$(sed -n 's/^check-range //p' "$HAETTY_RUN/cr-args" | cut -d' ' -f1-6)" = "bash tools/check-range.sh --known-at $c2 --fresh $c2")" "check-range gets the candidate's list and the tip as fresh: $(cut -c1-120 "$HAETTY_RUN/cr-args")"
 ok "$(t "$(cut -d' ' -f2 "$HAETTY_RUN/seen2" | sort -u)" = "$rp/haetty")" "every step runs in the checked-out tree, not where HAETTY_WORK/current-wt points: $(cut -d' ' -f2 "$HAETTY_RUN/seen2" | sort -u | paste -sd' ')"
 
 echo "x" >> "$rp/haetty/tools/known-gate-judge.sh"
@@ -77,6 +94,14 @@ CANDIDATE_CHECK_STEPS=$G2 bash "$rp/haetty/tools/candidate-check.sh" haetty-v0.0
 rc=$?
 ok "$(t $rc = 2 -a ! -e "$HAETTY_RUN/seen2")" "a judge script that differs from the candidate's is refused too (rc $rc)"
 git -C "$rp" checkout -q -- .
+
+git -C "$rp" worktree add -q --detach "$HAETTY_RUN/rp-other" "$c1"
+rm -f "$HAETTY_RUN/seen2"
+CANDIDATE_CHECK_STEPS=$G2 HAETTY_PROJ=$HAETTY_RUN/rp-other/haetty GIT_DIR=$dec/.git GIT_WORK_TREE=$dec GIT_INDEX_FILE=$dec/.git/index bash "$CC" haetty-v0.0.0 "$c2" "$HAETTY_RUN/c6" > "$HAETTY_RUN/c6.out" 2>&1
+rc=$?
+ok "$(t $rc = 0 -a "$(cut -d' ' -f2 "$HAETTY_RUN/seen2" | sort -u)" = "$rp/haetty")" "a hostile HAETTY_PROJ (another checkout) and stray GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE: the check still runs in its own tree (rc $rc)"
+ok "$(foreign_intact)" "a foreign haetty-run folder and a foreign repository with its worktree are left as they were"
+foreign_end
 
 echo "TOTAL candidate-check: $pass passed, $fail failed"
 [ $fail = 0 ]
