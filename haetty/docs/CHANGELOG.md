@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.10.0: false slow_input samples (2026-12-18)
+
+- The key to screen clock no longer starts from a key release or a modifier (the window forwards a release after every
+  press, and nothing answers it): an idle tab logged `slow_input` of 16 and 38 seconds, and the next real key was
+  measured from the stale start. A clock older than 2 s gives no sample, no `slow_input` and no count in the
+  per-session summary; a key after it restarts the clock. The 16 ms budget and real slow samples are unchanged.
+
 ## After 0.10.0: U13, the update's self-check and "Text file busy" (2026-12-18)
 
 - `haetty-update`: the self-check of a new version (`flow::self_check`, `--version` of the probe or the new version

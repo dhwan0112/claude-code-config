@@ -145,12 +145,22 @@ struct Latency {
 }
 
 const LATENCY_BUDGET: Duration = Duration::from_millis(16);
+const KEY_WINDOW: Duration = Duration::from_secs(2);
 const MAX_SAMPLES: usize = 20_000;
 const SUMMARY_EVERY: Duration = Duration::from_secs(600);
 
 impl Latency {
-    fn screen_changed(&mut self) -> Option<Duration> {
-        let d = self.key_at.take()?.elapsed();
+    fn start(&mut self, now: Instant) {
+        if self.key_at.is_none_or(|t| now.saturating_duration_since(t) > KEY_WINDOW) {
+            self.key_at = Some(now);
+        }
+    }
+
+    fn screen_changed(&mut self, now: Instant) -> Option<Duration> {
+        let d = now.saturating_duration_since(self.key_at.take()?);
+        if d > KEY_WINDOW {
+            return None;
+        }
         if self.samples_us.len() < MAX_SAMPLES {
             self.samples_us.push(d.as_micros().min(u32::MAX as u128) as u32);
         }
@@ -181,6 +191,14 @@ impl Latency {
         ];
         self.last_summary = Some(Instant::now());
         Some(out)
+    }
+}
+
+fn starts_clock(m: &ClientMsg) -> bool {
+    match m {
+        ClientMsg::Key { .. } => answers(m),
+        ClientMsg::Paste { .. } => true,
+        _ => false,
     }
 }
 
@@ -722,7 +740,7 @@ impl Daemon {
                         s.info.cwd.clone_from(&snap.pwd);
                     }
                     if s.latest.as_ref().is_none_or(|l| l.seq != snap.seq) {
-                        slow = s.lat.screen_changed();
+                        slow = s.lat.screen_changed(Instant::now());
                     }
                     s.latest = Some(Arc::new(snap));
                 }
@@ -1185,8 +1203,8 @@ impl Daemon {
             self.reply(c, DaemonMsg::NoSession { session });
             return;
         };
-        if matches!(m, ClientMsg::Key { .. } | ClientMsg::Paste { .. }) && s.lat.key_at.is_none() {
-            s.lat.key_at = Some(Instant::now());
+        if starts_clock(&m) {
+            s.lat.start(Instant::now());
         }
         if s.input_held() && origin.is_some_and(|o| o != Origin::Human) {
             let what = format!(
@@ -2288,5 +2306,71 @@ mod proxy_folder_tests {
         assert_eq!(std::fs::read(&dst).unwrap(), b"console program v2", "an older one is replaced");
         place_console(&src, &dst, |_, _| panic!("a file with the same bytes is not made again")).unwrap();
         haetty_testkit::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+    use haetty_core::{Key, KeyAction, KeyInput};
+
+    fn key(key: Key, action: KeyAction) -> ClientMsg {
+        let mut k = KeyInput::press(key);
+        k.action = action;
+        ClientMsg::Key { session: "s".into(), origin: Origin::Human, key: WireKey::from(&k) }
+    }
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    #[test]
+    fn a_key_release_or_a_modifier_never_starts_the_clock() {
+        assert!(starts_clock(&key(Key::A, KeyAction::Press)));
+        assert!(starts_clock(&key(Key::A, KeyAction::Repeat)));
+        assert!(!starts_clock(&key(Key::A, KeyAction::Release)));
+        assert!(!starts_clock(&key(Key::ShiftLeft, KeyAction::Press)));
+        assert!(!starts_clock(&key(Key::ControlLeft, KeyAction::Press)));
+        let paste = ClientMsg::Paste { session: "s".into(), origin: Origin::Human, text: Secret("x".into()) };
+        assert!(starts_clock(&paste));
+    }
+
+    #[test]
+    fn a_sample_is_the_key_to_the_next_screen_change() {
+        let (mut l, t0) = (Latency::default(), Instant::now());
+        l.start(t0);
+        assert_eq!(l.screen_changed(t0 + ms(40)), Some(ms(40)));
+        assert_eq!((l.samples_us.clone(), l.over), (vec![40_000], 1));
+        l.start(t0 + ms(100));
+        assert_eq!(l.screen_changed(t0 + ms(105)), None);
+        assert_eq!((l.samples_us.len(), l.over), (2, 1));
+    }
+
+    #[test]
+    fn a_clock_nothing_answered_is_neither_logged_nor_counted() {
+        let (mut l, t0) = (Latency::default(), Instant::now());
+        l.start(t0);
+        assert_eq!(l.screen_changed(t0 + ms(16_674)), None);
+        assert!(l.samples_us.is_empty(), "no sample");
+        assert_eq!(l.over, 0);
+        assert!(l.key_at.is_none(), "the clock is spent");
+    }
+
+    #[test]
+    fn a_key_after_an_unanswered_one_is_measured_from_itself() {
+        let (mut l, t0) = (Latency::default(), Instant::now());
+        l.start(t0);
+        l.start(t0 + ms(30_000));
+        assert_eq!(l.screen_changed(t0 + ms(30_002)), None);
+        assert_eq!(l.samples_us, vec![2_000]);
+        assert_eq!(l.over, 0);
+    }
+
+    #[test]
+    fn the_first_of_two_quick_keys_keeps_the_clock() {
+        let (mut l, t0) = (Latency::default(), Instant::now());
+        l.start(t0);
+        l.start(t0 + ms(500));
+        assert_eq!(l.screen_changed(t0 + ms(520)), Some(ms(520)));
     }
 }

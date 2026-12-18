@@ -80,7 +80,9 @@
 - Friction log (added on request after P4), in the same `events.log`:
   - `slow_input` — key or paste to the next screen change over the 16 ms
     budget (measured in the daemon; includes the program's own reaction,
-    e.g. Claude Code redrawing), at most one line per session per 10 s;
+    e.g. Claude Code redrawing), at most one line per session per 10 s; a
+    key release or a modifier starts no clock, and a clock older than 2 s
+    gives no sample;
   - `latency` — per session at close/exit, daemon stop, and every 10 min
     with ≥ 1000 samples: `n`, `p50_ms`, `p95_ms`, `max_ms`, `over_16ms`;
   - `panic` — daemon panics (message from our code, location, thread);
