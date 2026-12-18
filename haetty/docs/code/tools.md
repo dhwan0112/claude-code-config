@@ -87,6 +87,18 @@ tools/check-frames.sh [REFERENCE_DIR [HANDOFF]]     (default: $HAETTY_REFERENCE_
 
 - Prints every frame that is missing. A Windows frame without a Linux one belongs to a scene of the Windows build (`tabs-console-host`): listed, no failure.
 
+### `tools/check-hook-deps.sh`
+
+The hook code stays plain (RULES #12): no `jq`, no `flock`, no cache file in `crates/haetty-cc/src/`, where the hook subcommands, the status line and the transcript reading live. The same executable answers a hook; a shell pipeline, a lock around a file or a file that carries state from one hook call to the next would be the old ccx way back.
+
+```text
+tools/check-hook-deps.sh [DIR]     (default: crates/haetty-cc/src)
+```
+
+- Every `*.rs` line with the word `jq`, `flock`, `lockf`, `XDG_CACHE_HOME`, `cache_dir`, `cache_file`, `cache_path`, `.cache/`, `/cache/` or `cache.json` (also `.txt`, `.db`, `.tmp`, `.lock`) is printed as `file:line:text` and the exit is 1. The status line's `prompt_cache` and the token counters `cache_read` and `cache_write` are not cache files and pass.
+- Exit 2 for a folder that does not exist. No stage added a check for `flock` before this one: `docs/pitfalls.md` names it for `tools/heavy.sh` (Git Bash has none), and no `crates/` source uses it.
+- The gate's step "a hook is the same executable". Linux only: `tools\gate.ps1` does not run it (the check reads the same sources on either platform).
+
 ### `tools/check-range.ps1`
 
 Checks every commit of a range on its own, from Windows: runs `tools/check-range.sh` in WSL (the repository and its builds live there; the Windows target is checked with clippy for `x86_64-pc-windows-gnu`).
@@ -613,6 +625,14 @@ Self-test of `tools/candidate-check.sh` with fake steps and private heavy slots.
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-candidate-check.sh
+```
+
+### `tools/test-check-hook-deps.sh`
+
+Self-test of `tools/check-hook-deps.sh` on sources written into the test run: a plain hook, the status line's `prompt_cache` fields and words that only contain `jq` pass; a call or a shell string with `jq`, `flock` (the call and the command), `XDG_CACHE_HOME`, a `.cache/` path, a `hook-cache.json` name and `cache_dir` fail; the report names file and line; a missing folder exits 2; the repository's `haetty-cc` passes. Unsets the inherited `GIT_*`, `HAETTY_PROJ`, `HAETTY_HEAVY_SLOT` and `HAETTY_GATE_INNER` at its top.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-check-hook-deps.sh
 ```
 
 ### `tools/test-check-range-store.sh`

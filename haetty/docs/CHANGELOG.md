@@ -5,6 +5,8 @@
 - The Linux test guard's self-test shows that a file with several hard links counts once against
   `HAETTY_TEST_TMP_MAX_MB` and that a copy counts again (RULES #138). The guard itself did not change: `du` has always
   counted a file once, and the Windows guard counts by file id since `37be45f`. Tests only. Windows: unaffected.
+- The gate checks that the hook code stays plain (RULES #12): `tools/check-hook-deps.sh` fails on `jq`, `flock` or a cache
+  file or folder in `crates/haetty-cc/src/`; it passes on the sources as they are. Tools only. Windows: unaffected.
 
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 
