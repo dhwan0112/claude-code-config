@@ -342,7 +342,7 @@ pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u3
         cmd.process_group(0);
     }
     let started = Instant::now();
-    let mut child = match cmd.spawn() {
+    let mut child = match haetty_core::SpawnSerial::spawn_serial(&mut cmd) {
         Ok(c) => c,
         Err(e) => {
             log::error!("restart: {} did not start: {e}", exe.display());

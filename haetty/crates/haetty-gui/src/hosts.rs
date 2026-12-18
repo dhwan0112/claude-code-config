@@ -202,7 +202,9 @@ pub(crate) fn without_console_window(c: &mut Command) -> bool {
 
 pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
     without_console_window(&mut c);
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut child =
+        haetty_core::SpawnSerial::spawn_serial(c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()))
+            .ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();

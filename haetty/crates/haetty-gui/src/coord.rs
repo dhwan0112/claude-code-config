@@ -427,7 +427,7 @@ fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
 fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
     #[cfg(windows)]
     haetty_proto::client::keep_standard_handles();
-    c.spawn().map(|_| ())
+    haetty_core::SpawnSerial::spawn_serial(&mut c).map(|_| ())
 }
 
 #[cfg(test)]

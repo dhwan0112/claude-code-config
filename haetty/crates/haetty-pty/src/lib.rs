@@ -2,11 +2,13 @@ use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 
+mod serial;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]
 mod win;
 
+pub use serial::{starting, SpawnSerial, Starting};
 #[cfg(windows)]
 pub use win::{job_processes, Console, ConsoleProgram, Piped};
 

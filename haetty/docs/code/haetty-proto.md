@@ -37,6 +37,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
   - Windows: no console, out of the caller's job object when the job allows it, and without the caller's own standard handles. Windows hands a new process every inheritable handle of its parent, so a daemon would otherwise hold the pipe a caller reads this process's output from, and the caller would wait for it to end. The inherit flag is taken off this process's own three standard handles; a child given `Stdio::inherit()` still gets them.
   - If the caller's job forbids breakaway, the daemon is started inside the job and ends with it (a warning is logged).
   - A thread reaps the daemon when it ends.
+- `Spawned::start_with` and the Windows start of the daemon start their program through `haetty_core::SpawnSerial::spawn_serial` (the PTY layer's start lock): a program started at the same instant as a remote tab's `ssh.exe` does not inherit that ssh's pipe ends.
 - `Spawned` is a started bridge command and the tail (last 4096 bytes) of its standard error. `Spawned::over` takes a command somebody else started (Windows: the PTY layer, on a console of its own, where ssh asks its questions). `Spawned::why` gives a failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last standard-error line (ssh's own message).
 - `version_refusal` is what the bridge answers a `Hello` of another protocol version with (design/14 §14.8).
 
