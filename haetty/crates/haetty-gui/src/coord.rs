@@ -728,15 +728,13 @@ mod tests {
 
     #[cfg(unix)]
     fn stand_in(folder: &std::path::Path, started: &std::path::Path, ended: &std::path::Path) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let exe = folder.join("haetty");
         let script = format!(
             "#!/bin/sh\nprintf '%s|%s|%s' \"$*\" \"$HAETTY_ATTACH\" \"${{HAETTY_SESSION_ID-}}\" > '{}'\nsleep 4\n: > '{}'\n",
             started.display(),
             ended.display()
         );
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, script);
         exe
     }
 

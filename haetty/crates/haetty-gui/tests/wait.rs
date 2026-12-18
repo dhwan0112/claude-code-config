@@ -154,12 +154,10 @@ fn a_screen_text_ends_the_wait_only_for_a_session_allowed_to_be_observed() {
 
 #[cfg(unix)]
 fn fake_claude(dir: &std::path::Path) -> haetty_proto::wire::CreateSpec {
-    use std::os::unix::fs::PermissionsExt;
     let bin_dir = dir.join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let claude = bin_dir.join("claude");
-    std::fs::write(&claude, "#!/bin/sh\necho fake-claude-ready\ncat > /dev/null\n").unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(&claude, "#!/bin/sh\necho fake-claude-ready\ncat > /dev/null\n");
     spec(claude.to_str().unwrap(), &[])
 }
 

@@ -560,7 +560,6 @@ mod tests {
 
     #[cfg(unix)]
     fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let exe = dir.join("tailscale");
         let script = match status {
@@ -570,8 +569,7 @@ mod tests {
             }
             None => format!("#!/bin/sh\necho '{SERVICE_GONE}' >&2\nexit 1\n"),
         };
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, &script);
         exe
     }
 
@@ -589,11 +587,9 @@ mod tests {
 
     #[cfg(unix)]
     fn args_tailscale(dir: &Path) -> (PathBuf, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir).unwrap();
         let (exe, args) = (dir.join("tailscale"), dir.join("tailscale.args"));
-        std::fs::write(&exe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display())).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", args.display()));
         (exe, args)
     }
 

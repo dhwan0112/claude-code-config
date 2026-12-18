@@ -25,14 +25,12 @@ fn setup(name: &str) -> Setup {
     let out = dir.join("out.txt");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         std::os::unix::fs::symlink(BIN, proxy.join(CLAUDE)).unwrap();
         let fake = format!(
             "#!/bin/sh\n{{ echo \"pid=$$\"; echo \"proxied=$HAETTY_PROXIED\"; echo \"path=$PATH\"; for a in \"$@\"; do echo \"arg=$a\"; done; }} > {}\nexit 7\n",
             out.display()
         );
-        std::fs::write(real.join(CLAUDE), fake).unwrap();
-        std::fs::set_permissions(real.join(CLAUDE), std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(real.join(CLAUDE), fake);
     }
     #[cfg(windows)]
     {

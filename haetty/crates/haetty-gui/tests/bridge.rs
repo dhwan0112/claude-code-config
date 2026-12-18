@@ -1022,10 +1022,10 @@ fn through_an_isolated_sshd_the_bridge_serves_a_second_instance() {
     std::fs::create_dir_all(&wrapped).unwrap();
     std::fs::write(local_cfg.join("config"), "ssh-host.test-r.daemon = yes\n").unwrap();
     let real = String::from_utf8(Command::new("sh").args(["-c", "command -v ssh"]).output().unwrap().stdout).unwrap();
-    let mut w = std::fs::File::create(wrapped.join("ssh")).unwrap();
-    writeln!(w, "#!/bin/sh\necho \"$@\" >> '{}/ssh-calls'\nexec {} \"$@\"", dir.display(), real.trim()).unwrap();
-    drop(w);
-    std::fs::set_permissions(wrapped.join("ssh"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(
+        wrapped.join("ssh"),
+        format!("#!/bin/sh\necho \"$@\" >> '{}/ssh-calls'\nexec {} \"$@\"\n", dir.display(), real.trim()),
+    );
     let path = format!("{}:{}", wrapped.display(), std::env::var("PATH").unwrap_or_default());
     let check = |host: &str| {
         let o = Command::new(bin())

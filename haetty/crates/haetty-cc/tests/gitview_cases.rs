@@ -155,11 +155,10 @@ fn git_views_with_odd_names_line_endings_and_a_git_that_fails() {
     let slow = dir.join("slow-git");
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let marks = "': > \"$1/s.$$\"; /bin/sleep 6; : > \"$1/e.$$\"'";
         let script = format!("#!/bin/sh\n/bin/sh -c {marks} fake '{}'\nexit 0\n", slow.display());
-        write(&slow.join("git"), script.as_bytes());
-        std::fs::set_permissions(slow.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(&slow).unwrap();
+        haetty_testkit::executable_script(slow.join("git"), script);
     }
     #[cfg(windows)]
     haetty_testkit::fake::named(

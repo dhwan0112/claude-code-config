@@ -64,9 +64,7 @@ fn fake_claude(name: &str) -> (std::path::PathBuf, Endpoint, Client, String) {
     #[cfg(unix)]
     let fake = {
         let fake = dir.join("bin/claude");
-        std::fs::write(&fake, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
         fake
     };
     #[cfg(windows)]

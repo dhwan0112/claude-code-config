@@ -792,12 +792,10 @@ mod daemon_start {
 
     #[cfg(unix)]
     fn stand_in(folder: &Path) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let exe = folder.join("haetty");
         let script =
             format!("#!/bin/sh\nprintf '%s' \"$*\" > '{0}.started'\nsleep 4\n: > '{0}.ended'\n", exe.display());
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, script);
         exe
     }
 

@@ -158,6 +158,26 @@ pub fn isolated<'a>(c: &'a mut std::process::Command, dir: &Path) -> &'a mut std
     c
 }
 
+#[cfg(unix)]
+pub fn executable_script(path: impl AsRef<Path>, text: impl AsRef<[u8]>) {
+    let path = path.as_ref();
+    let side = check(&path.with_extension("src")).to_path_buf();
+    std::fs::write(&side, text).expect("writing a test script's text");
+    let made = std::process::Command::new(if Path::new("/usr/bin/install").exists() {
+        "/usr/bin/install"
+    } else {
+        "/bin/install"
+    })
+    .arg("-m")
+    .arg("755")
+    .arg(&side)
+    .arg(check(path))
+    .status()
+    .expect("running install for a test script");
+    assert!(made.success(), "install of {} failed: {made}", path.display());
+    let _ = std::fs::remove_file(&side);
+}
+
 pub fn output_within(child: std::process::Child, limit: std::time::Duration, what: &str) -> std::process::Output {
     let id = child.id();
     let (tx, rx) = std::sync::mpsc::channel();

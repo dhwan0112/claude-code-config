@@ -76,10 +76,10 @@ fn fake(client: &Client, dir: &Path, name: &str) -> Fake {
         let script = dir.join("fake.py");
         std::fs::write(&script, py).unwrap();
         let exe = bin.join("claude");
-        std::fs::write(&exe, format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display()))
-            .unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(
+            &exe,
+            format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display()),
+        );
         exe
     };
     #[cfg(windows)]
@@ -475,12 +475,10 @@ fn worker(dir: &Path, up: &Path) -> PathBuf {
     std::fs::create_dir_all(&bin).unwrap();
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
         let exe = bin.join("claude");
         let script =
             format!("#!/bin/sh\nprintf '%s' \"${{HAETTY_COORDINATOR-}}\" > '{}'\nexec sleep 60\n", up.display());
-        std::fs::write(&exe, script).unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, script);
         exe
     }
     #[cfg(windows)]

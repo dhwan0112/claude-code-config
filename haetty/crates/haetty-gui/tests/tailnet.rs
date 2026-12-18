@@ -582,9 +582,7 @@ fn fake_claude(rig: &Rig) -> (Client, String) {
     let bin = rig.dir.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let fake = bin.join("claude");
-    std::fs::write(&fake, "#!/bin/sh\nexec sleep 60\n").unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
     let c = rig.local();
     let mut sp = spec(&fake.to_string_lossy(), &[]);
     sp.claude_integration = true;

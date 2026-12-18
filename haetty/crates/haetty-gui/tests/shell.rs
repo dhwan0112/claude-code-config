@@ -106,9 +106,8 @@ fn write(path: &Path, text: &str) {
 
 #[cfg(unix)]
 fn exe(path: &Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    write(path, text);
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    haetty_testkit::executable_script(path, text);
 }
 
 fn home(d: &Daemon, case: &str) -> PathBuf {

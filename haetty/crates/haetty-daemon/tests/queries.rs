@@ -34,9 +34,8 @@ fn fake_claude(dir: &Path) -> String {
     #[cfg(unix)]
     let fake = {
         let fake = dir.join("bin/claude");
-        write(&fake, "#!/bin/sh\nexec sleep 60\n");
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(&fake, "#!/bin/sh\nexec sleep 60\n");
         fake
     };
     #[cfg(windows)]

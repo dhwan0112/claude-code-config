@@ -61,10 +61,8 @@ fn start(name: &str) -> Daemon {
 
 #[cfg(unix)]
 fn exe(path: &Path, text: &str) {
-    use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(path, text);
 }
 
 #[cfg(unix)]

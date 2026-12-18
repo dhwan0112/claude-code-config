@@ -182,9 +182,7 @@ fn fake_claude(dir: &Path, args: &[&str]) -> CreateSpec {
     #[cfg(unix)]
     let exe = {
         let exe = bin.join("claude");
-        std::fs::write(&exe, "#!/bin/sh\nexec sleep 60\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&exe, "#!/bin/sh\nexec sleep 60\n");
         exe
     };
     #[cfg(windows)]

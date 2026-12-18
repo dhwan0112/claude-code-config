@@ -3,7 +3,6 @@
 mod common;
 
 use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -18,8 +17,7 @@ fn fake(dir: &Path, name: &str, exit: i32) -> PathBuf {
     std::fs::create_dir_all(&bin).unwrap();
     let log = dir.join(format!("{name}.log"));
     let path = bin.join(name);
-    std::fs::write(&path, format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit {exit}\n", log.display())).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(&path, format!("#!/bin/sh\necho \"$@\" >> '{}'\nexit {exit}\n", log.display()));
     log
 }
 

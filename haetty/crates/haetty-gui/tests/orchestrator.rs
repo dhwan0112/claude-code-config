@@ -59,9 +59,10 @@ fn fake_claude(dir: &Path, got: &Path) -> (std::path::PathBuf, Vec<String>) {
               \x20   os.write(out, b)\n";
     let script = dir.join("fake.py");
     std::fs::write(&script, py).unwrap();
-    std::fs::write(&fake, format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display())).unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(
+        &fake,
+        format!("#!/bin/sh\nexec python3 -I '{}' '{}'\n", script.display(), got.display()),
+    );
     (fake, vec![])
 }
 

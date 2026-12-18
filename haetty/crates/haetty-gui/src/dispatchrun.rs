@@ -369,7 +369,6 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_probe_command_runs_in_a_posix_shell_and_never_runs_fleet_for_another_version() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = haetty_testkit::run_dir("dispatch-probe-shell");
         let bin = dir.join("home/.local/bin");
         std::fs::create_dir_all(&bin).unwrap();
@@ -377,8 +376,7 @@ mod tests {
         let script = format!(
             "#!/bin/sh\ncase \"$1\" in\n--version) echo 'haetty 0.10.0 (commit abc123, built x, instance dev)';;\nfleet) echo '{SELF}';;\n*) echo OPENED-A-WINDOW;;\nesac\n"
         );
-        std::fs::write(&fake, script).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(&fake, script);
         let run = |version: (String, String), repo: &str| {
             let cmd = probe_command(repo, "HEAD", &version);
             let o = haetty_testkit::isolated(&mut std::process::Command::new("sh"), &dir)

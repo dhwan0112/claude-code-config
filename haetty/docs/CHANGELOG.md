@@ -13,6 +13,8 @@ Tooling only; no change to the program.
   results instead of rebuilding them (RULES #174). New options `--known-at COMMIT` and `--fresh COMMIT`.
 - New self-test `tools/test-check-range-store.sh` (in the gate); `tools/test-candidate-check.sh` reproduces the
   2026-12-16 mistake (also under hostile `HAETTY_PROJ` and git variables). Not done: step F (the timing tests), which is Rust.
+- Tests: `haetty_testkit::executable_script` makes a test's fake program without this process holding it open for writing; the
+  flake "Text file busy" (ETXTBSY) in `hosts::tests` and sibling tests is gone. Windows: unaffected.
 - Windows: unaffected (shell tooling, Linux only).
 
 ## After 0.10.0: D1, tasks made from outside (2026-12-17)

@@ -317,14 +317,12 @@ fn fuzz(s: &mut Server, hidden: &str) {
 #[cfg(unix)]
 #[test]
 fn install_shows_claude_codes_command_and_runs_it_after_enter() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = haetty_testkit::run_dir("mcp-install");
     let bin_dir = dir.join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let got = dir.join("claude-args.txt");
     let claude = bin_dir.join("claude");
-    std::fs::write(&claude, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", got.display())).unwrap();
-    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    haetty_testkit::executable_script(&claude, format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\n", got.display()));
     let run = |args: &[&str], input: &str| {
         let mut c = Command::new(bin());
         c.arg("mcp")
@@ -472,12 +470,13 @@ mod tasks {
     }
 
     fn fake_claude(dir: &Path) -> (PathBuf, PathBuf) {
-        use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let marker = dir.join("claude-started.txt");
         let fake = dir.join("bin/claude");
-        std::fs::write(&fake, format!("#!/bin/sh\necho started > '{}'\nexec sleep 60\n", marker.display())).unwrap();
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(
+            &fake,
+            format!("#!/bin/sh\necho started > '{}'\nexec sleep 60\n", marker.display()),
+        );
         (fake, marker)
     }
 

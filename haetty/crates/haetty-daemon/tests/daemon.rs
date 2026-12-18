@@ -207,9 +207,10 @@ fn claude_reports_reach_the_client_and_gate_program_input() {
     #[cfg(unix)]
     let fake = {
         let fake = bin.join("claude");
-        std::fs::write(&fake, "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(
+            &fake,
+            "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n",
+        );
         fake
     };
     #[cfg(windows)]
@@ -366,9 +367,10 @@ fn a_claude_started_by_its_versions_path_starts_and_gets_the_settings() {
     #[cfg(unix)]
     {
         std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
-        std::fs::write(&fake, "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        haetty_testkit::executable_script(
+            &fake,
+            "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n",
+        );
     }
     #[cfg(windows)]
     haetty_testkit::fake::named(
