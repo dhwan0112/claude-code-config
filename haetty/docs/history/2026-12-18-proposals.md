@@ -31,7 +31,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 3) | A gate grep for `jq`, `flock` or a cache file path in `crates/haetty-cc/src/` (RULES #12) | small: `scripts/gate.sh` or a `tools/check-*` | build: cheap; unclear whether a later stage covers `flock` (pitfalls name it for tools, not for the crate) | no |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 4) | An added-lines check for Hangul outside test fixtures and `docs/history/` (RULES #42) | small: a hook or gate step | build: the false positives (README, tests) decide its worth; try on one range first | no |
 | [2026-12-05-pa.md](2026-12-05-pa.md) (Proposals (b) 5) | For issue stages: `Fixes #N` in the message and the `(#N)` CHANGELOG line (RULES #119, #120) | small: `tools/stage/msg-check.sh` | build: only when the stage is an issue stage, so the check needs the branch name or a flag | no |
-| [2026-12-05-pw4.md](2026-12-05-pw4.md) (item 12) | The test guard counts a hard link once, by file id, not at full size (20 GB reported for 3 GB) | small: `scripts/test-guard.sh`, `.ps1` | build: it made helpers raise `HAETTY_TEST_TMP_MAX_MB` by hand | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (A2) | Lines for `scripts/gate.sh`: the self-tests of `check-test-portability` and `check-frames`, and the step "reference scenes have their frames on both sides". `gate.sh` runs neither self-test; `tools/gate.ps1` runs `check-frames`. unclear: RULES #142 is held by a `cargo test`, so the frames step may be meant for Windows only | small: `scripts/gate.sh` | build, unclear: decide whether Linux needs the step | no |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10) | Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | small: `haetty-gui` hosts screen, a test | build | no |
 | [2026-12-06-pw5-reports.md](2026-12-06-pw5-reports.md) (item 3) | `haetty --version` (or `status`) prints the protocol, so a remote's build can be judged at a glance. `version_line()` in `main.rs` prints version, commit, date, instance only. unclear: `status` was not read | small: `main.rs`, a test | build | no |
@@ -60,7 +59,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 33 rows (10 build, 20 decide first, 3 drop).
+Count: 32 rows (9 build, 20 decide first, 3 drop).
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +89,9 @@ Count: 33 rows (10 build, 20 decide first, 3 drop).
 | PW5 W1: one helper per worktree (RULES #21's row; OPERATING's "Helpers" item 7) | this commit: RULES #21 and OPERATING; the tool `tools/worktree-claim.sh` was built in W1 ([2026-12-06-pw5.md](2026-12-06-pw5.md)) |
 | PW5 H2: RULES #150's Windows part (`tools\check-test-env.ps1`, gate step "test environments") | this commit: RULES #150's row; the check and its gate step were built in H2 ([2026-12-06-pw5.md](2026-12-06-pw5.md)) |
 | PW5 E15: a killed `Git\cmd\git.exe` leaves `mingw64\bin\git.exe` running with the pipes open | this commit: `docs/pitfalls.md`, the last Windows line |
+| [2026-12-05-pw4.md](2026-12-05-pw4.md) (item 12): The test guard counts a hard link once, by file id, not at full size (20 GB reported for 3 GB) | `37be45f` (the Windows guard counts by file id; Linux's `du` always did) and this commit: the Linux self-test has the hard-link and copy cases, no change to the guard |
 
-Count: 24 rows closed.
+Count: 25 rows closed.
 
 ## The person's checks that automatic tests replace
 

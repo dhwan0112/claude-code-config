@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.10.0: checks the gate and the stage scripts lacked (2026-12-19)
+
+- The Linux test guard's self-test shows that a file with several hard links counts once against
+  `HAETTY_TEST_TMP_MAX_MB` and that a copy counts again (RULES #138). The guard itself did not change: `du` has always
+  counted a file once, and the Windows guard counts by file id since `37be45f`. Tests only. Windows: unaffected.
+
 ## After 0.10.0: the timing tests stop failing under load (2026-12-18)
 
 - Tests and the testkit only; no change to the program. `haetty_testkit::wait_for` / `wait_until` wait for an event with a

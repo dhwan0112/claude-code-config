@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-/tmp/haetty-test}
+unset HAETTY_TEST_TMP_MAX_MB HAETTY_KEEP_HOURS HAETTY_KEEP_RUN HAETTY_RUN HAETTY_SOCKET
 . "$(dirname "$0")/test-guard.sh"
 haetty_guard_init HAETTY_TEST_TMP || exit 3
 P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1: $2"; }
@@ -20,6 +21,13 @@ grep -q 'removed 2 old test folder' $HAETTY_RUN/sweep.err && ok "sweep says how 
 head -c 2000000 /dev/zero > $B/haetty-run.fresh/big
 HAETTY_TEST_TMP_MAX_MB=1 haetty_sweep $B 2>$HAETTY_RUN/full.err; rc=$?
 [ $rc = 1 ] && grep -q 'limit 1 MB' $HAETTY_RUN/full.err && ok "a base over HAETTY_TEST_TMP_MAX_MB refuses the start" || bad "limit" "rc $rc $(cat $HAETTY_RUN/full.err)"
+L=$HAETTY_RUN/links; mkdir -p $L/sub; head -c 1500000 /dev/zero > $L/one
+ln $L/one $L/two; ln $L/one $L/sub/three; ln $L/one $L/sub/four
+HAETTY_TEST_TMP_MAX_MB=3 haetty_sweep $L 2>$HAETTY_RUN/links.err; rc=$?
+[ $rc = 0 ] && ok "a file with several hard links counts once (1.5 MB under a 3 MB limit)" || bad "hard links" "rc $rc $(cat $HAETTY_RUN/links.err)"
+head -c 1500000 /dev/zero > $L/sub/copy
+HAETTY_TEST_TMP_MAX_MB=3 haetty_sweep $L 2>$HAETTY_RUN/copy.err; rc=$?
+[ $rc = 1 ] && grep -q 'limit 3 MB' $HAETTY_RUN/copy.err && ok "a copy of the same bytes counts again (3 MB at the 3 MB limit)" || bad "copy" "rc $rc $(cat $HAETTY_RUN/copy.err)"
 t0=$(date +%s); haetty_reap 1 $LIVE 2>$HAETTY_RUN/reap.err; rc=$?; el=$(( $(date +%s) - t0 ))
 [ $rc = 137 ] && [ $el -le 3 ] && ok "reap: a process past its limit is killed (${el} s, exit $rc)" || bad "reap limit" "rc $rc after $el s"
 (exit 5) & Q=$!; sleep 0.3; haetty_reap 5 $Q; rc=$?
