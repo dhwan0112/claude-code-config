@@ -21,7 +21,7 @@ case "$REF" in haetty-v[0-9]*) TAG=$REF ;; esac
 COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$REF^{commit}") || die "no such tag or commit: $REF"
 VERSION=$(git -C "$REPO" show "$COMMIT:haetty/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' | head -1)
 [ -z "$TAG" ] || [ "${TAG#haetty-v}" = "$VERSION" ] || die "tag $TAG points at a commit whose version is $VERSION"
-section_of() { awk -v v="$VERSION" 'index($0, "## " v " ") == 1 || $0 == "## " v {f=1; next} f && /^## / {exit} f'; }
+section_of() { awk -v v="$VERSION" '!d && (index($0, "## " v " ") == 1 || $0 == "## " v) {f=1; next} f && /^## / {f=0; d=1} f'; }
 sec=$(git -C "$REPO" show "$COMMIT:haetty/docs/CHANGELOG.md" 2> /dev/null | section_of) || sec=
 grep -qiE '^ *([-*] +)?(\*\*)?Windows[:,].*(verified|known problem)' <<< "$sec" \
   || die "the CHANGELOG section of $VERSION in ${COMMIT:0:12} has no line \"Windows: verified / unverified / known problems\" (RULES #46): nothing was built"

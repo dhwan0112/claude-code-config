@@ -210,7 +210,13 @@ with the windows.
     is the same rule, and `tools\gate.ps1` runs the script because that test is Unix only. No reference frame changed.
   - `tools/release.sh` refuses, before it builds or creates anything, a version whose CHANGELOG section has no
     "Windows: verified / unverified / known problems" line (RULES #46); the candidate check's dry run stops on it too.
-    Every release section since 0.3.2 has the line. `tools/test-release.sh` (11 cases, a stub `cargo`) is in the gate.
+    Every release section since 0.3.2 has the line. `tools/test-release.sh` (12 cases, a stub `cargo`) is in the gate.
+    That check read a section as empty when the CHANGELOG went on for more than a pipe holds after it (the
+    cut ended early and the broken pipe counted as a failure), so the first dry run of 0.11.0 was refused; the
+    cut now reads to the end, and a case with 300 KiB of older sections is in the self-test.
+  - `scripts/e2e/tabs.sh` gives the Hangul letter of its rename check a keycode of its own before it types:
+    in the first candidate check the letter was lost once (`xdotool type` maps such a letter for an instant);
+    the script alone passed 6 of 6 before the change, so the cause is likely, not shown.
   - `tools/stage/msg-check.sh` (the stage commit and the `commit-msg` hook) checks an issue stage's commit: on a branch
     `haetty/issue-N` the message must end with `Fixes #N` and the top section of `docs/CHANGELOG.md` must have a line
     with `(#N)` (RULES #119, #120). The signal is the branch name that `stage.sh start issue-N` already makes; other

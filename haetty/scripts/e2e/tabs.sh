@@ -38,6 +38,7 @@ sl $A '{"session_id":"aaaaaaaa-0000-4000-8000-000000000001","session_name":"fix 
 key alt+1
 [ "$(last)" = "fix parser|0;proj:other|0" ] && ok "Claude Code's session name wins over repo:branch" || bad "session name" "$(last)"
 shot s2-1-names
+free=$(xmodmap -pke | awk 'NF == 3 {k = $2} END {print k}'); xmodmap -e "keycode $free = UD55C" && sleep 0.5 || bad "keymap" "no free keycode for the Hangul letter"
 key ctrl+shift+r; xdotool type --delay 30 "my tab 한"; sleep 0.3; shot s2-2-rename-prompt; key Return
 [ "$(last)" = "my tab 한|1;proj:other|0" ] && ok "Ctrl+Shift+R renames: saved with custom=1" || bad "rename" "$(last)"
 grep -q "my tab" $W/gui.log && bad "log" "the typed name is in the log" || ok "the typed name is not in the debug log"

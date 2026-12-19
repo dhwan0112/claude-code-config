@@ -59,5 +59,7 @@ commit "$(printf '# Changelog\n\n'; cat "$HAETTY_RUN/real.md")"$'\n' c10
 release "the repository's own 0.10.0 section" go hide
 commit $'# Changelog\n\n## 1.2.3 (2026-01-01)\n\n- A change.\n' c11
 release "after the fixes, a section without the line is refused again" refuse hide
+commit "$(printf '# Changelog\n\n## 1.2.3 (2026-01-01)\n\n**Windows: verified:** the gate.\n\n## 1.2.2\n\n'; for i in $(seq 1 6000); do echo "- an older line $i of an older section, long enough to fill a pipe"; done)"$'\n' c12
+release "a section with 300 KiB of older sections after it" go hide
 echo "TOTAL release: $pass passed, $fail failed"
 [ "$fail" = 0 ]
