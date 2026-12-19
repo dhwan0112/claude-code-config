@@ -1021,7 +1021,11 @@ never writes it, never handles a key, password or passphrase, never turns on age
   host that command reaches `cmd.exe` as one argument quoted the way Windows programs read theirs, so a double quote
   in it arrives as `\"`, which `cmd.exe` does not read as a quote: write it without double quotes there, or use
   `powershell`. A Windows host
-  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served.
+  behind a POSIX sshd (MSYS, Cygwin) has no `/bin/sh` for a remote tab either: not served. A Windows host is
+  bridge-only: `haetty remote install` installs only on Linux x86_64 and refuses any other host, so install haetty
+  on a Windows host yourself. On Windows, when haetty has no console of its own, `haetty remote check` runs ssh without a
+  window and so cannot ask a passphrase, a password or a host key: it gives up after 30 s and says to connect once
+  with `ssh HOST` in a terminal, or to use ssh-agent.
 - **The remote shell** gets `COLORTERM=truecolor` and `TERM_PROGRAM=haetty` without any server setting: haetty's
   remote command starts the login shell again through `env` (`exec env COLORTERM=… TERM_PROGRAM=haetty "$SHELL" -l`;
   a POSIX shell or fish on the remote). `TERM` stays `xterm-256color`, which every remote with ncurses knows. When

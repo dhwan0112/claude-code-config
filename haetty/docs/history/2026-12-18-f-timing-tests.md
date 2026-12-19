@@ -74,7 +74,8 @@ belong to commits before them. At `66af49d` it passed in all 96 loaded runs. Unc
 `permission.rs` the fake claude is made with `executable_script` since `5c6bda8` (so ETXTBSY is fixed there too), and its
 `permission_request_is_in_the_daemon_before_the_hook_exits` is a latency budget on purpose (every synchronous hook process
 under 250 ms): it failed 3 of 48 at load 60 to 90 and is **left alone**. A bound that a loaded machine can break is the
-bound; making it pass there would measure nothing.
+bound; making it pass there would measure nothing. The person's answer of 2026-12-19 ("전부 권고대로"): it stays as it is
+([2026-12-19-decisions.md](2026-12-19-decisions.md)).
 
 **Event waits with a 5 to 15 s limit, 48 sites.** Every `let end = Instant::now() + Duration::from_secs(N)` with N under
 30 in `crates/*/tests` that is followed by `assert!(Instant::now() < end, …)` (waiting for a daemon to come up, a file, a

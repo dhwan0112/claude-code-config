@@ -39,7 +39,7 @@ Stages:
      [AD](history/2026-12-16-ad.md); FL-1·2, R8-1…3 and AD-1 (2026-12-14) given) → D1 (done 2026-12-17; design/16
      22–28, TM-1·2, item 29's build decided 2026-12-13; 30–32 design only). Content, tests, size: design/14 §14.9–§14.11,
      design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in the order: D2, J1–J5.
-  9. **P9, next:** the auto-mode deny path (waiting 4), C11's wiring (waiting 5)
+  9. **P9, next:** the auto-mode deny path (2 runs), C11's wiring (`merge-gate`)
      (`selection-esc`, the narrow-sidebar mark, the Code Mode check are done). The Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
@@ -72,7 +72,7 @@ Stages:
     prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
-  - Decisions: `waiting-for-person.md` items 8 (eight Windows choices) and 9 (a notification when unfocused).
+  - Decisions: answered 2026-12-19: `history/2026-12-19-decisions.md`.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
     ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.

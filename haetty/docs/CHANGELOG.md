@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.10.0: the Windows choices are decided, README says what stays (2026-12-19)
+
+- Documents only; no code changed. The person decided the eight Windows choices as recommended
+  (`docs/history/2026-12-19-decisions.md`): a Windows host stays bridge-only for `remote install`, the integrated look
+  stays Linux only, `haetty remote check` keeps not asking a passphrase, a password or a host key where haetty has no
+  console, and README now says the first and the last in plain words. The other choices (copy-on-select to the clipboard,
+  `integration off`, a tray balloon, shell integration for PowerShell and cmd) are lines of
+  `docs/history/2026-12-17-windows-left.md` section A, not built. Windows: unaffected.
+
 ## After 0.10.0: `haetty --version` prints the protocol (2026-12-19)
 
 - `haetty 0.10.0 (commit C, built D, protocol 31, instance stable)`: a remote's build can be judged at a glance (the

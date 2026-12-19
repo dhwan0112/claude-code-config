@@ -77,3 +77,5 @@ record states; nothing ran on Windows.
 ## For the person
 
 Item 12 of `docs/waiting-for-person.md`: leave it, refuse it, or map a drive.
+
+Answered 2026-12-19: (a), leave it ("전부 권고대로", [2026-12-19-decisions.md](2026-12-19-decisions.md), 12). Nothing changes.

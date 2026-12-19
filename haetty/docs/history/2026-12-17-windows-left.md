@@ -22,12 +22,16 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
 | `Client::disconnect()` alone does not end a connection on Windows | CHANGELOG 0.6.0 known problems; `haetty-proto` client | small | in main since `068e3b3` (`disconnect()` shuts the writer and swaps in an ended stream; test `disconnect` module in `client.rs`; the Windows run is left to the Windows PC) |
 | The tailnet listener's Windows side: LocalAPI named pipe, Wintun address | `haetty-daemon/src/tailnet/localapi.rs` (`Unsupported` stub), HANDOFF PW "TS" | large | next; the listener's admission rules are RULES #152–#153 (protected, approved for TS): the Windows pipe must not change them |
 | `haetty remote tailnet-setup` on Windows: a Task Scheduler entry at logon | `haetty-gui/src/tailnet_setup.rs` ("not on Windows yet") | medium | after the listener |
-| A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | investigated 2026-12-18: no fix without a lasting side effect; options in [2026-12-18-windows-batch-folder.md](2026-12-18-windows-batch-folder.md), waits for the person (`waiting-for-person.md` 12) |
+| A batch-file program in a network-path folder starts in `C:\Windows` | CHANGELOG 0.6.1 known problems | small–medium | investigated 2026-12-18: no fix without a lasting side effect; options in [2026-12-18-windows-batch-folder.md](2026-12-18-windows-batch-folder.md). Closed 2026-12-19: the person chose (a), leave it (decision 12 in [2026-12-19-decisions.md](2026-12-19-decisions.md)); nothing changes and the README sentence stays |
 | A program started at the instant a remote tab's `ssh.exe` starts keeps the link open | CHANGELOG 0.10.0 known problems | medium | open |
 | A tab closed as its shell starts a program leaves the program and a console host (`0xC0000142`) | CHANGELOG 0.10.0 known problems; `haetty-pty` | large, needs runs on Windows | open |
 | R6: the relay and the `attach` example need a named-pipe endpoint | HANDOFF PW "R6" | medium | already done by PW6 (`4b85815`, `012dc5b`: `bridge-measure.ps1` with a C# named-pipe relay; `attach` and `latency` take a pipe name); nothing left to build, see [2026-12-18-windows-r6-pipe.md](2026-12-18-windows-r6-pipe.md) |
-| A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | waits for decision C-7 |
-| The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | waits for decision C-8 |
+| A Windows host as a `remote install` target ("a Windows remote: not yet (PW)") | `haetty-gui/src/remote_install.rs` | medium–large | decided 2026-12-19 (C 7): bridge-only, not built; README says so. To do, small: the refusal's "not yet (PW)" reads as if it were coming |
+| The integrated title and tab look on Windows (falls back to Native) | `haetty-gui/src/config.rs` ("not on Windows yet") | medium | decided 2026-12-19 (C 8): keep Native, not built; README says `integrated` means `native` on Windows |
+| Shell integration in PowerShell and cmd | `haetty-gui` shell integration, the injected environment (protected), HANDOFF PW | large | decided 2026-12-19 (C 6): say "not on Windows" now (README does: Git Bash only), build later. To do: the sidebar hint's wording for those shells (what it says today was not read) |
+| Copy-on-select on Windows copies nothing (`true` has no primary selection there) | `haetty-gui` selection, README's `copy-on-select` row | small | decided 2026-12-19 (C 9): to the clipboard, as on Linux; open. README's row changes with it |
+| `integration off` on Windows (the line "a claude runs under this tab's shell") by a Toolhelp snapshot on a worker thread | `haetty-gui`, `haetty-pty`, DESIGN wording, a Windows frame | a stage | decided 2026-12-19 (C 13): as proposed ([2026-12-04-pw3.md](2026-12-04-pw3.md)); open |
+| A tray balloon when the window is unfocused (`Shell_NotifyIconW` with `NIF_INFO`, no new crate, off with `notifications = false`) | `haetty-gui/src/app.rs` `notify` | small | decided 2026-12-19 (waiting 9 (a)): built later on a `windows/*` branch, not built; the person looks at it (a notification can only be seen). README's "no toast notifications" stays until then |
 
 ## B. To run on the Windows PC (its session)
 
@@ -45,6 +49,8 @@ nothing was run. State: `main` at `f579576` (the 0.10.0 candidate `04b1b9b` plus
   (`x` on a child, the `top` row, Esc), the TS window side to a Linux remote, R7's `--host` commands against a
   Linux remote, `handoff --to new-window`, a display scale other than 100 %.
 - After kramers' fixes of section A: what each record's "For the Windows PC" list names.
+- Keep the count of F1 (a silent console under heavy load, 3 of 320) and of the console inheritance race in the soak
+  (decided 2026-12-19, C 12: accepted as known, no stage).
 
 ## C. The person's, at KDH02
 
@@ -60,16 +66,24 @@ Looking and real devices:
 5. The 0.10.0 zip itself: install it (`install-stable.ps1 haetty-v0.10.0` or the in-app update), start it, open a
    tab, run Claude Code once.
 
-Decisions (each also in `docs/waiting-for-person.md`):
+Decisions (answered 2026-12-19, "전부 권고대로": each with its consequence in [2026-12-19-decisions.md](2026-12-19-decisions.md)):
 
 6. Shell integration in PowerShell and cmd: build it, or say "not on Windows" in README and the sidebar hint.
+   Decided: say "not on Windows" now, build later.
 7. Is a Windows machine to become a `remote install` target, or does it stay bridge-only.
+   Decided: bridge-only.
 8. The integrated title and tab look on Windows: build it, or keep Native.
+   Decided: keep Native.
 9. Copy-on-select on Windows: to the clipboard, or nothing.
+   Decided: to the clipboard, as on Linux.
 10. `haetty remote check` cannot ask for a passphrase, password or host key on Windows: keep, or give it a console.
+   Decided: keep and document (README says it).
 11. A Windows host behind a POSIX sshd (MSYS, Cygwin) gets no remote tabs: support, or document.
+   Decided: document (README and CHANGELOG say it).
 12. F1 (a silent console under heavy load, 3 of 320) and the console inheritance race: accept as known, or a stage.
+   Decided: accept as known, keep the count in the soak.
 13. `integration off` on Windows (HANDOFF PW "Open", a proposal).
+   Decided: as proposed (a stage).
 
 ## Sources that disagree
 
