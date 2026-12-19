@@ -12,6 +12,7 @@ pub struct Tailnet {
     pub backend: String,
     pub exit_node: Option<String>,
     pub exit_options: Vec<String>,
+    pub in_use: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +90,14 @@ pub fn parse(text: &str) -> Option<Tailnet> {
     Some(t)
 }
 
+pub fn in_use(error: &str) -> bool {
+    error.to_lowercase().contains("in use by")
+}
+
 pub fn state_line(t: &Tailnet) -> String {
+    if t.backend.is_empty() && t.in_use {
+        return "tailscale: in use by another account".into();
+    }
     if t.backend.is_empty() {
         return if cfg!(windows) {
             "tailscale: Tailscale service not running · start it in an elevated prompt: net start Tailscale".into()

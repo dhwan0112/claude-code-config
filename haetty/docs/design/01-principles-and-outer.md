@@ -229,7 +229,9 @@ away. Functions stay; what changes is when they are visible.
 - Tailscale on the Hosts screen (stage T1, approved in STAGES "R, T and D", decision 14 (a); design/14 §14.11): with
   `tailscale` installed a third head line, dim, says this machine's state from `BackendState` and the exit node in use
   (`tailscale: Running · exit node NAME` / `· no exit node`; `tailscaled not running · start it: sudo systemctl start
-  tailscaled` when the read fails), and the keys line adds `p: ping · u: up/down · x: exit node`. An offline device's
+  tailscaled` when the read fails; `tailscale: in use by another account` when the failed read says `in use by`, that
+  is when another Windows account uses the service (DESIGN §2 change, approved 2026-12-19: this one line for this one
+  case)), and the keys line adds `p: ping · u: up/down · x: exit node`. An offline device's
   row adds `last seen YYYY-MM-DD` after `offline`; `p` on a device row puts the ping's answer (`ping: direct 3ms`,
   `ping: relayed (DERP sin) 45ms`, `ping: no answer`) in that row's state place until the screen closes. `u` arms
   `tailscale down` (Running, Starting) or `tailscale up` (any other state): the last row turns from dim to the strong

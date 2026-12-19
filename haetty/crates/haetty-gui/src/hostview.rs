@@ -553,6 +553,7 @@ mod tests {
             backend: "Running".into(),
             exit_node: Some("pauli".into()),
             exit_options: vec!["dirac".into(), "pauli".into()],
+            in_use: false,
         }));
         assert_eq!(texts(&v)[2], "tailscale: Running · exit node pauli");
         assert_eq!(v.key("u", Some("u"), 20), Key::Stay);

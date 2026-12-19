@@ -2010,6 +2010,7 @@ fn hosts_sample() -> crate::hostview::HostView {
         backend: "Running".into(),
         exit_node: None,
         exit_options: vec!["dirac".into(), "pauli".into()],
+        in_use: false,
     }));
     v
 }

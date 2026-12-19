@@ -455,7 +455,7 @@ Hosts for SSH tabs (stage P6, DESIGN.md §2.1): the hosts named in `~/.ssh/confi
 - `tailscale_status`: no state when `tailscale` is not installed, an empty `backend` when the command could not reach its daemon.
 - `Host`: `name` is what `ssh` is given (the config's name, else the device's MagicDNS name or address); `address` is `user@hostname:port` as `ssh -G` resolved it (empty for a device the config does not name); `online`, `tailscale_ssh`, `last_seen`, `device` (name `tailscale ping` gets) and `ts_ip` (first IPv4 address, where the daemon's tailnet listener would be, stage TS) come from Tailscale.
 - `merge`: a config host whose resolved host name (or name) is a device's name, MagicDNS name, first label or one of its addresses is that device's row.
-- `read_all` blocks: `ssh -G` once per config host, `tailscale status` once. `read_with_tailnet` also returns the tailnet's state from the same read.
+- `read_all` blocks: `ssh -G` once per config host, `tailscale status` once. `read_with_tailnet` also returns the tailnet's state from the same read; `status_from` reads the command's error text (`run_within`) only to tell `in use by` from a stopped service.
 - `remote_command` gives the remote shell `COLORTERM` and `TERM_PROGRAM` without any server setting (`SendEnv` needs the server's `AcceptEnv`): the login shell started again through `env`, in `dir` when given, running `command` when given.
 - `connect_args`: in `dir` when set; with `claude`, running `command` (or `claude`) there. `list_text`: `haetty ssh --list [--json]`. `host_of`: the first word of an `ssh` program's arguments that is not an option or an option's value. `short`: `user@host` to `host`.
 
@@ -886,7 +886,7 @@ name  cwd  program  args  claude_session_id  active  custom  claude_args  host  
 
 Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what the local `tailscale` command says (`status --json`: this machine's `BackendState`, the exit node in use and the devices that can be one) and the changes it can make: `up`, `down`, `set --exit-node=…`. Each change is shown on the screen's last row and run only by Enter, in a new tab, where a `sudo` password or a UAC prompt is the person's to answer. `ping` is a read and runs off the UI thread. Nothing of the admin console or the API: no approval, ACL, key expiry, tag, lock or login key.
 
-- `Tailnet::backend` is `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting` or `Running`; empty when the command could not reach the daemon. `exit_options` are the `ExitNodeOption` devices, by name.
+- `Tailnet::backend` is `NeedsLogin`, `NeedsMachineAuth`, `Stopped`, `Starting` or `Running`; empty when the command could not reach the daemon. `in_use` is set when that failed read said `in use by` (tailscaled refuses a client whose Windows user differs from the one using it); `state_line` then says `tailscale: in use by another account` instead of `not running`, and `toggle` still arms nothing. `exit_options` are the `ExitNodeOption` devices, by name.
 - `command`: `tailscale` on `PATH`; on Windows also `%ProgramFiles%\Tailscale\tailscale.exe`. `command_in` takes the `PATH` and `ProgramFiles` values as arguments.
 - `toggle` (what `u` arms): `down` while running, `up` otherwise, nothing while the daemon cannot be reached.
 - `denied`: the output asks for more rights than the user has (`tailscale up` without root or `--operator`); `after_change` then decides whether the next change is shown and run with `sudo`.

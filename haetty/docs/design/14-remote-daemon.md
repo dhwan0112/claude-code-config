@@ -319,7 +319,7 @@ does not find out by trying a change; decision 14 picks the way.
 - The service: Linux `tailscaled`, "typically … a systemd service" (kb/1278); Windows a service named "Tailscale"
   (kb/1278, `net stop Tailscale` / `net start Tailscale`). haetty reads its state only through `tailscale status
   --json`'s `BackendState`; when the command cannot reach the daemon, the line says `tailscaled not running` (Linux) /
-  `Tailscale service not running` (Windows) and shows the start command for the person (`sudo systemctl start
+  `Tailscale service not running` (Windows; `tailscale: in use by another account` when another account uses the service) and shows the start command for the person (`sudo systemctl start
   tailscaled`; `net start Tailscale` in an elevated prompt) — never run by haetty. `sc query` / `systemctl is-active`
   are not needed.
 - `--operator` is a Unix user name: on Windows there is no operator setting in the docs.

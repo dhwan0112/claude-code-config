@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.10.0: Tailscale used by another Windows account (2026-12-19)
+
+- The Hosts screen's tailscale line says `tailscale: in use by another account` when `tailscale status` fails with an
+  "in use by" error (tailscaled serves one Windows user at a time); it said "service not running" and a start command
+  that cannot help. Any other failure reads as before. It is a DESIGN section 2 change, approved by the person on
+  2026-12-19; no reference frame changes. Windows: unverified (the test uses a fake `tailscale.exe`, cross-compiled only).
+
 ## After 0.10.0: the Windows choices are decided, README says what stays (2026-12-19)
 
 - Documents only; no code changed. The person decided the eight Windows choices as recommended

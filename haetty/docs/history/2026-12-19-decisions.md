@@ -97,7 +97,8 @@ numbers the items had; this record is where each answered one is now.
   layout or event. Only that one line for that one case; the text after a refused change is not approved and not
   built.
 - Follows: the record's code and test are applied with their docs and the sentence in
-  `docs/design/01-principles-and-outer.md` §2 in a commit of its own ("DESIGN §2 change, approved").
+  `docs/design/01-principles-and-outer.md` §2 in a commit of its own ("DESIGN §2 change, approved"); it is the commit
+  that carries this paragraph's change, see [2026-12-19-tailscale-in-use.md](2026-12-19-tailscale-in-use.md).
 
 ## The 250 ms hook test
 

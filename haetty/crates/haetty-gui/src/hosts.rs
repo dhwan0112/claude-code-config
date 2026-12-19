@@ -200,21 +200,35 @@ pub(crate) fn without_console_window(c: &mut Command) -> bool {
     false
 }
 
-pub(crate) fn output_within(mut c: Command, limit: Duration) -> Option<String> {
+pub(crate) fn output_within(c: Command, limit: Duration) -> Option<String> {
+    let (ok, text, _) = run_within(c, limit, false)?;
+    ok.then_some(text)
+}
+
+fn run_within(mut c: Command, limit: Duration, errors: bool) -> Option<(bool, String, String)> {
     without_console_window(&mut c);
-    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let err = if errors { Stdio::piped() } else { Stdio::null() };
+    let mut child = c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(err).spawn().ok()?;
     let mut out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = out.read_to_string(&mut s);
         s
     });
+    let err_reader = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut s = String::new();
+            let _ = e.read_to_string(&mut s);
+            s
+        })
+    });
     let t0 = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(st)) => {
                 let text = reader.join().ok()?;
-                return st.success().then_some(text);
+                let err = err_reader.and_then(|r| r.join().ok()).unwrap_or_default();
+                return Some((st.success(), text, err));
             }
             Ok(None) if t0.elapsed() < limit => std::thread::sleep(Duration::from_millis(20)),
             _ => {
@@ -300,8 +314,11 @@ pub fn tailscale_status() -> (Vec<Device>, Option<crate::tailnet::Tailnet>) {
 fn status_from(cmd: &Path) -> (Vec<Device>, crate::tailnet::Tailnet) {
     let mut c = Command::new(cmd);
     c.args(["status", "--json"]);
-    match output_within(c, ASK_FOR) {
-        Some(t) => (parse_tailscale(&t), crate::tailnet::parse(&t).unwrap_or_default()),
+    match run_within(c, ASK_FOR, true) {
+        Some((true, t, _)) => (parse_tailscale(&t), crate::tailnet::parse(&t).unwrap_or_default()),
+        Some((false, _, e)) => {
+            (vec![], crate::tailnet::Tailnet { in_use: crate::tailnet::in_use(&e), ..Default::default() })
+        }
         None => (vec![], Default::default()),
     }
 }
@@ -560,28 +577,46 @@ mod tests {
 
     #[cfg(unix)]
     fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        match status {
+            Some(json) => {
+                std::fs::create_dir_all(dir).unwrap();
+                let exe = dir.join("tailscale");
+                std::fs::write(dir.join("status.json"), json).unwrap();
+                let script = format!("#!/bin/sh\ncat '{}'\n", dir.join("status.json").display());
+                haetty_testkit::executable_script(&exe, &script);
+                exe
+            }
+            None => refusing_tailscale(dir, SERVICE_GONE),
+        }
+    }
+
+    #[cfg(unix)]
+    fn refusing_tailscale(dir: &Path, message: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let exe = dir.join("tailscale");
-        let script = match status {
-            Some(json) => {
-                std::fs::write(dir.join("status.json"), json).unwrap();
-                format!("#!/bin/sh\ncat '{}'\n", dir.join("status.json").display())
-            }
-            None => format!("#!/bin/sh\necho '{SERVICE_GONE}' >&2\nexit 1\n"),
-        };
-        haetty_testkit::executable_script(&exe, &script);
+        haetty_testkit::executable_script(&exe, format!("#!/bin/sh\necho '{message}' >&2\nexit 1\n"));
         exe
     }
 
     #[cfg(windows)]
     fn fake_tailscale(dir: &Path, status: Option<&str>) -> PathBuf {
+        match status {
+            Some(json) => {
+                std::fs::create_dir_all(dir).unwrap();
+                let exe = dir.join("tailscale.exe");
+                std::fs::write(haetty_testkit::check(&exe), haetty_testkit::fake::printing_exe(json)).unwrap();
+                exe
+            }
+            None => refusing_tailscale(dir, SERVICE_GONE),
+        }
+    }
+
+    #[cfg(windows)]
+    fn refusing_tailscale(dir: &Path, message: &str) -> PathBuf {
         std::fs::create_dir_all(dir).unwrap();
         let exe = dir.join("tailscale.exe");
-        let bytes = match status {
-            Some(json) => haetty_testkit::fake::printing_exe(json),
-            None => haetty_testkit::fake::failing_exe(&format!("{SERVICE_GONE}\n")),
-        };
-        std::fs::write(haetty_testkit::check(&exe), bytes).unwrap();
+        std::fs::write(haetty_testkit::check(&exe), haetty_testkit::fake::failing_exe(&format!("{message}\n")))
+            .unwrap();
         exe
     }
 
@@ -634,6 +669,19 @@ mod tests {
         let _ = status_from(&exe);
         let args = std::fs::read_to_string(&args).unwrap_or_else(|e| panic!("{}: {e}", args.display()));
         assert_eq!(args.lines().collect::<Vec<_>>(), ["status", "--json"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_service_used_by_another_account_says_so_and_a_stopped_one_still_says_not_running() {
+        let d = haetty_testkit::run_dir("hosts-tailscale-in-use");
+        let busy = refusing_tailscale(&d.join("bin-busy"), "Tailscale already in use by someone, pid 4");
+        let (devices, t) = status_from(&busy);
+        assert!(devices.is_empty() && t.backend.is_empty(), "{devices:?} {t:?}");
+        assert_eq!(crate::tailnet::state_line(&t), "tailscale: in use by another account");
+        let other = refusing_tailscale(&d.join("bin-other"), "some other failure");
+        let (_, t) = status_from(&other);
+        assert!(crate::tailnet::state_line(&t).contains("not running"), "{}", crate::tailnet::state_line(&t));
         haetty_testkit::remove_dir_all(&d);
     }
 
@@ -784,7 +832,10 @@ mod tests {
                 let name = fn_name(lines[start]).unwrap();
                 let end = (i + 1..lines.len()).find(|&j| fn_name(lines[j]).is_some()).unwrap_or(lines.len());
                 let body = lines[start..end].join("\n");
-                if body.contains("without_console_window(") || body.contains("output_within(") {
+                if body.contains("without_console_window(")
+                    || body.contains("output_within(")
+                    || body.contains("run_within(")
+                {
                     continue;
                 }
                 match not_hidden.iter().find(|(f, n, _)| f == file && *n == name) {
