@@ -127,7 +127,10 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    `tools/candidate-check.sh haetty-v<previous> <commit> OUTDIR` runs them
    (with the install test and a `release.sh` dry run) one after another,
    check-range last, holding every heavy slot so nothing runs beside run-all
-   (about 50 min plus check-range); `OUTDIR/steps.txt` ends with
+   (about 50 min plus check-range, which by default builds only `<commit>`
+   and bisects if it fails: `--every-commit` builds each commit, 8 hours for
+   0.11.0's 128; what the default does not see is in `docs/code/tools.md`,
+   RULES #175); `OUTDIR/steps.txt` ends with
    `CANDIDATE <commit>: PASS`. Run it from a checkout of `<commit>` itself: it
    refuses when `tools/known-gate-failures`, `known-gate-judge.sh` or
    `check-range.sh` beside it differ from the commit's (RULES #173), and it

@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -u
 for _v in $(git rev-parse --local-env-vars); do unset "$_v"; done
-[ $# = 3 ] || { printf '%s\n' 'usage: tools/candidate-check.sh PREVIOUS-TAG COMMIT OUTDIR    (e.g. haetty-v0.9.0 147fbb4 /var/tmp/…/cand)' 'details: docs/code/tools.md'; exit 2; }
+orig=("$@")
+mode=--tip-only
+[ "${1:-}" != --every-commit ] || { mode=''; shift; }
+[ $# = 3 ] || { printf '%s\n' 'usage: tools/candidate-check.sh [--every-commit] PREVIOUS-TAG COMMIT OUTDIR    (e.g. haetty-v0.9.0 147fbb4 /var/tmp/…/cand)' '  default: check-range builds only COMMIT and bisects if it fails; --every-commit builds each commit of the range' 'details: docs/code/tools.md'; exit 2; }
 prev=$1 commit=$2 O=$3
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here" || exit 2
 if [ -z "${HAETTY_HEAVY_SLOT:-}" ]; then
-  exec "$here/tools/heavy.sh" --label "candidate-check $commit" -- bash "$0" "$@"
+  exec "$here/tools/heavy.sh" --label "candidate-check $commit" -- bash "$0" "${orig[@]}"
 fi
 fake=${CANDIDATE_CHECK_STEPS:-}
 cfull=$(git rev-parse --verify -q "$commit^{commit}") || { echo "no commit $commit"; exit 2; }
@@ -22,6 +25,7 @@ fi
 mkdir -p "$O" || exit 2
 : > "$O/steps.txt"
 say() { echo "$*" | tee -a "$O/steps.txt"; }
+if [ -n "$mode" ]; then say "== check-range: tip-only (full checks on $commit alone, light checks and stored results on the rest, a bisection if the tip fails; --every-commit builds each commit)"; else say "== check-range: every commit"; fi
 
 fds=() holders=()
 release_slots() {
@@ -79,7 +83,7 @@ step soak-native env E2E_ENGINE=native bash scripts/e2e/soak-short.sh "$O/soak-n
 step soak-verdict bash tools/test-soak-verdict.sh
 step install bash tools/test-install-stable.sh "$prev" "$commit"
 step release env -u HAETTY_TEST_TMP bash tools/release.sh "$commit" --out "$O/release"
-step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" "$prev..$commit"
+step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" $mode "$prev..$commit"
 stable > "$O/stable-after.txt"
 if cmp -s "$O/stable-before.txt" "$O/stable-after.txt"; then
   say "stable: same PIDs and start times ($(wc -l < "$O/stable-before.txt"))"

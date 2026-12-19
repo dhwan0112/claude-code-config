@@ -86,6 +86,13 @@ CANDIDATE_CHECK_STEPS=$G2 HAETTY_WORK=$HAETTY_RUN/work bash "$rp/haetty/tools/ca
 rc=$?
 ok "$(t $rc = 0 -a "$(tail -1 "$HAETTY_RUN/c4/steps.txt")" = "CANDIDATE $c2: PASS")" "the candidate's own checkout: runs (rc $rc)"
 ok "$(t "$(sed -n 's/^check-range //p' "$HAETTY_RUN/cr-args" | cut -d' ' -f1-6)" = "bash tools/check-range.sh --known-at $c2 --fresh $c2")" "check-range gets the candidate's list and the tip as fresh: $(cut -c1-120 "$HAETTY_RUN/cr-args")"
+ok "$(t "$(grep -c -e ' --tip-only ' "$HAETTY_RUN/cr-args")" = 1 -a "$(grep -c 'check-range: tip-only' "$HAETTY_RUN/c4/steps.txt")" = 1)" "the default asks check-range for --tip-only and steps.txt says so"
+rm -f "$HAETTY_RUN/cr-args"
+CANDIDATE_CHECK_STEPS=$G2 HAETTY_WORK=$HAETTY_RUN/work bash "$rp/haetty/tools/candidate-check.sh" --every-commit haetty-v0.0.0 "$c2" "$HAETTY_RUN/c4b" > "$HAETTY_RUN/c4b.out" 2>&1
+rc=$?
+ok "$(t $rc = 0 -a "$(grep -c -e '--tip-only' "$HAETTY_RUN/cr-args")" = 0 -a "$(sed -n 's/^check-range //p' "$HAETTY_RUN/cr-args" | cut -d' ' -f1-6)" = "bash tools/check-range.sh --known-at $c2 --fresh $c2" -a "$(grep -c 'check-range: every commit' "$HAETTY_RUN/c4b/steps.txt")" = 1)" "--every-commit keeps the old way: no --tip-only for check-range (rc $rc)"
+CANDIDATE_CHECK_STEPS=$G2 bash "$rp/haetty/tools/candidate-check.sh" --every-commit haetty-v0.0.0 "$c2" > "$HAETTY_RUN/c4c.out" 2>&1
+rc=$?; ok "$(t $rc = 2 -a "$(grep -c -e '--every-commit' "$HAETTY_RUN/c4c.out")" -ge 1)" "the usage text names --every-commit and a missing argument is refused"
 ok "$(t "$(cut -d' ' -f2 "$HAETTY_RUN/seen2" | sort -u)" = "$rp/haetty")" "every step runs in the checked-out tree, not where HAETTY_WORK/current-wt points: $(cut -d' ' -f2 "$HAETTY_RUN/seen2" | sort -u | paste -sd' ')"
 
 echo "x" >> "$rp/haetty/tools/known-gate-judge.sh"

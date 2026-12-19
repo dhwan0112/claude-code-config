@@ -231,6 +231,17 @@ with the windows.
     (`result_version` in `tools/check-range.sh`) instead, which is raised by hand when what a commit is checked for
     changes (`docs/code/tools.md`). Stores made before this change simply miss, once. Record:
     `docs/history/2026-12-19-candidate-check-tip-only.md`.
+  - **The candidate check builds the tip only** (the person, 2026-12-19: "커밋을 하나하나 보지 말고 검사 돌려서 문제가
+    되는 부분만 확인할 수 있게 못하나"): `tools/check-range.sh --tip-only` gives the last commit of the range the full
+    checks, fresh, and every other commit its stored pass or only the light checks, printed `LIGHT` and never PASS: the
+    message rules of `tools/stage/msg-check.sh` (author, no AI co-author line) and `tools/check-comments.sh` of that
+    commit's own tree. If the tip fails, a bisection with the full checks names the first commit of the range that
+    fails the step (at most log2 N + 3 probes, each printed and stored; "NOT MONOTONIC" instead of a loop). The total
+    line counts built, stored and light commits apart. `tools/candidate-check.sh` uses it by default; `--every-commit`
+    is the old way (8 hours for 0.11.0's 128 commits). Lost: a middle commit that does not build or fails a test is
+    found only through a failing tip or by `push.sh`'s own check; no check of the protected-area boundary exists
+    (RULES #175). `stage.sh finish`, `push.sh` and the pre-push hook still check every commit they push. New self-test
+    `tools/test-check-range-tip.sh` (in the gate).
 
 **Windows: verified:** on Windows 11, by the Windows PC and since 0.10.0 only, in the branches merged into `main`:
 - the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on `windows/2026-12-17-install`, and one wait of

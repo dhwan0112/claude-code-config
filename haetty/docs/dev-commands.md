@@ -312,7 +312,7 @@ kramers `~/m4/check-store`; outside the repository, one file per key, nothing el
 (`tools/stage/push.sh` too), a later run on the same machine with the same toolchain, result version (`result_version` in the script) and options reuses a
 pass (`PASS (stored: …)`, and `N from the store` in the total); a fail is always built again. To see what is stored:
 `grep -h '^commit=' ~/m4/check-store/*`; to clear it: `rm -r ~/m4/check-store` (the next run builds everything).
-`--fresh COMMIT` skips it for that commit's code state (the candidate check gives its commit); `--known-at COMMIT`
+`--tip-only` (the candidate check's default, RULES #175) builds only the last commit, gives the others a stored pass or the light checks (`LIGHT`) and bisects a failing tip; without it every commit is built. `--fresh COMMIT` skips it for that commit's code state (the candidate check gives its commit); `--known-at COMMIT`
 reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #174.
 
 ## Long jobs (moved from CLAUDE.md, 2026-12-15)
