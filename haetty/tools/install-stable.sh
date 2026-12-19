@@ -9,7 +9,7 @@ command -v zig >/dev/null 2>&1 || PATH=$HOME/.local/bin:$PATH
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROJECT=$(cd "$HERE/.." && pwd)
 REPO=$(git -C "$PROJECT" rev-parse --show-toplevel) || die "not in a git repository: $PROJECT"
-PREFIX=$HOME TARGET_DIR="$PROJECT/target/stable-install" MODE=install REF= VERSION= TRIPLE= OUT=
+PREFIX=$HOME TARGET_DIR="$PROJECT/target/stable-install" MODE=install REF='' VERSION='' TRIPLE='' OUT=
 while [ $# -gt 0 ]; do
   case "$1" in
     --prefix) PREFIX=${2:?}; shift 2 ;;
