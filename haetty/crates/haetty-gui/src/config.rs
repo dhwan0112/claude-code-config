@@ -877,7 +877,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: BOOL,
         default: "true",
         default_note: None,
-        doc: "`true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused",
+        doc: "`true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused",
         line: "A desktop notification when Claude Code waits and the window is not focused.",
         group: Group::Terminal,
         when: When::Live,

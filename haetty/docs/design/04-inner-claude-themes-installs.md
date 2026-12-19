@@ -103,8 +103,10 @@
     `ClearAttention`); Ask stays until Claude Code moves on.
   - Unfocused window and Wait/Ask: `request_user_attention` (taskbar
     flash on Windows, urgency hint on X11; always) and, on Linux,
-    `notify-send` when installed (`notifications = false` turns only the
-    notification off). The text names
+    `notify-send` when installed, on Windows a tray balloon
+    (`Shell_NotifyIconW` with `NIF_INFO`; the tray icon exists only while the
+    balloon does) (`notifications = false` turns only the notification off).
+    The text names
     the tab and says "waiting"/"asks you"; never session content. Windows
     toast notifications are not done (they need WinRT registration).
   - Status row (bottom row of Claude Code tabs, reserved from creation so

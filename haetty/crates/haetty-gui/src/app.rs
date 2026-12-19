@@ -325,6 +325,8 @@ struct PendingStart {
 const SCALE_WAIT: Duration = Duration::from_millis(300);
 
 struct Win {
+    #[cfg(windows)]
+    tray: Option<crate::balloon::Tray>,
     window: Rc<Window>,
     renderer: Box<dyn Renderer>,
     layout: Layout,
@@ -558,6 +560,8 @@ impl App {
         let clipboard = Clipboard::new(&window);
         let ui_state = load_ui_state();
         let mut win = Win {
+            #[cfg(windows)]
+            tray: crate::balloon::Tray::new(&window),
             window,
             renderer,
             layout,
@@ -2058,16 +2062,48 @@ impl Win {
                 winit::window::UserAttentionType::Informational
             };
             self.window.request_user_attention(Some(kind));
-            if self.notifications {
-                let body = if now == Attention::Ask {
-                    "Claude Code asks you something"
-                } else {
-                    "Claude Code is waiting for you"
-                };
-                notify(&self.tabs[i].name(), body);
+            if let Some(n) = crate::balloon::notice(self.notifications, self.focused, now, &self.tabs[i].name()) {
+                self.notify(&n);
             }
         }
     }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        notify(n);
+    }
+
+    #[cfg(windows)]
+    fn notify(&mut self, n: &crate::balloon::Notice) {
+        if let Some(t) = self.tray.as_mut() {
+            t.show(n, Instant::now());
+        }
+    }
+
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
+    fn notify(&self, n: &crate::balloon::Notice) {
+        let _ = n;
+    }
+
+    #[cfg(windows)]
+    fn balloon_tick(&mut self, now: Instant) -> Option<Instant> {
+        self.tray.as_mut().and_then(|t| t.tick(now))
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_tick(&mut self, _now: Instant) -> Option<Instant> {
+        None
+    }
+
+    #[cfg(windows)]
+    fn balloon_clear(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.clear();
+        }
+    }
+
+    #[cfg(not(windows))]
+    fn balloon_clear(&mut self) {}
 
     fn seen(&self) {
         let t = self.tab();
@@ -2836,7 +2872,8 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, procs, fleet, beat, select, links].into_iter().flatten().min()
+        let balloon = self.balloon_tick(now);
+        [hint, relayout, update, sidebar, procs, fleet, beat, select, links, balloon].into_iter().flatten().min()
     }
 }
 
@@ -2881,26 +2918,22 @@ pub(crate) fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
 
-fn notify(tab: &str, body: &str) {
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let r = std::process::Command::new("notify-send")
-            .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
-            .arg(format!("{} — {tab}", haetty_proto::product::display_name()))
-            .arg(body)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match r {
-            Ok(mut c) => {
-                std::thread::spawn(move || c.wait());
-            }
-            Err(e) => log::debug!("notify-send: {e}"),
+#[cfg(all(unix, not(target_os = "macos")))]
+fn notify(n: &crate::balloon::Notice) {
+    let r = std::process::Command::new("notify-send")
+        .args(["--app-name", &haetty_proto::product::display_name(), "--expire-time", "8000"])
+        .arg(&n.title)
+        .arg(&n.body)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    match r {
+        Ok(mut c) => {
+            std::thread::spawn(move || c.wait());
         }
+        Err(e) => log::debug!("notify-send: {e}"),
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    let _ = (tab, body);
 }
 
 pub(crate) struct UiState {
@@ -3276,6 +3309,7 @@ impl ApplicationHandler<UserEvent> for App {
                 win.focused = f;
                 win.handle().focus(f);
                 if f {
+                    win.balloon_clear();
                     win.seen();
                     win.reload_config(false);
                 }

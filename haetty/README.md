@@ -372,7 +372,7 @@ keybind = ctrl+shift+n=new_tab
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
-| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
+| `notifications` | `true` / `false` — desktop notification (Linux `notify-send`; Windows a tray balloon) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
 | `observe-workers` | `true` / `false` — worker tabs ("New task", `haetty task new`) start observable, so a coordinating session can read them with `haetty screen` and `haetty wait event` | `false` |
 | `token-status` | `true` / `false` — the sidebar shows the tokens of the active tab and of each worker, read from the Claude Code transcripts ([`haetty tokens`](docs/tokens/README.md)) | `false` |
@@ -733,10 +733,11 @@ a new conversation.
 
 **Notifications.** When the window is unfocused and a tab starts waiting or
 asking: the taskbar flashes (Windows) or the urgency hint is set (X11), and
-on Linux `notify-send` shows a notification when it is installed. The text
-names the tab and says that Claude Code is waiting or asks something; never
-session content. `notifications = false` turns off the `notify-send`
-notification; the taskbar/urgency hint stays.
+on Linux `notify-send` shows a notification when it is installed, and on Windows a balloon from a
+notification-area (tray) icon appears. The icon exists only while the balloon does: it goes after 8 s, when the
+window is focused again, and when haetty ends. The text names the tab and says that Claude Code is waiting or asks
+something; never session content. `notifications = false` turns off the `notify-send` notification and the balloon;
+the taskbar/urgency hint stays.
 
 ### Orchestrator: tasks and workers
 
@@ -1103,7 +1104,8 @@ right daemon and tab.
   Bash is missing; haetty then passes a path without spaces (8.3 short path
   or a copy, DESIGN.md §3.13). A machine without Git Bash was not
   available for testing (`docs/person-checks.md`, check 23).
-- Windows: no toast notifications; only the taskbar flash.
+- Windows: no toast notifications (they need an app registration); the notice is a tray balloon, which Focus Assist
+  or the notification settings can hide, next to the taskbar flash.
 - The sidebar's reset times are in UTC.
 - `scrollback-limit` takes plain bytes; suffixes such as `10MB` are not
   parsed.

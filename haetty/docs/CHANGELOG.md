@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.10.0: a tray balloon on Windows when the window is unfocused (2026-12-19)
+
+- When a tab starts waiting or asking while the window is not focused, Windows shows a balloon from a notification-area
+  icon with the texts of the Linux notification (`<product> — <tab>`, "Claude Code is waiting for you" or "Claude Code
+  asks you something"); the taskbar flash stays. The icon exists only while the balloon does: it is removed after 8 s,
+  when the window is focused again and when haetty ends. `notifications = false` turns it off, as it does
+  `notify-send`. No new crate (`windows-sys` features only; `Cargo.lock` is unchanged). The person decided on
+  2026-12-19 (waiting 9 (a)). Windows: unverified (the text and the icon's lifetime are tested on Linux; the Win32
+  calls are cross-compiled only; a notification can only be seen, see
+  `docs/history/2026-12-19-windows-choices.md`).
+
 ## After 0.10.0: copy-on-select copies to the clipboard on Windows (2026-12-19)
 
 - On Windows `copy-on-select = true` (the default) now copies a finished mouse selection to the clipboard; it copied
