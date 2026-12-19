@@ -12,16 +12,19 @@
    pane, attention states.
 4. Orchestrator: tasks, worker tabs, worktrees, worker reports.
 
-## 6. External integration (very long term): Rakazo
+## 6. External integration (very long term): an outside tool
 
-Rakazo stays unmodified (no fork). Integration goes through surfaces it
+(The Rakazo milestone was taken out of the roadmap by the person, 2026-12-19; the text below says "an outside tool" where it
+named it, and no step of it is planned for a named tool.)
+
+The outside tool stays unmodified (no fork). Integration goes through surfaces it
 already has:
 1. CLI with stable JSON output (`<bin> status --json`, `<bin> run --task ... --json`),
-   callable by Rakazo bots over SSH.
+   callable by the tool's bots over SSH.
 2. An MCP adapter (separate feature or binary, not in the main executable)
-   speaking to the daemon socket, registered in Rakazo as an HTTPS MCP server
+   speaking to the daemon socket, registered in the tool as an HTTPS MCP server
    reachable only over Tailscale, token-protected, read-only by default.
-3. Optional push of events into Rakazo chats through its client API, only once
+3. Optional push of events into the tool's chats through its client API, only once
    that API is stable.
 
 Constraints on current work: the daemon API is a typed, versioned
@@ -96,7 +99,7 @@ approved for this scope.
 
 (Numbered 8 as asked when it was commissioned; 7 is unused.) Written
 2026-11-06 before the code (stage S3). Scope: one task → one worker; no
-automatic decomposition, no automatic merging, no MCP / Rakazo (§6).
+automatic decomposition, no automatic merging, no MCP / outside tool (§6).
 
 ### 8.1 Task and worker
 

@@ -95,7 +95,7 @@ its `ServerAlive*` values are the person's.
   makes up is `Program`, and the remote daemon refuses it during a permission wait, as locally. No input is queued
   across a drop: keys typed while the link is down are dropped with a dim note, never replayed later (a replayed key
   could reach a permission prompt that appeared meanwhile).
-- **§6's rule is unchanged:** remote *parties* (other tools: Rakazo, MCP, CLI over SSH) never answer permission
+- **§6's rule is unchanged:** remote *parties* (other tools: an outside tool, MCP, CLI over SSH) never answer permission
   prompts. The person's own GUI over a bridge is not a remote party; another tool is at most `Observe` (`bridge
   --observe`, `haetty mcp`) or what P8 decides.
 - **The environment of a new remote session** is the remote login's: `Create` from a bridge connection gets the

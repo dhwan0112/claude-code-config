@@ -39,7 +39,7 @@ hook output rules, the IPC permission checks, and the path of Claude Code permis
 | 3.17 | Updates and releases | Signed manifests, release assets, HTTPS, install forms, restart, start guard, rollback | [04](design/04-inner-claude-themes-installs.md) |
 | 4 | VT engine decision | The 2026-11-04 decision, from a replay of a real Claude Code session | [05](design/05-vt-engine-decision.md) |
 | 5 | Milestones | The milestones, starting with one window and one session | [06](design/06-milestones-external-orchestrator.md) |
-| 6 | External integration | Integration through Rakazo's existing surfaces, no fork | [06](design/06-milestones-external-orchestrator.md) |
+| 6 | External integration | Integration through an outside tool's existing surfaces, no fork (the Rakazo milestone taken out by the person, 2026-12-19) | [06](design/06-milestones-external-orchestrator.md) |
 | 6.1 | Observe-only interface | The read-only base for later adapters: protocol and daemon (stage V3) | [06](design/06-milestones-external-orchestrator.md) |
 | 8 | Orchestrator | Milestone 4, first step: one task, one worker, reports and display | [06](design/06-milestones-external-orchestrator.md) |
 | 8.1 | Task and worker | Task fields and the worker created for a task | [06](design/06-milestones-external-orchestrator.md) |
@@ -86,5 +86,5 @@ hook output rules, the IPC permission checks, and the path of Claude Code permis
 | 14.10 | Sending work to another machine | `task new --host`, `handoff --host` through the remote's CLI; where worktrees, records and summaries are made; permission answers, drops, no login, hidden tabs | [14](design/14-remote-daemon.md) |
 | 14.11 | Tailscale on the Hosts screen | Only the local `tailscale` command: status columns, up/down, exit node, ping; nothing of the admin console; the privilege table with sources | [14](design/14-remote-daemon.md) |
 | 14.13 | Compute jobs on other machines | Independent of the R-stages: the path through jump hosts to HPC login nodes, one login reused (`ControlMaster`, OTP), rare reads, the adapter boundary; (a) seeing only, (b) starting, (c) remote daemon (own machines only), (d) not now; how far it is from the north star | [14](design/14-remote-daemon.md) |
-| 15 | Scope of integration (P8, design only) | What other tools may send: (a) observe only, (b) a delegate role on PT's queue, (c) making tasks with a held start; a Rakazo bot under each; stages D1–D3; decisions 7–10 | [15](design/15-delegation.md) |
+| 15 | Scope of integration (P8, design only) | What other tools may send: (a) observe only, (b) a delegate role on PT's queue, (c) making tasks with a held start; an outside bot under each; stages D1–D3; decisions 7–10 | [15](design/15-delegation.md) |
 | 16 | Coordination across machines (P10, design only) | F1 messages between machines (R8 redesigned), F2 the Fleet screen, F3 choosing a machine, TM the process screen; stages TM, FL, R8, AD; decisions 22–28 | [16](design/16-fleet.md) |

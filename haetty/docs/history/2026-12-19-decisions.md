@@ -120,3 +120,21 @@ numbers the items had; this record is where each answered one is now.
   Recommended: drop the words; who needs a limit puts a wrapper in `merge-gate`.
 - Answer (the person, 2026-12-19): "14번 권고대로".
 - Follows: STAGES' C11 line now reads "rebase, the gate of `merge-gate`, fast-forward". No limit is built.
+
+## 15. Rakazo taken out of the roadmap
+
+- Question (2026-12-19): the roadmap and goals named Rakazo as point 4's first target (NORTH-STAR, STAGES' P5 and P8
+  text, DESIGN's index rows 6 and 15, design 06 §6). Keep it?
+- Answer (the person, 2026-12-19): "로드맵에 라카조 연동 있던거 같은데 그건 빼."
+- Follows: NORTH-STAR names no tool in point 4 and row 4 drops "the person's Rakazo steps" from its next step;
+  STAGES marks the Rakazo lines "taken out by the person, 2026-12-19" (P5's research is done and stays in history, so
+  the note says done instead of deleting); DESIGN's rows 6 and 15 and design 06 §6 say "an outside tool" (06 §6 says
+  the milestone is taken out); design 15 says at its top that its Rakazo wording means an outside tool; design 14's
+  rule names "an outside tool"; the proposals row on the HTTPS bridge no longer names it. No decision, protocol
+  statement or rule changed; DESIGN §2 untouched.
+- Left, and why: the records of past stages in `docs/history/` (they happened), CHANGELOG, waiting-for-person.md item 2
+  (a fact about the folders on pauli), `crates/` (tests use "rakazo" as a sample name; one reference-frame scene shows
+  "held · by rakazo", a protected area), design 15's body (a worked analysis of a released design, D1 is built).
+- Open: `docs/CONNECT.md` has a Rakazo part (the "Tools that only take HTTPS" section and the `--tasks rakazo`
+  example). It documents a released feature; whether that is roadmap is the person's call. Recommendation: keep it as
+  a worked example, reworded later to "a tool" if the person wants.

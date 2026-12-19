@@ -1,7 +1,7 @@
 # 15. Scope of integration: what other tools may send (P8, design only)
 
 Stage P8 (with P7, one session, 2026-12-05; docs/STAGES.md, P8 and "Added in PQ"). No code was changed. Point 4 (other
-tools: Rakazo and others) moves. The roles and the input hold are protected areas: the person decides (§15.6).
+tools) moves; Rakazo, named here before, was taken out by the person on 2026-12-19: where this file says Rakazo it means an outside tool. The roles and the input hold are protected areas: the person decides (§15.6).
 
 ## 15.1 Where it stands
 

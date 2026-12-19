@@ -157,7 +157,7 @@ local); how their state can be known.
   too).
 - Protected area (approved for this scope): the MCP server connects with the Observe role only, and sessions whose
   observing is off are invisible.
-- One page on how other tools attach to haetty. For tools that only take HTTPS (Rakazo …): only what a bridge would
+- One page on how other tools attach to haetty. For tools that only take HTTPS (Rakazo …; the name taken out by the person, 2026-12-19, the item is done): only what a bridge would
   need, written down.
 
 ### Added in PQ (2026-11-21)
@@ -175,7 +175,7 @@ one-sentence task that checks the MCP server is attached, haiku).
   agent table, part of a saved run log. No tool that sends input, no tool that makes tasks (after P8's decision). Tool
   descriptions short; measure and write down the tokens the tool list takes in Claude Code's context.
 - `haetty mcp install` / `uninstall`: show the official registration command, Enter runs it (scope choice).
-- The connection with Rakazo (point 4's first step): research, from Rakazo's official docs and repository, whether
+- (Taken out by the person, 2026-12-19; the research was done in P5 and stays in history.) The connection with Rakazo (point 4's first step): research, from Rakazo's official docs and repository, whether
   Rakazo as an MCP client can attach `haetty mcp`. If stdio works, write a configuration example in the docs; if it
   only takes HTTPS, write as design only what a bridge needs (local-only address, token, open only inside Tailscale).
   Do not connect to or install anything on Rakazo or pauli. Write in the report, as a sequence of commands, what the
@@ -247,14 +247,14 @@ No code is changed. The output is two design documents (`docs/design/`) and a li
   remote claude's integration shows in the local sidebar, the path for reading the remote's agent records, how the
   session browser merges several machines, different protocol versions, remote install (only by the person's
   command), splitting the implementation into stages with each stage's test method, the expected size.
-- P8: the original items + the result of P5's Rakazo research (under P8, "Added in PQ").
+- P8: the original items + the result of P5's Rakazo research (under P8, "Added in PQ"; the Rakazo part taken out by the person, 2026-12-19; done).
 - At the end, "What the person decides", numbered: each item with the options, the recommendation and the
   implementation stages that would follow the decision. After this session "next stage" goes to P9 (P7's and P8's
   implementation is instructed separately after the person decides).
 
 ## P8. Scope of integration (point 4; docs only)
 
-- A design for a "delegate" role, through which another tool (e.g. a Rakazo bot) sends input to a session the person
+- A design for a "delegate" role, through which another tool (e.g. a bot; Rakazo named here before, taken out by the person, 2026-12-19) sends input to a session the person
   chose: delegation switched on per session by the person; its scope (text input only, never an answer to a
   permission prompt, …); a mark on the tab and in the sidebar while delegated; a record; cut off at once. Side by side
   with the observe-only option, with pros and cons. Base option: once switched on, no per-action approval inside its
@@ -262,11 +262,11 @@ No code is changed. The output is two design documents (`docs/design/`) and a li
 
 ### Added in PQ (2026-11-21)
 
-Done in the same session as P7 (under P7, "Added in PQ"). The original items + the result of P5's Rakazo research.
+Done in the same session as P7 (under P7, "Added in PQ"). The original items + the result of P5's Rakazo research (taken out by the person, 2026-12-19; done, so history stays).
 The options side by side: (a) observe only (now), (b) a delegate role (switched on per session by the person, text
 input only, never an answer to a permission question, shown on the tab and in the sidebar, recorded, cut off at once),
 (c) only making tasks allowed (`haetty task new` as an MCP tool). For each option, the risks and, with concrete
-examples, what a Rakazo bot would really become able to do.
+examples, what a Rakazo bot would really become able to do (taken out by the person, 2026-12-19: read it as "an outside bot").
 
 ## P9. Remaining tidy-up (small stages, any order)
 
