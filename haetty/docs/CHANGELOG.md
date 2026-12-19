@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.10.0: copy-on-select copies to the clipboard on Windows (2026-12-19)
+
+- On Windows `copy-on-select = true` (the default) now copies a finished mouse selection to the clipboard; it copied
+  nothing, because Windows has no primary selection. `clipboard` copies to the clipboard as before, `false` copies
+  nothing until Ctrl+Shift+C. Linux is unchanged. The person decided on 2026-12-19 (C 9): to the clipboard, as on Linux.
+  Each finished selection replaces what the clipboard holds. A middle click still pastes nothing on Windows. Windows:
+  unverified (the decision is a pure function tested on Linux; the Windows run of `scripts/e2e/windows/select.ps1`,
+  changed to expect the clipboard, is left to the Windows PC).
+
 ## After 0.10.0: `remote install` to a Windows host says what holds (2026-12-19)
 
 - `haetty remote install HOST` to a Windows host (`uname` MINGW, MSYS, Cygwin, Windows) says

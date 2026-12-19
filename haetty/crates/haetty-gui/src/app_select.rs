@@ -22,6 +22,17 @@ pub enum Target {
     Both,
 }
 
+const HAS_PRIMARY: bool = cfg!(not(windows));
+
+pub(super) fn select_target(mode: CopyOnSelect, has_primary: bool) -> Option<Target> {
+    match (mode, has_primary) {
+        (CopyOnSelect::Off, _) => None,
+        (CopyOnSelect::Primary, true) => Some(Target::Primary),
+        (CopyOnSelect::Both, true) => Some(Target::Both),
+        (CopyOnSelect::Primary | CopyOnSelect::Both, false) => Some(Target::Clipboard),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Over {
     Term { session: String, cols: u16, alt: bool },
@@ -240,10 +251,8 @@ impl Win {
             self.clear_selection();
             return true;
         }
-        match self.cfg.copy_on_select {
-            CopyOnSelect::Off => {}
-            CopyOnSelect::Primary => self.copy_selection(Target::Primary),
-            CopyOnSelect::Both => self.copy_selection(Target::Both),
+        if let Some(to) = select_target(self.cfg.copy_on_select, HAS_PRIMARY) {
+            self.copy_selection(to);
         }
         true
     }
@@ -501,6 +510,26 @@ fn copy_in_background(session: String, b: (Point, Point), rect: bool, to: Target
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn with_a_primary_selection_each_value_goes_where_it_says() {
+        assert_eq!(select_target(CopyOnSelect::Off, true), None);
+        assert_eq!(select_target(CopyOnSelect::Primary, true), Some(Target::Primary));
+        assert_eq!(select_target(CopyOnSelect::Both, true), Some(Target::Both));
+    }
+
+    #[test]
+    fn without_one_the_primary_selection_goes_to_the_clipboard() {
+        assert_eq!(select_target(CopyOnSelect::Off, false), None);
+        assert_eq!(select_target(CopyOnSelect::Primary, false), Some(Target::Clipboard));
+        assert_eq!(select_target(CopyOnSelect::Both, false), Some(Target::Clipboard));
+    }
+
+    #[test]
+    fn the_default_value_copies_on_every_platform() {
+        let default = crate::config::Config::default().copy_on_select;
+        assert!(select_target(default, true).is_some() && select_target(default, false).is_some());
+    }
 
     #[test]
     fn esc_with_a_selection_clears_only_by_default() {

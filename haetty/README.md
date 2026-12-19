@@ -131,8 +131,8 @@ the program gets. The behaviour follows Ghostty's.
   background; more than 16 MiB is cut there, and a line says so.
 - `copy-on-select`: `true` (default) puts a finished selection into the primary selection, `clipboard` into the
   primary selection and the clipboard, `false` into neither until Ctrl+Shift+C. Windows has no primary selection:
-  there `true` copies nothing (the default does not write every mouse selection over the clipboard), `clipboard`
-  copies to the clipboard, and a middle click pastes nothing.
+  there `true` and `clipboard` both copy to the clipboard (each finished mouse selection replaces what the clipboard
+  holds; `false` stops that) and a middle click pastes nothing.
 - New output does not move a selection off its text. It goes with a click outside it, Esc (by default not sent to
   the program; `selection-esc = clear-and-send` sends it as well, so the first Esc also reaches Claude Code),
   typing (`selection-clear-on-typing = false` keeps it), the program rewriting a selected row, a size change, or the
@@ -331,7 +331,7 @@ keybind = ctrl+shift+n=new_tab
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
-| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
+| `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |

@@ -385,7 +385,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["true", "false", "clipboard"]),
         default: "true",
         default_note: None,
-        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there",
+        doc: "`true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` and `clipboard` both copy to the clipboard there",
         line: "Copy a finished mouse selection: true = primary selection, clipboard = also the clipboard.",
         group: Group::Terminal,
         when: When::Live,
