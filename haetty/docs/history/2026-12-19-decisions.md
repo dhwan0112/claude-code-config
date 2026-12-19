@@ -26,6 +26,8 @@ numbers the items had; this record is where each answered one is now.
   already allowed), so one login serves both.
 - Follows: the hook sequence is recorded and a proposal written (the input hold is a protected area, nothing is
   changed there). It is being done now, in its own commit; this record does not describe its result.
+- Done 2026-12-19: [2026-12-19-auto-mode-deny.md](2026-12-19-auto-mode-deny.md). No rule has to change; nothing is
+  proposed.
 
 ## 5. P9, `haetty merge TASK` (C11): how it learns the gate
 

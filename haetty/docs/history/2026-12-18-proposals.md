@@ -26,7 +26,6 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 
 | Source record | Proposal | Rough size | Recommendation | Protected area? |
 |---|---|---|---|---|
-| [../STAGES.md](../STAGES.md) (P9), [2026-12-19-decisions.md](2026-12-19-decisions.md) 4 | The auto-mode deny path (K1's open item): look with a real Claude Code, minimally; "if the rules must change, propose only" | small: 2 real runs, a record | build: 2 real runs decided 2026-12-19, in its own commit | yes: the input hold, the permission-prompt path |
 | [../STAGES.md](../STAGES.md) (P9), [2026-12-19-decisions.md](2026-12-19-decisions.md) 5, [2026-11-19-p2b.md](2026-11-19-p2b.md) (C11) | `haetty merge TASK`: the pure plan is written; the command is not wired and has no setting that names the gate (recommended `merge-gate = COMMAND`) | small: `coord.rs`, a setting, a test, README | build: `merge-gate = COMMAND` decided 2026-12-19, in its own commit | no |
 | [2026-12-17-windows-left.md](2026-12-17-windows-left.md) (C 9), [2026-12-19-decisions.md](2026-12-19-decisions.md) 9 | A notification when the window is unfocused on Windows: (a) a tray balloon, (b) a WinRT toast, (c) the flash only | small for (a), a stage for (b) | build: (a) decided 2026-12-19; later on a `windows/*` branch, a line of [2026-12-17-windows-left.md](2026-12-17-windows-left.md) section A | (b): yes, `tools/install-stable.ps1` |
 | [2026-12-04-pw3.md](2026-12-04-pw3.md) (also [2026-12-17-windows-left.md](2026-12-17-windows-left.md) C 13) | `integration off` on Windows (the line "a claude runs under this tab's shell"), by a Toolhelp snapshot on a worker thread | a stage: `haetty-gui`, `haetty-pty`, DESIGN wording, a Windows frame | build: decided 2026-12-19, as proposed ([2026-12-19-decisions.md](2026-12-19-decisions.md), 8 / C 13); a line of [2026-12-17-windows-left.md](2026-12-17-windows-left.md) section A | no |
@@ -49,7 +48,7 @@ Sorted by recommendation (build, decide first, drop), then by the source record'
 | [2026-11-21-px.md](2026-11-21-px.md) | A faster copy of a 16 MiB selection (18 s today: libghostty's per-cell reads); a faster formatter | a stage: the engine's copy path | drop: "not needed for daily use" | no |
 | [2026-12-03-pw3-merge.md](2026-12-03-pw3-merge.md) | The Windows reference test takes "named in PW's list" as owed (printed, not compared) instead of failing | small: the Windows reftest | drop: it weakens the Windows gate for those scenes | no |
 
-Count: 22 rows (4 build, 15 decide first, 3 drop). On 2026-12-19 the person answered "전부 권고대로" ([2026-12-19-decisions.md](2026-12-19-decisions.md)): five rows became build (the Tailscale line, the auto-mode deny check, `merge-gate`, the tray balloon, `integration off`),, and the seven Windows choices row moved to "Closed since" (before: 24 rows, 0 build, 21 decide first, 3 drop).
+Count: 21 rows (3 build, 15 decide first, 3 drop). On 2026-12-19 the person answered "전부 권고대로" ([2026-12-19-decisions.md](2026-12-19-decisions.md)): five rows became build (the Tailscale line, the auto-mode deny check, `merge-gate`, the tray balloon, `integration off`), and the seven Windows choices row moved to "Closed since" (before: 24 rows, 0 build, 21 decide first, 3 drop). The auto-mode deny check was then done and closed.
 
 ## Closed since (an item the stages proposed, now built, decided or dropped)
 
@@ -90,8 +89,9 @@ Count: 22 rows (4 build, 15 decide first, 3 drop). On 2026-12-19 the person answ
 | Stage FC, adopted 2026-12-16: steady timing tests, a store of each commit's check-range result, a known-list change re-judges the store | built: `bb9fcb0`, `25ccc2d` (the candidate's own list, the store, 2026-12-18) and `da3ab04`, `0e521cc` (F, the timing tests, 2026-12-19); C (pauli per merge) waits for one release with the store ([2026-12-18-fc.md](2026-12-18-fc.md), [2026-12-18-f-timing-tests.md](2026-12-18-f-timing-tests.md)) |
 | [2026-12-17-windows-left.md](2026-12-17-windows-left.md) (C 6–12) | Seven Windows choices: PowerShell/cmd shell integration, Windows as a `remote install` target, the integrated look, copy-on-select, `remote check`'s questions, a POSIX sshd host, F1 and the inheritance race | decided 2026-12-19, "전부 권고대로": the recommended choices ([2026-12-19-decisions.md](2026-12-19-decisions.md), 8); each build is a line of section A there, each "document" is in README or CHANGELOG |
 | [2026-12-06-pw5.md](2026-12-06-pw5.md) (D10): Tailscale's screen after a refused change names nothing the person can do; read the CLI's error and say `tailscale: in use by another account` | this commit: a DESIGN §2 change, approved by the person on 2026-12-19 ("전부 권고대로"), one line for one case: `tailnet::in_use`, `hosts::run_within`, `status_from`, the test `a_service_used_by_another_account_says_so_and_a_stopped_one_still_says_not_running` ([2026-12-19-tailscale-in-use.md](2026-12-19-tailscale-in-use.md)); the text after a refused change is not approved and not built |
+| P9: the auto-mode deny path (K1's open item), looked at with a real Claude Code | done 2026-12-19 in two runs: a denial is `PreToolUse`, `PermissionDenied`, `Stop` with no dialog and no `PermissionRequest`; haetty marks and holds nothing; no rule changes ([2026-12-19-auto-mode-deny.md](2026-12-19-auto-mode-deny.md)) |
 
-Count: 35 rows closed.
+Count: 36 rows closed.
 
 ### The Hangul check, measured (2026-12-19)
 
