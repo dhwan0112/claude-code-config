@@ -42,6 +42,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_fg.rs"]
+mod app_fg;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_hosts.rs"]
@@ -107,6 +109,7 @@ pub enum SidebarEvent {
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Unintegrated(Vec<(String, bool)>),
 }
 
 pub struct App {
@@ -423,6 +426,8 @@ struct Win {
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
     sessions_reading: bool,
+    fg_scan_at: Option<Instant>,
+    fg_scan_busy: bool,
     lessons: app_lessons::LessonsState,
     lessons_at: Option<Instant>,
     sidebar_second: Option<Instant>,
@@ -660,6 +665,8 @@ impl App {
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
             sessions_reading: false,
+            fg_scan_at: None,
+            fg_scan_busy: false,
             lessons: Default::default(),
             lessons_at: None,
             sidebar_second: None,

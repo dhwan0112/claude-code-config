@@ -11,7 +11,7 @@ use crate::ui::Greys;
 use super::{now_ms, SidebarEvent, UserEvent, Win};
 
 const GIT_EVERY: Duration = Duration::from_secs(10);
-const FG_EVERY: Duration = Duration::from_secs(2);
+pub(super) const FG_EVERY: Duration = Duration::from_secs(2);
 const LOG_EVERY: Duration = Duration::from_secs(5);
 const WORKERS_EVERY: Duration = Duration::from_secs(3);
 const LESSONS_EVERY: Duration = Duration::from_secs(1);
@@ -509,6 +509,7 @@ impl Win {
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
+            SidebarEvent::Unintegrated(found) => self.fg_scanned(found),
         }
         self.recompose();
     }
@@ -596,10 +597,13 @@ impl Win {
             }
             next = min(next, self.tabs[i].git_sum_at.map(|t| t + GIT_EVERY));
         }
-        if shell && self.tabs[i].remote.is_none() {
+        if cfg!(windows) {
+            next = min(next, self.fg_scan_tick(now));
+        } else if shell && self.tabs[i].remote.is_none() {
             if self.tabs[i].fg_at.is_none_or(|t| now.duration_since(t) >= FG_EVERY) {
                 self.tabs[i].fg_at = Some(now);
-                let fg = self.tabs[i].session.handle.pid().is_some_and(crate::fgproc::claude_in_foreground);
+                let pid = self.tabs[i].session.handle.pid();
+                let fg = pid.is_some_and(|p| crate::fgproc::unintegrated_of(&[p]) == [true]);
                 if fg != self.tabs[i].unintegrated {
                     self.tabs[i].unintegrated = fg;
                     redraw = true;

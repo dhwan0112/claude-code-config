@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.10.0: `integration off` on Windows (2026-12-19)
+
+- A `claude` that runs under a shell tab without haetty's integration (an absolute path, an alias, another `claude`
+  first on PATH) now gets the sidebar line "claude is running without haetty's integration" and the session browser's
+  state `integration off` on Windows too. On Windows the line means "a claude runs under this tab's shell", not "in
+  front": a Toolhelp snapshot of the shell's descendants on a worker thread (nothing on the UI thread, no protocol
+  change, no new crate), the image path through the same test as everywhere, the npm form by the command line of the
+  `node`. haetty's own proxy and what it started never count. Not seen: a claude in another console window, in
+  `wsl.exe` or over `ssh`, or below a process that has ended. Linux unchanged. Windows: unverified (cross-compiled
+  only; the pure decision is tested on Linux; the Windows PC runs `sessions.ps1` and times the snapshot).
+
 ## After 0.10.0: `haetty merge TASK` (2026-12-19)
 
 - `haetty merge TASK` rebases a finished task's branch onto its base branch, runs the new setting `merge-gate` in the

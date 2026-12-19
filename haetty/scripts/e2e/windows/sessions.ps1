@@ -304,8 +304,12 @@ Test-SessionsCli
 "worker-command = $W\bin\claude.exe`nsidebar = false" | Set-Content "$W\cfg\config" -Encoding ascii
 $C3 = Cid 3; $C4 = Cid 4; $C6 = Cid 6
 Open-Gui 160 32 "cmd.exe" @("/k") ($script:Folders[2])
-Write-Host "SKIP integration off (two checks of sessions.sh: the state of a claude started in the shell tab without the proxy, and Enter going to that tab): fgproc.rs finds such a claude through /proc, on Windows it never does (scripts\e2e\README.md, Windows)"
 if ((Running-Count) -eq 1) { Ok "a window with a cmd tab in the project gamma" } else { Bad "window" "$(Running-Count) running sessions" }
+New-Item -ItemType Directory -Force "$W\bin2" | Out-Null
+Copy-Item -LiteralPath "$env:SystemRoot\System32\cmd.exe" -Destination "$W\bin2\claude.exe"
+Keys (('"' + "$W\bin2\claude.exe" + '" /k') -replace '[+^%~(){}\[\]]', '{$0}') 300; Keys "{ENTER}" 1000
+$GAMMA = JV ((Read-List).order | Where-Object { (JV $_ "project") -ceq $script:Folders[2] } | Select-Object -First 1) "id"
+if (Wait-Until { (Conv-Field $GAMMA "state") -ceq "integration off" } 20000) { Ok "a claude outside the proxy in the shell tab: its project's newest conversation shows integration off" } else { Bad "unintegrated" (Conv-Field $GAMMA "state") }
 
 Keys "^+o"
 if (Wait-Log "sessions: $Total shown") { Ok "Ctrl+Shift+O: $(Log-Tail "sessions: $Total shown")" } else { Bad "open" (Log-Tail "sessions:") }
@@ -322,6 +326,10 @@ if ((Running-Count) -eq 2 -and (Args-Files).Count -eq 1) { Ok "Enter again goes 
 Open-Browser; Filter-To "renamed"; Keys "f" 1500
 [void](Wait-Until { $null -ne (Args-With @("--fork-session")) } 15000)
 if (Args-With @("--fork-session", "--resume", $C4)) { Ok "f forks: --resume ID --fork-session in a new tab" } else { Bad "fork" (All-Args) }
+
+$starts = (Args-Files).Count
+Open-Browser; Filter-To (Id-Start $GAMMA); Keys "{ENTER}" 1000
+if ((Running-Count) -eq 3 -and (Args-Files).Count -eq $starts) { Ok "Enter on integration off goes to the shell tab that runs it" } else { Bad "unintegrated enter" "$(Running-Count) running sessions, $((Args-Files).Count) claude starts of $starts" }
 
 Open-Browser; Filter-To (Id-Start $C6); Keys "d"
 if (Wait-Log "sessions: last change shown (+1 -1)") { Ok "d: the last Edit of its transcript (a Windows file path) in the diff screen" } else { Bad "d" (Log-Tail "sessions:") }

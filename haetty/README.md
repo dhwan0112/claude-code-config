@@ -666,7 +666,7 @@ measured). Not done: a shell command with arguments, other shells (fish …), a 
 nested shell (they inherit `PATH` but not the hook), a `.zshrc` that empties `precmd_functions`, a `.bashrc` that
 sets `PROMPT_COMMAND` without keeping the old value, and a `ZDOTDIR` set in `/etc/zsh/zshenv`. Then, as with an
 absolute path or an alias, that `claude` runs without the integration and the sidebar says "claude is running without
-haetty's integration" (Linux). A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
+haetty's integration" (on Linux when that `claude` is the program in front; on Windows when any `claude` runs under the tab's shell, in the foreground or not, never haetty's own proxy or what it started; it is not seen in another console window, in `wsl.exe` or over `ssh`, nor when the process between it and the shell has ended). A tab set keeps such a tab's conversation: when haetty starts again it opens the shell and runs
 `claude <its arguments> --resume <id>` in it (`restore-claude = shell`: the shell only). The arguments are the ones
 `claude` was started with (`--model`, `--permission-mode`, `--add-dir`, …) without its first prompt, its resume,
 continue and session-id requests, `--settings` (injected again and merged as always) and values that look like keys

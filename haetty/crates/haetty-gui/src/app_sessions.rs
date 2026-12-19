@@ -4,7 +4,7 @@ use crate::sessionview::{self, Item, Place, SessionView};
 use crate::ui::Palette;
 use haetty_cc::convo::{Index, Marks, Refresh};
 use haetty_proto::wire::{EditMeta, EditView, Secret, SnapStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 impl Win {
     fn tab_looks(&self, live: &[haetty_proto::SessionInfo], host: Option<&str>) -> Vec<TabLook> {
@@ -26,11 +26,7 @@ impl Win {
                     unintegrated: t.exited.is_none()
                         && t.claude.is_none()
                         && !haetty_cc::settings::is_claude(&t.spec.program)
-                        && live
-                            .iter()
-                            .find(|s| s.id == t.session.id)
-                            .and_then(|s| s.pid)
-                            .is_some_and(crate::fgproc::claude_in_foreground),
+                        && self.tab_unintegrated(t, live),
                 }
             })
             .collect()
@@ -72,6 +68,7 @@ impl Win {
         self.host_view = None;
         self.sidebar_focus = false;
         self.read_sessions();
+        self.fg_scan(Instant::now());
         self.full = true;
         self.recompose();
     }
@@ -124,7 +121,7 @@ impl Win {
         }
     }
 
-    fn sessions_again(&mut self) {
+    pub(super) fn sessions_again(&mut self) {
         let items = self.session_items(&self.sessions_index.clone());
         if let Some(v) = self.session_view.as_mut() {
             v.set_items(items);

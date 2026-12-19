@@ -81,7 +81,7 @@ Stages:
     `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (a proposal); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: `integration off` on Windows (unrun); R7 to a Windows remote; J1–J3 by `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

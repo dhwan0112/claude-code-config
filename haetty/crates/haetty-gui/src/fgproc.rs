@@ -1,10 +1,10 @@
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn tpgid(stat: &str) -> Option<i32> {
     let rest = &stat[stat.rfind(')')? + 1..];
     rest.split_whitespace().nth(5)?.parse().ok()
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg(any(target_os = "linux", test))]
 pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
     let mut words = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(String::from_utf8_lossy);
     let base = |w: &str| w.rsplit(['/', '\\']).next().unwrap_or(w).to_ascii_lowercase();
@@ -16,15 +16,25 @@ pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
 }
 
 #[cfg(target_os = "linux")]
-pub fn claude_in_foreground(shell_pid: u32) -> bool {
+fn claude_in_foreground(shell_pid: u32) -> bool {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{shell_pid}/stat")) else { return false };
     let Some(fg) = tpgid(&stat).filter(|p| *p > 0) else { return false };
     std::fs::read(format!("/proc/{fg}/cmdline")).is_ok_and(|c| is_claude_cmdline(&c))
 }
 
-#[cfg(not(target_os = "linux"))]
-pub fn claude_in_foreground(_shell_pid: u32) -> bool {
-    false
+#[cfg(target_os = "linux")]
+pub fn unintegrated_of(shells: &[u32]) -> Vec<bool> {
+    shells.iter().map(|p| claude_in_foreground(*p)).collect()
+}
+
+#[cfg(windows)]
+pub fn unintegrated_of(shells: &[u32]) -> Vec<bool> {
+    crate::fgwin::unintegrated_of(shells)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn unintegrated_of(shells: &[u32]) -> Vec<bool> {
+    vec![false; shells.len()]
 }
 
 #[cfg(test)]

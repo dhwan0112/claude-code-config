@@ -73,8 +73,10 @@ night run"). The way below (building in WSL, copying the test executables) is th
 | `windows/test-sshd.ps1` | The self-test of `sshd.ps1`, without a window (about 40 s; `-Exe <haetty.exe>` adds the remote side's `haetty`): the probe and five things the fixture must refuse (a folder with a space in its path among them), a command through Windows' own `ssh.exe` and through Git's, a login with a terminal through both, a Windows program in such a login while no process of the fixture shows a window, the drop (255), the listener stopped and started again, nothing left running, and a PowerShell ended without stopping its fixture |
 
 `integration off` (a `claude` running in a shell tab without haetty's integration: the sidebar's line, the browser's
-state) does not show on Windows: `fgproc.rs` finds it through `/proc` (the shell's terminal foreground process group
-and that process's command line), and Windows has neither; `sessions.ps1` skips those two checks of `sessions.sh`.
+state): Linux reads `/proc` (the shell's terminal foreground process group and that process's command line). Windows
+has neither, so `fgwin.rs` looks at the shell's descendants (a Toolhelp snapshot on a worker thread) and the line means
+"a claude runs under this tab's shell", not "in front"; `sessions.ps1` has the two checks of `sessions.sh` (written for
+that stage, not run on Windows yet; `docs/history/2026-12-19-windows-integration-off.md` lists what the Windows PC runs).
 
 The integration tests `orchestrator`, `daemoncrash` and `threads` run on Windows too. Build the test executables in
 WSL and run them natively, pointing them at a Windows `haetty.exe` (the path cargo compiled into them is a WSL

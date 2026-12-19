@@ -65,6 +65,14 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 - While the screen is shown nothing reaches the program.
 - `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
 
+### `crates/haetty-gui/src/app_fg.rs`
+
+The Windows half of the sidebar's "claude is running without haetty's integration" line and the session browser's `integration off` state (stage WIO). Nothing here runs on the UI thread but the bookkeeping.
+
+- `fg_scan` collects the window's local shell tabs (no Claude Code state, no exit, no remote machine, a program that is not claude), starts one thread `haetty-fg` with their process ids and sends `SidebarEvent::Unintegrated(session id, flag)` for each. One scan at a time (`fg_scan_busy`; a scan unanswered for 30 s is given up); a thread that cannot start leaves the flags as they were.
+- `fg_scan_tick` runs from `sidebar_tick` on Windows every `FG_EVERY` (2 s) while the sidebar shows; `open_sessions` starts one scan too, so the browser does not wait for the sidebar. `fg_scanned` stores the flags in `Tab.unintegrated` and rebuilds the browser's rows when one changed.
+- `tab_unintegrated` is what the browser asks for each tab: on Windows the stored flag (the last scan), elsewhere the live check of `fgproc` as before.
+
 ### `crates/haetty-gui/src/app_hosts.rs`
 
 The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`hosts::read_all`). A connection is the system's `ssh` in a new tab. A tab whose `ssh` ended with its connection error (255) stays with "connection lost - Enter to reconnect", and Enter starts the same connection again in its place (`reconnect`).
@@ -174,7 +182,7 @@ The window's side of the settings (stage PS, DESIGN.md §2.4, §3.16): the setti
 
 The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows of the active tab, clicks and the overlay's keys, an agent's record, and the background reads (a shell tab's git changes, the record), which never run on the UI thread. The drawing is `crate::sidebar`.
 
-- Timers: `GIT_EVERY` (10 s) for a shell tab's git changes while shown; `FG_EVERY` (2 s) for the foreground check of a shell tab (Linux) and the Log's refresh; `LESSONS_EVERY` (1 s) for the lessons file and correction mark. Elapsed times of running agents redraw each second.
+- Timers: `GIT_EVERY` (10 s) for a shell tab's git changes while shown; `FG_EVERY` (2 s) for the foreground check of a shell tab (Linux; Windows: the scan of `app_fg` for all shell tabs) and the Log's refresh; `LESSONS_EVERY` (1 s) for the lessons file and correction mark. Elapsed times of running agents redraw each second.
 - Keyboard: when the sidebar has it (over a narrow window, or docked after Ctrl+Shift+E): Up/Down select a row, Enter acts, Left/Right fold, Esc closes the overlay or gives the keyboard back; every other key is taken too.
 - A left press on the sidebar is the sidebar's (a fold, an agent's record, a worker's tab, a file's diff) and never reaches the program.
 - Workers rows come from the orchestrator's tasks. For other machines the state comes from that daemon's sessions as last read; an unreachable host keeps it, marked. Ids and state words are logged when a task's state changes, never titles.
@@ -383,12 +391,26 @@ Emoji presentation (UTS #51): whether a character is drawn as a colour emoji by 
 
 ### `crates/haetty-gui/src/fgproc.rs`
 
-Whether a tab's foreground program is Claude Code (stage PH, H1): a `claude` that runs without haetty's integration (the shell put another `claude` first on PATH, an absolute path, an alias) gets one sidebar line.
+Whether a tab's shell has a Claude Code below it that runs without haetty's integration (stage PH, H1; Windows: stage WIO): a `claude` that runs without haetty's integration (the shell put another `claude` first on PATH, an absolute path, an alias) gets one sidebar line and the session browser's state `integration off`.
 
-- Linux only (`/proc`): the shell's terminal foreground process group (`tpgid` in `/proc/PID/stat`) and that process's command line. Other systems: never (no line). The user's shell files are never read.
+- `unintegrated_of(shells)`: one flag for each shell process id, in order. Linux: the shell's terminal foreground process group (`tpgid` in `/proc/PID/stat`) and that process's command line ("in front"). Windows: `fgwin` ("below the shell", see there). Other systems: never (no line). The user's shell files are never read.
 - `tpgid`: the field after `tty_nr` (state ppid pgrp session tty_nr tpgid); the command name may hold spaces and parentheses, so fields are counted after the last `)`.
 - `is_claude_cmdline`: the command line is NUL-separated as `/proc/PID/cmdline`; Claude Code is a program named `claude` (the native build is a link named so) or a script of the npm package run under node.
+- Callers: the sidebar tick (Linux: the active shell tab every 2 s on the UI thread, a few `/proc` reads; Windows: `app_fg`), `convos::unintegrated_sessions` (`haetty sessions`, a process of its own, so it may wait for the snapshot).
 
+### `crates/haetty-gui/src/fgwalk.rs`
+
+The decision for Windows, pure and compiled on every platform (tests on Linux).
+
+- `Proc`: pid, parent pid, start time (`None` when the process could not be opened), full image path, command line (only read for a `node`).
+- `unintegrated_claude(procs, shell, proxy_dir, is_claude)`: the pid of the shallowest Claude Code below `shell`, or `None`. Walks down by parent pid, level by level, lowest pid first. A child that started before its parent is a recycled parent id and is left out with everything below it (both start times must be known to compare). A process whose image is in `proxy_dir` (haetty's own `claude.exe`, `<run folder>\bin`) is left out and nothing below it is looked at: the real claude it started is its child. `is_claude` is `settings::is_claude` on the image path; a `node` image counts when the first argument that is not a flag names `@anthropic-ai/claude-code` (`npm install -g @anthropic-ai/claude-code` does not). Paths compare case-insensitively with `/` as `\`.
+- `below(links, roots)`: the descendants of the roots from (pid, parent pid) pairs, the roots left out, a ring of parent ids ends. The Win32 half uses it so only those processes are opened.
+
+### `crates/haetty-gui/src/fgwin.rs`
+
+The Win32 half (Windows only, cross-compiled on Linux, never run there). `unintegrated_of(shells)` takes a Toolhelp snapshot (`CreateToolhelp32Snapshot`, 16-25 ms for about 400 processes when measured in PW3), keeps the shells' descendants (`below`), and for those only: `OpenProcess` with `PROCESS_QUERY_LIMITED_INFORMATION`, `GetProcessTimes` (start), `QueryFullProcessImageNameW` (image), and for a `node` image `NtQueryInformationProcess(ProcessCommandLineInformation)`, which the kernel answers without reading the other process's memory (the call `haetty-daemon`'s process list makes; Windows 8.1 and later). Every handle is closed by a guard on every path. A snapshot that fails gives `false` for every shell (shown as nothing). The proxy folder is the daemon's run folder's `bin` of this instance. A process that cannot be opened has no start time and no image, so it never counts. Not knowable: which process is in front; a descendant whose parent ended; a claude in another console window, in `wsl.exe` or over `ssh`; a claude of another haetty instance's proxy folder counts.
+
+### `crates/haetty-gui/src/font.rs`
 ### `crates/haetty-gui/src/font.rs`
 
 Font discovery and per-character face resolution.
