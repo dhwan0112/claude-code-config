@@ -62,10 +62,11 @@ if [ -n "$fresh_rev" ]; then
   code_fresh=$(code_of "$fresh_full")
 fi
 store=${HAETTY_CHECK_STORE:-$HAETTY_WORK/check-store}
+result_version=1
 use_store=1
 store_tools=$(printf '%s\n' "$(rustc -V 2>&1 && echo ok)" "$(cargo -V 2>&1 && echo ok)" "$(zig version 2>&1 && echo ok)")
 [ "$(printf '%s\n' "$store_tools" | grep -c '^ok$')" = 3 ] || { use_store=0; echo "note: a toolchain version could not be read: the result store is not used"; }
-store_base=$(printf '%s\n' "$store_tools" "check-range=$(sha256sum < "$here/check-range.sh")" "judge=$(sha256sum < "$here/known-gate-judge.sh")" "guard=$(sha256sum < "$here/../scripts/test-guard.sh")" "windows=$windows test=$test" "host=$(hostname)")
+store_base=$(printf '%s\n' "$store_tools" "result-version=$result_version" "windows=$windows test=$test" "host=$(hostname)")
 store_key() { printf '%s\ncode=%s\n' "$store_base" "$1" | sha256sum | cut -d' ' -f1; }
 store_load() {
   local f=$store/$1 line n=0 hdr=0 key='' sc='' sd='' steps=x broken=x failed=x

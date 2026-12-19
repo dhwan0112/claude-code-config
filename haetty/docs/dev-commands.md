@@ -309,7 +309,7 @@ is how rendering can be checked without a screen capture.
 
 `tools/check-range.sh` keeps each code state's result in `$HAETTY_CHECK_STORE`, else `$HAETTY_WORK/check-store` (on
 kramers `~/m4/check-store`; outside the repository, one file per key, nothing else reads it). Every run writes it
-(`tools/stage/push.sh` too), a later run on the same machine with the same toolchain, scripts and options reuses a
+(`tools/stage/push.sh` too), a later run on the same machine with the same toolchain, result version (`result_version` in the script) and options reuses a
 pass (`PASS (stored: …)`, and `N from the store` in the total); a fail is always built again. To see what is stored:
 `grep -h '^commit=' ~/m4/check-store/*`; to clear it: `rm -r ~/m4/check-store` (the next run builds everything).
 `--fresh COMMIT` skips it for that commit's code state (the candidate check gives its commit); `--known-at COMMIT`

@@ -225,6 +225,12 @@ with the windows.
     (`git rev-parse --local-env-vars`), `HAETTY_PROJ`, `HAETTY_HEAVY_SLOT` and `HAETTY_GATE_INNER` before the guard
     starts: a caller's `GIT_DIR` or `GIT_WORK_TREE` made all of `check-waits` and `check-comments` fail, and
     `GIT_OBJECT_DIRECTORY` broke `hooks` and `gate-summary` too.
+  - **The result store's key no longer holds the hashes of `tools/check-range.sh`, `known-gate-judge.sh` and
+    `scripts/test-guard.sh`** (the person, 2026-12-19: "간소화"): any edit of those scripts threw every stored result
+    away, and the 0.11.0 candidate check built 128 commits again. The key holds a result version
+    (`result_version` in `tools/check-range.sh`) instead, which is raised by hand when what a commit is checked for
+    changes (`docs/code/tools.md`). Stores made before this change simply miss, once. Record:
+    `docs/history/2026-12-19-candidate-check-tip-only.md`.
 
 **Windows: verified:** on Windows 11, by the Windows PC and since 0.10.0 only, in the branches merged into `main`:
 - the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on `windows/2026-12-17-install`, and one wait of

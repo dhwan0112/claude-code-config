@@ -133,11 +133,12 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    `check-range.sh` beside it differ from the commit's (RULES #173), and it
    gives check-range the commit's own list. check-range reuses a commit's
    stored pass (`$HAETTY_WORK/check-store`, written by every check-range run,
-   the push's too) when code, toolchain, the three scripts, options and
+   the push's too) when code, toolchain, result version, options and
    machine match; the tagged commit's code state is always built fresh
-   (RULES #174). Changing `tools/check-range.sh`, `known-gate-judge.sh` or
-   `scripts/test-guard.sh` makes every stored result a miss: do it before the
-   pushes of a release, not between them and the check.
+   (RULES #174). Editing the three scripts no longer discards the store;
+   raising `result_version` in `tools/check-range.sh` (when what a commit is
+   checked for changes) does: do that before the pushes of a release, not
+   between them and the check.
 
    The results go into `HANDOFF.md` and the release's history record. The
    one-hour soak (`tools/overnight-soak-linux.sh night`) is not a tag

@@ -161,9 +161,18 @@ echo 'rustc 1.91.0' > "$bin/rustc.ver"; misses "a changed rustc version"
 echo 'cargo 1.91.0' > "$bin/cargo.ver"; misses "a changed cargo version"
 echo '0.16.0' > "$bin/zig.ver"; misses "a changed zig version"
 echo otherhost > "$bin/hostname.txt"; misses "another machine's name"
-echo ':' >> "$R/haetty/tools/check-range.sh"; misses "a changed check-range.sh"
-echo ':' >> "$R/haetty/tools/known-gate-judge.sh"; misses "a changed known-gate-judge.sh"
-echo ':' >> "$R/haetty/scripts/test-guard.sh"; misses "a changed test-guard.sh"
+hits() {
+  local what=$1
+  cr --no-windows "$RANGE"
+  ok "$(t "$(tests_run)" = 1 -a "$(tests_of "$k4")" = 1 -a "$(grep -c 'PASS (stored: checked ' "$out")" = 3)" "$what: still a hit, only the stored fail is built again (runs: $(tests_run))"
+  reset_tools
+}
+echo ':' >> "$R/haetty/tools/check-range.sh"; hits "an edited check-range.sh"
+echo ':' >> "$R/haetty/tools/known-gate-judge.sh"; hits "an edited known-gate-judge.sh"
+echo ':' >> "$R/haetty/scripts/test-guard.sh"; hits "an edited test-guard.sh"
+sed -i 's/^result_version=1$/result_version=2/' "$R/haetty/tools/check-range.sh"
+ok "$(t "$(grep -c '^result_version=2$' "$R/haetty/tools/check-range.sh")" = 1)" "the test raised the result version in its copy of check-range.sh"
+misses "a raised result version"
 cr --no-windows "$RANGE"
 ok "$(t "$(tests_run)" = 1)" "with everything back as it was the first results are hits again (runs: $(tests_run))"
 
