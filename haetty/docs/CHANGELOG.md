@@ -4,7 +4,8 @@
 
 **Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon
 and 0.11.0 windows and commands refuse each other with both versions, so update every machine that runs a remote
-daemon together with the windows. This is `main` as it was at `e08c9f7`, with nothing taken out. Stages: FL, R8, AD,
+daemon together with the windows. This is `main` as it was at `e08c9f7`, with nothing taken out, and what the first candidate check asked for
+(the release script and the tab test under "Tooling and tests", the candidate check of the last commit only). Stages: FL, R8, AD,
 D1, the pieces of P9, `haetty merge TASK`, FC, F, SC and NC's tools, and the Windows PC's work merged since 0.10.0
 (records in `docs/history/`, 2026-12-16 to 2026-12-19). `haetty --version` now prints the protocol, so a remote's
 build is judged at a glance.
