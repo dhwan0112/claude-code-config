@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.10.0: `remote install` to a Windows host says what holds (2026-12-19)
+
+- `haetty remote install HOST` to a Windows host (`uname` MINGW, MSYS, Cygwin, Windows) says
+  `HOST: a Windows host is reached by the bridge only: nothing is installed`; it said `a Windows remote: not yet (PW)`,
+  which read as if it were coming. The person decided on 2026-12-19 (C 7) that a Windows host stays bridge-only. The
+  refusal is as before (before the plan, nothing copied). Windows: unverified (the text is shared code, tested on Linux;
+  `scripts/e2e/remote-install.sh` has the line).
+
 ## After 0.10.0: `haetty merge TASK` (2026-12-19)
 
 - `haetty merge TASK` rebases a finished task's branch onto its base branch, runs the new setting `merge-gate` in the

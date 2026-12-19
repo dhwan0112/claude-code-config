@@ -726,6 +726,7 @@ The local side of `haetty bridge` (design/14 §14.4, stage R1): the `ssh` comman
 
 `haetty remote install HOST [--activate]` (stage R5, design/14 §14.8): copies this haetty's own release (its version and commit, the signed manifest checked here with the update's keys) into `~/.local/opt/haetty/<version>-<commit>/` of a host that has `ssh-host.HOST.daemon = yes`, and links `~/.local/bin/haetty` there when no haetty is linked yet or with `--activate`.
 
+- `refusal`: a host that is not Linux x86_64 is refused before the plan and nothing is copied; a Windows host (`uname` MINGW, MSYS, Cygwin, Windows) gets `HOST: a Windows host is reached by the bridge only: nothing is installed`.
 - Only on the person's Enter; no sudo; no daemon is stopped; nothing outside `~/.local/opt/haetty/` and that one link is touched.
 - The ssh runs are the person's own ssh (`hosts::config_args`, no `-o`). Their command lines, the files' bytes and any password are never printed or logged.
 - `TARGET` (`x86_64-linux`) is the only asset target copied. `refusal` says why a host is not installed to, from `uname -sm` (`parse_uname`).

@@ -35,7 +35,7 @@ pub fn parse_uname(out: &str) -> Uname {
 pub fn refusal(host: &str, u: &Uname) -> Option<String> {
     match u {
         Uname::LinuxX86 => None,
-        Uname::Windows => Some(format!("{host}: a Windows remote: not yet (PW)")),
+        Uname::Windows => Some(format!("{host}: a Windows host is reached by the bridge only: nothing is installed")),
         Uname::Other(s) if s.is_empty() => Some(format!("{host}: `uname -sm` printed nothing: nothing is installed")),
         Uname::Other(s) => Some(format!("{host}: {s}: only Linux x86_64 is installed")),
     }
@@ -585,7 +585,10 @@ mod tests {
     #[test]
     fn the_refusals_say_why() {
         assert_eq!(refusal("h", &Uname::LinuxX86), None);
-        assert_eq!(refusal("h", &Uname::Windows).unwrap(), "h: a Windows remote: not yet (PW)");
+        assert_eq!(
+            refusal("h", &Uname::Windows).unwrap(),
+            "h: a Windows host is reached by the bridge only: nothing is installed"
+        );
         let a = refusal("h", &parse_uname("Linux aarch64")).unwrap();
         assert!(a.contains("aarch64") && a.contains("only Linux x86_64"), "{a}");
         assert!(refusal("h", &parse_uname("")).unwrap().contains("printed nothing"));
