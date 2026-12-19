@@ -1,209 +1,49 @@
 # Changelog
 
-## After 0.10.0: `haetty merge TASK` (2026-12-19)
+## 0.11.0 (2026-12-19, candidate)
 
-- `haetty merge TASK` rebases a finished task's branch onto its base branch, runs the new setting `merge-gate` in the
-  task's worktree (a program and arguments, quoted like `worker-command`, no shell; empty runs nothing), and then
-  fast-forwards the base. A failed gate leaves the base where it was and says where the task's branch stands. A rebase
-  conflict is aborted and changes nothing. It refuses a dirty base checkout or task worktree, a worker that is still
-  running and an unknown task; it never pushes, forces, or deletes a branch or worktree. Windows: unverified (the
-  command is shared code and cross-compiled; its integration tests run on Unix only).
+**Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon
+and 0.11.0 windows and commands refuse each other with both versions, so update every machine that runs a remote
+daemon together with the windows. This is `main` as it was at `e08c9f7`, with nothing taken out. Stages: FL, R8, AD,
+D1, the pieces of P9, `haetty merge TASK`, FC, F, SC and NC's tools, and the Windows PC's work merged since 0.10.0
+(records in `docs/history/`, 2026-12-16 to 2026-12-19). `haetty --version` now prints the protocol, so a remote's
+build is judged at a glance.
 
-## After 0.10.0: Tailscale used by another Windows account (2026-12-19)
+**Not in this version.** Four branches of the Windows PC are pushed and not merged; their content goes to the next
+version:
+- `windows/2026-12-18-tn`: the tailnet listener and `haetty remote tailnet-setup` on Windows (LocalAPI over the named
+  pipe, `--uninstall`);
+- `windows/2026-12-19-sshlink`: one start lock, so that a program started beside a remote tab's `ssh.exe` no longer
+  holds its link open;
+- `windows/2026-12-19-choices`: copy-on-select to the clipboard on Windows, a tray balloon when the window is
+  unfocused, and the wording of `haetty remote install` to a Windows host (the bridge is the way);
+- `windows/2026-12-19-intoff`: `integration off` for a claude running under a shell tab on Windows.
 
-- The Hosts screen's tailscale line says `tailscale: in use by another account` when `tailscale status` fails with an
-  "in use by" error (tailscaled serves one Windows user at a time); it said "service not running" and a start command
-  that cannot help. Any other failure reads as before. It is a DESIGN section 2 change, approved by the person on
-  2026-12-19; no reference frame changes. Windows: unverified (the test uses a fake `tailscale.exe`, cross-compiled only).
+**New: the Fleet screen** (FL, 2026-12-16).
+- **The screen:** Ctrl+Shift+F or the palette's "Fleet". One list for this machine, every host with
+  `ssh-host.NAME.daemon = yes` and the SSH tabs of hosts without the daemon: each session or worker with its state,
+  title, why it is blocked, the first line of its question and, once read, its process count.
+- **"Waiting for you":** the top line names the machine and the tab of whatever asks (a permission question, an ask
+  addressed to you) or needs review; Enter goes there, `w` moves to the next. A machine that is not connected shows
+  its last list with `as of HH:MM UTC` and does not make you wait.
+- **Reads only while open:** every 2 s, one question at a time for each machine, at most 200 rows for each; closed, it
+  asks nothing. It never opens a connection. No new message in the protocol (still 29 then).
+- **`haetty fleet [--json]` and the MCP tool `fleet`** (read only): the same rows, observable tabs only, no command
+  lines. Other machines come from the last list the window got, with `as_of`; the window keeps them in
+  `fleet-on-HOST.json` in its state folder.
 
-## After 0.10.0: the Windows choices are decided, README says what stays (2026-12-19)
+**New: messages between machines** (R8, protocol 30; design/16 §16.2, decisions 22 to 24).
+- `haetty send HOST:TAB TEXT` and `haetty ask [--to HOST:TAB]` go through the window's ssh link, in both directions;
+  with no window holding the link the answer is `HOST: not connected (no window holds its link)`. `haetty task new
+  --host` and `handoff --host` give the worker `HAETTY_COORDINATOR=MACHINE:SESSION`.
+- Off for every pair until `ssh-host.NAME.messages = receive | send | both`; `machine-name` names this machine to the
+  others. The receiver limits what comes in: 30 an hour, 16 KiB, depth 3, the per-host stop, and
+  `ssh-host.NAME.messages-bypass = yes` for a session that runs without permission questions.
+- A message from another machine is pasted behind `[haetty: message from pauli:t3, 2.1 KiB, reply with haetty send
+  pauli:t3]`; the sidebar Log says `message from pauli:t3 · 2.1 KiB`; the palette has "Stop messages from HOST" and
+  "Receive messages from HOST". A held message waits for the turn, also while a permission question is open.
 
-- Documents only; no code changed. The person decided the eight Windows choices as recommended
-  (`docs/history/2026-12-19-decisions.md`): a Windows host stays bridge-only for `remote install`, the integrated look
-  stays Linux only, `haetty remote check` keeps not asking a passphrase, a password or a host key where haetty has no
-  console, and README now says the first and the last in plain words. The other choices (copy-on-select to the clipboard,
-  `integration off`, a tray balloon, shell integration for PowerShell and cmd) are lines of
-  `docs/history/2026-12-17-windows-left.md` section A, not built. Windows: unaffected.
-
-## After 0.10.0: `haetty --version` prints the protocol (2026-12-19)
-
-- `haetty 0.10.0 (commit C, built D, protocol 31, instance stable)`: a remote's build can be judged at a glance (the
-  version number does not tell the protocol). The instance is still the last item, so the stable installer's check, the
-  remote version check and the dispatch probe read the line as before; `fleet --json --self`'s `version` string carries
-  the same text. `status` is unchanged. Windows: unverified here (the line is built by shared code; cross-compiled
-  only).
-
-## After 0.10.0: a format-on-save is not a person's edit (2026-12-19)
-
-- The lesson signal "the person changed Claude's line" no longer fires when the file differs from Claude's text only in
-  trailing whitespace (spaces, tabs, `\r` at a line's end, empty lines at the file's end). A real edit still counts, with
-  or without whitespace changes beside it. No change to the look. Windows: unverified (the test is platform-neutral).
-
-## After 0.10.0: checks the gate and the stage scripts lacked (2026-12-19)
-
-- The Linux test guard's self-test shows that a file with several hard links counts once against
-  `HAETTY_TEST_TMP_MAX_MB` and that a copy counts again (RULES #138). The guard itself did not change: `du` has always
-  counted a file once, and the Windows guard counts by file id since `37be45f`. Tests only. Windows: unaffected.
-- The gate checks that the hook code stays plain (RULES #12): `tools/check-hook-deps.sh` fails on `jq`, `flock` or a cache
-  file or folder in `crates/haetty-cc/src/`; it passes on the sources as they are. Tools only. Windows: unaffected.
-- The gate's self-test loop now also runs `tools/test-check-test-portability.sh` and `tools/test-check-frames.sh`
-  (RULES #140 to #142); both unset the inherited `GIT_*`, `HAETTY_*` run and limit variables at their top. The Linux gate
-  has no step for `tools/check-frames.sh`: the cargo test `reftest::every_scene_has_a_windows_frame_or_a_line_in_pw` is
-  the same rule, and `tools\gate.ps1` runs the script because that test is Unix only. No reference frame changed.
-- `tools/release.sh` refuses, before it builds or creates anything, a version whose CHANGELOG section has no
-  "Windows: verified / unverified / known problems" line (RULES #46); the candidate check's dry run stops on it too.
-  Every release section since 0.3.2 has the line. `tools/test-release.sh` (11 cases, a stub `cargo`) is in the gate.
-- `tools/stage/msg-check.sh` (the stage commit and the `commit-msg` hook) checks an issue stage's commit: on a branch
-  `haetty/issue-N` the message must end with `Fixes #N` and the top section of `docs/CHANGELOG.md` must have a line
-  with `(#N)` (RULES #119, #120). The signal is the branch name that `stage.sh start issue-N` already makes; other
-  branches are not checked.
-- The self-tests of `check-waits`, `check-comments`, `hooks` and `gate-summary` unset the inherited `GIT_*` variables
-  (`git rev-parse --local-env-vars`), `HAETTY_PROJ`, `HAETTY_HEAVY_SLOT` and `HAETTY_GATE_INNER` before the guard
-  starts: a caller's `GIT_DIR` or `GIT_WORK_TREE` made all of `check-waits` and `check-comments` fail, and
-  `GIT_OBJECT_DIRECTORY` broke `hooks` and `gate-summary` too. Tests only.
-
-## After 0.10.0: the timing tests stop failing under load (2026-12-18)
-
-- Tests and the testkit only; no change to the program. `haetty_testkit::wait_for` / `wait_until` wait for an event with a
-  long limit and write the time waited to the test's output. The re-attach test no longer relies on how fast a shell
-  loop prints (it failed 96 of 96 runs at load 60 to 90 and passes now), the tailnet tests take their port with a
-  reservation on `127.0.0.77` instead of bind-and-drop and ask again when the daemon's four admission slots are busy, and
-  about 60 five to fifteen second limits on events are 30 s. The latency budget of the hook (250 ms) is left as it is.
-  Windows: unaffected (the changed waits compile for it, clippy 0; not run there). Record:
-  `docs/history/2026-12-18-f-timing-tests.md`.
-
-## After 0.10.0: R6's named-pipe endpoint was already there (2026-12-18)
-
-- No code changed. The relay and the `attach` example already speak to the daemon over its named pipe on Windows (PW6,
-  `bridge-measure.ps1`); the old "needs a named-pipe endpoint" item is closed in the records. Windows: unverified here
-  (cross-compiled only). Record: `docs/history/2026-12-18-windows-r6-pipe.md`.
-
-## After 0.10.0: false slow_input samples, the palette's Close tab (2026-12-18)
-
-- The key to screen clock no longer starts from a key release or a modifier (the window forwards a release after every
-  press, and nothing answers it): an idle tab logged `slow_input` of 16 and 38 seconds, and the next real key was
-  measured from the stale start. A clock older than 2 s gives no sample, no `slow_input` and no count in the
-  per-session summary; a key after it restarts the clock. The 16 ms budget and real slow samples are unchanged.
-- The palette's Close tab on a tab with a running program shows its own hint, "Close tab again, or Ctrl+Shift+W,
-  closes this tab" (the key route keeps "Ctrl+Shift+W again closes this tab"); running the entry again within 3 s closes,
-  as the key does. A running tab never closes on one action. No reference frame shows either hint.
-  `scripts/e2e/regression.sh` covers both Enters.
-
-## After 0.10.0: U13, the update's self-check and "Text file busy" (2026-12-18)
-
-- `haetty-update`: the self-check of a new version (`flow::self_check`, `--version` of the probe or the new version
-  folder) tries the start up to 8 times, 50 ms apart, when the start is refused with "Text file busy" (os error 26,
-  `ErrorKind::ExecutableFileBusy`; another thread's fork held the file open for writing). No other error is retried;
-  the message "the new version does not start: ..." is unchanged. What the update verifies is not changed. Record:
-  `docs/history/2026-12-18-update-busy.md`.
-
-## After 0.10.0: P9, the dev scripts' output (2026-12-18)
-
-Tooling only; no change to the program.
-- `scripts/gate.sh` keeps its whole output in `$HAETTY_TEST_TMP/gate-last.log` and prints a summary. A passing run of
-  2026-12-18 printed 112 lines, 8415 bytes; it now prints 7 lines, 491 bytes. A failing step is shown with its first
-  lines and its `GATE STEP FAILED` line; `GATE fail=N` is still the last line. `HAETTY_GATE_VERBOSE=1` prints
-  everything. New `tools/gate-summary.sh` and its self-test `tools/test-gate-summary.sh` (in the gate).
-- `tools/stage/c.sh` shows the gate's summary (a passing gate: 8 lines instead of 25) and leaves `gate-last.log` to the
-  gate.
-- `tools/check-range.sh`: a failing fmt or clippy step names its saved output, as a failing test did.
-- Not changed: the polling loops in the scripts (shell, silent, no binary needed), the e2e scripts' `sleep`s and
-  `tools/gate.ps1`. See `docs/history/2026-12-18-token-tools.md`.
-
-## After 0.10.0: FC, a faster candidate check (2026-12-18)
-
-Tooling only; no change to the program.
-- `tools/candidate-check.sh` judges a commit with that commit's own scripts: it refuses to start (exit 2) when
-  `tools/known-gate-failures`, `known-gate-judge.sh` or `check-range.sh` beside it differ from the candidate's, runs every
-  step in the tree it checks (it used to run in `$HAETTY_PROJ`, the main checkout or the `current-wt` folder), and gives
-  check-range `--known-at COMMIT --fresh COMMIT`. This ends the mistake of 0.10.0's seventh check (RULES #173).
-- `tools/check-range.sh` has a result store (`$HAETTY_WORK/check-store`): a commit whose code state, toolchain, scripts,
-  options and machine match a stored pass is not built again (`PASS (stored: …)`); a stored fail is never believed, and
-  `--fresh COMMIT` builds that commit's code state although it is stored. A change of the known list re-judges stored
-  results instead of rebuilding them (RULES #174). New options `--known-at COMMIT` and `--fresh COMMIT`.
-- New self-test `tools/test-check-range-store.sh` (in the gate); `tools/test-candidate-check.sh` reproduces the
-  2026-12-16 mistake (also under hostile `HAETTY_PROJ` and git variables). Not done: step F (the timing tests), which is Rust.
-- Tests: `haetty_testkit::executable_script` makes a test's fake program without this process holding it open for writing; the
-  flake "Text file busy" (ETXTBSY) in `hosts::tests` and sibling tests is gone. Windows: unaffected.
-- Windows: unaffected (shell tooling, Linux only).
-
-## After 0.10.0: D1, tasks made from outside (2026-12-17)
-
-**Protocol 31.** Update every machine that runs a remote daemon together with the windows.
-- `haetty mcp --tasks NAME` adds the tool `task_new { repo, brief, model? }`: the same worktree task as `haetty task new`,
-  only for repositories in the new setting `mcp-task-repos`, at most 3 open at a time, a brief of at most 16 KiB, the
-  record saying `by=NAME`. Without the flag the tool does not exist.
-- The worker starts held: no `claude` runs until your click on the Workers line `held · by NAME · click to start`
-  (dim, before the outside title) or Enter on it. `mcp-task-start = at-once` starts it from your window without the
-  click, but only for the plain `claude` with no permission option on its command line; a permission default in
-  Claude Code's own settings is not seen, so with one `at-once` runs an outside brief without questions.
-- `haetty mcp --tasks` refuses a brief with control characters, gives one refusal text for every repository it will
-  not take, counts and numbers tasks under one lock file, and is not served when an ssh login moved its settings.
-- New daemon messages `CreateHeld` and `StartHeld`; a new connection role for the task tool that can only create a held
-  session (with the daemon's own environment); starting needs the person's own connection.
-- Windows: unverified (the e2e `held.sh`, the Workers line and the unix-only tests are on the PW list).
-## After 0.10.0: the Windows catch-up of 2026-12-18 (parity)
-
-- **A Windows host now reports its load and available memory to a choosing haetty** (`haetty fleet --self`, AD).
-  The load is the number of busy CPUs over one second (Windows has no load average; two `GetSystemTimes` readings),
-  the memory is the available physical memory. Before, both were unknown and a Windows host ranked after every host
-  of equal workers. `haetty fleet --self` on Windows takes one second longer.
-- Windows reference frames of R8, AD and P9 (`message-log-remote`, `palette-message-hosts`, `dispatch-log`,
-  `dispatch-palette`, `fleet-not-now`, `sidebar-narrow`).
-- Windows end-to-end: `dispatch.ps1`, the twin of `dispatch.sh` (choosing a host through a real sshd on Windows,
-  the probe through `ssh.exe -oBatchMode=yes`), and `remote-messages.ps1`, the twin of `remote-messages.sh`.
-- Tests: R8's stops file is replaced in place, and the Windows machine name is the computer's name in lower case; a
-  2.1 KiB remote message gets 20 s in `tests/messages.rs` (5 s ran out on a loaded Windows machine).
-- Windows: verified on Windows 11: the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on
-  `windows/2026-12-17-install`, and the one wait above), `dispatch.ps1` 37 of 37, the new tests. Unverified:
-  `remote-messages.ps1` (not yet run in a window). Known problems: the git hooks wait forever in Git Bash (no
-  `flock`); kramers commits the fix on `windows/2026-12-18-hooks`. Record: `docs/history/2026-12-18-parity.md`.
-
-## After 0.10.0: the Windows icon's black background (2026-12-17)
-
-- **Windows only:** the icon of `haetty.exe` and its window has a black background (`#000000`, was `#23140E`); the
-  bar, the `>` and the underscore are as before. Linux's icon is unchanged. Windows: unverified (the `.ico` was built
-  on kramers and its eight entries read back; not looked at on a Windows desktop).
-
-## After 0.10.0: the first Windows install's defects (2026-12-17)
-
-- **haetty's `--settings` now comes before Claude Code's other arguments** (Windows and Linux). Claude Code 2.1.351
-  refuses a `--settings` after a prompt, so `claude "a prompt"` typed in a haetty tab, and every orchestrator worker,
-  did not start. A `--` of the user's and what follows it stay last (before, haetty's `--settings` went after it and
-  was read as text). The user's own `--settings` is still merged.
-- **Windows: the sidebar no longer says "claude: haetty-headless.exe is missing" while the proxy works.** It now
-  looks at the daemon's proxy folder instead of beside the window's own program.
-- **Windows: a window started in the system folder opens its first tab in the home folder** (`%USERPROFILE%`), not
-  `C:\Windows\System32`.
-- **A tab's `PATH` gets each entry once, in its first place** (Windows: without ASCII case and a trailing `\`).
-- **Windows: the Start menu shortcut carries the window's AppUserModelID** (`install-stable.ps1`), so the taskbar and
-  Start tie a haetty window to the shortcut and not to another program they saw with the same id.
-- Windows: verified by unit and integration tests on the Windows PC; not in a window. Linux: unverified (kramers'
-  merge). Record: `docs/history/2026-12-17-windows-install.md`.
-
-## After 0.10.0: P9 (2026-12-16)
-
-- **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while
-  text is selected clears the selection and also reaches the program, so one press stops Claude Code. A live setting,
-  also in the settings panel and as `--selection-esc`.
-- **A dim mark when the sidebar cannot dock** (DESIGN §2 change, approved in PQ). With the sidebar set to dock but the
-  window narrower than `sidebar-min-cols` (121 columns), a Claude Code tab's status row shows a dim `▐` beside the
-  settings button, so a sidebar that only opens over the terminal is not mistaken for a missing one. It depends only
-  on the window width and the settings; reference frame `sidebar-narrow`.
-- **Not user-visible yet: the helper behind `haetty merge TASK`** (C11): rebase the task branch onto its base, an
-  optional gate, then a fast-forward of the base. It never pushes and stops with one line on a conflict. It is not in
-  the command table until the gate's name is decided.
-
-## After 0.10.0: Windows fixes from kramers (2026-12-17)
-
-- **A leading UTF-8 byte order mark in a hook or status-line payload is accepted** (Windows PowerShell 5.1 writes one).
-  `Json::parse` skips one leading U+FEFF, so the daemon no longer drops such a payload as "not JSON".
-- **`Client::disconnect()` alone now ends the connection on Windows.** It replaces the client's writer stream with a
-  closed one, so the pipe handle is closed once the reader thread has ended (before, the writer kept it open until
-  the client was dropped).
-- Windows: unverified (cross-compiled only). Record: `docs/history/2026-12-17-windows-kr.md`.
-## After 0.10.0: AD, choosing the machine for a task (2026-12-16)
-
+**New: choosing the machine for a task** (AD, 2026-12-16; no new message, protocol still 30).
 - **`haetty task new --host any:pauli,dirac`** and the same on `handoff`: haetty asks each listed host (one
   `ssh -oBatchMode=yes` each, one after another, 8 s to connect), chooses by a fixed rule (fewest running workers,
   then load per CPU with memory under 1 GiB counting as full, then `ssh-host.NAME.priority`, then the name) and starts
@@ -218,60 +58,227 @@ Tooling only; no change to the program.
 - **"Not now":** a worker a dispatch started that sends no report for 10 minutes puts a mark on its host (judged at the
   next choice and while the Fleet screen is open, never in the background). Only you lift it: the palette's "Dispatch to
   HOST again" or `haetty hosts --dispatch-again HOST`. `haetty hosts` lists the daemon hosts and their marks.
-- **Fleet screen:** a marked host shows `pauli: not now (a worker did not start: t7)` after its heading, dim; `haetty fleet` prints it and `fleet --json` has `not_now` for each host.
-- **Sidebar Log:** a start from a tab leaves one line, `chose pauli: 1 worker, load 0.2`.
+- **Fleet screen and sidebar Log:** a marked host shows `pauli: not now (a worker did not start: t7)` after its
+  heading, dim; `haetty fleet` prints it and `fleet --json` has `not_now` for each host. A start from a tab leaves one
+  line in the Log, `chose pauli: 1 worker, load 0.2`.
 - **`haetty fleet --self`** prints this machine's load, CPUs, available memory and tasks (what a choosing haetty reads).
-  No new message in the protocol (still 30). Windows: unverified; its load and memory are unknown, so a Windows host
-  ranks after Linux hosts of equal workers.
 
-## After 0.10.0: R8
+**New: tasks made from outside** (D1, 2026-12-17, protocol 31). Update every machine that runs a remote daemon together
+with the windows.
+- `haetty mcp --tasks NAME` adds the tool `task_new { repo, brief, model? }`: the same worktree task as `haetty task new`,
+  only for repositories in the new setting `mcp-task-repos`, at most 3 open at a time, a brief of at most 16 KiB, the
+  record saying `by=NAME`. Without the flag the tool does not exist.
+- The worker starts held: no `claude` runs until your click on the Workers line `held · by NAME · click to start`
+  (dim, before the outside title) or Enter on it. `mcp-task-start = at-once` starts it from your window without the
+  click, but only for the plain `claude` with no permission option on its command line; a permission default in
+  Claude Code's own settings is not seen, so with one `at-once` runs an outside brief without questions.
+- `haetty mcp --tasks` refuses a brief with control characters, gives one refusal text for every repository it will
+  not take, counts and numbers tasks under one lock file, and is not served when an ssh login moved its settings.
+- New daemon messages `CreateHeld` and `StartHeld`; a new connection role for the task tool that can only create a held
+  session (with the daemon's own environment); starting needs the person's own connection.
 
-**Protocol 30.** Messages between machines (design/16 §16.2, decisions 22 to 24): update every machine that runs a
-remote daemon together with the windows.
-- `haetty send HOST:TAB TEXT` and `haetty ask [--to HOST:TAB]` go through the window's ssh link, in both directions;
-  with no window holding the link the answer is `HOST: not connected (no window holds its link)`. `haetty task new
-  --host` and `handoff --host` give the worker `HAETTY_COORDINATOR=MACHINE:SESSION`.
-- Off for every pair until `ssh-host.NAME.messages = receive | send | both`; `machine-name` names this machine to the
-  others. The receiver limits what comes in: 30 an hour, 16 KiB, depth 3, the per-host stop, and
-  `ssh-host.NAME.messages-bypass = yes` for a session that runs without permission questions.
-- A message from another machine is pasted behind `[haetty: message from pauli:t3, 2.1 KiB, reply with haetty send
-  pauli:t3]`; the sidebar Log says `message from pauli:t3 · 2.1 KiB`; the palette has "Stop messages from HOST" and
-  "Receive messages from HOST". A held message waits for the turn, also while a permission question is open.
-- Windows: unverified (the relay over named pipes and a PowerShell e2e: PW).
+**New: `haetty merge TASK`** (2026-12-19).
+- It rebases a finished task's branch onto its base branch, runs the new setting `merge-gate` in the task's worktree (a
+  program and arguments, quoted like `worker-command`, no shell; empty runs nothing), and then fast-forwards the base. A
+  failed gate leaves the base where it was and says where the task's branch stands. A rebase conflict is aborted and
+  changes nothing. It refuses a dirty base checkout or task worktree, a worker that is still running and an unknown
+  task; it never pushes, forces, or deletes a branch or worktree.
+- Its helper (P9's C11, 2026-12-16) was in the tree first, not in the command table until the gate's name was decided.
 
-## After 0.10.0: FL, the Fleet screen (2026-12-16)
+**P9** (2026-12-16).
+- **`selection-esc = clear | clear-and-send`** (default `clear`, unchanged). With `clear-and-send` an Esc pressed while
+  text is selected clears the selection and also reaches the program, so one press stops Claude Code. A live setting,
+  also in the settings panel and as `--selection-esc`.
+- **A dim mark when the sidebar cannot dock** (DESIGN §2 change, approved in PQ). With the sidebar set to dock but the
+  window narrower than `sidebar-min-cols` (121 columns), a Claude Code tab's status row shows a dim `▐` beside the
+  settings button, so a sidebar that only opens over the terminal is not mistaken for a missing one. It depends only
+  on the window width and the settings; reference frame `sidebar-narrow`.
 
-- **The Fleet screen** (Ctrl+Shift+F or the palette's "Fleet"). One list for this machine, every host with
-  `ssh-host.NAME.daemon = yes` and the SSH tabs of hosts without the daemon: each session or worker with its state,
-  title, why it is blocked, the first line of its question and, once read, its process count.
-- **"Waiting for you":** the top line names the machine and the tab of whatever asks (a permission question, an ask
-  addressed to you) or needs review; Enter goes there, `w` moves to the next. A machine that is not connected shows
-  its last list with `as of HH:MM UTC` and does not make you wait.
-- **Reads only while open:** every 2 s, one question at a time for each machine, at most 200 rows for each; closed, it
-  asks nothing. It never opens a connection. No new message in the protocol (still 29).
-- **`haetty fleet [--json]` and the MCP tool `fleet`** (read only): the same rows, observable tabs only, no command
-  lines. Other machines come from the last list the window got, with `as_of`; the window keeps them in
-  `fleet-on-HOST.json` in its state folder.
-- Windows: checked in a window on 2026-12-17 (PW6, `docs/history/2026-12-17-pw6.md`): `fleet.ps1` (32 of 32, a
-  remote over the test sshd) and the four `fleet-*` reference frames. The same run checked 0.10.0's Windows items
-  that were unverified: the window halves of `ssh.ps1`, `tailscale.ps1` (OSC 7501 marks through ConPTY) and
-  `remote.ps1`, TM's Processes screen (`processes.ps1`), `update.ps1`, the fake Claude Code runs and the new
-  reference frames. Still unverified on Windows: real devices and a real Claude Code, R7's `--host` against a Linux
-  remote, the one-hour soak, a display scale other than 100 %.
+**Fixes.**
+- **haetty's `--settings` now comes before Claude Code's other arguments** (Windows and Linux). Claude Code 2.1.351
+  refuses a `--settings` after a prompt, so `claude "a prompt"` typed in a haetty tab, and every orchestrator worker,
+  did not start. A `--` of the user's and what follows it stay last (before, haetty's `--settings` went after it and
+  was read as text). The user's own `--settings` is still merged.
+- **A tab's `PATH` gets each entry once, in its first place** (Windows: without ASCII case and a trailing `\`).
+- **The key to screen clock no longer starts from a key release or a modifier** (the window forwards a release after
+  every press, and nothing answers it): an idle tab logged `slow_input` of 16 and 38 seconds, and the next real key was
+  measured from the stale start. A clock older than 2 s gives no sample, no `slow_input` and no count in the
+  per-session summary; a key after it restarts the clock. The 16 ms budget and real slow samples are unchanged.
+- **The palette's Close tab** on a tab with a running program shows its own hint, "Close tab again, or Ctrl+Shift+W,
+  closes this tab" (the key route keeps "Ctrl+Shift+W again closes this tab"); running the entry again within 3 s closes,
+  as the key does. A running tab never closes on one action. No reference frame shows either hint.
+  `scripts/e2e/regression.sh` covers both Enters.
+- **A format-on-save is not a person's edit:** the lesson signal "the person changed Claude's line" no longer fires when
+  the file differs from Claude's text only in trailing whitespace (spaces, tabs, `\r` at a line's end, empty lines at
+  the file's end). A real edit still counts, with or without whitespace changes beside it. No change to the look.
+- **The Hosts screen's tailscale line** says `tailscale: in use by another account` when `tailscale status` fails with
+  an "in use by" error (tailscaled serves one Windows user at a time); it said "service not running" and a start
+  command that cannot help. Any other failure reads as before. It is a DESIGN section 2 change, approved by the person
+  on 2026-12-19; no reference frame changes.
+- **The update's self-check** (`haetty-update`, `flow::self_check`, `--version` of the probe or the new version folder)
+  tries the start up to 8 times, 50 ms apart, when the start is refused with "Text file busy" (os error 26,
+  `ErrorKind::ExecutableFileBusy`; another thread's fork held the file open for writing) (U13). No other error is
+  retried; the message "the new version does not start: ..." is unchanged. What the update verifies is not changed.
+- **A leading UTF-8 byte order mark in a hook or status-line payload is accepted** (Windows PowerShell 5.1 writes one):
+  `Json::parse` skips one leading U+FEFF, so the daemon no longer drops such a payload as "not JSON".
+- **`Client::disconnect()` alone now ends the connection on Windows.** It replaces the client's writer stream with a
+  closed one, so the pipe handle is closed once the reader thread has ended (before, the writer kept it open until
+  the client was dropped).
+- **`haetty --version` prints the protocol:** `haetty 0.11.0 (commit C, built D, protocol 31, instance stable)`. The
+  instance is still the last item, so the stable installer's check, the remote version check and the dispatch probe
+  read the line as before; `fleet --json --self`'s `version` string carries the same text. `status` is unchanged.
 
-## After 0.10.0: Windows catch-up (2026-12-17, branch `windows/2026-12-17-wc`)
+**On Windows** (the Windows PC's branches merged since 0.10.0; records `docs/history/2026-12-17-pw6.md`,
+`2026-12-17-windows-install.md`, `2026-12-17-windows-kr.md`, `2026-12-18-parity.md`).
+- **The first install's defects:**
+  - the sidebar no longer says "claude: haetty-headless.exe is missing" while the proxy works: it now looks at the
+    daemon's proxy folder instead of beside the window's own program;
+  - a window started in the system folder opens its first tab in the home folder (`%USERPROFILE%`), not
+    `C:\Windows\System32`;
+  - the Start menu shortcut carries the window's AppUserModelID (`install-stable.ps1`), so the taskbar and Start tie a
+    haetty window to the shortcut and not to another program they saw with the same id.
+- **The icon** of `haetty.exe` and its window has a black background (`#000000`, was `#23140E`); the bar, the `>` and
+  the underscore are as before. Linux's icon is unchanged.
+- **Processes show command lines.** The Processes screen and `haetty ps` give a window that controls the tab each
+  process's command line, as on Linux (cut at 4096 characters; never to an observing client, never logged). Until now
+  Windows showed the name only.
+- **`haetty wait pid` holds the process from the start of the wait**, so a process ID reused during the wait no longer
+  makes it run to its timeout. The same holds for the updater's wait for the old daemon. A process that may not be
+  opened (another user's, an elevated one) is still looked up by ID (README "Known limits"). Linux: unchanged in
+  behaviour (`PidWatch` falls back to the old check).
+- **A Windows host reports its load and available memory to a choosing haetty** (`haetty fleet --self`, AD). The load
+  is the number of busy CPUs over one second (Windows has no load average; two `GetSystemTimes` readings), the memory
+  is the available physical memory. Before, both were unknown and a Windows host ranked after every host of equal
+  workers. `haetty fleet --self` on Windows takes one second longer.
+- **Reference frames and scripts:** the fourteen frames Windows lacked (PW6) and, for R8, AD, P9 and D1,
+  `message-log-remote`, `palette-message-hosts`, `dispatch-log`, `dispatch-palette`, `fleet-not-now`, `sidebar-narrow`
+  and `workers-held`; the twins `processes`, `fleet`, `links`, `themes`, `remap`, `leftovers` and `bridge-measure`
+  (PW6), `dispatch.ps1` (choosing a host through a real sshd on Windows, the probe through `ssh.exe -oBatchMode=yes`)
+  and `remote-messages.ps1`. Tests that ran on Unix only now also run on Windows: `haetty wait` for an event,
+  `haetty mcp install`, and the process list (`tests/procs_windows.rs`). R8's stops file is replaced in place, the
+  Windows machine name is the computer's name in lower case, and a 2.1 KiB remote message gets 20 s in
+  `tests/messages.rs` (5 s ran out on a loaded Windows machine).
+- **R6's named-pipe endpoint was already there:** the relay and the `attach` example already speak to the daemon over
+  its named pipe on Windows (PW6, `bridge-measure.ps1`); the old "needs a named-pipe endpoint" item is closed in the
+  records (`docs/history/2026-12-18-windows-r6-pipe.md`). On Windows the bridge adds 0.1 ms, the delay target held at
+  20, 40 and 80 ms and missed at 10 ms in one of two passes; the idle loads match Linux (decision 19 holds).
+- **The Windows choices are decided** (`docs/history/2026-12-19-decisions.md`; documents only, no code changed): a
+  Windows host stays bridge-only for `remote install`, the integrated look stays Linux only, `haetty remote check`
+  keeps not asking a passphrase, a password or a host key where haetty has no console, and README now says the first
+  and the last in plain words. The other choices (copy-on-select to the clipboard, `integration off`, a tray balloon,
+  shell integration for PowerShell and cmd) are lines of `docs/history/2026-12-17-windows-left.md` section A; the first
+  three are on the branches named under "Not in this version", the shell integration is not built.
+- **The git hooks run in Git Bash** (tools only): `tools/heavy.sh` takes a Windows slot through `heavy.ps1` where `flock`
+  is missing, and `cargo-checks.sh` builds for the gnu target there; a commit no longer waits forever in pre-commit.
 
-The Windows PC's session compared Windows with Linux and caught up what it could
-(`docs/history/2026-12-17-pw6.md`, "Windows against Linux").
-- **Processes on Windows show command lines.** The Processes screen and `haetty ps` give a window that controls the
-  tab each process's command line, as on Linux (cut at 4096 characters; never to an observing client, never logged).
-  Until now Windows showed the name only.
-- **`haetty wait pid` on Windows holds the process from the start of the wait**, so a process ID reused during the
-  wait no longer makes it run to its timeout. The same holds for the updater's wait for the old daemon. A process
-  that may not be opened (another user's, an elevated one) is still looked up by ID (README "Known limits").
-- Tests that ran on Unix only now also run on Windows: `haetty wait` for an event, `haetty mcp install`, and the
-  process list (`tests/procs_windows.rs`, the twin of `tests/procs.rs`).
-- Linux: unchanged in behaviour (`PidWatch` falls back to the old check).
+**Tooling and tests** (no change to the program).
+- **Timing tests:** `haetty_testkit::wait_for` / `wait_until` wait for an event with a long limit and write the time
+  waited to the test's output. The re-attach test no longer relies on how fast a shell loop prints (it failed 96 of 96
+  runs at load 60 to 90 and passes now), the tailnet tests take their port with a reservation on `127.0.0.77` instead
+  of bind-and-drop and ask again when the daemon's four admission slots are busy, and about 60 five to fifteen second
+  limits on events are 30 s. The latency budget of the hook (250 ms) is left as it is. Record:
+  `docs/history/2026-12-18-f-timing-tests.md`.
+- **FC, a faster candidate check:** `tools/candidate-check.sh` judges a commit with that commit's own scripts: it
+  refuses to start (exit 2) when `tools/known-gate-failures`, `known-gate-judge.sh` or `check-range.sh` beside it differ
+  from the candidate's, runs every step in the tree it checks (it used to run in `$HAETTY_PROJ`, the main checkout or
+  the `current-wt` folder), and gives check-range `--known-at COMMIT --fresh COMMIT`. This ends the mistake of 0.10.0's
+  seventh check (RULES #173). `tools/check-range.sh` has a result store (`$HAETTY_WORK/check-store`): a commit whose
+  code state, toolchain, scripts, options and machine match a stored pass is not built again (`PASS (stored: …)`); a
+  stored fail is never believed, and `--fresh COMMIT` builds that commit's code state although it is stored. A change
+  of the known list re-judges stored results instead of rebuilding them (RULES #174). New self-test
+  `tools/test-check-range-store.sh` (in the gate); `tools/test-candidate-check.sh` reproduces the 2026-12-16 mistake
+  (also under hostile `HAETTY_PROJ` and git variables). `haetty_testkit::executable_script` makes a test's fake program
+  without this process holding it open for writing; the flake "Text file busy" (ETXTBSY) in `hosts::tests` and sibling
+  tests is gone.
+- **P9, the dev scripts' output:** `scripts/gate.sh` keeps its whole output in `$HAETTY_TEST_TMP/gate-last.log` and
+  prints a summary. A passing run of 2026-12-18 printed 112 lines, 8415 bytes; it now prints 7 lines, 491 bytes. A
+  failing step is shown with its first lines and its `GATE STEP FAILED` line; `GATE fail=N` is still the last line.
+  `HAETTY_GATE_VERBOSE=1` prints everything. New `tools/gate-summary.sh` and its self-test
+  `tools/test-gate-summary.sh` (in the gate). `tools/stage/c.sh` shows the gate's summary (a passing gate: 8 lines
+  instead of 25) and leaves `gate-last.log` to the gate. `tools/check-range.sh`: a failing fmt or clippy step names its
+  saved output, as a failing test did. Not changed: the polling loops in the scripts (shell, silent, no binary
+  needed), the e2e scripts' `sleep`s and `tools/gate.ps1` (`docs/history/2026-12-18-token-tools.md`).
+- **Checks the gate and the stage scripts lacked:**
+  - The Linux test guard's self-test shows that a file with several hard links counts once against
+    `HAETTY_TEST_TMP_MAX_MB` and that a copy counts again (RULES #138). The guard itself did not change: `du` has
+    always counted a file once, and the Windows guard counts by file id since `37be45f`.
+  - The gate checks that the hook code stays plain (RULES #12): `tools/check-hook-deps.sh` fails on `jq`, `flock` or a
+    cache file or folder in `crates/haetty-cc/src/`; it passes on the sources as they are.
+  - The gate's self-test loop now also runs `tools/test-check-test-portability.sh` and `tools/test-check-frames.sh`
+    (RULES #140 to #142); both unset the inherited `GIT_*`, `HAETTY_*` run and limit variables at their top. The Linux
+    gate has no step for `tools/check-frames.sh`: the cargo test `reftest::every_scene_has_a_windows_frame_or_a_line_in_pw`
+    is the same rule, and `tools\gate.ps1` runs the script because that test is Unix only. No reference frame changed.
+  - `tools/release.sh` refuses, before it builds or creates anything, a version whose CHANGELOG section has no
+    "Windows: verified / unverified / known problems" line (RULES #46); the candidate check's dry run stops on it too.
+    Every release section since 0.3.2 has the line. `tools/test-release.sh` (11 cases, a stub `cargo`) is in the gate.
+  - `tools/stage/msg-check.sh` (the stage commit and the `commit-msg` hook) checks an issue stage's commit: on a branch
+    `haetty/issue-N` the message must end with `Fixes #N` and the top section of `docs/CHANGELOG.md` must have a line
+    with `(#N)` (RULES #119, #120). The signal is the branch name that `stage.sh start issue-N` already makes; other
+    branches are not checked.
+  - The self-tests of `check-waits`, `check-comments`, `hooks` and `gate-summary` unset the inherited `GIT_*` variables
+    (`git rev-parse --local-env-vars`), `HAETTY_PROJ`, `HAETTY_HEAVY_SLOT` and `HAETTY_GATE_INNER` before the guard
+    starts: a caller's `GIT_DIR` or `GIT_WORK_TREE` made all of `check-waits` and `check-comments` fail, and
+    `GIT_OBJECT_DIRECTORY` broke `hooks` and `gate-summary` too.
+
+**Windows: verified:** on Windows 11, by the Windows PC and since 0.10.0 only, in the branches merged into `main`:
+- the gate on `51a50ed` (all but R8's `tests/relay.rs`, fixed on `windows/2026-12-17-install`, and one wait of
+  `tests/messages.rs`), and on `6085e05` (GATE fail=0, 715 tests);
+- in a window on 2026-12-17 (build of `4b6872b`, PW6, `docs/history/2026-12-17-pw6.md`): the window halves of `ssh.ps1`,
+  `tailscale.ps1` (OSC 7501 marks through ConPTY) and `remote.ps1`; `real-runs.ps1` without `-Real` (the editor server,
+  Ctrl+C in a proxied tab, `haetty mcp`, an npm `claude.cmd` worker); `sessions.ps1`; `update.ps1`; `processes.ps1`
+  (TM); `fleet.ps1` (FL, 32 of 32, a remote over the test sshd) and the four `fleet-*` reference frames; the fake Claude
+  Code runs and the new reference frames; the two ten-minute soaks;
+- `dispatch.ps1` 37 of 37, R8's tests and the new Windows tests, and `tools/test-hooks.sh` in Git Bash (44 of 44);
+- the first install's defects by unit and integration tests on the Windows PC (not in a window).
+
+**Windows: unverified:**
+- everything that said so above and that the list does not name: `haetty merge TASK` (the integration tests run on Unix
+  only), the "in use by another account" line (a fake `tailscale.exe`, cross-compiled only), `haetty --version`'s
+  protocol (cross-compiled only), the whitespace rule of the lesson signal, the BOM and `Client::disconnect()` fixes
+  (cross-compiled only), the black icon (read back from the `.ico`, not looked at on a Windows desktop), the Start
+  menu shortcut's AppUserModelID in use, the changed timing waits and the update's retry (they compile there, clippy 0;
+  not run);
+- D1: the e2e `held.sh`, the Workers line, the unix-only task tests and the connection role over pipes; R8's relay
+  over named pipes in a window (`remote-messages.ps1` has not run in a window);
+- the Windows catch-up (processes with command lines, `wait pid`) on a build of the final tip
+  (`windows-catchup.ps1`); the gate on the final tip; `processes.ps1` on the catch-up build (the screen saver held the
+  desk); the sixty-minute soak and a real night of `tools/overnight-soak.ps1`; a display scale other than 100 %;
+  `handoff --to new-window` in a window;
+- R7's `--host` commands, `haetty remote install` and TS's tailnet way from a Windows window against a real Linux
+  remote; TM by hand in a cmd tab (`x` on a child, the `top` row, Esc);
+- real devices: a Linux remote from a Windows window, Windows' own OpenSSH server as a remote, a host that asks a
+  password or OTP, the real Tailscale, a real Claude Code with `HOME` and `USERPROFILE` apart.
+
+Not in this version, so neither merged nor run by kramers: the four branches named at the top.
+
+**Known problems:**
+- *Windows, carried from 0.10.0 (checked against `docs/history/2026-12-17-windows-left.md` and README on 2026-12-19):*
+  - a tab closed as soon as it opens, or while its shell is starting a program (a Git Bash tab in its first half
+    second, a window closed right after it restored its tabs), can leave a program and its console host behind without
+    a window, or show a system "Application Error (0xc0000142)" dialog (measured, not fixed);
+  - a silent console under heavy load (F1: 3 of 320 loaded runs) and the console inheritance race are accepted as known
+    (the person, 2026-12-19); the soak keeps their count;
+  - under Windows' own console host OSC 7501's probe goes unanswered (OSC 7501 records pass; haetty's own console host
+    answers);
+  - Git's MSYS `ssh.exe` first on `PATH` cannot show its questions on a remote tab's line;
+  - a release `haetty remote check` cannot ask a passphrase, password or host-key question (kept, README says so);
+  - a Windows host behind a POSIX sshd (MSYS, Cygwin) gets no remote tabs (README says "not served");
+  - a program that the window starts at the instant a remote tab's `ssh.exe` starts can keep that tab's link from
+    ending until the program ends (measured with `examples/console_inherit.rs`); its fix is on `windows/2026-12-19-sshlink`,
+    which is not in this version.
+- *Windows, new:*
+  - the tailnet listener and `haetty remote tailnet-setup` are still not on Windows (branch `windows/2026-12-18-tn`,
+    not in this version);
+  - a program that sends an OSC 7501 record in the first milliseconds, before any client attached, keeps no mark until
+    it sends one again (the daemon does not replay a session's last record to a later client; a product note of PW6);
+  - a process that may not be opened (another user's, an elevated one) is still looked up by ID, so an ID reused during
+    `haetty wait pid` makes that wait run to its timeout;
+  - on Windows `copy-on-select = true` copies nothing, there is no tray balloon (only the taskbar flash; no toast), and a
+    claude under a shell tab shows no `integration off` line; the first, the balloon and the line are on branches not in
+    this version.
+- *All platforms, new:*
+  - `mcp-task-start = at-once` runs an outside brief without questions when the person's permission default sits in
+    Claude Code's own settings, which haetty does not see (D1).
 
 ## 0.10.0 (2026-12-14; published 2026-12-17)
 

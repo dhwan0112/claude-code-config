@@ -8,7 +8,7 @@ else to read and when).
 
 - **Version `haetty-v0.10.0` = `04b1b9b`** (protocol 29, published by the person 2026-12-17:
   [history/2026-12-16-rel7-rejudge.md](history/2026-12-16-rel7-rejudge.md)). Its builds need glibc 2.35 at most
-  (design/16 item 29). `main` after it: FL, SC, R8, AD, P9, D1 (protocol 31).
+  (design/16 item 29). `main` after it (protocol 31): the 0.11.0 candidate, untagged ([record](history/2026-12-19-rel11.md)).
 - **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
   2026-12-13 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
   0.8.0-e47b335eb44c`). The windows open then and their daemon stay 0.8.0 until all close
