@@ -60,11 +60,3 @@ stage in `docs/history/`.
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
-14. **`haetty merge TASK`: "the gate in a slot": build a limit, or drop the words?** (2026-12-19, stage P9, C11,
-    `history/2026-12-16-p9.md`).
-   - Today: the stage text says "rebase, fast-forward, the gate in a slot". The command is built with the setting
-     `merge-gate`; it runs the gate once, with no limit on how many gates run at the same time. The slots of
-     `tools/heavy.sh` belong to this repository's development, and haetty has no such thing, so none was invented.
-   - Recommended: drop the words from STAGES. Who needs a limit puts a wrapper in `merge-gate`.
-   - Other option: haetty limits the gates that run at once (a setting and a lock in the state folder): a small stage.
-   - Follows: "drop" is one line in STAGES; "build" is that stage.

@@ -39,7 +39,7 @@ numbers the items had; this record is where each answered one is now.
 - Follows: the command is wired with the setting. It is being done now, in its own commit; this record does not
   describe its result.
 - Done 2026-12-19: the command and the setting are built (`history/2026-12-16-p9.md`, C11). Open: "the gate in a
-  slot" (waiting 14).
+  slot" (item 14 below).
 
 ## 6. `tools/install-stable.sh`: three shellcheck findings (a protected area)
 
@@ -111,3 +111,12 @@ numbers the items had; this record is where each answered one is now.
   ([2026-12-18-f-timing-tests.md](2026-12-18-f-timing-tests.md), "Tests left alone").
 - Answer: as recommended, it stays as it is.
 - Follows: nothing changes. A bound that a loaded machine can break is the bound.
+
+## 14. `haetty merge TASK`: "the gate in a slot"
+
+- Question (2026-12-19, after C11 was built): the stage text said "rebase, fast-forward, the gate in a slot". The
+  command runs the gate of `merge-gate` once, with no limit on how many gates run at the same time; the slots of
+  `tools/heavy.sh` belong to this repository's development and haetty has none. Build a limit, or drop the words?
+  Recommended: drop the words; who needs a limit puts a wrapper in `merge-gate`.
+- Answer (the person, 2026-12-19): "14번 권고대로".
+- Follows: STAGES' C11 line now reads "rebase, the gate of `merge-gate`, fast-forward". No limit is built.

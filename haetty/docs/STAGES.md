@@ -284,7 +284,7 @@ examples, what a Rakazo bot would really become able to do.
 ### Added in PQ (2026-11-21)
 
 - Of the original's three items, the Windows night-run item moves to PW (not done here).
-- C11 merge helper: `haetty merge TASK` (rebase, fast-forward, the gate in a slot) — on a conflict it stops and says
+- C11 merge helper: `haetty merge TASK` (rebase, the gate of `merge-gate`, fast-forward) — on a conflict it stops and says
   so in one line. It never pushes to main.
 - P19 queued message to a busy worker: a protected area (§8.4), so not implemented; only a proposal is written
   (delivered when the turn ends, `Origin::Program`, not delivered during a permission wait, cancel, display). If the
