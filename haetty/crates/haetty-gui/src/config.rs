@@ -107,6 +107,7 @@ pub struct Config {
     pub selection_esc: SelectionEsc,
     pub selection_word_chars: String,
     pub worker_command: String,
+    pub merge_gate: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
     pub mcp_task_repos: Vec<String>,
@@ -165,6 +166,7 @@ impl Default for Config {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
+            merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
@@ -677,6 +679,18 @@ pub const SETTINGS: &[Setting] = &[
         when: When::NextStart,
         panel: false,
         cli: true,
+    },
+    Setting {
+        key: "merge-gate",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("no gate"),
+        doc: "the check `haetty merge TASK` runs in the task's worktree after the rebase and before the fast-forward: a program and its arguments, space-separated and quoted like `worker-command` (no shell: no `&&`, pipes or `$VARIABLES`; for those name a script), e.g. `merge-gate = cargo test --workspace`. Its exit status decides: 0 goes on to the fast-forward, any other leaves the base branch where it was and the task's branch rebased. Empty runs no gate (file only)",
+        line: "The check `haetty merge` runs before it fast-forwards the base.",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
     },
     Setting {
         key: "ssh-host.NAME.dir",
@@ -1295,31 +1309,39 @@ fn one_word_note(words: &[String], exists: impl Fn(&str) -> bool) -> Option<Stri
     })
 }
 
-impl Config {
-    pub fn worker_words(&self) -> Vec<String> {
-        let mut words = vec![];
-        let (mut word, mut quote, mut started) = (String::new(), None, false);
-        for ch in self.worker_command.chars() {
-            match (quote, ch) {
-                (Some(q), c) if c == q => quote = None,
-                (Some(_), c) => word.push(c),
-                (None, '"' | '\'') => (quote, started) = (Some(ch), true),
-                (None, ' ' | '\t') => {
-                    if started {
-                        words.push(std::mem::take(&mut word));
-                        started = false;
-                    }
-                }
-                (None, c) => {
-                    word.push(c);
-                    started = true;
+pub fn command_words(command: &str) -> Vec<String> {
+    let mut words = vec![];
+    let (mut word, mut quote, mut started) = (String::new(), None, false);
+    for ch in command.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => word.push(c),
+            (None, '"' | '\'') => (quote, started) = (Some(ch), true),
+            (None, ' ' | '\t') => {
+                if started {
+                    words.push(std::mem::take(&mut word));
+                    started = false;
                 }
             }
+            (None, c) => {
+                word.push(c);
+                started = true;
+            }
         }
-        if started {
-            words.push(word);
-        }
-        words
+    }
+    if started {
+        words.push(word);
+    }
+    words
+}
+
+impl Config {
+    pub fn worker_words(&self) -> Vec<String> {
+        command_words(&self.worker_command)
+    }
+
+    pub fn merge_gate_words(&self) -> Vec<String> {
+        command_words(&self.merge_gate)
     }
 
     pub fn set(&mut self, key: &str, value: &str) -> Result<(), String> {
@@ -1397,6 +1419,7 @@ impl Config {
             }
             "selection-word-chars" => self.selection_word_chars = text(),
             "worker-command" => self.worker_command = text(),
+            "merge-gate" => self.merge_gate = text(),
             "tailnet-listen" => {
                 self.tailnet.mode = match text().as_str() {
                     "on" => haetty_daemon::tailnet::Mode::On,
@@ -1543,6 +1566,7 @@ impl Config {
             .into(),
             "selection-word-chars" => self.selection_word_chars.clone(),
             "worker-command" => self.worker_command.clone(),
+            "merge-gate" => self.merge_gate.clone(),
             "tailnet-listen" => match self.tailnet.mode {
                 haetty_daemon::tailnet::Mode::Off => "off",
                 haetty_daemon::tailnet::Mode::On => "on",
@@ -1676,7 +1700,7 @@ impl Config {
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
-                "worker-command" => self.set(k, words_as_written(text, n).unwrap_or(v)),
+                "worker-command" | "merge-gate" => self.set(k, words_as_written(text, n).unwrap_or(v)),
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -1992,6 +2016,7 @@ mod tests {
             selection_esc: SelectionEsc::Clear,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
+            merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
@@ -2025,7 +2050,7 @@ mod tests {
              window-padding-color = background\r\ndecorations = \"integrated\"\r\nscrollback-limit = 4_000_000\r\n\
              restore-tabs = 0\r\nobserve-new-tabs = yes\r\ntoken-status = 1\r\nclear-hint = 0\r\n\
              context-window = 1000000\r\nsaving-mode = true\r\nclaude-integration = false\r\n\
-             worker-command =  claude --model opus \r\nnotifications = false\r\ntheme = haetty classic\r\n\
+             worker-command =  claude --model opus \r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
              palette = 1=#ff0000\r\nbackground = 102030\r\nminimum-contrast = 40\r\nengine = native\r\n",
         );
         assert!(bad.is_empty(), "{bad:?}");
@@ -2054,6 +2079,7 @@ mod tests {
             claude_integration: false,
             shell_integration: true,
             worker_command: "claude --model opus".into(),
+            merge_gate: "cargo test --workspace".into(),
             notifications: false,
             theme: "haetty classic".into(),
             colors: vec![("palette".into(), "1=#ff0000".into()), ("background".into(), "102030".into())],
@@ -2211,12 +2237,35 @@ mod tests {
                         | "selection-word-chars"
                         | "tailnet-allow"
                         | "machine-name"
+                        | "merge-gate"
                         | "mcp-task-repos"
                 )
             })
             .filter(|k| !k.starts_with("ssh-host."))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
+        }
+    }
+
+    #[test]
+    fn merge_gate_is_empty_by_default_and_reads_like_the_worker_command() {
+        assert_eq!(Config::default().merge_gate, "");
+        assert!(Config::default().merge_gate_words().is_empty());
+        assert_eq!(Setting::find("merge-gate").map(|s| (s.panel, s.cli)), Some((false, false)), "file only");
+        for (line, words) in [
+            ("merge-gate = cargo test --workspace", vec!["cargo", "test", "--workspace"]),
+            ("merge-gate = \"/opt/my tools/check\" --all", vec!["/opt/my tools/check", "--all"]),
+            ("merge-gate = 'C:\\a b\\gate.cmd' x", vec![r"C:\a b\gate.cmd", "x"]),
+            ("merge-gate =", vec![]),
+        ] {
+            let mut c = Config::default();
+            let bad = c.apply_file(&format!("{line}\n"), &mut crate::keymap::Keymap::default());
+            assert!(bad.is_empty(), "{line}: {bad:?}");
+            assert_eq!(c.merge_gate_words(), words, "{line}");
+            let written = crate::config_edit::edit_text("", "merge-gate", Some(&c.merge_gate));
+            let mut back = Config::default();
+            back.apply_file(&written, &mut crate::keymap::Keymap::default());
+            assert_eq!(back.merge_gate_words(), words, "written and read again: {written}");
         }
     }
 

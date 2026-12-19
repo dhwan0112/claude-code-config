@@ -22,12 +22,14 @@ pub struct RepoState {
     pub base_dirty: bool,
     pub task_dirty: bool,
     pub base_checked_out: bool,
+    pub running: bool,
     pub ahead: u64,
 }
 
 pub trait Runner {
     fn git(&mut self, dir: &Path, args: &[&str]) -> Result<String, String>;
     fn gate(&mut self, dir: &Path, command: &str) -> Result<(), String>;
+    fn running(&mut self, t: &Task) -> Result<bool, String>;
 }
 
 pub fn guarded_git(dir: &Path, args: &[&str]) -> Result<String, String> {
@@ -46,10 +48,10 @@ impl Runner for Real {
     }
 
     fn gate(&mut self, dir: &Path, command: &str) -> Result<(), String> {
-        let mut words = command.split_whitespace();
-        let program = words.next().ok_or("an empty gate command")?;
+        let words = crate::config::command_words(command);
+        let (program, args) = words.split_first().ok_or("an empty gate command")?;
         let mut c = Command::new(program);
-        c.args(words).current_dir(dir);
+        c.args(args).current_dir(dir);
         crate::hosts::without_console_window(&mut c);
         let status = c.status().map_err(|e| format!("{program}: {e}"))?;
         if status.success() {
@@ -58,6 +60,15 @@ impl Runner for Real {
             Err(format!("{program} ended with {status}"))
         }
     }
+
+    fn running(&mut self, t: &Task) -> Result<bool, String> {
+        let list = crate::coord::sessions("merge")?;
+        Ok(crate::coord::rows(std::slice::from_ref(t), &list).iter().any(|r| is_busy(r.word())))
+    }
+}
+
+pub fn is_busy(word: &str) -> bool {
+    matches!(word, "running" | "background" | "asks")
 }
 
 pub fn parse_merge(args: &[String]) -> Result<String, String> {
@@ -78,13 +89,17 @@ pub fn inspect(t: &Task, r: &mut dyn Runner) -> Result<RepoState, String> {
     let task_dirty = !r.git(worktree, &status)?.is_empty();
     let base_checked_out = r.git(repo, &["rev-parse", "--abbrev-ref", "HEAD"])? == t.base;
     let range = format!("{}..{}", t.base, t.branch);
+    let running = r.running(t)?;
     let ahead = r.git(repo, &["rev-list", "--count", &range])?.parse().map_err(|_| "rev-list: not a number")?;
-    Ok(RepoState { base_dirty, task_dirty, base_checked_out, ahead })
+    Ok(RepoState { base_dirty, task_dirty, base_checked_out, running, ahead })
 }
 
 pub fn plan(t: &Task, s: &RepoState, gate: Option<&str>) -> Result<Vec<Step>, String> {
     if t.worktree.is_empty() || t.branch.is_empty() || t.base.is_empty() || t.repo.is_empty() {
         return Err(format!("{}: not a task with a repository, a worktree, a branch and a base", t.id));
+    }
+    if s.running {
+        return Err(format!("{}: its worker is still running; wait for it: haetty wait worker {}", t.id, t.id));
     }
     if s.base_dirty {
         return Err(format!(
@@ -105,11 +120,13 @@ pub fn plan(t: &Task, s: &RepoState, gate: Option<&str>) -> Result<Vec<Step>, St
     Ok([Some(Step::Rebase), gated.then_some(Step::Gate), Some(Step::FastForward)].into_iter().flatten().collect())
 }
 
-fn rebase(t: &Task, r: &mut dyn Runner) -> Result<(), String> {
-    let worktree = Path::new(&t.worktree);
+fn rebase(t: &Task, before: &str, r: &mut dyn Runner) -> Result<(), String> {
+    let (repo, worktree) = (Path::new(&t.repo), Path::new(&t.worktree));
     let Err(why) = r.git(worktree, &["rebase", &t.base]) else { return Ok(()) };
     if r.git(worktree, &["rev-parse", "-q", "--verify", "REBASE_HEAD"]).is_err() {
-        return Err(format!("{}: the rebase onto {} failed: {why}", t.id, t.base));
+        let now = r.git(repo, &["rev-parse", &t.branch]).unwrap_or_default();
+        let kept = if now == before { "is as it was" } else { "may have moved: check it" };
+        return Err(format!("{}: the rebase onto {} failed: {why}; {} {kept}", t.id, t.base, t.branch));
     }
     if r.git(worktree, &["rebase", "--abort"]).is_err() {
         return Err(format!(
@@ -127,20 +144,34 @@ fn short(sha: &str) -> &str {
     sha.get(..9).unwrap_or(sha)
 }
 
+fn stands(t: &Task, before: &str, r: &mut dyn Runner) -> String {
+    let now = r.git(Path::new(&t.repo), &["rev-parse", &t.branch]).unwrap_or_default();
+    if now == before {
+        format!("{} is as it was, at {}", t.branch, short(&now))
+    } else {
+        format!("{} is rebased onto {}, now at {} (was {})", t.branch, t.base, short(&now), short(before))
+    }
+}
+
 pub fn execute(t: &Task, steps: &[Step], gate: Option<&str>, r: &mut dyn Runner) -> Result<String, String> {
     let (repo, worktree) = (Path::new(&t.repo), Path::new(&t.worktree));
     let before = r.git(repo, &["rev-parse", &t.base])?;
+    let branch_before = r.git(repo, &["rev-parse", &t.branch])?;
     for step in steps {
         match step {
-            Step::Rebase => rebase(t, r)?,
+            Step::Rebase => rebase(t, &branch_before, r)?,
             Step::Gate => {
                 let command = gate.unwrap_or_default();
-                r.gate(worktree, command)
-                    .map_err(|e| format!("{}: the gate failed ({e}); {} was not changed", t.id, t.base))?;
+                if let Err(e) = r.gate(worktree, command) {
+                    let stand = stands(t, &branch_before, r);
+                    return Err(format!("{}: the gate failed ({e}); {} was not changed; {stand}", t.id, t.base));
+                }
             }
             Step::FastForward => {
-                r.git(repo, &["merge", "--ff-only", &t.branch])
-                    .map_err(|e| format!("{}: {e}; {} was not changed", t.id, t.base))?;
+                if let Err(e) = r.git(repo, &["merge", "--ff-only", &t.branch]) {
+                    let stand = stands(t, &branch_before, r);
+                    return Err(format!("{}: {e}; {} was not changed; {stand}", t.id, t.base));
+                }
             }
         }
     }
@@ -148,12 +179,19 @@ pub fn execute(t: &Task, steps: &[Step], gate: Option<&str>, r: &mut dyn Runner)
     Ok(format!("{}: {} advanced from {} to {}", t.id, t.base, short(&before), short(&after)))
 }
 
-pub fn run(args: &[String], tasks_dir: &Path, gate: Option<&str>, r: &mut dyn Runner) -> Result<String, String> {
-    let id = parse_merge(args)?;
-    let task = find_task(tasks_dir, &id)?;
+pub fn run(id: &str, tasks_dir: &Path, gate: Option<&str>, r: &mut dyn Runner) -> Result<String, String> {
+    let task = find_task(tasks_dir, id)?;
     let state = inspect(&task, r)?;
     let steps = plan(&task, &state, gate)?;
     execute(&task, &steps, gate, r)
+}
+
+pub fn cli(id: &str) -> (String, i32) {
+    let (cfg, _) = crate::config::reread(&[]);
+    match run(id, &tasks::dir(), Some(&cfg.merge_gate), &mut Real) {
+        Ok(line) => (line, 0),
+        Err(e) => (e, 1),
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +204,7 @@ mod tests {
 
     struct Fake {
         gate_ok: bool,
+        busy: bool,
         gates: Vec<String>,
     }
 
@@ -182,10 +221,14 @@ mod tests {
                 Err("exit 1".into())
             }
         }
+
+        fn running(&mut self, _t: &Task) -> Result<bool, String> {
+            Ok(self.busy)
+        }
     }
 
     fn fake(gate_ok: bool) -> Fake {
-        Fake { gate_ok, gates: vec![] }
+        Fake { gate_ok, busy: false, gates: vec![] }
     }
 
     struct Fixture {
@@ -247,6 +290,9 @@ mod tests {
         assert_eq!(plan(&t, &ok, None), Ok(vec![Step::Rebase, Step::FastForward]));
         assert_eq!(plan(&t, &ok, Some("  ")), Ok(vec![Step::Rebase, Step::FastForward]));
         assert_eq!(plan(&t, &ok, Some("make check")), Ok(vec![Step::Rebase, Step::Gate, Step::FastForward]));
+        let busy = RepoState { running: true, ..ok.clone() };
+        let e = plan(&t, &busy, Some("make check")).unwrap_err();
+        assert!(e.contains("still running") && e.contains("haetty wait worker t1"), "{e}");
         let nothing = RepoState { ahead: 0, ..ok.clone() };
         assert!(plan(&t, &nothing, None).unwrap_err().contains("nothing to merge"));
         let away = RepoState { base_checked_out: false, ..ok.clone() };
@@ -262,7 +308,7 @@ mod tests {
         commit(&f.repo, "base.txt", "moved on\n");
         commit(Path::new(&f.task.worktree), "task.txt", "work\n");
         let mut r = fake(true);
-        let line = run(&args("t1"), &f.tasks, Some("make check"), &mut r).unwrap_or_else(|e| panic!("{e}"));
+        let line = run("t1", &f.tasks, Some("make check"), &mut r).unwrap_or_else(|e| panic!("{e}"));
         assert!(line.starts_with("t1: main advanced from "), "{line}");
         assert_eq!(r.gates, ["make check"]);
         assert_eq!(head(&f.repo, "main"), head(Path::new(&f.task.worktree), "HEAD"));
@@ -277,7 +323,7 @@ mod tests {
         commit(&wt, "f.txt", "one\ntask\nthree\n");
         let (base, branch) = (head(&f.repo, "main"), head(&wt, "HEAD"));
         let mut r = fake(true);
-        let e = run(&args("t1"), &f.tasks, Some("make check"), &mut r).unwrap_err();
+        let e = run("t1", &f.tasks, Some("make check"), &mut r).unwrap_err();
         assert!(!e.contains('\n'), "one line: {e:?}");
         assert!(e.contains("conflict") && e.contains("aborted"), "{e}");
         assert!(r.gates.is_empty(), "the gate never ran");
@@ -294,7 +340,7 @@ mod tests {
         std::fs::write(f.repo.join("f.txt"), "edited and not committed\n").unwrap();
         let (base, branch) = (head(&f.repo, "main"), head(&wt, "HEAD"));
         let mut r = fake(true);
-        let e = run(&args("t1"), &f.tasks, Some("make check"), &mut r).unwrap_err();
+        let e = run("t1", &f.tasks, Some("make check"), &mut r).unwrap_err();
         assert!(e.contains("base worktree") && e.contains("uncommitted"), "{e}");
         assert!(r.gates.is_empty());
         assert_eq!((head(&f.repo, "main"), head(&wt, "HEAD")), (base, branch));
@@ -309,11 +355,38 @@ mod tests {
         commit(&wt, "task.txt", "work\n");
         let base = head(&f.repo, "main");
         let mut r = fake(false);
-        let e = run(&args("t1"), &f.tasks, Some("make check"), &mut r).unwrap_err();
+        let e = run("t1", &f.tasks, Some("make check"), &mut r).unwrap_err();
         assert!(e.contains("the gate failed") && e.contains("main was not changed"), "{e}");
+        assert!(e.contains(&format!("{} is rebased onto main, now at ", f.task.branch)), "{e}");
         assert_eq!(r.gates, ["make check"]);
+        assert_eq!(head(&f.repo, &format!("{}~1", f.task.branch)), base, "the branch stands rebased on the base");
         assert_eq!(head(&f.repo, "main"), base);
         assert!(!f.repo.join("task.txt").exists(), "the base worktree has none of the task's files");
+    }
+
+    #[test]
+    fn a_running_worker_is_refused_before_anything_runs() {
+        let Some(f) = fixture("merge-running") else { return };
+        let wt = PathBuf::from(&f.task.worktree);
+        commit(&wt, "task.txt", "work\n");
+        let before = (head(&f.repo, "main"), head(&wt, "HEAD"));
+        let mut r = fake(true);
+        r.busy = true;
+        let e = run("t1", &f.tasks, Some("make check"), &mut r).unwrap_err();
+        assert!(e.contains("still running"), "{e}");
+        assert!(r.gates.is_empty());
+        assert_eq!((head(&f.repo, "main"), head(&wt, "HEAD")), before);
+        assert_eq!(run("t9", &f.tasks, None, &mut r), Err("no task t9".into()));
+    }
+
+    #[test]
+    fn a_task_is_busy_while_it_runs_waits_in_the_background_or_asks() {
+        for w in ["running", "background", "asks"] {
+            assert!(is_busy(w), "{w}");
+        }
+        for w in ["verified", "blocked", "needs_review", "no_report"] {
+            assert!(!is_busy(w), "{w}");
+        }
     }
 
     #[test]
@@ -322,6 +395,8 @@ mod tests {
         assert_eq!(Real.gate(&dir, "git --version"), Ok(()));
         assert!(Real.gate(&dir, "git no-such-subcommand-x").unwrap_err().starts_with("git ended with"));
         assert!(Real.gate(&dir, "  ").is_err());
+        assert_eq!(Real.gate(&dir, "git '--version'"), Ok(()), "quotes group words as in worker-command");
+        assert!(Real.gate(&dir, "\"git --version\"").unwrap_err().starts_with("git --version:"), "one program name");
         assert!(Real.git(&dir, &["merge", "--no-such-flag"]).is_err());
     }
 

@@ -193,6 +193,12 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "merge",
+        usage: "haetty merge TASK",
+        about: "bring a finished task's branch into its base branch: rebase it onto the base (a conflict aborts the rebase and changes nothing), run the config file's `merge-gate` in the task's worktree when one is set, then fast-forward the base; a failed gate leaves the base where it was; never pushes, forces or deletes a branch or worktree; refused while the base checkout or the task's worktree has uncommitted changes or the worker is still running",
+        options: &[],
+    },
+    Sub {
         name: "lesson",
         usage: "haetty lesson add TEXT [--group NAME] [--incident] [--at FILE[:A-B]] [--commit HASH] | list [--json] | show ID | drop ID | move ID GROUP | encode GROUP [--model MODEL] | encoded GROUP --by CHECK [--rule N]",
         about: "notes on corrections, kept in the repository's .haetty/lessons.tsv: add one (the tab's correction candidate is attached), list them by group, hand a group to a worker that makes its check (encode), or record a check made by hand (encoded)",

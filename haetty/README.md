@@ -356,6 +356,7 @@ keybind = ctrl+shift+n=new_tab
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = "/opt/my tools/claude" --model opus`; `"claude --model opus"` is one program name, and starting a worker then says so in one line | `claude` |
+| `merge-gate` | the check `haetty merge TASK` runs in the task's worktree after the rebase and before the fast-forward: a program and its arguments, space-separated and quoted like `worker-command` (no shell: no `&&`, pipes or `$VARIABLES`; for those name a script), e.g. `merge-gate = cargo test --workspace`. Its exit status decides: 0 goes on to the fast-forward, any other leaves the base branch where it was and the task's branch rebased. Empty runs no gate (file only) | no gate |
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
 | `ssh-host.NAME.command` | what `c` on the Hosts screen and `haetty ssh --claude NAME` run on the host NAME, through its login shell (file only, one line per host) | `claude` |
 | `ssh-host.NAME.daemon` | whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host) | `no` |
@@ -902,6 +903,15 @@ it, one message per turn. Run them in a tab (Claude Code runs them with its Bash
   (`--summary FILE` skips the first part). The new session is a task (`↳` under this tab in Workers; the summary stays
   in the state folder's `handoffs/`); `haetty wait worker ID` waits for its report. `new-tab` leaves it detached (one
   click in Workers opens it), `new-window` opens a window for it, `worktree` gives it a branch and worktree.
+- `haetty merge TASK`: brings a finished task's branch into its base branch, in the repository the task was made in
+  (its base branch must be the one checked out there). It rebases the task's branch onto the base (a conflict aborts the
+  rebase and changes nothing), runs the config file's `merge-gate` in the task's worktree when one is set, and then
+  fast-forwards the base. The gate's exit status decides: when it fails the base stays where it was, the task's branch
+  stays rebased, and the message says so. It refuses while the base checkout or the task's worktree has uncommitted
+  changes (untracked files do not count), while the worker is still running, or when the task has nothing to merge. It
+  never pushes, forces, or deletes a branch or worktree. `merge-gate` is a program and its arguments, quoted like
+  `worker-command` and run without a shell (no `&&`, pipes or `$VARIABLES`: name a script for those); it has no time
+  limit and prints into the terminal that ran `haetty merge`. Example: `merge-gate = cargo test --workspace`.
 
 A tab with messages waiting shows a dim `✉` in the tab bar; its sidebar says how many and from whom. Palette: "Stop
 messages to this tab" empties its queue and refuses further messages in one step ("Receive messages in this tab"

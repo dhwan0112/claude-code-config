@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.10.0: `haetty merge TASK` (2026-12-19)
+
+- `haetty merge TASK` rebases a finished task's branch onto its base branch, runs the new setting `merge-gate` in the
+  task's worktree (a program and arguments, quoted like `worker-command`, no shell; empty runs nothing), and then
+  fast-forwards the base. A failed gate leaves the base where it was and says where the task's branch stands. A rebase
+  conflict is aborted and changes nothing. It refuses a dirty base checkout or task worktree, a worker that is still
+  running and an unknown task; it never pushes, forces, or deletes a branch or worktree. Windows: unverified (the
+  command is shared code and cross-compiled; its integration tests run on Unix only).
+
 ## After 0.10.0: Tailscale used by another Windows account (2026-12-19)
 
 - The Hosts screen's tailscale line says `tailscale: in use by another account` when `tailscale status` fails with an

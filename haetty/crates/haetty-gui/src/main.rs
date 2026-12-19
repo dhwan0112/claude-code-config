@@ -37,7 +37,6 @@ mod lessonview;
 mod links;
 mod mcp;
 mod mcptask;
-#[cfg(test)]
 mod mergecli;
 mod migrate;
 mod mouse_route;
@@ -121,6 +120,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "send",
     "ask",
     "handoff",
+    "merge",
     "lesson",
     "sessions",
     "ps",
@@ -154,6 +154,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "send",
     "ask",
     "handoff",
+    "merge",
     "lesson",
     "sessions",
     "ps",
@@ -193,6 +194,7 @@ pub enum Command {
     Send(msgcli::Send),
     Ask(msgcli::Ask),
     Handoff(msgcli::Handoff),
+    Merge(String),
     Lesson(Vec<String>),
     Sessions { json: bool },
     Ps { json: bool, session: Option<String> },
@@ -410,6 +412,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
+        Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -945,6 +948,13 @@ fn main() {
             let (text, code) = msgcli::handoff(&h);
             exit_with(&text, code)
         }
+        Command::Merge(id) => {
+            init_log(None);
+            #[cfg(windows)]
+            windows_console(false);
+            let (text, code) = mergecli::cli(&id);
+            exit_with(&text, code)
+        }
         Command::Lesson(a) => {
             init_log(None);
             let (text, code) = lessoncli::run(&a);
@@ -1160,6 +1170,9 @@ mod tests {
             &["fleet", "--self", "x"],
             &["ps", "--bogus"],
             &["lesson"],
+            &["merge"],
+            &["merge", "--gate", "x"],
+            &["merge", "t1", "t2"],
             &["daemon", "x"],
             &["--cols", "x"],
         ] {

@@ -38,6 +38,8 @@ numbers the items had; this record is where each answered one is now.
   (after the fast-forward; no gate in the command) are not taken.
 - Follows: the command is wired with the setting. It is being done now, in its own commit; this record does not
   describe its result.
+- Done 2026-12-19: the command and the setting are built (`history/2026-12-16-p9.md`, C11). Open: "the gate in a
+  slot" (waiting 14).
 
 ## 6. `tools/install-stable.sh`: three shellcheck findings (a protected area)
 
