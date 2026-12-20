@@ -1,10 +1,18 @@
 # Changelog
 
+## After 0.11.0: the documents audit applied (2026-12-20)
+
+- Documents only; no code changed. One rule for a session: a finished and recorded stage goes on to the next in the same
+  session, and the session stops at 40 % of the context (before: "one stage per session"). The Windows PC's branches are
+  `windows/<date>-<stage>` in every rule. Stale pointers and duplicated text in the always-read documents, RULES, NORTH-STAR,
+  SELF-HOSTING, dev-commands, pitfalls and STAGES are fixed; the findings and what was left are in
+  `docs/history/2026-12-20-docs-audit.md`. Windows: unaffected.
+
 ## 0.11.0 (2026-12-19; published 2026-12-20)
 
 **Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon
 and 0.11.0 windows and commands refuse each other with both versions, so update every machine that runs a remote
-daemon together with the windows. This is `main` as it was at `e08c9f7`, with nothing taken out, and what the first candidate check asked for
+daemon together with the windows. This is `main` at `d420be3` (the tag `haetty-v0.11.0`; the section was first written at `e08c9f7`), with nothing taken out, and what the first candidate check asked for
 (the release script and the tab test under "Tooling and tests", the candidate check of the last commit only). Stages: FL, R8, AD,
 D1, the pieces of P9, `haetty merge TASK`, FC, F, SC and NC's tools, and the Windows PC's work merged since 0.10.0
 (records in `docs/history/`, 2026-12-16 to 2026-12-19). `haetty --version` now prints the protocol, so a remote's

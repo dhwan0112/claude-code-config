@@ -6,7 +6,7 @@ Moved verbatim from `CLAUDE.md` in stage G0; `CLAUDE.md` keeps the rules and poi
 
 The development machine is **kramers** (Linux, from 2026-11-10; record: `docs/history/2026-11-10-kramers-dev-machine.md`).
 The Windows PC checks (see "Windows-only checks" below) and, in stage PW, fixes; it has no WSL (removed 2026-11-27)
-and pushes only to `windows/*` and `checks/windows-*` branches. The Linux gate, `tools/check-range.sh` on such a branch
+and pushes only to `windows/*` branches. The Linux gate, `tools/check-range.sh` on such a branch
 and its merge into `main` are kramers' (the person, 2026-12-02). Values that differ between machines are in one place:
 `tools/machine.sh` (defaults) and `tools/machines/<hostname>.env`; the stage scripts, the gate, check-range, the
 night run and `tools/ghostty-ref/build.sh` source it.
@@ -121,20 +121,18 @@ What a `std::process::Command` started in the same moment takes from `Console::s
 the exit code is 1 when there was one. `race` found 235 of 2000, `lock` and `none` 0.
 
 Flow: code changes are made on kramers and pushed to `main`. The Windows PC pulls, builds natively ("Building on
-Windows (without WSL)" above), runs the checks, and pushes the result as a document on a branch
-`checks/windows-<date>` (`haetty/docs/checks/<date>-windows.md`). Code it changes (stage PW, the person,
-2026-12-02) goes on a branch `windows/<date>-<stage>`, never to `main`: without WSL it has no Linux gate. kramers
+Windows (without WSL)" above), runs the checks, and pushes the result as a document (`haetty/docs/checks/<date>-windows.md`)
+and the code it changes (stage PW, the person, 2026-12-02) on a branch `windows/<date>-<stage>`, never to `main`: without WSL it has no Linux gate. kramers
 fetches such a branch into its own worktree, runs the Linux gate at its tip, `tools/check-range.sh
 origin/main..origin/windows/<branch>` and `scripts/e2e/run-all.sh`, puts a fixing commit after any failing one (the
 branch's history is not rewritten), and merges it into `main`; protected-area commits need the person's approval as
-always. kramers fetches a `checks/windows-*`
-branch, judges it and records the verdict in HANDOFF; since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
+always. Older check records stay on the `checks/windows-*` branches they were pushed to. Since P1 (2026-11-12) a tag needs the Linux results here only (P1c: the candidate check with the short soak),
 and the Windows result goes into the release's CHANGELOG "Windows:" line (verified / unverified / known problems). (Automating the hand-over from `overnight-soak.ps1` is the next stage's work.)
 
 ### Windows check list ("Windows unverified")
 
 Items a stage could not check because they need Windows; the PC works through them and records each on its
-`checks/windows-<date>` branch. Newest last; an item goes when a check record covers it.
+`windows/<date>-<stage>` branch. Newest last; an item goes when a check record covers it.
 
 - `70f97a4` (#1): `Focused` and `Occluded(false)` now draw a full frame on every platform. On Windows: restore from
   minimized and switch focus a few times — the window looks as before, idle CPU stays about 0 %.
@@ -243,7 +241,7 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
 
 ```sh
 cargo build --release
-cargo test                                   # core 8+12 (Linux, python3); gui 92 (+1 ignored measurement) + completions, daemoncrash, instances, migrate, observe, orchestrator, permission, threads 1 each; proto 5; cc 17; daemon 1+5 (Unix); testkit 1
+cargo test
 cargo clippy --all-targets                   # must stay warning-free
 cargo clippy --all-targets --target x86_64-pc-windows-gnu
 cargo build --release --target x86_64-pc-windows-gnu
@@ -256,7 +254,7 @@ cargo run --release -p haetty-core --example mem -- 3 67108864 10000   # anon me
 tests, sizes; ends with `GATE fail=0`); `tools/check-range.sh RANGE` runs the
 quick gate on every commit of a range (see Commits and reference frames).
 Heavy jobs — builds, the gate, check-range, end-to-end and soak runs,
-fuzzing, installer self-tests, WSL builds for Windows — run at most **two at
+fuzzing, installer self-tests — run at most **two at
 a time** (on the Windows PC: Linux and Windows together). The scripts
 above take a slot themselves (`tools/heavy.sh`; Windows `tools/heavy.ps1`);
 run any other heavy command through `tools/heavy.sh CMD` /
@@ -301,7 +299,7 @@ commit, build date, protocol and instance.
 
 `haetty-headless` drives any program without a window (see README), e.g.
 `haetty-headless --trace -e "wait-idle 3000 60000" -e modes -- claude`.
-Use it to check behaviour against a real Claude Code before and after a change.
+Use it against a fake `claude`, or against a real one only in a dev instance where the stage text approves real runs.
 `HAETTY_DUMP_FRAME=f.ppm haetty ...` writes every GUI frame to a file, which
 is how rendering can be checked without a screen capture.
 
@@ -329,7 +327,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   loop, `haetty_reap`) stays shell: it prints nothing, needs no binary, and the first two wait on `flock` or on two
   conditions at once, which `haetty wait` does not do. Where a script already runs a built haetty and waits for a
   file, screen or worker, use `haetty wait` (`tools/test-dev-run.sh`, `scripts/e2e/coordinator.sh`); the e2e
-  scripts' remaining `sleep` loops are `docs/waiting-for-person.md` 11.
+  scripts' remaining `sleep` loops stay.
 - When moving text, `tools/check-moved-lines.py OLD NEW…` shows nothing was lost.
 
 ## Layered checks: git hooks, then the gate (2026-12-15)
@@ -364,7 +362,7 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
   `haetty_guard PATH`; PowerShell dot-sources `scripts/test-guard.ps1`
   (`Initialize-HaettyGuard`, `Assert-HaettyPath`). An empty base variable or
   a path in the real HOME, `~/.config`, `~/.local`, `~/.claude`, XDG dirs,
-  `%APPDATA%`, `%LOCALAPPDATA%` (and, in WSL, the Windows profile) is refused
+  `%APPDATA%`, `%LOCALAPPDATA%` is refused
   before anything is written. Bases: Linux `/tmp/…`; Windows
   `%PUBLIC%\haetty-test` (the Windows temp folder is under `%LOCALAPPDATA%`).
   Claude Code in tests: an isolated home in the run directory and a dummy

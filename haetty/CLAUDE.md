@@ -6,7 +6,7 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
 ## Always read
 
 - `docs/HANDOFF.md`: the state, the order of stages, the PW list, what the person decides.
-- `docs/OPERATING.md`: how a stage runs (one stage per session, `tools/stage/`, the limits).
+- `docs/OPERATING.md`: how a stage runs (`tools/stage/`, the limits).
 
 ## Read when the stage points to it
 
@@ -33,7 +33,7 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
   replace → `--version` check → back to the backup on failure (RULES #17). Nothing running is stopped.
 - Tags, signing, releases: the person's. A tag needs the full Linux candidate check (`tools/candidate-check.sh`,
   the short soak included) and check-range with 0 failing; it may reuse stored passes, never for the tagged
-  commit. `gh release`: only `view` and `list`. The release's CHANGELOG section says "Windows: verified / unverified / known problems".
+  commit. `gh release`: only `view` and `list`.
 - Protected areas change only with the person's review, in a commit of their own that says "protected area,
   approved" (or "DESIGN §2 change, approved" with its reference frames): `docs/DESIGN.md` §2 and the reference
   frames; the hook output rules (observe-only, no stdout, exit 0: `crates/haetty-cc/src/report.rs`); the IPC role
@@ -48,13 +48,14 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
 - Not logged: typed or shown text, prompts, file contents, selected text, command lines of tasks.
 - Commits: the user's git identity, no AI attribution or co-author lines. Adding, changing or removing an entry of
   `tools/known-gate-failures` needs the person's approval; a pushed commit that fails is recorded, not rewritten.
-- vtdiff known differences: an entry is added directly only when `ghostty-main` agrees with haetty and an ECMA-48 or
-  xterm clause gives the reason, otherwise into `docs/vtdiff/known-candidates.txt` for the person; changing or
-  removing one needs the person's approval.
+- vtdiff known differences: an entry is added directly only when `ghostty-main` agrees with haetty and
+  an ECMA-48 or xterm clause gives the reason, otherwise into `docs/vtdiff/known-candidates.txt`; changing or removing
+  one needs the person's approval.
 
 ## Autonomous work
 
-- After a pushed stage, start the next in HANDOFF's order without asking.
+- A stage finished and recorded: go on to the next in HANDOFF's order in the same session, without asking; stop at
+  40 % of the context.
 - A reversible choice takes the recommended option; the record's "Choices made" says why.
 - Questions for the person go into `docs/waiting-for-person.md`; other work goes on.
 - Never unasked: stable, tags, signing, publishing a release, credentials.
@@ -66,8 +67,8 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
   Windows PC checks it on its `windows/*` branches, kramers merges them.
 - Lightweight and standalone: report the stripped size change of every new dependency; Rust only at run time (no
   Python or shell), except libghostty-vt (Zig) and the ConPTY binaries; no installer.
-- Hooks are the same executable (`<bin> hook <event>`): no cache files, jq or flock. The daemon API is a typed,
-  versioned schema with durable ids and an append-only event log.
+- Hooks are the same executable (`<bin> hook <event>`). The daemon API is a typed, versioned schema with
+  durable ids and an append-only event log.
 - Keep a recovery path: do not remove or break ccx (tmux) while haetty is not the proven default.
 - Outer design (DESIGN §2): events never change the layout; no accent colour on an idle screen; no sounds, pop-ups or
   animations.
@@ -77,7 +78,7 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
 - The same mistake or instruction twice becomes an enforcement, not text (`encode-in-structure`); an incident that
   cannot be undone or that touched stable or the real environment counts at once. A tool bigger than the work is
   written as a proposal.
-- Wait for a process by its PID (`kill -0`, `haetty_reap`, `haetty wait`), never by a name or command-line pattern.
+- Wait for a process by its PID, never by a name or command-line pattern (RULES #146).
 - State what was verified and how (command and result); mark what was not, Windows-only things above all.
 - Code, docs and commit messages in English. Dated records go to the newest file in `docs/history/`, not HANDOFF; a
   new pitfall gets one line in `docs/pitfalls.md`; moved text is checked (dev-commands "Long jobs").

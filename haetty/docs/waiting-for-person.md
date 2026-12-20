@@ -7,7 +7,7 @@ stage in `docs/history/`.
 ## Open
 
 2. **Layer 3 on pauli** (2026-12-15).
-   - Needed: whether haetty's full and long checks should run on pauli. haetty's documents name no pauli CI: the
+   - Needed: whether haetty's full and long checks should run on pauli. haetty has no pauli CI (pauli has run tests by hand: RULES #151): the
      gate, check-range and the candidate check run on kramers through `tools/heavy.sh`.
    - Follows: "keep kramers" changes nothing. "pauli", and a stage is proposed for a runner there, with its folders
      kept apart from RAPID's and Rakazo's.
@@ -60,20 +60,6 @@ stage in `docs/history/`.
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
-15. **Rakazo's names left in two documents** (2026-12-19, after "로드맵에 라카조 연동 있던거 같은데 그건 빼").
-   - `docs/CONNECT.md` (lines near 182, 210 to 216, 228) tells how to connect Rakazo to the released interface;
-     `docs/design/15-delegation.md` names it nine times in its body under a dated note at its head.
-   - Recommended: keep both (a guide to a released feature; a design record). Other option: generalise the wording,
-     and one docs commit follows.
-16. **"One stage per session"** (2026-12-19, the docs audit).
-   - CLAUDE.md and OPERATING.md say one stage per session; the person's later instructions ask a session to go on
-     to the next task when one is done. The always-read documents contradict each other on this.
-   - Recommended: the rule becomes "go on to the next stage when one is finished and recorded; stop at 40 % of the
-     context", and the other sentences are brought into line. Other option: keep one stage per session.
-17. **The Windows branches' name** (2026-12-19, the docs audit).
-   - The documents name `checks/windows-<date>` in some places and `windows/<date>-<stage>` in others; the branches
-     made since 2026-12-18 are all `windows/<date>-<stage>`.
-   - Recommended: `windows/<date>-<stage>` everywhere. Other option: name the form you want.
 18. **A mechanical check of the protected areas** (2026-12-19, the tip-only candidate check).
    - No script checks that a commit touching a protected area says "protected area, approved"; the light check
      prints "protected area: not checked".
@@ -81,5 +67,3 @@ stage in `docs/history/`.
      Recommended: build it from CLAUDE.md's list (`docs/design/01` §2 and the reference frames,
      `haetty-cc/src/report.rs`, the IPC role checks, `tools/install-stable.*`), as a gate step and a light check.
      Other option: leave it to review.
-19. **The rest of the docs audit** (2026-12-19; 45 findings in the always-read documents, reported, not applied).
-   - Follows from 16 and 17: one docs stage applies them once those two are answered.

@@ -1,7 +1,8 @@
-# Operating a stage: one stage per session
+# Operating a stage
 
 How haetty's stages run. A stage is one change, from the in-progress line in HANDOFF to the pushed commit on main.
-Run each stage in its own session (the token method: [tokens/per-stage-method.md](tokens/per-stage-method.md)).
+When a stage is finished and recorded, the session goes on to the next stage in HANDOFF's order and stops at 40 % of
+the context (the person, 2026-12-20; the token method: [tokens/per-stage-method.md](tokens/per-stage-method.md)).
 
 ## The stage scripts
 
@@ -17,10 +18,8 @@ All in `tools/stage/`:
 
 Paths and tools that differ between machines come from `tools/machine.sh` (and `tools/machines/<hostname>.env`);
 the table of tools is in `docs/dev-commands.md`, "Environment". The development machine is kramers (Linux); the
-Windows PC checks and sends results on `checks/windows-<date>` branches, and in stage PW it fixes on `windows/<date>-pw`
-branches. It has no WSL (removed 2026-11-27), so it never pushes to `main`: kramers runs the Linux gate and
-`tools/check-range.sh` on such a branch and merges it (the person, 2026-12-02; `docs/dev-commands.md`, "Windows-only
-checks").
+Windows PC checks and fixes on `windows/<date>-<stage>` branches (no WSL, removed 2026-11-27) and never pushes to
+`main`: "Windows: its own branches, merged by kramers" below.
 
 Heavy commands (the gate, builds, long test runs) go through `tools/heavy.sh --label NAME -- COMMAND`; at most two run at
 a time. A commit message file lives outside the repository (the session folder or `/tmp`).
@@ -31,13 +30,14 @@ a time. A commit message file lives outside the repository (the session folder o
 2. Read only the part of `docs/DESIGN.md` the stage needs (the index points to `docs/design/`).
 3. Check the state before changing anything: `git fetch`, `git -C ~/projects/claude-code-config log --oneline -3`,
    `git worktree list`, and the logs the in-progress line names. If a stage is in progress, finish it or ask.
-4. When the person says "next stage", or a stage was just pushed (CLAUDE.md "Autonomous work"), do the first stage in HANDOFF's order ("Next session") that is not done. A
+4. When the person says "next stage", or the session's stage is finished and recorded (CLAUDE.md "Autonomous work"), do the first stage in HANDOFF's order ("Next session") that is not done. A
    proposal to change the order goes into the report; the session does not change the order itself (stage bundle PQ,
    `docs/STAGES.md`).
 
 ## One stage
 
-1. `tools/stage/stage.sh start NAME "remaining work"` (through `tools/heavy.sh`). It refuses a dirty main.
+1. `tools/stage/stage.sh start NAME "remaining work"` (through `tools/heavy.sh`). It refuses a main with changes in
+   `haetty/` other than HANDOFF and `.gitignore`.
 2. Change files in the stage worktree (`~/projects/claude-code-config-wt/NAME/haetty`) only. Keep the changes small; the commit message says
    what was checked.
 3. Check the changed crates on the worktree: fmt, clippy with warnings denied, the tests that cover the change.
@@ -75,9 +75,8 @@ gives what only Windows can show one line in PW's list in HANDOFF "Next session"
 
 ## Limits
 
-- Protected areas change only with the person's approval, and the commit and the report flag them: the attention state
-  and the input hold (`haetty-cc` state, the daemon's input gate), the injected settings path, the shared runtime
-  directory, the stable install.
+- Protected areas (CLAUDE.md "Not deleted", plus the attention state and input hold, the shared runtime directory)
+  change only with the person's approval, and the commit and the report flag them.
 - Nothing heavy runs while a registered night run is on (HANDOFF names them).
 - The stable haetty on the development machine (its instance, its daemon, `~/.local/opt/haetty`) gets no command
   from a stage: tests run in dev instances (`tools/dev-run.sh`) and test run directories only.
@@ -90,20 +89,13 @@ gives what only Windows can show one line in PW's list in HANDOFF "Next session"
 
 ## The one-hour soak (P1c)
 
-Not a tag condition (the tag needs the candidate check with the short soak: `docs/SELF-HOSTING.md`). It stays as the
-own check of a stage that changes one of these a lot, run before that stage's `finish`:
-
-- **the PTY layer** — `crates/haetty-pty` (spawn, the reader and writer, close and hangup, the Windows backend);
-- **the daemon's session lifetime** — creating, closing and reaping sessions, attach and detach, the per-session and
-  per-client threads, the forwarding of a session's events (`crates/haetty-daemon`);
-- **the engine's memory structure** — how rows, scrollback, pages and snapshots are kept or freed, the scrollback
-  limit, a new libghostty-vt pin (`crates/haetty-core`, `crates/haetty-vt`).
-
-"A lot" means the ownership or lifetime of threads, descriptors or buffers changes, not a fix inside one function.
-Also run it when a `health_warning` line shows up in a daemon's event log. Neither a night nor an idle desktop is
-needed: `tools/overnight-soak-linux.sh night COMMIT 60 [ENGINE]` any time; it waits for and holds both heavy slots
-(about 70 min). Use the engine the change touches (`native` for `crates/haetty-vt`, else the default `ghostty`).
-The verdict goes into the stage's history record; a FAIL holds the stage like a failing test.
+Not a tag condition (the tag needs the candidate check with the short soak: `docs/SELF-HOSTING.md`). A stage runs it
+before its `finish` when it changes the ownership or lifetime of threads, descriptors or buffers (not a fix inside one
+function) in the PTY layer (`crates/haetty-pty`), the daemon's session lifetime (`crates/haetty-daemon`) or the
+engine's memory structure (`crates/haetty-core`, `crates/haetty-vt`, a new libghostty-vt pin); also when a
+`health_warning` line shows up in a daemon's event log. The command (`tools/overnight-soak-linux.sh night COMMIT 60
+[ENGINE]`, about 70 min, both heavy slots), the engine, the lid and the verdict rule: `docs/dev-commands.md`,
+"One-hour soak". The verdict goes into the stage's history record; a FAIL holds the stage like a failing test.
 
 ## Not done yet
 

@@ -3,8 +3,7 @@
 haetty is developed inside haetty. The **stable** instance (the installed
 version, which hosts your Claude Code sessions) is never touched by
 development. New builds run only as the **dev** instance. This page follows
-the rules in `CLAUDE.md` (Working rules: self-hosting, processes, heavy jobs,
-commits).
+the rules in `CLAUDE.md` ("Not deleted", "Autonomous work", "Judgement").
 
 ## The two instances
 
@@ -32,9 +31,8 @@ path.
 2. **Try a change in dev.** In a stable tab, in the worktree:
    - Linux: `tools/dev-run.sh` (`--debug` builds faster, `--no-build` starts
      the last build);
-   - Windows: `pwsh -ExecutionPolicy Bypass -File
-     \\wsl.localhost\<distro>\…\haetty\tools\dev-run.ps1` (`-Debug`,
-     `-NoBuild`; Bypass because scripts on `\\wsl.localhost` are unsigned).
+   - Windows (a checkout on the Windows PC; no WSL there): `pwsh -ExecutionPolicy Bypass -File
+     tools\dev-run.ps1` (`-Debug`, `-NoBuild`; Bypass because the scripts are unsigned).
      The dev daemon it starts is in that stable tab's job: it ends if the
      stable daemon is killed or crashes (not when the tab is closed).
 
@@ -89,7 +87,7 @@ use taught (its record: `docs/history/2026-11-19-pm.md`, M2):
 
 ## Windows build without WSL
 
-The Windows build that the installer ships is cross-compiled in WSL (mingw, with libghostty and Zig). A build with
+The Windows build that the installer ships is cross-compiled on Linux (mingw, with libghostty and Zig; the Windows PC has no WSL). A build with
 the native engine alone needs none of that:
 
 1. **Toolchain**: Rust for MSVC (`rustup default stable-x86_64-pc-windows-msvc`), and Visual Studio 2022 Build Tools
@@ -153,7 +151,7 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    once in three runs of one build, stopped twice by the desktop's focus
    check). The
    release's CHANGELOG section ends with a "Windows:" line: verified (with
-   the `checks/windows-<date>` record), unverified, or known problems.
+   the Windows check record in `docs/checks/`), unverified, or known problems.
 2. **Your approval** of that commit. A tag needs it, unless you approved a
    tag in advance on stated conditions.
 3. **Tag.** An annotated `haetty-vX.Y.Z` on that commit (crate version
@@ -166,7 +164,7 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    to the older versions and makes it active. A stable haetty that is open
    keeps running its old version until all its windows are closed and its
    daemon has exited; then start it again.
-5. **HANDOFF.** The "current stable" section is updated only when you say
+5. **HANDOFF.** The "**Stable:**" bullet of its "Current state" is updated only when you say
    the new version is installed.
 6. **Or the in-app update** (from the first release with your key on): publish the release ("Releases"
    below); your installed haetty offers it in the settings panel — the same install, done by you in the GUI.
@@ -235,4 +233,4 @@ nothing in haetty's development may remove or break it (`CLAUDE.md`).
    `%LOCALAPPDATA%\haetty\tabs\last.tsv`) aside before starting; do not
    delete it, it is needed to find the cause.
 5. Tell the next development session what happened: the haetty log, the
-   version (`haetty --version`), what you did. Record it in `HANDOFF.md`.
+   version (`haetty --version`), what you did. Record it in the newest file of `docs/history/`.

@@ -58,7 +58,6 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - Claude Code may stop idle background shells when memory runs low (seen on Windows too, against its docs, U3): keep long runs outside Claude Code.
 - Replacing a running daemon's binary file in place: since P2b the hooks use the file now at that path (a new build there may speak another protocol than the running daemon); still start a new build beside, never `mv` over a running one (P13, history/2026-11-19-pm.md).
 - Claude Code with `blockReadsOutsideWorkingDirectories` asks before any Read outside its folders: briefs, test output and frame dumps a worker must open belong inside its worktree (PM).
-- On the Windows PC `tools/hooks/pre-commit` waits until killed: `tools/heavy.sh` needs `flock`, which Git Bash lacks; run its checks under `tools\heavy.ps1` (2026-12-17-windows-install).
 - A haetty window started from a build's `target-*\...\dist\deps` copy has no `haetty-headless.exe` beside it and may start in `System32`: read the window's image path (`Get-Process -Id PID`) before judging an install.
 - Windows Search indexes every build and test copy of `haetty*.exe` under `C:\Users` (`deps` too); a shell start of one runs it as the stable instance with the real state (2026-12-17: four such starts). `UserAssist` also records starts by scripts, so it shows that the shell started a program, not that the person clicked it.
 - A Windows test fake made from a copy of `powershell.exe` with `-File script` refuses a leading `--settings`: use a compiled launcher (`haetty_testkit::fake::named`).
@@ -94,8 +93,7 @@ The dev machine (the Windows and WSL ones: [history/2026-11-19-pm.md](history/20
 - `stage.sh finish` with three commits can outlast a 10-minute tool call (its check-range builds each commit cold: > 10 min here, 5 min when rerun): run it in the background.
 - An `ssh` started with a pipe as standard input and `DISPLAY` set asks through `ssh-askpass` (a dialog, or a failure
   where none is installed), never on a terminal: the bridge's ssh runs without `DISPLAY`/`WAYLAND_DISPLAY` and with a
-  pseudo-terminal of its own (R2, `bridges.rs`). A wait loop on `pgrep -f` matches its own shell when the pattern is
-  in its own command line (again in R2, stopped at once): wait on the PID.
+  pseudo-terminal of its own (R2, `bridges.rs`).
 - A session that runs the checks inside tmux has `TERM=tmux-256color` and `TMUX` set: the windows the tests start
   inherit them, so a check of a tab's environment sees whether haetty's own values win (R2's first candidate check
   found a window passing them on, 0.7.1 too; fixed in `199ab35`). Do not scrub them in the scripts: that would hide

@@ -6,9 +6,9 @@ session". Approved protected-area scopes are quoted here exactly as given; anyth
 
 ## How stages run
 
-- One stage per session (`docs/OPERATING.md`). At the end write the next stage into HANDOFF and stop; after `/clear` the
-  person says "next stage". A small docs-only stage may be followed by the next one in the same session. A long stage is
-  split into sessions (research / implementation / test) with the remaining work in HANDOFF.
+- When a stage is finished and recorded, go on to the next stage in the same session; stop at 40 % of the context (the
+  person, 2026-12-20; `docs/OPERATING.md`), with the next stage written into HANDOFF; after `/clear` the person says
+  "next stage". A long stage is split into sessions (research / implementation / test) with the remaining work in HANDOFF.
 - `tools/stage/`, the heavy slots, the gate and check-range, then push and the Dropbox mirror. Commits carry the
   person's git identity, no AI mark. A new dependency: report the dist size change.
 - Never touch the stable haetty on this machine, its daemon or `~/.local/opt/haetty`. Tests only in dev instances and
@@ -273,8 +273,8 @@ examples, what a Rakazo bot would really become able to do (taken out by the per
 - The token tools in the dev scripts: long output the `haetty run` way, polling waits replaced by `haetty wait`.
   Compare the number of screen lines one gate run prints, before and after.
   Done 2026-12-18 ([history/2026-12-18-token-tools.md](history/2026-12-18-token-tools.md)): the gate prints 7 lines instead
-  of 112; the polling waits stay shell, the e2e ones are `waiting-for-person.md` 11.
-- Windows results and failure kinds: when `overnight-soak.ps1` ends, push a result summary to `checks/windows-<date>`;
+  of 112; the polling waits stay shell, the e2e ones stay too.
+- Windows results and failure kinds: when `overnight-soak.ps1` ends, push a result summary to a `windows/<date>-<stage>` branch (decision of 2026-12-20);
   at start check that the haetty window really came to the foreground, else "NOT-RUN (foreground)" (record the
   foreground window's program name, the time without input, the way it was started). Code changed here, Windows
   unverified.
@@ -604,7 +604,7 @@ Changes to the order (the person, 2026-11-21, after the text above): "PD, the si
 after PX and before PK; "PT, messages between sessions" goes after PK and before P4; P9's proposal for P19 is replaced
 by PT. The order is now PX → PD → PK → PT → P4 → P5 → P6 → P7·P8 → P9 → PW. PD and PT also end with a release
 candidate (the version is the next number at that time). Changed by the person (2026-11-30): PL goes after PT and before P4
-(section "PL" below PT; its text came 2026-12-01). Changed by the person (2026-12-02): **PW is done now**, on the
+(section "PL" below PT; its text came 2026-12-01). Changed by the person (2026-12-02): **PW goes now** (its state: HANDOFF's PW list), on the
 Windows PC, which merges, fixes and checks itself (no more "kramers does W-a, the Windows PC only checks"); the rest
 (PL, P4, P5, P6, P7·P8, P9) stays with kramers in the same order. The text: "PW", "The person's text of 2026-12-02".
 Changed by the person later the same day: the Windows PC has no WSL (removed 2026-11-27), so it pushes only to
@@ -614,7 +614,7 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
 
 ### Common rules (every stage)
 
-- One stage is one session. No asking for confirmation midway. Where a criterion is written, follow it; where a
+- A stage runs to its end in one go. No asking for confirmation midway. Where a criterion is written, follow it; where a
   choice is needed, take the option closest to the four points and write it under "Choices and alternatives". Stop only
   in a stage's "Stop when" cases and the ones written here. If the session limit is hit, push what is finished and
   write in HANDOFF where to continue; the stage continues at the next "next stage".
@@ -636,9 +636,8 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
   never read, stored or passed on. Always run the claude the user installed, with its arguments unchanged (except the
   observing `--settings`). No typed text, prompts, file contents or selected text in logs.
 - Stable: no command to and no write into this machine's stable haetty, its daemon, `~/.local/opt/haetty` or the
-  stable config. Installing, replacing, applying updates, tagging, signing and publishing releases are the person's.
-  (Changed by the person on 2026-12-13: a session replaces the stable binary after the strict check and the
-  person's short confirmation, CLAUDE.md; applying updates, tags, signatures and releases stay the person's.)
+  stable config, except the replacement CLAUDE.md allows (the person, 2026-12-13: after the strict check and the
+  person's short confirmation). Applying updates, tagging, signing and publishing releases are the person's.
   A Claude session never creates, uploads to or deletes a GitHub release, drafts included (`gh release`: only `view`
   and `list`; 2026-11-22).
   Processes: only dev and test ones, by PID or their own socket (never killed by name).
@@ -1249,7 +1248,7 @@ there) and set the order. The person's original (Korean) is in
 [history/2026-12-05-p78.md](history/2026-12-05-p78.md), "The person's decisions and order".
 
 **Order** (HANDOFF "Next session"; T1·P-R1 since decision 21; TM, FL, R8, AD since P10, 2026-12-07): PA → R0·R1 → R2 → T1·P-R1 → R3 →
-R4·R5 → R6 → R7 → TM → FL → R8 → AD → D1 → P9 → PW. TM, FL, R8 (redesigned) and AD: [design/16](design/16-fleet.md); TM
+R4·R5 → R6 → R7 → TS → TM → FL → R8 → AD → D1 → P9 → PW. TM, FL, R8 (redesigned) and AD: [design/16](design/16-fleet.md); TM
 only after the person's decisions 22–28 and approvals TM-1, TM-2. R4 also shows the last list first (§16.6).
 - Each stage's content, tests and size are its line in design/14 §14.9–§14.11 and design/15 §15.5; they are not
   copied here.
@@ -1261,8 +1260,7 @@ only after the person's decisions 22–28 and approvals TM-1, TM-2. R4 also show
 - R0·R1 are one session. R2 is one session and ends with a release candidate (0.8.0). T1 and P-R1 are one session (T1·P-R1). R4·R5 are one
   session and end with a candidate. R6 may go with R3. D2 and the J stages are not in the order.
 - When R2 ends, its record's "For the person" lists, numbered, the protected-area approvals R3 and the stages after it
-  and D1 need. The person gives them then. Without them the session does not go on to R3 (after R2, "next stage" is
-  T1·P-R1).
+  and D1 need. The person gave them (2026-12-06).
 
 **P-R1 and decisions 18–21 (the person, 2026-12-05, before R2; the original in
 [history/2026-12-05-r0-r1.md](history/2026-12-05-r0-r1.md), "What the person decides").** 18: the exact version match
@@ -1333,7 +1331,7 @@ branch table, the merge conflicts and their resolution, "Not fixed here"), `wind
 
 ### Added in PQ (2026-11-21)
 
-The work of two machines. When the order reaches PW, the kramers session does only W-a below and stops. W-b needs a
+Superseded by the person on 2026-12-02 (the Windows PC does PW itself: "PW", "The person's text of 2026-12-02"); kept as given. The work of two machines. When the order reaches PW, the kramers session does only W-a below and stops. W-b needs a
 text the person gives the Windows PC, so W-a's report lists "what the Windows PC checks" and the person writes it.
 
 W-a (kramers)

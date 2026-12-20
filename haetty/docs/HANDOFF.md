@@ -39,8 +39,8 @@ Stages:
      [AD](history/2026-12-16-ad.md); FL-1·2, R8-1…3 and AD-1 (2026-12-14) given) → D1 (done 2026-12-17; design/16
      22–28, TM-1·2, item 29's build decided 2026-12-13; 30–32 design only). Content, tests, size: design/14 §14.9–§14.11,
      design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in the order: D2, J1–J5.
-  9. **P9:** `haetty merge` is built
-     (`selection-esc`, the narrow-sidebar mark, the Code Mode check are done). The Windows
+  9. **P9:** its pieces are built and in 0.11.0 (`haetty merge`, `selection-esc`, the narrow-sidebar mark, the Code Mode
+     check). Open: the Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
      `haetty.path` are then the new version against the old daemon): a second function for the running file.
@@ -81,7 +81,7 @@ Stages:
     `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (a proposal); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
@@ -92,7 +92,4 @@ since PH (2026-11-17) the terminal itself — engine, soaks, look polish, releas
   grid** (`--cols 80 --rows 24` gave 64x19 at 125 %). Fix in V7 (DESIGN §3.10), passing on X11 (`scale.sh`).
   **Open risk:** the Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; [person-checks.md](person-checks.md) item 32).
 - winit#4746 workaround to remove once winit has the fix ([pitfalls.md](pitfalls.md)).
-- A test daemon can outlive an abnormally ended test run: a `threads` test daemon ran 12 h with its folder gone
-  (found in V5); 10 daemons of the `ime` e2e runs of 2026-11-16 16:05 still ran on 2026-11-17 (stopped by PID).
-  Tests should stop their daemon in a guard that also runs on panic.
 
