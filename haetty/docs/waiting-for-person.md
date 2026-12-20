@@ -75,4 +75,22 @@ stage in `docs/history/`.
      first.
    - Waits for: the Windows PC to run the branch's list (nine points; nothing of it ran on Windows, and its
      PowerShell scripts were not parsed on kramers, which has no pwsh). The branch merges after that, on your word.
+21. **A diff panel beside the tab, or headless Claude Code** (2026-12-21, `design/17-diff-panel-and-headless.md`).
+   - Asked for by you on 2026-12-21; the side-by-side diff exists as an overlay and inside the chat, without syntax
+     colours and without a panel that stays beside the tab.
+   - Needed: the seven choices of design/17 §17.7. Recommended: the panel as an extension of the overlay (stages
+     DF1 to DF4 of §17.6), syntax colours from a scanner written in haetty, the new settings off by default, and not
+     the headless way (its subscription use is not settled by Anthropic's pages; every way to keep permission
+     questions changes a protected area). The DESIGN §2 changes are approved with the stage that builds them.
+22. **The outside architecture proposal** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`).
+   - Needed, each on its own: whether decision 18 (exact protocol match) is relaxed for capability negotiation;
+     whether decision 22 is reopened for a relay between daemons; whether decision 15 (jobs: not now) is reopened,
+     and then what dirac and planck run ("planck" is in no document); whether the small `haetty-json` crate (AR1)
+     is worth doing. Recommended: no to the first two, jobs only when you want them, AR1 optional.
+   - The three-layer split of `haetty-cc` moves protected files and is not recommended as proposed; the `intoff`
+     branch merges after the Windows PC's run, on your word, as before.
+23. **Stored secrets (the proposal's keychain)** (2026-12-21, the same record, its own section).
+   - Yours alone to decide: it changes "no credentials handled" in NORTH-STAR, CLAUDE.md and STAGES, and touches the
+     input hold and the IPC role checks. The record lists every sentence, the risks and ways that store no secret
+     (your own ssh ControlMaster or agent, the tailnet way). No stage is drafted and none is recommended.
 

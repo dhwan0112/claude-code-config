@@ -100,3 +100,13 @@ profile-order = NAME, NAME, …
 ## Not verified
 
 Windows, macOS, a non-US layout (Ctrl+Shift+digit matching is read from winit's source and the e2e on a US layout under Xvfb), desktop and IME shortcuts on these chords, the kitty protocol users' view, `run-all.sh`, the soaks, the full gate (only the checks the task named were run). Detection on a real macOS or a machine with fish, nu or pwsh (fakes only; Linux here has the real `/etc/shells`: the unit test uses fakes, the e2e finds a fake `fish` on `PATH`).
+
+## The e2e suite before the push (2026-12-21)
+
+`scripts/e2e/run-all.sh` ran three times on the commit before it was pushed. First run: `remote-install.sh` failed at
+its own first step (the test build left no executable; no build output was kept); alone it passed 27 of 27 and the
+same build passed by hand. Second run: `inline-diff.sh` failed 5 of 18 (late hook, copy, mark, split again,
+undocked); alone it passed 18 of 18 three times in a row. Third run: no script with a failure, and the commit was
+pushed. `profiles.sh` passed 14 of 14 in all three. The cause of the two single failures was not found; the two
+commits before this one passed the same suite at the first run, so this change is not ruled out as the cause.
+

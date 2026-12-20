@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.11.0: an outside architecture proposal reviewed (2026-12-21)
+
+- Document only: `docs/history/2026-12-21-architecture-proposal-review.md` checks the gist of an outside proposal
+  (a three-layer split of `haetty-cc`, tiers for other agent programs, a keychain, jobs, capability negotiation, a
+  daemon relay, an `ssh -L` helper) against the code and the standing decisions, and drafts stages beside design/17's.
+  Nothing is built; the keychain is set apart as the person's decision.
+
+## After 0.11.0: design/17, a diff panel beside the tab or headless Claude Code (2026-12-21)
+
+- `docs/design/17-diff-panel-and-headless.md` (design only, no behaviour change): what exists of a side-by-side diff (the inline form of PD, the overlay of P3b; missing: syntax colours, a docked panel, "this turn" and "since the task's base"), a docked panel as an extension of the overlay with line numbers and syntax colours (recommended), headless `claude -p` compared with the policy findings and the permission paths (not recommended now), the DESIGN §2 sentences a build needs approved, and draft stages DF1–DF4 and HL0 that are not in STAGES.md.
+
 ## After 0.11.0: shell profiles (2026-12-20)
 
 - Shell profiles: haetty finds the shells installed on the machine (Linux and macOS: the login shell, `/etc/shells`, and
