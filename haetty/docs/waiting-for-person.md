@@ -66,3 +66,13 @@ stage in `docs/history/`.
      listing the whole file would ask the approval phrase of every daemon change, so it is not listed.
    - Recommended: a stage moves the two role checks into a file of their own (a protected-area change, so it needs
      your approval of that scope), and the list then names that file. Other options: list the whole file; leave it.
+20. **Windows' default shell: Windows PowerShell or PowerShell 7** (2026-12-20, branch `windows/2026-12-20-shell`,
+   not in main; `history/2026-12-20-default-shell.md`, and `history/2026-12-20-windows-shell.md` on the branch).
+   - Built on your words ("Windows는 기본 셸을 powershell로"): a new tab opens `powershell.exe -NoLogo` (5.1, on
+     every Windows), else `%COMSPEC%`; `new-tab-program` changes it on every platform (in main since `f8e0640`).
+   - Needed: whether `pwsh` (PowerShell 7) is preferred when it is installed. Recommended: no, the person sets
+     `new-tab-program = pwsh -NoLogo` on a PC that has it. Follows from "yes": the Windows default looks for `pwsh`
+     first.
+   - Waits for: the Windows PC to run the branch's list (nine points; nothing of it ran on Windows, and its
+     PowerShell scripts were not parsed on kramers, which has no pwsh). The branch merges after that, on your word.
+
