@@ -1,5 +1,18 @@
 # Changelog
 
+## After 0.11.0: Windows shell profiles and the PowerShell default (2026-12-21)
+
+- Windows: the profile list finds Windows PowerShell, `pwsh` (when installed), Git Bash, each WSL distribution
+  (`wsl.exe -l -q`, one profile `wsl-NAME` each), MSYS2 and Cygwin besides `cmd`; Ctrl+Shift+1 … Ctrl+Shift+9 open them in
+  list order. The default shell of a new tab and of a window's first tab is Windows PowerShell (`powershell.exe -NoLogo`)
+  instead of `%COMSPEC%`; `new-tab-program` still wins, `new-tab-program = cmd.exe` gives the old behaviour, and a
+  PowerShell that is not on the search path opens `%COMSPEC%` (else `cmd.exe`) with a note in the log and the status line.
+  The default mark of the list moves with it. Tabs saved earlier keep the program they had. The Windows end-to-end scripts
+  that start a window without a program pass `--new-tab-program cmd.exe`; new `newtab-program.ps1` and `profiles.ps1`; the
+  soak scripts name the engine that runs (`native` unless given). Decision records: `docs/history/2026-12-21-windows-profiles.md`
+  (it replaces the branch `windows/2026-12-20-shell`, `docs/history/2026-12-20-windows-shell.md`). Windows: unverified;
+  built and unit-tested on Linux only, nothing of it has run on Windows.
+
 ## After 0.11.0: shell profiles (2026-12-20)
 
 - Shell profiles: haetty finds the shells installed on the machine (Linux and macOS: the login shell, `/etc/shells`, and

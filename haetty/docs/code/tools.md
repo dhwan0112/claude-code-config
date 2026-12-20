@@ -500,7 +500,7 @@ It needs no WSL: the checkout is a Windows folder and the build is native. The L
 
 Options and outputs:
 
-- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). Without it the default engine of the build runs (`native` since 2026-12-20; the script still names `ghostty` in its verdict line until the Windows branch changes it).
+- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). The default is `native` (since 2026-12-20, as the engine of the build) and the script always passes the engine on, so the label is the engine that runs; `-Engine ghostty` selects libghostty-vt.
 - `-GuiE2E`: also the Windows GUI end-to-end runs after the soak.
 - `-DryRun`: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is opened, no key is sent, and the verdicts are `NOT-RUN (dry run)`. It runs anywhere; a real run refuses to start from Claude Code.
 - Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%PUBLIC%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).
@@ -965,8 +965,10 @@ It:
    - `remote`: remote-daemon tabs against the same kind of test sshd, its remote a second haetty of the run: the window's link without a window (a unit test of the build, the drop, a silent drop, the refusals, a passphrase), then in a window Enter on a daemon host, the remote tab's sidebar, the drop and the reconnect by itself, `c` with a fake claude on the remote, the restart reattaching, a passphrase on the tab's line, a plain ssh host (builds the unit tests: `tools\windows-env.ps1`)
    - `kill-shells`: `daemon-kill-shells.ps1`: a daemon ended by its PID leaves nothing of a cmd, a PowerShell and a Git Bash tab, also while they start programs (a window, no key sent)
    - `update`: the in-app update against the TEST-ONLY release server (`tools\build.ps1 -UpdateTest` builds it and the two test versions): Download and install, Restart now, Roll back, a version that ends at once, the single file replaced
-   - `soak-ghostty`: `soak.ps1` for `-SoakMinutes` (default 10) on libghostty
-   - `soak-native`: the same on the native engine
+   - `newtab-program`: `newtab-program.ps1`: the default tab is Windows PowerShell, `new-tab-program` changes it
+   - `profiles`: `profiles.ps1`: Ctrl+Shift+1 … 9 open the shells this PC has (cmd, Windows PowerShell, pwsh, Git Bash, each WSL distribution, MSYS2, Cygwin), written, hidden and missing profiles
+   - `soak-ghostty`: `soak.ps1` for `-SoakMinutes` (default 10) on libghostty (`HAETTY_E2E_ENGINE=ghostty`)
+   - `soak-native`: the same on the native engine (`HAETTY_E2E_ENGINE=native`)
 
    and, with `-TaskFocusProbe`, `focus-probe.ps1` once more from a scheduled task of its own (run level Limited, as the night runs; the task is removed again) to compare the two DIAG lines;
 3. stops a script at once when you touch the keyboard or the mouse, or when another window takes the foreground (no more keys are sent). The stopped item starts once more (`-Restarts`, default 1) after the desktop has been idle again; stopped again it is `FAIL (stopped ...)`. The row and the log say what stopped it: input (whether the pointer moved) or the foreground, and the program whose window was in front (never a window title);
