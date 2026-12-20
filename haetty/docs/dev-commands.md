@@ -175,8 +175,8 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/soak-short.sh /tmp/haetty-test/shor
   scrollback limit 160 000 bytes, so every tab is full within about 3 min; samples every 30 s; the verdict needs
   half the run (300 s) after the full time. The reasons and the measurements: the header of
   `scripts/e2e/soak-short.sh` and `docs/history/2026-11-12-p1.md` ("P1c").
-- `E2E_ENGINE=native` with `HAETTY_BIN=scripts/e2e/engine-gui.sh` (as `run-all.sh` sets them) runs every session on
-  haetty's own engine.
+- `E2E_ENGINE=ghostty` (or `native`) with `HAETTY_BIN=scripts/e2e/engine-gui.sh` (as `run-all.sh` sets them) runs every
+  session on that engine; without it the build's default, `native`, runs.
 
 ## One-hour soak (a stage's own check, P1c)
 
@@ -186,7 +186,7 @@ timer or night needed; about 70 min for a 60 min soak:
 
 ```sh
 systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
-  bash tools/overnight-soak-linux.sh night COMMIT 60 ghostty
+  bash tools/overnight-soak-linux.sh night COMMIT 60 native
 ```
 
 - Result: `$HAETTY_NIGHT_DIR/out/latest.txt` (first line `RESULT LINUX PASS|FAIL|NOT-RUN …`), `linux.csv`
@@ -199,7 +199,8 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
   'nothing'`), so a closed lid on the charger keeps running. **On battery a closed lid suspends**
   (`HandleLidSwitch=suspend`): the run then stops and its verdict is FAIL or missing — keep the charger in.
   `systemd-inhibit --what=sleep:idle` blocks an idle or requested suspend, not the lid switch.
-- Engine `native` instead of `ghostty` runs every session on haetty's own engine.
+- The engine argument (default `native`, since 2026-12-20; `ghostty` runs every session on libghostty-vt) is always passed on
+  (`E2E_ENGINE`), so a run names the engine it used.
 - The verdict (DESIGN.md §10.11): on `ghostty` a tab's rows go up and down by a libghostty page, so such a tab is
   judged by the band computed from the engine and the scrollback limit (352–738 rows for the soak's tabs) and fails
   only above it; on `native` by growth.
@@ -260,16 +261,16 @@ above take a slot themselves (`tools/heavy.sh`; Windows `tools/heavy.ps1`);
 run any other heavy command through `tools/heavy.sh CMD` /
 `pwsh -File tools\heavy.ps1 -Label TEXT -- CMD`, and never around it.
 `tools/heavy.sh --status` shows who holds the slots.
-The native engine (DESIGN.md §10, not the default): `crates/haetty-vt`
-(pure Rust), wrapped as `haetty_core::native`, chosen per session with
-`engine = native` (config, `--engine`). libghostty-vt is the default
+The native engine (DESIGN.md §10, the default since 2026-12-20): `crates/haetty-vt`
+(pure Rust), wrapped as `haetty_core::native`; `engine = ghostty` (config, `--engine`)
+chooses libghostty-vt per session, the default
 feature `ghostty`; `--no-default-features` builds without it and without
 Zig (the gate checks this). `cargo run -p haetty-vtdiff --release --
 --corpus $HAETTY_WORK/vtcorpus --report FILE` compares the engines cell by cell
 (dev only); `--encoders` compares their key/mouse/paste/focus bytes,
 `--bisect NAME` finds the first differing byte and a minimal input,
 `--probe 'BYTES'` shows both engines' state, `--refresh` measures the
-default engine's render-state refresh (DESIGN.md §10.8). A differing run is
+libghostty engine's render-state refresh (DESIGN.md §10.8). A differing run is
 KNOWN only if an entry of `docs/vtdiff/known-vt-differences.txt` explains it for the reference it names
 (`refs`: `ghostty-main` or `ghostty-0.2.2`; pattern in the input, fields covered, identical with the entry's
 `haetty_vt::Compat` switch on); everything else is FAIL. The newest Ghostty (`ghostty-main`, the default
@@ -287,7 +288,7 @@ approval** (record the date and their words in `approved`). The reasoning for ea
 `scripts/zig-mode.sh` shows libghostty-vt's Zig mode per profile (all
 optimized); `scripts/e2e/measure.sh` measures the §3.4 budgets.
 End-to-end checks of the real GUI (Linux, Xvfb): `scripts/e2e/run-all.sh`,
-`E2E_ENGINE=native scripts/e2e/run-all.sh` for every session on haetty's engine
+`E2E_ENGINE=ghostty scripts/e2e/run-all.sh` for every session on libghostty-vt
 (`scripts/e2e/README.md`: what each script checks, Xvfb without root, the
 VT fuzz corpus); Windows: `scripts/e2e/windows/`.
 

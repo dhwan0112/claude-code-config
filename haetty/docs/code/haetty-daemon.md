@@ -21,7 +21,7 @@ cargo run --release -p haetty-daemon --example latency -- [N] [--socket PATH]
 - Starts a daemon on a temporary socket; with `--socket PATH` it connects to the daemon or relay already listening there instead (e.g. a relay in front of `haetty bridge`).
 - Runs `cat` (the PTY echoes) in a 120x36 session, then N times sends a key from a control client and waits for the frame in which the echoed character appears.
 - Prints median, p95 and max. It does not include the GUI's drawing (logged separately at trace level as "frame drawn in").
-- `HAETTY_ENGINE=native` runs the session on haetty's own engine.
+- `HAETTY_ENGINE=ghostty` runs the session on libghostty-vt (the default is haetty's own engine).
 - Writes only inside `haetty_testkit`'s run directory, never the real home.
 
 ### `crates/haetty-daemon/src/corrections.rs`

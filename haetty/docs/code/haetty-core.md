@@ -12,7 +12,7 @@ cargo run --release -p haetty-core --example mem -- [SESSIONS] [SCROLLBACK_LIMIT
 - After each session it prints the process's anonymous RSS and the session's history length.
 - `SessionConfig::scrollback_limit` is a byte limit, not a line count.
 - Without arguments: 4 sessions, the default limit, 10 000 lines.
-- `HAETTY_ENGINE=native` runs the sessions on haetty's own engine.
+- `HAETTY_ENGINE=ghostty` runs the sessions on libghostty-vt (the default is haetty's own engine).
 - `MEM_SCRIPT` replaces the producer with another script, `{n}` replaced by LINES (e.g. the soak's short coloured lines).
 
 ### `crates/haetty-core/src/encode.rs`
@@ -46,7 +46,7 @@ The engine thread. It owns the terminal engine (`VtEngine`; libghostty-vt's is `
 
 ### `crates/haetty-core/src/ghostty.rs`
 
-`VtEngine` on libghostty-vt, the default engine.
+`VtEngine` on libghostty-vt, chosen with `engine = ghostty` (not the default since 2026-12-20).
 
 - Things libghostty callbacks produce while `vt_write` runs are queued and handed out after the call returns, never from inside a callback.
 - `Refresh` sets how snapshots read the render state (DESIGN.md §10.8). libghostty's incremental update copies only rows the terminal marked dirty, and it does not mark a row when a combining mark, variation selector or ZWJ joins a cell already there (outside mode 2027), so such a row would stay stale (DESIGN.md §10.7 finding 3).
@@ -92,10 +92,10 @@ A frontend talks to the engine through a cloneable, `Send` `SessionHandle` (its 
 
 ### `crates/haetty-core/src/native.rs`
 
-`VtEngine` on haetty's own engine (`haetty-vt`, feature `native`; DESIGN.md §10). Not used by sessions yet: the default engine stays libghostty-vt until the differential tests show no difference.
+`VtEngine` on haetty's own engine (`haetty-vt`, feature `native`; DESIGN.md §10). The default engine of sessions since 2026-12-20 (`EngineKind::default_kind`).
 - `set_compat` is for vtdiff's KNOWN check only (see `haetty_vt::Compat`).
 - Mouse reports have no motion dedupe: `GhosttyEngine` sets the encoder's options and size before every event, and libghostty clears its last cell on both, so motion within a cell is reported there too.
-- `dump` is as the default engine: libghostty's formatter, whole screen, trimmed.
+- `dump` is as the libghostty engine: libghostty's formatter, whole screen, trimmed.
 
 ### `crates/haetty-core/src/osc.rs`
 
@@ -142,7 +142,7 @@ Plain, `Send` data exchanged with the engine thread. libghostty-vt objects are `
 The terminal engine behind a trait (DESIGN.md §10.4): the engine thread (`engine.rs`) and the differential tool (`haetty-vtdiff`) drive an engine only through `VtEngine`. Synchronous and single-threaded: an engine object never leaves the thread that made it (libghostty-vt's is `!Send`).
 
 - `VtInit.scrollback_limit` is in bytes (§3.4); `xtversion` is the XTVERSION answer.
-- `EngineKind` (`engine =` in the config): `Ghostty` is libghostty-vt (feature `ghostty`, the default), `Native` is haetty's own engine (`haetty-vt`). `default_kind` is libghostty-vt when the build has it, else native.
+- `EngineKind` (`engine =` in the config): `Ghostty` is libghostty-vt (feature `ghostty`), `Native` is haetty's own engine (`haetty-vt`). `default_kind` is `Native` in every build.
 - `new_engine`: a build without libghostty runs `ghostty` sessions on the native engine and returns a warning (the second value) instead of failing.
 - `VtEngine` methods: `feed` takes program output; `take_replies` gives the bytes to send to the program (query replies), in order; `take_events` gives bell, title, working directory and clipboard writes, in order; `resize` reflows soft-wrapped lines; `snapshot` (`seq` is the caller's); `set_color_scheme` appends a report for the program when it asked for them (mode 2031); `encode_key` appends nothing for unmapped keys without text; `encode_mouse` only when the program tracks the mouse; `encode_paste` brackets when the program asked; `encode_focus` only when the program asked (mode 1004); `scrollback_rows` is for comparisons; `rows` as `SessionHandle::rows`.
 
@@ -197,6 +197,6 @@ Terminal capability probe used by haetty's integration tests. Modes:
 ### `crates/haetty-core/Cargo.toml`
 
 - `bitflags` is already in the tree (libghostty-vt, winit): the key modifier and kitty flag types.
-- Feature `ghostty` (default): libghostty-vt, the default engine (needs Zig to build). haetty's own engine (`haetty-vt`)
+- Feature `ghostty` (default): libghostty-vt, the engine of `engine = ghostty` (needs Zig to build). haetty's own engine (`haetty-vt`)
   is always there; without this feature it is the only one.
 - Feature `native` is kept for builds that name it; the native engine needs no feature.

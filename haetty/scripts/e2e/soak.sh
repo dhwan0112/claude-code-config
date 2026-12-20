@@ -75,5 +75,5 @@ alive=$(kill -0 $GP 2>/dev/null && kill -0 $DP 2>/dev/null && echo yes || echo n
 grid=$(J | python3 -Ic 'import json,sys; print(next(("%dx%d" % (s["cols"], s["rows"]) for s in json.load(sys.stdin)["sessions"] if "cols" in s), "-"))' 2>/dev/null)
 kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"
 echo "operations: tabs $tabs/200, detach $dets/50, tasks $tasks/20, themes $themes/10; task failures (not created or not cleaned up) $fails; alive at the end: $alive"
-echo "verdict: engine ${E2E_ENGINE:-ghostty}, scrollback limit $SOAK_LIMIT bytes, grid ${grid:--}"
-python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive" "${E2E_ENGINE:-ghostty}" "$SOAK_LIMIT" "${grid:--}"
+echo "verdict: engine ${E2E_ENGINE:-native}, scrollback limit $SOAK_LIMIT bytes, grid ${grid:--}"
+python3 -I "$E2E/soak-verdict.py" "$OUT" "$DUR" "$alive" "${E2E_ENGINE:-native}" "$SOAK_LIMIT" "${grid:--}"

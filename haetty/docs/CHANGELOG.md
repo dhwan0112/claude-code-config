@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.11.0: the native engine is the default (2026-12-20)
+
+- `engine` defaults to `native` (haetty's own engine, `haetty-vt`) in the config, the daemon, `haetty-headless` and the
+  tests; `engine = ghostty` (or `--engine ghostty`, `HAETTY_ENGINE=ghostty`) still selects libghostty-vt in a build that has it.
+  The settings panel marks `ghostty` as the changed value now. The candidate check names the engine of both soaks
+  (`soak-ghostty` runs with `E2E_ENGINE=ghostty`), `scripts/e2e/soak.sh` and `tools/overnight-soak-linux.sh` default to
+  `native`. Reference frames are unchanged and pass. Windows: unverified; `tools/overnight-soak.ps1` still names
+  `ghostty` as its default and must pass the engine on.
+
 ## After 0.11.0: the protected areas are checked by a script (2026-12-20)
 
 - `tools/check-protected.sh` reads `tools/protected-paths` and refuses a commit that changes a listed path without

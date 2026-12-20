@@ -25,7 +25,7 @@ Colour specifications as libghostty-vt reads them (`RGB.parse` in `terminal/colo
 
 ### `crates/haetty-vt/src/format.rs`
 
-Screen dumps as plain text, VT sequences or HTML, byte for byte as libghostty-vt's formatter (`formatter.zig`) writes them with the options haetty's default engine uses.
+Screen dumps as plain text, VT sequences or HTML, byte for byte as libghostty-vt's formatter (`formatter.zig`) writes them with the options haetty's libghostty engine uses.
 
 - The whole active screen, scrollback and rows; no extras (no palette, modes, cursor); no unwrapping; palette colours as indexes.
 - `Format::Vt` writes SGR sequences with `\r\n` between rows. `Format::Html` writes inline styles in `<div>`s with `\n` between rows.

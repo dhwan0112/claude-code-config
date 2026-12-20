@@ -203,7 +203,7 @@ fn encodes_keys_mouse_paste_focus() {
 #[test]
 fn keypad_navigation_keys_reach_a_console_program_as_navigation_keys() {
     let script = r#"'READY'; while ($true) { $k = [Console]::ReadKey($true); "GOT <$($k.Key)>" }"#;
-    for engine in [vt::EngineKind::default_kind(), vt::EngineKind::Native] {
+    for engine in [vt::EngineKind::Ghostty, vt::EngineKind::Native] {
         let mut cfg = config(command(&sh("", script)));
         cfg.size = GridSize::new(60, 30);
         cfg.engine = engine;

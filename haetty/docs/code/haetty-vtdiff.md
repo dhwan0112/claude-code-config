@@ -27,7 +27,7 @@ Development aids:
 --gen-width FILE             writes `haetty-vt`'s width tables from libghostty-vt
 --gen-keys FILE              writes haetty-core's key and mouse types (`keys.rs`) from libghostty-vt
 --encoders [--report FILE]   key, mouse, paste and focus encoding of both engines, compared
---refresh                    the default engine's render-state refresh modes: stale rows, rows copied, time
+--refresh                    the libghostty engine's render-state refresh modes: stale rows, rows copied, time
 --colors                     colour and palette-entry parsing (themes, OSC) against libghostty-vt's
 --dump NAME [BYTES]          the named input's bytes (escaped), resizes marked
 ```

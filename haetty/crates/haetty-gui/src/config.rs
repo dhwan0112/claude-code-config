@@ -586,11 +586,11 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "engine",
-        kind: Kind::Choice(&["ghostty", "native"]),
-        default: "ghostty",
+        kind: Kind::Choice(&["native", "ghostty"]),
+        default: "native",
         default_note: None,
-        doc: "`ghostty` / `native` — the terminal engine of new tabs: libghostty-vt, or haetty's own (DESIGN.md §10; a build without libghostty always runs native)",
-        line: "Terminal engine of new tabs: libghostty-vt or haetty's own (native).",
+        doc: "`native` / `ghostty` — the terminal engine of new tabs: haetty's own (the default), or libghostty-vt (DESIGN.md §10; a build without libghostty always runs native)",
+        line: "Terminal engine of new tabs: haetty's own (native) or libghostty-vt.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: true,
@@ -1867,16 +1867,10 @@ mod tests {
             assert!(s.line.len() <= 90 && !s.line.contains('`'), "{}: the panel's line is one plain line", s.key);
             let mut d = Config::default();
             if !s.default.is_empty() {
-                let want = if s.key == "engine" { d.engine.name() } else { s.default };
-                d.set(s.key, want).unwrap();
+                d.set(s.key, s.default).unwrap();
                 assert_eq!(d, Config::default(), "{}: the default {:?} is not Config::default()", s.key, s.default);
             }
-            assert_eq!(
-                Config::default().value(s.key).as_deref(),
-                Some(if s.key == "engine" { Config::default().engine.name() } else { s.default }),
-                "{}: value() of the default",
-                s.key
-            );
+            assert_eq!(Config::default().value(s.key).as_deref(), Some(s.default), "{}: value() of the default", s.key);
         }
         let mut c2 = Config::default();
         for (k, v) in [

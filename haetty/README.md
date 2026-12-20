@@ -7,7 +7,7 @@ sessions (programs in pseudo-terminals) live in a per-user daemon,
 a command palette and a config file, and in Claude Code tabs it adds
 attention marks, a status row, a sidebar (agents, files, workers, log) and a diff view of the last
 edit, fed by Claude Code's hooks and status line. Terminal emulation is
-libghostty-vt; the window draws on the CPU (winit + softbuffer + swash).
+haetty's own engine in Rust (`haetty-vt`) by default, or libghostty-vt with `engine = ghostty`; the window draws on the CPU (winit + softbuffer + swash).
 `haetty-headless` runs programs without a window for testing.
 
 ```sh
@@ -348,7 +348,7 @@ keybind = ctrl+shift+n=new_tab
 | `diff-after-edit` | `true` / `false` — an edit by Claude Code in the active tab opens the diff overlay on that file | `false` |
 | `restore-claude-args` | `saved` / `none` — a resumed `claude` (restored tab, reopened tab, restart after an update): saved: with the arguments it was started with (model, permission mode, added folders; not its prompt, resume, session or `--settings` arguments, nor values that look like keys), as `claude ARGS --resume ID`; none: `claude --resume ID` only | `saved` |
 | `restore-claude` | `resume` / `shell` — a shell tab saved while `claude` ran in it: reopen the shell and run `claude --resume ID` there, or the shell only | `resume` |
-| `engine` | `ghostty` / `native` — the terminal engine of new tabs: libghostty-vt, or haetty's own (DESIGN.md §10; a build without libghostty always runs native) | `ghostty` |
+| `engine` | `native` / `ghostty` — the terminal engine of new tabs: haetty's own (the default), or libghostty-vt (DESIGN.md §10; a build without libghostty always runs native) | `native` |
 | `inline-diff` | `split` / `unified` — Claude Code's edit blocks: split: haetty redraws a block side by side in place when it matches an edit the hooks reported (the program and its output do not change); unified: as Claude Code draws them | `split` |
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |

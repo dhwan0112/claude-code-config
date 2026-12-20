@@ -852,8 +852,7 @@ impl SettingsPanel {
                     if editing {
                         cursor = Some((x as u16, y as u16));
                     }
-                    let default =
-                        if s.key == "engine" { haetty_core::vt::EngineKind::default_kind().name() } else { s.default };
+                    let default = s.default;
                     let error = self.errors.iter().find(|(k, _)| *k == s.key).map(|(_, e)| e.as_str());
                     let mut marks: Vec<String> = vec![];
                     if !editing && now != default && !(now.is_empty() && default.is_empty()) {

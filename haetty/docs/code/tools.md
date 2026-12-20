@@ -18,7 +18,7 @@ pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\
 
 ### `tools/candidate-check.sh`
 
-The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines and its verdict test, the install test from the previous release, `release.sh` as a dry run, then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
+The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines (each named by `E2E_ENGINE`) and its verdict test, the install test from the previous release, `release.sh` as a dry run, then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
 
 - The steps run one after another and alone: the script holds every heavy slot (`tools/heavy.sh`) from start to end, so no gate, check-range or e2e of this or another session runs beside run-all. (0.6.1's, the PW merge's and 0.7.0's first checks failed because of leftovers of run-all's steps or a check-range started beside it.)
 - The stable instance's PIDs are compared before and after.
@@ -462,8 +462,9 @@ overnight-soak-linux.sh soak MINUTES XROOT WINOUT [ENGINE]
                                                      the current harness - under Xvfb) with the commit's build;
                                                      output and CSV to WINOUT;
                                                      XROOT (HAETTY_XROOT) relative to $HOME unless absolute;
-                                                     ENGINE `native`: every session on haetty's own engine
-                                                     (scripts/e2e/engine-gui.sh, as run-all.sh's E2E_ENGINE)
+                                                     ENGINE `native` (default) or `ghostty`: every session on
+                                                     that engine, always passed on through
+                                                     scripts/e2e/engine-gui.sh (run-all.sh's E2E_ENGINE)
 overnight-soak-linux.sh clean                        removes the checkout and the test files (keeps the target)
 overnight-soak-linux.sh night COMMIT [MINUTES] [ENGINE] [OUT]
                                                      a Linux machine alone: check, both heavy slots, the Linux
@@ -499,7 +500,7 @@ It needs no WSL: the checkout is a Windows folder and the build is native. The L
 
 Options and outputs:
 
-- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). Default `ghostty` (libghostty-vt).
+- `-Engine native`: every session on haetty's own engine (the GUI's `--engine`, through `scripts/e2e/windows/lib.ps1`). Without it the default engine of the build runs (`native` since 2026-12-20; the script still names `ghostty` in its verdict line until the Windows branch changes it).
 - `-GuiE2E`: also the Windows GUI end-to-end runs after the soak.
 - `-DryRun`: steps 1 and 2, the version lines and a parse of the scripts it would run; then it stops: no window is opened, no key is sent, and the verdicts are `NOT-RUN (dry run)`. It runs anywhere; a real run refuses to start from Claude Code.
 - Every haetty of the run is a dev instance in `HAETTY_TEST_TMP` (default `%PUBLIC%\haetty-test`; `scripts\test-guard.ps1`, `scripts\e2e\windows\lib.ps1`).

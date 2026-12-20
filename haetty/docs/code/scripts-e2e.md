@@ -77,7 +77,7 @@ Inside `xvfb.sh`: dumps one frame of a fixed sample (Linux, X11/Xvfb).
 
 ### `scripts/e2e/engine-gui.sh`, `scripts/e2e/engine-headless.sh`, `scripts/e2e/engine.sh`
 
-With `E2E_ENGINE=native scripts/e2e/run-all.sh`, `HAETTY_BIN` points at `engine-gui.sh` and `HAETTY_HEADLESS_BIN` at `engine-headless.sh`. They start the real binary (`$HAETTY_E2E_REAL_BIN`, `$HAETTY_E2E_REAL_HL`) with `--engine $E2E_ENGINE` in front of its options; subcommands pass unchanged (`exec`: same PID). `engine.sh` is sourced by `run-all.sh` and `soak-short.sh` (after `here=`) to set this up, and prints the engine the run uses.
+With `E2E_ENGINE=ghostty scripts/e2e/run-all.sh` (or `native`; without it every session runs on the build's default engine, `native`), `HAETTY_BIN` points at `engine-gui.sh` and `HAETTY_HEADLESS_BIN` at `engine-headless.sh`. They start the real binary (`$HAETTY_E2E_REAL_BIN`, `$HAETTY_E2E_REAL_HL`) with `--engine $E2E_ENGINE` in front of its options; subcommands pass unchanged (`exec`: same PID). `engine.sh` is sourced by `run-all.sh` and `soak-short.sh` (after `here=`) to set this up, and prints the engine the run uses.
 
 ### `scripts/e2e/firehose.sh`
 
@@ -335,7 +335,7 @@ Remote-daemon tabs (stage R2, `design/14 §14.8`–`§14.9`) against an isolated
 ### `scripts/e2e/run-all.sh`
 
 ```text
-HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=native] scripts/e2e/run-all.sh [--no-build]
+HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=ghostty|native] scripts/e2e/run-all.sh [--no-build]
 ```
 
 Every end-to-end check of a release build, Linux (Xvfb): the regression run, `DESIGN §2.3` (system and integrated decorations), theme change, the integrated title row, the repaint after an unmap and map, underlines and hyperlinks, tab features, the orchestrator, the GUI after a daemon crash, the shell tabs' processes after a SIGKILL to the daemon, the first window at 100-200 % scale, the settings button and panel, the in-app update (two test builds, a local release server), the sidebar, the diff overlay, haetty as Claude Code's editor, text selection, the keypad's bytes with Num Lock off and on, the coordinator commands, the messages between sessions, the lessons (corrections to checks), the session browser and the tailnet way to a remote daemon.
@@ -404,7 +404,7 @@ Frame dumps go to `docs/look/ph-*`.
 ### `scripts/e2e/soak-short.sh`
 
 ```text
-HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=native …] scripts/e2e/soak-short.sh OUT.csv
+HAETTY_TEST_TMP=/tmp/haetty-test [E2E_ENGINE=ghostty|native …] scripts/e2e/soak-short.sh OUT.csv
 ```
 
 The short soak (P1c, 2026-11-12): part of the candidate check for a tag (`docs/SELF-HOSTING.md`, "Dev → stable"). `soak.sh`'s operations and verdict rule (`scripts/e2e/soak-verdict.py`) in 600 s instead of 3600 s. Numbers measured on kramers 2026-11-12, both engines (`docs/history/2026-11-12-p1.md`, "P1c"):
