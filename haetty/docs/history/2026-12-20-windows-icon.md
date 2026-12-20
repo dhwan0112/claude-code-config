@@ -43,7 +43,7 @@ and `events.log`, the user PATH); no haetty process of the person's was signalle
 Not reproduced: at the time of the check the haetty button showed the haetty icon. Best fit, not established: the
 button seen was the 0.10.0 window started from the build copy, with the 0.10.0 drawing (a `>_` on a nearly black
 background) and a file name for its label, because no shortcut carries the window's id and the exe had no version
-resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 12.
+resource; or the pinned Windows Terminal next to it. The question is waiting-for-person 16.
 
 What haetty lacked, shown on the taskbar: with no shortcut carrying the window's AppUserModelID (the installed 0.10.0
 shortcut, every dev instance, every build copy), the shell names the button after the exe's `FileDescription`, and
@@ -85,11 +85,13 @@ warns when `windres` is missing, and nothing checked that the built exe has its 
 
 ## Not verified
 
-- What the person saw: which button, when, and which logo they expected (waiting-for-person 12).
+- What the person saw: which button, when, and which logo they expected (waiting-for-person 16).
 - The taskbar after a reinstall from this branch or main: the shortcut with the id, the button named from the
   shortcut, the black icon on the Start menu entry. Nothing was installed here.
 - The Windows icon cache after the junction moves to a version with a different icon (the shell drew 0.10.0's for
   `current\haetty.exe`; whether it redraws after an update was not tried).
+- The Linux cross-build (kramers' gate) with the new resource script: if its `windres` refused the `VERSIONINFO`,
+  `build.rs` would only warn and the exe would lose its icon too, and `tests/exe_resources.rs` runs on Windows only.
 - `tools\gate.ps1` was not run; `tools/test-install-stable.ps1` was not run (no installer change); the other crates'
   tests were not run (only `haetty-gui`'s build script changed).
 
