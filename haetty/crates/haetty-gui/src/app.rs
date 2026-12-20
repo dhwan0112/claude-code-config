@@ -68,6 +68,7 @@ mod app_settings;
 mod app_sidebar;
 
 const CONFIRM: Duration = Duration::from_secs(3);
+const CLAUDE_FOLDER_TRIES: u64 = 1 << 20;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum CloseVia {
@@ -233,7 +234,10 @@ impl Tab {
         }
         let path = std::path::Path::new(&c.transcript);
         let len = std::fs::metadata(path).map_or(0, |m| m.len());
-        if self.claude_folder.as_ref().is_some_and(|(t, n, f)| *t == c.transcript && (f.is_some() || *n == len)) {
+        let settled = |(t, n, f): &(String, u64, Option<String>)| {
+            *t == c.transcript && (f.is_some() || *n == len || *n > CLAUDE_FOLDER_TRIES)
+        };
+        if self.claude_folder.as_ref().is_some_and(settled) {
             return;
         }
         let found = haetty_cc::resume::transcript_folder(path);
@@ -1088,7 +1092,7 @@ impl Win {
                     n
                 }
             }),
-            cwd: t.saved_folder(),
+            cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
             args: haetty_cc::resume::without_resume(&t.spec.args),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),

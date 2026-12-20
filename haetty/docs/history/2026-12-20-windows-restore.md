@@ -11,6 +11,7 @@ signalled, and nothing was started from the stray copy or its `.new` file.
 |---|---|---|
 | A tab resumes in claude's folder | `acc950a` | `haetty-cc` `resume::tests::a_conversation_is_found_in_the_folder_claude_ran_in_when_the_tab_saved_another`; `haetty-gui` `tabsets::tests::a_cmd_tab_whose_claude_ran_in_another_folder_resumes_there` |
 | A cargo artifact under `target-*` or in `deps` is a dev build | `8e956b1` | `haetty-update` `layout::version_tests::a_cargo_artifact_in_any_target_folder_or_in_deps_is_a_dev_build` |
+| After a review: the save follows `restore-claude`; the folder is looked for only in a transcript's first MiB | the commit that adds this row | none new; `tabsets` and `haetty-update` rerun |
 
 ## Facts read
 
@@ -50,11 +51,14 @@ signalled, and nothing was started from the stray copy or its `.new` file.
   else `<id>.jsonl` in any project folder, and the folder named by the first `cwd` in that transcript whose project
   key is that project folder's name and which is a folder now (`transcript_folder`; at most the first 8 MiB, lines
   over 1 MiB skipped). The tab opens there and the resume line is typed. No transcript, or claude's folder gone: the
-  tab opens in its saved folder as a plain shell, as before.
+  tab opens in its saved folder as a plain shell, as before. A set saved by this build names claude's folder as the
+  tab's folder, so when that folder is gone the tab is skipped like any tab whose folder is gone (`open_saved`'s
+  rule, unchanged).
 - On save: a shell tab whose claude reported its transcript (`ClaudeInfo::transcript`, from the hooks) saves claude's
   folder (`Tab::learn_claude_folder`, read once per transcript with `transcript_folder` when Claude Code's state
-  changes, again only if the file grew while no folder was found), not `place()`. The tab set's format is unchanged,
-  so 0.10.0 restores such a set too.
+  changes, again only while no folder was found, the file grew and it had at most 1 MiB at the last look:
+  `CLAUDE_FOLDER_TRIES`), not `place()`, while `restore-claude` is on (off: `place()` as before). The tab set's format
+  is unchanged, so 0.10.0 restores such a set too.
 - Not changed: a tab whose program is `claude` (it starts in its saved folder, which is claude's), remote tabs, the
   daemon, the protocol.
 
@@ -71,8 +75,16 @@ signalled, and nothing was started from the stray copy or its `.new` file.
   from the same path (13:33:00, parent 158448). The `.new` file of 13:32:41 holding 0.11.0 under the name `.new`,
   with the old file's creation time and no `.old` left, is what `rollback_single` leaves (the new file is renamed back
   to `.new`, `.old` back to the program; NTFS gives a name reused within seconds the creation time of the file that
-  had it). Which rollback ran is not established: `restart_after_close`'s (the new version ended at its start) or the
-  person's "Roll back". The window now running is the 0.10.0 file again (it restored its tabs through the 0.10.0 daemon).
+  had it). Which rollback ran, from the command line and 0.10.0's code (`git show haetty-v0.10.0:...`): the window's
+  command line starts with `"\\?\C:\...`. A restart (`launcher` -> `product::exe_path()`, `current_exe()`, and
+  158448 was started by its plain path, 2026-12-17 record) and the person's "Roll back" both start the plain path;
+  only `restart_after_close`'s own rollback starts `Form::Single`'s `exe`, which `detect` canonicalised
+  (`\\?\`). So the person pressed "Restart", the 0.11.0 program started and ended before its window was up (no
+  `up` of its own, so `take_up` was false), `restart_after_close` rolled back and started 0.10.0: PID 411584. The
+  note it wrote (`update\note`) is gone, as the window takes it at its start (`take_note`). Why 0.11.0 ended is not
+  established; a fit: the 0.10.0 daemon (protocol 29) still ran after the 15 s, and a 0.11.0 window (protocol 31)
+  refused by it ends at its start (`App::resumed`'s connect error). If so, the person's own 0.11.0 update would end
+  the same way while that daemon runs (CHANGELOG 0.11.0 says both must be updated together).
 - The PowerShell `haetty`: `Programs\haetty\current\haetty.exe` is the `haetty` on `PATH`; no window of it runs now and
   `events.log` has no session of it, so what it did is not established. The window the person saw is the stray copy's
   restart above.
@@ -97,12 +109,14 @@ own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run u
 | with the fix | `cargo test --target x86_64-pc-windows-gnu -p haetty-cc --lib resume`; `-p haetty-update --lib layout`; `-p haetty-gui --bin haetty tabsets` | 5, 4 and 5 passed, 0 failed |
 | the old behaviour (the search in `folder_in` and the new `detect` rule taken out, tests kept) | the same | the three new tests FAILED (`folder_in` and `shell_resume` gave `None` for the person's case; `detect` gave `Single` for the `deps` copy), every other one passed |
 | the crates whole | `cargo test --target x86_64-pc-windows-gnu -p haetty-cc --lib`; `-p haetty-update --lib`; `-p haetty-gui --bin haetty` | 130 passed; 21 passed; 456 passed, 2 failed, 12 ignored |
+| after the review's change | `-p haetty-update` (all targets); `-p haetty-gui --bin haetty tabsets`; the dispatchrun test alone, then with `C:\Program Files\Git\usr\bin` first on `PATH` | 21 + 5 passed; 5 passed; FAILED ("program not found"), then passed |
 
 - The two failures of `haetty-gui` are not from this change: `reftest::reference_frames` (Windows frames main does
   not have, `workers-held.ccrf` first; as in every Windows gate since 2026-12-17) and
   `dispatchrun::tests::a_runner_that_hangs_is_given_up_through_the_real_limit_and_reads_as_one_reason` (AD; it starts
   `sh -c "sleep 5"`, and the test environment's `PATH` has no `sh`: "program not found" instead of "no answer in
-  0 s"). Neither file is touched here; not rerun on `origin/main`.
+  0 s"; with Git's `usr\bin`, which has `sh`, first on `PATH` it passes). Neither file is touched here, and
+  `origin/main` has 60 Windows frames and no `workers-held.ccrf` (`git ls-tree`); not rerun on `origin/main` itself.
 - `cargo fmt --all -- --check`, `tools/check-comments.sh` (0 comments in 472 files) and `python tools/check-docs.py`
   (0 problems) passed; `tools/hooks/pre-commit` (comments, fmt, clippy `--all-targets` for `x86_64-pc-windows-gnu`
   with warnings failing, under `tools\heavy.ps1`'s slot) passed for both code commits; it no longer hangs on this PC.
@@ -121,7 +135,12 @@ own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run u
 - A shell tab whose claude ended and whose shell then moved elsewhere is saved in claude's folder: the restore resumes
   the conversation, as it already did, and needs that folder.
 - `detect`: any `target-*` folder above a build folder, and `deps` with a hashed name, count as a cargo build; an
-  install under such a path (unlikely) is refused updates with "a cargo build: not updated".
+  install under such a path (unlikely) is refused updates with "a cargo build: not updated". `install-layout` and the
+  installers do not call `detect`; `scripts\e2e\windows\update.ps1` copies its programs into its run folder, so its
+  "single" case is not a cargo path.
+- Save follows `restore-claude`: with it off nothing is resumed, so a tab keeps the folder it reported, as before.
+- The 0.11.0-ends-at-restart finding is reported, not fixed: the restart and rollback code is the person's update
+  path, and the cause is a fit only.
 
 ## Not verified
 
@@ -132,5 +151,15 @@ own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run u
   `b080398c-....jsonl` has it on line 7, `C:\Users\denny\haetty-pw\wt-pw`, whose project key is the transcript's
   folder name and which exists, so `folder_in` would open tab 1 there. Not run through haetty's own code on that
   file. Claude Code's key for folders whose key it shortens (long paths) is not handled: such a tab opens as before.
-- Which rollback ran at 13:33:00, and what the PowerShell `haetty` did (above).
-- The Linux side: the changed code is shared; the tests run on Linux too (not run here).
+- Why the 0.11.0 program ended at 13:33:00 (a fit above), and what the PowerShell `haetty` did.
+- The Linux side (not run here): see below.
+
+## For kramers
+
+1. The changed code is shared. On Linux a shell tab with OSC 7 (zsh, bash) now saves claude's folder while
+   `restore-claude` is on, which differs from its OSC 7 folder only when the shell left claude's folder after claude
+   ended; restore searches the project folders when the transcript is not under the saved folder. The new tests are
+   not `cfg`-limited; clippy for Linux (`clippy-linux`) was not run here.
+2. `detect`: Linux builds into `target-native` (the gate) or other `target-*` folders are now `Dev` too.
+3. The hooks are not installed in this worktree: `tools/hooks/pre-commit` and `tools/stage/msg-check.sh` were run by
+   hand; the pre-push checks and `tools\gate.ps1` were not run.
