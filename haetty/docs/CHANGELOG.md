@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.11.0: a restored shell tab resumes in claude's folder; a stray build never updates itself (2026-12-20)
+
+- A shell tab whose `claude` ran in another folder than the tab's own (a `cmd` tab, which reports no folder, after a
+  `cd`) now saves claude's folder, and a restored one whose conversation is not under its saved folder finds the
+  transcript by its id in Claude Code's project folders and opens there with `claude --resume` typed; before, it
+  opened as a bare shell where it had started (`C:\Windows\System32`). Tab sets saved by older versions are restored
+  the new way too.
+- A haetty started from a cargo build under a `target-*` folder or from a `deps` folder no longer takes itself for a
+  single-file install: it offers no update (it had downloaded 0.11.0 over a stray build copy and restarted it).
+  Windows: verified by unit tests only (no window started); Linux: shared code, not run.
+
 ## 0.11.0 (2026-12-19, candidate)
 
 **Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon

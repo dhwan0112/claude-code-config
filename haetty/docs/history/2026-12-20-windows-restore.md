@@ -1,0 +1,136 @@
+# 2026-12-20: a restored cmd tab lost its Claude Code conversation; a stray build updated itself
+
+Branch `windows/2026-12-20-restore` from `origin/main` at `d420be3`, on the Windows PC. The person ran `haetty` in a
+PowerShell whose folder was `C:\Windows\System32`. The four tab names came back, but tab 1 opened as an empty `cmd`
+prompt instead of its Claude Code conversation, and the sidebar said "claude: haetty-headless.exe is missing".
+Nothing of the stable install or state was changed (read only: processes, `%LOCALAPPDATA%\haetty\events.log`,
+`tabs\*.tsv`, `update\*`, and a file list of the stray copy's `deps` folder); no haetty process was ended or
+signalled, and nothing was started from the stray copy or its `.new` file.
+
+| Item | Commit | Test (Windows) |
+|---|---|---|
+| A tab resumes in claude's folder | `acc950a` | `haetty-cc` `resume::tests::a_conversation_is_found_in_the_folder_claude_ran_in_when_the_tab_saved_another`; `haetty-gui` `tabsets::tests::a_cmd_tab_whose_claude_ran_in_another_folder_resumes_there` |
+| A cargo artifact under `target-*` or in `deps` is a dev build | `8e956b1` | `haetty-update` `layout::version_tests::a_cargo_artifact_in_any_target_folder_or_in_deps_is_a_dev_build` |
+
+## Facts read
+
+- `tabs\previous.tsv`, tab 1: name "haetty Windows 로고·아이콘 반영", folder `C:\WINDOWS\system32`, program
+  `C:\WINDOWS\system32\cmd.exe`, Claude Code session `b080398c-...`, claude's arguments
+  `--dangerously-skip-permissions`. Tabs 2 and 3 also have session ids, every folder is `System32`. Their transcripts
+  are under `~\.claude\projects\C--Users-denny-haetty-pw-wt-pw\` and `~\.claude\projects\C--Users-denny\`: claude ran
+  in a folder the person had `cd`'d to inside `cmd`, not in `System32` (only file names were listed).
+- The window is PID 411584, image
+  `%USERPROFILE%\haetty-pw\wt-pw\haetty\target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\haetty-1221ca881bb7652d.exe`
+  (0.10.0), parent PID 158448, started 13:33:00. 158448 was the window of the same stray copy since 2026-12-17 18:58
+  (that day's record, item 1). The daemon is still PID 121304 (`Programs\haetty\current\haetty.exe`, 2026-12-17).
+- `events.log`: the four sessions of 158448 closed at 13:32:44.58-.60; four `cmd.exe` sessions created at
+  13:33:00.59-.91; `claude_started ... via=proxy` in the fourth at 13:34:45.
+- `update\check`: written 13:32:38, `latest=0.11.0`, `note=0.11.0 available`. `update\up` 13:33:00, `name=single`. No
+  `pending` file.
+- In the stray copy's `deps` folder: `haetty-1221ca881bb7652d.exe` (8,131,072 bytes, written 2026-12-17 18:56:48) and
+  `haetty-1221ca881bb7652d.exe.new` (8,514,048 bytes, written 13:32:41, its creation time 2026-12-17 18:56:48), no
+  `.old`.
+
+## Cause 1: a cmd tab saves where it started, and restore looked only there
+
+- `Win::saved_tab` saved `Tab::place()`: the folder the program reported by OSC 7, else the folder the tab was started
+  in. `cmd.exe` reports none, so a `cmd` tab is saved with its starting folder, here `System32` (the window had been
+  started there; `config::start_folder` maps `System32` to the home folder for new tabs since `6e7d354`, but a
+  restored tab keeps its saved folder).
+- `Win::open_saved` types `claude --resume ID` into a restored shell tab only when
+  `haetty_cc::resume::transcript_exists(saved folder, ID)`, i.e. the transcript is under
+  `projects\<project key of the saved folder>`. Claude Code keys the transcript by the folder claude ran in, so the
+  check failed, nothing was typed, and the tab opened as a bare `cmd` prompt in `System32`. The name came back because
+  names are saved apart from the conversation.
+
+## Fix 1
+
+- On restore (works for tab sets saved before this fix, the person's included): `tabsets::shell_resume` asks
+  `haetty_cc::resume::folder_in(projects, saved folder, id)`: the saved folder when the transcript is under its key;
+  else `<id>.jsonl` in any project folder, and the folder named by the first `cwd` in that transcript whose project
+  key is that project folder's name and which is a folder now (`transcript_folder`; at most the first 8 MiB, lines
+  over 1 MiB skipped). The tab opens there and the resume line is typed. No transcript, or claude's folder gone: the
+  tab opens in its saved folder as a plain shell, as before.
+- On save: a shell tab whose claude reported its transcript (`ClaudeInfo::transcript`, from the hooks) saves claude's
+  folder (`Tab::learn_claude_folder`, read once per transcript with `transcript_folder` when Claude Code's state
+  changes, again only if the file grew while no folder was found), not `place()`. The tab set's format is unchanged,
+  so 0.10.0 restores such a set too.
+- Not changed: a tab whose program is `claude` (it starts in its saved folder, which is claude's), remote tabs, the
+  daemon, the protocol.
+
+## Cause 2: the stray copy took itself for a single-file install and updated itself
+
+- `haetty_update::layout::detect` called a path a cargo build only when a component exactly `target` is followed by
+  `debug`, `release`, `dist` or a target triple. `target-win\stable-install\x86_64-pc-windows-gnu\dist\deps\` has no
+  `target`, so the stray copy was `Form::Single`: a self-updating install.
+- What happened at 13:32 (from the files above and the code; the window keeps no log): the window's update check
+  found 0.11.0 (13:32:38); "Download and install" (the settings panel, a person's key only) staged 0.11.0 as `.new`
+  and swapped it in (`layout::replace_single`, 13:32:41); "Restart" or "Roll back" (the only two ways to
+  `restart_after_close`, both a person's key in the panel) closed the window's tabs (13:32:44), and
+  `updater::restart_after_close` waited the full 15 s for the daemon, which kept running, then started the program
+  from the same path (13:33:00, parent 158448). The `.new` file of 13:32:41 holding 0.11.0 under the name `.new`,
+  with the old file's creation time and no `.old` left, is what `rollback_single` leaves (the new file is renamed back
+  to `.new`, `.old` back to the program; NTFS gives a name reused within seconds the creation time of the file that
+  had it). Which rollback ran is not established: `restart_after_close`'s (the new version ended at its start) or the
+  person's "Roll back". The window now running is the 0.10.0 file again (it restored its tabs through the 0.10.0 daemon).
+- The PowerShell `haetty`: `Programs\haetty\current\haetty.exe` is the `haetty` on `PATH`; no window of it runs now and
+  `events.log` has no session of it, so what it did is not established. The window the person saw is the stray copy's
+  restart above.
+- The sidebar line "claude: haetty-headless.exe is missing" is 0.10.0's check beside the window's own program; main
+  reads the daemon's `<run dir>\bin\claude.exe` since `91f9a7a` (2026-12-17, item 1), so a window of main does not
+  show it here.
+
+## Fix 2
+
+- `detect`: a folder `target` or `target-*` with `debug`, `release`, `dist` or a target triple anywhere below it
+  (`cargo_build`), or a file `NAME-<16 hex digits>` in a folder `deps` (`cargo_deps_copy`), is `Form::Dev`: never
+  updated. The person's stray window keeps running 0.10.0 as it is; only a build of this branch reads the new rule.
+
+## Tests
+
+All on the Windows PC, `tools\windows-env.ps1` loaded (`Set-HaettyBuildEnv`, target `x86_64-pc-windows-gnu`, target
+dir `target-win` of this worktree), `Enter-HaettyTestEnv` with `HAETTY_TEST_TMP=C:\Users\Public\ht-rst` (the run's
+own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run under `tools\heavy.ps1`'s slot.
+
+| Run | Command | Result |
+|---|---|---|
+| with the fix | `cargo test --target x86_64-pc-windows-gnu -p haetty-cc --lib resume`; `-p haetty-update --lib layout`; `-p haetty-gui --bin haetty tabsets` | 5, 4 and 5 passed, 0 failed |
+| the old behaviour (the search in `folder_in` and the new `detect` rule taken out, tests kept) | the same | the three new tests FAILED (`folder_in` and `shell_resume` gave `None` for the person's case; `detect` gave `Single` for the `deps` copy), every other one passed |
+| the crates whole | `cargo test --target x86_64-pc-windows-gnu -p haetty-cc --lib`; `-p haetty-update --lib`; `-p haetty-gui --bin haetty` | 130 passed; 21 passed; 456 passed, 2 failed, 12 ignored |
+
+- The two failures of `haetty-gui` are not from this change: `reftest::reference_frames` (Windows frames main does
+  not have, `workers-held.ccrf` first; as in every Windows gate since 2026-12-17) and
+  `dispatchrun::tests::a_runner_that_hangs_is_given_up_through_the_real_limit_and_reads_as_one_reason` (AD; it starts
+  `sh -c "sleep 5"`, and the test environment's `PATH` has no `sh`: "program not found" instead of "no answer in
+  0 s"). Neither file is touched here; not rerun on `origin/main`.
+- `cargo fmt --all -- --check`, `tools/check-comments.sh` (0 comments in 472 files) and `python tools/check-docs.py`
+  (0 problems) passed; `tools/hooks/pre-commit` (comments, fmt, clippy `--all-targets` for `x86_64-pc-windows-gnu`
+  with warnings failing, under `tools\heavy.ps1`'s slot) passed for both code commits; it no longer hangs on this PC.
+- `tools\gate.ps1` was not run (20+ minutes; another agent builds on this PC meanwhile).
+
+## Choices made
+
+- Restore searches the project folders by id rather than trusting the saved folder: it repairs tab sets already
+  saved (the person's), at the cost of one `is_file` per project folder for a shell tab whose transcript is not where
+  it was saved.
+- The folder comes from the transcript's own `cwd`, accepted only when its project key is the transcript's project
+  folder name and it exists; Claude Code's key loses characters (`project_key`), so the name alone cannot give the
+  folder.
+- Save writes claude's folder into the existing `cwd` column instead of a new column: older versions read it as the
+  tab's folder and resume there; `not_live` matches a tab with a session id by the id, not the folder.
+- A shell tab whose claude ended and whose shell then moved elsewhere is saved in claude's folder: the restore resumes
+  the conversation, as it already did, and needs that folder.
+- `detect`: any `target-*` folder above a build folder, and `deps` with a hashed name, count as a cargo build; an
+  install under such a path (unlikely) is refused updates with "a cargo build: not updated".
+
+## Not verified
+
+- No haetty window was started from these builds (the person's window hosts this session): the restore is shown by
+  unit tests of the decision (`shell_resume`, `folder_in`), not on the screen; `Tab::learn_claude_folder` and the
+  save path are not covered by a test (they need a window and a hook-reporting claude).
+- The person's real transcript was read only for its first `cwd` (PowerShell, the field only): tab 1's
+  `b080398c-....jsonl` has it on line 7, `C:\Users\denny\haetty-pw\wt-pw`, whose project key is the transcript's
+  folder name and which exists, so `folder_in` would open tab 1 there. Not run through haetty's own code on that
+  file. Claude Code's key for folders whose key it shortens (long paths) is not handled: such a tab opens as before.
+- Which rollback ran at 13:33:00, and what the PowerShell `haetty` did (above).
+- The Linux side: the changed code is shared; the tests run on Linux too (not run here).
