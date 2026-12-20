@@ -179,6 +179,13 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
     out
 }
 
+pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(String, String)> {
+    let folder = haetty_cc::resume::folder_in(projects, &t.cwd, &t.claude_session)?;
+    let args = if with_args { t.claude_args.as_slice() } else { &[] };
+    let shell = haetty_cc::launch::LineShell::of(&t.program);
+    Some((folder, haetty_cc::launch::resume_line_for(shell, args, &t.claude_session)))
+}
+
 pub fn rotate_last(dir: &Path) -> Vec<SavedTab> {
     let Some(tabs) = load(dir, "last") else { return vec![] };
     if !tabs.is_empty() {
@@ -210,6 +217,40 @@ mod tests {
             remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
         }
+    }
+
+    #[test]
+    fn a_cmd_tab_whose_claude_ran_in_another_folder_resumes_there() {
+        let d = haetty_testkit::run_dir("tabs-resume-folder");
+        let projects = d.join("projects");
+        let (system, work) = (d.join("system32"), d.join("wt-pw"));
+        std::fs::create_dir_all(&system).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        let (system, work) = (system.to_str().unwrap().to_string(), work.to_str().unwrap().to_string());
+        let id = "b080398c-82e5-41a0-bb86-53768c4dff6a";
+        let key = projects.join(haetty_cc::resume::project_key(&work));
+        std::fs::create_dir_all(&key).unwrap();
+        let line = format!(r#"{{"type":"user","cwd":"{}","message":{{"content":"hi"}}}}"#, work.replace('\\', "\\\\"));
+        std::fs::write(key.join(format!("{id}.jsonl")), line + "\n").unwrap();
+        let tab = SavedTab {
+            name: "haetty Windows".into(),
+            cwd: system.clone(),
+            program: r"C:\WINDOWS\system32\cmd.exe".into(),
+            args: vec![],
+            claude_session: id.into(),
+            active: true,
+            custom: true,
+            claude_args: vec!["--dangerously-skip-permissions".into()],
+            host: String::new(),
+            remote_id: String::new(),
+            ts: String::new(),
+        };
+        let resume = format!("claude --dangerously-skip-permissions --resume {id}");
+        assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
+        assert_eq!(shell_resume(&tab, &projects, false), Some((work.clone(), format!("claude --resume {id}"))));
+        std::fs::remove_dir_all(&work).unwrap();
+        assert_eq!(shell_resume(&tab, &projects, true), None, "claude's folder is gone: the tab opens as saved");
+        haetty_testkit::remove_dir_all(&d);
     }
 
     #[test]
