@@ -4,7 +4,7 @@ param(
     [int]$IdleWaitMinutes = 240,
     [string]$OutDir = (Join-Path $env:PUBLIC "haetty-overnight"),
     [switch]$GuiE2E,
-    [ValidateSet("ghostty", "native")][string]$Engine = "ghostty",
+    [ValidateSet("ghostty", "native")][string]$Engine = "native",
     [switch]$DryRun
 )
 $ErrorActionPreference = "Continue"
@@ -107,7 +107,7 @@ $run = {
     if ($bad.Count) { Stop-Run "NOT-RUN (a script does not parse)" $bad; return }
 
     if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
-    if ($Engine -ne "ghostty") { $env:HAETTY_E2E_ENGINE = $Engine } else { Remove-Item env:HAETTY_E2E_ENGINE -ErrorAction SilentlyContinue }
+    $env:HAETTY_E2E_ENGINE = $Engine
     if ($DryRun) {
         $script:win = $dry; if ($GuiE2E) { $gui.tabs = $dry; $gui.orchestrator = $dry }
         Say "dry run: it would now wait for an idle desktop (idle $(Idle) s, locked $(Locked)) and run $($ran -join ', ') with -Exe $exe"

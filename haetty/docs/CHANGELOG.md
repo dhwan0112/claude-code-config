@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.11.0: Windows opens PowerShell in a new tab (2026-12-20)
+
+- Windows: the default shell of a new tab and of a window's first tab is Windows PowerShell (`powershell.exe -NoLogo`, on
+  every Windows) instead of `%COMSPEC%`; `new-tab-program` still wins, `new-tab-program = cmd.exe` gives the old
+  behaviour, and a PowerShell that is not on the search path opens `%COMSPEC%` (else `cmd.exe`) with a note in the log and
+  the status line. Tabs saved earlier keep the program they had. The Windows end-to-end scripts that start a window without
+  a program pass `--new-tab-program cmd.exe`; the new `newtab-program.ps1` checks the default and the setting; the soak
+  scripts name the engine that runs (`native` unless given). Decision record: `docs/history/2026-12-20-windows-shell.md`.
+  Windows: unverified; built and unit-tested on Linux only, nothing of it has run on Windows.
+
 ## After 0.11.0: the setting `new-tab-program` (2026-12-20)
 
 - `new-tab-program = PROGRAM [ARGS…]` (settings panel, config file, `--new-tab-program`; quoted like `worker-command`)

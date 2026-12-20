@@ -12,17 +12,30 @@ impl Shell {
     }
 }
 
-pub fn platform_default(windows: bool, shell_env: Option<&str>, comspec: Option<&str>) -> Shell {
-    if windows {
-        Shell::new(comspec.unwrap_or("cmd.exe"))
-    } else {
-        Shell::new(shell_env.filter(|s| !s.is_empty()).unwrap_or("/bin/sh"))
+pub const WINDOWS_POWERSHELL: &str = "powershell.exe";
+
+pub fn platform_default(
+    windows: bool,
+    shell_env: Option<&str>,
+    comspec: Option<&str>,
+    found: impl Fn(&str) -> bool,
+) -> (Shell, Option<String>) {
+    if !windows {
+        return (Shell::new(shell_env.filter(|s| !s.is_empty()).unwrap_or("/bin/sh")), None);
     }
+    if found(WINDOWS_POWERSHELL) {
+        return (Shell { program: WINDOWS_POWERSHELL.to_string(), args: vec!["-NoLogo".to_string()] }, None);
+    }
+    let fallback = comspec.unwrap_or("cmd.exe");
+    let note = format!(
+        "new-tab-program: the default shell \"{WINDOWS_POWERSHELL}\" is not on the search path; {fallback} opened instead"
+    );
+    (Shell::new(fallback), Some(note))
 }
 
-pub fn this_platform_default() -> Shell {
+pub fn this_platform_default() -> (Shell, Option<String>) {
     let var = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
-    platform_default(cfg!(windows), var("SHELL").as_deref(), var("COMSPEC").as_deref())
+    platform_default(cfg!(windows), var("SHELL").as_deref(), var("COMSPEC").as_deref(), program_found)
 }
 
 pub fn words_problem(words: &[String]) -> Option<String> {
@@ -77,24 +90,63 @@ mod tests {
         s.iter().map(|w| w.to_string()).collect()
     }
 
-    #[test]
-    fn the_unix_default_is_the_login_shell_or_bin_sh() {
-        assert_eq!(
-            platform_default(false, Some("/usr/bin/zsh"), Some(r"C:\Windows\cmd.exe")),
-            Shell::new("/usr/bin/zsh")
-        );
-        assert_eq!(platform_default(false, None, None), Shell::new("/bin/sh"));
-        assert_eq!(platform_default(false, Some(""), None), Shell::new("/bin/sh"), "an empty SHELL is none");
+    fn nothing_found(_: &str) -> bool {
+        false
     }
 
     #[test]
-    fn the_windows_default_is_comspec_or_cmd_as_before() {
+    fn the_unix_default_is_the_login_shell_or_bin_sh() {
+        let unix =
+            |shell: Option<&str>| platform_default(false, shell, Some(r"C:\Windows\cmd.exe"), |_| panic!("no lookup"));
+        assert_eq!(unix(Some("/usr/bin/zsh")), (Shell::new("/usr/bin/zsh"), None));
+        assert_eq!(unix(None), (Shell::new("/bin/sh"), None));
+        assert_eq!(unix(Some("")), (Shell::new("/bin/sh"), None), "an empty SHELL is none");
+    }
+
+    #[test]
+    fn the_windows_default_is_windows_powershell_without_its_banner() {
+        let ps = Shell { program: "powershell.exe".into(), args: words(&["-NoLogo"]) };
+        let asked = std::cell::RefCell::new(vec![]);
+        let seen = |p: &str| {
+            asked.borrow_mut().push(p.to_string());
+            true
+        };
         assert_eq!(
-            platform_default(true, Some("/usr/bin/zsh"), Some(r"C:\Windows\System32\cmd.exe")),
-            Shell::new(r"C:\Windows\System32\cmd.exe")
+            platform_default(true, Some("/usr/bin/zsh"), Some(r"C:\Windows\System32\cmd.exe"), seen),
+            (ps.clone(), None)
         );
-        assert_eq!(platform_default(true, Some("/bin/bash"), None), Shell::new("cmd.exe"));
-        assert_eq!(platform_default(true, None, Some("")), Shell::new(""), "COMSPEC as it is, as before");
+        assert_eq!(asked.into_inner(), vec!["powershell.exe".to_string()]);
+        assert_eq!(
+            platform_default(true, None, None, |_| true),
+            (ps, None),
+            "COMSPEC does not matter when PowerShell is found"
+        );
+    }
+
+    #[test]
+    fn without_powershell_the_windows_default_is_comspec_or_cmd_with_a_note() {
+        let (shell, note) = platform_default(true, None, Some(r"C:\Windows\System32\cmd.exe"), nothing_found);
+        assert_eq!(shell, Shell::new(r"C:\Windows\System32\cmd.exe"));
+        let note = note.expect("a note");
+        assert!(
+            note.contains("powershell.exe")
+                && note.contains(r"C:\Windows\System32\cmd.exe")
+                && note.contains("new-tab-program"),
+            "{note}"
+        );
+        assert_eq!(platform_default(true, Some("/bin/bash"), None, nothing_found).0, Shell::new("cmd.exe"));
+        assert_eq!(
+            platform_default(true, None, Some(""), nothing_found).0,
+            Shell::new(""),
+            "COMSPEC as it is, as before"
+        );
+    }
+
+    #[test]
+    fn cmd_as_the_setting_gives_the_old_windows_behaviour() {
+        let platform = platform_default(true, None, Some(r"C:\Windows\System32\cmd.exe"), |_| true).0;
+        let (shell, note) = choose(&words(&["cmd.exe"]), &platform, |p| p == "cmd.exe");
+        assert_eq!((shell, note), (Shell::new("cmd.exe"), None));
     }
 
     #[test]

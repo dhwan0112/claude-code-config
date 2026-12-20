@@ -60,6 +60,7 @@ night run"). The way below (building in WSL, copying the test executables) is th
 
 | Windows script | What it checks |
 |---|---|
+| `windows/newtab-program.ps1` | `newtab-program.sh` on Windows: the default tab is Windows PowerShell (`-NoLogo`), `new-tab-program = cmd.exe` gives cmd, a saved tab set keeps its programs, a program not found opens the default and the log says why, `cmd.exe /k` as the window's program stays (unverified on Windows) |
 | `windows/title-save.ps1` | `title-save.sh` on Windows: cmd's own title (`<title> - <command line>`) and a PowerShell title set from the typed line stay on the window and never reach `tabs\last.tsv`, `closed.tsv`, `previous.tsv`, the state folder or the GUI log; a line an older version saved goes at the next save |
 | `windows/real-claude-check.ps1` | `real-claude.ps1`, the helper a real Claude Code run dot-sources (`Get-RealClaudePath`, `Confirm-RealClaudeTrust`): a `versions\X.Y.Z` claude (no `.exe`, as the native install names it) started through a link named `claude.exe`, the folder-trust question answered Down then Enter on Yes (a compiled fake with 2.1.334's question; no Python) |
 | `windows/lessons.ps1` | `lessons.sh` on Windows, and first the lessons file's lock on NTFS (48 `haetty lesson add` calls, 8 at once); `-LockOnly` runs that part alone, without a window or an idle desktop |

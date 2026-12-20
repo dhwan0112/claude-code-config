@@ -163,7 +163,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File inline-diff.ps1 -Ex
 
 Dot-sourced after `lib.ps1` by the Windows ports of `diff.sh`, `sidebar.sh`, `coordinator.sh`, `select.sh`, `inline-diff.sh` and `messages.sh`. Adds:
 
-- `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26).
+- `Open-Gui COLS ROWS PROGRAM ARGS CWD [-Restore]`: a window of that grid (`Start-Gui` of `lib.ps1` fixes 100x26). With an empty PROGRAM it adds `Cmd-Tab-Args` (`--new-tab-program cmd.exe`, `lib.ps1`) so the default tab stays cmd.exe now that the default is Windows PowerShell; a script that checks the default itself (`newtab-program.ps1`) starts the window on its own.
 - `Snap NAME`, `Grey-Count NAME`, `Same-Left A B`: frame dumps (`HAETTY_DUMP_FRAME` = `$W\f.ppm`) kept as `$W\NAME.ppm`, their non-grey pixels, two frames equal left of `$script:TermPx`.
 - `Set-Cells COLS ROWS`, `Click-Cell`, `Clicks-Cell`, `Drag-Cells`, `Wheel-At`: the pointer on the cell grid, with `lib.ps1`'s rules (nothing while somebody else uses the computer or the window is not in front; a held button or modifier is let go before a stop).
 - `Run-Cli ARGS [-Env @{}] [-Cwd DIR]`, `Start-Cli`, `Finish-Cli`: haetty's CLI; exit code, stdout, stderr (UTF-8).
@@ -198,6 +198,7 @@ Dot-sourced by the Windows e2e scripts. Provides an isolated dev instance of hae
 - Idle rule: `$script:MinIdle = 120` seconds without input (else SKIP, exit 77); the scripts stop for good (window and daemon closed, exit 2) the moment the haetty window is not in the foreground.
 - Focus diagnostics (stage W1): `Focus-Diag` writes one line to the host, never to captured output: who runs the script (integrity, session, window station, desktop), the foreground window (process, integrity, window class, never its title), whether the screen is locked, the input desktop, idle time, foreground lock timeout, display idle timeout. It only reads. `Front` prints `DIAG SetForegroundWindow tries (result/error)` when ten tries fail.
 - `Mark-Sent` follows every key or pointer move of the script itself (input stamp and pointer place). `Someone-Active` is true when input came more than 1500 ms after our own last one (`GetLastInputInfo` counts SendInput too). `Stop-ForInput` logs how long after the last own key the input came, whether the pointer moved, and which program's window is in front (process and class, never the title).
+- `Cmd-Tab-Args`: `--new-tab-program cmd.exe`, for a window started without a program whose script types cmd commands (the command line wins over the config file).
 - `Engine-Args`: `HAETTY_E2E_ENGINE` (`tools/overnight-soak.ps1 -Engine`) puts every GUI of the run on that engine via `--engine`.
 - `Keys` uses SendKeys syntax: `^` Ctrl, `+` Shift, `%` Alt, `{ENTER}`, `{BS}`; literal text must not contain `+ ^ % ~ ( ) { } [ ]`.
 - Pointer functions (`Move-To`, `Click-At`; `($X, $Y)` are pixels in the window's client area) follow the same rules as `Keys`: nothing while somebody else types or moves the mouse, nothing unless the haetty window is in front.
@@ -460,6 +461,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File soak.ps1 -Exe C:\..
 - Verdict: `soak-verdict.ps1` (the rule is in `docs/code` under that file; `scripts/e2e/soak-verdict.py` is the Linux twin). In short: threads and handles near the 5-minute sample; descendants, sessions, worktrees; per session the full time; from the last full time on, at least 30 min, and the GUI's and daemon's private working set at most 4 MB above their values at that time; every operation done; alive.
 - The scrollback limit is the test's alone (`-Limit`); the product default is 12 MB. With `-Limit` and `-SampleS` left out: the hour's numbers (800 000 bytes, a sample every 300 s) for `-Dur` 3600 and more, the short soak's (`scripts/e2e/soak-short.sh`: 160 000 bytes, every 30 s) for a shorter run. See `soak.sh` (`SOAK_LIMIT`), measured in DESIGN.md section 10.11.
 - The worker is Claude Code's name (`claude.exe` = powershell); it prints a line and ends after 3 s.
+- The verdict's engine label is `HAETTY_E2E_ENGINE`, `native` when it is not set (the default engine since 2026-12-20); `tools/overnight-soak.ps1` and `tools/windows-catchup.ps1` always set it.
 - It does not use `Start-Gui` (which passes `--restore-tabs false`): the run needs the three restored tabs.
 - `SbMax` is the largest scrollback of a session in rows (-1: the build does not report it); `SbList` gives `id:rows` of every session, `;` between.
 
@@ -601,6 +603,16 @@ pwsh -NoProfile -File scripts\e2e\windows\test-sshd.ps1 [-Exe <haetty.exe>] [-Gi
 
 - Checks: the listener starts and the probe passes (its lines are printed); `listener.pid`; a command's output and exit code and a Windows program's environment through Windows' own ssh.exe and Git's; a login with a terminal (`-tt`: tty, stty, the exit code) through both, and a Windows program in such a login while no process of the fixture shows a window (the windows of all processes are counted first: a desktop that lists none would let the check pass blind); a fixture whose login would give haetty a Claude Code folder outside it is refused; the second key and its passphrase; with `-Exe`, that haetty.exe in the remote side's bin folder is the `haetty` of a login, a dev instance with no daemon; the drop (the connection's sshd.exe ended by PID: ssh ends with 255, the listener stays, the next connection works); the listener stopped (a new connection is refused with 255, the one that was up stays) and started again on the same port; `Stop-TestSshd` (no process of the fixture left, nothing listening); a PowerShell that started a fixture and is ended without stopping it (the fixture's job ends the listener).
 - Without Git for Windows' sshd.exe it says so and passes nothing. Exit code: the number of failed checks.
+
+### `scripts/e2e/windows/newtab-program.ps1`
+
+`new-tab-program` on Windows (Linux `newtab-program.sh`; record `docs/history/2026-12-20-windows-shell.md`). Needs an idle desktop (Ctrl+Shift+T is sent). Unverified: not run on Windows yet.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File newtab-program.ps1 -Exe C:\...\haetty.exe
+```
+
+- Reads `tabs\last.tsv` (program, arguments) and the tab's screen (`haetty status --screen`). Unset: the first tab and a new tab run `powershell.exe` with `-NoLogo` and show a `PS C:\` prompt. `new-tab-program = cmd.exe`: both run cmd.exe with cmd's prompt. A saved tab set keeps the two cmd tabs after the setting became PowerShell with `-NoProfile -NoLogo`, and the next new tab follows it with those arguments. A program that is not found: the default PowerShell tab opens and the log says why. A window started as `cmd.exe /k` keeps opening cmd.exe.
 
 ### `scripts/e2e/windows/title-save.ps1`
 
