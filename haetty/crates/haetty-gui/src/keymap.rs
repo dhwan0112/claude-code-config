@@ -7,6 +7,7 @@ pub enum Action {
     NextTab,
     PreviousTab,
     GotoTab(u8),
+    OpenProfile(u8),
     CommandPalette,
     Paste,
     Copy,
@@ -55,6 +56,7 @@ impl Action {
             Action::NextTab => "next_tab".into(),
             Action::PreviousTab => "previous_tab".into(),
             Action::GotoTab(n) => format!("goto_tab:{n}"),
+            Action::OpenProfile(n) => format!("profile:{n}"),
             Action::CommandPalette => "command_palette".into(),
             Action::Paste => "paste".into(),
             Action::Copy => "copy".into(),
@@ -103,6 +105,7 @@ impl Action {
             Action::NextTab => "Next tab".into(),
             Action::PreviousTab => "Previous tab".into(),
             Action::GotoTab(n) => format!("Go to tab {n}"),
+            Action::OpenProfile(n) => format!("New tab with shell profile {n}"),
             Action::CommandPalette => "Command palette".into(),
             Action::Paste => "Paste".into(),
             Action::Copy => "Copy".into(),
@@ -189,11 +192,19 @@ impl Action {
             "fleet" => Action::Fleet,
             "focus_sidebar" => Action::FocusSidebar,
             _ => {
-                let n: u8 = s.strip_prefix("goto_tab:")?.parse().ok()?;
+                let (goto, rest) = match s.strip_prefix("goto_tab:") {
+                    Some(r) => (true, r),
+                    None => (false, s.strip_prefix("profile:")?),
+                };
+                let n: u8 = rest.parse().ok()?;
                 if !(1..=9).contains(&n) {
                     return None;
                 }
-                Action::GotoTab(n)
+                if goto {
+                    Action::GotoTab(n)
+                } else {
+                    Action::OpenProfile(n)
+                }
             }
         })
     }
@@ -211,6 +222,7 @@ impl Action {
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));
+        v.extend((1..=9).map(Action::OpenProfile));
         v.extend([
             Action::AllAgents,
             Action::Sessions,
@@ -323,6 +335,9 @@ impl Default for Keymap {
         for n in 1..=9u8 {
             b(&format!("alt+{n}"), Action::GotoTab(n));
         }
+        for n in 1..=9u8 {
+            b(&format!("ctrl+shift+{n}"), Action::OpenProfile(n));
+        }
         b("ctrl+shift+p", Action::CommandPalette);
         b("ctrl+,", Action::Settings);
         b("ctrl+shift+d", Action::DiffView);
@@ -402,6 +417,23 @@ mod tests {
         assert!(k.apply("hyper+x=new_tab").is_err());
         assert!(k.apply("nothing").is_err());
         assert_eq!(Action::parse("goto_tab:10"), None);
+        assert_eq!(Action::parse("profile:0"), None);
+        assert_eq!(Action::parse("profile:10"), None);
+        assert_eq!(Action::parse("profile:x"), None);
+        assert_eq!(Action::parse("profile:3"), Some(Action::OpenProfile(3)));
+        assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::OpenProfile(1)));
+        assert_eq!(k.action(&ch("Ctrl+Shift+9")), Some(Action::OpenProfile(9)));
+        assert_eq!(k.action(&ch("ctrl+shift+0")), None);
+        assert_eq!(k.action(&ch("ctrl+1")), None, "plain Ctrl+digit stays with the program");
+        assert_eq!(k.action(&ch("alt+1")), Some(Action::GotoTab(1)), "Alt+digit still goes to a tab");
+        assert_eq!(k.chord_for(Action::OpenProfile(2)).unwrap().to_string(), "Ctrl+Shift+2");
+        k.apply("ctrl+shift+2=unbind").unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+2")), None);
+        assert_eq!(k.chord_for(Action::OpenProfile(2)), None);
+        k.apply("ctrl+alt+7=profile:2").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+7")), Some(Action::OpenProfile(2)));
+        k.apply("ctrl+shift+1=goto_tab:4").unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::GotoTab(4)));
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
         }

@@ -68,6 +68,7 @@ mod app_settings;
 mod app_sidebar;
 
 const CONFIRM: Duration = Duration::from_secs(3);
+const PROFILE_WAIT: Duration = Duration::from_millis(1500);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum CloseVia {
@@ -440,6 +441,7 @@ struct Win {
     settings_panel: Option<crate::settings::SettingsPanel>,
     cfg_file: crate::config_edit::ConfigFile,
     font_list: Option<Vec<String>>,
+    finder: crate::shells::Finder,
     gear: &'static str,
     gear_near: bool,
     gear_hover: bool,
@@ -675,6 +677,7 @@ impl App {
             settings_panel: None,
             cfg_file: crate::config_edit::ConfigFile::new(crate::config::file_path()),
             font_list: None,
+            finder: crate::shells::Finder::start(),
             gear,
             gear_near: false,
             gear_hover: false,
@@ -884,12 +887,35 @@ impl Win {
     }
 
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
+        let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
         let (shell, note) = if self.explicit_command {
-            (crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() }, None)
+            (platform, None)
         } else {
-            let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
-            crate::newtab::choose(&self.cfg.new_tab_words(), &platform, crate::newtab::program_found)
+            let words = self.cfg.new_tab_words();
+            let named = match words.as_slice() {
+                [one] if crate::shells::valid_name(one) => self
+                    .cfg
+                    .profile_listing(&self.finder.found(PROFILE_WAIT))
+                    .by_name(one)
+                    .map(|p| (p.words(), format!("new-tab-program (profile {})", p.name))),
+                _ => None,
+            };
+            match named {
+                Some((words, what)) => {
+                    crate::newtab::choose_for(&what, &words, &platform, crate::newtab::program_found)
+                }
+                None => crate::newtab::choose(&words, &platform, crate::newtab::program_found),
+            }
         };
+        self.open_shell(shell, note, cwd)
+    }
+
+    fn open_shell(
+        &mut self,
+        shell: crate::newtab::Shell,
+        note: Option<String>,
+        cwd: Option<String>,
+    ) -> Result<(), String> {
         let spec = TabSpec {
             program: shell.program,
             args: shell.args,
@@ -905,6 +931,37 @@ impl Win {
             self.show_hint(n);
         }
         Ok(())
+    }
+
+    fn profile_list(&self) -> Vec<crate::profiles::Profile> {
+        self.cfg.profile_listing(&self.finder.found(Duration::ZERO)).shown
+    }
+
+    fn open_profile(&mut self, n: u8) {
+        let list = self.cfg.profile_listing(&self.finder.found(PROFILE_WAIT));
+        let Some(p) = list.number(n) else {
+            let why = if self.finder.ready() {
+                format!(
+                    "profile {n}: there is none ({} found; Settings, new-tab-program, lists them in order)",
+                    list.shown.len()
+                )
+            } else {
+                format!("profile {n}: still looking for shells, try again")
+            };
+            self.show_hint(why);
+            return;
+        };
+        let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
+        let (shell, note) = crate::newtab::choose_for(
+            &format!("profile {}", p.name),
+            &p.words(),
+            &platform,
+            crate::newtab::program_found,
+        );
+        if let Err(e) = self.open_shell(shell, note, None) {
+            log::error!("new tab: {e}");
+            self.show_hint(format!("new tab failed: {e}"));
+        }
     }
 
     fn is_integrated(&self, program: &str) -> bool {
@@ -1659,6 +1716,7 @@ impl Win {
             Action::NextTab => self.select((self.active + 1) % self.tabs.len()),
             Action::PreviousTab => self.select((self.active + self.tabs.len() - 1) % self.tabs.len()),
             Action::GotoTab(n) => self.select(n as usize - 1),
+            Action::OpenProfile(n) => self.open_profile(n),
             Action::CommandPalette => {
                 self.palette = Some(Palette::default());
                 self.recompose();

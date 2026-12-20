@@ -108,6 +108,8 @@ pub struct Config {
     pub selection_word_chars: String,
     pub worker_command: String,
     pub new_tab_program: String,
+    pub profiles: Vec<crate::profiles::ProfileDef>,
+    pub profile_order: Vec<String>,
     pub merge_gate: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
@@ -168,6 +170,8 @@ impl Default for Config {
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
             new_tab_program: String::new(),
+            profiles: vec![],
+            profile_order: vec![],
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
@@ -238,6 +242,7 @@ pub enum Kind {
     Number { min: f64, max: f64, step: f64, int: bool, clamp: bool },
     Text { empty_ok: bool },
     Font,
+    Shell,
     Theme,
     Color,
     Repeat,
@@ -432,15 +437,63 @@ pub const SETTINGS: &[Setting] = &[
     },
     Setting {
         key: "new-tab-program",
-        kind: Kind::Text { empty_ok: true },
+        kind: Kind::Shell,
         default: "",
         default_note: Some("empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`)"),
-        doc: "the program a new tab opens, with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"`. Empty opens the platform's default shell. Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments",
+        doc: "the program a new tab opens: a profile's name (the settings panel lists them; see `profile.NAME.command`) or a program with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"`. Empty opens the platform's default shell. A value that is one word and the name of a profile opens that profile; anything else is a program Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments",
         line: "The program a new tab opens (empty: your login shell).",
         group: Group::Terminal,
         when: When::Live,
         panel: true,
         cli: true,
+    },
+    Setting {
+        key: "profile.NAME.command",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("none: the profiles haetty finds on this machine"),
+        doc: "a shell profile named NAME (letters, digits, `.`, `_`, `-`): the program a profile opens in a new tab, with its arguments, written like `new-tab-program`. A name that a found profile has (`bash`, `zsh`, `cmd`, …) replaces the found program. Profiles are numbered in the order of `profile-order`, then the written ones in file order, then the found ones; Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine (file only, one line per profile)",
+        line: "The program of a shell profile.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile.NAME.title",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("the name"),
+        doc: "the name the settings list shows for the profile NAME, written or found (file only)",
+        line: "The shown name of a shell profile.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile.NAME.hidden",
+        kind: Kind::Bool,
+        default: "false",
+        default_note: None,
+        doc: "`true` hides the profile NAME (written or found) from the list and the numbering; `new-tab-program = NAME` still opens it (file only)",
+        line: "Hide a shell profile from the list.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "profile-order",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("written profiles, then found ones"),
+        doc: "profile names, comma-separated, that come first in this order: the first is profile 1 (Ctrl+Shift+1), the second profile 2, and so on; a name that does not exist on this machine is skipped, profiles not named follow in their usual order (file only)",
+        line: "The order of the shell profiles.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
     },
     Setting {
         key: "restore-tabs",
@@ -1152,7 +1205,7 @@ impl Setting {
                 }
                 Value::Text(value.trim().to_string())
             }
-            Kind::Font => Value::Text(value.trim().to_string()),
+            Kind::Font | Kind::Shell => Value::Text(value.trim().to_string()),
             Kind::Theme => {
                 if value.is_empty() {
                     return Err(bad());
@@ -1366,6 +1419,9 @@ impl Config {
         if let Some(rest) = key.strip_prefix("ssh-host.") {
             return self.set_ssh_host(rest, value);
         }
+        if let Some(rest) = key.strip_prefix("profile.") {
+            return self.set_profile(rest, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1515,6 +1571,10 @@ impl Config {
                     text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
             }
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
+            "profile-order" => {
+                self.profile_order =
+                    text().split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
+            }
             k if theme::KEYS.contains(&k) => {
                 Theme::base().set(k, value)?;
                 self.colors.push((k.to_string(), value.to_string()));
@@ -1618,6 +1678,7 @@ impl Config {
             "update-keep" => self.update_keep.to_string(),
             "machine-name" => self.machine_name.clone(),
             "mcp-task-repos" => self.mcp_task_repos.join(", "),
+            "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
@@ -1644,6 +1705,59 @@ impl Config {
             }
         }
         (t, msgs)
+    }
+
+    fn set_profile(&mut self, rest: &str, value: &str) -> Result<(), String> {
+        let bad = || {
+            format!(
+                "unknown setting \"profile.{rest}\" (profile.NAME.command, profile.NAME.title or profile.NAME.hidden)"
+            )
+        };
+        let (name, field) = rest.rsplit_once('.').filter(|(n, _)| !n.is_empty()).ok_or_else(bad)?;
+        if !crate::shells::valid_name(name) {
+            return Err(format!("profile.{name}: a profile name has letters, digits, \".\", \"_\" and \"-\" only"));
+        }
+        let name = name.to_ascii_lowercase();
+        let v = value.trim().to_string();
+        match field {
+            "command" => {
+                if v.is_empty() {
+                    return Err(format!("profile.{name}.command is empty: write a program, or leave the line out"));
+                }
+                if let Some(e) = crate::newtab::words_problem(&command_words(&v)) {
+                    return Err(e.replace("new-tab-program", &format!("profile.{name}.command")));
+                }
+            }
+            "title" => {
+                if v.chars().any(char::is_control) {
+                    return Err(format!("profile.{name}.title has a control character"));
+                }
+            }
+            "hidden" => {
+                if parse_bool(&v).is_none() {
+                    return Err(format!("profile.{name}.hidden is true or false, not {v:?}"));
+                }
+            }
+            _ => return Err(bad()),
+        }
+        let i = match self.profiles.iter().position(|p| p.name == name) {
+            Some(i) => i,
+            None => {
+                self.profiles.push(crate::profiles::ProfileDef { name, ..Default::default() });
+                self.profiles.len() - 1
+            }
+        };
+        let p = &mut self.profiles[i];
+        match field {
+            "command" => p.command = v,
+            "title" => p.title = v,
+            _ => p.hidden = parse_bool(&v) == Some(true),
+        }
+        Ok(())
+    }
+
+    pub fn profile_listing(&self, found: &[crate::shells::Found]) -> crate::profiles::Listing {
+        crate::profiles::build(&self.profiles, &self.profile_order, found)
     }
 
     fn set_ssh_host(&mut self, rest: &str, value: &str) -> Result<(), String> {
@@ -1727,6 +1841,9 @@ impl Config {
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
                 "worker-command" | "merge-gate" | "new-tab-program" => {
+                    self.set(k, words_as_written(text, n).unwrap_or(v))
+                }
+                k if k.starts_with("profile.") && k.ends_with(".command") => {
                     self.set(k, words_as_written(text, n).unwrap_or(v))
                 }
                 _ => self.set(k, v),
@@ -2039,6 +2156,8 @@ mod tests {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
             new_tab_program: String::new(),
+            profiles: vec![],
+            profile_order: vec![],
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
@@ -2266,7 +2385,7 @@ mod tests {
                         | "mcp-task-repos"
                 )
             })
-            .filter(|k| !k.starts_with("ssh-host."))
+            .filter(|k| !k.starts_with("ssh-host.") && !k.starts_with("profile"))
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
@@ -2366,6 +2485,58 @@ mod tests {
             assert_eq!(c.tailnet, haetty_daemon::tailnet::Settings::default(), "{bad}");
         }
         assert!(!is_cli_key("tailnet-listen") && !is_cli_key("tailnet-allow"), "file only");
+    }
+
+    #[test]
+    fn profile_lines_add_rename_hide_and_order() {
+        let text = "profile.Dev.command = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo\n\
+                    profile.dev.title = Quick shell\nprofile.bash.hidden = yes\nprofile.bash.title = B\n\
+                    profile.web.command = /usr/bin/fish -l\nprofile-order = Web, dev,, gone\n";
+        let mut c = Config::default();
+        let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+        assert_eq!(bad, Vec::<String>::new());
+        let names: Vec<&str> = c.profiles.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["dev", "bash", "web"], "names are lower case, first appearance keeps the place");
+        assert_eq!(c.profiles[0].command, "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo");
+        assert_eq!(c.profiles[0].title, "Quick shell");
+        assert!(c.profiles[1].hidden && !c.profiles[0].hidden);
+        assert_eq!(c.profile_order, ["web", "dev", "gone"]);
+        assert_eq!(c.value("profile-order").as_deref(), Some("web, dev, gone"));
+        let found = vec![crate::shells::Found {
+            name: "bash".into(),
+            title: "bash".into(),
+            shell: crate::newtab::Shell::new("/bin/bash"),
+            default: true,
+        }];
+        let list = c.profile_listing(&found);
+        let shown: Vec<&str> = list.shown.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(shown, ["web", "dev"]);
+        assert_eq!(list.shown[1].shell.program, r"C:\Program Files\PowerShell\7\pwsh.exe");
+        assert_eq!(list.shown[1].shell.args, ["-NoLogo"]);
+        assert_eq!(list.hidden[0].title, "B");
+    }
+
+    #[test]
+    fn bad_profile_lines_are_refused_with_the_reason() {
+        let mut c = Config::default();
+        for (k, v, why) in [
+            ("profile.x.command", "", "is empty"),
+            ("profile.x.command", "\"\" -l", "program name is empty"),
+            ("profile.x.hidden", "maybe", "true or false"),
+            ("profile.x.shell", "a", "unknown setting"),
+            ("profile.x", "a", "unknown setting"),
+            ("profile..command", "a", "unknown setting"),
+            ("profile.a b.command", "a", "letters, digits"),
+            ("profile.x.title", "a\u{7}b", "control character"),
+        ] {
+            let e = c.set(k, v).unwrap_err();
+            assert!(e.contains(why), "{k} = {v:?}: {e}");
+        }
+        assert!(c.profiles.is_empty(), "a refused line leaves no profile behind");
+        assert_eq!(c.set("profile.ubuntu-22.04.command", "wsl -d Ubuntu-22.04"), Ok(()));
+        assert_eq!(c.profiles[0].name, "ubuntu-22.04", "a name may hold dots");
+        assert_eq!(Config::default().profiles, vec![]);
+        assert_eq!(Config::default().value("profile-order").as_deref(), Some(""));
     }
 
     #[test]

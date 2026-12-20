@@ -20,6 +20,7 @@ struct PanelSource<'a> {
     cli: &'a [(String, String)],
     fonts: &'a mut Option<Vec<String>>,
     renderer: &'a mut dyn Renderer,
+    profiles: &'a [crate::profiles::Profile],
 }
 
 impl Source for PanelSource<'_> {
@@ -58,6 +59,18 @@ impl Source for PanelSource<'_> {
     fn path(&self) -> String {
         config::file_path().display().to_string()
     }
+    fn shells(&self) -> Vec<String> {
+        self.profiles.iter().map(|p| p.name.clone()).collect()
+    }
+    fn shell_label(&self, name: &str) -> String {
+        let Some(i) = self.profiles.iter().position(|p| p.name == name) else { return name.to_string() };
+        let p = &self.profiles[i];
+        let number = if i < 9 { format!("{}  ", i + 1) } else { "   ".to_string() };
+        let mut words = vec![p.shell.program.clone()];
+        words.extend(p.shell.args.iter().cloned());
+        let default = if p.default { "  (default)" } else { "" };
+        format!("{number}{}  {}{default}", p.name, words.join(" "))
+    }
 }
 
 fn load_family(family: Option<&str>) -> Result<Fonts, String> {
@@ -88,6 +101,7 @@ impl Win {
         log::info!("settings: opened");
         self.palette = None;
         self.diff = None;
+        self.finder.refresh();
         self.settings_panel = Some(SettingsPanel::new(self.update_pending()));
         self.full = true;
         self.recompose();
@@ -106,6 +120,7 @@ impl Win {
     pub(super) fn draw_settings(&mut self, g: ui::Greys) -> Option<ui::PanelGrid> {
         let (cols, rows) = self.settings_area();
         let view = self.update_view();
+        let profiles = self.profile_list();
         let panel = self.settings_panel.as_mut()?;
         panel.set_update(view);
         let mut grid = vec![vec![Cell::default(); cols]; rows];
@@ -114,6 +129,7 @@ impl Win {
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let at = panel.draw(&mut grid, g, &mut src);
         Some((grid, at))
@@ -132,12 +148,14 @@ impl Win {
         }
         let plain = !chord.ctrl && !chord.alt && !chord.sup;
         let text = ev.text.as_deref().filter(|t| plain && !t.chars().any(char::is_control));
+        let profiles = self.profile_list();
         let Some(panel) = self.settings_panel.as_mut() else { return };
         let mut src = PanelSource {
             cfg: &self.cfg,
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let e = panel.key(&chord.key, chord.shift, text, &mut src);
         self.settings_effect(e);
@@ -156,12 +174,14 @@ impl Win {
         if r >= rows || col as usize >= cols {
             return;
         }
+        let profiles = self.profile_list();
         let Some(panel) = self.settings_panel.as_mut() else { return };
         let mut src = PanelSource {
             cfg: &self.cfg,
             cli: &self.settings,
             fonts: &mut self.font_list,
             renderer: self.renderer.as_mut(),
+            profiles: &profiles,
         };
         let e = panel.click(col as usize, r, cols, rows, &mut src);
         self.settings_effect(e);

@@ -9,6 +9,12 @@ pub trait Source {
     fn themes(&self) -> Vec<String>;
     fn fonts(&mut self) -> Vec<String>;
     fn path(&self) -> String;
+    fn shells(&self) -> Vec<String> {
+        vec![]
+    }
+    fn shell_label(&self, name: &str) -> String {
+        name.to_string()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -307,6 +313,11 @@ impl SettingsPanel {
         match s.kind {
             Kind::Choice(list) => list.iter().map(|x| x.to_string()).collect(),
             Kind::Theme => src.themes(),
+            Kind::Shell => {
+                let mut v = vec![String::new()];
+                v.extend(src.shells());
+                v
+            }
             Kind::Font => {
                 let mut v = vec![String::new()];
                 v.extend(src.fonts());
@@ -399,7 +410,7 @@ impl SettingsPanel {
         let now = src.value(s.key);
         match s.kind {
             Kind::Bool => Self::cycle(s, &now, 1),
-            Kind::Choice(_) | Kind::Theme | Kind::Font => {
+            Kind::Choice(_) | Kind::Theme | Kind::Font | Kind::Shell => {
                 let entries = Self::entries(s, src);
                 let sel = entries.iter().position(|e| *e == now).unwrap_or(0);
                 self.mode = Mode::List { entries, filter: String::new(), sel };
@@ -480,7 +491,7 @@ impl SettingsPanel {
                     }
                     "enter" => {
                         let pick = shown.get(sel).cloned().or_else(|| {
-                            (matches!(s.kind, Kind::Font | Kind::Theme) && !filter.trim().is_empty())
+                            (matches!(s.kind, Kind::Font | Kind::Theme | Kind::Shell) && !filter.trim().is_empty())
                                 .then(|| filter.trim().to_string())
                         });
                         return match pick {
@@ -917,7 +928,13 @@ impl SettingsPanel {
                 for c in &mut grid[y][x0..x0 + w] {
                     *c = blank(g.normal, ebg);
                 }
-                let text = if e.is_empty() { default_name(s) } else { e.clone() };
+                let text = if e.is_empty() {
+                    default_name(s)
+                } else if s.kind == Kind::Shell {
+                    src.shell_label(e)
+                } else {
+                    e.clone()
+                };
                 put(&mut grid[y], x0 + 1, &fit(&text, w - 2), if on { g.strong } else { g.normal }, ebg, on);
             }
             if shown.is_empty() {
@@ -925,8 +942,11 @@ impl SettingsPanel {
                 for c in &mut grid[y][x0..x0 + w] {
                     *c = blank(g.dim, lbg);
                 }
-                let t =
-                    if matches!(s.kind, Kind::Font | Kind::Theme) { "Enter uses the typed name" } else { "no match" };
+                let t = if matches!(s.kind, Kind::Font | Kind::Theme | Kind::Shell) {
+                    "Enter uses the typed name"
+                } else {
+                    "no match"
+                };
                 put(&mut grid[y], x0 + 1, t, g.dim, lbg, false);
             }
         }
@@ -972,6 +992,7 @@ fn group_line(order: &[Group], current: usize, cols: usize) -> (usize, usize) {
 fn default_name(s: &Setting) -> String {
     match s.kind {
         Kind::Font => "default (the platform's monospaced font)".into(),
+        Kind::Shell => "default (the platform's shell)".into(),
         _ => "default".into(),
     }
 }
@@ -1015,6 +1036,12 @@ mod tests {
         }
         fn path(&self) -> String {
             "/x/haetty-dev/config".into()
+        }
+        fn shells(&self) -> Vec<String> {
+            vec!["zsh".into(), "bash".into()]
+        }
+        fn shell_label(&self, name: &str) -> String {
+            format!("<{name}>")
         }
     }
 
@@ -1127,6 +1154,31 @@ mod tests {
         p.key("up", false, None, &mut src);
         p.key("up", false, None, &mut src);
         assert_eq!(p.key("enter", false, None, &mut src), Effect::Set { key: "font-family", value: None });
+    }
+
+    #[test]
+    fn the_default_shell_is_picked_from_the_profiles_or_typed() {
+        let mut src = fake();
+        let mut p = SettingsPanel::default();
+        select(&mut p, "new-tab-program");
+        p.key("enter", false, None, &mut src);
+        p.key("down", false, None, &mut src);
+        assert_eq!(p.key("enter", false, None, &mut src), set("new-tab-program", "zsh"));
+        p.key("enter", false, None, &mut src);
+        p.key("down", false, None, &mut src);
+        p.key("down", false, None, &mut src);
+        assert_eq!(p.key("enter", false, None, &mut src), set("new-tab-program", "bash"));
+        p.key("enter", false, None, &mut src);
+        for c in "pwsh -NoLogo".chars() {
+            p.key(&c.to_string(), false, Some(&c.to_string()), &mut src);
+        }
+        assert_eq!(p.key("enter", false, None, &mut src), set("new-tab-program", "pwsh -NoLogo"));
+        p.key("enter", false, None, &mut src);
+        assert_eq!(
+            p.key("enter", false, None, &mut src),
+            Effect::Set { key: "new-tab-program", value: None },
+            "the first entry is the platform's default"
+        );
     }
 
     #[test]

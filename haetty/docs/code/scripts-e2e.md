@@ -217,6 +217,17 @@ newtab-program.sh
 - a program that is not found: the first tab is `$SHELL`, the log says `new-tab-program: "/no/such/prog" is not a file …`, and the saved tab is `$SHELL`, not the missing program;
 - a window started with `-- fakeb` keeps opening `fakeb` although the setting names `fakea`.
 
+### `scripts/e2e/profiles.sh`
+
+Shell profiles in a real window (Xvfb), with fake shells (`fakea`, `fakeb`, `fakec` = `$SHELL`, `fish` on `PATH`) that log their arguments and `sleep`. `xdotool key ctrl+shift+N`. Checks:
+- two written profiles: the first tab is `$SHELL`; Ctrl+Shift+1 opens the first with its arguments, Ctrl+Shift+2 the second, Ctrl+Shift+9 nothing;
+- `profile-order = pb, pa` swaps them; `profile.pa.hidden = true` leaves `pb` as profile 1;
+- a fake `fish` on `PATH` is found and `profile-order = fish` makes it profile 1;
+- `new-tab-program = pb` (a profile name) opens `pb` for the first tab and for Ctrl+Shift+T;
+- a profile whose program is missing opens `$SHELL` and the log says `profile gone: "/no/such/prog" is not a file`;
+- `keybind = ctrl+shift+1=unbind` opens nothing; `keybind = ctrl+alt+7=profile:1` opens profile 1.
+With `keybind = ctrl+shift+1=unbind` and `ctrl+shift+2=unbind` added to every config the script fails 9 of its 14 checks (2026-12-20).
+
 ### `scripts/e2e/orchestrator.sh`
 
 Stage S3 orchestrator end to end (GUI). A fake worker `claude` logs its folder and arguments and records every byte it reads. `HOME` and `CLAUDE_CONFIG_DIR` are inside `$HAETTY_RUN`. Checks:

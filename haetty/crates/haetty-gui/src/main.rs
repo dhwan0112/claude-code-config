@@ -43,6 +43,7 @@ mod mouse_route;
 mod msgcli;
 mod newtab;
 mod procview;
+mod profiles;
 mod ps;
 #[cfg(test)]
 mod reftest;
@@ -54,6 +55,8 @@ mod run;
 mod selection;
 mod sessionview;
 mod settings;
+mod shells;
+mod shells_windows;
 mod sidebar;
 mod tabnames;
 mod tabsets;

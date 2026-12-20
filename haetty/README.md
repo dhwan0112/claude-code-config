@@ -161,7 +161,7 @@ the others dim) appears from two tabs on; click a tab to select it. A new tab ru
 `$SHELL`; on Windows `%COMSPEC%`; a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
 in the active tab's folder. The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
-says so. Tab names: your own (Ctrl+Shift+R;
+says so. `new-tab-program` can also be the name of a shell profile (below). Tab names: your own (Ctrl+Shift+R;
 an empty name brings the automatic one back), else Claude Code's session
 name, else for Claude Code tabs `repo:branch` of the tab's folder, else the
 title (without Claude Code's leading state glyph),
@@ -172,6 +172,24 @@ when its program exits and `haetty` returns the program's exit code.
 Application shortcuts use Ctrl+Shift (plus Ctrl+Tab, Alt+digit and Ctrl+, for the
 settings); plain Ctrl+letter keys go to the program.
 
+Shell profiles: haetty looks for the shells installed on the machine (Linux and macOS: your login shell, `/etc/shells`, and bash, zsh, fish,
+nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`; more Windows shells are found by the
+Windows build) when it starts and when the settings screen opens, and lists them with the profiles you write in the config file. Settings, Terminal,
+`new-tab-program` picks one from the list (typing a program stays possible). Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine profiles
+in a new tab; the order is: `profile-order` names first, then your written profiles in file order, then the found ones. A number without a profile
+only shows a hint.
+
+```
+profile.dev.command = pwsh -NoLogo -NoProfile
+profile.dev.title = PowerShell, quick
+profile.bash.hidden = true
+profile-order = dev, zsh, fish
+keybind = ctrl+shift+1=unbind
+```
+
+Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitty keyboard protocol a program would have received it).
+`keybind = ctrl+shift+1=unbind` gives a key back.
+
 | Action | Default | `keybind` action |
 |---|---|---|
 | New tab | Ctrl+Shift+T | `new_tab` |
@@ -179,6 +197,7 @@ settings); plain Ctrl+letter keys go to the program.
 | Next tab | Ctrl+Tab, Ctrl+PageDown | `next_tab` |
 | Previous tab | Ctrl+Shift+Tab, Ctrl+PageUp | `previous_tab` |
 | Go to tab N | Alt+1 … Alt+9 | `goto_tab:N` (1–9) |
+| New tab with shell profile N | Ctrl+Shift+1 … Ctrl+Shift+9 | `profile:N` (1–9) |
 | Command palette | Ctrl+Shift+P | `command_palette` |
 | Copy the selection | Ctrl+Shift+C | `copy` |
 | Paste | Ctrl+Shift+V, Shift+Insert, Paste key; Windows also Ctrl+V | `paste` |
@@ -338,7 +357,11 @@ keybind = ctrl+shift+n=new_tab
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
-| `new-tab-program` | the program a new tab opens, with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = "C:\Program Files\PowerShell\7\pwsh.exe"`. Empty opens the platform's default shell. Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments | empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`) |
+| `new-tab-program` | the program a new tab opens: a profile's name (the settings panel lists them; see `profile.NAME.command`) or a program with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = "C:\Program Files\PowerShell\7\pwsh.exe"`. Empty opens the platform's default shell. A value that is one word and the name of a profile opens that profile; anything else is a program Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments | empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`) |
+| `profile.NAME.command` | a shell profile named NAME (letters, digits, `.`, `_`, `-`): the program a profile opens in a new tab, with its arguments, written like `new-tab-program`. A name that a found profile has (`bash`, `zsh`, `cmd`, …) replaces the found program. Profiles are numbered in the order of `profile-order`, then the written ones in file order, then the found ones; Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine (file only, one line per profile) | none: the profiles haetty finds on this machine |
+| `profile.NAME.title` | the name the settings list shows for the profile NAME, written or found (file only) | the name |
+| `profile.NAME.hidden` | `true` hides the profile NAME (written or found) from the list and the numbering; `new-tab-program = NAME` still opens it (file only) | `false` |
+| `profile-order` | profile names, comma-separated, that come first in this order: the first is profile 1 (Ctrl+Shift+1), the second profile 2, and so on; a name that does not exist on this machine is skipped, profiles not named follow in their usual order (file only) | written profiles, then found ones |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
 | `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |

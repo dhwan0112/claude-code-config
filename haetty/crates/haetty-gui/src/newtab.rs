@@ -35,6 +35,15 @@ pub fn words_problem(words: &[String]) -> Option<String> {
 }
 
 pub fn choose(words: &[String], platform: &Shell, found: impl Fn(&str) -> bool) -> (Shell, Option<String>) {
+    choose_for("new-tab-program", words, platform, found)
+}
+
+pub fn choose_for(
+    what: &str,
+    words: &[String],
+    platform: &Shell,
+    found: impl Fn(&str) -> bool,
+) -> (Shell, Option<String>) {
     let Some((program, args)) = words.split_first() else { return (platform.clone(), None) };
     if found(program) {
         return (Shell { program: program.clone(), args: args.to_vec() }, None);
@@ -45,7 +54,7 @@ pub fn choose(words: &[String], platform: &Shell, found: impl Fn(&str) -> bool) 
         ""
     };
     let note = format!(
-        "new-tab-program: \"{program}\" is not a file and not on the search path{quotes}; the default shell ({}) opened instead",
+        "{what}: \"{program}\" is not a file and not on the search path{quotes}; the default shell ({}) opened instead",
         platform.program
     );
     (platform.clone(), Some(note))
@@ -126,6 +135,15 @@ mod tests {
             "{note}"
         );
         assert!(!note.contains("quotes"), "{note}");
+    }
+
+    #[test]
+    fn a_profile_that_is_not_found_names_itself_in_the_note() {
+        let (shell, note) = choose_for("profile dev", &words(&["/gone/sh", "-l"]), &Shell::new("/bin/bash"), |_| false);
+        assert_eq!(shell, Shell::new("/bin/bash"));
+        let note = note.expect("a note");
+        assert!(note.starts_with("profile dev: \"/gone/sh\" is not a file"), "{note}");
+        assert!(note.contains("the default shell (/bin/bash) opened instead"), "{note}");
     }
 
     #[test]

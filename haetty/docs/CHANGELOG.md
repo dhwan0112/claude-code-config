@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.11.0: shell profiles (2026-12-20)
+
+- Shell profiles: haetty finds the shells installed on the machine (Linux and macOS: the login shell, `/etc/shells`, and
+  bash, zsh, fish, nu, pwsh, dash, ksh, tcsh, xonsh, elvish on `PATH`, each file once; Windows: `cmd`, more on the Windows
+  branch) when it starts and when the settings screen opens, and adds the profiles written in the config file
+  (`profile.NAME.command`, `.title`, `.hidden`, and `profile-order`). Ctrl+Shift+1 … Ctrl+Shift+9 (`profile:N`, rebindable
+  and unbindable with `keybind`) open profile N in a new tab. Settings, Terminal, `new-tab-program` is now a list of the
+  profiles (typing a program still works), and `new-tab-program = NAME` opens the profile of that name. Ctrl+Shift+digit no
+  longer reaches the program in the tab. Decision record: `docs/history/2026-12-20-shell-profiles.md`. Windows: unverified;
+  only `cmd` is found there until the Windows branch adds its finders.
+
 ## After 0.11.0: the setting `new-tab-program` (2026-12-20)
 
 - `new-tab-program = PROGRAM [ARGS…]` (settings panel, config file, `--new-tab-program`; quoted like `worker-command`)
