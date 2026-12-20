@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.11.0 (2026-12-19, candidate)
+## 0.11.0 (2026-12-19; published 2026-12-20)
 
 **Protocol 31** (R8 raised it from 29 to 30, D1 from 30 to 31; FL, AD and the rest left it where it was). A 0.10.x daemon
 and 0.11.0 windows and commands refuse each other with both versions, so update every machine that runs a remote

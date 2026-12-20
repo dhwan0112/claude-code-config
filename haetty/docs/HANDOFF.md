@@ -6,13 +6,13 @@ else to read and when).
 
 ## 1. Current state
 
-- **Version `haetty-v0.10.0` = `04b1b9b`** (protocol 29, published by the person 2026-12-17:
-  [history/2026-12-16-rel7-rejudge.md](history/2026-12-16-rel7-rejudge.md)). Its builds need glibc 2.35 at most
-  (design/16 item 29). `main` after it (protocol 31): the 0.11.0 candidate, untagged ([record](history/2026-12-19-rel11.md)).
-- **Stable:** kramers has **v0.9.0 (`4abb43c`)**: `~/.local/opt/haetty/0.9.0-4abb43c82562`, replaced by the session
-  2026-12-13 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
-  0.8.0-e47b335eb44c`). The windows open then and their daemon stay 0.8.0 until all close
-  ([history/2026-12-13-d29.md](history/2026-12-13-d29.md)).
+- **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
+  [history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)). Its builds need glibc 2.35 at most
+  (design/16 item 29).
+- **Stable:** kramers has **v0.11.0 (`d420be3`)**: `~/.local/opt/haetty/0.11.0-d420be317e76`, replaced by the session
+  2026-12-20 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
+  0.9.0-4abb43c82562`). The windows open since 2026-12-07 and their daemon stay 0.8.0 until all close
+  ([history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)).
 - **Pushed commits that fail the gate:** PW5's branch, 34 Linux commits (merged 2026-12-12; fixed by `16fcf47`,
   `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
   Windows" (`toolset.rs`; fixed `84572a0`); check-range skipped it then (RULES #143 since `3d03df0`).

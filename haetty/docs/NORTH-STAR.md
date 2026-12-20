@@ -32,8 +32,8 @@ points it moves forward. The stage list (P0–P9) is in [HANDOFF.md](HANDOFF.md)
 
 Drawn from [HANDOFF.md](HANDOFF.md), [CHANGELOG.md](CHANGELOG.md) and the records in [history/](history/), at `main`
 `e08c9f7`. Three states are kept apart: **released** (up to `haetty-v0.10.0`, protocol 29, published 2026-12-17),
-**in `main` for the 0.11.0 candidate** (FL, R8, AD, D1, `haetty merge TASK`, P9's pieces, hooks, and the Windows merges
-of 2026-12-17 and 18; protocol 31; untagged: [history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)), and **left**
+**released in 0.11.0** (FL, R8, AD, D1, `haetty merge TASK`, P9's pieces, hooks, and the Windows merges
+of 2026-12-17 and 18; protocol 31; `haetty-v0.11.0` = `d420be3`, published 2026-12-20: [history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)), and **left**
 (the four Windows branches `tn`, `sshlink`, `choices` and `intoff`, which are not in 0.11.0). Windows is "unverified" wherever the Windows column of CHANGELOG or the PW
 list in HANDOFF says so. The proposals the stages left open are gathered in
 [history/2026-12-18-proposals.md](history/2026-12-18-proposals.md).
