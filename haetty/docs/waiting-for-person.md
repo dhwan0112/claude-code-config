@@ -60,3 +60,11 @@ stage in `docs/history/`.
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
+12. **Windows: which taskbar icon looked generic** (2026-12-20, `history/2026-12-20-windows-icon.md`).
+   - Seen at 13:42: the haetty window's button showed the 0.10.0 haetty icon (an orange bar and `>`, a grey `_` on the
+     nearly black `#23140E`) and was named `haetty-1221ca881bb7652d.exe`; the one grey `>_` was the pinned Windows
+     Terminal ("터미널"). A window of main shows the black haetty icon. The button's name is `haetty` from this branch on.
+   - Needed: which button looked generic (the one named after a file, or the pinned Terminal), and whether the logo you
+     expected is the `>_` drawing with the orange bar.
+   - Follows: "the haetty button, and yes": reinstall from main (the record's "For the person") and look again;
+     "another logo": the drawing changes in `assets/icon/` with your approval (DESIGN §2).

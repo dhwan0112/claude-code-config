@@ -19,7 +19,7 @@ fn date(secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-fn build_info(manifest: &Path) {
+fn build_info(manifest: &Path) -> String {
     println!("cargo:rerun-if-env-changed=HAETTY_BUILD_COMMIT");
     println!("cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH");
     let commit = std::env::var("HAETTY_BUILD_COMMIT")
@@ -51,11 +51,48 @@ fn build_info(manifest: &Path) {
             }
         }
     }
+    version
+}
+
+fn resource_script(ico: &Path, version: &str) -> String {
+    let version: String = version.chars().filter(|c| c.is_ascii_alphanumeric() || ".-+".contains(*c)).collect();
+    let mut parts: Vec<String> =
+        version.split(['.', '-', '+']).take(3).map(|p| p.parse::<u16>().unwrap_or(0).to_string()).collect();
+    parts.resize(4, "0".into());
+    let numeric = parts.join(",");
+    let icon = ico.display().to_string().replace('\\', "/");
+    format!(
+        r#"1 ICON "{icon}"
+1 VERSIONINFO
+FILEVERSION {numeric}
+PRODUCTVERSION {numeric}
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "FileDescription", "haetty"
+      VALUE "FileVersion", "{version}"
+      VALUE "InternalName", "haetty"
+      VALUE "OriginalFilename", "haetty.exe"
+      VALUE "ProductName", "haetty"
+      VALUE "ProductVersion", "{version}"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END
+"#
+    )
 }
 
 fn main() {
     let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    build_info(&manifest);
+    let version = build_info(&manifest);
     let ico = manifest.join("../../assets/icon/haetty.ico");
     println!("cargo:rerun-if-changed={}", ico.display());
     println!("cargo:rerun-if-changed=build.rs");
@@ -67,8 +104,9 @@ fn main() {
     let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
     let ico = ico.canonicalize().expect("assets/icon/haetty.ico");
     let rc = out.join("haetty.rc");
-    std::fs::write(&rc, format!("1 ICON \"{}\"\n", ico.display().to_string().replace('\\', "/"))).expect("write rc");
+    std::fs::write(&rc, resource_script(&ico, &version)).expect("write rc");
     let obj = out.join("haetty-icon.o");
+    println!("cargo:rerun-if-env-changed=WINDRES");
     let windres = std::env::var("WINDRES").unwrap_or_else(|_| "x86_64-w64-mingw32-windres".into());
     let ok = std::process::Command::new(&windres)
         .arg("-i")
