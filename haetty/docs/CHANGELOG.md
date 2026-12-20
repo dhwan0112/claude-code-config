@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.11.0: the protected areas are checked by a script (2026-12-20)
+
+- `tools/check-protected.sh` reads `tools/protected-paths` and refuses a commit that changes a listed path without
+  "protected area, approved (…)" or "DESIGN §2 change, approved (…)" in its message: in `tools/stage/c.sh` before the
+  gate, and in `tools/check-range.sh` for every commit of a range (the light checks of the tip-only candidate check
+  no longer say "not checked"). RULES #176. Not listed: the IPC role checks, which live in the daemon's one large file.
+
 ## After 0.11.0: the documents audit applied (2026-12-20)
 
 - Documents only; no code changed. One rule for a session: a finished and recorded stage goes on to the next in the same

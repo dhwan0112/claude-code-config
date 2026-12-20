@@ -1,0 +1,8 @@
+docs/design/01-principles-and-outer.md
+crates/haetty-gui/tests/reference/
+crates/haetty-cc/src/report.rs
+crates/haetty-cc/src/state.rs
+crates/haetty-cc/src/settings.rs
+crates/haetty-cc/src/proxy.rs
+tools/install-stable.sh
+tools/install-stable.ps1

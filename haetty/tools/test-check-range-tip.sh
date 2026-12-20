@@ -52,6 +52,7 @@ chmod 755 "$bin"/*
 mkdir -p "$R/haetty/crates" "$R/haetty/docs" "$R/haetty/tools/stage" "$R/haetty/scripts"
 cp "$here/check-range.sh" "$here/known-gate-judge.sh" "$here/machine.sh" "$R/haetty/tools/"
 cp "$here/stage/msg-check.sh" "$R/haetty/tools/stage/"
+cp "$here/check-protected.sh" "$R/haetty/tools/"
 cp "$here/../scripts/test-guard.sh" "$R/haetty/scripts/"
 echo stub > "$R/haetty/tools/stub"
 G="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
@@ -112,6 +113,7 @@ x BAD; m2=$(gc m2)
 y y40; m3=$(gc m3)
 
 git -C "$R" branch -m haetty/issue-9
+PL=haetty/tools/protected-paths
 cat > "$R/haetty/tools/known-gate-failures" <<EOF
 # list
 $m2	test=x::bad_test	cause	fixed	approved
@@ -143,7 +145,7 @@ cr --tip-only "$a0..$a5"
 ok "$(t $rc = 0 -a "$(tests_run)" = 1 -a "$(tests_of "$a5")" = 1 -a "$(lightn)" = 4)" "the tip passes: exactly one full check (the tip), the other four are LIGHT, rc $rc"
 ok "$(t "$(line "$a5" | grep -c 'PASS')" = 1 -a "$(line "$a4" | grep -c 'PASS')" = 0 -a "$(files_in)" = 1)" "only the tip is PASS and stored; a LIGHT commit is never PASS: $(line "$a4" | cut -c76-200)"
 ok "$(t "$(line "$a1" | grep -c 'comments: skipped, this commit is older than tools/check-comments.sh')" = 1 -a "$(line "$a1" | grep -c FAIL)" = 0)" "a commit older than the comment check is noted and not failed: $(line "$a1" | cut -c76-220)"
-ok "$(t "$(line "$a3" | grep -c 'message ok; comments ok; protected area: not checked, no script does it')" = 1)" "a LIGHT line says what was checked: $(line "$a3" | cut -c76-220)"
+ok "$(t "$(line "$a3" | grep -c 'message ok; comments ok; protected area: not judged, no tools/protected-paths in this tree')" = 1)" "a LIGHT line says what was checked: $(line "$a3" | cut -c76-220)"
 ok "$(t "$(total | grep -c '5 commit(s) changing haetty/, 0 failing, 0 known, 0 from the store, 1 built, 4 light only, 0 same code')" = 1)" "the total counts built, stored and light apart: $(total | cut -c1-200)"
 ok "$(t "$(grep -c 'bisect' "$out")" = 0)" "no bisection when the tip passes"
 ok "$(t "$(git -C "$R" worktree list | wc -l)" = 1)" "no worktree is left behind"
@@ -209,6 +211,23 @@ cr --tip-only --no-test "$a0..$a5"
 ok "$(t $rc = 0 -a "$(tests_run)" = 0 -a "$(lightn)" = 4)" "--tip-only with --no-test: no test, the tip's fmt and clippy only"
 cr --tip-only nosuchrange
 ok "$(t $rc = 2)" "an unknown range is an error (rc $rc)"
+
+newstore 11
+list list-empty
+x v59
+printf '%s\n' crates/y.rs > "$R/$PL"
+p0=$(gc "p0: the list
+
+protected area, approved (the person, test)" $PL haetty/tools/check-protected.sh)
+y p1; p1=$(gc p1)
+y p2; p2=$(gc "p2
+
+protected area, approved (the person, test)")
+x v60; p3=$(gc p3)
+cr --tip-only "$p0..$p3"
+ok "$(t $rc = 1 -a "$(line "$p1" | grep -c 'FAIL — protected area: crates/y.rs changed without')" = 1 -a "$(line "$p2" | grep -c 'LIGHT.*protected area: crates/y.rs changed, the message carries the approval phrase')" = 1 -a "$(line "$p3" | grep -c PASS)" = 1)" "a light commit that changes a listed path without the phrase fails, with the phrase it passes: $(line "$p1" | cut -c76-200)"
+cr "$p0..$p3"
+ok "$(t $rc = 1 -a "$(line "$p1" | grep -c 'FAIL — protected area: crates/y.rs changed without')" = 1 -a "$(line "$p2" | grep -c 'PASS')" = 1 -a "$(line "$p3" | grep -c PASS)" = 1)" "the full path judges the protected area of every commit too: $(line "$p1" | cut -c76-200)"
 
 echo "TOTAL check-range-tip: $pass passed, $fail failed"
 [ $fail = 0 ]

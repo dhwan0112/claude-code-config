@@ -2,6 +2,7 @@
 D="$(dirname "$0")"
 . "$D/e.sh"
 bash "$D/msg-check.sh" "$1" || exit 1
+[ ! -f "$D/../check-protected.sh" ] || bash "$D/../check-protected.sh" --message "$1" || exit 1
 gl=${HAETTY_TEST_TMP:-$HAETTY_TEST_BASE}; mkdir -p "$gl"
 if [ -f scripts/gate.sh ]; then out=$(bash scripts/gate.sh 2>&1); else out=$(bash "$D/g.sh" 2>&1); fi
 grep -q "^gate: .*; full output: " <<< "$out" || echo "$out" > "$gl/gate-last.log"

@@ -38,7 +38,8 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
   approved" (or "DESIGN §2 change, approved" with its reference frames): `docs/DESIGN.md` §2 and the reference
   frames; the hook output rules (observe-only, no stdout, exit 0: `crates/haetty-cc/src/report.rs`); the IPC role
   checks (`Daemon::message`, `Daemon::input`); anything on the path of Claude Code's permission prompts (attention
-  `Ask`, `awaiting_permission`, the settings haetty injects); the stable install.
+  `Ask`, `awaiting_permission`, the settings haetty injects); the stable install. Paths: `tools/protected-paths`,
+  checked by `tools/check-protected.sh` (RULES #176).
 - Real Claude Code runs: only as many as the stage text approves, in a dev instance, never answering a permission
   question for it.
 - The user's settings files (`~/.claude/settings.json`, shell config, ssh config): change only after showing the

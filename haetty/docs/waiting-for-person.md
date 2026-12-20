@@ -60,10 +60,9 @@ stage in `docs/history/`.
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
-18. **A mechanical check of the protected areas** (2026-12-19, the tip-only candidate check).
-   - No script checks that a commit touching a protected area says "protected area, approved"; the light check
-     prints "protected area: not checked".
-   - Needed to build it: the list of protected paths as a file, and the exact words a touching commit must carry.
-     Recommended: build it from CLAUDE.md's list (`docs/design/01` §2 and the reference frames,
-     `haetty-cc/src/report.rs`, the IPC role checks, `tools/install-stable.*`), as a gate step and a light check.
-     Other option: leave it to review.
+18. **The IPC role checks are outside the protected-area check** (2026-12-20, `history/2026-12-20-protected-check.md`).
+   - Built on your answer of 2026-12-20: `tools/check-protected.sh` and `tools/protected-paths` (RULES #176). The role
+     checks (`Daemon::message`, `Daemon::input`) are in `crates/haetty-daemon/src/lib.rs`, a file of about 2400 lines;
+     listing the whole file would ask the approval phrase of every daemon change, so it is not listed.
+   - Recommended: a stage moves the two role checks into a file of their own (a protected-area change, so it needs
+     your approval of that scope), and the list then names that file. Other options: list the whole file; leave it.
