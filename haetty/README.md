@@ -157,8 +157,11 @@ everywhere.
 
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
-the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program the window was
-started with, in the active tab's folder. Tab names: your own (Ctrl+Shift+R;
+the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
+`$SHELL`; on Windows `%COMSPEC%`; a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
+in the active tab's folder. The setting applies to the next new tab; tabs that are open or come back from a
+tab set keep the program they had. A program that is not found opens the default shell and the status line
+says so. Tab names: your own (Ctrl+Shift+R;
 an empty name brings the automatic one back), else Claude Code's session
 name, else for Claude Code tabs `repo:branch` of the tab's folder, else the
 title (without Claude Code's leading state glyph),
@@ -335,6 +338,7 @@ keybind = ctrl+shift+n=new_tab
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
 | `selection-esc` | `clear` / `clear-and-send` — Esc while text is selected: `clear` only clears the selection (the program does not see the key); `clear-and-send` clears it and sends the Esc to the program too, so one press also stops Claude Code | `clear` |
 | `selection-word-chars` | the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list | `'"│`|:;,()[]{}<>$` |
+| `new-tab-program` | the program a new tab opens, with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = "C:\Program Files\PowerShell\7\pwsh.exe"`. Empty opens the platform's default shell. Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments | empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`) |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
 | `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |
@@ -487,7 +491,7 @@ environment variables.
 - Tabs whose folder no longer exists are skipped (logged). A Claude Code
   conversation that is running in any tab or window is never opened (or
   resumed) a second time.
-- A reopened tab is a new session: the program is started again. For
+- A reopened tab is a new session: the program it had is started again, whatever `new-tab-program` says now. For
   Claude Code tabs see [Resume](#resume).
 - A renamed tab keeps its name in tab sets; automatic names are worked out
   again.

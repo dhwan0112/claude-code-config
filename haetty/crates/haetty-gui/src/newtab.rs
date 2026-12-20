@@ -1,0 +1,154 @@
+use std::path::Path;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shell {
+    pub program: String,
+    pub args: Vec<String>,
+}
+
+impl Shell {
+    pub fn new(program: impl Into<String>) -> Shell {
+        Shell { program: program.into(), args: vec![] }
+    }
+}
+
+pub fn platform_default(windows: bool, shell_env: Option<&str>, comspec: Option<&str>) -> Shell {
+    if windows {
+        Shell::new(comspec.unwrap_or("cmd.exe"))
+    } else {
+        Shell::new(shell_env.filter(|s| !s.is_empty()).unwrap_or("/bin/sh"))
+    }
+}
+
+pub fn this_platform_default() -> Shell {
+    let var = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    platform_default(cfg!(windows), var("SHELL").as_deref(), var("COMSPEC").as_deref())
+}
+
+pub fn words_problem(words: &[String]) -> Option<String> {
+    match words.first() {
+        Some(w) if w.trim().is_empty() => {
+            Some("new-tab-program: the program name is empty; leave the value empty for the default shell".to_string())
+        }
+        _ => None,
+    }
+}
+
+pub fn choose(words: &[String], platform: &Shell, found: impl Fn(&str) -> bool) -> (Shell, Option<String>) {
+    let Some((program, args)) = words.split_first() else { return (platform.clone(), None) };
+    if found(program) {
+        return (Shell { program: program.clone(), args: args.to_vec() }, None);
+    }
+    let quotes = if program.contains([' ', '\t']) {
+        "; its quotes go around the whole value, so the line is one program name: write it without them and quote only a path with a space"
+    } else {
+        ""
+    };
+    let note = format!(
+        "new-tab-program: \"{program}\" is not a file and not on the search path{quotes}; the default shell ({}) opened instead",
+        platform.program
+    );
+    (platform.clone(), Some(note))
+}
+
+pub fn program_found(program: &str) -> bool {
+    let has_dir = program.contains(['/', '\\']);
+    let with_ext = |p: &Path| {
+        p.is_file()
+            || (cfg!(windows)
+                && ["exe", "cmd", "bat"].iter().any(|e| {
+                    let mut s = p.as_os_str().to_os_string();
+                    s.push(format!(".{e}"));
+                    Path::new(&s).is_file()
+                }))
+    };
+    if has_dir {
+        return with_ext(Path::new(program));
+    }
+    let Some(path) = std::env::var_os("PATH") else { return false };
+    std::env::split_paths(&path).any(|d| with_ext(&d.join(program)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn words(s: &[&str]) -> Vec<String> {
+        s.iter().map(|w| w.to_string()).collect()
+    }
+
+    #[test]
+    fn the_unix_default_is_the_login_shell_or_bin_sh() {
+        assert_eq!(
+            platform_default(false, Some("/usr/bin/zsh"), Some(r"C:\Windows\cmd.exe")),
+            Shell::new("/usr/bin/zsh")
+        );
+        assert_eq!(platform_default(false, None, None), Shell::new("/bin/sh"));
+        assert_eq!(platform_default(false, Some(""), None), Shell::new("/bin/sh"), "an empty SHELL is none");
+    }
+
+    #[test]
+    fn the_windows_default_is_comspec_or_cmd_as_before() {
+        assert_eq!(
+            platform_default(true, Some("/usr/bin/zsh"), Some(r"C:\Windows\System32\cmd.exe")),
+            Shell::new(r"C:\Windows\System32\cmd.exe")
+        );
+        assert_eq!(platform_default(true, Some("/bin/bash"), None), Shell::new("cmd.exe"));
+        assert_eq!(platform_default(true, None, Some("")), Shell::new(""), "COMSPEC as it is, as before");
+    }
+
+    #[test]
+    fn an_unset_setting_gives_the_platform_default_and_no_note() {
+        let platform = Shell::new("/usr/bin/zsh");
+        let seen = std::cell::Cell::new(false);
+        let (shell, note) = choose(&[], &platform, |_| {
+            seen.set(true);
+            false
+        });
+        assert_eq!((shell, note), (platform, None));
+        assert!(!seen.get(), "nothing is looked up when the setting is empty");
+    }
+
+    #[test]
+    fn a_set_program_keeps_its_arguments() {
+        let (shell, note) = choose(&words(&["pwsh", "-NoLogo", "-NoProfile"]), &Shell::new("cmd.exe"), |p| p == "pwsh");
+        assert_eq!(shell, Shell { program: "pwsh".into(), args: words(&["-NoLogo", "-NoProfile"]) });
+        assert_eq!(note, None);
+    }
+
+    #[test]
+    fn a_program_that_is_not_found_falls_back_with_a_note_that_names_both() {
+        let (shell, note) = choose(&words(&["nosuchsh", "-l"]), &Shell::new("/bin/bash"), |_| false);
+        assert_eq!(shell, Shell::new("/bin/bash"), "no dead tab: the default shell opens");
+        let note = note.expect("a note");
+        assert!(
+            note.contains("\"nosuchsh\"") && note.contains("/bin/bash") && note.contains("new-tab-program"),
+            "{note}"
+        );
+        assert!(!note.contains("quotes"), "{note}");
+    }
+
+    #[test]
+    fn a_quoted_whole_value_is_explained() {
+        let (_, note) = choose(&words(&["pwsh -NoLogo"]), &Shell::new("cmd.exe"), |_| false);
+        assert!(note.expect("a note").contains("without them"));
+    }
+
+    #[test]
+    fn an_empty_first_word_is_a_bad_value() {
+        assert!(words_problem(&words(&[""])).is_some());
+        assert!(words_problem(&words(&["sh"])).is_none());
+        assert!(words_problem(&[]).is_none());
+    }
+
+    #[test]
+    fn program_found_looks_at_files_and_the_search_path() {
+        let dir = haetty_testkit::run_dir("newtab-found");
+        let prog = dir.join("mysh");
+        std::fs::write(&prog, "x").unwrap();
+        assert!(program_found(prog.to_str().unwrap()));
+        assert!(!program_found(dir.join("none").to_str().unwrap()));
+        assert!(!program_found("haetty-no-such-program-anywhere"));
+        assert!(!program_found(dir.to_str().unwrap()), "a folder is no program");
+    }
+}

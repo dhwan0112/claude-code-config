@@ -24,3 +24,52 @@ Two changes on `main` (the common part), one commit each; the Windows part waits
 
 Not verified: `run-all.sh` and the one-hour soaks on the new default (the person's instruction limits this stage to the cheap
 checks); the Windows gate on the new default.
+
+## 2. `new-tab-program`
+
+- Name: `new-tab-program` (the program a new tab opens). `shell` was not taken: `ssh-host.NAME.shell` (the kind of a remote's
+  login shell) and `shell-integration` already read like it. The style follows `worker-command`: a program and its
+  arguments, space-separated, quoted per word (`new-tab-program = pwsh -NoLogo`, `new-tab-program = "C:\Program Files\PowerShell\7\pwsh.exe"`); a
+  quoted whole value is one program name, which the not-found message explains.
+- Values and defaults: empty (the default on every platform) means the platform's default shell: Linux and macOS the user's login
+  shell (`$SHELL`, else `/bin/sh`), exactly as before; Windows `%COMSPEC%` (unset: `cmd.exe`) on `main`, as before. The
+  panel (group Terminal), the config file and `--new-tab-program` set it; `When::Live`.
+- When it takes effect: at the moment a tab is opened, from the live config: the first tab of a window, Ctrl+Shift+T, the
+  palette's "New tab". A change in the panel or a reloaded file affects the next new tab, no restart.
+- Relation to tab restore: a tab stores the program it ran (the resolved path of `$SHELL`, or the words of the setting), and a tab set,
+  the previous run's tabs and the closed list reopen that program. So no stored tab follows a later change of the setting:
+  a tab opened with the default shell, one opened with the setting, a tab set, a restored window, a reattached session all keep
+  what they had. A tab opened with a program of its own (ssh, a Claude Code tab, a worker, the config editor, a forked
+  conversation) never read the setting. A window started as `haetty -- PROGRAM` keeps opening PROGRAM for new tabs (as before) and
+  ignores the setting. A shell tab saved while `claude` ran in it is reopened as the same shell and the resume line is
+  typed in the way that shell reads (`LineShell::of`: cmd, powershell, pwsh, else POSIX).
+- Shell integration (bash, zsh; only without arguments) is injected by the daemon by the program's file name. A shell it does not know
+  (fish, nu, pwsh) or any shell given arguments runs without it, as `$SHELL = fish` did before; nothing breaks.
+- A value that cannot be used: a syntax problem (an empty first word, `""`) is refused by the setting (the panel row says why, the
+  file line is logged and ignored). A program that is not a file and not on `PATH` is found out when the tab opens: the default shell
+  opens instead, and the status line and the log (warn) say `new-tab-program: "X" is not a file and not on the search path; the
+  default shell (…) opened instead`. No dead tab, no silence. The execute bit is not checked.
+- Code: `crates/haetty-gui/src/newtab.rs` (pure `platform_default(windows, SHELL, COMSPEC)`, `choose`, `program_found`), `config.rs`,
+  `app.rs` `open_tab`. Tests: `newtab::tests` (both platforms' defaults on Linux), `config::tests`, `scripts/e2e/newtab-program.sh`
+  (10 checks; in `run-all.sh`).
+
+## 3. What the Windows branch still has to do (`windows/<date>-<stage>`)
+
+1. `newtab.rs`: the Windows arm of `platform_default` returns PowerShell (`powershell.exe -NoLogo`; `pwsh` when found is a later
+   choice) instead of `%COMSPEC%`; `Shell` already carries arguments, but `main.rs` `default_shell` keeps only the program:
+   it must carry the arguments into `Options::command`. Update `the_windows_default_is_comspec_or_cmd_as_before`.
+2. The Windows end-to-end scripts (`scripts/e2e/windows/*.ps1`, `lib.ps1`) and `tools/windows-catchup.ps1` open tabs with
+   the default shell and type `cmd` commands: give them `new-tab-program = %COMSPEC%` in their config (or adapt the commands), and
+   check the Windows reference frames' tab names (frames are a protected area: a changed frame needs the person's approval).
+3. `tools/overnight-soak.ps1` defaults `-Engine ghostty` and removes `HAETTY_E2E_ENGINE` for it: with the new default that run is native
+   and mislabelled; always set the variable. The same for `soak.ps1`'s verdict label and the `soak-ghostty` step of the Windows catch-up.
+4. Check PowerShell as a tab: ConPTY start time, the `console_host` detection, the resume line (`LineShell::PowerShell`), a tab set
+   saved with `cmd.exe` opening beside new PowerShell tabs, the not-found fallback, a path with spaces and a `.cmd` shell.
+5. Docs: `docs/code/tools.md` (`overnight-soak.ps1` default), README's Windows notes, `docs/code/scripts-e2e-windows.md`, CHANGELOG's
+   "Windows:" line, and a Windows version of `scripts/e2e/newtab-program.sh` in `scripts/e2e/windows/`.
+6. The whole Windows suite now runs on the native engine; its first run on the merged `main` is the check of §1 there.
+
+## Not verified
+
+Windows (everything above). macOS. `run-all.sh`, both soaks and the full gate. A real PowerShell, fish or nu as the setting.
+That the new e2e script fails on the commit before the setting existed (it cannot: the key did not exist; not run).

@@ -204,6 +204,19 @@ Messages between sessions (stage PT). A GUI whose tab runs a fake `claude` (C, t
 - `haetty handoff` (a message to itself, then a new session with the summary: a new detached session, a task whose parent is the tab);
 - "Move tab to new window": `t1` opened here (Attach detached sessions), then moved; a second window shows it.
 
+### `scripts/e2e/newtab-program.sh`
+
+```text
+newtab-program.sh
+```
+
+`new-tab-program` in a real window (Xvfb), with two fake shells (`fakea`, `fakeb`: log their arguments, then `sleep`), `SHELL` set to `fakeb`. Checks, reading the fakes' logs and `state/tabs/last.tsv`:
+- unset: the first tab and a new tab (Ctrl+Shift+T) run `$SHELL`, as before the setting;
+- set to `fakea -x "two words"`: both tabs run it with `-x` and `two words` as separate arguments;
+- a saved tab set (`last`) keeps `fakea` for its two tabs when the setting is changed to `fakeb`, and the new tab runs `fakeb`;
+- a program that is not found: the first tab is `$SHELL`, the log says `new-tab-program: "/no/such/prog" is not a file …`, and the saved tab is `$SHELL`, not the missing program;
+- a window started with `-- fakeb` keeps opening `fakeb` although the setting names `fakea`.
+
 ### `scripts/e2e/orchestrator.sh`
 
 Stage S3 orchestrator end to end (GUI). A fake worker `claude` logs its folder and arguments and records every byte it reads. `HOME` and `CLAUDE_CONFIG_DIR` are inside `$HAETTY_RUN`. Checks:

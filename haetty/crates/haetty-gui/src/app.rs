@@ -366,6 +366,7 @@ struct Win {
     pending_close: Option<(String, Instant)>,
     swallowed: HashSet<KeyCode>,
     command: (String, Vec<String>),
+    explicit_command: bool,
     start_cwd: Option<String>,
     theme: Theme,
     integrated: bool,
@@ -613,6 +614,7 @@ impl App {
             pending_close: None,
             swallowed: HashSet::new(),
             command,
+            explicit_command: self.opts.explicit_program,
             start_cwd: crate::config::start_folder(
                 std::env::current_dir().ok(),
                 std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
@@ -882,16 +884,27 @@ impl Win {
     }
 
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
+        let (shell, note) = if self.explicit_command {
+            (crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() }, None)
+        } else {
+            let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
+            crate::newtab::choose(&self.cfg.new_tab_words(), &platform, crate::newtab::program_found)
+        };
         let spec = TabSpec {
-            program: self.command.0.clone(),
-            args: self.command.1.clone(),
+            program: shell.program,
+            args: shell.args,
             cwd,
             name: None,
             custom: false,
             once: vec![],
             plain: false,
         };
-        self.open_spec(spec)
+        self.open_spec(spec)?;
+        if let Some(n) = note {
+            log::warn!("{n}");
+            self.show_hint(n);
+        }
+        Ok(())
     }
 
     fn is_integrated(&self, program: &str) -> bool {

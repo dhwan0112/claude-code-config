@@ -107,6 +107,7 @@ pub struct Config {
     pub selection_esc: SelectionEsc,
     pub selection_word_chars: String,
     pub worker_command: String,
+    pub new_tab_program: String,
     pub merge_gate: String,
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
@@ -166,6 +167,7 @@ impl Default for Config {
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             engine: haetty_core::vt::EngineKind::default_kind(),
             worker_command: "claude".into(),
+            new_tab_program: String::new(),
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
@@ -423,6 +425,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "the characters that end a word for a double click, besides spaces and tabs (always); Ghostty's default list",
         line: "Characters that end a word for a double click (spaces and tabs always do).",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "new-tab-program",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: your login shell (`$SHELL`; Windows: `%COMSPEC%`)"),
+        doc: "the program a new tab opens, with its arguments, space-separated and quoted like `worker-command`: `new-tab-program = pwsh -NoLogo`, `new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"`. Empty opens the platform's default shell. Applies to the next new tab and to the first tab of a window; tabs reopened from a saved tab set and running sessions keep the program they had; a window started as `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the status line. Shell integration (cwd, prompt marks) is injected into bash and zsh only and only without arguments",
+        line: "The program a new tab opens (empty: your login shell).",
         group: Group::Terminal,
         when: When::Live,
         panel: true,
@@ -1340,6 +1354,10 @@ impl Config {
         command_words(&self.worker_command)
     }
 
+    pub fn new_tab_words(&self) -> Vec<String> {
+        command_words(&self.new_tab_program)
+    }
+
     pub fn merge_gate_words(&self) -> Vec<String> {
         command_words(&self.merge_gate)
     }
@@ -1419,6 +1437,13 @@ impl Config {
             }
             "selection-word-chars" => self.selection_word_chars = text(),
             "worker-command" => self.worker_command = text(),
+            "new-tab-program" => {
+                let words = command_words(&text());
+                if let Some(e) = crate::newtab::words_problem(&words) {
+                    return Err(e);
+                }
+                self.new_tab_program = text().trim().to_string();
+            }
             "merge-gate" => self.merge_gate = text(),
             "tailnet-listen" => {
                 self.tailnet.mode = match text().as_str() {
@@ -1566,6 +1591,7 @@ impl Config {
             .into(),
             "selection-word-chars" => self.selection_word_chars.clone(),
             "worker-command" => self.worker_command.clone(),
+            "new-tab-program" => self.new_tab_program.clone(),
             "merge-gate" => self.merge_gate.clone(),
             "tailnet-listen" => match self.tailnet.mode {
                 haetty_daemon::tailnet::Mode::Off => "off",
@@ -1700,7 +1726,9 @@ impl Config {
         for (n, kv) in theme::lines(text) {
             let r = kv.and_then(|(k, v)| match k {
                 "keybind" => keys.apply(v),
-                "worker-command" | "merge-gate" => self.set(k, words_as_written(text, n).unwrap_or(v)),
+                "worker-command" | "merge-gate" | "new-tab-program" => {
+                    self.set(k, words_as_written(text, n).unwrap_or(v))
+                }
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -2010,6 +2038,7 @@ mod tests {
             selection_esc: SelectionEsc::Clear,
             selection_word_chars: DEFAULT_WORD_CHARS.into(),
             worker_command: "claude".into(),
+            new_tab_program: String::new(),
             merge_gate: String::new(),
             ssh_hosts: Default::default(),
             machine_name: String::new(),
@@ -2044,7 +2073,7 @@ mod tests {
              window-padding-color = background\r\ndecorations = \"integrated\"\r\nscrollback-limit = 4_000_000\r\n\
              restore-tabs = 0\r\nobserve-new-tabs = yes\r\ntoken-status = 1\r\nclear-hint = 0\r\n\
              context-window = 1000000\r\nsaving-mode = true\r\nclaude-integration = false\r\n\
-             worker-command =  claude --model opus \r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
+             worker-command =  claude --model opus \r\nnew-tab-program = pwsh -NoLogo\r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
              palette = 1=#ff0000\r\nbackground = 102030\r\nminimum-contrast = 40\r\nengine = native\r\n",
         );
         assert!(bad.is_empty(), "{bad:?}");
@@ -2073,6 +2102,7 @@ mod tests {
             claude_integration: false,
             shell_integration: true,
             worker_command: "claude --model opus".into(),
+            new_tab_program: "pwsh -NoLogo".into(),
             merge_gate: "cargo test --workspace".into(),
             notifications: false,
             theme: "haetty classic".into(),
@@ -2232,6 +2262,7 @@ mod tests {
                         | "tailnet-allow"
                         | "machine-name"
                         | "merge-gate"
+                        | "new-tab-program"
                         | "mcp-task-repos"
                 )
             })
@@ -2239,6 +2270,36 @@ mod tests {
         {
             assert!(!c.clone().set(k, "?").unwrap_err().starts_with("unknown"));
         }
+    }
+
+    #[test]
+    fn new_tab_program_is_empty_by_default_reads_like_the_worker_command_and_refuses_an_empty_name() {
+        assert_eq!(Config::default().new_tab_program, "");
+        assert!(Config::default().new_tab_words().is_empty());
+        assert_eq!(Setting::find("new-tab-program").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        for (line, words) in [
+            ("new-tab-program = pwsh -NoLogo", vec!["pwsh", "-NoLogo"]),
+            (
+                "new-tab-program = \"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo",
+                vec![r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoLogo"],
+            ),
+            ("new-tab-program = /usr/bin/fish", vec!["/usr/bin/fish"]),
+            ("new-tab-program =", vec![]),
+        ] {
+            let mut c = Config::default();
+            let bad = c.apply_file(&format!("{line}\n"), &mut crate::keymap::Keymap::default());
+            assert!(bad.is_empty(), "{line}: {bad:?}");
+            assert_eq!(c.new_tab_words(), words, "{line}");
+            let written = crate::config_edit::edit_text("", "new-tab-program", Some(&c.new_tab_program));
+            let mut back = Config::default();
+            back.apply_file(&written, &mut crate::keymap::Keymap::default());
+            assert_eq!(back.new_tab_words(), words, "written and read again: {written}");
+        }
+        let mut c = Config::default();
+        c.set("new-tab-program", "pwsh").unwrap();
+        c.set("new-tab-program", "").unwrap();
+        assert_eq!(c.new_tab_program, "", "empty puts the default back");
+        assert!(c.set("new-tab-program", "\"\" -x").unwrap_err().contains("program name is empty"));
     }
 
     #[test]

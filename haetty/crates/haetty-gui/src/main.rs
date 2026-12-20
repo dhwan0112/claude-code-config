@@ -41,6 +41,7 @@ mod mergecli;
 mod migrate;
 mod mouse_route;
 mod msgcli;
+mod newtab;
 mod procview;
 mod ps;
 #[cfg(test)]
@@ -89,11 +90,7 @@ pub struct Options {
 }
 
 fn default_shell() -> CommandSpec {
-    #[cfg(windows)]
-    let prog = std::env::var_os("COMSPEC").unwrap_or_else(|| "cmd.exe".into());
-    #[cfg(not(windows))]
-    let prog = std::env::var_os("SHELL").filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
-    CommandSpec::new(prog)
+    CommandSpec::new(newtab::this_platform_default().program)
 }
 
 pub const SUBCOMMANDS: &[&str] = &[

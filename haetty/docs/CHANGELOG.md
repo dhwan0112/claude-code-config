@@ -1,5 +1,16 @@
 # Changelog
 
+## After 0.11.0: the setting `new-tab-program` (2026-12-20)
+
+- `new-tab-program = PROGRAM [ARGS…]` (settings panel, config file, `--new-tab-program`; quoted like `worker-command`)
+  chooses the program a new tab opens, and the first tab of a window. Empty (the default) is today's behaviour: the login
+  shell (`$SHELL`, else `/bin/sh`) on Linux and macOS, `%COMSPEC%` on Windows. It applies to the next new tab without a
+  restart; tabs that are open, come back from a tab set or are reattached keep their program, and a window started as
+  `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the
+  status line. Shell integration still injects into bash and zsh without arguments only. Decision record:
+  `docs/history/2026-12-20-default-shell.md`. Windows: unverified; the default there is still `%COMSPEC%` (the Windows
+  branch changes it to PowerShell); the new e2e script is Linux only.
+
 ## After 0.11.0: the native engine is the default (2026-12-20)
 
 - `engine` defaults to `native` (haetty's own engine, `haetty-vt`) in the config, the daemon, `haetty-headless` and the
