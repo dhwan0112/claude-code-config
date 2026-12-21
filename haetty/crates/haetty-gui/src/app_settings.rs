@@ -100,7 +100,7 @@ impl Win {
         }
         log::info!("settings: opened");
         self.palette = None;
-        self.diff = None;
+        self.drop_diff();
         self.finder.refresh();
         self.settings_panel = Some(SettingsPanel::new(self.update_pending()));
         self.full = true;

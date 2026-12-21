@@ -805,6 +805,7 @@ mod tests {
             status: Some(ui::status_row_gear(Some(&info), cols as usize, g, "", false, true, false)),
             panel: None,
             diff: None,
+            dock: 0,
             palette: None,
             hint: None,
             link: None,

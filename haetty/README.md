@@ -372,6 +372,7 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
+| `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |
 | `diff-after-edit` | `true` / `false` — an edit by Claude Code in the active tab opens the diff overlay on that file | `false` |
 | `restore-claude-args` | `saved` / `none` — a resumed `claude` (restored tab, reopened tab, restart after an update): saved: with the arguments it was started with (model, permission mode, added folders; not its prompt, resume, session or `--settings` arguments, nor values that look like keys), as `claude ARGS --resume ID`; none: `claude --resume ID` only | `saved` |
 | `restore-claude` | `resume` / `shell` — a shell tab saved while `claude` ran in it: reopen the shell and run `claude --resume ID` there, or the shell only | `resume` |

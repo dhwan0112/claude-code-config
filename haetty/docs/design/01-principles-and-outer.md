@@ -49,6 +49,13 @@ away. Functions stay; what changes is when they are visible.
   keywords colour 3, strings colour 2, numbers colour 6, comments the dim grey, type names the strong grey, likewise
   only while it is open; the added and removed tints stay the line backgrounds, the line numbers stay dim, and the
   inline form (§2.5) is not coloured.
+  With `diff-dock = auto` (default `off`; stage DF2, 2026-12-21) the diff key docks the same view beside the program
+  instead, when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`: the
+  program's grid narrows by the panel's width exactly as by the sidebar, once when the person opens it and once when
+  the person closes it (the diff key, or a tab switch or the settings panel, which close it); no event opens, moves or
+  resizes it, and an edit changes only what it shows. Keys stay with the program unless the person gives the panel the
+  keyboard (`focus_diff`); while Claude Code asks a permission question the keyboard is the program's. The panel shows
+  no editor proposal; a narrower window gets the overlay as before. The wheel over the panel scrolls it.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every

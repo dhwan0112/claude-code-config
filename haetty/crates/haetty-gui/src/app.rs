@@ -411,6 +411,7 @@ struct Win {
     sidebar_sel: Option<usize>,
     sidebar_focus: bool,
     sidebar_press: bool,
+    diff_docked: bool,
     agent_view: Option<crate::agentview::AgentView>,
     lesson_view: Option<crate::lessonview::LessonView>,
     session_view: Option<crate::sessionview::SessionView>,
@@ -650,6 +651,7 @@ impl App {
             sidebar_sel: None,
             sidebar_focus: false,
             sidebar_press: false,
+            diff_docked: false,
             agent_view: None,
             lesson_view: None,
             session_view: None,
@@ -857,6 +859,39 @@ impl Win {
         )
     }
 
+    pub(super) fn dock_cols(&self) -> u16 {
+        if self.diff.is_none() || !self.diff_docked {
+            return 0;
+        }
+        dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).unwrap_or(0)
+    }
+
+    pub(super) fn dock_open(&self) -> bool {
+        self.dock_cols() > 0
+    }
+
+    pub(super) fn side_cols(&self) -> u16 {
+        self.panel_cols() + self.dock_cols()
+    }
+
+    pub(super) fn drop_diff(&mut self) {
+        let docked = self.dock_open();
+        self.diff = None;
+        self.diff_docked = false;
+        if docked {
+            self.relayout();
+        }
+    }
+
+    fn dock_hit(&self) -> bool {
+        if !self.dock_open() {
+            return false;
+        }
+        let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
+        let x1 = self.grid.cols.saturating_sub(self.panel_cols());
+        row >= self.top() && col >= x1.saturating_sub(self.dock_cols()) && col < x1
+    }
+
     fn overlay_cols(&self) -> u16 {
         if self.panel_cols() == 0 && self.sidebar_overlay {
             self.panel_width.min(self.grid.cols.saturating_sub(10))
@@ -874,7 +909,7 @@ impl Win {
         let top = u16::from(self.integrated || tabs >= 2);
         let status = u16::from(integrated && self.panel_cols() == 0);
         g.rows = g.rows.saturating_sub(top + status).max(1);
-        g.cols = g.cols.saturating_sub(self.panel_cols()).max(1);
+        g.cols = g.cols.saturating_sub(self.side_cols()).max(1);
         g
     }
 
@@ -1274,7 +1309,7 @@ impl Win {
             self.handle().focus(true);
             self.seen();
         }
-        self.diff = None;
+        self.drop_diff();
         self.ide_sync();
         self.preedit = None;
         self.full = true;
@@ -1316,7 +1351,7 @@ impl Win {
         if self.focused {
             self.handle().focus(true);
         }
-        self.diff = None;
+        self.drop_diff();
         self.ide_sync();
         self.update_title();
         self.relayout();
@@ -1528,6 +1563,9 @@ impl Win {
     }
 
     fn diff_cols(&self) -> usize {
+        if self.dock_open() {
+            return self.dock_cols() as usize;
+        }
         (self.grid.cols - self.panel_cols().max(self.overlay_cols())) as usize
     }
 
@@ -1583,7 +1621,7 @@ impl Win {
             self.recompose();
         }
         let Some(p) = p else { return };
-        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal();
+        let busy = self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal() || self.dock_open();
         if busy || self.tab().ide_seen == Some(p.id) {
             return;
         }
@@ -1733,12 +1771,17 @@ impl Win {
                 }
             }
             Action::DiffView => {
-                if self.diff.take().is_none() {
-                    if !self.tab().integrated && self.tab().claude.is_none() {
-                        self.show_hint("the diff view is for Claude Code tabs".into());
-                    } else {
-                        self.diff_pref = None;
-                        self.open_diff(DiffMode::Edit, None, None);
+                if self.diff.is_some() {
+                    self.drop_diff();
+                } else if !self.tab().integrated && self.tab().claude.is_none() {
+                    self.show_hint("the diff view is for Claude Code tabs".into());
+                } else {
+                    self.diff_pref = None;
+                    let fits = dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).is_some();
+                    self.diff_docked = self.cfg.diff_dock && fits;
+                    self.open_diff(DiffMode::Edit, None, None);
+                    if self.dock_open() {
+                        self.relayout();
                     }
                 }
                 self.full = true;
@@ -1994,7 +2037,7 @@ impl Win {
         match () {
             _ if self.settings_panel.is_some() => Overlay::Settings,
             _ if self.palette.is_some() => Overlay::Palette,
-            _ if self.diff.is_some() => Overlay::Diff,
+            _ if self.diff.is_some() && !self.dock_open() => Overlay::Diff,
             _ if self.fleet_view.is_some() => Overlay::Fleet,
             _ if self.proc_view.is_some() => Overlay::Processes,
             _ if self.session_view.is_some() => Overlay::Sessions,
@@ -2249,6 +2292,7 @@ impl Win {
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
         let mut next = Compose {
+            dock: self.dock_cols() as usize,
             screen,
             accents: &self.theme.palette,
             cols: self.grid.cols,
@@ -2300,13 +2344,13 @@ impl Win {
     }
 
     fn hovered_link(&self) -> Option<Arc<str>> {
-        if self.palette.is_some() || self.diff.is_some() || self.settings_panel.is_some() {
+        if self.palette.is_some() || (self.diff.is_some() && !self.dock_open()) || self.settings_panel.is_some() {
             return None;
         }
         let snap = self.tab().snap.as_ref()?;
         let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
         let row = row.checked_sub(self.top())?;
-        if col >= self.grid.cols.saturating_sub(self.panel_cols().max(self.overlay_cols())) || self.over_terminal() {
+        if col >= self.grid.cols.saturating_sub(self.side_cols().max(self.overlay_cols())) || self.over_terminal() {
             return None;
         }
         snap.cell(col, row)?.link.clone()
@@ -2493,7 +2537,7 @@ impl Win {
         if self.sidebar_keys() {
             return;
         }
-        if self.diff.is_some() {
+        if self.diff.is_some() && !self.dock_open() {
             if ev.state == ElementState::Pressed {
                 if let Some(chord) = chord_of(ev, self.mods) {
                     let a = DiffArea {
@@ -2507,7 +2551,7 @@ impl Win {
                     self.diff_pref = pref;
                     match key {
                         Some(diffview::Key::Close) => {
-                            self.diff = None;
+                            self.drop_diff();
                             self.full = true;
                         }
                         Some(k @ (diffview::Key::Accept | diffview::Key::Reject)) => {
@@ -2803,7 +2847,7 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.diff.is_some() || self.sidebar_keys() {
+                } else if (self.diff.is_some() && !self.dock_open()) || self.sidebar_keys() {
                 } else if !text.is_empty() && self.tab().exited.is_none() {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
@@ -3247,6 +3291,9 @@ impl ApplicationHandler<UserEvent> for App {
                             win.sidebar_press = true;
                             return;
                         }
+                        if win.dock_hit() {
+                            return;
+                        }
                         if win.sidebar_focus {
                             win.sidebar_focus = false;
                             win.full = true;
@@ -3325,7 +3372,7 @@ impl ApplicationHandler<UserEvent> for App {
                         win.settings_wheel(n);
                         return;
                     }
-                    if win.diff.is_some() {
+                    if win.diff.is_some() && (!win.dock_open() || win.dock_hit()) {
                         let page = win.diff_rows();
                         let (cols, pref, split) = (win.diff_cols(), win.diff_pref(), win.cfg.diff_split_cols);
                         if let Some(d) = win.diff.as_mut() {
@@ -3474,6 +3521,16 @@ fn status_mark(p: Option<haetty_core::ProgramStatus>) -> Attention {
     }
 }
 
+pub const DOCK_MIN_PROGRAM: u16 = 80;
+
+pub fn dock_width(window: u16, sidebar: u16, split: u16) -> Option<u16> {
+    let avail = window.saturating_sub(sidebar);
+    if avail < DOCK_MIN_PROGRAM + split {
+        return None;
+    }
+    Some((avail / 2).max(split).min(avail - DOCK_MIN_PROGRAM))
+}
+
 fn after_edit_allowed(on: bool, asking: bool, attention: Attention, ui_busy: bool) -> bool {
     on && !asking && attention != Attention::Ask && !ui_busy
 }
@@ -3521,6 +3578,27 @@ mod tests {
         );
         assert_eq!(close_hint(CloseVia::Palette, None), "Close tab again closes this tab");
         assert_eq!(close_hint(CloseVia::Key, None), "Close tab again closes this tab");
+    }
+
+    #[test]
+    fn the_dock_fits_by_the_table_of_design_17() {
+        use super::{dock_width, DOCK_MIN_PROGRAM};
+        assert_eq!(dock_width(120, 0, 100), None, "up to 120 columns: the overlay");
+        assert_eq!(dock_width(221, 42, 100), None, "121 to 221 with the sidebar: the program would fall under 80");
+        assert_eq!(dock_width(222, 42, 100), Some(100), "222 with the sidebar: 100 for the panel, 80 for the program");
+        assert_eq!(dock_width(180, 0, 100), Some(100), "180 with the sidebar hidden");
+        assert_eq!(dock_width(179, 0, 100), None);
+        assert_eq!(dock_width(300, 42, 100), Some(129), "wider: half of what the sidebar leaves");
+        assert_eq!(dock_width(400, 0, 100), Some(200));
+        assert_eq!(dock_width(160, 0, 60), Some(80), "a smaller diff-split-cols docks earlier");
+        assert_eq!(dock_width(139, 0, 60), None);
+        for w in 0..=500u16 {
+            for side in [0u16, 42] {
+                if let Some(d) = dock_width(w, side, 100) {
+                    assert!(d >= 100 && w - side - d >= DOCK_MIN_PROGRAM, "{w} {side} {d}");
+                }
+            }
+        }
     }
 
     #[test]

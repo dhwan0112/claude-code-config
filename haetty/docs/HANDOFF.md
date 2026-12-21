@@ -57,11 +57,7 @@ Stages:
   `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in;
   GATE fail=0, 715 tests at `6085e05`); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
-  - Ran in a window on 2026-12-17 (build of `4b6872b`), all passing after script fixes: the `-Window` halves of
-    `ssh.ps1`, `tailscale.ps1` (OSC 7501 through ConPTY) and `remote.ps1`; `real-runs.ps1` without `-Real` (the
-    editor server, Ctrl+C in a proxied tab, `haetty mcp`, an npm `claude.cmd` worker); `sessions.ps1` (R3's first
-    open); `update.ps1`; `processes.ps1` (TM) and `fleet.ps1` (FL); the two ten-minute soaks. The sixty-minute soak and `processes.ps1` on the wc build did not
-    run: the screen saver held the desk (no window can come to the front then)
+  - Ran in a window on 2026-12-17 (build of `4b6872b`): the list and what did not run are in the PW6 record.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
     check of it either); a real night of `tools/overnight-soak.ps1`; a soak's `band:` grid against `status
@@ -86,6 +82,8 @@ Stages:
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
+  - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
+    `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

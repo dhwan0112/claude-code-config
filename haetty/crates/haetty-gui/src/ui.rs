@@ -880,6 +880,7 @@ pub struct Compose<'a> {
     pub status: Option<Vec<Cell>>,
     pub panel: Option<Vec<Vec<Cell>>>,
     pub diff: Option<&'a crate::diffview::DiffView>,
+    pub dock: usize,
     pub palette: Option<(&'a Palette, &'a Keymap)>,
     pub hint: Option<&'a str>,
     pub link: Option<(&'a str, usize, Option<&'a str>)>,
@@ -926,14 +927,18 @@ impl Compose<'_> {
         let mut cursor = s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c });
         if let Some(d) = self.diff {
             let pw = self.panel.as_ref().and_then(|p| p.first()).map_or(0, |r| r.len()).min(cols);
-            let mut area_grid: Vec<Vec<Cell>> = grid[top..top + area].iter().map(|r| r[..cols - pw].to_vec()).collect();
-            let rect = crate::diffview::Rect { x: 0, y: 0, w: cols - pw, h: area };
+            let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { 0 };
+            let mut area_grid: Vec<Vec<Cell>> =
+                grid[top..top + area].iter().map(|r| r[x0..cols - pw].to_vec()).collect();
+            let rect = crate::diffview::Rect { x: 0, y: 0, w: cols - pw - x0, h: area };
             d.draw(&mut area_grid, rect, g, d.layout_pref(), d.split_cols());
             for (y, r) in area_grid.into_iter().enumerate() {
-                grid[top + y][..cols - pw].clone_from_slice(&r);
-                program[top + y][..cols - pw].fill(false);
+                grid[top + y][x0..cols - pw].clone_from_slice(&r);
+                program[top + y][x0..cols - pw].fill(false);
             }
-            cursor = None;
+            if x0 == 0 {
+                cursor = None;
+            }
         }
         if let Some((rows_of, at)) = &self.settings {
             for (y, r) in rows_of.iter().take(area).enumerate() {
@@ -1277,6 +1282,7 @@ mod tests {
         let acc = haetty_core::theme::Theme::base().palette;
         let compose = |diff: Option<&crate::diffview::DiffView>| {
             Compose {
+                dock: 0,
                 screen: &s,
                 accents: &acc,
                 cols: 6,
@@ -1323,6 +1329,7 @@ mod tests {
         };
         let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
         let out = Compose {
+            dock: 0,
             screen: &s,
             accents: &haetty_core::theme::Theme::base().palette,
             cols: 4,
@@ -1342,6 +1349,7 @@ mod tests {
         assert_eq!(out.cells[4].text, "x");
         assert_eq!(out.cursor.unwrap().y, 2);
         let plain = Compose {
+            dock: 0,
             screen: &s,
             accents: &haetty_core::theme::Theme::base().palette,
             cols: 4,
@@ -1361,6 +1369,7 @@ mod tests {
         assert_eq!(plain.cells[5].text, "h");
         let st = vec![Cell { text: "S".into(), ..Default::default() }; 4];
         let with = Compose {
+            dock: 0,
             screen: &s,
             accents: &haetty_core::theme::Theme::base().palette,
             cols: 4,

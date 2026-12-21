@@ -159,6 +159,7 @@ fn screen_in(t: &Theme, cols: u16, rows: u16, lines: &[&str], cursor: Option<(u1
 
 fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
     Compose {
+        dock: 0,
         screen,
         accents,
         cols: COLS,
@@ -1042,6 +1043,17 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     let s = screen(110, 14, &["$ cargo test", "   Compiling haetty v0.1.0"], Some((0, 1)));
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..self::compose(&s, &acc) }.build();
     out.push(("selection-diff", selected(diff, (point(3, 60), point(5, 80)), false), None, None));
+    for (name, window, pref) in [
+        ("diff-dock", 222u16, crate::diffview::DiffLayoutPref::Auto),
+        ("diff-dock-stacked", 222, crate::diffview::DiffLayoutPref::Stacked),
+        ("diff-dock-narrow", 200, crate::diffview::DiffLayoutPref::Auto),
+    ] {
+        out.push((name, dock_scene(&t, window, pref), None, None));
+    }
+    for (theme_name, name) in DOCK_THEMES {
+        let th = Theme::builtin(theme_name).expect("built in");
+        out.push((name, dock_scene(&th, 222, crate::diffview::DiffLayoutPref::Auto), None, None));
+    }
     for (name, snap) in inline_scenes() {
         out.push((name, snap, None, None));
     }
@@ -1100,6 +1112,58 @@ const SYNTAX_THEMES: [(&str, &str); 3] = [
     ("IBM 5153 CGA", "diff-syntax-ibm-5153-cga"),
     ("IBM 5153 CGA (Black)", "diff-syntax-ibm-5153-cga-black"),
 ];
+
+const DOCK_THEMES: [(&str, &str); 3] = [
+    ("haetty classic", "diff-dock-haetty-classic"),
+    ("IBM 5153 CGA", "diff-dock-ibm-5153-cga"),
+    ("IBM 5153 CGA (Black)", "diff-dock-ibm-5153-cga-black"),
+];
+
+const DOCK_SIDEBAR: u16 = 42;
+
+fn dock_scene(t: &Theme, window: u16, pref: crate::diffview::DiffLayoutPref) -> Snapshot {
+    let rows = 14u16;
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let dock = crate::app::dock_width(window, DOCK_SIDEBAR, 100).unwrap_or(0);
+    let program = window - DOCK_SIDEBAR - dock;
+    let s = screen_in(
+        t,
+        program,
+        rows,
+        &["> Fix the off-by-one in main.rs", "", "● Update src/main.rs", "  ⎿ +3 -2", "", "> "],
+        Some((2, 5)),
+    );
+    let info = claude_info();
+    let m = crate::sidebar::Model {
+        claude: Some(&info),
+        folder: "~/work".into(),
+        root: "/work".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &[],
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: None,
+    };
+    let panel = crate::sidebar::draw(&m, DOCK_SIDEBAR as usize, rows as usize, g).0;
+    let mut v = diff_view();
+    v.set_layout(pref, 100);
+    Compose { cols: window, rows, panel: Some(panel), diff: Some(&v), dock: dock as usize, ..compose(&s, &t.palette) }
+        .build()
+}
 
 fn diff_view() -> crate::diffview::DiffView {
     use haetty_proto::wire::{EditView, Secret, SnapStatus};
@@ -1649,6 +1713,13 @@ fn update_selection_dumps() {
         painter.set_look(Look::of(&t));
         let s = screen_in(&t, 110, 14, &["$ cargo test"], Some((0, 1)));
         let snap = Compose { cols: 110, rows: 14, diff: Some(&sv), ..compose(&s, &t.palette) }.build();
+        let cv = render(&mut painter, &snap, None, None);
+        std::fs::write(dir.join(format!("px-{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    }
+    for (theme_name, name) in DOCK_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        painter.set_look(Look::of(&t));
+        let snap = dock_scene(&t, 222, crate::diffview::DiffLayoutPref::Auto);
         let cv = render(&mut painter, &snap, None, None);
         std::fs::write(dir.join(format!("px-{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
     }

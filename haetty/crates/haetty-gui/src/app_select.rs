@@ -75,7 +75,7 @@ fn top_of(s: &Snapshot) -> u64 {
 impl Win {
     pub(super) fn term_area(&self) -> (u16, u16, u16) {
         let rows = self.tab().snap.as_ref().map_or(0, |s| s.rows);
-        let cols = self.grid.cols.saturating_sub(self.panel_cols());
+        let cols = self.grid.cols.saturating_sub(self.side_cols());
         (self.top(), rows, cols)
     }
 
@@ -88,7 +88,7 @@ impl Win {
     }
 
     pub(super) fn overlay_open(&self) -> bool {
-        self.diff.is_some() || self.over_terminal()
+        (self.diff.is_some() && !self.dock_open()) || self.over_terminal()
     }
 
     fn word_chars(&self) -> String {
