@@ -4,6 +4,8 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage DF1 (branch `haetty/DF1`, worktree `~/projects/claude-code-config-wt/DF1`). Remaining: syntax scanner (haetty-gui syntax.rs, colour_of), diff-syntax setting default off, DESIGN 2 change with frames (one commit), crate measurement on an unmerged branch, record
+
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
