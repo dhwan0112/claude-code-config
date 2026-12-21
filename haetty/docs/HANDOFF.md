@@ -28,6 +28,10 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
+- **Next (the person, 2026-12-21: [decisions](history/2026-12-21-decisions.md); STAGES "PR"; start from
+  [history/2026-12-21-handoff.md](history/2026-12-21-handoff.md)):** RC1 (role checks into a file of their own, protected
+  area, behaviour unchanged) → DF1 → DF2 → DF3 → DF4 (Windows PC) → AR1 (optional, only when the person names it) → AR2 →
+  AR4. Open for the person: 2, 3, 10, 11, 23.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
@@ -61,9 +65,8 @@ Stages:
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
     check of it either); a real night of `tools/overnight-soak.ps1`; a soak's `band:` grid against `status
     --json`'s.
-  - R6: `bridge-measure.ps1` (PW6) gives R6's figures on Windows: the bridge adds 0.1 ms, the delay target holds at
-    20, 40 and 80 ms and missed at 10 ms in one of two passes; the idle loads match Linux (decision 19 holds); still to
-    check: a real Linux remote from a Windows window, and `-Runs 3`
+  - R6: `bridge-measure.ps1` (PW6): the bridge adds 0.1 ms, the delay target holds at 20 to 80 ms; still to check: a
+    real Linux remote from a Windows window, and `-Runs 3`
   - R4·R5, R7, TS: their frames are recorded (PW6); still to check from a Windows window against a real Linux
     remote: `haetty remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host` and "New task on
     host…" (they use `ssh.exe` and a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`
@@ -72,16 +75,14 @@ Stages:
     prompt and the Task Scheduler entry are kramers' items ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` in a window (PW6), and since `windows/2026-12-17-wc` the rows carry command
     lines as on Linux. By hand still: in a cmd tab, `x` on a child, the `top` row, Esc.
-  - Decisions: answered 2026-12-19: `history/2026-12-19-decisions.md`.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
     ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
-  - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server as a remote
-    (`ssh-host.NAME.shell`), a host that asks a password or OTP, the real Tailscale, a real Claude Code with `HOME` ≠
-    `USERPROFILE`.
+  - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
+    or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the PowerShell default tab (`windows/2026-12-20-shell` = `c7a423f`, pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

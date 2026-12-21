@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`.
 
 ## Open
 
@@ -60,37 +60,14 @@ stage in `docs/history/`.
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
-18. **The IPC role checks are outside the protected-area check** (2026-12-20, `history/2026-12-20-protected-check.md`).
-   - Built on your answer of 2026-12-20: `tools/check-protected.sh` and `tools/protected-paths` (RULES #176). The role
-     checks (`Daemon::message`, `Daemon::input`) are in `crates/haetty-daemon/src/lib.rs`, a file of about 2400 lines;
-     listing the whole file would ask the approval phrase of every daemon change, so it is not listed.
-   - Recommended: a stage moves the two role checks into a file of their own (a protected-area change, so it needs
-     your approval of that scope), and the list then names that file. Other options: list the whole file; leave it.
-20. **Windows' default shell: Windows PowerShell or PowerShell 7** (2026-12-20, branch `windows/2026-12-20-shell`,
-   not in main; `history/2026-12-20-default-shell.md`, and `history/2026-12-20-windows-shell.md` on the branch).
-   - Built on your words ("Windows는 기본 셸을 powershell로"): a new tab opens `powershell.exe -NoLogo` (5.1, on
-     every Windows), else `%COMSPEC%`; `new-tab-program` changes it on every platform (in main since `f8e0640`).
-   - Needed: whether `pwsh` (PowerShell 7) is preferred when it is installed. Recommended: no, the person sets
-     `new-tab-program = pwsh -NoLogo` on a PC that has it. Follows from "yes": the Windows default looks for `pwsh`
-     first.
-   - Waits for: the Windows PC to run the branch's list (nine points; nothing of it ran on Windows, and its
-     PowerShell scripts were not parsed on kramers, which has no pwsh). The branch merges after that, on your word.
-21. **A diff panel beside the tab, or headless Claude Code** (2026-12-21, `design/17-diff-panel-and-headless.md`).
-   - Asked for by you on 2026-12-21; the side-by-side diff exists as an overlay and inside the chat, without syntax
-     colours and without a panel that stays beside the tab.
-   - Needed: the seven choices of design/17 §17.7. Recommended: the panel as an extension of the overlay (stages
-     DF1 to DF4 of §17.6), syntax colours from a scanner written in haetty, the new settings off by default, and not
-     the headless way (its subscription use is not settled by Anthropic's pages; every way to keep permission
-     questions changes a protected area). The DESIGN §2 changes are approved with the stage that builds them.
-22. **The outside architecture proposal** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`).
-   - Needed, each on its own: whether decision 18 (exact protocol match) is relaxed for capability negotiation;
-     whether decision 22 is reopened for a relay between daemons; whether decision 15 (jobs: not now) is reopened,
-     and then what dirac and planck run ("planck" is in no document); whether the small `haetty-json` crate (AR1)
-     is worth doing. Recommended: no to the first two, jobs only when you want them, AR1 optional.
-   - The three-layer split of `haetty-cc` moves protected files and is not recommended as proposed; the `intoff`
-     branch merges after the Windows PC's run, on your word, as before.
-23. **Stored secrets (the proposal's keychain)** (2026-12-21, the same record, its own section).
-   - Yours alone to decide: it changes "no credentials handled" in NORTH-STAR, CLAUDE.md and STAGES, and touches the
-     input hold and the IPC role checks. The record lists every sentence, the risks and ways that store no secret
-     (your own ssh ControlMaster or agent, the tailnet way). No stage is drafted and none is recommended.
-
+23. **Stored secrets (the proposal's keychain): not decided** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`,
+   its own section; answered "as recommended" on 2026-12-21, but the review recommends nothing here: `history/2026-12-21-decisions.md`, 23).
+   - Nothing is built and no stage is written. It stays yours alone: an exception changes "No credentials handled" in
+     NORTH-STAR, CLAUDE.md and STAGES, and touches the input hold, the IPC role checks (the role-check file of stage RC1)
+     and DESIGN §2.
+   - Needed, one of three: (1) keep the rule as it stands (nothing changes; ssh's own `ControlMaster` and agent and the
+     tailnet way remain); (2) the narrower way that stores no secret: decision 16 (ii) pulled forward, haetty's own ssh
+     master per host started by you in a tab, with `-O check` and `BatchMode` before each read (no exception to any
+     "never"; it adds `-o` options to haetty's own ssh commands); (3) open an exception, and then the wording of each
+     sentence in the review's table and the protected approvals are written first, with the Windows and OTP cases settled.
+   - Follows: (1) the item closes; (2) a stage is drafted; (3) a design record first.

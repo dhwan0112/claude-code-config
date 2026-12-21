@@ -1,5 +1,7 @@
 # 17. A diff panel beside the tab, or driving Claude Code headlessly (design only)
 
+**Decided 2026-12-21** ([history/2026-12-21-decisions.md](../history/2026-12-21-decisions.md), item 21; the person: "21: 좌우 diff 패널안(헤드리스 Claude 구동은 채택하지 않음)", all as recommended in §17.7): option (a), the panel. Option (b), headless Claude Code, is not adopted: HL0 (§17.6) is not in STAGES and is not built or researched, and §17.7 item 6 (asking Anthropic) is not asked. DF1 to DF4 are in STAGES.md, "PR", with the approvals written there. The text below is as drafted and is not rewritten.
+
 The person's question of 2026-12-21: is a side-by-side diff view on the roadmap, and if not, which of two ways should
 haetty take. (a) A diff panel of haetty's own beside the tab: the changed files side by side, with line numbers and
 syntax colours. (b) haetty runs Claude Code itself in headless mode (`claude -p --output-format stream-json`) and draws

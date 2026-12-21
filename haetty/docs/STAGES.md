@@ -610,7 +610,7 @@ Windows PC, which merges, fixes and checks itself (no more "kramers does W-a, th
 Changed by the person later the same day: the Windows PC has no WSL (removed 2026-11-27), so it pushes only to
 `windows/*` branches; the Linux gate, check-range and the merge into `main` are kramers'. Old branches
 (`windows/2026-11-17-fixes`, `windows/2026-11-17-ph-fixes`, `checks/windows-*`) are kept. Set by the person (2026-12-05, after
-P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA).
+P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 → R7 → D1 → P9 → PW (section "R, T and D" below PA). Set by the person (2026-12-21): RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4 (section "PR").
 
 ### Common rules (every stage)
 
@@ -1322,6 +1322,129 @@ published, from the official pages and documents:
   tests.
 - No other protected area is touched (the hooks' content and output rules, the injected settings, the delegated
   input path, the permission-prompt path).
+
+## PR. The decisions of 2026-12-21: RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4
+
+The person's words are in [history/2026-12-21-decisions.md](history/2026-12-21-decisions.md) (items 18, 21, 22 are
+the source of these stages: "전부 권고대로"). Drafts: [design/17](design/17-diff-panel-and-headless.md) §17.5–17.6 for DF1 to DF4,
+[history/2026-12-21-architecture-proposal-review.md](history/2026-12-21-architecture-proposal-review.md)
+for AR1, AR2 and AR4. PQ's common rules apply to each stage. Not staged, by the person's answers: HL0 (headless Claude
+Code is not adopted), AR3 (decision 15 stays), the three-layer split of `haetty-cc`, capability negotiation (decision
+18 stays), a relay between daemons (decision 22 stays), stored secrets (item 23 is open).
+
+**Order** (HANDOFF "Next session"): RC1 → DF1 → DF2 → DF3 → DF4 → AR1 (optional) → AR2 → AR4. RC1 is first because it
+is small, changes no behaviour and puts the role checks under the protected-area check before DF3 touches the daemon's
+query handling. AR2 is documents only and may run in a session beside any other stage (it shares no file). DF4 is the
+Windows PC's, on a `windows/<date>-df4` branch; the stages after it do not wait for it. An optional stage is not started
+by "next stage": the person names it.
+
+### RC1. The IPC role checks in a file of their own (protected area; the person's approval 18, 2026-12-21)
+
+Scope
+- Move `Daemon::message` and `Daemon::input` (now in `crates/haetty-daemon/src/lib.rs`) into a new file of the same
+  crate (for example `crates/haetty-daemon/src/roles.rs`) as they are: same bodies, same names, same behaviour;
+  visibility only as far as the move needs (`pub(crate)` or module-private, no public item of the crate changes).
+- Add that file to `tools/protected-paths`. Update `docs/code/haetty-daemon.md`, `docs/code/tools.md` and the sentence of
+  RULES #176 (and CLAUDE.md's list text only if the person agrees: CLAUDE.md names the checks, not a file) in a separate
+  commit.
+
+Approved (the person, 2026-12-21, item 18: "권고한 IPC 역할 검사 방식대로")
+- One commit of its own with the move and the new line in `tools/protected-paths` and nothing else, whose message says
+  "protected area, approved (the person, 2026-12-21: item 18, move of the IPC role checks, behaviour unchanged)".
+- Everything else is not approved: any change of what a role may do, a changed message or error text, a changed order of
+  checks, any other edit of the daemon.
+
+Tests: the tests that pin the role checks (`tests/permission.rs`, `tests/observe.rs`, the daemon's role tests, RULES 152
+and 153's tests) pass unchanged, with no edit to a test file; `tools/test-check-protected.sh` gets a case for the new
+path (a change to the file without the phrase is refused); `tools/check-protected.sh` on the move commit passes with the
+phrase; the gate; check-range 0 failing. A diff of the two function bodies before and after shows only the move.
+
+Stop when: the move needs a body to change, a signature to change or a role table row to change (propose and stop); a
+pinning test needs an edit; `lib.rs` loses or gains any logic other than the two functions' removal and a `mod`.
+
+### DF1. Syntax colours in the diff screens (point 1)
+
+Content: design/17 §17.6 "DF1" as written (the scanner in `haetty-gui` with the single entry `colour_of`; ten language
+families by extension; the setting `diff-syntax = on | off`, default `off`; the measurement of a crate on a branch; the
+inline form not changed).
+
+Approved (the person, 2026-12-21, item 21: "좌우 diff 패널안", recommendations of §17.7 as written)
+- The scanner written in haetty, and the measurement of a crate beside it on a branch that is not merged.
+- The DESIGN §2 change of §17.5 items 1 and 3 with the reference frames (the frames of the three themes with colours
+  on; the existing `diff*` and `inline-diff*` frames stay byte-identical with the setting off), in one commit whose
+  message says "DESIGN §2 change, approved (the person, 2026-12-21: item 21, syntax colours in the diff screens)".
+- Not approved: a crate in the build (the numbers go to the person first; PQ's rule: over +1 MB for the two targets, not
+  added); syntax colours in the inline form (§17.5 item 4, a separate answer); the default `on`.
+
+Tests, stop conditions: design/17 §17.6 "DF1". The Windows twin is written for the Windows PC (PW line).
+
+### DF2. The docked diff panel (point 1)
+
+Content: design/17 §17.6 "DF2" as written (`diff-dock = auto | off`, default `off`; the same `DiffView` docked; the
+program's grid narrows exactly as for the sidebar; `focus_diff`).
+
+Approved (the person, 2026-12-21, item 21)
+- The DESIGN §2 change of §17.5 items 2 and 5, with the new frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`
+  and a panel beside the sidebar in three themes, one commit: "DESIGN §2 change, approved (the person, 2026-12-21: item
+  21, the docked diff panel)".
+- The permission rule (§17.7 item 4, the first way; §17.5 item 6): the focused panel reads attention and `asking` and
+  gives the keyboard back to the program while a permission question is asked. A protected-area commit of its own,
+  message "protected area, approved (the person, 2026-12-21: item 21, the docked panel gives the keyboard back while a
+  question is asked)", limited to reading attention for the focus rule.
+- Not approved: any change to the attention state, the input hold, the hooks, the roles or the permission-prompt path
+  beyond that read. If the rule cannot be built as a read, the stage falls back to the second way of §17.7 item 4 (the
+  panel never takes the keyboard: mouse only, no `focus_diff`), which needs no approval, and says so.
+
+Tests, stop conditions: design/17 §17.6 "DF2" (the `tests/permission.rs` cases, the resize log, idle CPU and latency).
+
+### DF3. A live panel and more sources (points 1 and 3)
+
+Content, tests, stop conditions: design/17 §17.6 "DF3" as written.
+
+Approved: no protected area. A read-only protocol addition for "since the task's base" (a field on `GetGitDiff`) is
+reported with its protocol number. A new query variant with a new row in the role table (now the file RC1 made) is
+approved only under PQ's rule for read-only queries, in a commit of its own with the phrase "protected area, approved
+(the person, 2026-12-21: item 21, a read-only query)"; anything that changes what a role may do stops the stage.
+
+### DF4. Windows and remote checks (points 1 and 2)
+
+Content: design/17 §17.6 "DF4". Done on the Windows PC's branch `windows/<date>-df4`; kramers merges after the Windows
+PC's run and the Linux gate, on the person's word. Approved: no protected area. Stop: a frame differs beyond the
+approved change (recorded with a difference image, not updated).
+
+### AR1. `haetty-update` without `haetty-cc` (optional; build structure)
+
+Content: a crate `haetty-json` holding `json.rs`; `haetty-cc/src/lib.rs` says `pub use haetty_json as json;` and keeps
+`pub use json::Json;`; `haetty-update` depends on `haetty-json`; a row in design/02 §3.2. `report.rs`, `state.rs`,
+`settings.rs` and `proxy.rs` are not edited.
+
+Approved (the person, 2026-12-21, item 22: "optional", staged as the review drafts it): the stage itself, when the
+person names it. No protected area, no new dependency.
+
+Tests: `cargo tree -p haetty-update | grep -c haetty-cc` is 0; the tests of `json` move with the file; `tools/check-build-shape.sh`
+sizes unchanged; the gate; the Windows cross build. Stop when: a protected file would have to be edited, or the
+executable's size changes.
+
+### AR2. What other agent programs offer (research, documents only; point 4)
+
+Content: review "AR2": for Codex, Gemini CLI and OpenCode (and any the person adds), from each program's official
+documentation: OSC 7501, hooks or a status output, session and transcript files, how its permission questions are shown,
+whether starting it needs a login. A table in a new `docs/upstream/` file and a design section with the options; the
+crate or module name question (`haetty-agents` clashes with `agents.rs` and the sidebar's Agents).
+
+Approved: documents only; nothing installed, run or connected to; no isolated run (the person has not allowed one);
+credentials never read. Tests: `tools/check-docs.py` clean. The person decides afterwards whether Tier 2 belongs in
+haetty and whether scraping may ever decide a state. Stop when: a source would need a login or a run.
+
+### AR4. A port-forward helper (`ssh -L`; point 2)
+
+Content: review "AR4": the Hosts screen (or the palette) shows `ssh -L PORT:HOST:PORT NAME` for a chosen host; Enter runs
+it in a new tab, as `tailscale up` and `mcp install` do; haetty adds nothing to the person's ssh arguments itself.
+
+Approved (the person, 2026-12-21, item 22): the helper in that form; no protected area. DESIGN §2 is not approved: if the
+built form needs a sentence of §2 changed, propose it and stop. Tests: `scripts/e2e/ssh.sh` style with the isolated sshd
+(the command shown equals the one run; no `-L` anywhere else in `hosts.rs`; the existing test that allows only `-t`
+stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
 
 ## PW. Windows catch-up (last)
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## After 0.11.0: the person's decisions of 2026-12-21 recorded, stages added (2026-12-21)
+
+- Documents only, no behaviour change. `docs/history/2026-12-21-decisions.md` records the answers to items 18, 20, 21
+  and 22 (all as recommended): the IPC role checks move into a file of their own and the protected-area list names it
+  (stage RC1, approval scope written); no pwsh preference on Windows; the diff panel beside the tab and not headless
+  Claude Code (design/17 carries the dated note); decisions 15, 18 and 22 stand and the three-layer split of
+  `haetty-cc` is not done. Item 23 (stored secrets) stays open: the review recommends nothing.
+- `docs/STAGES.md` section "PR": RC1, DF1 to DF4, AR1 (optional), AR2, AR4 and their order. HANDOFF "Next session",
+  NORTH-STAR's cells and `docs/history/2026-12-21-handoff.md` (the handoff for the next session) are updated.
+
 ## After 0.11.0: an outside architecture proposal reviewed (2026-12-21)
 
 - Document only: `docs/history/2026-12-21-architecture-proposal-review.md` checks the gist of an outside proposal
