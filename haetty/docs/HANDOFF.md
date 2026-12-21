@@ -4,6 +4,8 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage AR4H (branch `haetty/AR4H`, worktree `~/projects/claude-code-config-wt/AR4H`). Remaining: ssh -L helper moved to the Hosts screen (f), the one DESIGN 2 sentence with frames, palette action removed, ssh.sh
+
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
