@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.11.0: the IPC role checks in a file of their own (stage RC1, 2026-12-21)
+
+- No behaviour change. `Daemon::message` and `Daemon::input` moved unchanged from `crates/haetty-daemon/src/lib.rs`
+  into `crates/haetty-daemon/src/roles.rs`, and `tools/protected-paths` lists that file, so a change of the role checks
+  now needs the approval phrase (protected area, approved: the person, 2026-12-21, item 18). Record:
+  `docs/history/2026-12-21-rc1.md`.
+
 ## After 0.11.0: the person's decisions of 2026-12-21 recorded, stages added (2026-12-21)
 
 - Documents only, no behaviour change. `docs/history/2026-12-21-decisions.md` records the answers to items 18, 20, 21

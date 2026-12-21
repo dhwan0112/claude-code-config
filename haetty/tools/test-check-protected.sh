@@ -167,5 +167,14 @@ ok 2 "an unknown commit is a usage error" "no commit"
 chk
 ok 2 "no argument is a usage error" "usage"
 
+cp "$here/protected-paths" "$P/tools/protected-paths"
+mkdir -p "$P/crates/haetty-daemon/src"
+echo t > "$P/crates/haetty-daemon/src/roles.rs"
+cm "the real list and the role-check file $PH" > /dev/null
+echo u >> "$P/crates/haetty-daemon/src/roles.rs"
+c18=$(cm "a change of the IPC role checks")
+chk "$c18"
+ok 1 "the real list names the IPC role checks' file: a change without the phrase fails" "crates/haetty-daemon/src/roles.rs changed without"
+
 echo "TOTAL check-protected: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -61,22 +61,7 @@ Threads and ordering:
 - The main loop waits for events only: it wakes for the next hourly `health` line and, while no session or client is left, for the idle exit (no polling tick; P1c).
 - The `claude` state of a session is a Claude Code tab with the integration. A shell tab with the `claude` proxy folder first on its `PATH` (stage PH, H1) becomes a Claude Code tab when a Claude Code started in it reports, until its `SessionEnd`; when the proxied Claude Code ends, the tab is a shell tab again and its subscribers get `ended` once.
 
-Role check and input rules (protected area; DESIGN.md §3.7). `Daemon::message` decides before anything is done whether the message is allowed for the client's role; a refused one is answered `DaemonMsg::Denied` with the message name and role, and logged:
-- `Hello` is never allowed here (it belongs to the handshake).
-- `Hook`, `StatusLine` and `ClaudeArgs` are allowed from `Role::Report` clients only (the `haetty hook` / `haetty statusline` processes), and from no other role.
-- `Sync` is allowed for every role.
-- Any other message from a `Report` client is refused.
-- `ReadEvents` and `GetScreen` are allowed for `Role::Observe` alone (DESIGN.md §6.1), and the daemon serves only sessions the person made observable.
-- Read-only requests are allowed for Control and Observe: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only.
-- `Role::Task` (stage D1, protected area, approved: R2 approval 6) is allowed `CreateHeld` and `Sync`; every other message, `ListSessions` included, is refused. The spec of its `CreateHeld` gets the daemon's own environment, as a remote `Create` does. It is refused through a bridge or the tailnet.
-- Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe may list and watch but not type.
-
-`Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
-- A key a person types or answers with (a press or a repeat of a key that is not a modifier on its own), a paste, a raw write, or a mouse button press is input that can answer a permission dialog (`answers`). Mouse motion, releases, the wheel (its own message, or buttons 4 to 7), focus and resize are not an answer. A button press counts because it can pick a dialog option (the GUI forwards it while the program tracks the mouse) (K1 follow-up, P1b).
-- When `Origin::Human` input that `answers` reaches the session, the permission mark goes at once and the subscribers hear of it (K1); the daemon logs an `attention` event `person_input`. The person's typing also sets `typed` (when the Claude Code session is idle), so a queued message does not join the typed line.
-- While a permission dialog is open, or was answered and its turn has not ended (`Sess::input_held`), input from a program (`Origin::Program`) is refused with `Denied`, through every input method; `Origin::Human` input passes. A tool's end is not the end of the turn: program input stays refused until the turn's end (`Stop`). Messages without an `Origin` (resize and the like) are not held.
-- A message for an unknown session is answered `NoSession`.
-- Key and paste input start the key to screen latency clock; `LATENCY_BUDGET` is 16 ms (DESIGN.md §2.3, §3.4) and a sample over the budget is logged at most every 10 s (`slow_input`); the summary is written when the session closes. The log never holds typed text. Only what a program can answer starts the clock (`starts_clock`: a paste, a key press or repeat that is not a modifier; never a key release, which the window forwards after every press). A clock older than `KEY_WINDOW` (2 s) is stale: a new key restarts it (`Latency::start`), and a screen change that finds it older gives no sample, no `slow_input` and no count in the summary (`Latency::screen_changed`).
+The role check and the input rules are in `roles.rs` (stage RC1, protected).
 
 Held sessions (stage D1, protected area, approved: R2 approval 6, design/15 §15.2 (c)):
 - `Daemon::create_held` (`CreateHeld { req, spec, by }`) makes a `Sess` with `SessionState::Held`, no `Session`, no settings file, no editor server and no program; the spec waits in `Sess::held`. The event log gets `session_created` and `session_held` with the sender's name (cut to 64 characters). At most 8 sessions wait (`MAX_HELD`); one more is `CreateFailed`.
@@ -148,6 +133,25 @@ The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of thi
 - For an observe-only client, `visible` lists the sessions it may see; task records and conversations are filtered by them.
 - `Pool::ask` hands the job to a worker (started with the first one); a full queue is answered `busy` at once. `forget` ends following a closed session's transcript.
 - `roots`: the repositories a session's git questions may read are its folder's and those of the files its Claude Code edited. `inside`: a path must be absolute, without `..`, and inside one of the roots.
+
+### `crates/haetty-daemon/src/roles.rs`
+
+Role check and input rules (protected area; DESIGN.md §3.7; moved here from `lib.rs` unchanged by stage RC1, the person's item 18 of 2026-12-21; the file is listed in `tools/protected-paths`, so any change of it needs the approval phrase, RULES #176). The two functions are `pub(crate)` methods of `Daemon`, called from the main loop in `lib.rs`. `Daemon::message` decides before anything is done whether the message is allowed for the client's role; a refused one is answered `DaemonMsg::Denied` with the message name and role, and logged:
+- `Hello` is never allowed here (it belongs to the handshake).
+- `Hook`, `StatusLine` and `ClaudeArgs` are allowed from `Role::Report` clients only (the `haetty hook` / `haetty statusline` processes), and from no other role.
+- `Sync` is allowed for every role.
+- Any other message from a `Report` client is refused.
+- `ReadEvents` and `GetScreen` are allowed for `Role::Observe` alone (DESIGN.md §6.1), and the daemon serves only sessions the person made observable.
+- Read-only requests are allowed for Control and Observe: `ListSessions`, `GetHealth`, `GetClaude`, `GetSessionLog`, `GetRows` (a selection's rows; stage PX, approved), `GetPatches` (the inline diff's edits; stage PD, PQ's rule for read-only queries), `Query`, `GetMessages`, `Attach`, `Detach`, `NextFrame`. An observe-only client gets observable sessions only.
+- `Role::Task` (stage D1, protected area, approved: R2 approval 6) is allowed `CreateHeld` and `Sync`; every other message, `ListSessions` included, is refused. The spec of its `CreateHeld` gets the daemon's own environment, as a remote `Create` does. It is refused through a bridge or the tailnet.
+- Everything else, `SetTheme` and `SetObservable` included, is `Role::Control`'s alone. Observe may list and watch but not type.
+
+`Daemon::input` handles the session input messages (`Key`, `Mouse`, `Wheel`, `Paste`, `Write` carry an `Origin`; `Focus`, `Resize`, `Scroll`, `SetColorScheme`, `SetTheme` do not):
+- A key a person types or answers with (a press or a repeat of a key that is not a modifier on its own), a paste, a raw write, or a mouse button press is input that can answer a permission dialog (`answers`). Mouse motion, releases, the wheel (its own message, or buttons 4 to 7), focus and resize are not an answer. A button press counts because it can pick a dialog option (the GUI forwards it while the program tracks the mouse) (K1 follow-up, P1b).
+- When `Origin::Human` input that `answers` reaches the session, the permission mark goes at once and the subscribers hear of it (K1); the daemon logs an `attention` event `person_input`. The person's typing also sets `typed` (when the Claude Code session is idle), so a queued message does not join the typed line.
+- While a permission dialog is open, or was answered and its turn has not ended (`Sess::input_held`), input from a program (`Origin::Program`) is refused with `Denied`, through every input method; `Origin::Human` input passes. A tool's end is not the end of the turn: program input stays refused until the turn's end (`Stop`). Messages without an `Origin` (resize and the like) are not held.
+- A message for an unknown session is answered `NoSession`.
+- Key and paste input start the key to screen latency clock; `LATENCY_BUDGET` is 16 ms (DESIGN.md §2.3, §3.4) and a sample over the budget is logged at most every 10 s (`slow_input`); the summary is written when the session closes. The log never holds typed text. Only what a program can answer starts the clock (`starts_clock`: a paste, a key press or repeat that is not a modifier; never a key release, which the window forwards after every press). A clock older than `KEY_WINDOW` (2 s) is stale: a new key restarts it (`Latency::start`), and a screen change that finds it older gives no sample, no `slow_input` and no count in the summary (`Latency::screen_changed`).
 
 ### `crates/haetty-daemon/src/tailnet.rs`
 

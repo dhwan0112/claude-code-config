@@ -4,8 +4,6 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage RC1 (branch `haetty/RC1`, worktree `~/projects/claude-code-config-wt/RC1`). Remaining: move Daemon::message and Daemon::input into crates/haetty-daemon/src/roles.rs (protected commit), list it in tools/protected-paths, test case, docs commit
-
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
@@ -31,8 +29,8 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next (the person, 2026-12-21: [decisions](history/2026-12-21-decisions.md); STAGES "PR"; start from
-  [history/2026-12-21-handoff.md](history/2026-12-21-handoff.md)):** RC1 (role checks into a file of their own, protected
-  area, behaviour unchanged) → DF1 → DF2 → DF3 → DF4 (Windows PC) → AR1 (optional, only when the person names it) → AR2 →
+  [history/2026-12-21-handoff.md](history/2026-12-21-handoff.md)):** RC1 done 2026-12-21 ([record](history/2026-12-21-rc1.md):
+  `roles.rs`, listed) → DF1 → DF2 → DF3 → DF4 (Windows PC) → AR1 (optional, only when the person names it) → AR2 →
   AR4. Open for the person: 2, 3, 10, 11, 23.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
