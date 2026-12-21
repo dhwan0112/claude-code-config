@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.11.0: `haetty-json` (stage AR1, merged 2026-12-21)
+
+- Build structure only: `json.rs` is the crate `haetty-json`, re-exported by `haetty-cc`; `haetty-update` no longer
+  builds `haetty-cc`. The stripped binaries are 5 to 12 KB smaller, accepted by the person (item 24). Item 25: no more
+  work on other agent programs for now. Decisions: `docs/history/2026-12-21-decisions-24-25.md`.
+
 ## After 0.11.0: a port-forward helper (stage AR4, 2026-12-21)
 
 - The palette's `SSH: forward a port (ssh -L, in a new tab)…`: pick a host of `~/.ssh/config`, type a port (or

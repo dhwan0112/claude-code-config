@@ -4,7 +4,7 @@ pub mod correct;
 pub mod edit;
 pub mod gitview;
 pub mod ide;
-pub mod json;
+pub use haetty_json as json;
 pub mod launch;
 pub mod lessons;
 pub mod msg;

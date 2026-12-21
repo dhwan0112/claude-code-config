@@ -11,7 +11,7 @@ description = "haetty's updates: release manifests, signatures, downloads, the i
 test-support = ["dep:ed25519-dalek", "dep:blake2", "dep:base64", "dep:rustls"]
 
 [dependencies]
-haetty-cc.workspace = true
+haetty-json.workspace = true
 log.workspace = true
 miniz_oxide = "0.9.1"
 minisign-verify = "0.2"

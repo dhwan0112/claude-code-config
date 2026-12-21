@@ -2,6 +2,8 @@
 
 Claude Code integration (`docs/DESIGN.md` §3.13): the `--settings` injected into Claude Code tabs, the `hook` and `statusline` reporters, the per-session state the daemon keeps from them, edit snapshots and diffs, resume. No GUI code; used by the daemon and the GUI.
 
+`json` is the crate `haetty-json` re-exported (`pub use haetty_json as json;`, stage AR1): [haetty-json.md](haetty-json.md).
+
 ### `crates/haetty-cc/src/agents.rs`
 
 The agent table of a Claude Code session (stage PH, H2): every subagent, its parent, model, current tool and state, from hooks haetty already gets (measured in H0: `docs/history/2026-11-17-ph-harness.md`).
@@ -88,13 +90,6 @@ haetty as Claude Code's editor (`docs/DESIGN.md` §13.5, §13.9): the WebSocket 
 - `Call` is what a JSON-RPC message asks: `Reply` (send now), `Quiet` (a notification, no answer), `OpenDiff` (an edit proposal, answered later with `accepted` or `rejected`, or never), `CloseTab` (Claude Code closed a proposal, answered in the terminal), `CloseAll` (start of a user turn: close every proposal).
 - `call` answers what Claude Code 2.1.329 calls (`docs/DESIGN.md` §13.9). The `close_tab` answer follows claudecode.nvim and VS Code; Claude Code ignores its text.
 - `accepted`: Claude Code writes `text`; an unchanged text counts as a rejection there.
-
-### `crates/haetty-cc/src/json.rs`
-
-A small JSON value, parser and writer: enough for Claude Code's hook and status-line payloads and for `--settings` (`docs/DESIGN.md` §3.6: chosen over serde_json by binary size).
-
-- Objects keep their key order; numbers are f64; nesting is limited to 128 levels.
-- `get` returns the first member with that key; `at(&["a", "b"])` is `.a.b`; `set` replaces an existing member.
 
 ### `crates/haetty-cc/src/launch.rs`
 
