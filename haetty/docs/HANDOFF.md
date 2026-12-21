@@ -4,8 +4,6 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage AR4 (branch `haetty/AR4`, worktree `~/projects/claude-code-config-wt/AR4`). Remaining: ssh -L helper as a palette action (shown, Enter runs it in a new tab), forward.rs, tests, record
-
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
@@ -30,10 +28,10 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Next (the person, 2026-12-21: [decisions](history/2026-12-21-decisions.md); STAGES "PR"; start from
-  [history/2026-12-21-handoff.md](history/2026-12-21-handoff.md)):** RC1, DF1, DF2, DF3 done 2026-12-21 (records in history/; main is protocol 32); DF4 pushed as
-  `windows/2026-12-21-df4` (not run); AR1 stopped (item 24); AR2 done (design/18, item 25) → DF2 → DF3 → DF4 (Windows PC) → AR1 (optional, only when the person names it) → AR2 →
-  AR4. Open for the person: 2, 3, 10, 11, 23, 24, 25.
+- **Next (the person, 2026-12-21: [decisions](history/2026-12-21-decisions.md); STAGES "PR"):** all of PR is done on
+  2026-12-21 (records in history/; main is protocol 32) except: DF4 is pushed as `windows/2026-12-21-df4` and waits for
+  the Windows PC's run; AR1 stopped on its size rule (branch `haetty/AR1`, item 24). The next order is the person's.
+  Open for the person: 2, 3, 10, 11, 23, 24, 25.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
@@ -85,6 +83,7 @@ Stages:
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
     `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
+  - AR4: the palette's `ssh_forward` with `ssh.exe`.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

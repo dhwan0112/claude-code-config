@@ -1,5 +1,12 @@
 # Changelog
 
+## After 0.11.0: a port-forward helper (stage AR4, 2026-12-21)
+
+- The palette's `SSH: forward a port (ssh -L, in a new tab)…`: pick a host of `~/.ssh/config`, type a port (or
+  `LOCAL:HOST:REMOTE`), see the exact `ssh -L …` line, and Enter runs it in a new tab. haetty adds nothing to the
+  command; the Hosts screen and its connections are unchanged. Windows: unverified. Record:
+  `docs/history/2026-12-21-ar4.md`.
+
 ## After 0.11.0: other agent programs, researched (stage AR2, 2026-12-21)
 
 - Documents only: `docs/upstream/agent-programs-2026-12.md` (what Codex CLI, Gemini CLI and OpenCode document about

@@ -413,6 +413,17 @@ Window pixels to grid cells.
 - `grid` is at least 1x1. `origin` is used by the renderer and input mapping both; a grid larger than the window (transient during resize) clamps at 0. `grid_px` may be negative or past the grid near the edges; `cell_at` clamps into the grid; `cell_origin` is for the IME cursor area.
 - Tests: leftover pixels never make a partial cell; zero-sized windows give 1x1; balanced left/right and top/bottom differ by at most one pixel; mapping follows a balanced origin.
 
+### `crates/haetty-gui/src/forward.rs`
+
+The `ssh -L` helper (stage AR4): the palette's `SSH: forward a port (ssh -L, in a new tab)…` (action `ssh_forward`, no
+default key). The person picks a host of `~/.ssh/config` (`hosts::config_hosts`), types `PORT` (the same port on the
+host itself: `-L PORT:localhost:PORT`) or `LOCAL:HOST:REMOTE`, and the palette shows `Enter runs: ssh -L … NAME`
+(wrapped, never cut: `wrap`); Enter runs exactly that in a new plain tab named by the line. `args` is the one source of
+both the line and the tab's arguments; besides `hosts::config_args` (only under `HAETTY_SSH_CONFIG`, the tests'), haetty
+adds nothing. `parse` takes ports 1 to 65535 and a target of letters, digits, `.`, `-`, `_` (no leading `-`); a host
+from the config that starts with `-` or holds white space is left out. `hosts.rs` itself still builds no `-L` (a source
+test), and its connections keep only `-t`.
+
 ### `crates/haetty-gui/src/gitview.rs`
 
 Test helpers over `haetty_cc::gitview`: `tests::repo` makes a repository in a fresh test folder (`git` with no user or system config; `None` when git is not installed). The timing test of the tree view on a large change is run by hand:

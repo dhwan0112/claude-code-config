@@ -21,6 +21,7 @@ mod fgproc;
 mod fleetcli;
 mod fleetview;
 mod font;
+mod forward;
 mod geom;
 mod gitview;
 mod help;
