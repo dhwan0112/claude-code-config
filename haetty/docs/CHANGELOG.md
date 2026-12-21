@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.11.0: a live docked panel and two more views (stage DF3, 2026-12-21; protocol 32)
+
+- A docked diff follows the work: it refreshes when Claude Code edits and every 3 s, without stalling the window, and
+  keeps the shown file and the scroll. `m` now also offers "this turn" (the edits since the last prompt, from the hooks)
+  and, in a task's worker, "since base" (everything since the task's base branch, committed or not). Files changed
+  outside Claude Code's edit tools are marked "not seen by the hooks". Protocol 32 (read-only additions): windows and
+  daemons of 31 and older refuse it. Record: `docs/history/2026-12-21-df3.md`.
+
 ## After 0.11.0: the docked diff panel (stage DF2, 2026-12-21)
 
 - `diff-dock = auto | off` (default `off`; settings panel, Sidebar group): the diff key docks the diff beside the program
