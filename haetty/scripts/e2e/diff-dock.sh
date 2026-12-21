@@ -78,6 +78,20 @@ EOP
 }
 grid() { echo "$(sess cols)x$(sess rows)"; }
 rz() { grep -c "resize session" $W/gui.log; }
+cols_same() {
+  python3 -I - $W/$1.ppm $W/$2.ppm $(( OX + $3*CW )) $(( OX + $4*CW )) <<'EOP'
+import sys
+def rows(f, a, b):
+    d = open(f, "rb").read(); p = d.split(maxsplit=4); w, h = int(p[1]), int(p[2]); px = p[4]
+    return [px[(y*w + a)*3:(y*w + b)*3] for y in range(h)]
+a, b = int(sys.argv[3]), int(sys.argv[4])
+sys.exit(0 if rows(sys.argv[1], a, b) == rows(sys.argv[2], a, b) else 1)
+EOP
+}
+cpu() {
+  local a b; a=$(awk '{print $14+$15}' /proc/$1/stat); sleep $2; b=$(awk '{print $14+$15}' /proc/$1/stat)
+  python3 -Ic "print(round(($b-$a)*100/$(getconf CLK_TCK)/$2, 2))"
+}
 
 printf 'restore-tabs = false\ndiff-dock = auto\n' > $W/cfg/config
 start --cols 240 --rows 30 --restore-tabs false; cells 240 30
@@ -85,12 +99,22 @@ typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}; r0=$(rz)
 [ "$(sess claude_session)" = "$SID" ] && ok "a Claude Code tab beside the docked sidebar (grid $g0)" || bad "claude tab" "$(sess claude_session)"
 [ "$(ng)" = 0 ] && ok "the idle tab has 0 non-grey pixels" || bad "idle grey" "$(ng)"
+c_closed=$(cpu $GP 10)
 key ctrl+shift+d; sleep 1
 g1=$(grid)
 [ "${g1%x*}" = $(( TC - 100 )) ] && [ "${g1#*x}" = "${g0#*x}" ] && ok "docked: the program's grid narrows by the panel's 100 columns ($g0 -> $g1)" || bad "dock grid" "$g0 -> $g1"
 [ $(( $(rz) - r0 )) = 1 ] && ok "docked: exactly one resize on opening" || bad "open resize" "$(( $(rz) - r0 ))"
 n=$(ng); [ "$n" -gt 0 ] && ok "docked: the panel shows the diff ($n px)" || bad "dock shows" "$n"
 shot docked
+c_docked=$(cpu $GP 10)
+echo "INFO GUI idle CPU over 10 s: no panel ${c_closed}%, docked panel ${c_docked}%"
+python3 -Ic "import sys; sys.exit(0 if $c_docked < 3.0 else 1)" && ok "docked: GUI idle CPU ${c_docked}% < 3%" || bad "idle CPU" "$c_docked%"
+frame keys0; key j; frame keys1
+cols_same keys0 keys1 $(( TC - 100 )) $TC && ok "unfocused: j goes to the program, the panel is unchanged" || bad "unfocused" "j changed the panel"
+key ctrl+shift+g; frame f0; key n; frame f1
+cols_same f0 f1 $(( TC - 100 )) $TC && bad "focus_diff" "n did not change the panel" || ok "focus_diff: n shows the next file in the docked panel"
+key Escape; sleep 0.5
+[ "$(grid)" = "$g1" ] && ok "Esc gives the keyboard back and keeps the panel docked" || bad "esc" "$(grid)"
 printf 'restore-tabs = false\ndiff-dock = auto\ndiff-after-edit = true\n' > $W/cfg/config
 key ctrl+shift+p; xdotool type --delay 20 "reload config"; sleep 0.3; key Return; sleep 0.5
 r1=$(rz); g1=$(grid)

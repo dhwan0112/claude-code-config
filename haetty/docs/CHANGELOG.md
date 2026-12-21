@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.11.0: the docked diff panel (stage DF2, 2026-12-21)
+
+- `diff-dock = auto | off` (default `off`; settings panel, Sidebar group): the diff key docks the diff beside the program
+  when the window leaves the program 80 columns and the panel `diff-split-cols`; the program's grid narrows once on
+  opening and once on closing, no event moves it, and keys stay with the program. `focus_diff` (Ctrl+Shift+G) gives the
+  panel the keyboard; while Claude Code asks a permission question the keyboard goes back to the program at once. A
+  narrower window gets the overlay as before. DESIGN §2 change and protected area, approved (the person, 2026-12-21,
+  item 21). Record: `docs/history/2026-12-21-df2.md`.
+
 ## After 0.11.0: syntax colours in the diff overlay (stage DF1, 2026-12-21)
 
 - `diff-syntax = on | off` (default `off`; settings panel, Claude Code group; config file; `--diff-syntax`): the diff
