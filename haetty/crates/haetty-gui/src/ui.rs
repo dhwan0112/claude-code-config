@@ -275,7 +275,6 @@ pub enum PaletteMode {
     HostTask {
         hosts: Vec<String>,
         host: Option<String>,
-        forward: bool,
     },
     Message,
     Answer {
@@ -310,7 +309,6 @@ pub enum Pick {
     Rename(String),
     NewTask(crate::tasks::Draft, String),
     HostTask(String, String),
-    Forward(String, crate::forward::Forward),
     Message(String),
     Answer(String, String),
     Task(usize),
@@ -358,11 +356,7 @@ impl Palette {
     }
 
     pub fn host_task(hosts: Vec<String>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None, forward: false } }
-    }
-
-    pub fn forward(hosts: Vec<String>) -> Palette {
-        Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None, forward: true } }
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::HostTask { hosts, host: None } }
     }
 
     fn host_matches(&self) -> Vec<String> {
@@ -493,9 +487,6 @@ impl Palette {
             PaletteMode::Dispatch(_) => self.closed_matches().get(self.selected).copied().map(Pick::Dispatch),
             PaletteMode::NewTask { step: 6, answers, .. } => Some(Pick::NewTask(draft(answers), self.query.clone())),
             PaletteMode::NewTask { .. } => None,
-            PaletteMode::HostTask { host: Some(h), forward: true, .. } => {
-                crate::forward::parse(&self.query).ok().map(|f| Pick::Forward(h.clone(), f))
-            }
             PaletteMode::HostTask { host: Some(h), .. } if !self.query.trim().is_empty() => {
                 Some(Pick::HostTask(h.clone(), self.query.trim().to_string()))
             }
@@ -592,24 +583,6 @@ impl Palette {
                 String::new(),
                 false,
             )],
-            PaletteMode::HostTask { host: None, hosts, forward: true } if hosts.is_empty() => {
-                vec![("No host in ~/.ssh/config.".to_string(), String::new(), false)]
-            }
-            PaletteMode::HostTask { host: None, forward: true, .. } => {
-                self.host_matches().into_iter().map(|h| (h, "ssh -L".to_string(), true)).collect()
-            }
-            PaletteMode::HostTask { host: Some(h), forward: true, .. } => {
-                let text = match crate::forward::parse(&self.query) {
-                    Ok(f) => format!("Enter runs: {}", crate::forward::line(&f, h)),
-                    Err(e) => e,
-                };
-                let mut rows: Vec<(String, String, bool)> = crate::forward::wrap(&text, w.saturating_sub(8))
-                    .into_iter()
-                    .map(|l| (l, String::new(), false))
-                    .collect();
-                rows.push(("in a new tab · Esc: cancel".to_string(), String::new(), false));
-                rows
-            }
             PaletteMode::HostTask { host: None, hosts, .. } if hosts.is_empty() => vec![(
                 "No host with `ssh-host.NAME.daemon = yes` in the config file.".to_string(),
                 String::new(),
@@ -663,7 +636,6 @@ impl Palette {
             PaletteMode::NewTask { step: 5, .. } => "Effort (optional, blank: Claude Code's default): ",
             PaletteMode::NewTask { .. } => "Repository and base: ",
             PaletteMode::HostTask { host: None, .. } => "Host: ",
-            PaletteMode::HostTask { forward: true, .. } => "Port (PORT or LOCAL:HOST:REMOTE): ",
             PaletteMode::HostTask { .. } => "Task title: ",
             PaletteMode::Message => "To the worker: ",
             PaletteMode::Answer { .. } => "Answer: ",

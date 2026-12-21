@@ -158,10 +158,10 @@ python3 -I -m http.server "$RP" --bind 127.0.0.1 --directory $W/www > /dev/null 
 GW=$(timeout 10 xdotool search --onlyvisible --pid $GP | head -1)
 for _ in $(seq 10); do xdotool windowfocus --sync "$GW" 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 N2=$(ls $W/in/*.args | wc -l)
-pal "forward a port"; typ "test-a"; key Return; typ "$LP:127.0.0.1:$RP"; shot forward-palette; key Return
+pal "SSH: connect"; waitlog "hosts: 3 rows" 3; key slash; typ "test-a"; key Return; key f; typ "$LP:127.0.0.1:$RP"; shot forward-hosts; key Return
 for _ in $(seq 40); do [ "$(ls $W/in/*.args | wc -l)" -gt "$N2" ] && break; sleep 0.25; done
 A=$(last_args)
-[ "$A" = "-F $W/ssh_config -L $LP:127.0.0.1:$RP test-a" ] && ok "ssh -L from the palette: ssh got exactly the line shown ($A)" || bad "forward args" "$A; $(grep -E 'forward|action' $W/gui.log | tail -3)"
+[ "$A" = "-F $W/ssh_config -L $LP:127.0.0.1:$RP test-a" ] && ok "f on the Hosts screen: ssh got exactly the line shown ($A)" || bad "forward args" "$A; $(grep -E 'forward|action' $W/gui.log | tail -3)"
 got=
 for _ in $(seq 40); do got=$(fetch "http://127.0.0.1:$LP/ok.txt"); [ -n "$got" ] && break; sleep 0.25; done
 [ "$got" = "through the forward" ] && ok "the forwarded port reaches the host's port" || bad "forward" "got '$got'"

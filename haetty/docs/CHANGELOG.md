@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.11.0: the port-forward helper on the Hosts screen (stage AR4H, 2026-12-21)
+
+- The `ssh -L` helper moves from the palette to the Hosts screen: `f` on a host row, type a port (or
+  `LOCAL:HOST:REMOTE`), the last row shows the exact `ssh -L …` line, Enter runs it in a new tab. The palette action
+  `ssh_forward` is gone. DESIGN §2 change, approved (the person, 2026-12-21: the Hosts screen's forwarding sentence).
+
 ## After 0.11.0: `haetty-json` (stage AR1, merged 2026-12-21)
 
 - Build structure only: `json.rs` is the crate `haetty-json`, re-exported by `haetty-cc`; `haetty-update` no longer

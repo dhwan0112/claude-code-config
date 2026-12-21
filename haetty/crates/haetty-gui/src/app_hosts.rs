@@ -111,7 +111,7 @@ impl Win {
         let Some(v) = self.host_view.as_mut() else { return false };
         v.note = None;
         let key = match text {
-            Some(t @ ("/" | "c" | "q" | "j" | "k" | "p" | "u" | "x")) if !v.typing => t.to_string(),
+            Some(t @ ("/" | "c" | "f" | "q" | "j" | "k" | "p" | "u" | "x")) if !v.typing => t.to_string(),
             _ => chord.key.clone(),
         };
         match v.key(&key, text, area.saturating_sub(3)) {
@@ -135,6 +135,28 @@ impl Win {
                     }
                 }
             },
+            hostview::Key::Forward { host, forward } => {
+                let line = crate::forward::line(&forward, &host);
+                let spec = TabSpec {
+                    program: "ssh".into(),
+                    args: crate::forward::args(&forward, &host),
+                    name: Some(line.clone()),
+                    custom: true,
+                    plain: true,
+                    ..TabSpec::default()
+                };
+                match self.open_spec(spec) {
+                    Ok(()) => {
+                        log::info!("hosts: ran `{line}` in a new tab");
+                        self.host_view = None;
+                    }
+                    Err(e) => {
+                        if let Some(v) = self.host_view.as_mut() {
+                            v.note = Some(format!("not run: {e}"));
+                        }
+                    }
+                }
+            }
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {
                 Ok(Started::Tab) => self.host_view = None,

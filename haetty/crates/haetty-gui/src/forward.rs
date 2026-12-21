@@ -51,36 +51,6 @@ pub fn line(f: &Forward, host: &str) -> String {
     std::iter::once("ssh".to_string()).chain(args(f, host)).collect::<Vec<_>>().join(" ")
 }
 
-pub fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(8);
-    let mut rows = vec![String::new()];
-    for word in text.split(' ') {
-        let mut word: Vec<char> = word.chars().collect();
-        loop {
-            let row = rows.last_mut().expect("one row");
-            let used = row.chars().count();
-            let room = width.saturating_sub(used + usize::from(used > 0));
-            if word.len() <= room {
-                if used > 0 {
-                    row.push(' ');
-                }
-                row.extend(word.iter());
-                break;
-            }
-            if used > 0 {
-                rows.push(String::new());
-                continue;
-            }
-            let rest = word.split_off(width);
-            row.extend(word.iter());
-            word = rest;
-            rows.push(String::new());
-        }
-    }
-    rows.retain(|r| !r.is_empty());
-    rows
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,42 +91,5 @@ mod tests {
         let src = include_str!("hosts.rs");
         let code = &src[..src.find("#[cfg(test)]").unwrap_or(src.len())];
         assert!(!code.contains("\"-L\"") && !code.contains("-L "), "only forward.rs builds an ssh -L");
-    }
-
-    #[test]
-    fn the_palette_shows_the_line_and_picks_exactly_it() {
-        use crate::ui::{Palette, Pick};
-        let mut p = Palette::forward(vec!["dirac".into(), "pauli".into()]);
-        p.query = "pau".into();
-        assert!(p.host_step());
-        assert_eq!(p.current(), None, "no port yet");
-        p.query = "8080".into();
-        let g = crate::ui::Greys::from(
-            haetty_core::Rgb { r: 220, g: 220, b: 220 },
-            haetty_core::Rgb { r: 30, g: 30, b: 30 },
-        );
-        let mut grid = vec![vec![haetty_core::Cell::default(); 100]; 12];
-        p.draw(&mut grid, 0, &crate::keymap::Keymap::default(), g);
-        let shown: Vec<String> = grid
-            .iter()
-            .map(|r| r.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect())
-            .collect();
-        assert!(shown.iter().any(|l| l.contains("Enter runs: ssh -L 8080:localhost:8080 pauli ")), "{shown:#?}");
-        assert!(shown.iter().any(|l| l.contains("in a new tab · Esc: cancel")), "{shown:#?}");
-        match p.current() {
-            Some(Pick::Forward(h, f)) => assert_eq!(line(&f, &h), "ssh -L 8080:localhost:8080 pauli"),
-            other => panic!("{other:?}"),
-        }
-        p.query = "80:a b:90".into();
-        assert_eq!(p.current(), None, "a bad spec runs nothing");
-    }
-
-    #[test]
-    fn a_long_line_is_wrapped_never_cut() {
-        let text = "Enter runs: ssh -F /a/very/long/path/to/an/ssh_config_file_used_only_by_tests -L 15432:database.internal.example.com:5432 some-long-host-name";
-        let rows = wrap(text, 30);
-        assert!(rows.iter().all(|r| r.chars().count() <= 30), "{rows:#?}");
-        assert_eq!(rows.join(" ").replace(' ', ""), text.replace(' ', ""), "every character is shown");
-        assert_eq!(wrap("short line", 30), ["short line"]);
     }
 }

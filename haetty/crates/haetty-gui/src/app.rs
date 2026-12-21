@@ -2005,12 +2005,6 @@ impl Win {
                 self.palette = Some(Palette::dispatch(items));
                 self.recompose();
             }
-            Action::SshForward => {
-                let mut hosts = crate::hosts::config_path().map(|p| crate::hosts::config_hosts(&p)).unwrap_or_default();
-                hosts.retain(|h| crate::forward::host_ok(h));
-                self.palette = Some(Palette::forward(hosts));
-                self.recompose();
-            }
             Action::NewTaskOnHost => {
                 let hosts: Vec<String> =
                     self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
@@ -2892,23 +2886,6 @@ impl Win {
                         };
                         self.recompose();
                         self.show_hint(note);
-                        return;
-                    }
-                    Some(Pick::Forward(host, f)) => {
-                        self.recompose();
-                        let line = crate::forward::line(&f, &host);
-                        let spec = TabSpec {
-                            program: "ssh".into(),
-                            args: crate::forward::args(&f, &host),
-                            name: Some(line.clone()),
-                            custom: true,
-                            plain: true,
-                            ..TabSpec::default()
-                        };
-                        match self.open_spec(spec) {
-                            Ok(()) => log::info!("ssh forward: ran `{line}` in a new tab"),
-                            Err(e) => self.show_hint(format!("not run: {e}")),
-                        }
                         return;
                     }
                     Some(Pick::HostTask(host, title)) => {

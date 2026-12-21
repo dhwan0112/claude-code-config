@@ -415,14 +415,14 @@ Window pixels to grid cells.
 
 ### `crates/haetty-gui/src/forward.rs`
 
-The `ssh -L` helper (stage AR4): the palette's `SSH: forward a port (ssh -L, in a new tab)…` (action `ssh_forward`, no
-default key). The person picks a host of `~/.ssh/config` (`hosts::config_hosts`), types `PORT` (the same port on the
-host itself: `-L PORT:localhost:PORT`) or `LOCAL:HOST:REMOTE`, and the palette shows `Enter runs: ssh -L … NAME`
-(wrapped, never cut: `wrap`); Enter runs exactly that in a new plain tab named by the line. `args` is the one source of
-both the line and the tab's arguments; besides `hosts::config_args` (only under `HAETTY_SSH_CONFIG`, the tests'), haetty
-adds nothing. `parse` takes ports 1 to 65535 and a target of letters, digits, `.`, `-`, `_` (no leading `-`); a host
-from the config that starts with `-` or holds white space is left out. `hosts.rs` itself still builds no `-L` (a source
-test), and its connections keep only `-t`.
+The `ssh -L` helper (stage AR4, on the Hosts screen since stage AR4H, DESIGN §2 change approved 2026-12-21): `f` on a
+host row of the Hosts screen (`hostview.rs`, `forwarding`) asks for `PORT` (the same port on the host itself:
+`-L PORT:localhost:PORT`) or `LOCAL:HOST:REMOTE` in the keys line; the last row shows `Enter runs: ssh -L … NAME (in a new
+tab)`; Enter returns `Key::Forward` and `app_hosts.rs` runs exactly that as a plain tab named by the line; Esc goes
+back. `args` is the one source of both the line and the tab's arguments; besides `hosts::config_args` (only under
+`HAETTY_SSH_CONFIG`, the tests'), haetty adds nothing. `parse` takes ports 1 to 65535 and a target of letters, digits,
+`.`, `-`, `_` (no leading `-`); a host name that starts with `-` or holds white space is not offered. `hosts.rs` itself
+still builds no `-L` (a source test), and its connections keep only `-t`.
 
 ### `crates/haetty-gui/src/gitview.rs`
 

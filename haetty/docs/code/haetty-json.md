@@ -1,4 +1,4 @@
-## crates/haetty-json
+## haetty-json
 
 haetty's small JSON reader and writer (stage AR1, 2026-12-21: moved out of `haetty-cc` so that `haetty-update` does not
 build `haetty-cc`; `haetty-cc` re-exports it as `json`).

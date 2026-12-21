@@ -13,6 +13,7 @@ pub enum Key {
     Connect { host: Host, claude: bool },
     Ping(String),
     Run(Change),
+    Forward { host: String, forward: crate::forward::Forward },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -41,6 +42,7 @@ pub struct HostView {
     tailnet: Option<Tailnet>,
     pub sudo: bool,
     armed: Option<Change>,
+    forwarding: Option<(String, String)>,
     exits: Option<usize>,
     back: usize,
     pings: HashMap<String, String>,
@@ -68,6 +70,7 @@ impl HostView {
             tailnet: None,
             sudo: false,
             armed: None,
+            forwarding: None,
             exits: None,
             back: 0,
             pings: HashMap::new(),
@@ -220,15 +223,19 @@ impl HostView {
                 let src = if self.tailscale { format!("{} and tailscale", self.config) } else { self.config.clone() };
                 (format!("Hosts · {n} host{} · {src}", if n == 1 { "" } else { "s" }), false, true)
             }
+            Row::Keys if self.forwarding.is_some() => {
+                let spec = self.forwarding.as_ref().map_or("", |(_, s)| s.as_str());
+                (format!("forward a port (PORT or LOCAL:HOST:REMOTE): {spec}▏ · Esc: back"), true, false)
+            }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
             Row::Keys if self.tailnet.is_some() => (
-                "Enter: connect · c: connect and run claude · p: ping · u: up/down · x: exit node · /: filter · Esc"
+                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · /: filter · Esc"
                     .into(),
                 true,
                 false,
             ),
             Row::Keys => {
-                ("Enter: connect in a new tab · c: connect and run claude · /: filter · Esc".into(), true, false)
+                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · /: filter · Esc".into(), true, false)
             }
             Row::Gap => (String::new(), false, false),
             Row::Text(t) => (format!("  {t}"), true, false),
@@ -255,6 +262,13 @@ impl HostView {
     }
 
     fn command_line(&self) -> String {
+        if let Some((host, spec)) = &self.forwarding {
+            return match crate::forward::parse(spec) {
+                Ok(f) => format!("Enter runs: {} (in a new tab)", crate::forward::line(&f, host)),
+                Err(_) if spec.is_empty() => format!("type a port for {host}"),
+                Err(e) => e,
+            };
+        }
         if let Some(c) = self.armed() {
             return format!("Enter runs: {c} (in a new tab)");
         }
@@ -286,6 +300,34 @@ impl HostView {
     }
 
     pub fn key(&mut self, key: &str, text: Option<&str>, height: usize) -> Key {
+        if let Some((host, spec)) = self.forwarding.as_mut() {
+            let k = match key {
+                "escape" => {
+                    self.forwarding = None;
+                    Key::Stay
+                }
+                "enter" => match crate::forward::parse(spec) {
+                    Ok(forward) => {
+                        let host = host.clone();
+                        self.forwarding = None;
+                        Key::Forward { host, forward }
+                    }
+                    Err(_) => Key::Stay,
+                },
+                "backspace" => {
+                    spec.pop();
+                    Key::Stay
+                }
+                _ => {
+                    if let Some(t) = text.filter(|t| t.chars().all(|c| !c.is_control())) {
+                        spec.push_str(t);
+                    }
+                    Key::Stay
+                }
+            };
+            self.fill();
+            return k;
+        }
         if self.typing {
             match key {
                 "escape" => {
@@ -390,6 +432,16 @@ impl HostView {
                 self.typing = true;
                 Key::Stay
             }
+            "f" => match self.host().map(|h| h.name.clone()) {
+                Some(name) if crate::forward::host_ok(&name) => {
+                    self.forwarding = Some((name, String::new()));
+                    Key::Stay
+                }
+                _ => {
+                    self.note = Some("f forwards a port through a host: choose a host row first".into());
+                    Key::Stay
+                }
+            },
             "enter" | "c" => match self.host() {
                 Some(h) => Key::Connect { host: h.clone(), claude: key == "c" },
                 None => Key::Stay,
@@ -497,6 +549,27 @@ mod tests {
         let mut none = HostView::new("~/.ssh/config".into(), false);
         none.set_hosts(vec![], false);
         assert_eq!(&texts(&none)[3..], ["  no host in ~/.ssh/config", "  tailscale is not installed"]);
+    }
+
+    #[test]
+    fn f_forwards_a_port_through_the_chosen_host_after_enter() {
+        let mut v = view();
+        assert!(texts(&v)[1].contains("f: forward a port"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.key("f", Some("f"), 20), Key::Stay);
+        assert_eq!(v.command_line(), "type a port for pauli");
+        for c in ["8", "0", "8", "0"] {
+            assert_eq!(v.key(c, Some(c), 20), Key::Stay);
+        }
+        assert!(texts(&v)[1].contains("forward a port (PORT or LOCAL:HOST:REMOTE): 8080"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.command_line(), "Enter runs: ssh -L 8080:localhost:8080 pauli (in a new tab)");
+        let want = crate::forward::parse("8080").unwrap();
+        assert_eq!(v.key("enter", None, 20), Key::Forward { host: "pauli".into(), forward: want });
+        assert_eq!(v.command_line(), "Enter runs: ssh pauli", "back to the connection after the run");
+        v.key("f", Some("f"), 20);
+        v.key("x", Some("x"), 20);
+        assert_eq!(v.key("enter", None, 20), Key::Stay, "a bad spec runs nothing");
+        assert_eq!(v.key("escape", None, 20), Key::Stay);
+        assert_eq!(v.command_line(), "Enter runs: ssh pauli", "Esc leaves the forward");
     }
 
     #[test]

@@ -161,8 +161,10 @@ away. Functions stay; what changes is when they are visible.
   source), and on the last row `Enter runs: ssh NAME`. Enter connects in a new tab, `c` connects and runs the host's
   `ssh-host.NAME.command` (default `claude`), `/` filters, Esc closes. A connection is the system's `ssh` in a tab
   (`-t`, `--`, the host, and a remote command that starts the login shell again with `COLORTERM=truecolor` and
-  `TERM_PROGRAM=haetty`, in `ssh-host.NAME.dir` when set; none when the config sets a `RemoteCommand`); haetty adds no
-  option of its own, no forwarding of any kind. An SSH tab (any tab whose program is `ssh`) shows its host dim after
+  `TERM_PROGRAM=haetty`, in `ssh-host.NAME.dir` when set; none when the config sets a `RemoteCommand`); haetty adds no option of its own and no forwarding of its own; the one forward is the person's (stage AR4; DESIGN §2
+  change, approved 2026-12-21 for this sentence): `f` on a host row (the keys line shows `f: forward a port`) asks for
+  `PORT` or `LOCAL:HOST:REMOTE` in the keys line, the last row reads `Enter runs: ssh -L LOCAL:HOST:REMOTE NAME (in a new
+  tab)`, Enter runs exactly that as a plain tab named by it, and Esc goes back. An SSH tab (any tab whose program is `ssh`) shows its host dim after
   the name in the tab bar (the name gives way first), and its sidebar lead is the host, `ssh` dim and `remote: no
   integration (P7)` dim instead of the folder and git lines. When `ssh` ends with its connection error (255), the tab
   stays — also as a window's only tab — and while it is active the bottom row's hint place shows `connection lost ·
