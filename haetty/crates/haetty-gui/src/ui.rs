@@ -19,6 +19,8 @@ pub struct Greys {
     pub ask: Rgb,
     pub added: Rgb,
     pub removed: Rgb,
+    pub keyword: Rgb,
+    pub number: Rgb,
 }
 
 impl Greys {
@@ -33,6 +35,19 @@ impl Greys {
             ask: palette[9],
             added: palette[2],
             removed: palette[1],
+            keyword: palette[3],
+            number: palette[6],
+        }
+    }
+
+    pub fn syntax(&self, class: crate::syntax::Class) -> Rgb {
+        use crate::syntax::Class;
+        match class {
+            Class::Keyword => self.keyword,
+            Class::Str => self.added,
+            Class::Num => self.number,
+            Class::Comment => self.dim,
+            Class::Type => self.strong,
         }
     }
 

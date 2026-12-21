@@ -1022,6 +1022,17 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         let snap = Compose { cols, rows, diff: Some(&view), ..self::compose(&s, &acc) }.build();
         out.push((name, snap, None, None));
     }
+    let sv = syntax_view();
+    for (theme_name, name) in SYNTAX_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let s = screen_in(&t, 110, 14, &["$ cargo test"], Some((0, 1)));
+        out.push((
+            name,
+            Compose { cols: 110, rows: 14, diff: Some(&sv), ..self::compose(&s, &t.palette) }.build(),
+            None,
+            None,
+        ));
+    }
     let s = screen(COLS, ROWS, &SELECT_LINES, Some((2, 5)));
     let point = |row, col| crate::selection::Point { row, col };
     let snap = selected(compose(&s).build(), (point(0, 7), point(1, 15)), false);
@@ -1057,6 +1068,38 @@ const SELECT_LINES: [&str; 6] = [
 
 const DIFF_BEFORE: &str = "fn main() {\n    let n = 3;\n    println!(\"{n}\");\n    run(n);\n}\n\nfn run(n: u32) {\n    for i in 0..n {\n        step(i);\n    }\n}\n";
 const DIFF_AFTER: &str = "fn main() {\n    let n = 4;\n    println!(\"n = {n}\");\n    run(n);\n}\n\nfn run(n: u32) {\n    for i in 0..n {\n        step(i);\n        log(i);\n    }\n}\n";
+
+const SYNTAX_BEFORE: &str =
+    "/* the steps */\nfn main() {\n    let n: u32 = 3;\n    println!(\"{n} steps\");\n    run(n);\n}\n";
+const SYNTAX_AFTER: &str =
+    "/* the steps */\nfn main() {\n    let n: u32 = 0x4;\n    println!(\"n = {n}\");\n    run(Steps::new(n));\n}\n";
+
+fn syntax_view() -> crate::diffview::DiffView {
+    use haetty_proto::wire::{EditView, Secret, SnapStatus};
+    let e = EditView {
+        meta: EditMeta {
+            path: "/work/src/main.rs".into(),
+            agent: "main".into(),
+            at_ms: 0,
+            added: 3,
+            removed: 3,
+            diffable: true,
+        },
+        status: SnapStatus::Copied,
+        before: Secret(SYNTAX_BEFORE.into()),
+        after: Secret(SYNTAX_AFTER.into()),
+    };
+    let mut v = crate::diffview::DiffView::new(Some(&e));
+    v.set_root("/work");
+    v.set_syntax(true);
+    v
+}
+
+const SYNTAX_THEMES: [(&str, &str); 3] = [
+    ("haetty classic", "diff-syntax-haetty-classic"),
+    ("IBM 5153 CGA", "diff-syntax-ibm-5153-cga"),
+    ("IBM 5153 CGA (Black)", "diff-syntax-ibm-5153-cga-black"),
+];
 
 fn diff_view() -> crate::diffview::DiffView {
     use haetty_proto::wire::{EditView, Secret, SnapStatus};
@@ -1600,6 +1643,15 @@ fn update_selection_dumps() {
     let diff = Compose { cols: 110, rows: 14, diff: Some(&view), ..compose(&s, &t.palette) }.build();
     let cv = render(&mut painter, &selected(diff, (point(3, 60), point(5, 80)), false), None, None);
     std::fs::write(dir.join("px-diff.png"), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    let sv = syntax_view();
+    for (theme_name, name) in SYNTAX_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        painter.set_look(Look::of(&t));
+        let s = screen_in(&t, 110, 14, &["$ cargo test"], Some((0, 1)));
+        let snap = Compose { cols: 110, rows: 14, diff: Some(&sv), ..compose(&s, &t.palette) }.build();
+        let cv = render(&mut painter, &snap, None, None);
+        std::fs::write(dir.join(format!("px-{name}.png")), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+    }
 }
 
 #[test]

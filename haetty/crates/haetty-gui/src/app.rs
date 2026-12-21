@@ -2153,9 +2153,10 @@ impl Win {
         if self.tabs.is_empty() {
             return;
         }
-        let (pref, split) = (self.diff_pref(), self.cfg.diff_split_cols);
+        let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
+            d.set_syntax(syntax);
         }
         let (fg0, bg0) = self
             .tab()

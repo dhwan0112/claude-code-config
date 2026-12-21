@@ -85,6 +85,8 @@ Stages:
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - DF1 (2026-12-21, `diff-syntax`): reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`,
+    `diff-syntax-ibm-5153-cga-black` (new); the coloured file of `scripts/e2e/diff.sh` in `diff.ps1`; Windows unverified.
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

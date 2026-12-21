@@ -44,7 +44,11 @@ away. Functions stay; what changes is when they are visible.
   diff overlay and an agent's record are hidden by default and opened by key, palette or click; folded sections and
   sizes persist per user. The diff overlay (stage PM, §13.4) covers the terminal area beside the docked sidebar, side by
   side from `diff-split-cols` (100) columns else top and bottom, and closes back to the exact screen it covered; its
-  added and removed tints are the only colours it brings, and only while it is open.
+  added and removed tints are the only colours it brings, and only while it is open. With `diff-syntax = on` (default
+  `off`; stage DF1, 2026-12-21) it also colours the text of a file whose extension names one of ten language families:
+  keywords colour 3, strings colour 2, numbers colour 6, comments the dim grey, type names the strong grey, likewise
+  only while it is open; the added and removed tints stay the line backgrounds, the line numbers stay dim, and the
+  inline form (§2.5) is not coloured.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
@@ -269,8 +273,9 @@ away. Functions stay; what changes is when they are visible.
   and foreground (background, separator, dim, normal, strong), plus one
   accent family used only for state, taken from the theme: waiting = colour
   3, permission/question = colour 9 (also usage ≥ 80 % / ≥ 95 %); the diff
-  view tints added/removed lines with colours 2/1. Another theme changes
-  all of them. Idle screen shows no accent colour.
+  view tints added/removed lines with colours 2/1, and with `diff-syntax = on` colours the text of a
+  known language with colours 3, 2 and 6 and the dim and strong greys (§2.1). Another theme changes
+  all of them. Idle screen shows no accent colour: syntax colours show only while a diff is on screen.
 - One font, one size everywhere; hierarchy by weight and dimming only. State
   glyphs (● ✓ ✗ ? -) instead of icons.
 - Space instead of boxes; where a separator is needed, a 1 px low-contrast

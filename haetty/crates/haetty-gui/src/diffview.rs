@@ -3,6 +3,7 @@ use haetty_core::{Cell, Rgb};
 use haetty_proto::wire::{EditView, SnapStatus};
 
 use crate::gitview::Collected;
+use crate::syntax::{colour_of, line_states, Lang, State};
 use crate::ui::{fit, put, Greys};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +106,14 @@ struct Row {
     kind: Kind,
     old: Option<(usize, String)>,
     new: Option<(usize, String)>,
+    syn: Syn,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Syn {
+    lang: Lang,
+    old: State,
+    new: State,
 }
 
 #[derive(Default)]
@@ -130,6 +139,7 @@ pub struct DiffView {
     split_cols: usize,
     root: String,
     proposal: Option<u64>,
+    syntax: bool,
     pub scroll: usize,
 }
 
@@ -162,7 +172,7 @@ impl DiffView {
             return v;
         }
         let mut b = Built::default();
-        diff_rows(&e.before.0, &e.after.0, &mut b);
+        diff_rows(&m.path, &e.before.0, &e.after.0, &mut b);
         let note = b.unified.is_empty().then(|| "The edit changed nothing.".to_string());
         DiffView {
             mode: Mode::Edit,
@@ -179,13 +189,14 @@ impl DiffView {
             split_cols: DEFAULT_SPLIT_COLS,
             root: String::new(),
             proposal: None,
+            syntax: false,
             scroll: 0,
         }
     }
 
     pub fn proposal(id: u64, path: &str, before: &str, after: &str) -> DiffView {
         let mut b = Built::default();
-        diff_rows(before, after, &mut b);
+        diff_rows(path, before, after, &mut b);
         let (added, removed) = haetty_cc::edit::line_counts(before, after);
         let note = b.unified.is_empty().then(|| "The proposal changes nothing.".to_string());
         DiffView {
@@ -203,6 +214,7 @@ impl DiffView {
             split_cols: DEFAULT_SPLIT_COLS,
             root: String::new(),
             proposal: Some(id),
+            syntax: false,
             scroll: 0,
         }
     }
@@ -227,6 +239,7 @@ impl DiffView {
             split_cols: DEFAULT_SPLIT_COLS,
             root: String::new(),
             proposal: None,
+            syntax: false,
             scroll: 0,
         }
     }
@@ -238,7 +251,7 @@ impl DiffView {
         };
         let mut b = Built::default();
         for n in &c.notes {
-            let r = Row { kind: Kind::Hunk, old: Some((0, format!("({n})"))), new: None };
+            let r = Row { kind: Kind::Hunk, old: Some((0, format!("({n})"))), new: None, syn: Syn::default() };
             b.unified.push(r.clone());
             b.split.push(r);
         }
@@ -251,7 +264,7 @@ impl DiffView {
             let (mut fa, mut fd) = (0, 0);
             let title = match (&f.before, &f.after, f.why.as_deref()) {
                 (Some(bf), Some(af), _) => {
-                    diff_rows(&lf(bf), &lf(af), &mut b);
+                    diff_rows(&f.path, &lf(bf), &lf(af), &mut b);
                     fa = b.unified[at..].iter().filter(|r| r.kind == Kind::Add).count();
                     fd = b.unified[at..].iter().filter(|r| r.kind == Kind::Del).count();
                     added += fa;
@@ -272,7 +285,7 @@ impl DiffView {
             };
             files.push(DiffFile { path: full, added: fa, removed: fd });
             if mode == Mode::Tree {
-                let r = Row { kind: Kind::File, old: Some((0, title)), new: None };
+                let r = Row { kind: Kind::File, old: Some((0, title)), new: None, syn: Syn::default() };
                 b.unified.insert(at, r.clone());
                 b.split.insert(sat, r);
                 b.hunks_u[hu..].iter_mut().for_each(|h| *h += 1);
@@ -322,6 +335,7 @@ impl DiffView {
             split_cols: DEFAULT_SPLIT_COLS,
             proposal: None,
             root: c.top.to_string_lossy().into_owned(),
+            syntax: false,
             scroll: 0,
         }
     }
@@ -337,6 +351,10 @@ impl DiffView {
     pub fn set_layout(&mut self, pref: DiffLayoutPref, split_cols: usize) {
         self.pref = pref;
         self.split_cols = split_cols;
+    }
+
+    pub fn set_syntax(&mut self, on: bool) {
+        self.syntax = on;
     }
 
     pub fn layout_pref(&self) -> DiffLayoutPref {
@@ -410,7 +428,10 @@ fn lf(s: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-fn diff_rows(before: &str, after: &str, b: &mut Built) {
+fn diff_rows(path: &str, before: &str, after: &str, b: &mut Built) {
+    let lang = Lang::of(path);
+    let (ost, nst) = (line_states(lang, before), line_states(lang, after));
+    let at = |v: &[State], i: Option<usize>| i.and_then(|i| v.get(i)).copied().unwrap_or_default();
     let diff = TextDiff::configure().timeout(std::time::Duration::from_millis(500)).diff_lines(before, after);
     for (gi, group) in diff.grouped_ops(3).iter().enumerate() {
         b.hunks_u.push(b.unified.len());
@@ -422,6 +443,7 @@ fn diff_rows(before: &str, after: &str, b: &mut Built) {
                 kind: Kind::Hunk,
                 old: Some((0, format!("@@ -{},{} +{},{} @@", o + 1, oe - o, n + 1, ne - n))),
                 new: None,
+                syn: Syn::default(),
             };
             if gi > 0 || o > 0 {
                 b.unified.push(h.clone());
@@ -440,15 +462,26 @@ fn diff_rows(before: &str, after: &str, b: &mut Built) {
                             kind: Kind::Same,
                             old: c.old_index().map(|i| (i + 1, text.clone())),
                             new: c.new_index().map(|i| (i + 1, text)),
+                            syn: Syn { lang, old: at(&ost, c.old_index()), new: at(&nst, c.new_index()) },
                         };
                         b.unified.push(row.clone());
                         b.split.push(row);
                     }
                     ChangeTag::Delete => {
-                        dels.push(Row { kind: Kind::Del, old: c.old_index().map(|i| (i + 1, text)), new: None });
+                        dels.push(Row {
+                            kind: Kind::Del,
+                            old: c.old_index().map(|i| (i + 1, text)),
+                            new: None,
+                            syn: Syn { lang, old: at(&ost, c.old_index()), new: State::Code },
+                        });
                     }
                     ChangeTag::Insert => {
-                        adds.push(Row { kind: Kind::Add, old: None, new: c.new_index().map(|i| (i + 1, text)) });
+                        adds.push(Row {
+                            kind: Kind::Add,
+                            old: None,
+                            new: c.new_index().map(|i| (i + 1, text)),
+                            syn: Syn { lang, old: State::Code, new: at(&nst, c.new_index()) },
+                        });
                     }
                 }
             }
@@ -459,7 +492,16 @@ fn diff_rows(before: &str, after: &str, b: &mut Built) {
                     (Some(_), None) => Kind::Del,
                     _ => Kind::Add,
                 };
-                b.split.push(Row { kind, old: d.and_then(|r| r.old.clone()), new: a.and_then(|r| r.new.clone()) });
+                b.split.push(Row {
+                    kind,
+                    old: d.and_then(|r| r.old.clone()),
+                    new: a.and_then(|r| r.new.clone()),
+                    syn: Syn {
+                        lang,
+                        old: d.map_or(State::Code, |r| r.syn.old),
+                        new: a.map_or(State::Code, |r| r.syn.new),
+                    },
+                });
             }
             push_changes(b, &mut dels, &mut adds);
         }
@@ -598,13 +640,14 @@ impl DiffView {
                 put(line, 1, &fit(t, cols - 2), g.strong, bar, true);
                 continue;
             }
+            let paint = |st: State| (self.syntax && r.syn.lang != Lang::None).then_some((r.syn.lang, st));
             if split {
                 let half = cols / 2;
                 let lbg = if r.old.is_some() && matches!(r.kind, Kind::Del | Kind::Change) { del_bg } else { g.bg };
                 let rbg = if r.new.is_some() && matches!(r.kind, Kind::Add | Kind::Change) { add_bg } else { g.bg };
-                side(&mut line[..half], r.old.as_ref(), nw, lbg, g);
+                side(&mut line[..half], r.old.as_ref(), nw, lbg, g, paint(r.syn.old));
                 put(line, half, "│", g.dim, g.bg, false);
-                side(&mut line[half + 1..], r.new.as_ref(), nw, rbg, g);
+                side(&mut line[half + 1..], r.new.as_ref(), nw, rbg, g, paint(r.syn.new));
             } else {
                 let (mark, bg, num) = match r.kind {
                     Kind::Del => ("-", del_bg, r.old.as_ref().map(|(n, _)| *n)),
@@ -622,18 +665,63 @@ impl DiffView {
                     false,
                 );
                 let x = put(line, x, mark, g.strong, bg, false);
-                put(line, x + 1, &fit(text, cols.saturating_sub(x + 2)), g.normal, bg, false);
+                let shown = fit(text, cols.saturating_sub(x + 2));
+                put(line, x + 1, &shown, g.normal, bg, false);
+                let st = if r.new.is_some() { r.syn.new } else { r.syn.old };
+                if let Some((lang, st)) = paint(st) {
+                    tint(&mut line[x + 1..], text, &shown, lang, st, g);
+                }
             }
         }
     }
 }
 
-fn side(cells: &mut [Cell], line: Option<&(usize, String)>, nw: usize, bg: Rgb, g: Greys) {
+fn side(
+    cells: &mut [Cell],
+    line: Option<&(usize, String)>,
+    nw: usize,
+    bg: Rgb,
+    g: Greys,
+    paint: Option<(Lang, State)>,
+) {
     cells.fill(Cell { fg: Some(g.normal), bg: Some(bg), ..Default::default() });
     let Some((n, text)) = line else { return };
     let w = cells.len();
     let x = put(cells, 0, &format!("{n:>nw$} "), g.dim, bg, false);
-    put(cells, x, &fit(text, w.saturating_sub(x + 1)), g.normal, bg, false);
+    let shown = fit(text, w.saturating_sub(x + 1));
+    put(cells, x, &shown, g.normal, bg, false);
+    if let Some((lang, st)) = paint {
+        tint(&mut cells[x..], text, &shown, lang, st, g);
+    }
+}
+
+fn tint(cells: &mut [Cell], text: &str, shown: &str, lang: Lang, st: State, g: Greys) {
+    let spans = colour_of(lang, st, text).0;
+    if spans.is_empty() {
+        return;
+    }
+    let cut = shown != text;
+    let n = shown.chars().count();
+    let (mut col, mut si) = (0, 0);
+    for (ci, c) in shown.chars().enumerate() {
+        let w = crate::text_width(c).max(1);
+        if col + w > cells.len() || (cut && ci + 1 == n) {
+            break;
+        }
+        while spans.get(si).is_some_and(|s| s.end <= ci) {
+            si += 1;
+        }
+        if let Some(s) = spans.get(si).filter(|s| s.start <= ci) {
+            let fg = g.syntax(s.class);
+            cells[col].fg = Some(fg);
+            if w == 2 {
+                if let Some(next) = cells.get_mut(col + 1) {
+                    next.fg = Some(fg);
+                }
+            }
+        }
+        col += w;
+    }
 }
 
 fn shown<'a>(path: &'a str, root: &str) -> &'a str {
@@ -986,5 +1074,130 @@ mod tests {
         let mut g2 = vec![vec![Cell::default(); 60]; 6];
         DiffView::new(Some(&e)).draw(&mut g2, full(60, 6), greys(), DiffLayoutPref::Auto, 100);
         assert!(text(&g2[0]).contains("1/1 /p/b.bin"));
+    }
+
+    fn view_at(path: &str, before: &str, after: &str) -> DiffView {
+        let mut v = view(before, after);
+        let mut b = Built::default();
+        diff_rows(path, before, after, &mut b);
+        v.unified = b.unified;
+        v.split = b.split;
+        v
+    }
+
+    fn drawn(v: &DiffView, w: usize, h: usize, g: Greys) -> Vec<Vec<Cell>> {
+        let mut grid = vec![vec![Cell::default(); w]; h];
+        v.draw(&mut grid, full(w, h), g, DiffLayoutPref::Auto, 100);
+        grid
+    }
+
+    fn fg_of(row: &[Cell], text: &str, nth: usize) -> Option<Rgb> {
+        let line: Vec<&str> = row.iter().map(|c| c.text.as_str()).collect();
+        let first = text.chars().next()?.to_string();
+        (0..line.len())
+            .filter(|&i| line[i] == first && super::tests::text(&row[i..]).starts_with(text))
+            .nth(nth)
+            .and_then(|i| row[i].fg)
+    }
+
+    #[test]
+    fn syntax_off_draws_exactly_what_it_drew_before() {
+        let before = "fn main() {\n    let x = 1; // one\n}\n";
+        let after = "fn main() {\n    let x = \"two\";\n}\n";
+        let g = greys();
+        let plain = view_at("/p/a.rs", before, after);
+        let mut off = view_at("/p/a.rs", before, after);
+        off.set_syntax(false);
+        for (w, h) in [(80, 8), (120, 8)] {
+            assert_eq!(drawn(&plain, w, h, g), drawn(&off, w, h, g));
+        }
+        let mut on = view_at("/p/notes.txt", before, after);
+        on.set_syntax(true);
+        let txt = view_at("/p/notes.txt", before, after);
+        assert_eq!(drawn(&on, 120, 8, g), drawn(&txt, 120, 8, g), "a file of no listed language stays uncoloured");
+    }
+
+    #[test]
+    fn syntax_on_colours_keywords_strings_numbers_and_comments_in_both_layouts() {
+        let before = "fn main() {\n    let x = 1; // one\n}\n";
+        let after = "fn main() {\n    let x = \"two\";\n}\n";
+        let g = greys();
+        let mut v = view_at("/p/a.rs", before, after);
+        v.set_syntax(true);
+        let stacked = drawn(&v, 80, 8, g);
+        assert_eq!(fg_of(&stacked[1], "fn", 0), Some(g.keyword), "{}", text(&stacked[1]));
+        assert_eq!(fg_of(&stacked[1], "main", 0), Some(g.normal));
+        assert_eq!(fg_of(&stacked[2], "1", 0), Some(g.number), "{}", text(&stacked[2]));
+        assert_eq!(fg_of(&stacked[2], "// one", 0), Some(g.dim));
+        assert_eq!(fg_of(&stacked[3], "\"two\"", 0), Some(g.added), "{}", text(&stacked[3]));
+        assert_eq!(fg_of(&stacked[2], "2", 0), Some(g.dim), "line numbers keep their grey");
+        let split = drawn(&v, 120, 8, g);
+        assert_eq!(fg_of(&split[2], "let", 0), Some(g.keyword), "{}", text(&split[2]));
+        assert_eq!(fg_of(&split[2], "let", 1), Some(g.keyword));
+        assert_eq!(fg_of(&split[2], "\"two\"", 0), Some(g.added));
+        assert_eq!(
+            split[2].iter().map(|c| c.bg).collect::<Vec<_>>(),
+            drawn(&view_at("/p/a.rs", before, after), 120, 8, g)[2].iter().map(|c| c.bg).collect::<Vec<_>>(),
+            "the add and remove tints stay the backgrounds"
+        );
+    }
+
+    #[test]
+    fn a_comment_opened_above_a_hunk_colours_the_changed_lines() {
+        let before = "/* start\na\nb\nc\nd */\nfn x() {}\n";
+        let after = "/* start\na\nB\nc\nd */\nfn x() {}\n";
+        let g = greys();
+        let mut v = view_at("/p/a.c", before, after);
+        v.set_syntax(true);
+        let grid = drawn(&v, 80, 10, g);
+        let row = grid.iter().find(|r| text(r).contains("3 + B")).expect("the added row");
+        assert_eq!(fg_of(row, "B", 0), Some(g.dim), "{}", text(row));
+    }
+
+    #[test]
+    fn a_cut_line_keeps_its_ellipsis_grey() {
+        let long = format!("let s = \"{}\";", "x".repeat(200));
+        let g = greys();
+        let mut v = view_at("/p/a.rs", "a\n", &format!("{long}\n"));
+        v.set_syntax(true);
+        let grid = drawn(&v, 60, 6, g);
+        let row = grid.iter().find(|r| text(r).contains('…')).expect("a cut row");
+        let at = row.iter().position(|c| c.text == "…").expect("ellipsis");
+        assert_eq!(row[at].fg, Some(g.normal));
+        assert_eq!(row[at - 1].fg, Some(g.added));
+    }
+
+    #[test]
+    fn the_syntax_colours_are_readable_on_every_built_in_theme() {
+        fn lum(c: Rgb) -> f64 {
+            let f = |x: u8| {
+                let x = x as f64 / 255.0;
+                if x <= 0.03928 {
+                    x / 12.92
+                } else {
+                    ((x + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        }
+        fn ratio(a: Rgb, b: Rgb) -> f64 {
+            let (x, y) = (lum(a), lum(b));
+            (x.max(y) + 0.05) / (x.min(y) + 0.05)
+        }
+        use crate::syntax::Class;
+        for name in haetty_core::theme::Theme::builtin_names() {
+            let t = haetty_core::theme::Theme::builtin(name).expect("built in");
+            let g = Greys::new(t.foreground, t.background, &t.palette);
+            for bg in [g.bg, mix(g.bg, g.added, 55), mix(g.bg, g.removed, 55)] {
+                for class in [Class::Keyword, Class::Str, Class::Num, Class::Type] {
+                    let r = ratio(g.syntax(class), bg);
+                    assert!(r >= 4.0, "{name}: {class:?} has {r:.1}:1");
+                }
+                assert!(
+                    ratio(g.syntax(Class::Comment), bg) >= ratio(g.dim, bg) - 0.01,
+                    "{name}: comments use the dim grey"
+                );
+            }
+        }
     }
 }
