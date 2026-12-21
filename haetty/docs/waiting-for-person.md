@@ -77,4 +77,10 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: (a) take it as it is: the branch gets design/02's row and the docs move, then merges; (b) leave AR1 (the
      branch stays unmerged). Recommended: (a), since the change only shrinks the binaries and `haetty-update` no longer
      builds `haetty-cc`.
+25. **Other agent programs (Tier 2)** (2026-12-21, stage AR2, [design/18](design/18-other-agent-programs.md)).
+   - Needed: (1) whether Tier 2 belongs in haetty at all, and for which programs; (2) whether scraping may ever decide a
+     state; (3) whether an isolated run may check the facts marked *(summary)* (a run needs the program's login, yours).
+   - Recommended: (a) nothing more now; (b) OSC 7501 marks on local tabs if you run OpenCode in haetty (it already
+     reports `done` and `error`); (c) and (d) only for a program you name; scraping never decides a state.
+   - Follows: "no" closes it; a named program gets a drafted stage with its protected approvals written first.
 

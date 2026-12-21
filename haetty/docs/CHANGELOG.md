@@ -1,5 +1,11 @@
 # Changelog
 
+## After 0.11.0: other agent programs, researched (stage AR2, 2026-12-21)
+
+- Documents only: `docs/upstream/agent-programs-2026-12.md` (what Codex CLI, Gemini CLI and OpenCode document about
+  OSC 7501, hooks, sessions, permission questions and login; nothing run) and `docs/design/18-other-agent-programs.md`
+  (the options; the person decides, `waiting-for-person.md` item 25).
+
 ## After 0.11.0: a live docked panel and two more views (stage DF3, 2026-12-21; protocol 32)
 
 - A docked diff follows the work: it refreshes when Claude Code edits and every 3 s, without stalling the window, and
