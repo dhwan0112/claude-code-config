@@ -4,6 +4,8 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage AR1 (branch `haetty/AR1`, worktree `~/projects/claude-code-config-wt/AR1`). Remaining: haetty-json crate holding json.rs, haetty-cc re-exports it, haetty-update depends on it alone; sizes unchanged or stop
+
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
