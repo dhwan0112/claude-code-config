@@ -214,6 +214,7 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Remove a task's worktree | — (palette) | `remove_task_worktree` |
 | Sidebar: show or hide (narrow window: over the terminal) | Ctrl+Shift+S | `status_panel` |
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
+| Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |

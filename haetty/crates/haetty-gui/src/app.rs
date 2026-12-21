@@ -412,6 +412,7 @@ struct Win {
     sidebar_focus: bool,
     sidebar_press: bool,
     diff_docked: bool,
+    diff_focus: bool,
     agent_view: Option<crate::agentview::AgentView>,
     lesson_view: Option<crate::lessonview::LessonView>,
     session_view: Option<crate::sessionview::SessionView>,
@@ -652,6 +653,7 @@ impl App {
             sidebar_focus: false,
             sidebar_press: false,
             diff_docked: false,
+            diff_focus: false,
             agent_view: None,
             lesson_view: None,
             session_view: None,
@@ -878,9 +880,35 @@ impl Win {
         let docked = self.dock_open();
         self.diff = None;
         self.diff_docked = false;
+        self.diff_focus = false;
         if docked {
             self.relayout();
         }
+    }
+
+    fn diff_keys(&mut self) -> bool {
+        if self.diff.is_none() {
+            return false;
+        }
+        if !self.dock_open() {
+            return true;
+        }
+        let tab = self.tab();
+        if !dock_keys(self.diff_focus, tab.asking(), tab.attention()) {
+            self.diff_focus = false;
+        }
+        self.diff_focus
+    }
+
+    fn focus_diff(&mut self) {
+        let tab = self.tab();
+        if !self.dock_open() {
+            self.show_hint("no docked diff (diff-dock = auto and a wide window)".into());
+        } else if self.diff_focus || dock_keys(true, tab.asking(), tab.attention()) {
+            self.diff_focus = !self.diff_focus;
+        }
+        self.full = true;
+        self.recompose();
     }
 
     fn dock_hit(&self) -> bool {
@@ -1923,6 +1951,7 @@ impl Win {
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
             Action::FocusSidebar => self.focus_sidebar(),
+            Action::FocusDiff => self.focus_diff(),
             Action::AttachDetached => {
                 let n = self.attach_detached();
                 self.show_hint(if n == 0 { "no detached sessions".into() } else { format!("attached {n} session(s)") });
@@ -2155,6 +2184,10 @@ impl Win {
                 self.active + 1,
                 self.focused
             );
+        }
+        if i == self.active && self.diff_focus && !dock_keys(true, self.tabs[i].asking(), now) {
+            self.diff_focus = false;
+            self.full = true;
         }
         if now == before || now == Attention::None {
             return;
@@ -2537,7 +2570,7 @@ impl Win {
         if self.sidebar_keys() {
             return;
         }
-        if self.diff.is_some() && !self.dock_open() {
+        if self.diff_keys() {
             if ev.state == ElementState::Pressed {
                 if let Some(chord) = chord_of(ev, self.mods) {
                     let a = DiffArea {
@@ -2550,6 +2583,10 @@ impl Win {
                     let key = self.diff.as_mut().map(|d| diff_key(d, &chord.key, chord.shift, a, &mut pref));
                     self.diff_pref = pref;
                     match key {
+                        Some(diffview::Key::Close) if self.dock_open() => {
+                            self.diff_focus = false;
+                            self.full = true;
+                        }
                         Some(diffview::Key::Close) => {
                             self.drop_diff();
                             self.full = true;
@@ -2847,7 +2884,7 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if (self.diff.is_some() && !self.dock_open()) || self.sidebar_keys() {
+                } else if self.diff_keys() || self.sidebar_keys() {
                 } else if !text.is_empty() && self.tab().exited.is_none() {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
@@ -3531,6 +3568,10 @@ pub fn dock_width(window: u16, sidebar: u16, split: u16) -> Option<u16> {
     Some((avail / 2).max(split).min(avail - DOCK_MIN_PROGRAM))
 }
 
+fn dock_keys(focus: bool, asking: bool, attention: Attention) -> bool {
+    focus && !asking && attention != Attention::Ask
+}
+
 fn after_edit_allowed(on: bool, asking: bool, attention: Attention, ui_busy: bool) -> bool {
     on && !asking && attention != Attention::Ask && !ui_busy
 }
@@ -3578,6 +3619,31 @@ mod tests {
         );
         assert_eq!(close_hint(CloseVia::Palette, None), "Close tab again closes this tab");
         assert_eq!(close_hint(CloseVia::Key, None), "Close tab again closes this tab");
+    }
+
+    #[test]
+    fn a_docked_panel_has_the_keys_only_when_focused_and_never_while_a_question_is_asked() {
+        use super::dock_keys;
+        use haetty_proto::wire::Attention;
+        for att in [Attention::None, Attention::Wait, Attention::Ask] {
+            for asking in [false, true] {
+                assert!(!dock_keys(false, asking, att), "unfocused: the program's ({att:?}, {asking})");
+                let want = !asking && att != Attention::Ask;
+                assert_eq!(dock_keys(true, asking, att), want, "focused, {att:?}, asking {asking}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_focus_rule_only_reads_attention() {
+        let src = include_str!("app.rs");
+        let f = &src[src.find("    fn diff_keys(&mut self) -> bool {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        for forbidden in
+            ["set_attention", "clear_attention", "ClearAttention", "input_held", "hold", ".key(", ".write("]
+        {
+            assert!(!f.contains(forbidden), "diff_keys must only read: {forbidden}");
+        }
     }
 
     #[test]

@@ -46,6 +46,7 @@ pub enum Action {
     Processes,
     Fleet,
     FocusSidebar,
+    FocusDiff,
 }
 
 impl Action {
@@ -95,6 +96,7 @@ impl Action {
             Action::Processes => "processes".into(),
             Action::Fleet => "fleet".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
+            Action::FocusDiff => "focus_diff".into(),
         }
     }
 
@@ -144,6 +146,7 @@ impl Action {
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
+            Action::FocusDiff => "Docked diff: keyboard (j/k, n/p, ]/[, Esc)".into(),
         }
     }
 
@@ -191,6 +194,7 @@ impl Action {
             "processes" => Action::Processes,
             "fleet" => Action::Fleet,
             "focus_sidebar" => Action::FocusSidebar,
+            "focus_diff" => Action::FocusDiff,
             _ => {
                 let (goto, rest) = match s.strip_prefix("goto_tab:") {
                     Some(r) => (true, r),
@@ -230,6 +234,7 @@ impl Action {
             Action::ToggleInlineDiff,
             Action::StatusPanel,
             Action::FocusSidebar,
+            Action::FocusDiff,
             Action::StatusPanelWider,
             Action::StatusPanelNarrower,
             Action::AttachDetached,
@@ -347,6 +352,7 @@ impl Default for Keymap {
         b("ctrl+shift+k", Action::Processes);
         b("ctrl+shift+f", Action::Fleet);
         b("ctrl+shift+e", Action::FocusSidebar);
+        b("ctrl+shift+g", Action::FocusDiff);
         b("ctrl+shift+r", Action::RenameTab);
         b("ctrl+shift+n", Action::NoteCorrection);
         b("ctrl+shift+c", Action::Copy);
@@ -398,6 +404,7 @@ mod tests {
         assert_eq!(k.action(&ch("ctrl+shift+r")), Some(Action::RenameTab));
         assert_eq!(k.action(&ch("ctrl+r")), None);
         assert_eq!(k.action(&ch("ctrl+shift+e")), Some(Action::FocusSidebar));
+        assert_eq!(k.action(&ch("ctrl+shift+g")), Some(Action::FocusDiff));
         assert_eq!(k.action(&ch("ctrl+e")), None, "Claude Code's line end");
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a), "{a:?}");

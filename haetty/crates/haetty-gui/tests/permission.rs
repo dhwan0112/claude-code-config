@@ -614,3 +614,31 @@ fn an_edit_block_redrawn_side_by_side_leaves_the_question_and_the_hold() {
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_docked_diff_panel_s_resize_and_reads_leave_the_question_and_the_hold() {
+    let (dir, ep, gui, id) = fake_claude("permission-diff-dock");
+    let orch = Client::connect(&ep, Role::Control, "orchestrator").unwrap();
+    hook(&ep, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
+    hook(&ep, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+    assert_eq!(info(&gui, &id).attention, Attention::Ask);
+    for cols in [80u16, 180, 80] {
+        gui.send(&ClientMsg::Resize {
+            session: id.clone(),
+            size: Grid { cols, rows: 24, cell_width: 0, cell_height: 0 },
+        })
+        .unwrap();
+        let _ = gui.get_edit(&id).unwrap();
+        let _ = gui.patches(&id).unwrap();
+        let _ = gui.query(Query::GetGitDiff { session: id.clone(), scope: GitScope::Tree { dir: None } });
+        assert!(gui.sync(Duration::from_secs(5)));
+        assert_eq!(info(&gui, &id).attention, Attention::Ask, "opening or closing the dock is no answer");
+        assert!(!program_write_taken(&orch, &id), "and opens no hold");
+    }
+    gui.send(&ClientMsg::Write { session: id.clone(), origin: Origin::Human, bytes: Secret(b"1".to_vec()) }).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert_eq!(info(&gui, &id).attention, Attention::None, "the person's key in the program answers");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
