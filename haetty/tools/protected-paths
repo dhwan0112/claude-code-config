@@ -4,5 +4,6 @@ crates/haetty-cc/src/report.rs
 crates/haetty-cc/src/state.rs
 crates/haetty-cc/src/settings.rs
 crates/haetty-cc/src/proxy.rs
+crates/haetty-daemon/src/roles.rs
 tools/install-stable.sh
 tools/install-stable.ps1
