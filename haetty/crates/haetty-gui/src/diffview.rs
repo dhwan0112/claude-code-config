@@ -1,6 +1,6 @@
 use haetty_cc::similar::{ChangeTag, TextDiff};
 use haetty_core::{Cell, Rgb};
-use haetty_proto::wire::{EditView, SnapStatus};
+use haetty_proto::wire::{EditView, SnapStatus, WirePatch};
 
 use crate::gitview::Collected;
 use crate::syntax::{colour_of, line_states, Lang, State};
@@ -9,24 +9,30 @@ use crate::ui::{fit, put, Greys};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Edit,
+    Turn,
     Head,
     Tree,
+    Base,
 }
 
 impl Mode {
     pub fn next(self) -> Mode {
         match self {
-            Mode::Edit => Mode::Head,
+            Mode::Edit => Mode::Turn,
+            Mode::Turn => Mode::Head,
             Mode::Head => Mode::Tree,
-            Mode::Tree => Mode::Edit,
+            Mode::Tree => Mode::Base,
+            Mode::Base => Mode::Edit,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Mode::Edit => "last edit",
+            Mode::Turn => "this turn",
             Mode::Head => "vs HEAD",
             Mode::Tree => "working tree",
+            Mode::Base => "since base",
         }
     }
 }
@@ -101,7 +107,7 @@ enum Kind {
     File,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 struct Row {
     kind: Kind,
     old: Option<(usize, String)>,
@@ -109,7 +115,7 @@ struct Row {
     syn: Syn,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Syn {
     lang: Lang,
     old: State,
@@ -142,6 +148,8 @@ pub struct DiffView {
     syntax: bool,
     pub scroll: usize,
 }
+
+pub const KEPT_EDITS: usize = haetty_cc::patch::KEEP;
 
 fn clean(s: &str) -> String {
     s.trim_end_matches(['\n', '\r']).replace('\t', "    ").chars().filter(|c| !c.is_control()).collect()
@@ -284,7 +292,7 @@ impl DiffView {
                 format!("{}/{}", top.trim_end_matches('/'), f.path)
             };
             files.push(DiffFile { path: full, added: fa, removed: fd });
-            if mode == Mode::Tree {
+            if matches!(mode, Mode::Tree | Mode::Base) {
                 let r = Row { kind: Kind::File, old: Some((0, title)), new: None, syn: Syn::default() };
                 b.unified.insert(at, r.clone());
                 b.split.insert(sat, r);
@@ -307,9 +315,12 @@ impl DiffView {
                     None => format!("[vs HEAD] {top}/{p} · +{added} -{removed}"),
                 }
             }
+            Mode::Base => format!("[since base] {top} · {} file(s) · +{added} -{removed}", c.changed),
             _ => format!("[working tree] {top} · {} file(s) · +{added} -{removed}", c.changed),
         };
-        let note = if c.files.is_empty() {
+        let note = if c.files.is_empty() && mode == Mode::Base {
+            Some("No changes since the base branch.".to_string())
+        } else if c.files.is_empty() {
             Some("No changes against HEAD.".to_string())
         } else if mode == Mode::Head && b.unified.is_empty() {
             Some(match c.files[0].why.as_deref() {
@@ -337,6 +348,138 @@ impl DiffView {
             root: c.top.to_string_lossy().into_owned(),
             syntax: false,
             scroll: 0,
+        }
+    }
+
+    pub fn turn(patches: &[WirePatch], turn: u32, full: bool) -> DiffView {
+        let mine: Vec<&WirePatch> = patches.iter().filter(|p| p.turn == turn).collect();
+        if mine.is_empty() {
+            return DiffView::note_only(
+                Mode::Turn,
+                "[this turn] no edits yet".into(),
+                "Claude Code has not edited a file in this turn yet (m: vs HEAD).".into(),
+            );
+        }
+        let mut b = Built::default();
+        if full && patches.first().is_some_and(|p| p.turn == turn) {
+            let r = Row {
+                kind: Kind::Hunk,
+                old: Some((0, format!("(more than {KEPT_EDITS} edits this turn: the first ones are no longer kept)"))),
+                new: None,
+                syn: Syn::default(),
+            };
+            b.unified.push(r.clone());
+            b.split.push(r);
+        }
+        let (mut added, mut removed) = (0, 0);
+        let mut files = vec![];
+        for p in mine {
+            let lang = Lang::of(&p.path);
+            let (at, sat) = (b.unified.len(), b.split.len());
+            for h in &p.hunks {
+                b.hunks_u.push(b.unified.len());
+                b.hunks_s.push(b.split.len());
+                let head = Row {
+                    kind: Kind::Hunk,
+                    old: Some((0, format!("@@ -{} +{} @@", h.old_start, h.new_start))),
+                    new: None,
+                    syn: Syn::default(),
+                };
+                b.unified.push(head.clone());
+                b.split.push(head);
+                let (mut o, mut n) = (h.old_start as usize, h.new_start as usize);
+                let (mut dels, mut adds): (Vec<Row>, Vec<Row>) = (vec![], vec![]);
+                let syn = Syn { lang, old: State::Code, new: State::Code };
+                for line in &h.lines {
+                    let (mark, text) = line.split_at(line.chars().next().map_or(0, char::len_utf8));
+                    let text = clean(text);
+                    match mark {
+                        "-" => {
+                            dels.push(Row { kind: Kind::Del, old: Some((o, text)), new: None, syn });
+                            o += 1;
+                        }
+                        "+" => {
+                            adds.push(Row { kind: Kind::Add, old: None, new: Some((n, text)), syn });
+                            n += 1;
+                        }
+                        _ => {
+                            pair_split(&mut b, &dels, &adds);
+                            push_changes(&mut b, &mut dels, &mut adds);
+                            let row = Row { kind: Kind::Same, old: Some((o, text.clone())), new: Some((n, text)), syn };
+                            b.unified.push(row.clone());
+                            b.split.push(row);
+                            o += 1;
+                            n += 1;
+                        }
+                    }
+                }
+                pair_split(&mut b, &dels, &adds);
+                push_changes(&mut b, &mut dels, &mut adds);
+            }
+            let fa = b.unified[at..].iter().filter(|r| r.kind == Kind::Add).count();
+            let fd = b.unified[at..].iter().filter(|r| r.kind == Kind::Del).count();
+            added += fa;
+            removed += fd;
+            let title = Row {
+                kind: Kind::File,
+                old: Some((0, format!("{} · +{fa} -{fd}", p.path))),
+                new: None,
+                syn: Syn::default(),
+            };
+            b.unified.insert(at, title.clone());
+            b.split.insert(sat, title);
+            files.push(DiffFile { path: p.path.clone(), added: fa, removed: fd });
+        }
+        let mut hu = vec![];
+        let mut hs = vec![];
+        for (i, r) in b.unified.iter().enumerate() {
+            if r.kind == Kind::File {
+                hu.push(i);
+            }
+        }
+        for (i, r) in b.split.iter().enumerate() {
+            if r.kind == Kind::File {
+                hs.push(i);
+            }
+        }
+        DiffView {
+            mode: Mode::Turn,
+            header: format!("[this turn] {} edit(s) · +{added} -{removed}", files.len()),
+            elapsed: None,
+            note: None,
+            unified: b.unified,
+            split: b.split,
+            hunks_u: hu,
+            hunks_s: hs,
+            files,
+            current: 0,
+            pref: DiffLayoutPref::Auto,
+            split_cols: DEFAULT_SPLIT_COLS,
+            root: String::new(),
+            proposal: None,
+            syntax: false,
+            scroll: 0,
+        }
+    }
+
+    pub fn same_content(&self, other: &DiffView) -> bool {
+        self.mode == other.mode
+            && self.header == other.header
+            && self.note == other.note
+            && self.unified == other.unified
+            && self.files == other.files
+    }
+
+    pub fn mark_unseen(&mut self, seen: impl Fn(&str) -> bool) {
+        let unseen: Vec<bool> = self.files.iter().map(|f| !seen(&f.path)).collect();
+        for rows in [&mut self.unified, &mut self.split] {
+            for (k, r) in rows.iter_mut().filter(|r| r.kind == Kind::File).enumerate() {
+                if unseen.get(k).copied().unwrap_or(false) {
+                    if let Some((_, t)) = r.old.as_mut() {
+                        t.push_str(" · not seen by the hooks");
+                    }
+                }
+            }
         }
     }
 
@@ -414,6 +557,19 @@ impl DiffView {
 }
 
 pub const DEFAULT_SPLIT_COLS: usize = 100;
+
+fn pair_split(b: &mut Built, dels: &[Row], adds: &[Row]) {
+    for k in 0..dels.len().max(adds.len()) {
+        let (d, a) = (dels.get(k), adds.get(k));
+        let kind = match (d, a) {
+            (Some(_), Some(_)) => Kind::Change,
+            (Some(_), None) => Kind::Del,
+            _ => Kind::Add,
+        };
+        let syn = d.or(a).map_or_else(Syn::default, |r| r.syn);
+        b.split.push(Row { kind, old: d.and_then(|r| r.old.clone()), new: a.and_then(|r| r.new.clone()), syn });
+    }
+}
 
 fn push_changes(b: &mut Built, dels: &mut Vec<Row>, adds: &mut Vec<Row>) {
     b.unified.append(dels);
@@ -886,7 +1042,7 @@ mod tests {
         assert_eq!(v.key("q", false, 5, st), Key::Close);
         assert_eq!((v.key("m", false, 5, st), v.key("tab", false, 5, st)), (Key::Next, Key::Next));
         assert_eq!(v.key("r", false, 5, st), Key::Refresh);
-        assert_eq!(Mode::Edit.next().next().next(), Mode::Edit);
+        assert_eq!(Mode::Edit.next().next().next().next().next(), Mode::Edit);
         let mut short = view("a\n", "b\n");
         short.key("G", true, 30, st);
         assert_eq!(short.scroll, 0);
@@ -1199,5 +1355,103 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn wp(id: &str, path: &str, turn: u32, lines: &[&str]) -> WirePatch {
+        WirePatch {
+            id: id.into(),
+            path: path.into(),
+            done: true,
+            hunks: vec![haetty_proto::wire::WireHunk {
+                old_start: 3,
+                new_start: 3,
+                lines: lines.iter().map(|l| l.to_string()).collect(),
+            }],
+            turn,
+        }
+    }
+
+    #[test]
+    fn this_turn_shows_only_the_edits_of_the_turn_with_their_line_numbers() {
+        let list = [
+            wp("a", "/w/old.rs", 0, &["-x", "+y"]),
+            wp("b", "/w/a.rs", 1, &[" keep", "-gone", "+came", "+more"]),
+            wp("c", "/w/b.py", 1, &["-z"]),
+        ];
+        let v = DiffView::turn(&list, 1, false);
+        assert_eq!(v.mode, Mode::Turn);
+        assert_eq!(
+            v.files().iter().map(|f| (f.path.as_str(), f.added, f.removed)).collect::<Vec<_>>(),
+            [("/w/a.rs", 2, 1), ("/w/b.py", 0, 1)]
+        );
+        let mut grid = vec![vec![Cell::default(); 80]; 12];
+        v.draw(&mut grid, full(80, 12), greys(), DiffLayoutPref::Stacked, 100);
+        let all: Vec<String> = grid.iter().map(|r| text(r)).collect();
+        assert!(all[0].contains("[this turn]") || all[0].contains("/w/a.rs"), "{all:?}");
+        assert!(all.iter().any(|l| l.contains("    3   keep")), "{all:?}");
+        assert!(all.iter().any(|l| l.contains("    4 - gone")), "{all:?}");
+        assert!(all.iter().any(|l| l.contains("    5 + more")), "{all:?}");
+        assert!(!all.iter().any(|l| l.contains("old.rs")), "an earlier turn's edit is not shown");
+        assert!(DiffView::turn(&list, 2, false).note.is_some(), "a turn without edits says so");
+    }
+
+    #[test]
+    fn a_turn_with_more_edits_than_are_kept_says_so() {
+        let list: Vec<WirePatch> = (0..KEPT_EDITS).map(|i| wp(&i.to_string(), "/w/a.rs", 4, &["-a", "+b"])).collect();
+        let v = DiffView::turn(&list, 4, true);
+        assert!(v.unified[0].old.as_ref().is_some_and(|(_, t)| t.contains("more than 64 edits")), "{:?}", v.unified[0]);
+        let older =
+            [wp("x", "/w/a.rs", 3, &["-a"])].into_iter().chain(list.iter().skip(1).cloned()).collect::<Vec<_>>();
+        let v = DiffView::turn(&older, 4, true);
+        assert!(
+            !v.unified[0].old.as_ref().is_some_and(|(_, t)| t.contains("more than")),
+            "the oldest kept edit is of an earlier turn"
+        );
+    }
+
+    #[test]
+    fn files_the_hooks_did_not_report_are_marked() {
+        let c = Collected {
+            top: std::path::PathBuf::from("/w"),
+            changed: 2,
+            files: vec![
+                crate::gitview::FileDiff {
+                    path: "a.rs".into(),
+                    before: Some("a\n".into()),
+                    after: Some("b\n".into()),
+                    why: None,
+                },
+                crate::gitview::FileDiff {
+                    path: "fmt.rs".into(),
+                    before: Some("x\n".into()),
+                    after: Some("y\n".into()),
+                    why: None,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut v = DiffView::git(Mode::Tree, Ok(c));
+        v.mark_unseen(|p| p.ends_with("/a.rs"));
+        let titles: Vec<String> = v
+            .unified
+            .iter()
+            .filter(|r| r.kind == Kind::File)
+            .filter_map(|r| r.old.as_ref().map(|(_, t)| t.clone()))
+            .collect();
+        assert_eq!(titles.len(), 2);
+        assert!(!titles[0].contains("not seen"), "{titles:?}");
+        assert!(titles[1].ends_with("· not seen by the hooks"), "{titles:?}");
+    }
+
+    #[test]
+    fn the_views_cycle_through_turn_and_base() {
+        let mut m = Mode::Edit;
+        let mut seen = vec![];
+        for _ in 0..5 {
+            seen.push(m.label());
+            m = m.next();
+        }
+        assert_eq!(seen, ["last edit", "this turn", "vs HEAD", "working tree", "since base"]);
+        assert_eq!(m, Mode::Edit);
     }
 }

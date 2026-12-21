@@ -259,6 +259,13 @@ fn git(s: &Seen, scope: &GitScope) -> Result<Result<GitAnswer, String>, String> 
             }
             gitview::tree(&dir, &limits).map(|c| GitAnswer::Files(Box::new(c)))
         }
+        GitScope::Base { dir, base } => {
+            let dir = dir.clone().unwrap_or_else(|| s.folder.clone());
+            if !inside(&dir, &roots(s)) {
+                return Err("outside the session's repository".into());
+            }
+            gitview::base(&dir, base, &limits).map(|c| GitAnswer::Files(Box::new(c)))
+        }
     })
 }
 

@@ -116,6 +116,7 @@ fn read_worktree(top: &Path, rel: &str, l: &Limits) -> Result<String, &'static s
 
 fn head_blobs(
     top: &Path,
+    rev: &str,
     paths: &[&str],
     l: &Limits,
     deadline: Instant,
@@ -123,7 +124,7 @@ fn head_blobs(
     if paths.is_empty() {
         return Ok(vec![]);
     }
-    let input: String = paths.iter().map(|p| format!("HEAD:{p}\n")).collect();
+    let input: String = paths.iter().map(|p| format!("{rev}:{p}\n")).collect();
     let cap = l.total_bytes + l.file_bytes + 64 * paths.len() as u64;
     let out = git(top, &["cat-file", "--batch"], Some(input.into_bytes()), deadline, cap)?;
     let mut res = vec![];
@@ -183,7 +184,7 @@ pub fn head(file: &str, l: &Limits) -> Result<Collected, String> {
     }
     let after = if path.exists() { read_worktree(&top, &rel, l).map(Some) } else { Ok(Some(String::new())) };
     let before = if has_head(&top, deadline)? {
-        head_blobs(&top, &[rel.as_str()], l, deadline)?.pop().flatten().unwrap_or(Ok(String::new()))
+        head_blobs(&top, "HEAD", &[rel.as_str()], l, deadline)?.pop().flatten().unwrap_or(Ok(String::new()))
     } else {
         Ok(String::new())
     };
@@ -223,15 +224,29 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
         entries.truncate(l.files);
     }
     let head_ok = has_head(&top, deadline)?;
+    let mut c = read_files(&top, "HEAD", head_ok, entries, c, l, deadline);
+    c.elapsed = t0.elapsed();
+    Ok(c)
+}
+
+fn read_files(
+    top: &Path,
+    rev: &str,
+    head_ok: bool,
+    entries: Vec<(String, bool)>,
+    mut c: Collected,
+    l: &Limits,
+    deadline: Instant,
+) -> Collected {
     let ask: Vec<&str> = entries
         .iter()
         .filter(|(p, u)| !u && head_ok && !looks_secret(p) && !p.contains('\n'))
         .map(|(p, _)| p.as_str())
         .collect();
-    let blobs = match head_blobs(&top, &ask, l, deadline) {
+    let blobs = match head_blobs(top, rev, &ask, l, deadline) {
         Ok(b) => b,
         Err(e) => {
-            c.notes.push(format!("HEAD not read: {e}"));
+            c.notes.push(format!("{rev} not read: {e}"));
             vec![]
         }
     };
@@ -255,7 +270,7 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
         } else {
             blobs.remove(&p).flatten().unwrap_or(Ok(String::new()))
         };
-        let after = if top.join(&p).exists() { read_worktree(&top, &p, l) } else { Ok(String::new()) };
+        let after = if top.join(&p).exists() { read_worktree(top, &p, l) } else { Ok(String::new()) };
         match (before, after) {
             (Ok(b), Ok(a)) => {
                 c.bytes += (b.len() + a.len()) as u64;
@@ -272,6 +287,47 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
     if Instant::now() > deadline {
         c.notes.push(format!("time limit {} s reached", l.time.as_secs()));
     }
+    c
+}
+
+pub fn base(dir: &str, base: &str, l: &Limits) -> Result<Collected, String> {
+    let t0 = Instant::now();
+    let deadline = t0 + l.time;
+    if base.is_empty()
+        || base.starts_with('-')
+        || base.len() > 200
+        || base.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return Err("not a branch name".into());
+    }
+    let (top, _) = find_top(Path::new(dir)).ok_or("not in a git repository")?;
+    let mb = git(&top, &["merge-base", base, "HEAD"], None, deadline, 4096)?;
+    let mb = String::from_utf8_lossy(&mb).trim().to_string();
+    if mb.is_empty() || !mb.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(format!("no common commit with {base}"));
+    }
+    let changed = git(
+        &top,
+        &["diff", "--name-only", "-z", "--no-renames", "--ignore-submodules=all", &mb, "--"],
+        None,
+        deadline,
+        16 << 20,
+    )?;
+    let untracked = git(&top, &["ls-files", "--others", "--exclude-standard", "-z"], None, deadline, 16 << 20)?;
+    let mut entries: Vec<(String, bool)> = vec![];
+    for (list, new) in [(&changed, false), (&untracked, true)] {
+        for e in list.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+            entries.push((String::from_utf8_lossy(e).into_owned(), new));
+        }
+    }
+    entries.sort();
+    entries.dedup_by(|a, b| a.0 == b.0);
+    let mut c = Collected { top: top.clone(), changed: entries.len(), ..Default::default() };
+    if entries.len() > l.files {
+        c.notes.push(format!("{} changed files: the first {} are shown", entries.len(), l.files));
+        entries.truncate(l.files);
+    }
+    let mut c = read_files(&top, &mb, true, entries, c, l, deadline);
     c.elapsed = t0.elapsed();
     Ok(c)
 }
@@ -328,6 +384,39 @@ mod tests {
     fn write(p: &Path, s: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn the_view_since_a_base_branch_shows_the_task_s_work_and_not_main_s() {
+        let Some(r) = repo("gitview-base") else { return };
+        write(&r.join("a.txt"), "one\n");
+        write(&r.join("b.txt"), "bee\n");
+        assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "base"]));
+        let wt = r.parent().unwrap().join("task");
+        assert!(sh(&r, &["worktree", "add", "-q", "-b", "task", &wt.to_string_lossy(), "main"]));
+        write(&wt.join("a.txt"), "one\ntwo\n");
+        assert!(sh(&wt, &["commit", "-qam", "task work"]));
+        write(&wt.join("b.txt"), "bee\nsting\n");
+        write(&wt.join("new.txt"), "fresh\n");
+        write(&r.join("a.txt"), "one on main\n");
+        assert!(sh(&r, &["commit", "-qam", "main moves on"]));
+        let l = Limits::default();
+        let c = base(&wt.to_string_lossy(), "main", &l).unwrap();
+        let got: Vec<(&str, &str, &str)> = c
+            .files
+            .iter()
+            .map(|f| (f.path.as_str(), f.before.as_deref().unwrap_or("?"), f.after.as_deref().unwrap_or("?")))
+            .collect();
+        assert_eq!(
+            got,
+            vec![("a.txt", "one\n", "one\ntwo\n"), ("b.txt", "bee\n", "bee\nsting\n"), ("new.txt", "", "fresh\n"),],
+            "committed and uncommitted work since the common commit; main's later change is not the task's"
+        );
+        assert_eq!(c.changed, 3);
+        for bad in ["", "-x", "--output=/tmp/x", "a b", "a\nb"] {
+            assert!(base(&wt.to_string_lossy(), bad, &l).is_err(), "{bad:?}");
+        }
+        assert!(base(&wt.to_string_lossy(), "no-such-branch", &l).is_err());
     }
 
     #[test]

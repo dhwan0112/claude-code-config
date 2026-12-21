@@ -133,6 +133,7 @@ The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of thi
 - For an observe-only client, `visible` lists the sessions it may see; task records and conversations are filtered by them.
 - `Pool::ask` hands the job to a worker (started with the first one); a full queue is answered `busy` at once. `forget` ends following a closed session's transcript.
 - `roots`: the repositories a session's git questions may read are its folder's and those of the files its Claude Code edited. `inside`: a path must be absolute, without `..`, and inside one of the roots.
+- `GitScope::Base` (stage DF3): `gitview::base` for a folder inside the session's repository, like `Tree`; a folder elsewhere is refused.
 
 ### `crates/haetty-daemon/src/roles.rs`
 

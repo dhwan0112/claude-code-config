@@ -71,6 +71,7 @@ Git for tab names, a shell tab's changes and the diff view's git views (`docs/DE
 - `has_head` returns `Err` when git could not tell (not found, refused, over its time).
 - `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
 - Tests build a repository in a fresh test folder with no user or system git config, and skip when git is not installed.
+- `base(dir, base, limits)` (stage DF3): `git merge-base BASE HEAD`, then `git diff --name-only` against that commit (the working tree, so committed and uncommitted work) and `git ls-files --others --exclude-standard` (new files); the blobs of that commit are the "before". `base` must be a name: non-empty, no leading `-`, no white space or control character, at most 200 bytes; no common commit is an error. The same limits and file reading as `tree` (`read_files`, also used by `tree`).
 
 ### `crates/haetty-cc/src/ide.rs`
 
@@ -163,6 +164,7 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 - `KEEP` (64) patches per session, the newest.
 - `hunks_of`: three lines of context, a tab as two spaces. A new file has none (Claude Code shows its content, not a diff).
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
+- `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
 
 ### `crates/haetty-cc/src/proxy.rs`
 

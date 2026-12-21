@@ -107,10 +107,12 @@ same before after && ok "Esc: the frame is exactly the one before the overlay" |
 [ "$(ng)" = 0 ] && ok "closed: 0 non-grey pixels again" || bad "grey again" "$(ng)"
 key ctrl+shift+d; frame last
 [ "$(ng)" -gt 0 ] && ok "Ctrl+Shift+D: the last edit" || bad "ctrl+shift+d" "$(ng)"
+key m; frame turn
+same last turn && bad "m" "the view did not change" || ok "m: the next view (this turn)"
 key m; frame head
-same last head && bad "m" "the view did not change" || ok "m: the next view (vs HEAD)"
+same turn head && bad "m" "the view did not change" || ok "m again: vs HEAD"
 key m; frame tree
-same head tree && bad "m" "the view did not change" || ok "m again: the working tree (three files, taller than the screen)"
+same head tree && bad "m" "the view did not change" || ok "m a third time: the working tree (three files, taller than the screen)"
 key bracketright; frame hunk2
 same tree hunk2 && bad "]" "no move to the next hunk" || ok "]: the next hunk"
 key bracketleft; frame hunk1

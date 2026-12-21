@@ -93,6 +93,7 @@ The read-only queries of a daemon about the files of its own machine (stage R3, 
 - `Toolset` (stage P5): `servers` nearest scope first (local, project, user), a name in two scopes listed twice; `hooks` in the order first seen; `unreadable` files exist but could not be read or parsed; `root` is the git top folder, else the folder itself.
 - A `Task` (DESIGN.md §8.1) is one file `tasks/<id>.task` per task in the state folder, `key=value` lines with `\`, newline and tab escaped. Blank `scope` means the whole repository; blank `model`/`effort` mean Claude Code's default. `briefing` is a copy of what the first prompt carries, beside the task record, not in the repository. `session` is set when the task has no worktree of its own (`haetty handoff` to a new tab or window). `load_tasks` returns every task of the directory by number. `is_folder` ignores a trailing separator and, on Windows, spelling differences (`same_folder_spelling`).
 - Transcript and file text in answers is never logged.
+- `GitScope::Base { dir, base }` (stage DF3, protocol 32): the files changed since the common commit of `base` and `HEAD`, committed or not, plus untracked files; read-only, a new scope of `GetGitDiff` (the role table is unchanged).
 
 ### `crates/haetty-proto/src/taskclient.rs`
 
@@ -143,3 +144,4 @@ Wire types and framing (DESIGN.md §3.6).
 - `DaemonHealth`: Linux counts threads in `/proc/self/task`, open descriptors and `RssAnon`; Windows threads, open handles and private bytes; `None` where the system did not answer. The hourly `health` line of the event log (P1c). `haetty status --json` "health" gives the current count and the largest seen since start (counted hourly, after each session start and at each `GetHealth`).
 - `DaemonMsg` answers: `Denied` (the role or the session's state does not allow the message), `NoSession` (closed or never existed), `Answer` (version 27, any order), `ProcessEnd` (29). `Events::cursor` is the highest `seq` the daemon looked at.
 - Conversions: `row_to_wire` gathers each row's hyperlink targets once in `links`; `wire_to_row`, `apply_frame` and `frame_between` convert and apply. Tests check that underline kinds, colours and hyperlinks survive a frame.
+- Protocol 32 (stage DF3): `WirePatch.turn` and `GitScope::Base`. 31 and older refuse it in `Hello`.

@@ -52,6 +52,7 @@ sed -i 's/two/TWO/' $R/a.txt
 hk $A PostToolUse "{\"session_id\":\"x\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$R/a.txt\",\"old_string\":\"two\",\"new_string\":\"TWO\"}}"
 printf 'made by bash\n' > $R/bash-made.txt; printf 'K=v\n' > $R/.env
 sleep 0.5; key ctrl+shift+d; shot s2-3-edit
+key m; shot s2-3-turn
 key m; shot s2-3-head
 grep -q "diff view vs HEAD: .* to collect" $W/gui.log && ok "m: vs HEAD ($(grep -o 'diff view vs HEAD.*' $W/gui.log | tail -1))" || bad "head view" "$(grep 'diff' $W/gui.log | tail -3)"
 key m; shot s2-3-tree

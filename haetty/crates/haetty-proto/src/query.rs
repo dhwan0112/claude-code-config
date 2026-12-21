@@ -46,6 +46,7 @@ pub enum GitScope {
     Summary,
     Head { file: String },
     Tree { dir: Option<String> },
+    Base { dir: Option<String>, base: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

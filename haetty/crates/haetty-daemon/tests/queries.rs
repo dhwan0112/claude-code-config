@@ -168,6 +168,43 @@ fn queries_answer_this_machines_files_for_its_sessions_and_observers_see_only_ob
         }
         other => panic!("{other:?}"),
     }
+    match git_q(GitScope::Base { dir: None, base: "main".into() }) {
+        Answer::GitDiff { result: Ok(GitAnswer::Files(c)), .. } => {
+            let a = c.files.iter().find(|f| f.path == "a.txt").expect("a.txt");
+            assert_eq!((a.before.as_deref(), a.after.as_deref()), (Some("one\ntwo\n"), Some("one\nTWO\n")));
+            assert!(c.files.iter().any(|f| f.path == "new.txt"), "{:?}", c.files);
+        }
+        other => panic!("{other:?}"),
+    }
+    match git_q(GitScope::Base { dir: None, base: "--output=x".into() }) {
+        Answer::GitDiff { result: Err(e), .. } => assert_eq!(e, "not a branch name"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        refused(git_q(GitScope::Base { dir: Some(dir.to_string_lossy().into_owned()), base: "main".into() })),
+        "outside the session's repository"
+    );
+    let wt = dir.join("task-wt");
+    git(&repo, &["worktree", "add", "-q", "-b", "task", &wt.to_string_lossy(), "main"]);
+    write(&wt.join("a.txt"), "one\ntwo\nthree\n");
+    git(&wt, &["commit", "-qam", "task work"]);
+    write(&wt.join("w.txt"), "w\n");
+    let wid = ctl.create(spec(&wt, &claude)).unwrap();
+    match ctl
+        .ask(Query::GetGitDiff { session: wid.clone(), scope: GitScope::Base { dir: None, base: "main".into() } }, T)
+        .unwrap()
+    {
+        Answer::GitDiff { result: Ok(GitAnswer::Files(c)), .. } => {
+            let got: Vec<&str> = c.files.iter().map(|f| f.path.as_str()).collect();
+            assert_eq!(
+                got,
+                ["a.txt", "w.txt"],
+                "a worker in a worktree: its committed and uncommitted work since main"
+            );
+            assert_eq!(c.files[0].before.as_deref(), Some("one\ntwo\n"));
+        }
+        other => panic!("{other:?}"),
+    }
     let outside = dir.join("state/tasks/t1.task").to_string_lossy().into_owned();
     assert_eq!(refused(git_q(GitScope::Head { file: outside })), "outside the session's repository");
     let up = format!("{repo_s}/../state/tasks/t1.task");

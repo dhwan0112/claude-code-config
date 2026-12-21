@@ -7,7 +7,7 @@ use haetty_core::theme::Theme;
 use haetty_core::TermColors;
 use haetty_core::{GridSize, Key, KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent, Snapshot};
 use haetty_proto::paths::{osc7_remote_folder, Endpoint};
-use haetty_proto::query::GitScope;
+use haetty_proto::query::{GitAnswer, GitScope, Query};
 use haetty_proto::wire::{rgb, Attention, ClaudeInfo, CreateSpec, SessionInfo, SessionState};
 use haetty_proto::{Client, Origin, RemoteHandle, RemoteSession, Role};
 use winit::application::ApplicationHandler;
@@ -413,6 +413,10 @@ struct Win {
     sidebar_press: bool,
     diff_docked: bool,
     diff_focus: bool,
+    dock_at: Option<Instant>,
+    dock_seen: Option<(u64, usize)>,
+    dock_busy: bool,
+    dock_scope: Option<GitScope>,
     agent_view: Option<crate::agentview::AgentView>,
     lesson_view: Option<crate::lessonview::LessonView>,
     session_view: Option<crate::sessionview::SessionView>,
@@ -654,6 +658,10 @@ impl App {
             sidebar_press: false,
             diff_docked: false,
             diff_focus: false,
+            dock_at: None,
+            dock_seen: None,
+            dock_busy: false,
+            dock_scope: None,
             agent_view: None,
             lesson_view: None,
             session_view: None,
@@ -859,6 +867,87 @@ impl Win {
             self.panel_width,
             self.sidebar_shown,
         )
+    }
+
+    pub(super) fn dock_tick(&mut self, now: Instant) -> Option<Instant> {
+        if !self.dock_open() {
+            self.dock_at = None;
+            self.dock_busy = false;
+            return None;
+        }
+        let seen = self.tab().claude.as_deref().map(|c| (c.patch_gen, c.files.len()));
+        let changed = seen != self.dock_seen;
+        let due = changed || self.dock_at.is_none_or(|t| now.duration_since(t) >= DOCK_EVERY);
+        if due && !self.dock_busy {
+            self.dock_at = Some(now);
+            self.dock_seen = seen;
+            self.dock_refresh(changed);
+        }
+        self.dock_at.map(|t| t + DOCK_EVERY)
+    }
+
+    fn dock_refresh(&mut self, changed: bool) {
+        let Some(d) = self.diff.as_ref() else { return };
+        let mode = d.mode;
+        let shown = d.files().get(d.current_file()).map(|f| f.path.clone());
+        let root = Some(d.root().to_string()).filter(|r| !r.is_empty());
+        let scope = match mode {
+            DiffMode::Edit | DiffMode::Turn => {
+                if changed {
+                    let old = self.diff.take();
+                    self.open_diff(mode, old.as_ref(), None);
+                    if let (Some(o), Some(n)) = (old, self.diff.as_ref()) {
+                        if !o.same_content(n) {
+                            self.full = true;
+                        }
+                    }
+                    self.recompose();
+                }
+                return;
+            }
+            DiffMode::Head => match shown {
+                Some(file) => GitScope::Head { file },
+                None => return,
+            },
+            DiffMode::Tree => GitScope::Tree { dir: root.or_else(|| self.tab().place()) },
+            DiffMode::Base => match (self.task_base(), self.tab().place()) {
+                (Some(base), Some(dir)) => GitScope::Base { dir: Some(dir), base },
+                _ => return,
+            },
+        };
+        let session = self.tab().session.id.clone();
+        self.dock_busy = self.ask_tab(self.active, Query::GetGitDiff { session, scope: scope.clone() });
+        self.dock_scope = Some(scope);
+    }
+
+    pub(super) fn dock_answer(&mut self, i: usize, scope: GitScope, result: Result<GitAnswer, String>) {
+        self.dock_busy = false;
+        if i != self.active || !self.dock_open() || self.dock_scope.as_ref() != Some(&scope) {
+            return;
+        }
+        let Ok(GitAnswer::Files(c)) = result else { return };
+        let Some(old) = self.diff.take() else { return };
+        let mode = old.mode;
+        let shown = old.files().get(old.current_file()).map(|f| f.path.clone());
+        self.finish_view(diffview::DiffView::git(mode, Ok(*c)), mode, Some(&old), shown.as_deref());
+        if self.diff.as_ref().is_some_and(|n| n.same_content(&old)) {
+            self.diff = Some(old);
+            return;
+        }
+        if let Some(n) = self.diff.as_mut() {
+            n.set_current(old.current_file().min(n.file_count().saturating_sub(1)));
+        }
+        self.full = true;
+        self.recompose();
+    }
+
+    fn task_base(&self) -> Option<String> {
+        let (id, _) = self.tab().task.as_ref()?;
+        let list = match self.host_of(self.active) {
+            Some(h) => self.host_tasks.get(&h)?,
+            None => &self.tasks,
+        };
+        list.iter().find(|t| &t.id == id).map(|t| t.base.clone()).filter(|b| !b.is_empty())
     }
 
     pub(super) fn dock_cols(&self) -> u16 {
@@ -1683,7 +1772,7 @@ impl Win {
             (DiffMode::Edit, Some(_), None) => DiffMode::Head,
             _ => mode,
         };
-        let mut v = match mode {
+        let v = match mode {
             DiffMode::Edit => diffview::DiffView::new(edit.as_deref()),
             DiffMode::Head => {
                 match file.map(|f| self.full_path(f)).or_else(|| edit.as_deref().map(|e| e.meta.path.clone())) {
@@ -1708,12 +1797,52 @@ impl Win {
                     None => diffview::DiffView::note_only(mode, "[working tree]".into(), "No folder known.".into()),
                 }
             }
+            DiffMode::Turn => {
+                let list = self.client_of(self.active).map(|c| c.patches(&id));
+                match list {
+                    Some(Ok((_, list))) => {
+                        let (turns, busy) = self.tab().claude.as_deref().map_or((0, false), |c| (c.turns, c.busy));
+                        let turn = if busy { turns } else { turns.saturating_sub(1) };
+                        diffview::DiffView::turn(&list, turn, list.len() >= diffview::KEPT_EDITS)
+                    }
+                    Some(Err(e)) => diffview::DiffView::note_only(mode, "[this turn]".into(), format!("No diff: {e}.")),
+                    None => diffview::DiffView::note_only(
+                        mode,
+                        "[this turn]".into(),
+                        "The tab's machine is not connected.".into(),
+                    ),
+                }
+            }
+            DiffMode::Base => match (self.task_base(), self.tab().place()) {
+                (Some(base), Some(d)) => {
+                    diffview::DiffView::git(mode, self.git_files(self.active, GitScope::Base { dir: Some(d), base }))
+                }
+                _ => diffview::DiffView::note_only(
+                    mode,
+                    "[since base]".into(),
+                    "This tab is not a task's worker: no base branch is known (m: the last edit).".into(),
+                ),
+            },
         };
+        self.finish_view(v, mode, old, file);
+    }
+
+    fn finish_view(
+        &mut self,
+        mut v: diffview::DiffView,
+        mode: DiffMode,
+        old: Option<&diffview::DiffView>,
+        file: Option<&str>,
+    ) {
         let (cols, area) = (self.diff_cols(), self.diff_rows());
         if let Some(t) = v.collect_time() {
             log::info!("diff view {}: {:?} to collect, {} rows", mode.label(), t, v.row_count(cols));
         }
-        if mode != DiffMode::Tree {
+        if matches!(mode, DiffMode::Tree | DiffMode::Base) {
+            if let Some(c) = self.tab().claude.as_deref() {
+                v.mark_unseen(|p| c.files.iter().any(|f| same_file(&f.path, p)));
+            }
+        } else if mode != DiffMode::Turn {
             let (files, at) = merged_list(v.files(), self.diff_file_list());
             v.set_files(files, at);
         }
@@ -2598,7 +2727,10 @@ impl Win {
                             self.full = true;
                         }
                         Some(diffview::Key::Next) => {
-                            let mode = self.diff.as_ref().map_or(DiffMode::Edit, |d| d.mode.next());
+                            let mut mode = self.diff.as_ref().map_or(DiffMode::Edit, |d| d.mode.next());
+                            if mode == DiffMode::Base && self.task_base().is_none() {
+                                mode = mode.next();
+                            }
                             self.open_diff(mode, None, None);
                             self.full = true;
                         }
@@ -2983,13 +3115,14 @@ impl Win {
         let relayout = self.settle_relayout(now);
         let update = self.update_tick(now);
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
+        let dock = if self.daemon_lost { None } else { self.dock_tick(now) };
         let procs = if self.daemon_lost { None } else { self.procs_tick(now) };
         let fleet = if self.daemon_lost { None } else { self.fleet_tick(now) };
         let beat = if self.daemon_lost { None } else { self.fleet_beat(now) };
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, procs, fleet, beat, select, links].into_iter().flatten().min()
+        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
     }
 }
 
@@ -3559,6 +3692,7 @@ fn status_mark(p: Option<haetty_core::ProgramStatus>) -> Attention {
 }
 
 pub const DOCK_MIN_PROGRAM: u16 = 80;
+const DOCK_EVERY: Duration = Duration::from_secs(3);
 
 pub fn dock_width(window: u16, sidebar: u16, split: u16) -> Option<u16> {
     let avail = window.saturating_sub(sidebar);

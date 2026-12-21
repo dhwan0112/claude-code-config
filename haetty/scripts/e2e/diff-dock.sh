@@ -115,6 +115,12 @@ key ctrl+shift+g; frame f0; key n; frame f1
 cols_same f0 f1 $(( TC - 100 )) $TC && bad "focus_diff" "n did not change the panel" || ok "focus_diff: n shows the next file in the docked panel"
 key Escape; sleep 0.5
 [ "$(grid)" = "$g1" ] && ok "Esc gives the keyboard back and keeps the panel docked" || bad "esc" "$(grid)"
+key ctrl+shift+d; key ctrl+shift+d; key ctrl+shift+g; key m; key m; key m; key Escape; sleep 1.5; frame live0
+echo "pub const EXTRA: u32 = 1;" >> $R/src/lib.rs; sleep 4.5; frame live1
+cols_same live0 live1 $(( TC - 100 )) $TC && bad "live" "a change made outside the hooks did not reach the docked working tree" || ok "the docked working tree shows a file changed outside the hooks within one poll"
+c_poll=$(cpu $GP 10)
+echo "INFO GUI CPU over 10 s with the docked working tree polled every 3 s: ${c_poll}%"
+python3 -Ic "import sys; sys.exit(0 if $c_poll < 3.0 else 1)" && ok "the poll keeps the window under 3% CPU (${c_poll}%)" || bad "poll CPU" "$c_poll%"
 printf 'restore-tabs = false\ndiff-dock = auto\ndiff-after-edit = true\n' > $W/cfg/config
 key ctrl+shift+p; xdotool type --delay 20 "reload config"; sleep 0.3; key Return; sleep 0.5
 r1=$(rz); g1=$(grid)

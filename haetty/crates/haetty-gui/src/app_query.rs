@@ -118,6 +118,11 @@ impl Win {
                     self.recompose();
                 }
             }
+            Answer::GitDiff { session, scope, result } if scope != GitScope::Summary => {
+                if let Some(i) = self.tab_at(&host, &session) {
+                    self.dock_answer(i, scope, result);
+                }
+            }
             Answer::GitDiff { session, result, .. } => {
                 let Some(i) = self.tab_at(&host, &session) else { return };
                 let t = &mut self.tabs[i];
