@@ -4,6 +4,8 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage DF3 (branch `haetty/DF3`, worktree `~/projects/claude-code-config-wt/DF3`). Remaining: live docked panel (poll 3 s, patch_gen), views this turn and since the base (protocol 32), Bash-changed files marked, tests, record
+
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
