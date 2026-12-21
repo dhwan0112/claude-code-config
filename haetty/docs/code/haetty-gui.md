@@ -344,6 +344,7 @@ The diff view (DESIGN.md §3.13, §13.4), drawn over the tab's screen; the progr
 - `draw` fills `area` of the grid and touches nothing outside it.
 - `diff_rows` gives up on the exact diff after 500 ms on pathological inputs; 3 lines of context.
 - `clean`: tabs as 4 spaces, no control characters.
+- Syntax colours (stage DF1): `set_syntax` (from `diff-syntax`, set by `App::recompose` with the layout) turns them on. `diff_rows` takes the file's path, picks `syntax::Lang::of` it and stores in each row the scanner state at the start of its old and new line (`line_states` over the whole text, once, when the view is built); `draw` scans only the rows it draws (`tint`, after the text is put): the colour of a span replaces the text's normal grey, the backgrounds, the line numbers and the `…` of a cut line stay. Off, or a file of no listed language: the cells are exactly those drawn without it.
 - A change git sees that is only a mode or line-ending change shows "no text change".
 
 ### `crates/haetty-gui/src/dispatch.rs`
@@ -879,6 +880,16 @@ The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the r
 - Model fields: `root` is the folder as given (file paths under it are shown relative to it); `unintegrated` means `claude` runs in the tab without haetty's integration (stage PH, H1); `proxy_missing` (Windows, stage PW, W4): the daemon's proxy folder (`<run dir>\bin`, `haetty_daemon::Config::default_for_user`) has no `claude.exe`, so shell tabs have no `claude` proxy (`proxy_missing_in`; judged by what the daemon made, not by the window's own folder: a window started from a build's `deps` copy has no `haetty-headless.exe` beside it while the daemon's has; `ProxySeen` keeps only "found", so a folder the daemon makes after the window's first draw is seen, and once found the window does not look again); shown only while the tab has no `claude` (`proxy_warning`); `host`, `bridged`, `status_only` (stages P6, R2, T1·P-R1) describe SSH and bridged tabs, the last meaning marks come from OSC 7501; `selected` is the keyboard selection, an index into the returned hits, drawn as `›` before the row.
 - The footer takes the last rows when the height allows; its last part keeps its room and earlier parts are cut on the left. In the Agents section a detail is cut from the left, so a file name's end stays; the tool's name stays.
 - `short_model`: `claude-haiku-5-5` becomes `haiku`. `inbox` is the inbox line of a Claude Code tab (stage PT). `git_line` shows a shell tab's git changes only inside a repository.
+
+### `crates/haetty-gui/src/syntax.rs`
+
+The syntax scanner of the diff overlay (stage DF1, design/17 §17.2.3 way (i)); no dependency, no table.
+
+- `Lang::of(path)`: the language family by the file name's extension: Rust (`rs`), C and C++ (`c h cc cpp cxx hpp hh hxx`), Python (`py pyi`), JavaScript and TypeScript (`js jsx mjs cjs ts tsx mts cts`), shell (`sh bash zsh ksh`, `Makefile`, `Dockerfile`), JSON (`json jsonc`), TOML and YAML (`toml yaml yml`), Markdown (`md markdown`), Go, Java; anything else `Lang::None` (no colour). A name that is only an extension (`.bashrc`) is `None`.
+- `colour_of(lang, state, text) -> (spans, next state)`: the single entry. Spans are char ranges with a `Class` (`Keyword`, `Str`, `Num`, `Comment`, `Type`); `State` carries what a line leaves open: a block comment (`Block(depth)`, Rust's nest), a string that may span lines (`Str(quote)`: Rust strings, shell quotes, JS and Go backticks), a triple-quoted string (`Triple`: Python, TOML), a Markdown fence (`Fence`). C, Java, Python and JSON strings end at the line. A shell `#` starts a comment only at a word start. A Rust `'` is a char literal only as `'x'` or `'\…'` (else a lifetime, uncoloured). Type names: a word starting upper case with a lower-case letter in it (Rust, C, JS, Go, Java, Python).
+- A line over `MAX_CHARS` (2000) gets no spans and passes its state on unchanged.
+- `line_states(lang, text)`: the state at the start of each line (`\r` before a line break ignored); empty for `None`.
+- Colours: `Greys::syntax(class)` (`ui.rs`): keyword colour 3, string colour 2, number colour 6, comment the dim grey, type the strong grey; a unit test asks 4:1 of the first four on the plain, added and removed backgrounds of each built-in theme.
 
 ### `crates/haetty-gui/src/tabnames.rs`
 

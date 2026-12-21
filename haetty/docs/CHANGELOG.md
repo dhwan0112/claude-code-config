@@ -1,5 +1,14 @@
 # Changelog
 
+## After 0.11.0: syntax colours in the diff overlay (stage DF1, 2026-12-21)
+
+- `diff-syntax = on | off` (default `off`; settings panel, Claude Code group; config file; `--diff-syntax`): the diff
+  overlay colours keywords, strings, numbers, comments and type names of Rust, C and C++, Python, JavaScript and
+  TypeScript, shell, JSON, TOML and YAML, Markdown, Go and Java files (by extension) with the theme's colours 3, 2 and 6
+  and its greys, only while it is open. A scanner written in haetty, no new dependency; the inline form is not changed.
+  DESIGN §2 change, approved (the person, 2026-12-21, item 21). A highlighting crate was measured (+5.81 MB for the two
+  targets) and not added. Record: `docs/history/2026-12-21-df1.md`.
+
 ## After 0.11.0: the IPC role checks in a file of their own (stage RC1, 2026-12-21)
 
 - No behaviour change. `Daemon::message` and `Daemon::input` moved unchanged from `crates/haetty-daemon/src/lib.rs`

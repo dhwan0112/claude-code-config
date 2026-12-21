@@ -141,6 +141,20 @@ shot narrow
 key Escape; frame nafter
 same nbefore nafter && ok "narrow: Esc leaves the frame as before" || bad "narrow close" "frames differ"
 stop
+$G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
+start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+typ "claude"; sleep 2
+key ctrl+shift+d; frame plain; n0=$(ng)
+key Escape
+printf 'restore-tabs = false\ndiff-syntax = on\n' > $W/cfg/config
+key ctrl+shift+p; xdotool type --delay 20 "reload config"; sleep 0.3; key Return; sleep 0.5
+key ctrl+shift+d; frame coloured; n1=$(ng)
+[ "$n1" -gt "$n0" ] && ok "diff-syntax = on: the same last edit of a Rust file has more non-grey pixels ($n0 -> $n1)" || bad "syntax on" "$n0 -> $n1"
+[ "$(grid)" = "$g0" ] && ok "diff-syntax = on: the grid unchanged" || bad "grid syntax" "$(grid)"
+shot syntax
+key Escape; sleep 0.8
+[ "$(ng)" = 0 ] && ok "diff-syntax = on, closed: 0 non-grey pixels" || bad "syntax grey" "$(ng)"
+stop
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv
   printf 'restore-tabs = false\ntheme = %s\n' "$th" > $W/cfg/config
