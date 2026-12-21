@@ -71,3 +71,10 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      "never"; it adds `-o` options to haetty's own ssh commands); (3) open an exception, and then the wording of each
      sentence in the review's table and the protected approvals are written first, with the Windows and OTP cases settled.
    - Follows: (1) the item closes; (2) a stage is drafted; (3) a design record first.
+24. **AR1 changes the binaries' size** (2026-12-21, `history/2026-12-21-ar1.md`, branch `haetty/AR1`, not merged).
+   - Seen: moving `json.rs` into `haetty-json` makes the stripped binaries smaller (`haetty` -10368 bytes, `haetty.exe`
+     -11776, the headless ones -5520 and -10752); STAGES AR1 stops on any size change.
+   - Needed: (a) take it as it is: the branch gets design/02's row and the docs move, then merges; (b) leave AR1 (the
+     branch stays unmerged). Recommended: (a), since the change only shrinks the binaries and `haetty-update` no longer
+     builds `haetty-cc`.
+
