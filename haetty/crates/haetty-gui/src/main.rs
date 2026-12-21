@@ -58,6 +58,7 @@ mod settings;
 mod shells;
 mod shells_windows;
 mod sidebar;
+mod syntect_probe;
 mod tabnames;
 mod tabsets;
 mod tailnet;

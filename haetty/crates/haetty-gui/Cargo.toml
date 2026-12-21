@@ -34,6 +34,7 @@ swash = { version = "0.2.10", default-features = false, features = ["std", "scal
 fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs", "memmap"] }
 unicode-width = { version = "0.2", default-features = false }
 copypasta = { version = "0.10.2", default-features = false, features = ["x11", "wayland", "wayland-dlopen"] }
+syntect = { version = "5", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

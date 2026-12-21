@@ -163,6 +163,9 @@ impl DiffView {
         }
         let mut b = Built::default();
         diff_rows(&e.before.0, &e.after.0, &mut b);
+        if std::env::var_os("HAETTY_SYNTECT").is_some() {
+            log::info!("syntect ops {}", crate::syntect_probe::ops(&m.path, &e.after.0));
+        }
         let note = b.unified.is_empty().then(|| "The edit changed nothing.".to_string());
         DiffView {
             mode: Mode::Edit,
