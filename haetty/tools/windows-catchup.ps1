@@ -33,6 +33,7 @@ $items = @(
     @{ name = "messages"; script = "messages.ps1"; args = @("-Exe", $exe) },
     @{ name = "remote-messages"; script = "remote-messages.ps1"; args = @("-Exe", $exe) },
     @{ name = "title-save"; script = "title-save.ps1"; args = @("-Exe", $exe) },
+    @{ name = "restore-cmd"; script = "restore-cmd.ps1"; args = @("-Exe", $exe) },
     @{ name = "real-claude"; script = "real-claude-check.ps1"; args = @("-Exe", $exe) },
     @{ name = "lessons"; script = "lessons.ps1"; args = @("-Exe", $exe) },
     @{ name = "sessions"; script = "sessions.ps1"; args = @("-Exe", $exe) },

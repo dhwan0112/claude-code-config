@@ -163,3 +163,47 @@ own `LOCALAPPDATA`, `APPDATA`, `USERPROFILE`; no `claude` on `PATH`), each run u
 2. `detect`: Linux builds into `target-native` (the gate) or other `target-*` folders are now `Dev` too.
 3. The hooks are not installed in this worktree: `tools/hooks/pre-commit` and `tools/stage/msg-check.sh` were run by
    hand; the pre-push checks and `tools\gate.ps1` were not run.
+
+## 2026-12-22: the person's report again, and a window run
+
+The person reported on 2026-12-22 that a reopened window still brings back no Claude Code conversation in its `cmd`
+tabs ("대화만 안 돌아와": the tabs come back, the conversations do not). Read only, nothing changed or signalled:
+
+- The window and its daemon are the installed 0.11.0 (`d420be3`, started that day). This branch is not in 0.11.0 nor
+  on `main` (`4095b9a`).
+- The person's `tabs\previous.tsv`: four `cmd.exe` tabs, every one saved with the folder `C:\WINDOWS\system32`; three
+  carry a Claude Code session id. Each of the three transcripts lies under the project folder of another folder (a
+  worktree, the home folder), whose first `cwd` line names that folder (the `cwd` field only was read). That is Cause 1
+  exactly: 0.11.0 looks for the transcript under `System32`'s project key, finds none and types nothing.
+
+New: `scripts/e2e/windows/restore-cmd.ps1` (no key sent; a dev instance in the run folder; `docs/code/scripts-e2e-windows.md`),
+the person's case and its neighbours in one tab set: a `cmd` tab saved in `System32` whose claude ran in `proj a`, one
+saved in its own claude's folder, a plain one, one whose claude folder is gone; the window started in `System32`,
+checked at the first start and again after the window and its daemon ended.
+
+| Build (release, `x86_64-pc-windows-gnu`) | Runs | First start | After the daemon ended |
+|---|---|---|---|
+| `main` `4095b9a` | 3 | the System32 tab: no conversation (3 of 3); the others pass | the same (3 of 3) |
+| `windows/2026-12-22-check` `7d73e4e` with this branch merged (not committed; conflicts in `app.rs`, two constants side by side, and `CHANGELOG.md`, both sections kept) | 5 after the fix below | 15 of 15 checks, 5 of 5 | 15 of 15 |
+
+- What the table's rows mean for each case the person named: a `cmd` tab whose claude ran after a `cd` elsewhere
+  (row "System32 tab"): fixed by this branch, broken on `main`. In its own folder: works on both. A plain `cmd` tab:
+  reopens in its folder on both. Several tabs: names, order and count come back on both. Closing the window and
+  reopening after the daemon ended: as at the first start, and the tab set this branch saves names claude's folder for
+  the System32 tab. A window started from a `cmd` in `System32`: the run's window starts there.
+- On the way, two of the first five runs on the merged build failed at the first start only. The script's new `DIAG`
+  lines showed the reason was the test: the tab's claude was running, but the fake's append to the shared
+  `claude-starts.log` failed with an `IOException` (two restored tabs start their fakes about 80 ms apart). `lib.ps1`'s
+  fake now tries the append again for up to a second; then 5 of 5 runs passed.
+- Unit tests on the merged tree (Windows): `-p haetty-cc --lib resume` 5 passed, `-p haetty-gui --bin haetty tabsets`
+  5 passed, the whole `haetty-gui` bin 509 passed and 1 failed (`reftest::reference_frames`, frames owed on `main`, not
+  this branch), clippy `--workspace --all-targets` and fmt clean. `-p haetty-update --lib` alone did not compile: a
+  `main` fault (AR1 took away the feature `Win32_Security` that `CreateFileW` needs), fixed on
+  `windows/2026-12-22-check` (`58792dc`).
+
+Not verified: a real Claude Code (the fakes are told their conversation by a `statusline` report); the save path with
+a person typing `cd` and `claude` into a `cmd` tab (`Tab::learn_claude_folder` with real hooks); the person's own tab
+set through these builds; Linux (kramers' gate, as above).
+
+Merge: this branch's four commits and the one that adds this section, on top of `main`, together with or after
+`windows/2026-12-22-check`. The conflicts are the two above, both mechanical.

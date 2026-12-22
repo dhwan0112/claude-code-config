@@ -156,7 +156,7 @@ public static class FakeClaude {
     if (-not (Test-Path "$w\bin\claude.exe")) { throw "lib.ps1: the fake claude.exe was not built" }
     @"
 `$a = (`$args | ForEach-Object { '[' + ((`$_ -split "``n")[0]) + ']' }) -join ''
-[IO.File]::AppendAllText('$w\claude-starts.log', "`$PID|`$PWD|`$a``n")
+for (`$try = 0; `$try -lt 50; `$try++) { try { [IO.File]::AppendAllText('$w\claude-starts.log', "`$PID|`$PWD|`$a``n"); break } catch [IO.IOException] { Start-Sleep -Milliseconds 20 } }
 while (`$true) { `$k = [Console]::ReadKey(`$true); [IO.File]::AppendAllText('$w\claude-input.txt', [string]`$k.KeyChar) }
 "@ | Set-Content -Path "$w\fake.ps1" -Encoding utf8
     Focus-Diag "start of $Name"
