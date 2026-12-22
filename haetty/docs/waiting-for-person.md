@@ -80,8 +80,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      ccx stops being the recovery path).
    - Follows: the list, as you change it, goes into OPERATING as the 1.0.0 rule, and its open rows become stages in
      HANDOFF's order; until then nothing holds a release.
-27. **0.12.0 instead of 0.11.1** (2026-12-22, record `history/2026-12-22-rel12.md`).
-   - The candidate is 0.12.0 because DF3 raised the protocol to 32: a 0.11.0 daemon and 0.12.0 windows, commands and
-     hooks refuse each other, which the release rule you asked for makes a `0.n.0`.
-   - Needed: tag 0.12.0 as prepared, or say "0.11.1" and a session changes the number in one commit and runs the
-     candidate check again (about 1.5 h).

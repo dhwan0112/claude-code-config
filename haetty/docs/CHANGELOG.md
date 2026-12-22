@@ -1,29 +1,5 @@
 # Changelog
 
-## After 0.11.0: Windows shell profiles and the PowerShell default (2026-12-21)
-
-- Windows: the profile list finds Windows PowerShell, `pwsh` (when installed), Git Bash, each WSL distribution
-  (`wsl.exe -l -q`, one profile `wsl-NAME` each), MSYS2 and Cygwin besides `cmd`; Ctrl+Shift+1 … Ctrl+Shift+9 open them in
-  list order. The default shell of a new tab and of a window's first tab is Windows PowerShell (`powershell.exe -NoLogo`)
-  instead of `%COMSPEC%`; `new-tab-program` still wins, `new-tab-program = cmd.exe` gives the old behaviour, and a
-  PowerShell that is not on the search path opens `%COMSPEC%` (else `cmd.exe`) with a note in the log and the status line.
-  The default mark of the list moves with it. Tabs saved earlier keep the program they had. The Windows end-to-end scripts
-  that start a window without a program pass `--new-tab-program cmd.exe`; new `newtab-program.ps1` and `profiles.ps1`; the
-  soak scripts name the engine that runs (`native` unless given). Decision records: `docs/history/2026-12-21-windows-profiles.md`
-  (it replaces the branch `windows/2026-12-20-shell`, `docs/history/2026-12-20-windows-shell.md`). Windows: unverified;
-  built and unit-tested on Linux only, nothing of it has run on Windows.
-
-## After 0.11.0: a restored shell tab resumes in claude's folder; a stray build never updates itself (2026-12-20)
-
-- A shell tab whose `claude` ran in another folder than the tab's own (a `cmd` tab, which reports no folder, after a
-  `cd`) now saves claude's folder, and a restored one whose conversation is not under its saved folder finds the
-  transcript by its id in Claude Code's project folders and opens there with `claude --resume` typed; before, it
-  opened as a bare shell where it had started (`C:\Windows\System32`). Tab sets saved by older versions are restored
-  the new way too.
-- A haetty started from a cargo build under a `target-*` folder or from a `deps` folder no longer takes itself for a
-  single-file install: it offers no update (it had downloaded 0.11.0 over a stray build copy and restarted it).
-  Windows: verified by unit tests only (no window started); Linux: shared code, not run.
-
 ## 0.12.0 (2026-12-22, candidate)
 
 **Protocol 32** (DF3 raised it from 31: read-only additions, `GitScope::Base` and `WirePatch.turn`). A 0.11.0 daemon and
@@ -32,28 +8,27 @@ opens only after every window of the running 0.11.0 daemon is closed and that da
 runs a remote daemon is updated together with the windows. The in-app update from 0.11.0 restarts into 0.12.0 only
 when the 0.11.0 daemon has ended: a detached worker or another window keeps it, the new window is refused and the update
 rolls back, as Windows' update from 0.10.0 did on 2026-12-20 (record on `windows/2026-12-20-updrestart`); close every
-window and end the workers first. This is `main` with nothing taken out: the
-stages RC1, DF1, DF2, DF3, AR1, AR2, AR4 and AR4H, the native engine as the default, `new-tab-program` and shell
-profiles, and the protected-area check (records in `docs/history/`, 2026-12-20 and 2026-12-21). The person asked for a
-0.11.1; it is 0.12.0 because the protocol changed (SELF-HOSTING "Releases"; record
+window and end the workers first. This is `main` with nothing taken out: the stages RC1, DF1, DF2, DF3, AR1, AR2, AR4
+and AR4H, the native engine as the default, `new-tab-program` and shell profiles, the protected-area check (records in
+`docs/history/`, 2026-12-20 and 2026-12-21), and five Windows branches the Windows PC checked on 2026-12-22 and the
+person had merged (restore, check, DF4, profiles, updrestart: `docs/history/2026-12-22-windows-check.md`). The person
+asked for a 0.11.1 first; it is 0.12.0 because the protocol changed (SELF-HOSTING "Releases"; record
 `docs/history/2026-12-22-rel12.md`).
 
-**Not in this version.** The Windows PC's branches are pushed and not merged; what passes their check goes to a 0.12.x:
+**Not in this version.** These branches of the Windows PC are pushed and not merged; what passes its check goes to a
+0.12.x:
 - `windows/2026-12-18-tn` (the tailnet listener and `haetty remote tailnet-setup` on Windows), `windows/2026-12-19-sshlink`
   (a start lock for the `ssh.exe` link), `windows/2026-12-19-choices` (copy-on-select, a tray balloon, `remote install`'s
-  wording) and `windows/2026-12-19-intoff` (`integration off` on Windows), all four already named by 0.11.0;
-- `windows/2026-12-20-icon` (a version resource that names the taskbar button), `windows/2026-12-20-restore` (a restored
-  shell tab resumes its conversation in claude's folder), `windows/2026-12-20-updrestart` (a kept reporter no longer holds
-  an idle daemon);
-- `windows/2026-12-21-profiles` (the Windows shell finders and PowerShell as the default; it supersedes
-  `windows/2026-12-20-shell`, and only one of the two is ever merged) and `windows/2026-12-21-df4` (DF4: the Windows
-  scripts and frames of DF1 to DF3).
+  wording) and `windows/2026-12-19-intoff` (`integration off` on Windows): named by 0.11.0, not checked since;
+- `windows/2026-12-20-icon` (a version resource that names the taskbar button): another session works on it;
+- `f41bce1` on `windows/2026-12-22-check` (`tools\gate.ps1 -Light`), pushed after the approved frames;
+- never: `windows/2026-12-20-shell` (superseded by profiles) and the old `windows/2026-11-17-fixes`, `-ph-fixes`.
 
 **Changed: the native engine is the default** (`dba1d67`, 2026-12-20).
 - `engine` defaults to `native` (haetty's own `haetty-vt`) in the config, the daemon, `haetty-headless` and the tests;
   `engine = ghostty`, `--engine ghostty` or `HAETTY_ENGINE=ghostty` still selects libghostty-vt. The settings panel marks
-  `ghostty` as the changed value. Both short soaks still run, each naming its engine; `scripts/e2e/soak.sh` and
-  `tools/overnight-soak-linux.sh` default to `native`. Reference frames are unchanged.
+  `ghostty` as the changed value. Both short soaks still run, each naming its engine; `scripts/e2e/soak.sh`,
+  `tools/overnight-soak-linux.sh` and the Windows soak scripts default to `native`. Reference frames are unchanged.
 
 **New: the diff beside the program** (STAGES "PR", design/17; DESIGN §2 changes, approved by the person 2026-12-21, item 21).
 - **Syntax colours** (DF1, `4742026`): `diff-syntax = on | off` (default `off`; settings panel, config, `--diff-syntax`)
@@ -72,17 +47,44 @@ profiles, and the protected-area check (records in `docs/history/`, 2026-12-20 a
 
 **New: the program of a new tab, and shell profiles** (2026-12-20).
 - **`new-tab-program = PROGRAM [ARGS…]`** (`f8e0640`; settings panel, config, `--new-tab-program`) chooses what a new tab
-  and a window's first tab open. Empty is the old behaviour (the login shell; `%COMSPEC%` on Windows). Open, restored and
+  and a window's first tab open. Empty is the platform's default: the login shell on Linux and macOS as before, Windows
+  PowerShell on Windows (below). Open, restored and
   reattached tabs keep their program; a program that is not found opens the default shell and says so. Shell integration
   still injects only into a bash or zsh started without arguments.
 - **Shell profiles** (`1fba4c8`): haetty finds the installed shells (Linux and macOS: the login shell, `/etc/shells`, and
-  common shells on `PATH`; Windows on this version: `cmd` only) and adds `profile.NAME.command`, `.title`, `.hidden` and
+  common shells on `PATH`; Windows: below) and adds `profile.NAME.command`, `.title`, `.hidden` and
   `profile-order` from the config. Ctrl+Shift+1 … Ctrl+Shift+9 (`profile:N`, rebindable) open profile N in a new tab, and
   no longer reach the program in the tab. `new-tab-program` is a list of the profiles in the settings panel.
 
 **New: a port forward from the Hosts screen** (AR4 `48e7f97`, AR4H `4095b9a`; DESIGN §2 change, approved 2026-12-21).
 - `f` on a host row: type a port (or `LOCAL:HOST:REMOTE`), the last row shows the exact `ssh -L …` line, Enter runs it in
   a new tab. haetty adds nothing to the command. The palette action of AR4 is gone again.
+
+**On Windows** (the Windows PC's branches merged on 2026-12-22; records `docs/history/2026-12-20-windows-restore.md`,
+`2026-12-21-windows-profiles.md`, `2026-12-21-windows-df4.md`, `2026-12-20-windows-updrestart.md`,
+`2026-12-22-windows-check.md`).
+- **A restored `cmd` tab gets its Claude Code conversation back** (restore): a shell tab whose `claude` ran in another
+  folder than the tab's own (a `cmd` tab reports no folder; the person's were saved in `System32`) now saves claude's
+  folder, with `restore-claude` on; a restored tab whose conversation is not under its saved folder finds the
+  transcript by its id in Claude Code's project folders (only a transcript's first MiB is read) and opens there with
+  `claude --resume` typed. Tab sets saved by older versions are restored the new way too. Shared code: Linux too.
+- **A stray build never updates itself** (restore): a haetty started from a cargo build under a `target-*` folder or
+  from a `deps` folder is a dev build and offers no update (on Windows one had downloaded 0.11.0 over itself).
+- **Shell profiles on Windows, PowerShell by default** (profiles): the list also finds Windows PowerShell, `pwsh`, Git
+  Bash, each WSL distribution (`wsl.exe -l -q`, one `wsl-NAME` each), MSYS2 and Cygwin; a new tab's default is
+  `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe` with a note; `new-tab-program = cmd.exe` gives the old
+  behaviour, and tabs saved earlier keep their program. It supersedes `windows/2026-12-20-shell`.
+- **The Windows gate on main's code** (check): the forward and Hosts tests expect `-F` when the test environment sets
+  it, the relay tests' daemons get pipes of their own (on Linux their socket paths stay as before, `01977c8`, so a
+  32-character `HAETTY_TEST_TMP` still fits), two e2e script variables are renamed, `haetty-update` builds alone on
+  Windows, and `test-guard.ps1` drops the variables of the haetty tab a run starts from. `ssh.ps1 -Window` checks the
+  Hosts screen's `f` through a test sshd.
+- **DF1 to DF3 in a window** (DF4): `diff.ps1` with the five views and `diff-syntax = on`, the new `diff-dock.ps1`;
+  the 12 Windows reference frames of D1, DF1, DF2 and AR4H are in the tree (`616739b`, protected area, approved by the
+  person on 2026-12-22).
+- **The update that rolled back** (updrestart): a daemon test for its cause, a reporter kept after its client is
+  dropped; the fix, `068e3b3`, is in 0.11.0. From 0.10.0 on Windows: choose "Later", close every window, wait 10 s,
+  start again.
 
 **Build and tools** (no change in behaviour).
 - `haetty-json` is a crate of its own, re-exported by `haetty-cc`; `haetty-update` no longer builds `haetty-cc` (AR1,
@@ -97,21 +99,27 @@ profiles, and the protected-area check (records in `docs/history/`, 2026-12-20 a
   OpenCode (`docs/upstream/agent-programs-2026-12.md`, design/18); the release rule of this version (SELF-HOSTING
   "Releases", RULES #177) and the 1.0.0 criteria draft (`docs/history/2026-12-22-1.0.0-criteria-draft.md`).
 
-**Windows: verified:** nothing new since 0.11.0. No Windows branch was merged after it; every change above was built for
-`x86_64-pc-windows-gnu` with clippy at 0 warnings in the gate on kramers, and none was run on Windows.
+**Windows: verified** (Windows 11, the Windows PC, 2026-12-22, on the branches as merged; record
+`docs/history/2026-12-22-windows-check.md`):
+- `tools\gate.ps1` on main `4095b9a` found three failing steps, all fixed on `windows/2026-12-22-check`; after the
+  fixes the `haetty-gui` bin passed but for the frames, and `reftest::reference_frames` passed after `616739b`;
+- in a window: `restore-cmd.ps1` 5 of 5 (main 0 of 3), `diff.ps1` 30 passed, `diff-dock.ps1` 16 passed,
+  `newtab-program.ps1` 11 of 11, `profiles.ps1` 9 of 9, `title-save.ps1` 10 of 10, `sidebar.ps1` 21 of 21,
+  `ssh.ps1 -Window` 70 passed;
+- tests: the updrestart daemon test 3 of 3, the relay tests 7 in each of 5 runs, the 43 unit tests of the profiles.
 
 **Windows: unverified:**
-- the native engine as the default on Windows (`tools/overnight-soak.ps1` still names `ghostty` as its default and must
-  pass the engine on); the Windows gate on any commit of this version;
-- DF1 to DF3 on Windows: their frames and `diff.ps1`'s and `diff-dock.ps1`'s runs are on `windows/2026-12-21-df4`,
-  not run; `new-tab-program`, the profile keys and the Hosts screen's `f` with `ssh.exe`;
-- everything 0.11.0 listed as unverified on Windows and that the Windows PC has not run since.
+- a full Windows gate on a commit of this version (the run on `616739b` was stopped for low memory after fmt and the
+  release build passed); the native engine in a Windows soak or a night;
+- `remote-messages.ps1` in a window; DF's remote case through `ssh.exe` to a Linux host; Git Bash in the profile list on
+  a real profile, Ctrl+Shift+digit with the Korean IME, a console window flashing at start (the person's checks); the
+  docked diff and colours with a real mouse at the display's own scale (person-checks 38, 39);
+- everything 0.11.0 listed as unverified on Windows that the Windows PC has not run since.
 
 **Known problems:**
 - *All platforms, new:* a turn interrupted without a Stop event merges with the next one in the "this turn" view (DF3);
   Ctrl+Shift+1 … 9 no longer reach the program in a tab (rebind or unbind `profile:N` with `keybind`).
-- *Windows, new:* shell profiles find `cmd` only and the default is still `%COMSPEC%` until `windows/2026-12-21-profiles`
-  is merged.
+- *Windows, new:* none found by the checks of 2026-12-22.
 - *Carried from 0.11.0:* every known problem listed there, Windows and all platforms, stands; the Windows items fixed on
   the unmerged branches above are not fixed in this version.
 
