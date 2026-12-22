@@ -561,7 +561,8 @@ mod tests {
             assert_eq!(v.key(c, Some(c), 20), Key::Stay);
         }
         assert!(texts(&v)[1].contains("forward a port (PORT or LOCAL:HOST:REMOTE): 8080"), "{:?}", texts(&v)[1]);
-        assert_eq!(v.command_line(), "Enter runs: ssh -L 8080:localhost:8080 pauli (in a new tab)");
+        let config: String = crate::hosts::config_args().iter().map(|a| format!("{a} ")).collect();
+        assert_eq!(v.command_line(), format!("Enter runs: ssh {config}-L 8080:localhost:8080 pauli (in a new tab)"));
         let want = crate::forward::parse("8080").unwrap();
         assert_eq!(v.key("enter", None, 20), Key::Forward { host: "pauli".into(), forward: want });
         assert_eq!(v.command_line(), "Enter runs: ssh pauli", "back to the connection after the run");

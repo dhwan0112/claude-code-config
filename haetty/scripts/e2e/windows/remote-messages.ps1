@@ -108,8 +108,8 @@ try {
     Keys "%1"
 
     $l = Here-Cli @("task", "new", "--title", "local")
-    $f = RCli @("task", "new", "--title", "far", "--repo", "$($S.RemoteHome)\projects\repo")
-    if ($l.rc -eq 0 -and $f.rc -eq 0 -and (Test-Path "$W\home\projects\repo-tasks") -and (Test-Path "$($S.RemoteHome)\projects\repo-tasks")) { Ok "a worker t1 on each machine (fake claudes)" } else { Bad "workers" "$(Show $l) / $(Show $f)" }
+    $farTask = RCli @("task", "new", "--title", "far", "--repo", "$($S.RemoteHome)\projects\repo")
+    if ($l.rc -eq 0 -and $farTask.rc -eq 0 -and (Test-Path "$W\home\projects\repo-tasks") -and (Test-Path "$($S.RemoteHome)\projects\repo-tasks")) { Ok "a worker t1 on each machine (fake claudes)" } else { Bad "workers" "$(Show $l) / $(Show $farTask)" }
     $near = $null; $far = $null
     [void](Wait-Until { $script:near = Worker-Of (Sessions) "t1-local"; $script:far = Worker-Of (Remote-Sessions) "t1-far"; $script:near -and $script:far } 15000)
     if (-not $near -or -not $far) { throw "the worker sessions: near $($null -ne $near), far $($null -ne $far)" }

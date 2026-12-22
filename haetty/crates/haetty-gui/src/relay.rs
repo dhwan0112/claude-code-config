@@ -248,7 +248,8 @@ mod tests {
 
     fn daemon(dir: &std::path::Path, name: &str, peer: &'static str) -> Endpoint {
         use haetty_cc::msg::Mode;
-        let sub = dir.join(name);
+        let test = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let sub = dir.join(format!("{test}-{name}"));
         std::fs::create_dir_all(&sub).unwrap();
         let ep = Endpoint(haetty_testkit::platform::endpoint_path(&sub));
         let cfg = haetty_daemon::Config {
