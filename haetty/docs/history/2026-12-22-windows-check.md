@@ -38,21 +38,33 @@ Windows behaviour of haetty; each is fixed here except the frames:
 | `check-e2e-counters`: `$p` (`dispatch.ps1`) and `$f` (`remote-messages.ps1`) at script scope | renamed | `e552324` |
 | `cargo test -p haetty-update` alone: E0432 `CreateFileW` (AR1 took away the `Win32_Security` that `haetty-cc` brought) | the feature in `haetty-update`'s windows-sys | `58792dc` |
 | `sidebar.ps1` 17 passed, 4 failed (passed 21 of 21 on 2026-12-17): a run started from a Claude Code inside a stable haetty tab inherits `HAETTY_PROXIED` and friends, and the dev proxy skips `--settings` | `Initialize-HaettyGuard` clears them; 21 of 21 after | `351ac8d` |
-| `reftest::reference_frames`: 12 Windows frames owed (below) | not committed: protected area | |
+| `reftest::reference_frames`: 12 Windows frames owed (below) | recorded; committed after the person's approval | `616739b` |
 | AR4's `f` on the Hosts screen had no Windows e2e | `ssh.ps1 -Window` step, `Start-TestSshd -LocalForward`; run in a window on this branch's build: 70 passed, 0 failed (ssh got `-F`, `-L <lp>:127.0.0.1:<rp>`, `test-a`; a page through the forward) | `7d73e4e` |
 
 After the fixes, on this branch: the `haetty-gui` bin 508 passed, 1 failed (frames); with the frames of scratch,
 every one identical. Clippy (`--workspace --all-targets`, Windows) and fmt clean.
 
-## The Windows reference frames (protected: recorded, not committed)
+## The Windows reference frames (protected: recorded, then committed on approval)
 
 Recorded with `HAETTY_UPDATE_REFERENCE=1` and `HAETTY_REFERENCE_DIR` on a copy of `tests/reference` outside the
 repository, then checked with the copy (70 frames identical). Exactly these 12 differ from the tree:
 `workers-held` (D1), `hosts-overlay` and `hosts-ts-row` (AR4H's keys line, 649 pixels each, as on Linux),
 `diff-syntax-haetty-classic`, `-ibm-5153-cga`, `-ibm-5153-cga-black` (DF1), `diff-dock`, `-stacked`, `-narrow`,
 `-haetty-classic`, `-ibm-5153-cga`, `-ibm-5153-cga-black` (DF2). Against the Linux frames, cell by cell (ink and
-background per 10x20 cell): 0 cells differ in each of the 12. They wait for the person's approval phrase for a
-commit of their own (CLAUDE.md, protected areas); the Windows PC can record them again in a minute.
+background per 10x20 cell): 0 cells differ in each of the 12. They waited for the person's approval phrase for a
+commit of their own (CLAUDE.md, protected areas); see the next section.
+
+### Committed after the person's approval (2026-12-22)
+
+The person approved the 12 frames ("승인", then "Windows 기준 화면 12장의 커밋을 승인합니다. 범위는 ... 그 12장뿐입니다").
+Before the commit: the copy outside the tree differed from `crates/haetty-gui/tests/reference` in exactly these 12
+files (`diff -rq`, nothing else), and each still differed from its Linux frame in 0 cells. Commit `616739b`
+(protected area, approved), the 12 files only. After it: `reftest::reference_frames` 1 passed, 0 failed (47 s run).
+`tools\gate.ps1` on `616739b`: **stopped, not finished**. Claude Code ended it after fmt and the Windows release build
+(both passed), while it built the native-only target, because the PC was low on memory (4.8 GB of 31 GB free
+afterwards, the desk in use). Not run again: the commit changes no code, and the only test that reads the frames
+passed; the gate's earlier findings on this branch are in the table above. A full gate on this tip is left for the
+Windows PC's next idle run.
 
 ## Each branch
 
@@ -86,7 +98,7 @@ commit of their own (CLAUDE.md, protected areas); the Windows PC can record them
 
 ## For the person
 
-1. Approve, or not, the 12 Windows frames above (a commit `protected area, approved (...)` of their own).
+1. Done: the 12 frames were approved and committed (`616739b`).
 2. `remote-messages.ps1` once at an idle desktop, or let the Windows PC's next session run it.
 3. DF: the docked panel and the syntax colours with a real mouse at the display's own scale (person-checks 38, 39).
 4. Profiles: Ctrl+Shift+digit with the Korean IME on; whether a console window flashes at start and on the settings
