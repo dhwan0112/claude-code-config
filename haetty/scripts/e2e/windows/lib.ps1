@@ -165,6 +165,8 @@ while (`$true) { `$k = [Console]::ReadKey(`$true); [IO.File]::AppendAllText('$w\
 
 function Fake-Claude([string]$W) { ,@("$W\bin\claude.exe", @()) }
 
+function Cmd-Tab-Args { @("--new-tab-program", "cmd.exe") }
+
 function Engine-Args { if ($env:HAETTY_E2E_ENGINE) { @("--engine", $env:HAETTY_E2E_ENGINE) } else { @() } }
 
 function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string[]]$Extra = @()) {

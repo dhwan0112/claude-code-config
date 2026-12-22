@@ -36,6 +36,7 @@ pub trait Facts {
     fn is_file(&self, path: &str) -> bool;
     fn canonical(&self, path: &str) -> Option<String>;
     fn which(&self, name: &str) -> Option<String>;
+    fn run(&self, program: &str, args: &[&str], limit: Duration) -> Option<Vec<u8>>;
 }
 
 pub const COMMON: [&str; 10] = ["bash", "zsh", "fish", "nu", "pwsh", "dash", "ksh", "tcsh", "xonsh", "elvish"];
@@ -82,14 +83,23 @@ pub fn detect(os: Os, facts: &dyn Facts) -> Vec<Found> {
                 let name = unique_name(&f.name, &all);
                 all.push(Found { name, ..f });
             }
+            mark_windows_default(&mut all, facts);
             all
         }
     }
 }
 
+fn mark_windows_default(all: &mut [Found], facts: &dyn Facts) {
+    let powershell = facts.which(crate::newtab::WINDOWS_POWERSHELL).is_some()
+        && all.iter().any(|f| f.name == crate::shells_windows::POWERSHELL);
+    for f in all.iter_mut() {
+        f.default = if powershell { f.name == crate::shells_windows::POWERSHELL } else { f.name == "cmd" };
+    }
+}
+
 fn windows_cmd(facts: &dyn Facts) -> Found {
     let comspec = facts.env("COMSPEC").filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "cmd.exe".into());
-    Found { name: "cmd".into(), title: "Command Prompt".into(), shell: Shell::new(comspec), default: true }
+    Found { name: "cmd".into(), title: "Command Prompt".into(), shell: Shell::new(comspec), default: false }
 }
 
 fn unix_shells(facts: &dyn Facts) -> Vec<Found> {
@@ -139,23 +149,69 @@ impl Facts for System {
     }
 
     fn canonical(&self, path: &str) -> Option<String> {
-        std::fs::canonicalize(path).ok().map(|p| p.to_string_lossy().into_owned())
+        std::fs::canonicalize(path).ok().map(|p| strip_verbatim(&p.to_string_lossy()))
     }
 
     fn which(&self, name: &str) -> Option<String> {
         let path = std::env::var_os("PATH")?;
+        let extensions: &[&str] = if cfg!(windows) { &["exe", "cmd", "bat"] } else { &[] };
         std::env::split_paths(&path).find_map(|dir| {
             let plain = dir.join(name);
             let found = if plain.is_file() {
                 Some(plain)
-            } else if cfg!(windows) {
-                let exe = dir.join(format!("{name}.exe"));
-                exe.is_file().then_some(exe)
             } else {
-                None
+                extensions.iter().map(|e| dir.join(format!("{name}.{e}"))).find(|p| p.is_file())
             };
             found.map(|p| p.to_string_lossy().into_owned())
         })
+    }
+
+    fn run(&self, program: &str, args: &[&str], limit: Duration) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let mut command = std::process::Command::new(program);
+        command
+            .args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        crate::hosts::without_console_window(&mut command);
+        let started = Instant::now();
+        let mut child = command.spawn().ok()?;
+        let out = child.stdout.take()?;
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = vec![];
+            let _ = out.take(RUN_OUTPUT_MAX).read_to_end(&mut bytes);
+            let _ = tx.send(bytes);
+        });
+        let Ok(bytes) = rx.recv_timeout(limit) else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        };
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return status.success().then_some(bytes),
+                Ok(None) if started.elapsed() < limit => std::thread::sleep(Duration::from_millis(10)),
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return None;
+                }
+            }
+        }
+    }
+}
+
+const RUN_OUTPUT_MAX: u64 = 1 << 20;
+
+pub fn strip_verbatim(path: &str) -> String {
+    if let Some(rest) = path.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = path.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        path.to_string()
     }
 }
 
@@ -248,6 +304,9 @@ mod tests {
         }
         fn which(&self, name: &str) -> Option<String> {
             self.path.iter().find(|(n, _)| *n == name).map(|(_, p)| p.to_string())
+        }
+        fn run(&self, _: &str, _: &[&str], _: Duration) -> Option<Vec<u8>> {
+            None
         }
     }
 
@@ -346,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn windows_lists_cmd_from_comspec_and_the_hook_adds_nothing_on_main() {
+    fn windows_lists_cmd_from_comspec_and_nothing_else_on_a_bare_pc() {
         let mut f = Fake::default();
         f.env.insert("COMSPEC", r"C:\Windows\System32\cmd.exe");
         let found = detect(Os::Windows, &f);
@@ -363,6 +422,38 @@ mod tests {
         assert_eq!(detect(Os::Windows, &f)[0].shell, Shell::new("cmd.exe"));
         f.env.insert("COMSPEC", "  ");
         assert_eq!(detect(Os::Windows, &f)[0].shell, Shell::new("cmd.exe"), "a blank COMSPEC is none");
+    }
+
+    #[test]
+    fn verbatim_prefixes_are_stripped_so_one_file_is_one_profile() {
+        assert_eq!(strip_verbatim(r"\\?\C:\Windows\System32\cmd.exe"), r"C:\Windows\System32\cmd.exe");
+        assert_eq!(strip_verbatim(r"\\?\UNC\host\share\sh.exe"), r"\\host\share\sh.exe");
+        assert_eq!(strip_verbatim("/usr/bin/zsh"), "/usr/bin/zsh");
+        assert_eq!(strip_verbatim(r"C:\a"), r"C:\a");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_returns_the_output_of_a_command_that_succeeds_and_nothing_else() {
+        let limit = Duration::from_millis(300);
+        assert_eq!(System.run("echo", &["hi"], Duration::from_secs(10)), Some(b"hi\n".to_vec()));
+        assert_eq!(System.run("false", &[], Duration::from_secs(10)), None);
+        assert_eq!(System.run("haetty-no-such-program", &[], limit), None);
+        let started = Instant::now();
+        assert_eq!(System.run("sleep", &["30"], limit), None);
+        assert!(started.elapsed() < Duration::from_secs(10), "a command that does not end is killed at the limit");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn run_returns_the_output_of_a_command_that_succeeds_and_nothing_else() {
+        let limit = Duration::from_millis(500);
+        assert_eq!(System.run("cmd", &["/c", "echo hi"], Duration::from_secs(10)), Some(b"hi\r\n".to_vec()));
+        assert_eq!(System.run("cmd", &["/c", "exit 3"], Duration::from_secs(10)), None);
+        assert_eq!(System.run("haetty-no-such-program", &[], limit), None);
+        let started = Instant::now();
+        assert_eq!(System.run("ping", &["-n", "30", "127.0.0.1"], limit), None);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

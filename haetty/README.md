@@ -44,8 +44,8 @@ haetty hook EVENT        (run by Claude Code)
 haetty statusline        (run by Claude Code)
 ```
 
-- `haetty` runs your shell (`$SHELL`, else `/bin/sh`; Windows `%COMSPEC%`,
-  else `cmd.exe`); `haetty claude` runs a program directly. `haetty gui ...`
+- `haetty` runs your shell (`$SHELL`, else `/bin/sh`; Windows: Windows PowerShell,
+  `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
   `events`, `screen`, `install-desktop`, `completions`, `hook`, `statusline` are subcommands, and `run` and
@@ -158,7 +158,7 @@ everywhere.
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
 the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
-`$SHELL`; on Windows `%COMSPEC%`; a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
+`$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
 in the active tab's folder. The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
 says so. `new-tab-program` can also be the name of a shell profile (below). Tab names: your own (Ctrl+Shift+R;
@@ -173,8 +173,9 @@ Application shortcuts use Ctrl+Shift (plus Ctrl+Tab, Alt+digit and Ctrl+, for th
 settings); plain Ctrl+letter keys go to the program.
 
 Shell profiles: haetty looks for the shells installed on the machine (Linux and macOS: your login shell, `/etc/shells`, and bash, zsh, fish,
-nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`; more Windows shells are found by the
-Windows build) when it starts and when the settings screen opens, and lists them with the profiles you write in the config file. Settings, Terminal,
+nu, pwsh, dash, ksh, tcsh, xonsh and elvish on `PATH`, each file once; Windows: `cmd`, Windows PowerShell, `pwsh` when installed, Git Bash, each WSL distribution
+(`wsl.exe -l -q`, never `docker-desktop`), MSYS2 (`C:\msys64`) and Cygwin (`C:\cygwin64`); the default is marked, on Windows
+PowerShell) when it starts and when the settings screen opens, and lists them with the profiles you write in the config file. Settings, Terminal,
 `new-tab-program` picks one from the list (typing a program stays possible). Ctrl+Shift+1 … Ctrl+Shift+9 open the first nine profiles
 in a new tab; the order is: `profile-order` names first, then your written profiles in file order, then the found ones. A number without a profile
 only shows a hint.

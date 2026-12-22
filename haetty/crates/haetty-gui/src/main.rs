@@ -86,6 +86,7 @@ pub struct Options {
     pub command: CommandSpec,
     pub explicit_program: bool,
     pub first_hint: Option<String>,
+    pub default_note: Option<String>,
     pub config: config::Config,
     pub theme: haetty_core::theme::Theme,
     pub settings: Vec<(String, String)>,
@@ -94,8 +95,9 @@ pub struct Options {
     pub ssh: Option<(String, bool)>,
 }
 
-fn default_shell() -> CommandSpec {
-    CommandSpec::new(newtab::this_platform_default().program)
+fn default_shell() -> (CommandSpec, Option<String>) {
+    let (shell, note) = newtab::this_platform_default();
+    (CommandSpec::new(shell.program).args(shell.args), note)
 }
 
 pub const SUBCOMMANDS: &[&str] = &[
@@ -432,14 +434,17 @@ fn ssh_window(host: &str, claude: bool) -> Result<Command, String> {
     let mut o = parse_args(Vec::<String>::new())?;
     o.ssh = Some((host.to_string(), claude));
     o.explicit_program = true;
+    o.default_note = None;
     Ok(Command::Gui(Box::new(o)))
 }
 
 fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String> {
+    let (command, default_note) = default_shell();
     let mut o = Options {
         cols: 120,
         rows: 36,
-        command: default_shell(),
+        command,
+        default_note,
         explicit_program: false,
         first_hint: None,
         config: config::Config::default(),
@@ -504,6 +509,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     if let Some((prog, rest)) = program.split_first() {
         o.command = CommandSpec::new(prog).args(rest);
         o.explicit_program = true;
+        o.default_note = None;
     }
     o.cols = o.cols.max(2);
     o.rows = o.rows.max(1);
@@ -1014,6 +1020,10 @@ fn main() {
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);
+            if let Some(note) = o.default_note.take().filter(|_| o.config.new_tab_words().is_empty()) {
+                log::warn!("{note}");
+                o.first_hint = o.first_hint.take().or(Some(note));
+            }
             if let Some((host, claude)) = o.ssh.take() {
                 let remote = hosts::resolve(&host).is_some_and(|r| r.remote_command);
                 let args = hosts::connect_args(&host, &o.config.ssh_host(&host), claude, remote);
