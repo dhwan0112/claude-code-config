@@ -1,5 +1,11 @@
-param([switch]$NoTest)
+param([switch]$NoTest, [switch]$Light, [ValidateRange(1, 64)][int]$Jobs = 2)
 $ErrorActionPreference = "Stop"
+if ($Light) {
+    (Get-Process -Id $PID).PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
+    $env:CARGO_BUILD_JOBS = "$Jobs"
+    $env:RUST_TEST_THREADS = "$Jobs"
+    Write-Host "gate: light: below-normal priority (inherited by cargo, rustc, the linker and the tests), $Jobs cargo jobs, $Jobs test threads; the same steps and criteria"
+}
 . (Join-Path $PSScriptRoot "windows-env.ps1")
 . (Join-Path $PSScriptRoot "heavy.ps1")
 if (-not $env:HAETTY_TEST_TMP) { $env:HAETTY_TEST_TMP = Join-Path $env:PUBLIC "haetty-test" }
