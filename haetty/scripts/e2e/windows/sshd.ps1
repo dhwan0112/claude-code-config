@@ -301,7 +301,7 @@ function Start-TestSshdListener($Sshd) {
     $listen = @($cfg | Where-Object { $_ -match '^listenaddress ' })
     if ($listen.Count -ne 1 -or $listen[0] -ne "listenaddress 127.0.0.1:$($Sshd.Port)") { throw "sshd.ps1: refusing: sshd would listen on [$($listen -join '; ')], not on 127.0.0.1:$($Sshd.Port) alone" }
     $must = "passwordauthentication no", "kbdinteractiveauthentication no", "pubkeyauthentication yes", "permituserrc no", "permituserenvironment no",
-        "allowtcpforwarding no", "allowagentforwarding no", "allowstreamlocalforwarding no", "x11forwarding no", "gatewayports no", "permittunnel no", "strictmodes yes",
+        "allowtcpforwarding $(if ($Sshd.LocalForward) { 'local' } else { 'no' })", "allowagentforwarding no", "allowstreamlocalforwarding no", "x11forwarding no", "gatewayports no", "permittunnel no", "strictmodes yes",
         "authorizedkeysfile $(ConvertTo-TestSshdPosix $Sshd.AuthorizedKeys)"
     $missing = @($must | Where-Object { $cfg -cnotcontains $_ })
     $extra = @($cfg | Where-Object { $_ -match '^(acceptenv|subsystem) ' })
@@ -377,7 +377,7 @@ function Get-TestSshdFreePort {
 }
 
 function Start-TestSshd {
-    param([Parameter(Mandatory = $true)][string]$Dir, [string]$HostAlias = "test-a", [string]$Passphrase = "", [hashtable]$RemoteEnv = @{}, [switch]$AskHostKey, [string]$GitRoot = "")
+    param([Parameter(Mandatory = $true)][string]$Dir, [string]$HostAlias = "test-a", [string]$Passphrase = "", [hashtable]$RemoteEnv = @{}, [switch]$AskHostKey, [switch]$LocalForward, [string]$GitRoot = "")
     $tools = Get-TestSshdTools $GitRoot
     if (-not $tools) { throw "sshd.ps1: no Git for Windows sshd.exe (<Git>\usr\bin\sshd.exe)" }
     Assert-HaettyPath $Dir
@@ -401,7 +401,7 @@ function Start-TestSshd {
         if ($k -notmatch '^[A-Za-z_][A-Za-z0-9_]*$' -or $remote[$k] -match '["\r\n]') { throw "sshd.ps1: SetEnv cannot carry $k" }
     }
     $S = [pscustomobject]@{
-        Dir = $Dir; Port = 0; HostAlias = $HostAlias; User = ""; Tools = $tools
+        Dir = $Dir; Port = 0; HostAlias = $HostAlias; User = ""; Tools = $tools; LocalForward = [bool]$LocalForward
         Config = "$Dir\ssh_config"; ProbeConfig = "$Dir\ssh_config_probe"; KnownHosts = "$Dir\known_hosts"; ProbeKnownHosts = "$Dir\known_hosts_probe"; GlobalKnownHosts = "$Dir\known_hosts_global"
         UserKey = "$keys\user"; LockedKey = $(if ($Passphrase) { "$keys\locked" } else { $null }); HostKey = "$keys\host"; AuthorizedKeys = "$keys\authorized_keys"
         ServerConfig = "$Dir\sshd_config"; Log = "$Dir\sshd.log"; ProbeScript = "$Dir\probe.sh"
@@ -435,14 +435,14 @@ function Start-TestSshd {
                 "Port $($S.Port)", "AddressFamily inet", "ListenAddress 127.0.0.1", "HostKey $(ConvertTo-TestSshdPosix $S.HostKey)",
                 "PidFile $(ConvertTo-TestSshdPosix "$Dir\sshd.pid")", "AuthorizedKeysFile $(ConvertTo-TestSshdPosix $S.AuthorizedKeys)",
                 "PubkeyAuthentication yes", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitUserRC no", "PermitUserEnvironment no",
-                "AllowTcpForwarding no", "AllowAgentForwarding no", "AllowStreamLocalForwarding no", "X11Forwarding no", "PermitTunnel no", "GatewayPorts no",
+                "AllowTcpForwarding $(if ($LocalForward) { 'local' } else { 'no' })", "AllowAgentForwarding no", "AllowStreamLocalForwarding no", "X11Forwarding no", "PermitTunnel no", "GatewayPorts no",
                 "PrintMotd no", "LogLevel VERBOSE", $setenv
             )
             [IO.File]::WriteAllText($S.ServerConfig, ($lines -join "`n") + "`n")
             if (Start-TestSshdListener $S) { break }
             if ($try -ge 5) { throw "sshd.ps1: five ports in a row were taken" }
         }
-        $S.Evidence += "sshd -T before the start: listenaddress 127.0.0.1:$($S.Port) and no other; strictmodes yes; no password login, no forwarding (TCP, agent, stream-local, X11, tunnel, gateway ports), no user rc, no user environment file, no subsystem, no AcceptEnv; SetEnv as parsed is what was written ($($remote.Count) values)"
+        $S.Evidence += "sshd -T before the start: listenaddress 127.0.0.1:$($S.Port) and no other; strictmodes yes; no password login, $(if ($LocalForward) { 'TCP forwarding local only (-L), no other forwarding (agent, stream-local, X11, tunnel, gateway ports)' } else { 'no forwarding (TCP, agent, stream-local, X11, tunnel, gateway ports)' }), no user rc, no user environment file, no subsystem, no AcceptEnv; SetEnv as parsed is what was written ($($remote.Count) values)"
         $hostPub = (Get-Content -LiteralPath "$($S.HostKey).pub" -Raw).Trim() -split ' '
         $known = "[127.0.0.1]:$($S.Port) $($hostPub[0]) $($hostPub[1])`n"
         [IO.File]::WriteAllText($S.ProbeKnownHosts, $known)
