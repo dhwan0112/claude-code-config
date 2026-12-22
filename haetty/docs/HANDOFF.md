@@ -79,7 +79,8 @@ Stages:
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed; run on Windows 2026-12-22: passes what runs without a person); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - 2026-12-22 check (`windows/2026-12-22-check`, record `history/2026-12-22-windows-check.md`): main's Windows gate fixed; restore, DF4, profiles, updrestart pass and wait for a merge; 12 Windows frames wait for the approval phrase.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
