@@ -26,6 +26,7 @@ $items = @(
     @{ name = "orchestrator"; script = "orchestrator.ps1"; args = @("-Exe", $exe) },
     @{ name = "settings"; script = "settings.ps1"; args = @("-Exe", $exe) },
     @{ name = "diff"; script = "diff.ps1"; args = @("-Exe", $exe) },
+    @{ name = "diff-dock"; script = "diff-dock.ps1"; args = @("-Exe", $exe) },
     @{ name = "sidebar"; script = "sidebar.ps1"; args = @("-Exe", $exe) },
     @{ name = "coordinator"; script = "coordinator.ps1"; args = @("-Exe", $exe) },
     @{ name = "select"; script = "select.ps1"; args = @("-Exe", $exe) },
