@@ -69,6 +69,7 @@ mod app_sidebar;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
+const CLAUDE_FOLDER_TRIES: u64 = 1 << 20;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum CloseVia {
@@ -139,6 +140,7 @@ struct Tab {
     size: GridSize,
     integrated: bool,
     claude: Option<Arc<ClaudeInfo>>,
+    claude_folder: Option<(String, u64, Option<String>)>,
     custom_name: Option<String>,
     git_name: Option<String>,
     git_read: Option<(String, Instant)>,
@@ -182,6 +184,7 @@ impl Tab {
             size,
             integrated,
             claude: None,
+            claude_folder: None,
             custom_name,
             git_name: None,
             git_read: None,
@@ -223,6 +226,31 @@ impl Tab {
         let read = if self.remote.is_some() { osc7_remote_folder } else { osc7_path };
         let pwd = self.snap.as_ref().map(|s| read(&s.pwd)).filter(|p| !p.is_empty());
         pwd.or_else(|| self.spec.cwd.clone())
+    }
+
+    fn learn_claude_folder(&mut self) {
+        let Some(c) = self.claude.as_deref() else { return };
+        if self.remote.is_some() || c.transcript.is_empty() || haetty_cc::settings::is_claude(&self.spec.program) {
+            return;
+        }
+        let path = std::path::Path::new(&c.transcript);
+        let len = std::fs::metadata(path).map_or(0, |m| m.len());
+        let settled = |(t, n, f): &(String, u64, Option<String>)| {
+            *t == c.transcript && (f.is_some() || *n == len || *n > CLAUDE_FOLDER_TRIES)
+        };
+        if self.claude_folder.as_ref().is_some_and(settled) {
+            return;
+        }
+        let found = haetty_cc::resume::transcript_folder(path);
+        self.claude_folder = Some((c.transcript.clone(), len, found));
+    }
+
+    fn saved_folder(&self) -> String {
+        let transcript = self.claude.as_ref().map(|c| c.transcript.as_str());
+        match &self.claude_folder {
+            Some((t, _, Some(folder))) if Some(t.as_str()) == transcript => folder.clone(),
+            _ => self.place().unwrap_or_default(),
+        }
     }
 
     fn refresh_git(&mut self) -> bool {
@@ -1202,21 +1230,25 @@ impl Win {
                 continue;
             }
             let mut args = t.args.clone();
+            let mut cwd = t.cwd.clone();
             let mut resume_in_shell: Option<String> = None;
             let claude_tab = haetty_cc::settings::is_claude(&t.program);
             if !claude_tab
                 && !t.claude_session.is_empty()
                 && self.restore_claude
                 && haetty_cc::resume::valid_id(&t.claude_session)
-                && haetty_cc::resume::transcript_exists(&t.cwd, &t.claude_session)
                 && !live.iter().any(|s| s.state == SessionState::Running && s.claude_session == t.claude_session)
                 && !self.tabs.iter().any(|x| {
                     x.exited.is_none() && x.claude.as_ref().is_some_and(|c| c.claude_session == t.claude_session)
                 })
             {
-                let saved = if self.restore_claude_args { t.claude_args.as_slice() } else { &[] };
-                let shell = haetty_cc::launch::LineShell::of(&t.program);
-                resume_in_shell = Some(haetty_cc::launch::resume_line_for(shell, saved, &t.claude_session));
+                let projects = crate::convos::projects_dir();
+                if let Some((folder, line)) =
+                    projects.and_then(|p| tabsets::shell_resume(t, &p, self.restore_claude_args))
+                {
+                    cwd = folder;
+                    resume_in_shell = Some(line);
+                }
             }
             if claude_tab && !t.claude_session.is_empty() {
                 let id = t.claude_session.as_str();
@@ -1245,7 +1277,7 @@ impl Win {
             let spec = TabSpec {
                 program: t.program.clone(),
                 args,
-                cwd: (!t.cwd.is_empty()).then(|| t.cwd.clone()),
+                cwd: (!cwd.is_empty()).then_some(cwd),
                 name: (!t.name.is_empty()).then(|| t.name.clone()),
                 custom: t.custom && !t.name.is_empty(),
                 once: vec![],
@@ -1282,7 +1314,7 @@ impl Win {
                     n
                 }
             }),
-            cwd: t.place().unwrap_or_default(),
+            cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
             args: haetty_cc::resume::without_resume(&t.spec.args),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
@@ -2268,6 +2300,7 @@ impl Win {
             );
             let arrived = edit_arrived(self.tabs[i].claude.as_deref(), claude.as_deref());
             self.tabs[i].claude = claude;
+            self.tabs[i].learn_claude_folder();
             self.tabs[i].log_at = None;
             self.attention_changed(i, before);
             if let Some(path) = arrived.filter(|_| i == self.active) {

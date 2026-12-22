@@ -64,18 +64,28 @@ pub fn active(link: &Path) -> Option<String> {
     Some(name)
 }
 
+fn cargo_build(parts: &[String]) -> bool {
+    let dirs = &parts[..parts.len().saturating_sub(1)];
+    let build = |p: &String| {
+        matches!(p.as_str(), "debug" | "release" | "dist") || p.contains("-unknown-") || p.contains("-pc-")
+    };
+    dirs.iter().enumerate().any(|(i, p)| (p == "target" || p.starts_with("target-")) && dirs[i + 1..].iter().any(build))
+}
+
+fn cargo_deps_copy(exe: &Path) -> bool {
+    let in_deps = exe.parent().and_then(Path::file_name).is_some_and(|n| n == "deps");
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let hashed = stem.rsplit_once('-').is_some_and(|(_, h)| h.len() == 16 && h.bytes().all(|b| b.is_ascii_hexdigit()));
+    in_deps && hashed
+}
+
 pub fn detect(exe: &Path, instance: &str) -> Form {
     if !instance.is_empty() {
         return Form::Dev(format!("the {instance} instance"));
     }
     let exe = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
     let parts: Vec<String> = exe.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    if parts.windows(2).any(|w| {
-        w[0] == "target"
-            && (matches!(w[1].as_str(), "debug" | "release" | "dist")
-                || w[1].contains("-unknown-")
-                || w[1].contains("-pc-"))
-    }) {
+    if cargo_build(&parts) || cargo_deps_copy(&exe) {
         return Form::Dev("a cargo build".into());
     }
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -620,6 +630,38 @@ mod version_tests {
         std::os::unix::fs::symlink(target, link).unwrap();
         #[cfg(windows)]
         junction::create(target, link).unwrap();
+    }
+
+    #[test]
+    fn a_cargo_artifact_in_any_target_folder_or_in_deps_is_a_dev_build() {
+        let dir = haetty_testkit::run_dir("layout-cargo");
+        let at = |rel: &str| {
+            let p = dir.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, b"x").unwrap();
+            p
+        };
+        let (name, ext) = (exe_name(), if cfg!(windows) { ".exe" } else { "" });
+        for rel in [
+            format!("target-win/stable-install/x86_64-pc-windows-gnu/dist/deps/haetty-1221ca881bb7652d{ext}"),
+            format!("target-win/stable-install/x86_64-pc-windows-gnu/dist/{name}"),
+            format!("target-native/release/{name}"),
+            format!("target/release/{name}"),
+            format!("out/deps/haetty-0123456789abcdef{ext}"),
+        ] {
+            assert!(matches!(detect(&at(&rel), ""), Form::Dev(_)), "{rel}");
+        }
+        for rel in [
+            format!("single/{name}"),
+            format!("targets/release/{name}"),
+            format!("target-win/{name}"),
+            format!("deps/{name}"),
+            format!("deps/haetty-0.11.0{ext}"),
+        ] {
+            let exe = at(&rel);
+            assert_eq!(detect(&exe, ""), Form::Single { exe: std::fs::canonicalize(&exe).unwrap() }, "{rel}");
+        }
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     #[test]

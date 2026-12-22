@@ -197,11 +197,13 @@ The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a 
 
 ### `crates/haetty-cc/src/resume.rs`
 
-Reopening a Claude Code conversation in a restored tab: `--resume ID` when Claude Code still has its transcript (after ccx's savetabs.sh). Only the file's existence is checked; it is never read.
+Reopening a Claude Code conversation in a restored tab: `--resume ID` when Claude Code still has its transcript (after ccx's savetabs.sh). Only the file's existence is checked, except where claude's folder is not known (below): then only the `cwd` fields at the start of the transcript are read, nothing else.
 
 - `claude_dir`: `CLAUDE_CONFIG_DIR`, else `~/.claude`. On Windows it is `crate::toolset::Places::of`'s folder; on Unix `CLAUDE_CONFIG_DIR`, else `HOME`'s (or without one `USERPROFILE`'s) `.claude`, an empty home value taken as given.
 - `project_key`: Claude Code's project folder name; every character that is not ASCII alphanumeric becomes `-`.
 - `transcript_path`: `<claude dir>/projects/<project key of cwd>/<id>.jsonl`; `None` for an id that is not a session id, or with no home folder.
+- `transcript_folder`: the folder a transcript's conversation ran in: the first `cwd` in its first 8 MiB (lines over 1 MiB skipped) whose `project_key` is the transcript's project folder name and that is a folder now. `None` for a file that is not `<...>/projects/<key>/<name>.jsonl`.
+- `folder_in(projects, saved, id)`: the saved folder when the transcript is under its key, else the `transcript_folder` of `<id>.jsonl` in any project folder (a shell tab such as `cmd.exe` that sends no OSC 7 saved where it started, not where its `claude` ran; 2026-12-20).
 - `resume_args`: the saved arguments without an earlier resume or continue request, plus `--resume ID`. `without_resume` drops those requests (and the value of one that has a value).
 
 ### `crates/haetty-cc/src/settings.rs`

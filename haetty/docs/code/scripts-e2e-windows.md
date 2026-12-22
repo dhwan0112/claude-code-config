@@ -193,7 +193,7 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File lessons.ps1 -Exe C:
 Dot-sourced by the Windows e2e scripts. Provides an isolated dev instance of haetty (own pipe, state, config, log) in a test run directory (`test-guard.ps1`), a fake `claude`, key input, pointer input and checks.
 
 - Required: `$Exe` (haetty.exe). The daemon is stopped by the PID `status --json` reports, never by name.
-- The fake `claude` is `powershell.exe` copied as `claude.exe` (Claude Code's integration applies to programs of that name); it logs its folder and arguments and records every key it reads. `Fake-Claude` gives it as (program, args).
+- The fake `claude` is `powershell.exe` copied as `claude.exe` (Claude Code's integration applies to programs of that name); it logs its folder and arguments to the run's `claude-starts.log` (one append per start, tried again for up to a second while another fake holds the file: two tabs restored together start theirs about 80 ms apart, and a lost append looked like a conversation that was not resumed) and records every key it reads. `Fake-Claude` gives it as (program, args).
 - This file is dot-sourced: `exit` here would not stop the calling script, so it `throw`s. A caller that already holds a heavy slot needs no `heavy.ps1`; otherwise at most two heavy jobs run, Linux and Windows together (`tools/heavy.ps1`).
 - Idle rule: `$script:MinIdle = 120` seconds without input (else SKIP, exit 77); the scripts stop for good (window and daemon closed, exit 2) the moment the haetty window is not in the foreground.
 - Focus diagnostics (stage W1): `Focus-Diag` writes one line to the host, never to captured output: who runs the script (integrity, session, window station, desktop), the foreground window (process, integrity, window class, never its title), whether the screen is locked, the input desktop, idle time, foreground lock timeout, display idle timeout. It only reads. `Front` prints `DIAG SetForegroundWindow tries (result/error)` when ten tries fail.
@@ -375,6 +375,27 @@ Without `-Window`: no window, no key, about three minutes (a build included).
 `test-w` is a Windows host whose login shell is cmd.exe, as Windows' own OpenSSH server has it by default. This machine has no such server; its stand-in is a key of its own in `authorized_keys` whose forced command hands the client's command to cmd.exe (written into a `.cmd` file, run with `cmd.exe /d /c FILE`: MSYS would quote the words in its own way, which cmd does not read). Win32-OpenSSH's own form, `cmd.exe /c "WORDS"`, is run by `remote::tests::each_login_shell_starts_haetty_bridge_once_from_the_install_place_or_path`. The client config names `test-a`, `test-p`, `test-w` and `test-n` (a plain host for the window half) and keeps everything in the fixture's folder.
 
 Exit code: the number of failed checks (with `-Window` also 77 and 2, as `lib.ps1` gives them). Without Git for Windows' sshd.exe: one SKIP line, exit 0.
+
+### `scripts/e2e/windows/restore-cmd.ps1`
+
+A restored `cmd` tab gets its Claude Code conversation back in the folder claude ran in
+(`windows/2026-12-20-restore`, record `docs/history/2026-12-20-windows-restore.md`). Needs the idle desktop of
+`lib.ps1` (no key is sent, but a window opens twice).
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File restore-cmd.ps1 -Exe C:\...\haetty.exe
+```
+
+- The run's `last.tsv` holds four `cmd.exe` tabs: one saved in `%SystemRoot%\System32` whose conversation's transcript
+  lies under the project folder of another folder (`proj a`, its first `cwd` line names it), one saved in its own
+  claude's folder, a plain one, and one saved in `System32` whose claude folder is gone. The window starts in
+  `System32`, as from a `cmd` there, with the tab set restored.
+- Checked at the first start and again after the window and its daemon ended (the second start restores what the first
+  saved; the fake claudes' sessions are told their conversation by a `statusline` report as Claude Code's hooks would):
+  the first conversation resumed in `proj a`, the second in its own folder, none for the gone folder, two claude starts
+  in all, four tabs, the plain tab in its folder, the names and the order. When the first one is not seen, the tab's
+  child processes and its screen's last lines are printed (`DIAG`).
+- A build without the restore fix fails the first check at both starts.
 
 ### `scripts/e2e/windows/select.ps1`
 
