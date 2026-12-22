@@ -23,6 +23,9 @@ foreach ($shell in "powershell.exe", "pwsh.exe") {
         $shown = if ($base) { $base } else { "(empty)" }
         if ($got -eq $want) { Write-Host "PASS $shell $want $shown" } else { Write-Host "FAIL $shell $shown -> $got (want $want): $($out.Trim())"; $fail++ }
     }
+    $script = "`$ErrorActionPreference='Continue'; `$env:HAETTY_TEST_TMP='$ok'; Remove-Item env:HAETTY_RUN -ErrorAction SilentlyContinue; foreach (`$v in 'HAETTY_SESSION_ID', 'HAETTY_PROXY_DIR', 'HAETTY_PROXIED', 'HAETTY_CLAUDE_SETTINGS', 'HAETTY_IDE_PORT', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT') { Set-Item -LiteralPath env:`$v -Value 'from-the-outer-tab' }; `$env:HAETTY_INSTANCE_KEEP = 'kept'; . '$guard'; [void](Initialize-HaettyGuard -Name HAETTY_TEST_TMP); 'LEFT [' + ((Get-ChildItem env: | Where-Object { `$_.Value -eq 'from-the-outer-tab' } | ForEach-Object { `$_.Name }) -join ' ') + '] KEEP [' + `$env:HAETTY_INSTANCE_KEEP + ']'"
+    $out = Invoke-Child $shell $script
+    if ($out -match '(?m)^LEFT \[\] KEEP \[kept\]') { Write-Host "PASS $shell the run starts without the variables of a haetty tab it was started from (session id, proxy folder, proxied, settings, Claude Code's own)" } else { Write-Host "FAIL $shell inherited variables kept: $($out.Trim())"; $fail++ }
     $script = "`$inner = [powershell]::Create().AddScript(`". '$guard'; function Add-Type { }; 'SIZE [' + (Get-HaettyTreeBytes '$ok') + ']'`"); try { 'WENT-ON ' + (`$inner.Invoke() -join ' ') } catch { 'STOPPED ' + `$_.Exception.InnerException.Message }"
     $out = Invoke-Child $shell $script
     if ($out -match '(?m)^STOPPED test-guard: refusing: the size of ') { Write-Host "PASS $shell a size that cannot be measured stops the script" } else { Write-Host "FAIL $shell a size that cannot be measured does not stop the script: $($out.Trim())"; $fail++ }

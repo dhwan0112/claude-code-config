@@ -59,13 +59,16 @@ mod tests {
     fn a_port_alone_forwards_the_same_port_on_the_host_itself() {
         let f = parse("8080").unwrap();
         assert_eq!(f, Forward { local: 8080, target: "localhost".into(), remote: 8080 });
-        assert_eq!(line(&f, "pauli"), "ssh -L 8080:localhost:8080 pauli");
+        let config: String = crate::hosts::config_args().iter().map(|a| format!("{a} ")).collect();
+        assert_eq!(line(&f, "pauli"), format!("ssh {config}-L 8080:localhost:8080 pauli"));
     }
 
     #[test]
     fn three_parts_name_the_local_port_the_target_and_its_port() {
         let f = parse(" 15432:db.internal:5432 ").unwrap();
-        assert_eq!(args(&f, "box"), ["-L", "15432:db.internal:5432", "box"]);
+        let mut want = crate::hosts::config_args();
+        want.extend(["-L".to_string(), "15432:db.internal:5432".into(), "box".into()]);
+        assert_eq!(args(&f, "box"), want);
     }
 
     #[test]

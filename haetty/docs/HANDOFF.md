@@ -4,7 +4,7 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL12 (branch `haetty/REL12`, worktree `~/projects/claude-code-config-wt/REL12`). Remaining: the next release's candidate (version, CHANGELOG, record), the release-cadence rule, the candidate-check timings, the 1.0.0 criteria draft
+> **In progress:** stage REL12 (branch `haetty/REL12`, worktree `~/projects/claude-code-config-wt/REL12`). Remaining: five Windows merges, the 0.12.0 candidate check
 
 ## 1. Current state
 
@@ -81,7 +81,8 @@ Stages:
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; pushed, never run on Windows); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; run on Windows 2026-12-22); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - 2026-12-22 check ([record](history/2026-12-22-windows-check.md)): restore, DF4, profiles, updrestart pass; 12 frames await approval.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
