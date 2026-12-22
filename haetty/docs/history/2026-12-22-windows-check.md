@@ -60,11 +60,22 @@ The person approved the 12 frames ("승인", then "Windows 기준 화면 12장�
 Before the commit: the copy outside the tree differed from `crates/haetty-gui/tests/reference` in exactly these 12
 files (`diff -rq`, nothing else), and each still differed from its Linux frame in 0 cells. Commit `616739b`
 (protected area, approved), the 12 files only. After it: `reftest::reference_frames` 1 passed, 0 failed (47 s run).
-`tools\gate.ps1` on `616739b`: **stopped, not finished**. Claude Code ended it after fmt and the Windows release build
-(both passed), while it built the native-only target, because the PC was low on memory (4.8 GB of 31 GB free
-afterwards, the desk in use). Not run again: the commit changes no code, and the only test that reads the frames
-passed; the gate's earlier findings on this branch are in the table above. A full gate on this tip is left for the
-Windows PC's next idle run.
+`tools\gate.ps1` on `616739b`, first try: stopped, not finished. Claude Code ended it after fmt and the Windows
+release build because the PC was low on memory while the person used it.
+
+The person then asked (2026-12-22) that the Windows PC never wait for an idle desk and run its checks lightly
+instead. `tools\gate.ps1 -Light` (this branch) runs the same steps with the same criteria at below-normal priority,
+2 cargo jobs and 2 test threads. On `ec2831b` plus that change:
+
+| Gate step | Result | How |
+|---|---|---|
+| fmt, build windows release, build native-only, clippy windows, clippy linux | passed | `-Light`; the first light run was stopped during the test build, again for low memory, after these passed |
+| test (native) | passed: 924 passed, 0 failed, 13 ignored | one package at a time, 1 job, 1 test thread, the gate's test environment and judging (a scratch copy of the step); `haetty-gui` 579 passed in 642 s |
+| no comments, waits, build shape, docs, self-tests, test portability, frames on both sides, test-guard self-test, worktree claim, claude guard, e2e counters, test environments, idle time, sizes, linkage | passed | `-Light -NoTest`: `GATE fail=0`, 728 s |
+
+Not the same as one gate run: the tests ran package by package (`cargo test -p`), so features were unified per
+package, not across the workspace. Window e2e scripts are no part of the gate and none ran in this light check
+(they take the focus and type keys).
 
 ## Each branch
 
@@ -99,7 +110,8 @@ Windows PC's next idle run.
 ## For the person
 
 1. Done: the 12 frames were approved and committed (`616739b`).
-2. `remote-messages.ps1` once at an idle desktop, or let the Windows PC's next session run it.
+2. `remote-messages.ps1` (a window script: it takes the focus and types keys, so the light checks leave it out): run
+   it when a window run suits you.
 3. DF: the docked panel and the syntax colours with a real mouse at the display's own scale (person-checks 38, 39).
 4. Profiles: Ctrl+Shift+digit with the Korean IME on; whether a console window flashes at start and on the settings
    screen; Git Bash in the list on a real profile.

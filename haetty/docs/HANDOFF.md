@@ -82,7 +82,7 @@ Stages:
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; run on Windows 2026-12-22); R7 to a Windows remote; J1–J3 by `ssh.exe`.
-  - 2026-12-22 check ([record](history/2026-12-22-windows-check.md)): branches pass; 12 frames `616739b`; Windows gate owed.
+  - 2026-12-22 check ([record](history/2026-12-22-windows-check.md)): branches pass; 12 frames `616739b`; the Windows gate passes in light mode (`gate.ps1 -Light`, tests per package). The Windows PC does not wait for an idle desk except for window scripts (the person, 2026-12-22).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
