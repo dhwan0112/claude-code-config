@@ -80,3 +80,13 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      ccx stops being the recovery path).
    - Follows: the list, as you change it, goes into OPERATING as the 1.0.0 rule, and its open rows become stages in
      HANDOFF's order; until then nothing holds a release.
+27. **A faster candidate check for frequent releases** (2026-12-23, record `history/2026-12-22-rel12.md`, "Proposals").
+   - Measured: a candidate check takes 70 to 75 min (run-all 30 to 35, soaks 20, install 5, release 4 to 6,
+     check-range 7 to 10), each gated commit 8 to 12 min; the tip is built three times and run-all repeats on
+     unchanged code.
+   - Needed: yes or no to each of T1 (a documents-only commit skips the build steps of the gate), T2 (the commit's own
+     gate pass counts for the candidate check's tip), T3 (run-all and the soaks reuse a same-day pass of the same code),
+     T4 (a merge that leaves the Linux binaries unchanged skips run-all), T5 (the install self-test installs the dry
+     run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
+   - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
+     changes nothing. Until then every check runs as now.

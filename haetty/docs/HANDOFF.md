@@ -4,13 +4,13 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL12 (branch `haetty/REL12`, worktree `~/projects/claude-code-config-wt/REL12`). Remaining: five Windows merges, the 0.12.0 candidate check
-
 ## 1. Current state
 
 - **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
   [history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)). Its builds need glibc 2.35 at most
   (design/16 item 29).
+- **Candidate 0.12.0 = `fa01b30`** (protocol 32; `CANDIDATE … PASS` 2026-12-23; main and five Windows branches): the
+  tag, release and stable are the person's, commands in [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)**: `~/.local/opt/haetty/0.11.0-d420be317e76`, replaced by the session
   2026-12-20 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
   0.9.0-4abb43c82562`). The windows open since 2026-12-07 and their daemon stay 0.8.0 until all close
@@ -30,11 +30,11 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Next (the person, 2026-12-21: [decisions](history/2026-12-21-decisions.md); STAGES "PR"):** all of PR is done on
-  2026-12-21 (records in history/; main is protocol 32) except: DF4 is pushed as `windows/2026-12-21-df4` and waits for
-  the Windows PC's run; AR1 merged (item 24 answered); 25 answered (no Tier 2 now); AR4 is on the Hosts screen
+- **Next:** REL12 done 2026-12-23 (release rule in SELF-HOSTING; 1.0.0 draft, item 26). Before (2026-12-21,
+  [decisions](history/2026-12-21-decisions.md); STAGES "PR"): all of PR is done on
+  2026-12-21 (records in history/; main is protocol 32) except: DF4 merged 2026-12-22; AR1 merged (item 24 answered); 25 answered (no Tier 2 now); AR4 is on the Hosts screen
   (the person, 2026-12-21: [decisions](history/2026-12-21-decisions-24-25.md)). The next order is the person's.
-  Open for the person: 2, 3, 10, 11, 23.
+  Open for the person: 2, 3, 10, 11, 23, 26, 27.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
@@ -81,8 +81,8 @@ Stages:
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
-  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); the shell profiles and the PowerShell default tab (`windows/2026-12-21-profiles` = `5935d72`, supersedes `windows/2026-12-20-shell` = `c7a423f`; never merge both; run on Windows 2026-12-22); R7 to a Windows remote; J1–J3 by `ssh.exe`.
-  - 2026-12-22 check ([record](history/2026-12-22-windows-check.md)): branches pass; 12 frames `616739b`; Windows gate owed.
+  - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
+  - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate owed.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
