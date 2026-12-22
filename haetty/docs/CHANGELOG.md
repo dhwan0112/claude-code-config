@@ -1,129 +1,95 @@
 # Changelog
 
-## After 0.11.0: the port-forward helper on the Hosts screen (stage AR4H, 2026-12-21)
+## 0.12.0 (2026-12-22, candidate)
 
-- The `ssh -L` helper moves from the palette to the Hosts screen: `f` on a host row, type a port (or
-  `LOCAL:HOST:REMOTE`), the last row shows the exact `ssh -L …` line, Enter runs it in a new tab. The palette action
-  `ssh_forward` is gone. DESIGN §2 change, approved (the person, 2026-12-21: the Hosts screen's forwarding sentence).
+**Protocol 32** (DF3 raised it from 31: read-only additions, `GitScope::Base` and `WirePatch.turn`). A 0.11.0 daemon and
+0.12.0 windows and commands refuse each other with both versions (decision 18: the exact match stays): a 0.12.0 window
+opens only after every window of the running 0.11.0 daemon is closed and that daemon has exited, and every machine that
+runs a remote daemon is updated together with the windows. The in-app update from 0.11.0 restarts into 0.12.0 only
+when the 0.11.0 daemon has ended: a detached worker or another window keeps it, the new window is refused and the update
+rolls back, as Windows' update from 0.10.0 did on 2026-12-20 (record on `windows/2026-12-20-updrestart`); close every
+window and end the workers first. This is `main` with nothing taken out: the
+stages RC1, DF1, DF2, DF3, AR1, AR2, AR4 and AR4H, the native engine as the default, `new-tab-program` and shell
+profiles, and the protected-area check (records in `docs/history/`, 2026-12-20 and 2026-12-21). The person asked for a
+0.11.1; it is 0.12.0 because the protocol changed (SELF-HOSTING "Releases"; record
+`docs/history/2026-12-22-rel12.md`).
 
-## After 0.11.0: `haetty-json` (stage AR1, merged 2026-12-21)
+**Not in this version.** The Windows PC's branches are pushed and not merged; what passes their check goes to a 0.12.x:
+- `windows/2026-12-18-tn` (the tailnet listener and `haetty remote tailnet-setup` on Windows), `windows/2026-12-19-sshlink`
+  (a start lock for the `ssh.exe` link), `windows/2026-12-19-choices` (copy-on-select, a tray balloon, `remote install`'s
+  wording) and `windows/2026-12-19-intoff` (`integration off` on Windows), all four already named by 0.11.0;
+- `windows/2026-12-20-icon` (a version resource that names the taskbar button), `windows/2026-12-20-restore` (a restored
+  shell tab resumes its conversation in claude's folder), `windows/2026-12-20-updrestart` (a kept reporter no longer holds
+  an idle daemon);
+- `windows/2026-12-21-profiles` (the Windows shell finders and PowerShell as the default; it supersedes
+  `windows/2026-12-20-shell`, and only one of the two is ever merged) and `windows/2026-12-21-df4` (DF4: the Windows
+  scripts and frames of DF1 to DF3).
 
-- Build structure only: `json.rs` is the crate `haetty-json`, re-exported by `haetty-cc`; `haetty-update` no longer
-  builds `haetty-cc`. The stripped binaries are 5 to 12 KB smaller, accepted by the person (item 24). Item 25: no more
-  work on other agent programs for now. Decisions: `docs/history/2026-12-21-decisions-24-25.md`.
+**Changed: the native engine is the default** (`dba1d67`, 2026-12-20).
+- `engine` defaults to `native` (haetty's own `haetty-vt`) in the config, the daemon, `haetty-headless` and the tests;
+  `engine = ghostty`, `--engine ghostty` or `HAETTY_ENGINE=ghostty` still selects libghostty-vt. The settings panel marks
+  `ghostty` as the changed value. Both short soaks still run, each naming its engine; `scripts/e2e/soak.sh` and
+  `tools/overnight-soak-linux.sh` default to `native`. Reference frames are unchanged.
 
-## After 0.11.0: a port-forward helper (stage AR4, 2026-12-21)
+**New: the diff beside the program** (STAGES "PR", design/17; DESIGN §2 changes, approved by the person 2026-12-21, item 21).
+- **Syntax colours** (DF1, `4742026`): `diff-syntax = on | off` (default `off`; settings panel, config, `--diff-syntax`)
+  colours keywords, strings, numbers, comments and type names of Rust, C and C++, Python, JavaScript and TypeScript,
+  shell, JSON, TOML and YAML, Markdown, Go and Java in the diff overlay, only while it is open. A scanner of haetty's own,
+  no new dependency (a highlighting crate measured +5.81 MB and was not added).
+- **The docked panel** (DF2, `713ebcc`, `24d7c14`; also a protected area, approved): `diff-dock = auto | off` (default
+  `off`) docks the diff beside the program when the window leaves the program 80 columns; the program's grid narrows once
+  on opening and once on closing, no event moves it. `focus_diff` (Ctrl+Shift+G) gives the panel the keyboard; while
+  Claude Code asks a permission question the keyboard goes back to the program at once. A narrower window gets the
+  overlay as before.
+- **A live panel and two more views** (DF3, `d119ae5`, protocol 32): the docked diff refreshes when Claude Code edits and
+  every 3 s without stalling the window, keeping the shown file and the scroll; `m` also offers "this turn" (the edits
+  since the last prompt) and, in a task's worker, "since base" (everything since the task's base branch). Files changed
+  outside Claude Code's edit tools are marked "not seen by the hooks".
 
-- The palette's `SSH: forward a port (ssh -L, in a new tab)…`: pick a host of `~/.ssh/config`, type a port (or
-  `LOCAL:HOST:REMOTE`), see the exact `ssh -L …` line, and Enter runs it in a new tab. haetty adds nothing to the
-  command; the Hosts screen and its connections are unchanged. Windows: unverified. Record:
-  `docs/history/2026-12-21-ar4.md`.
+**New: the program of a new tab, and shell profiles** (2026-12-20).
+- **`new-tab-program = PROGRAM [ARGS…]`** (`f8e0640`; settings panel, config, `--new-tab-program`) chooses what a new tab
+  and a window's first tab open. Empty is the old behaviour (the login shell; `%COMSPEC%` on Windows). Open, restored and
+  reattached tabs keep their program; a program that is not found opens the default shell and says so. Shell integration
+  still injects only into a bash or zsh started without arguments.
+- **Shell profiles** (`1fba4c8`): haetty finds the installed shells (Linux and macOS: the login shell, `/etc/shells`, and
+  common shells on `PATH`; Windows on this version: `cmd` only) and adds `profile.NAME.command`, `.title`, `.hidden` and
+  `profile-order` from the config. Ctrl+Shift+1 … Ctrl+Shift+9 (`profile:N`, rebindable) open profile N in a new tab, and
+  no longer reach the program in the tab. `new-tab-program` is a list of the profiles in the settings panel.
 
-## After 0.11.0: other agent programs, researched (stage AR2, 2026-12-21)
+**New: a port forward from the Hosts screen** (AR4 `48e7f97`, AR4H `4095b9a`; DESIGN §2 change, approved 2026-12-21).
+- `f` on a host row: type a port (or `LOCAL:HOST:REMOTE`), the last row shows the exact `ssh -L …` line, Enter runs it in
+  a new tab. haetty adds nothing to the command. The palette action of AR4 is gone again.
 
-- Documents only: `docs/upstream/agent-programs-2026-12.md` (what Codex CLI, Gemini CLI and OpenCode document about
-  OSC 7501, hooks, sessions, permission questions and login; nothing run) and `docs/design/18-other-agent-programs.md`
-  (the options; the person decides, `waiting-for-person.md` item 25).
+**Build and tools** (no change in behaviour).
+- `haetty-json` is a crate of its own, re-exported by `haetty-cc`; `haetty-update` no longer builds `haetty-cc` (AR1,
+  `e1d31aa`): the stripped binaries are 5 to 12 KB smaller (accepted by the person, item 24).
+- The IPC role checks live in `crates/haetty-daemon/src/roles.rs` (RC1, `69aa7f3`), unchanged, and `tools/protected-paths`
+  lists that file.
+- `tools/check-protected.sh` (`1044916`, RULES #176) refuses a commit that changes a protected path without "protected
+  area, approved (…)" or "DESIGN §2 change, approved (…)": in `tools/stage/c.sh` before the gate, and in check-range for
+  every commit of a range.
+- Documents only: the audit of the instruction documents (2026-12-20); design/17 and the review of an outside
+  architecture proposal; the person's decisions 18, 20 to 22, 24 and 25; AR2's study of Codex CLI, Gemini CLI and
+  OpenCode (`docs/upstream/agent-programs-2026-12.md`, design/18); the release rule of this version (SELF-HOSTING
+  "Releases", RULES #177) and the 1.0.0 criteria draft (`docs/history/2026-12-22-1.0.0-criteria-draft.md`).
 
-## After 0.11.0: a live docked panel and two more views (stage DF3, 2026-12-21; protocol 32)
+**Windows: verified:** nothing new since 0.11.0. No Windows branch was merged after it; every change above was built for
+`x86_64-pc-windows-gnu` with clippy at 0 warnings in the gate on kramers, and none was run on Windows.
 
-- A docked diff follows the work: it refreshes when Claude Code edits and every 3 s, without stalling the window, and
-  keeps the shown file and the scroll. `m` now also offers "this turn" (the edits since the last prompt, from the hooks)
-  and, in a task's worker, "since base" (everything since the task's base branch, committed or not). Files changed
-  outside Claude Code's edit tools are marked "not seen by the hooks". Protocol 32 (read-only additions): windows and
-  daemons of 31 and older refuse it. Record: `docs/history/2026-12-21-df3.md`.
+**Windows: unverified:**
+- the native engine as the default on Windows (`tools/overnight-soak.ps1` still names `ghostty` as its default and must
+  pass the engine on); the Windows gate on any commit of this version;
+- DF1 to DF3 on Windows: their frames and `diff.ps1`'s and `diff-dock.ps1`'s runs are on `windows/2026-12-21-df4`,
+  not run; `new-tab-program`, the profile keys and the Hosts screen's `f` with `ssh.exe`;
+- everything 0.11.0 listed as unverified on Windows and that the Windows PC has not run since.
 
-## After 0.11.0: the docked diff panel (stage DF2, 2026-12-21)
-
-- `diff-dock = auto | off` (default `off`; settings panel, Sidebar group): the diff key docks the diff beside the program
-  when the window leaves the program 80 columns and the panel `diff-split-cols`; the program's grid narrows once on
-  opening and once on closing, no event moves it, and keys stay with the program. `focus_diff` (Ctrl+Shift+G) gives the
-  panel the keyboard; while Claude Code asks a permission question the keyboard goes back to the program at once. A
-  narrower window gets the overlay as before. DESIGN §2 change and protected area, approved (the person, 2026-12-21,
-  item 21). Record: `docs/history/2026-12-21-df2.md`.
-
-## After 0.11.0: syntax colours in the diff overlay (stage DF1, 2026-12-21)
-
-- `diff-syntax = on | off` (default `off`; settings panel, Claude Code group; config file; `--diff-syntax`): the diff
-  overlay colours keywords, strings, numbers, comments and type names of Rust, C and C++, Python, JavaScript and
-  TypeScript, shell, JSON, TOML and YAML, Markdown, Go and Java files (by extension) with the theme's colours 3, 2 and 6
-  and its greys, only while it is open. A scanner written in haetty, no new dependency; the inline form is not changed.
-  DESIGN §2 change, approved (the person, 2026-12-21, item 21). A highlighting crate was measured (+5.81 MB for the two
-  targets) and not added. Record: `docs/history/2026-12-21-df1.md`.
-
-## After 0.11.0: the IPC role checks in a file of their own (stage RC1, 2026-12-21)
-
-- No behaviour change. `Daemon::message` and `Daemon::input` moved unchanged from `crates/haetty-daemon/src/lib.rs`
-  into `crates/haetty-daemon/src/roles.rs`, and `tools/protected-paths` lists that file, so a change of the role checks
-  now needs the approval phrase (protected area, approved: the person, 2026-12-21, item 18). Record:
-  `docs/history/2026-12-21-rc1.md`.
-
-## After 0.11.0: the person's decisions of 2026-12-21 recorded, stages added (2026-12-21)
-
-- Documents only, no behaviour change. `docs/history/2026-12-21-decisions.md` records the answers to items 18, 20, 21
-  and 22 (all as recommended): the IPC role checks move into a file of their own and the protected-area list names it
-  (stage RC1, approval scope written); no pwsh preference on Windows; the diff panel beside the tab and not headless
-  Claude Code (design/17 carries the dated note); decisions 15, 18 and 22 stand and the three-layer split of
-  `haetty-cc` is not done. Item 23 (stored secrets) stays open: the review recommends nothing.
-- `docs/STAGES.md` section "PR": RC1, DF1 to DF4, AR1 (optional), AR2, AR4 and their order. HANDOFF "Next session",
-  NORTH-STAR's cells and `docs/history/2026-12-21-handoff.md` (the handoff for the next session) are updated.
-
-## After 0.11.0: an outside architecture proposal reviewed (2026-12-21)
-
-- Document only: `docs/history/2026-12-21-architecture-proposal-review.md` checks the gist of an outside proposal
-  (a three-layer split of `haetty-cc`, tiers for other agent programs, a keychain, jobs, capability negotiation, a
-  daemon relay, an `ssh -L` helper) against the code and the standing decisions, and drafts stages beside design/17's.
-  Nothing is built; the keychain is set apart as the person's decision.
-
-## After 0.11.0: design/17, a diff panel beside the tab or headless Claude Code (2026-12-21)
-
-- `docs/design/17-diff-panel-and-headless.md` (design only, no behaviour change): what exists of a side-by-side diff (the inline form of PD, the overlay of P3b; missing: syntax colours, a docked panel, "this turn" and "since the task's base"), a docked panel as an extension of the overlay with line numbers and syntax colours (recommended), headless `claude -p` compared with the policy findings and the permission paths (not recommended now), the DESIGN §2 sentences a build needs approved, and draft stages DF1–DF4 and HL0 that are not in STAGES.md.
-
-## After 0.11.0: shell profiles (2026-12-20)
-
-- Shell profiles: haetty finds the shells installed on the machine (Linux and macOS: the login shell, `/etc/shells`, and
-  bash, zsh, fish, nu, pwsh, dash, ksh, tcsh, xonsh, elvish on `PATH`, each file once; Windows: `cmd`, more on the Windows
-  branch) when it starts and when the settings screen opens, and adds the profiles written in the config file
-  (`profile.NAME.command`, `.title`, `.hidden`, and `profile-order`). Ctrl+Shift+1 … Ctrl+Shift+9 (`profile:N`, rebindable
-  and unbindable with `keybind`) open profile N in a new tab. Settings, Terminal, `new-tab-program` is now a list of the
-  profiles (typing a program still works), and `new-tab-program = NAME` opens the profile of that name. Ctrl+Shift+digit no
-  longer reaches the program in the tab. Decision record: `docs/history/2026-12-20-shell-profiles.md`. Windows: unverified;
-  only `cmd` is found there until the Windows branch adds its finders.
-
-## After 0.11.0: the setting `new-tab-program` (2026-12-20)
-
-- `new-tab-program = PROGRAM [ARGS…]` (settings panel, config file, `--new-tab-program`; quoted like `worker-command`)
-  chooses the program a new tab opens, and the first tab of a window. Empty (the default) is today's behaviour: the login
-  shell (`$SHELL`, else `/bin/sh`) on Linux and macOS, `%COMSPEC%` on Windows. It applies to the next new tab without a
-  restart; tabs that are open, come back from a tab set or are reattached keep their program, and a window started as
-  `haetty -- PROGRAM` keeps opening PROGRAM. A program that is not found opens the default shell and says so in the
-  status line. Shell integration still injects into bash and zsh without arguments only. Decision record:
-  `docs/history/2026-12-20-default-shell.md`. Windows: unverified; the default there is still `%COMSPEC%` (the Windows
-  branch changes it to PowerShell); the new e2e script is Linux only.
-
-## After 0.11.0: the native engine is the default (2026-12-20)
-
-- `engine` defaults to `native` (haetty's own engine, `haetty-vt`) in the config, the daemon, `haetty-headless` and the
-  tests; `engine = ghostty` (or `--engine ghostty`, `HAETTY_ENGINE=ghostty`) still selects libghostty-vt in a build that has it.
-  The settings panel marks `ghostty` as the changed value now. The candidate check names the engine of both soaks
-  (`soak-ghostty` runs with `E2E_ENGINE=ghostty`), `scripts/e2e/soak.sh` and `tools/overnight-soak-linux.sh` default to
-  `native`. Reference frames are unchanged and pass. Windows: unverified; `tools/overnight-soak.ps1` still names
-  `ghostty` as its default and must pass the engine on.
-
-## After 0.11.0: the protected areas are checked by a script (2026-12-20)
-
-- `tools/check-protected.sh` reads `tools/protected-paths` and refuses a commit that changes a listed path without
-  "protected area, approved (…)" or "DESIGN §2 change, approved (…)" in its message: in `tools/stage/c.sh` before the
-  gate, and in `tools/check-range.sh` for every commit of a range (the light checks of the tip-only candidate check
-  no longer say "not checked"). RULES #176. Not listed: the IPC role checks, which live in the daemon's one large file.
-
-## After 0.11.0: the documents audit applied (2026-12-20)
-
-- Documents only; no code changed. One rule for a session: a finished and recorded stage goes on to the next in the same
-  session, and the session stops at 40 % of the context (before: "one stage per session"). The Windows PC's branches are
-  `windows/<date>-<stage>` in every rule. Stale pointers and duplicated text in the always-read documents, RULES, NORTH-STAR,
-  SELF-HOSTING, dev-commands, pitfalls and STAGES are fixed; the findings and what was left are in
-  `docs/history/2026-12-20-docs-audit.md`. Windows: unaffected.
+**Known problems:**
+- *All platforms, new:* a turn interrupted without a Stop event merges with the next one in the "this turn" view (DF3);
+  Ctrl+Shift+1 … 9 no longer reach the program in a tab (rebind or unbind `profile:N` with `keybind`).
+- *Windows, new:* shell profiles find `cmd` only and the default is still `%COMSPEC%` until `windows/2026-12-21-profiles`
+  is merged.
+- *Carried from 0.11.0:* every known problem listed there, Windows and all platforms, stands; the Windows items fixed on
+  the unmerged branches above are not fixed in this version.
 
 ## 0.11.0 (2026-12-19; published 2026-12-20)
 
