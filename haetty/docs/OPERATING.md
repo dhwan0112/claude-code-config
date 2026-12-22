@@ -73,6 +73,11 @@ person's approval like any other. A Linux stage keeps the gate's `x86_64-pc-wind
 no Windows-only work itself (no `.ps1` changes, no Windows reference frames, no `#[cfg(windows)]` defect fixes), and
 gives what only Windows can show one line in PW's list in HANDOFF "Next session".
 
+## Releases (the person, 2026-12-22)
+
+A candidate once one or two stages or a fix are on `main`; a protocol change makes `0.(n+1).0`, not `0.n.m`:
+`docs/SELF-HOSTING.md`, "Releases".
+
 ## Limits
 
 - Protected areas (CLAUDE.md "Not deleted", plus the attention state and input hold, the shared runtime directory)

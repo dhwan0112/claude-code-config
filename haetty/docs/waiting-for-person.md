@@ -71,3 +71,17 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      "never"; it adds `-o` options to haetty's own ssh commands); (3) open an exception, and then the wording of each
      sentence in the review's table and the protected approvals are written first, with the Windows and OTP cases settled.
    - Follows: (1) the item closes; (2) a stage is drafted; (3) a design record first.
+26. **1.0.0: what it needs** (2026-12-22, your question "1.0.0은 언제가 기준이야").
+   - Nothing in the repository set a 1.0.0 criterion. A draft checklist with each item's state at `4095b9a` is in
+     `history/2026-12-22-1.0.0-criteria-draft.md` (the four points, Linux and Windows alike, update and rollback,
+     compatibility promises, soaks and known problems, real use).
+   - Needed: whether the list is the right one, and the five rows marked "decide" (the features that must be in 1.0, a
+     written 1.x compatibility promise, the protocol's exact match within 1.x, the fields other tools may rely on, when
+     ccx stops being the recovery path).
+   - Follows: the list, as you change it, goes into OPERATING as the 1.0.0 rule, and its open rows become stages in
+     HANDOFF's order; until then nothing holds a release.
+27. **0.12.0 instead of 0.11.1** (2026-12-22, record `history/2026-12-22-rel12.md`).
+   - The candidate is 0.12.0 because DF3 raised the protocol to 32: a 0.11.0 daemon and 0.12.0 windows, commands and
+     hooks refuse each other, which the release rule you asked for makes a `0.n.0`.
+   - Needed: tag 0.12.0 as prepared, or say "0.11.1" and a session changes the number in one commit and runs the
+     candidate check again (about 1.5 h).

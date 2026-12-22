@@ -188,6 +188,29 @@ from a Claude Code session (`tools/release.sh` stops before signing there).
 4. Key rotation (later): the design is in DESIGN §3.17 (`next_keys`); for now add a second key as a second
    `minisign.pub`-style block to `assets/update/haetty.pub` (every listed key is trusted).
 
+**How often, and which number** (the person, 2026-12-22; OPERATING points here).
+
+The person's words: "minor release도 자주 해줘. 너무 몰아서 0.n.0만 내놓잖아", "0.n.m도 좀 내놔야함". Until 1.0.0 a
+version is `0.n.m`. The tag, the signing and the release stay the person's (CLAUDE.md); what a session does is prepare the
+candidate and run its check ("Dev → stable" above).
+
+- **When:** a candidate is prepared as soon as `main` holds, since the last release, one or two finished stages, a
+  merged Windows branch, or a fix of a defect the person meets in use; it does not wait for a stage bundle to finish.
+  The session that finishes such a stage prepares it as its next stage (`stage.sh start RELnn`), unless the person's
+  order in HANDOFF says otherwise. At most one candidate waits for the person at a time: a newer one replaces an
+  untagged one, and its record says so.
+- **`0.n.m` (a patch):** the same protocol number (`VERSION` in `crates/haetty-proto/src/wire.rs`) as `0.n.0`, no setting
+  or command removed or renamed, no changed meaning of a written setting, and the state files read as before. Such a
+  version can be installed while `0.n.(m-1)` windows and daemons run, and they still talk to each other.
+- **`0.n.0` (a minor):** anything else: a protocol change (the daemon and windows of the old version then refuse the new
+  one, decision 18), a removed or renamed setting or command, a changed default that changes what the person sees (the
+  default engine, say), a changed state format, or a large bundle of new features (a stage bundle such as "PR").
+- **A protocol change on `main` ends the `0.n` line there:** the next candidate from `main` is `0.(n+1).0`. A fix that
+  the released `0.n` needs before then is made on a branch `rel/0.n` from the tag, with the fix's commits cherry-picked
+  and the candidate check run on that branch; such a branch is never merged back.
+- **The record:** the release's history record says which rule gave the number. A stage that raises the protocol says so
+  in its CHANGELOG section's heading (as DF3 did), so the next candidate's number is plain.
+
 **Each release.** After the candidate check passed (below, "Dev → stable"):
 
 1. Tag: `git tag -a haetty-vX.Y.Z -m "haetty X.Y.Z" <commit>` and `git push origin haetty-vX.Y.Z`.
