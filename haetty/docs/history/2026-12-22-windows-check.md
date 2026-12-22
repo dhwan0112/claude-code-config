@@ -39,7 +39,7 @@ Windows behaviour of haetty; each is fixed here except the frames:
 | `cargo test -p haetty-update` alone: E0432 `CreateFileW` (AR1 took away the `Win32_Security` that `haetty-cc` brought) | the feature in `haetty-update`'s windows-sys | `58792dc` |
 | `sidebar.ps1` 17 passed, 4 failed (passed 21 of 21 on 2026-12-17): a run started from a Claude Code inside a stable haetty tab inherits `HAETTY_PROXIED` and friends, and the dev proxy skips `--settings` | `Initialize-HaettyGuard` clears them; 21 of 21 after | `351ac8d` |
 | `reftest::reference_frames`: 12 Windows frames owed (below) | not committed: protected area | |
-| AR4's `f` on the Hosts screen had no Windows e2e | `ssh.ps1 -Window` step, `Start-TestSshd -LocalForward` | `7d73e4e` (written, parsed, **not run**) |
+| AR4's `f` on the Hosts screen had no Windows e2e | `ssh.ps1 -Window` step, `Start-TestSshd -LocalForward`; run in a window on this branch's build: 70 passed, 0 failed (ssh got `-F`, `-L <lp>:127.0.0.1:<rp>`, `test-a`; a page through the forward) | `7d73e4e` |
 
 After the fixes, on this branch: the `haetty-gui` bin 508 passed, 1 failed (frames); with the frames of scratch,
 every one identical. Clippy (`--workspace --all-targets`, Windows) and fmt clean.
@@ -87,8 +87,7 @@ commit of their own (CLAUDE.md, protected areas); the Windows PC can record them
 ## For the person
 
 1. Approve, or not, the 12 Windows frames above (a commit `protected area, approved (...)` of their own).
-2. `ssh.ps1 -Window` (AR4's forward) and `remote-messages.ps1` once at an idle desktop, or let the Windows PC's next
-   session run them.
+2. `remote-messages.ps1` once at an idle desktop, or let the Windows PC's next session run it.
 3. DF: the docked panel and the syntax colours with a real mouse at the display's own scale (person-checks 38, 39).
 4. Profiles: Ctrl+Shift+digit with the Korean IME on; whether a console window flashes at start and on the settings
    screen; Git Bash in the list on a real profile.
