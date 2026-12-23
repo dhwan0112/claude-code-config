@@ -7,19 +7,26 @@ Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at h
 `docs/history/2026-12-23-whome.md`.
 
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
-- `start-folder` (`home` / `launch`, default **`home`**): a window's first tab opens in your home folder (`$HOME`,
-  `%USERPROFILE%` on Windows), however haetty was started. `launch` (or `--start-folder launch` for one start) keeps
-  the folder haetty was started in, as every version before did. **Changed default.**
+- `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
+  (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a
+  file manager, and in the terminal's folder when a terminal started it (`cd repo`, then `haetty`; the person's
+  answer to waiting item 30, 2026-12-23: as recommended). `home` always opens at home, `launch` (or
+  `--start-folder launch` for one start) always where haetty was started, as every version before did; a written
+  value wins over `auto`. **Changed default.** A terminal is told apart by the parent's console on Windows
+  (`AttachConsole` to the parent, at once released) and by a terminal on stdin, stdout or stderr on Linux
+  (`windows/2026-12-24-termfolder`).
 - `new-tab-folder` (`active` / `home`, default `active`): a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the
   palette) opens in the active tab's folder as before, or with `home` always at home.
 - Tabs with a folder of their own keep it under both: tabs reopened from a tab set, workers in their worktree, a
   remote host's tabs. Both settings are in the settings panel (Terminal), the config file and the command line, and
   apply to the next tab without a restart.
-- Open (waiting item 30): whether a start from a terminal should keep that folder.
 
 **Checks** (no change in behaviour).
 - `scripts/e2e/start-folder.sh` (`0969852`): the first, new and restored tabs' folders in a real window, in
   `run-all.sh`.
+- `scripts/e2e/windows/start-folder.ps1`: the same first-tab cases on Windows, with a start from a terminal and one
+  like a shortcut, on a desktop of its own (no key, no focus). `HAETTY_E2E_QUIET=1` runs any Windows script that sends
+  no keys or pointer input that way.
 - The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
   after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
 

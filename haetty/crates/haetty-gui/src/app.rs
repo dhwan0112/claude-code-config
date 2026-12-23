@@ -398,6 +398,7 @@ struct Win {
     command: (String, Vec<String>),
     explicit_command: bool,
     launch_cwd: Option<std::path::PathBuf>,
+    from_terminal: bool,
     theme: Theme,
     integrated: bool,
     buttons: titlebar::ButtonLayout,
@@ -654,6 +655,7 @@ impl App {
             command,
             explicit_command: self.opts.explicit_program,
             launch_cwd: std::env::current_dir().ok(),
+            from_terminal: self.opts.from_terminal,
             theme,
             integrated,
             buttons,
@@ -1349,7 +1351,7 @@ impl Win {
 
     fn start_cwd(&self) -> Option<String> {
         crate::config::start_folder(
-            self.cfg.start_home,
+            self.cfg.start_folder.at_home(self.from_terminal),
             self.launch_cwd.clone(),
             std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
             crate::config::home_folder().as_deref(),

@@ -685,3 +685,24 @@ pwsh -File update.ps1 -Old C:\...\haetty-0.90.0.exe -New C:\...\haetty-0.90.1.ex
 - The haetty window must stay in the foreground while it runs.
 - The restarted window's PID is read from the log line "restart: ... started (pid N)", never by name. Every window this run started or took over, and every daemon the log names, is stopped by PID at the end, whatever way the script ends (`Keys` of `lib.ps1` leaves with `exit` when the focus is lost or somebody types); only processes whose executable lies in this run's folder are stopped.
 - The Start menu shortcut is made as `install-stable.ps1` makes it, in the run's own APPDATA, naming `current\haetty.exe`. `Run-Exe` reads a program's stdout through a pipe of its own (haetty.exe is a GUI-subsystem program).
+
+### `scripts/e2e/windows/start-folder.ps1`
+
+The first tab's folder on Windows (Linux `start-folder.sh`; record `docs/history/2026-12-24-windows-termfolder.md`).
+Runs while the PC is in use: every window is on a desktop of its own, and no key or pointer input is sent.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -Exe C:\...\haetty.exe
+```
+
+- Builds `bin\launch.exe` (a console program) that starts haetty on the run's own desktop and waits for it. Started
+  with `CREATE_NO_WINDOW` it has a console, as a terminal's shell does ("a terminal"); with `DETACHED_PROCESS` it has
+  none, as Explorer ("a shortcut"). The first tab runs `cmd.exe /d /k cd > pwd-N.txt`, which writes its folder.
+- Cases: `auto` from a terminal in a folder opens there; `auto` like a shortcut opens at home; `auto` from a terminal
+  in System32 opens at home; `start-folder = home` in the file wins over a terminal start; `--start-folder launch`
+  wins over a shortcut-like start; a restored tab opens in its own folder.
+
+Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
+desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
+`Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
+way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.
