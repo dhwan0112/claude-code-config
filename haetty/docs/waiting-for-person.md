@@ -90,3 +90,9 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
    - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
      changes nothing. Until then every check runs as now.
+29. **A git screen: G1's scope and five choices** (2026-12-23, branch `windows/2026-12-23-gitdesign`,
+   `design/19-git-screen.md` §19.9).
+   - Needed: approval of G1 (an overlay listing the repositories, a repository's log and diffs; read-only apart from
+     fetch) as a DESIGN §2 change, and the choices of §19.9: the backend (installed `git`/`gh`/`glab` or `gix`), pull
+     and push in a visible tab, which repositories are listed, remote repositories later, where GitLab is checked.
+   - Follows: an approval starts G1 on a `windows/*` branch with its reference frames; until then nothing is built.
