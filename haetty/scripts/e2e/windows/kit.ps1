@@ -44,6 +44,7 @@ public static class HaettyFrame {
 function Open-Gui([int]$Cols, [int]$Rows, [string]$Program, [string[]]$Arguments, [string]$Cwd, [switch]$Restore) {
     $al = @("--cols", "$Cols", "--rows", "$Rows", "--start-folder", "launch") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args)
     if ($Program) { $al += @($Program) + $Arguments } else { $al += Cmd-Tab-Args }
+    if ($script:Quiet) { $script:Gui = Start-Quiet (@($Exe) + $al) $Cwd; Start-Sleep 3; return }
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $Cwd -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2

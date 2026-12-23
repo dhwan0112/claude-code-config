@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`.
 
 ## Open
 
@@ -101,9 +101,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
      row warns before), or wait longer.
    - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
-30. **A start from a terminal: answered 2026-12-24, being built** (record `history/2026-12-23-windows-home.md`).
-   - Answer: a start from a terminal keeps the folder it was started in. The Windows PC (KDH02) builds it on
-     `windows/2026-12-24-termfolder`; kramers merges it. Nothing more is needed from you.
 31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
    - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
      repositories of tabs, tasks and `git-repos`, read only, no credential.

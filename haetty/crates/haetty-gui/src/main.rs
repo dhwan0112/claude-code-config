@@ -87,6 +87,7 @@ pub struct Options {
     pub rows: u16,
     pub command: CommandSpec,
     pub explicit_program: bool,
+    pub from_terminal: bool,
     pub first_hint: Option<String>,
     pub default_note: Option<String>,
     pub config: config::Config,
@@ -448,6 +449,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
         command,
         default_note,
         explicit_program: false,
+        from_terminal: false,
         first_hint: None,
         config: config::Config::default(),
         theme: haetty_core::theme::Theme::default(),
@@ -636,6 +638,36 @@ fn windows_console(stderr: bool) -> bool {
         reopen_console_output();
     }
     attached
+}
+
+#[cfg(windows)]
+fn started_from_terminal() -> bool {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn AttachConsole(pid: u32) -> i32;
+        fn FreeConsole() -> i32;
+        fn GetConsoleWindow() -> *mut core::ffi::c_void;
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+    // SAFETY: plain Win32 calls; `list` outlives the call and its length is the count passed.
+    unsafe {
+        if !GetConsoleWindow().is_null() {
+            let mut list = [0u32; 4];
+            return GetConsoleProcessList(list.as_mut_ptr(), list.len() as u32) > 1;
+        }
+        if AttachConsole(ATTACH_PARENT_PROCESS) == 0 {
+            return false;
+        }
+        FreeConsole();
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn started_from_terminal() -> bool {
+    use std::io::IsTerminal as _;
+    std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal()
 }
 
 #[cfg(windows)]
@@ -1019,6 +1051,7 @@ fn main() {
             #[cfg(windows)]
             set_app_user_model_id();
             let mut o = *o;
+            o.from_terminal = started_from_terminal();
             o.watch_start = updater::start_guard();
             o.first_hint = migrate::run().hint();
             load_config_file(&mut o);
