@@ -60,7 +60,7 @@ Stages:
   - Ran in a window on 2026-12-17 (build of `4b6872b`): the list and what did not run are in the PW6 record.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
-    check of it either); a real night of `tools/overnight-soak.ps1`; a soak's `band:` grid against `status
+    check of it either); a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
     --json`'s.
   - R6: `bridge-measure.ps1` (PW6): the bridge adds 0.1 ms, the delay target holds at 20 to 80 ms; still to check: a
     real Linux remote from a Windows window, and `-Runs 3`

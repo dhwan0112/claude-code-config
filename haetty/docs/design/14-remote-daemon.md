@@ -610,7 +610,7 @@ haetty on the remote (ssh only; through the master on OTP hosts — without a li
 
 **(c) The remote daemon owns the job** — only on hosts with `daemon = yes` (pauli, dirac), never on HPC login nodes.
 P7's remote daemon keeps a `plain` job as a session (output kept, reattach, the end noticed at once). Needs R0–R2 and
-`haetty remote install`; touches the daemon's session lifetime (one-hour soak) and the protocol. Size about 1 500 lines
+`haetty remote install`; touches the daemon's session lifetime and the protocol. Size about 1 500 lines
 after R2. For HPC jobs it adds nothing: their state still comes from the scheduler over ssh.
 
 ### 14.13.9 Stages and tests (independent of R0–R8; J5 only after R2)
@@ -627,7 +627,7 @@ an OTP prompt, and for `plain` the real `systemd-run --user` of the test's user 
 | J2 | (a) | the other adapters (Slurm/PBS/Torque/`plain`, whichever J1 did not) | fixtures per site; the real `systemd-run --user` unit read | ~250 each |
 | J3 | (b) | `job submit`, `list`, `cancel`, local records, `plain` with and without lingering | submit through the jump chain and the master; `log in first` without one; cancel; a `plain` job survives the ssh connection ended by its PID; the exit file read | ~700 |
 | J4 | (b) | `--notify` (protected, own approval) | `tests/messages.rs` style: one paste after the end, none during a question | ~150 |
-| J5 | (c) | jobs in the remote daemon, `daemon = yes` hosts only (after R2) | two instances; a `plain` job as a session survives a drop and reattaches; refused on a `daemon = no` host; the one-hour soak | ~1 500 |
+| J5 | (c) | jobs in the remote daemon, `daemon = yes` hosts only (after R2) | two instances; a `plain` job as a session survives a drop and reattaches; refused on a `daemon = no` host (the one-hour soak only with a major release's candidate, OPERATING) | ~1 500 |
 
 Windows: J1–J3 with `ssh.exe` to the Linux sshd of the PW machine, and whether its OpenSSH multiplexes — PW list.
 

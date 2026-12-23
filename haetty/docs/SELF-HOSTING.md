@@ -142,10 +142,11 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    between them and the check.
 
    The results go into `HANDOFF.md` and the release's history record. The
-   one-hour soak (`tools/overnight-soak-linux.sh night`) is not a tag
-   condition since P1c (2026-11-12); a stage that changes the PTY layer, the
-   daemon's session lifetime or the engine's memory structure runs it as its
-   own check (`docs/OPERATING.md`, "The one-hour soak"). The Windows checks
+   one-hour soak (`tools/overnight-soak-linux.sh night`) runs only for a
+   major release (the person, 2026-12-23): once on a `0.n.0` or `X.0.0`
+   candidate, after its candidate check, and a FAIL holds it; a patch
+   candidate (`0.n.m`) and a stage do not run it (`docs/OPERATING.md`, "The
+   one-hour soak"). The Windows checks
    (unit tests, smoke, installer self-test, `tools/overnight-soak.ps1`) do not
    hold the tag (P1, 2026-11-12: the v0.3.1 candidate's Windows night passed
    once in three runs of one build, stopped twice by the desktop's focus

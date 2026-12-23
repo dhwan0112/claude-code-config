@@ -99,7 +99,8 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
 
 30. **Night runs.** Windows PC: `tools/overnight-soak.ps1` from a PowerShell window (the command, the rules and
     the result file: `docs/dev-commands.md`, "Windows night run"). kramers: the short soak is in the candidate check;
-    the one-hour soak is a stage's own check (`docs/dev-commands.md`, "Short soak", "One-hour soak"; P1c).
+    the one-hour soak and the Windows night run only for a major release's candidate (2026-12-23; `docs/dev-commands.md`,
+    "Short soak", "One-hour soak").
 
 
 32. [kramers 2026-11-09: open: the 2026-11-09 run was on 0.2.0 and failed (see 7)] **A7 again on kramers** (fixed after `b442fff`): Wayland, lid closed,
