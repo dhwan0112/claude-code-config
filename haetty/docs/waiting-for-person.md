@@ -90,3 +90,21 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
    - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
      changes nothing. Until then every check runs as now.
+28. **Where 0.12.0 is installed** (2026-12-23, stage REL121, `history/2026-12-23-rel121.md`).
+   - You said "일단 설치 됐고". On kramers the active stable is still 0.11.0 (`~/.local/bin/haetty` →
+     `0.11.0-d420be317e76`, no `0.12.0-*` folder), read 2026-12-23; the tag and the published release are there.
+   - Needed: where 0.12.0 was installed (the Windows PC by `install-stable.ps1` or the in-app update, kramers later,
+     or another machine).
+   - Follows: HANDOFF's "Stable" line names that machine and version; kramers' line stays 0.11.0 until you install
+     there (`tools/install-stable.sh haetty-v0.12.0`, or the settings panel's update).
+29. **Restart into a new protocol while the old daemon runs** (2026-12-23, stage REL121, `history/2026-12-23-rel121.md`).
+   - Built (no decision needed): before an update the panel names what keeps the daemon up (sessions in other windows,
+     sessions without a window), Download takes a second press, Restart's first press selects Later. Nothing is ended.
+   - Left for you, because it changes the restart path of DESIGN §3.17: after "Restart now" (`restart_after_close`)
+     the window waits 15 s for the daemon, then starts the new version anyway; with another protocol it ends at once and
+     is rolled back. Also not named: a daemon kept up only by `tailnet-listen` (the session list does not show it).
+   - Recommended: when the daemon still runs after 15 s and the release's protocol differs, do not start the new
+     version; start the running version again with the note "the new version waits: N session(s) still run" and keep
+     the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
+     row warns before), or wait longer.
+   - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.

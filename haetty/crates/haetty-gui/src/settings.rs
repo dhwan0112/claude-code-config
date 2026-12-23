@@ -51,6 +51,7 @@ pub struct UpdateView {
     pub warn: Option<String>,
     pub tabs: usize,
     pub note: Option<String>,
+    pub remains: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +68,7 @@ pub enum Up {
     CheckNow,
     LastCheck,
     Note,
+    Remains,
 }
 
 #[derive(Clone, Copy)]
@@ -217,6 +219,9 @@ impl SettingsPanel {
         }
         if u.latest.is_some() {
             v.push(Up::Latest);
+            if u.remains.is_some() {
+                v.push(Up::Remains);
+            }
             if u.blocked.is_some() {
                 v.push(Up::Blocked);
             }
@@ -356,7 +361,16 @@ impl SettingsPanel {
     fn update_action(&mut self, u: Up) -> Effect {
         let cmd = match u {
             Up::CheckNow => return Effect::Update(UpdateCmd::CheckNow),
-            Up::Download => return Effect::Update(UpdateCmd::Download),
+            Up::Download => {
+                let Some(r) = self.update.remains.clone() else { return Effect::Update(UpdateCmd::Download) };
+                if self.confirm == Some(u) {
+                    self.confirm = None;
+                    return Effect::Update(UpdateCmd::Download);
+                }
+                self.confirm = Some(u);
+                self.note = Some(format!("{r} — Download: Enter again to install it beside this one."));
+                return Effect::None;
+            }
             Up::Later => {
                 self.confirm = None;
                 return Effect::Update(UpdateCmd::Later);
@@ -380,8 +394,10 @@ impl SettingsPanel {
             "{what}: {} tab(s) close and open again (Claude Code tabs resume); programs in shell tabs end. Enter again to go on.",
             self.update.tabs
         );
-        if let Some(w) = &self.update.warn {
-            text = format!("{w} — {text}");
+        let remains = if u == Up::Restart { self.update.remains.as_deref() } else { None };
+        let warn = [remains, self.update.warn.as_deref()].into_iter().flatten().collect::<Vec<_>>();
+        if !warn.is_empty() {
+            text = format!("{} — {text}", warn.join(" · "));
             let items = self.items();
             if let Some(i) = items
                 .iter()
@@ -805,6 +821,7 @@ impl SettingsPanel {
                         Up::Current => ("Version".into(), v.current.clone()),
                         Up::Note => ("Rolled back".into(), v.note.clone().unwrap_or_default()),
                         Up::Latest => ("New version".into(), v.latest.clone().unwrap_or_default()),
+                        Up::Remains => ("Still running".into(), v.remains.clone().unwrap_or_default()),
                         Up::Blocked => ("Can't install here".into(), v.blocked.clone().unwrap_or_default()),
                         Up::Notes => (
                             "What's new".into(),
@@ -826,7 +843,8 @@ impl SettingsPanel {
                     };
                     let x = put(&mut grid[y], l.x0, &fit(&label, right.saturating_sub(l.x0 + 1)), fg, rbg, on);
                     let vx = (l.x0 + l.lw).max(x + 2);
-                    let dim_value = matches!(u, Up::Blocked | Up::Notes | Up::Later | Up::Note | Up::LastCheck);
+                    let dim_value =
+                        matches!(u, Up::Blocked | Up::Notes | Up::Later | Up::Note | Up::LastCheck | Up::Remains);
                     let mut end = put(
                         &mut grid[y],
                         vx,
@@ -971,6 +989,7 @@ impl SettingsPanel {
                 Up::Restart => "Saves the tabs, ends this window and its sessions, starts the new version.".into(),
                 Up::RollBack => "Points haetty at the version before; then the same restart as Restart now.".into(),
                 Up::CheckNow => "Asks the release server once (only haetty's version is sent).".into(),
+                Up::Remains => "The new version starts once this daemon has ended: close those first, or choose Later; haetty ends none of them.".into(),
                 _ => "Updates: one request a day, signed releases only (README, \"Updates\").".into(),
             },
             (None, None) => "No setting matches.".into(),
@@ -1274,5 +1293,59 @@ mod tests {
         assert_eq!(p.key("enter", false, None, &mut src), Effect::None);
         assert_eq!(p.selected(), Some(Item::Update(Up::Later)), "the safe choice is selected");
         assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::Later), "Enter now means Later");
+    }
+
+    fn remains_panel(ready: bool) -> SettingsPanel {
+        let mut p = update_panel(None);
+        let mut v = p.update.clone();
+        v.remains = Some("1 session(s) in other windows keep this daemon up".into());
+        if !ready {
+            v.ready = None;
+        }
+        p.set_update(v);
+        p
+    }
+
+    #[test]
+    fn what_still_runs_is_a_row_of_its_own_before_the_update_starts() {
+        assert!(!update_panel(None).items().contains(&Item::Update(Up::Remains)));
+        let p = remains_panel(false);
+        let items = p.items();
+        let at = |u| items.iter().position(|i| *i == Item::Update(u)).unwrap();
+        assert!(at(Up::Latest) < at(Up::Remains) && at(Up::Remains) < at(Up::Download), "named before Download");
+    }
+
+    #[test]
+    fn download_names_what_still_runs_and_takes_a_second_press() {
+        let mut src = fake();
+        let mut p = remains_panel(false);
+        select_up(&mut p, Up::Download);
+        assert_eq!(p.key("enter", false, None, &mut src), Effect::None, "the first press only names them");
+        assert!(p.note.as_deref().unwrap().starts_with("1 session(s) in other windows"), "{:?}", p.note);
+        assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::Download));
+        let mut plain = update_panel(None);
+        let mut v = plain.update.clone();
+        v.ready = None;
+        plain.set_update(v);
+        select_up(&mut plain, Up::Download);
+        assert_eq!(
+            plain.key("enter", false, None, &mut src),
+            Effect::Update(UpdateCmd::Download),
+            "nothing left: one press"
+        );
+    }
+
+    #[test]
+    fn restart_with_something_still_running_names_it_and_moves_to_later() {
+        let mut src = fake();
+        let mut p = remains_panel(true);
+        select_up(&mut p, Up::Restart);
+        assert_eq!(p.key("enter", false, None, &mut src), Effect::None);
+        assert!(p.note.as_deref().unwrap().starts_with("1 session(s) in other windows"), "{:?}", p.note);
+        assert_eq!(p.selected(), Some(Item::Update(Up::Later)), "the safe choice is selected");
+        assert_eq!(p.key("enter", false, None, &mut src), Effect::Update(UpdateCmd::Later));
+        select_up(&mut p, Up::RollBack);
+        p.key("enter", false, None, &mut src);
+        assert!(!p.note.as_deref().unwrap().contains("other windows"), "a rollback is not named for the new version");
     }
 }

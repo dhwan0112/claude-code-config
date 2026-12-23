@@ -321,6 +321,11 @@ haetty looks for a newer release by itself and installs one when you say so (DES
   in shell tabs end; Claude Code tabs come back with `--resume` — waits for the daemon to exit, and starts the new
   version. **Later**: the new version starts the next time haetty starts after its daemon has exited. A new version
   that does not stay up for 20 seconds is rolled back by itself, and the panel says so.
+- **What still runs.** A new version that speaks another daemon protocol starts only once this daemon has ended, and
+  the daemon runs while any session does. So the Updates group shows a **Still running** row before you download:
+  how many sessions are open in other windows and how many run without a window (detached workers, held or ended
+  tabs). **Download and install** then takes a second press, and **Restart now**'s first press names them and selects
+  **Later**. haetty ends none of them; close them yourself, then restart.
 - **Manual installs** stay as they were: `tools/install-stable.sh` (Linux) and `install-stable.ps1` (Windows) use
   the same layout code; releases and keys: `docs/SELF-HOSTING.md`, "Releases".
 
