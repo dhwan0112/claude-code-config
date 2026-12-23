@@ -4,14 +4,13 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL121 (branch `haetty/REL121`, worktree `~/projects/claude-code-config-wt/REL121`). Remaining: the one-hour native soak of `f5df5c2` and its record, then `stage.sh finish`.
 
 ## 1. Current state
 
 - **Version `haetty-v0.12.0` = `fa01b30`** (protocol 32; before it 0.11.0 = `d420be3`, protocol 31; builds need glibc
   2.35 at most): tag and GitHub release published by the person (2026-12-23 03:12 UTC, "Latest", four assets; read
   2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
-- **Candidate 0.12.1 = `f5df5c2`** (protocol 32 as 0.12.0; `CANDIDATE … PASS` 2026-12-23): tag, release, stable are the
+- **Candidate 0.12.1 = `f5df5c2`** (protocol 32 as 0.12.0; `CANDIDATE … PASS` and the native 1 h soak PASS, 2026-12-23): tag, release, stable are the
   person's, commands in [history/2026-12-23-rel121.md](history/2026-12-23-rel121.md).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
