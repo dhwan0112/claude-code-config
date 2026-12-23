@@ -460,7 +460,7 @@ impl Painter {
         }
     }
 
-    fn rasterize(&mut self, key: GlyphKey, px: f32) -> Option<Raster> {
+    fn image(&mut self, key: GlyphKey, px: f32, embolden: bool) -> Option<swash::scale::image::Image> {
         let font = self.fonts.face(key.face).font();
         let mut scaler = self.ctx.builder(font).size(px).hint(true).build();
         let sources = [
@@ -471,13 +471,24 @@ impl Painter {
         ];
         let mut render = Render::new(&sources);
         render.format(Format::Alpha);
-        if key.bold {
+        if embolden {
             render.embolden((px / 28.0).max(0.5));
         }
         if key.italic {
             render.transform(Some(Transform::skew(Angle::from_degrees(12.0), Angle::ZERO)));
         }
-        let img = render.render(&mut scaler, key.glyph)?;
+        render.render(&mut scaler, key.glyph)
+    }
+
+    fn rasterize(&mut self, key: GlyphKey, px: f32) -> Option<Raster> {
+        let mut img = self.image(key, px, key.bold)?;
+        if key.bold && img.content == Content::Mask {
+            if let Some(plain) = self.image(key, px, false).filter(|p| p.content == Content::Mask) {
+                if ink_sum(&img.data) < ink_sum(&plain.data) {
+                    img = double_strike(plain, (px / 14.0).round().max(1.0) as u32);
+                }
+            }
+        }
         let p = img.placement;
         let (width, height) = (p.width as i32, p.height as i32);
         if width == 0 || height == 0 {
@@ -499,6 +510,28 @@ impl Painter {
         }
         Some(r)
     }
+}
+
+fn ink_sum(data: &[u8]) -> u64 {
+    data.iter().map(|&v| u64::from(v)).sum()
+}
+
+fn double_strike(mut img: swash::scale::image::Image, shift: u32) -> swash::scale::image::Image {
+    let (w, h) = (img.placement.width as usize, img.placement.height as usize);
+    let (s, nw) = (shift as usize, w + shift as usize);
+    let mut out = vec![0u8; nw * h];
+    for y in 0..h {
+        for x in 0..w {
+            let v = img.data[y * w + x];
+            for k in 0..=s {
+                let o = &mut out[y * nw + x + k];
+                *o = (*o).max(v);
+            }
+        }
+    }
+    img.data = out;
+    img.placement.width = nw as u32;
+    img
 }
 
 fn overflow_factor(ink: Ink, span_w: f32, m: Metrics) -> f32 {
@@ -962,6 +995,30 @@ mod tests {
         let (key, x, y) = p.place(c, span, Style::default(), Presentation::of(&c.to_string()))?;
         let g = p.glyphs.get(&key)?.as_ref()?;
         Some((key.face, Rect::new(x, y, g.width, g.height)))
+    }
+
+    #[test]
+    fn synthetic_bold_never_has_less_ink_than_regular() {
+        let Ok(fonts) = Fonts::load(None) else { return };
+        let mut p = Painter::new(fonts, 16.0);
+        let bold = Style { bold: true, italic: false };
+        let ink = |p: &mut Painter, c: char, st: Style| -> Option<(u32, bool)> {
+            let (key, _, _) = p.place(c, 2, st, Presentation::Text)?;
+            let g = p.glyphs.get(&key)?.as_ref()?;
+            Some((g.data.iter().map(|&v| v as u32).sum(), key.bold))
+        };
+        let mut synthetic = 0;
+        for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+            p.set_px(11.0 * 96.0 / 72.0 * scale);
+            for c in "드관프걸받라이버그래픽카와무해요한글".chars() {
+                let (Some((r, _)), Some((b, synth))) = (ink(&mut p, c, Style::default()), ink(&mut p, c, bold)) else {
+                    continue;
+                };
+                synthetic += usize::from(synth);
+                assert!(b >= r, "{c} at scale {scale}: bold ink {b} < regular {r} (synthetic {synth})");
+            }
+        }
+        eprintln!("{synthetic} synthetic bold glyphs checked");
     }
 
     #[test]
