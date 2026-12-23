@@ -21,7 +21,7 @@ PY
 Remaining: %s
 (Also commits HANDOFF records pending on main, if any.)
 " "$NAME" "$REM" > /tmp/stage-msg.txt
-  out=$(bash $S/c.sh /tmp/stage-msg.txt); grep -E "GATE|NOT COMMITTED|^[0-9a-f]{7} " <<< "$out"
+  out=$(bash $S/c.sh /tmp/stage-msg.txt) || true; grep -E "GATE|NOT COMMITTED|^[0-9a-f]{7} " <<< "$out" || true
   grep -q "NOT COMMITTED" <<< "$out" && { echo "STAGE NOT STARTED: the gate failed (HANDOFF's in-progress line stays uncommitted in the main checkout)"; exit 1; }
   bash $S/push.sh
   mkdir -p $WTROOT
