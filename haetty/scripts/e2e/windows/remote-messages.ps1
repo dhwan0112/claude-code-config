@@ -1,11 +1,11 @@
-param([Parameter(Mandatory = $true)][string]$Exe, [string]$GitRoot = "")
+param([Parameter(Mandatory = $true)][string]$Exe, [string]$GitRoot = "", [switch]$NoKeys)
 $ErrorActionPreference = "Continue"
 . (Join-Path $PSScriptRoot "..\..\test-guard.ps1")
 . (Join-Path $PSScriptRoot "sshd.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 . (Join-Path $PSScriptRoot "lib.ps1")
 . (Join-Path $PSScriptRoot "kit.ps1")
-Require-Idle
+if (-not $NoKeys) { Require-Idle }
 $script:RealNames = @($env:USERNAME, $env:COMPUTERNAME)
 function Plain([string]$Text) {
     $t = $Text -replace [regex]::Escape($env:HAETTY_REAL_HOME), '%USERPROFILE%' -replace [regex]::Escape(($env:HAETTY_REAL_HOME -replace '\\', '/')), '%USERPROFILE%'
@@ -63,6 +63,39 @@ function Host-Tab([string]$Name) {
     [void](Wait-Until { (Log-Count 'hosts: \d+ rows') -gt $n } 20000)
     Keys "/"; Send-Text $Name; Keys "{ENTER}"; Keys "{ENTER}"
 }
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class QuietStart {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle; public int dwX; public int dwY; public int dwXSize; public int dwYSize; public int dwXCountChars; public int dwYCountChars; public int dwFillAttribute; public int dwFlags; public short wShowWindow; public short cbReserved2; public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError; }
+  [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr sa);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);
+  static IntPtr desk = IntPtr.Zero;
+  public static void CloseOwnDesktop() { if (desk != IntPtr.Zero) { CloseDesktop(desk); desk = IntPtr.Zero; } }
+  public static int OnOwnDesktop(string line, string cwd, string name) {
+    desk = CreateDesktopW(name, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+    if (desk == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI)); si.lpDesktop = "WinSta0\\" + name;
+    PI pi;
+    if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x400, IntPtr.Zero, cwd, ref si, out pi)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return pi.dwProcessId;
+  }
+}
+"@
+function Open-Quiet([string]$Cwd) {
+    [IO.File]::WriteAllText("$W\state\tabs\last.tsv", "# remote-messages -NoKeys`n" + (@("test-r", "", "cmd.exe", "/d", "", "1", "", "", "test-r", "", "") -join "`t") + "`n", (New-Object Text.UTF8Encoding $false))
+    $line = (@($Exe, "--cols", "150", "--rows", "30") + (Engine-Args) + (Cmd-Tab-Args) | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
+    $script:Gui = Get-Process -Id ([QuietStart]::OnOwnDesktop($line, $Cwd, "haetty-e2e-rmsg-$PID"))
+    Start-Sleep 3
+    $fg = [HW]::GetForegroundWindow(); $fp = 0; [void][HW]::GetWindowThreadProcessId($fg, [ref]$fp)
+    Write-Host "INFO -NoKeys: the window runs on a desktop of its own (haetty-e2e-rmsg-$PID), never the input desktop; no key or pointer move is sent to any window"
+    if ($fp -ne $script:Gui.Id) { Ok "-NoKeys: the person's foreground window is not haetty's (the desktop in use keeps its focus)" } else { Bad "focus" "-NoKeys: haetty's window is in the foreground of the desktop in use" }
+}
 function Show($R) { Plain "exit $($R.rc): $($R.all -replace "`r?`n", ' | ')" }
 function Input-Of([int]$FakePid) { Fake-In $FakePid }
 
@@ -99,13 +132,14 @@ try {
         New-Item -ItemType Directory -Force $r | Out-Null
         [void](RepoGit $r init -q -b main); [IO.File]::WriteAllText("$r\a.txt", "one`n"); [void](RepoGit $r add .); [void](RepoGit $r commit -qm one)
     }
-    if (Someone-Active) { Stop-ForInput "before the window" }
-
-    Open-Gui 150 30 "cmd.exe" @("/d") "$W\home\projects\repo"
-    Host-Tab "test-r"
+    if ($NoKeys) { Open-Quiet "$W\home\projects\repo" } else {
+        if (Someone-Active) { Stop-ForInput "before the window" }
+        Open-Gui 150 30 "cmd.exe" @("/d") "$W\home\projects\repo"
+        Host-Tab "test-r"
+    }
     if (Wait-Log "remote test-r: connected" 1 40000) { Ok "a tab of test-r's daemon: the bridge is up" } else { Bad "bridge" (Log-Lines 'remote') }
     if (Wait-Log "remote test-r: relaying messages" 1 20000) { Ok "the window relays messages for test-r (messages = both)" } else { Bad "relay" (Log-Lines 'relay') }
-    Keys "%1"
+    if (-not $NoKeys) { Keys "%1" }
 
     $l = Here-Cli @("task", "new", "--title", "local")
     $farTask = RCli @("task", "new", "--title", "far", "--repo", "$($S.RemoteHome)\projects\repo")
@@ -133,13 +167,15 @@ try {
     for ($i = 1; $i -le 31; $i++) { $r = Here-Cli @("send", "test-r:t1", "n$i"); if ($r.rc -ne 0) { break }; $n++ }
     if ($r.all.Contains("more than 30 messages from kramers-e2e in an hour")) { Ok "the 31st message of the hour is refused by the receiver ($n accepted in the loop)" } else { Bad "hour" "$n $(Show $r)" }
 
-    Palette "Stop messages from HOST"; Keys "{ENTER}"
-    [void](Wait-Until { $script:st = RCli @("send", "kramers-e2e:t1", "stopped?"); $script:st.rc -ne 0 } 6000)
-    if ($st.all.Contains("messages from test-r are stopped here")) { Ok "palette: Stop messages from HOST refuses further messages from that machine" } else { Bad "stop" (Show $st) }
-    Palette "Receive messages from HOST"; Keys "{ENTER}"
-    $r = $null
-    [void](Wait-Until { $script:r = RCli @("send", "kramers-e2e:t1", "again"); $script:r.rc -eq 0 } 6000)
-    if ($r.rc -eq 0) { Ok "palette: Receive messages from HOST takes them again" } else { Bad "receive" (Show $r) }
+    if ($NoKeys) { Write-Host "SKIP palette: Stop messages from HOST and Receive messages from HOST (-NoKeys: the palette needs keys, and no command line does these)" } else {
+        Palette "Stop messages from HOST"; Keys "{ENTER}"
+        [void](Wait-Until { $script:st = RCli @("send", "kramers-e2e:t1", "stopped?"); $script:st.rc -ne 0 } 6000)
+        if ($st.all.Contains("messages from test-r are stopped here")) { Ok "palette: Stop messages from HOST refuses further messages from that machine" } else { Bad "stop" (Show $st) }
+        Palette "Receive messages from HOST"; Keys "{ENTER}"
+        $r = $null
+        [void](Wait-Until { $script:r = RCli @("send", "kramers-e2e:t1", "again"); $script:r.rc -eq 0 } 6000)
+        if ($r.rc -eq 0) { Ok "palette: Receive messages from HOST takes them again" } else { Bad "receive" (Show $r) }
+    }
 
     $g = $script:Gui
     Stop-Process -Id $g.Id -ErrorAction SilentlyContinue
@@ -154,6 +190,7 @@ try {
     Script-Error $_
 } finally {
     if ($env:HAETTY_INSTANCE -eq "dev" -and $env:HAETTY_SOCKET -eq "\\.\pipe\haetty-e2e-rmsg-$PID") { try { Stop-All } catch {} }
+    [QuietStart]::CloseOwnDesktop()
     if ($S) {
         $left = @(Stop-TestSshd $S)
         if ($left.Count -eq 0) { Ok "Stop-TestSshd: no process of the fixture left (the remote daemon and its sessions included)" } else { Bad "Stop-TestSshd" "left: $($left -join ', ')" }

@@ -340,7 +340,7 @@ one the window's own. Fake claudes on both sides.
 
 ```text
 $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"
-pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>]
+pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\release\haetty.exe [-GitRoot <Git for Windows>] [-NoKeys]
 ```
 
 - Before the window: through a login, the remote side's `HAETTY_*` are the fixture's letter for letter (a dev
@@ -350,7 +350,15 @@ pwsh -NoProfile -File scripts\e2e\windows\remote-messages.ps1 -Exe C:\...\releas
   receiver refused with its reason, the 31st message of the hour refused, the palette's "Stop messages from HOST" and
   "Receive messages from HOST", and after the window closed "not connected" at once; no message text in the log, no
   window of the fixture.
-- Not run yet (2026-12-17): written while the desk was in use; its first window run is in the parity record.
+- `-NoKeys`: for a PC in use (the person, 2026-12-22: no waiting for an idle desk). No idle check, no key, no pointer
+  move. The window is opened by a restore, not by the Hosts screen: `last.tsv` holds one tab with `host = test-r`,
+  program `cmd.exe /d` (it runs on the far daemon, here Windows) and no remote session, so the window makes a session
+  on test-r's daemon and the bridge comes up. The window runs on a desktop of its own (`CreateDesktopW`, `lpDesktop`):
+  started on the desktop in use, even `SW_SHOWMINNOACTIVE`, it came up restored and in the foreground (2026-12-23), and
+  a window on another desktop cannot take that desktop's focus. One more check: the person's foreground window is not
+  haetty's. The palette's Stop and Receive (2 checks) are skipped: they need keys and have no command line.
+- First run 2026-12-23 (`-NoKeys`, build of `windows/2026-12-23-check`): 16 passed, 0 failed, 3 runs of 3; the two
+  palette checks and the run with keys not yet.
 
 ### `scripts/e2e/windows/remote.ps1`
 
