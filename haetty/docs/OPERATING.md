@@ -94,13 +94,12 @@ A candidate once one or two stages or a fix are on `main`; a protocol change mak
 
 ## The one-hour soak (P1c)
 
-Not a tag condition (the tag needs the candidate check with the short soak: `docs/SELF-HOSTING.md`). A stage runs it
-before its `finish` when it changes the ownership or lifetime of threads, descriptors or buffers (not a fix inside one
-function) in the PTY layer (`crates/haetty-pty`), the daemon's session lifetime (`crates/haetty-daemon`) or the
-engine's memory structure (`crates/haetty-core`, `crates/haetty-vt`, a new libghostty-vt pin); also when a
-`health_warning` line shows up in a daemon's event log. The command (`tools/overnight-soak-linux.sh night COMMIT 60
-[ENGINE]`, about 70 min, both heavy slots), the engine, the lid and the verdict rule: `docs/dev-commands.md`,
-"One-hour soak". The verdict goes into the stage's history record; a FAIL holds the stage like a failing test.
+Only for a major release (the person, 2026-12-23): once on the candidate of a `0.n.0` or `X.0.0` version, after its
+candidate check. Not for a patch candidate (`0.n.m`), not before a stage's `finish`, not for a `health_warning` line
+(that line goes into the stage's record). Every candidate check keeps the short soak (`docs/SELF-HOSTING.md`). The
+command (`tools/overnight-soak-linux.sh night COMMIT 60 [ENGINE]`, about 70 min, both heavy slots), the engine, the
+lid and the verdict rule: `docs/dev-commands.md`, "One-hour soak". The verdict goes into the release's history record;
+a FAIL holds that candidate like a failing test.
 
 ## Not done yet
 

@@ -185,11 +185,11 @@ HAETTY_TEST_TMP=/tmp/haetty-test scripts/e2e/soak-short.sh /tmp/haetty-test/shor
 - `E2E_ENGINE=ghostty` (or `native`) with `HAETTY_BIN=scripts/e2e/engine-gui.sh` (as `run-all.sh` sets them) runs every
   session on that engine; without it the build's default, `native`, runs.
 
-## One-hour soak (a stage's own check, P1c)
+## One-hour soak (a major release's candidate only)
 
-Not a tag condition since P1c; a stage that changes the PTY layer, the daemon's session lifetime or the engine's
-memory structure runs it before its `finish` (the criteria: `docs/OPERATING.md`, "The one-hour soak"). Any time, no
-timer or night needed; about 70 min for a 60 min soak:
+Only on the candidate of a major release (`0.n.0`, `X.0.0`), once; not for a patch candidate or a stage (the person,
+2026-12-23; the rule: `docs/OPERATING.md`, "The one-hour soak"). Any time, no timer or night needed; about 70 min for
+a 60 min soak:
 
 ```sh
 systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
@@ -213,6 +213,9 @@ systemd-inhibit --what=sleep:idle --who=haetty --why='haetty one-hour soak' \
   only above it; on `native` by growth.
 
 ## Windows night run (moved from HANDOFF §6.1 item 30, 2026-11-10)
+
+Like the Linux one-hour soak, only for a major release's candidate (the person, 2026-12-23); not for a patch
+candidate, a stage or a Windows branch.
 
 30. **Overnight soak v2, native engine (F0; the night run of 2026-11-09 passed, §10.11).** On the Windows PC,
     without WSL since PW3 (2026-12-03): the checkout is a Windows folder, the build is native ("Building on Windows
