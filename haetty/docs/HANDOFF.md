@@ -4,20 +4,19 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage REL121 (branch `haetty/REL121`, worktree `~/projects/claude-code-config-wt/REL121`). Remaining: 0.12.1: merge f41bce1; update names what still runs; rollback check; native 1 h soak; KDH02 branch if any; CHANGELOG, candidate check
+
 ## 1. Current state
 
-- **Version `haetty-v0.11.0` = `d420be3`** (protocol 31, published by the person 2026-12-20:
-  [history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)). Its builds need glibc 2.35 at most
-  (design/16 item 29).
-- **Candidate 0.12.0 = `fa01b30`** (protocol 32; `CANDIDATE … PASS` 2026-12-23; main and five Windows branches): the
-  tag, release and stable are the person's, commands in [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
-- **Stable:** kramers has **v0.11.0 (`d420be3`)**: `~/.local/opt/haetty/0.11.0-d420be317e76`, replaced by the session
-  2026-12-20 after the strict check and the person's OK (rollback: `tools/install-stable.sh --activate
-  0.9.0-4abb43c82562`). The windows open since 2026-12-07 and their daemon stay 0.8.0 until all close
-  ([history/2026-12-19-rel11.md](history/2026-12-19-rel11.md)).
-- **Pushed commits that fail the gate:** PW5's branch, 34 Linux commits (merged 2026-12-12; fixed by `16fcf47`,
-  `fb5bda1`, `d40df6d`; list: [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)). Earlier: P5's `149fe21`..`4ccbd00` (0.6.0 included), step "tests that would break on
-  Windows" (`toolset.rs`; fixed `84572a0`); check-range skipped it then (RULES #143 since `3d03df0`).
+- **Version `haetty-v0.12.0` = `fa01b30`** (protocol 32; before it 0.11.0 = `d420be3`, protocol 31; builds need glibc
+  2.35 at most): tag and GitHub release published by the person (2026-12-23 03:12 UTC, "Latest", four assets; read
+  2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
+- **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
+  `0.12.0-*` folder, read 2026-12-23); the person's "일단 설치 됐고" is not on kramers (waiting item 28). Rollback:
+  `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
+- **Pushed commits that fail the gate:** PW5's 34 Linux commits (merged 2026-12-12, fixed after:
+  [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)); P5's `149fe21`..`4ccbd00` (0.6.0 included,
+  `toolset.rs`, fixed `84572a0`; RULES #143).
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
   values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
 
