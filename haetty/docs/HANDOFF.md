@@ -12,7 +12,7 @@ else to read and when).
   2.35 at most): tag and GitHub release published by the person (2026-12-23 03:12 UTC, "Latest", four assets; read
   2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
-  `0.12.0-*` folder, read 2026-12-23); the person's "일단 설치 됐고" is not on kramers (waiting item 28). Rollback:
+  `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
   `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
 - **Pushed commits that fail the gate:** PW5's 34 Linux commits (merged 2026-12-12, fixed after:
   [history/2026-12-12-pw5-merge.md](history/2026-12-12-pw5-merge.md)); P5's `149fe21`..`4ccbd00` (0.6.0 included,

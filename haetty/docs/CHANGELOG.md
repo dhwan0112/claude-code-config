@@ -1,6 +1,65 @@
 # Changelog
 
-## 0.12.0 (2026-12-22, candidate)
+## 0.12.1 (2026-12-23, candidate)
+
+**Protocol 32, the same as 0.12.0** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged): a patch under
+SELF-HOSTING "Releases". No setting or command is removed or renamed, no written setting changes its meaning, and the
+state files read as before. 0.12.1 windows, commands and hooks talk to a running 0.12.0 daemon and the other way round,
+so it installs while 0.12.0 runs; the 0.11.0 or older daemons still refuse it (protocol 31 and lower). This is `main`
+after `haetty-v0.12.0`: the bold Hangul fix, the update's "Still running" row, two Windows branches and a stage-tool
+fix (record `docs/history/2026-12-23-rel121.md`).
+
+**Fixed: bold Hangul nearly invisible** (`windows/2026-12-23-bold` `b05eb92`, merge `2cd2f1a`; the person's report of
+2026-12-23, a 0.12.0 window on Windows).
+- For a face without its own bold haetty emboldens the outline; for some Malgun Gothic Regular glyphs (드, 관, 프, 걸,
+  받) that shrank the ink to a tenth (드 at 11 pt: 9851 regular, 908 bold). When the emboldened glyph has less ink than
+  the regular one, haetty now draws the regular glyph twice, `round(px / 14)` pixels apart. Every other glyph is drawn as
+  before; the reference frames are unchanged on Linux and Windows. Not in this version: Malgun Gothic Bold for bold
+  Hangul (the person, 2026-12-23).
+
+**New: the update names what still runs** (`c60154c`).
+- When the release speaks another daemon protocol, the Updates group shows a **Still running** row before you
+  download: the sessions open in other windows and those without a window (detached workers, held or ended tabs),
+  which keep this daemon up so that the new version would be refused and rolled back. **Download and install** then
+  takes a second press, and **Restart now**'s first press names them and selects **Later**. Nothing is ended. With the
+  same protocol (as from 0.12.0 to 0.12.1) nothing is shown: the new windows talk to the running daemon.
+
+**On Windows** (the Windows PC's branches merged on 2026-12-23; records `docs/history/2026-12-22-windows-check.md`,
+`docs/history/2026-12-23-windows-check.md`):
+- `tools\gate.ps1 -Light [-Jobs N]` (`f41bce1`, merge `705f6ee`; the same change as `50e3b29`): the same gate at
+  below-normal priority with N cargo jobs and test threads, for a PC in use;
+- `scripts\e2e\windows\remote-messages.ps1 -NoKeys` (`d879a37`, merge of `windows/2026-12-23-check`): the tab opened
+  by a restore and the window on a desktop of its own, so the person's focus is kept.
+
+**Build and tools** (no change in behaviour).
+- `tools/stage/stage.sh start` prints the gate lines and "STAGE NOT STARTED" when the gate fails (before, `set -e`
+  ended it silently; `c08a8cf`).
+
+**Not in this version.** As 0.12.0 named them: `windows/2026-12-18-tn`, `-19-sshlink`, `-19-choices`, `-19-intoff`,
+`-20-icon`; never `windows/2026-12-20-shell`. A restart that waits for the old daemon instead of starting the new
+version into a refusal (waiting item 29).
+
+**Linux: verified** (kramers, 2026-12-23): the bold test (90 synthetic bold glyphs, bold ink never below regular) and
+the reference frames (all identical) at `2cd2f1a`; the gate on each commit; the candidate check (record).
+
+**Windows: verified** (Windows 11, the Windows PC, 2026-12-23):
+- the 0.12.0 candidate `fa01b30`: `gate.ps1 -Light -NoTest` `GATE fail=0`; tests per package 924 passed, 0 failed;
+  0.12.0 installed and active there;
+- the bold fix: `haetty-gui` 594 passed, 0 failed (frames included); the new test fails without the fix and passes
+  with it; a dev window shows the five letters in bold and bold dim;
+- `remote-messages.ps1 -NoKeys`: 16 passed, 0 failed, 3 runs of 3 (the palette's two checks skipped: keys only).
+
+**Windows: unverified:**
+- a Windows gate on the 0.12.1 commit itself; the "Still running" row in a Windows window;
+- the 33 window scripts that type keys (last run on 2026-12-22's builds), and everything 0.12.0 listed as unverified.
+
+**Known problems:**
+- *All platforms, new:* a restart into another protocol while other windows or detached sessions run still ends in a
+  rollback; it is now named before the update starts. A daemon kept up only by `tailnet-listen` is not named.
+- *Windows, new:* the repaired bold glyphs are a little lighter than their neighbours.
+- *Carried from 0.12.0:* every known problem listed there stands.
+
+## 0.12.0 (2026-12-22; published 2026-12-23)
 
 **Protocol 32** (DF3 raised it from 31: read-only additions, `GitScope::Base` and `WirePatch.turn`). A 0.11.0 daemon and
 0.12.0 windows and commands refuse each other with both versions (decision 18: the exact match stays): a 0.12.0 window
