@@ -15,7 +15,7 @@ J() { HAETTY_LOG=warn $BIN status --json; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.6; }
 SID=cccccccc-0000-4000-8000-000000000003
 cd $W/proj || exit 2
-setsid $BIN --cols 90 --rows 20 --restore-tabs false $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 90 --rows 20 --restore-tabs false --start-folder launch $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 key ctrl+shift+t; sleep 1
 A=$(J | python3 -Ic 'import json,sys; print(json.load(sys.stdin)["sessions"][0]["id"])')
@@ -62,7 +62,7 @@ key alt+2; sleep 0.5
 [ -n "$OUT" ] && pnmtopng $W/f.ppm > "$OUT/s4-daemon-gone-later.png"
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 cmp -s $W/last-before.tsv $W/state/tabs/last.tsv && ok "closing the window keeps last" || bad "last after close" "$(cat $W/state/tabs/last.tsv)"
-setsid $BIN --cols 90 --rows 20 $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 90 --rows 20 --start-folder launch $W/bin/claude > /dev/null 2>&1 < /dev/null & GP=$!
 timeout 10 xdotool search --sync --onlyvisible --pid $GP > /dev/null; sleep 2.5
 n=$(J | python3 -Ic 'import json,sys; print(sum(1 for s in json.load(sys.stdin)["sessions"] if s["state"]=="running"))')
 [ "$n" = 3 ] && ok "restart: the requested tab and both restored ($n sessions)" || bad "restore" "$n"

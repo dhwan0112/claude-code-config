@@ -10,7 +10,7 @@ chmod +x $W/fb/claude
 dump() { sleep 1.2; pnmtopng $W/f.ppm > "$OUT/ps-$1.png" 2>/dev/null && echo "  dump ps-$1.png"; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 start() {
-  setsid $BIN --restore-tabs false "$@" > /dev/null 2>&1 < /dev/null & GP=$!
+  setsid $BIN --restore-tabs false --start-folder launch "$@" > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus $GW; sleep 0.3
   read -r WW WH <<< "$(xdotool getwindowgeometry --shell $GW | awk -F= '/WIDTH|HEIGHT/{print $2}' | paste -sd' ')"
   xdotool mousemove --window $GW $((WW / 2)) $((WH / 3)); sleep 0.3

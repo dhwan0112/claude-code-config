@@ -11,7 +11,7 @@ python3 -I $HERE/mkrepo.py $W/repo $W/hooks.jsonl
 G="git -C $W/repo -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false"
 $G init -q -b main; $G add -A; $G commit -qm base
 cd $W/repo || exit 2
-setsid $BIN --cols $C --rows $R --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols $C --rows $R --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 xdotool windowfocus --sync $GW 2>/dev/null
 cat > $HAETTY_TEST_TMP/record-$N.env <<EOS

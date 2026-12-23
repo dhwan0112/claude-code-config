@@ -94,7 +94,7 @@ cpu() {
 }
 
 printf 'restore-tabs = false\ndiff-dock = auto\n' > $W/cfg/config
-start --cols 240 --rows 30 --restore-tabs false; cells 240 30
+start --cols 240 --rows 30 --restore-tabs false --start-folder launch; cells 240 30
 typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}; r0=$(rz)
 [ "$(sess claude_session)" = "$SID" ] && ok "a Claude Code tab beside the docked sidebar (grid $g0)" || bad "claude tab" "$(sess claude_session)"
@@ -134,7 +134,7 @@ grep -qE "C10|C3: u32|f5\(\)" $W/gui.log && bad "log" "file contents in the debu
 stop
 
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\ndiff-dock = auto\n' > $W/cfg/config
-start --cols 200 --rows 30 --restore-tabs false; cells 200 30
+start --cols 200 --rows 30 --restore-tabs false --start-folder launch; cells 200 30
 typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}; r0=$(rz)
 key ctrl+shift+d; sleep 1

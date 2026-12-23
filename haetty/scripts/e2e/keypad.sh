@@ -8,7 +8,7 @@ P=0 F=0; ok() { P=$((P+1)); echo "PASS $1"; }; bad() { F=$((F+1)); echo "FAIL $1
 command -v xset > /dev/null || { echo "SKIP keypad.sh: no xset"; exit 0; }
 numlock() { xset q | grep -o 'Num Lock: *o[nf]*' | grep -o 'o[nf]*$'; }
 set_numlock() { [ "$(numlock)" = "$1" ] || xdotool key Num_Lock; sleep 0.3; [ "$(numlock)" = "$1" ]; }
-setsid $BIN --cols 60 --rows 8 --restore-tabs false python3 -I "$E2E/keypad-prog.py" $W/k > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 60 --rows 8 --restore-tabs false --start-folder launch python3 -I "$E2E/keypad-prog.py" $W/k > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1)
 for i in $(seq 1 50); do [ -e $W/k/ready ] && break; sleep 0.2; done
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done

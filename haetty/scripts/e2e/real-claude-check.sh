@@ -15,7 +15,7 @@ C=$(real_claude_path $V)
 [ "${C##*/}" = claude ] && [ "$(readlink -f $C)" = "$(readlink -f $V)" ] && ok "a versions/X.Y.Z claude is started through a link named claude ($C)" || bad "path" "$C"
 [ "$(real_claude_path /usr/local/bin/claude)" = /usr/local/bin/claude ] && ok "a path already named claude is kept" || bad "kept" "$(real_claude_path /usr/local/bin/claude)"
 cd $W/proj || exit 2
-setsid $BIN --cols 100 --rows 30 --restore-tabs false $C > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 100 --rows 30 --restore-tabs false --start-folder launch $C > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 grep -q -- '--settings' $W/claude.log && ok "the linked claude gets haetty's integration (--settings)" || bad "integration" "$(head -1 $W/claude.log)"
 A=$(sids)
@@ -32,7 +32,7 @@ grep -qx exit $W/claude.log && [ "$(state $B)" != running ] && ok "Enter alone a
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 V2=$W/share/claude/versions/9.9.8
 printf '#!/bin/sh\nexec python3 -I %s %s "$@"\n' "$E2E/trust-fake.py" "$W/claude-raw.log" > $V2; chmod +x $V2
-setsid $BIN --cols 100 --rows 30 --restore-tabs false $V2 > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 100 --rows 30 --restore-tabs false --start-folder launch $V2 > /dev/null 2>&1 < /dev/null & GP=$!
 for _ in $(seq 40); do [ -s $W/claude-raw.log ] && break; sleep 0.25; done
 grep -q -- '--settings' $W/claude-raw.log && ok "the raw versions/X.Y.Z path, without a link, gets haetty's integration (--settings)" || bad "raw path" "$(head -1 $W/claude-raw.log)"
 kill $GP 2>/dev/null; haetty_reap 20 $GP

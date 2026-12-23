@@ -15,7 +15,7 @@ all() { echo "a=$(starts fakea) b=$(starts fakeb) c=$(starts fakec) f=$(starts f
 begin() {
   rm -f $W/*.log
   cd $W || exit 2
-  setsid $BIN --cols 100 --rows 24 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+  setsid $BIN --cols 100 --rows 24 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 }
 finish() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; }

@@ -72,7 +72,7 @@ function Open-Round([string]$tag, [object[]]$tabs) {
     $rest = @($tabs | Select-Object -Skip 1 | ForEach-Object { Tab-Line $_.name $_.program $_.args })
     [IO.File]::WriteAllText("$state\tabs\last.tsv", (($rest -join "`n") + "`n"))
     $first = $tabs[0]
-    $gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "100", "--rows", "24", $first.program) + $first.args) -WorkingDirectory $w -PassThru
+    $gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) -WorkingDirectory $w -PassThru
     $st = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250

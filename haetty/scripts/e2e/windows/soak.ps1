@@ -27,7 +27,7 @@ $lines = foreach ($m in 0, 1, 2) {
     "tab$m`t$($R -replace '\\', '\\')`t$($ps -replace '\\', '\\')`t$a`t`t0`t0"
 }
 [IO.File]::WriteAllText("$W\state\tabs\last.tsv", (($lines -join "`n") + "`n"))
-$script:Gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "120", "--rows", "36") + (Engine-Args) + @($ps) + $tabArgs + "3") -WorkingDirectory $R -PassThru
+$script:Gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "120", "--rows", "36", "--start-folder", "launch") + (Engine-Args) + @($ps) + $tabArgs + "3") -WorkingDirectory $R -PassThru
 for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
 Start-Sleep 4
 $DP = (Status).daemon_pid

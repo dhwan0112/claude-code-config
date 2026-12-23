@@ -20,7 +20,7 @@ for s in (d if isinstance(d, list) else d.get("sessions", [])):
     for r in s.get("processes", s.get("rows", [])):
         if "4711" in (r.get("command") or ""): print(r["pid"])'; }
 
-setsid $BIN --cols 120 --rows 30 --restore-tabs false sh -c 'sleep 4711 & exec sleep 4712' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 120 --rows 30 --restore-tabs false --start-folder launch sh -c 'sleep 4711 & exec sleep 4712' > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 CH=$(child)
 [ -n "$CH" ] && alive "$CH" && ok "the child sleep is running (pid $CH, found by haetty ps --json)" || bad "child" "'$CH'"

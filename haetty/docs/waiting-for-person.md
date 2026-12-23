@@ -101,3 +101,10 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
      row warns before), or wait longer.
    - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
+30. **A start from a terminal: home or the folder it was started in** (2026-12-23, branch `windows/2026-12-23-home`,
+   record `history/2026-12-23-windows-home.md`).
+   - Built: `start-folder = home` (the default you asked for) opens a window's first tab at home however haetty was
+     started, `cd repo` then `haetty` included; `--start-folder launch` keeps the folder for one start.
+   - Needed: whether a start from a terminal should keep its folder (Ghostty's way: home only from a shortcut).
+   - Follows: "always home" changes nothing. "Keep it", and a third value `auto` becomes the default, with the terminal
+     told apart by the parent's console on Windows and a tty on Linux.

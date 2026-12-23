@@ -159,7 +159,7 @@ Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
 the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
 `$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
-in the active tab's folder. The setting applies to the next new tab; tabs that are open or come back from a
+in the active tab's folder (`new-tab-folder = home`: always in your home folder); a window's first tab starts in your home folder (`start-folder = launch`: the folder haetty was started in). The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
 says so. `new-tab-program` can also be the name of a shell profile (below). Tab names: your own (Ctrl+Shift+R;
 an empty name brings the automatic one back), else Claude Code's session
@@ -369,6 +369,8 @@ keybind = ctrl+shift+n=new_tab
 | `profile.NAME.title` | the name the settings list shows for the profile NAME, written or found (file only) | the name |
 | `profile.NAME.hidden` | `true` hides the profile NAME (written or found) from the list and the numbering; `new-tab-program = NAME` still opens it (file only) | `false` |
 | `profile-order` | profile names, comma-separated, that come first in this order: the first is profile 1 (Ctrl+Shift+1), the second profile 2, and so on; a name that does not exist on this machine is skipped, profiles not named follow in their usual order (file only) | written profiles, then found ones |
+| `start-folder` | `home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home). Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs | `home` |
+| `new-tab-folder` | `active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`) | `active` |
 | `restore-tabs` | `true` / `false` — reopen the previous run's tabs at start | `true` |
 | `sidebar` | `auto` / `hide` — auto: the sidebar on the right from `sidebar-min-cols` columns on, for every tab (Ctrl+Shift+S hides or shows it; a narrower window shows it over the terminal); hide: only over the terminal, on Ctrl+Shift+S | `auto` |
 | `sidebar-width` | columns, the line included (24–80); the palette's "Sidebar wider" / "Sidebar narrower" change it for the window | `42` |

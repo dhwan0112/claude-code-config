@@ -46,7 +46,7 @@ config $W/bin/claude ""
 
 cd $W/home || exit 1
 openwin() {
-  setsid $BIN --cols 150 --rows 30 --restore-tabs false sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+  setsid $BIN --cols 150 --rows 30 --restore-tabs false --start-folder launch sh -c 'exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1)
   [ -n "$GW" ] || { bad "window" "no window for $GP"; exit 1; }
   sleep 2; xdotool windowfocus --sync $GW; sleep 0.3

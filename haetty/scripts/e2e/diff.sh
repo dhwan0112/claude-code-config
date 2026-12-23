@@ -78,7 +78,7 @@ EOP
 }
 grid() { echo "$(sess cols)x$(sess rows)"; }
 
-start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
 typ "claude"; sleep 2
 g0=$(grid); TC=${g0%x*}
 [ "$(sess claude_session)" = "$SID" ] && ok "a Claude Code tab with edits of three files (grid $g0)" || bad "claude tab" "$(sess claude_session)"
@@ -132,7 +132,7 @@ grep -qE "C10|C3: u32|f5\(\)" $W/gui.log && bad "log" "file contents in the debu
 stop
 
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
-start --cols 90 --rows 30 --restore-tabs false; cells 90 30
+start --cols 90 --rows 30 --restore-tabs false --start-folder launch; cells 90 30
 typ "claude"; sleep 2
 g1=$(grid); TC=${g1%x*}; [ "${g1%x*}" = 90 ] && ok "narrow: the terminal has all 90 columns ($g1)" || bad "narrow grid" "$g1"
 frame nbefore
@@ -144,7 +144,7 @@ key Escape; frame nafter
 same nbefore nafter && ok "narrow: Esc leaves the frame as before" || bad "narrow close" "frames differ"
 stop
 $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv; printf 'restore-tabs = false\n' > $W/cfg/config
-start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
 typ "claude"; sleep 2
 key ctrl+shift+d; frame plain; n0=$(ng)
 key Escape
@@ -160,7 +160,7 @@ stop
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   $G checkout -q -- .; rm -f $W/step2 $W/state/tabs/last.tsv
   printf 'restore-tabs = false\ntheme = %s\n' "$th" > $W/cfg/config
-  start --cols 170 --rows 34 --restore-tabs false; cells 170 34
+  start --cols 170 --rows 34 --restore-tabs false --start-folder launch; cells 170 34
   typ "claude"; sleep 2; click 140 4
   shot "theme-$(echo "$th" | tr 'A-Z ()' 'a-z-' | tr -s - | sed 's/-$//')"
   stop

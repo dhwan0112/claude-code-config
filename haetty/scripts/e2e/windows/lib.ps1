@@ -170,7 +170,7 @@ function Cmd-Tab-Args { @("--new-tab-program", "cmd.exe") }
 function Engine-Args { if ($env:HAETTY_E2E_ENGINE) { @("--engine", $env:HAETTY_E2E_ENGINE) } else { @() } }
 
 function Start-Gui([string]$Program, [string[]]$Arguments, [string]$Cwd, [string[]]$Extra = @()) {
-    $al = @("--cols", "100", "--rows", "26", "--restore-tabs", "false") + (Engine-Args) + $Extra + @($Program) + $Arguments
+    $al = @("--cols", "100", "--rows", "26", "--restore-tabs", "false", "--start-folder", "launch") + (Engine-Args) + $Extra + @($Program) + $Arguments
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $Cwd -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2

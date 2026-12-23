@@ -197,7 +197,7 @@ conn_args() { grep -Lx -e '-G' $W/in/*.args 2> /dev/null; }
 nargs() { conn_args | wc -l; }
 lastargs() { local ca; mapfile -t ca < <(conn_args); tr '\n' ' ' < "$(ls -t "${ca[@]}" | head -1)"; }
 
-start --restore-tabs false
+start --restore-tabs false --start-folder launch
 L0=$(lcount) A0=$(nargs)
 host_tab lone
 waitlog "remote lone.t.ts.net: connected over the tailnet" && ok "Enter on a device without an ssh host: connected over the tailnet ($(grep -o 'remote lone.t.ts.net: connected over[^"]*' $W/gui.log | head -1))" || bad "connect" "$(grep -E 'remote|hosts' $W/gui.log | tail -4)"

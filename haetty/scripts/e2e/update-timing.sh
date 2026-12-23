@@ -22,7 +22,7 @@ run() {
   local starts=() t0 t1
   for n in 1 2 3 4 5; do
     t0=$(date +%s%N)
-    HAETTY_LOG_FILE=$W/$1-$n.log setsid $BIN --cols 80 --rows 24 --restore-tabs false sh -c 'exec cat' > /dev/null 2>&1 < /dev/null & GP=$!
+    HAETTY_LOG_FILE=$W/$1-$n.log setsid $BIN --cols 80 --rows 24 --restore-tabs false --start-folder launch sh -c 'exec cat' > /dev/null 2>&1 < /dev/null & GP=$!
     GW=$(timeout 15 xdotool search --sync --onlyvisible --pid $GP | head -1)
     t1=$(date +%s%N); starts+=($(( (t1 - t0) / 1000000 )))
     sleep 1

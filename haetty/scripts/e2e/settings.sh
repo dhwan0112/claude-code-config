@@ -64,7 +64,7 @@ PY
 bgcol() { sleep 0.6; python3 -I -c "import sys; d=open('$W/f.ppm','rb').read(); p=d.split(maxsplit=4); print('#%02x%02x%02x' % tuple(p[4][0:3]))"; }
 shot() { [ -n "$OUT" ] && sleep 0.5 && pnmtopng $W/f.ppm > "$OUT/settings-$1.png" 2> /dev/null; }
 start() {
-  setsid $BIN --cols 80 --rows 20 --restore-tabs false "$@" > /dev/null 2>&1 < /dev/null & GP=$!
+  setsid $BIN --cols 80 --rows 20 --restore-tabs false --start-folder launch "$@" > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
 }

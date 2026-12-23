@@ -98,7 +98,7 @@ assert h["test-b"]["address"] == sys.argv[2] + "@127.0.0.1:" + sys.argv[3], h["t
 assert h["far.t.ts.net"]["source"] == "tailscale" and h["far.t.ts.net"]["online"] is False
 ' "$L" "$(id -un)" "$PORT" && ok "ssh --list: Include, no wildcard host, Match, both aliases of the tailscale device merged with it" || bad "list" "$L"
 
-setsid $BIN --cols 120 --rows 30 --restore-tabs false > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 120 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 N0=$(n_sessions)
 pal "SSH: connect"; waitlog "hosts: 3 rows (tailscale installed)" && ok "the Hosts screen read both sources" || bad "hosts read" "$(grep 'hosts:' $W/gui.log | tail -1)"
