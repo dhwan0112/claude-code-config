@@ -1346,18 +1346,24 @@ impl Win {
     }
 
     fn start_cwd(&self) -> Option<String> {
-        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
         crate::config::start_folder(
             self.cfg.start_home,
             self.launch_cwd.clone(),
             std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
-            std::env::var(home).ok().filter(|h| !h.is_empty()).as_deref(),
+            crate::config::home_folder().as_deref(),
         )
     }
 
     fn open_spec(&mut self, spec: TabSpec) -> Result<(), String> {
-        let cwd = spec.cwd.clone().or_else(|| self.tabs.get(self.active).and_then(Tab::folder));
-        let cwd = cwd.or_else(|| self.start_cwd()).map(|p| osc7_path(&p));
+        let cwd = crate::config::tab_folder(
+            spec.cwd.clone(),
+            self.tabs.is_empty(),
+            self.cfg.new_tab_home,
+            self.tabs.get(self.active).and_then(Tab::folder),
+            self.start_cwd(),
+            crate::config::home_folder(),
+        )
+        .map(|p| osc7_path(&p));
         let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.term_grid_for(integrated, self.tabs.len() + 1);
         let create = CreateSpec {

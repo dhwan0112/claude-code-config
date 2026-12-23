@@ -84,6 +84,7 @@ pub struct Config {
     pub scrollback_limit: usize,
     pub restore_tabs: bool,
     pub start_home: bool,
+    pub new_tab_home: bool,
     pub restore_claude: bool,
     pub restore_claude_args: bool,
     pub sidebar_auto: bool,
@@ -148,6 +149,7 @@ impl Default for Config {
             scrollback_limit: haetty_core::DEFAULT_SCROLLBACK_LIMIT,
             restore_tabs: true,
             start_home: true,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
@@ -506,8 +508,20 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["home", "launch"]),
         default: "home",
         default_note: None,
-        doc: "`home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home). Other new tabs open in the active tab's folder; tabs reopened from a saved tab set keep theirs",
+        doc: "`home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home). Later new tabs follow `new-tab-folder`; tabs reopened from a saved tab set keep theirs",
         line: "Folder of a window's first tab: your home folder, or where haetty was started.",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "new-tab-folder",
+        kind: Kind::Choice(&["active", "home"]),
+        default: "active",
+        default_note: None,
+        doc: "`active` / `home` — the folder of a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the palette): `active` the active tab's folder (when it has none, the window's start folder, `start-folder`); `home` always your home folder. Tabs with a folder of their own keep it: reopened from a tab set, workers in their worktree, tabs of a remote host, a window's first tab (`start-folder`)",
+        line: "Folder of a new tab: the active tab's, or always your home folder.",
         group: Group::Terminal,
         when: When::Live,
         panel: true,
@@ -1490,6 +1504,7 @@ impl Config {
             "window-padding-y" => self.window_padding_y = num(),
             "restore-tabs" => self.restore_tabs = flag(),
             "start-folder" => self.start_home = text() == "home",
+            "new-tab-folder" => self.new_tab_home = text() == "home",
             "restore-claude" => self.restore_claude = text() == "resume",
             "restore-claude-args" => self.restore_claude_args = text() == "saved",
             "sidebar" => self.sidebar_auto = text() == "auto",
@@ -1659,6 +1674,7 @@ impl Config {
             "scrollback-limit" => self.scrollback_limit.to_string(),
             "restore-tabs" => b(self.restore_tabs),
             "start-folder" => if self.start_home { "home" } else { "launch" }.into(),
+            "new-tab-folder" => if self.new_tab_home { "home" } else { "active" }.into(),
             "restore-claude" => (if self.restore_claude { "resume" } else { "shell" }).into(),
             "restore-claude-args" => (if self.restore_claude_args { "saved" } else { "none" }).into(),
             "sidebar" => (if self.sidebar_auto { "auto" } else { "hide" }).into(),
@@ -1959,6 +1975,26 @@ pub fn path_once(value: &str, windows: bool) -> String {
     value.split(sep).filter(|e| seen.insert(key(e))).collect::<Vec<_>>().join(sep)
 }
 
+pub fn home_folder() -> Option<String> {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    std::env::var(home).ok().filter(|h| !h.is_empty())
+}
+
+pub fn tab_folder(
+    own: Option<String>,
+    first: bool,
+    new_tab_home: bool,
+    active: Option<String>,
+    start: Option<String>,
+    home: Option<String>,
+) -> Option<String> {
+    own.or_else(|| match (first, new_tab_home) {
+        (true, _) => start,
+        (false, true) => home.or(start),
+        (false, false) => active.or(start),
+    })
+}
+
 pub fn start_folder(
     at_home: bool,
     cwd: Option<std::path::PathBuf>,
@@ -2031,6 +2067,47 @@ mod tests {
         let mut read = Config::default();
         read.apply_file(&written, &mut crate::keymap::Keymap::default());
         assert!(!read.start_home, "{written}");
+    }
+
+    #[test]
+    fn new_tab_folder_follows_the_active_tab_by_default_and_home_is_a_choice() {
+        let c = Config::default();
+        assert!(!c.new_tab_home);
+        assert_eq!(c.value("new-tab-folder").as_deref(), Some("active"));
+        assert_eq!(Setting::find("new-tab-folder").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        let mut c = Config::default();
+        c.set("new-tab-folder", "home").unwrap();
+        assert!(c.new_tab_home);
+        assert!(c.set("new-tab-folder", "start").is_err());
+        assert!(c.new_tab_home, "a refused value changes nothing");
+        let written = crate::config_edit::edit_text("", "new-tab-folder", Some("home"));
+        let mut read = Config::default();
+        read.apply_file(&written, &mut crate::keymap::Keymap::default());
+        assert!(read.new_tab_home, "{written}");
+
+        let s = |v: &str| Some(v.to_string());
+        let pick = |own: Option<String>, first: bool, home_choice: bool, active: Option<String>| {
+            tab_folder(own, first, home_choice, active, s("/start"), s("/home/p"))
+        };
+        assert_eq!(pick(None, false, false, s("/repo")), s("/repo"), "default: the active tab's folder");
+        assert_eq!(pick(None, false, false, None), s("/start"), "an active tab without a folder: the start folder");
+        assert_eq!(pick(None, false, true, s("/repo")), s("/home/p"), "home: always home");
+        assert_eq!(pick(None, true, true, s("/repo")), s("/start"), "the first tab follows start-folder");
+        assert_eq!(pick(None, true, false, None), s("/start"));
+        assert_eq!(
+            tab_folder(None, false, true, s("/repo"), s("/start"), None),
+            s("/start"),
+            "no home: the start folder"
+        );
+        for home_choice in [false, true] {
+            for first in [false, true] {
+                assert_eq!(
+                    pick(s("/w/task-1"), first, home_choice, s("/repo")),
+                    s("/w/task-1"),
+                    "a tab with its own folder (worker, restored, remote) keeps it"
+                );
+            }
+        }
     }
 
     #[test]
@@ -2218,6 +2295,7 @@ mod tests {
             scrollback_limit: 12_000_000,
             restore_tabs: true,
             start_home: true,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
@@ -2294,6 +2372,7 @@ mod tests {
             scrollback_limit: 4_000_000,
             restore_tabs: false,
             start_home: true,
+            new_tab_home: false,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,

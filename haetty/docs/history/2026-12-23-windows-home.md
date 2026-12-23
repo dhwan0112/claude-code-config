@@ -6,6 +6,11 @@ The person asked on 2026-12-23 (relayed from another session, their words cited)
 branch is not meant for it (see "Version" below). Nothing was merged; the stable install and the person's windows were
 only read.
 
+Two later answers of the person's, relayed the same day: "새 탭도 홈에서" (new tabs at home too), then "둘다 옵션을
+남겨. 기본 설정은 보던탭의 폴더 기준으로 가는거, 설정에서 항상 홈에서 시작으로 설정도 선택 가능하게" (keep both as
+options: by default a new tab follows the tab being viewed; the settings can choose "always start at home"). The last
+one is followed: `new-tab-folder` below.
+
 ## What changed
 
 - A new setting `start-folder` (`home` / `launch`, default `home`; settings panel group Terminal, `--start-folder`,
@@ -14,9 +19,12 @@ only read.
     `launch`.
   - `launch`: what every version did before: the folder the window was started in, with `%SystemRoot%`, `System32`
     and `SysWOW64` replaced by `%USERPROFILE%` on Windows.
-- It decides a window's first tab, and a new tab when the active tab has no folder. Not changed: a new tab opens in
-  the active tab's folder; tabs and conversations reopened from a tab set keep their folders; a running session keeps
-  its folder.
+- It decides a window's first tab, and a new tab when the active tab has no folder.
+- A second setting `new-tab-folder` (`active` / `home`, default `active`; panel, `--new-tab-folder`, file; live): a
+  new tab opens in the active tab's folder as before, or with `home` always in the home folder. A shell profile's new
+  tab (Ctrl+Shift+1 … 9) is a new tab and follows it too. Not changed under either value: tabs and conversations
+  reopened from a tab set, workers in their worktree, a remote host's tabs (their session is made from their own
+  folder by `create_remote`), a running session. `config::tab_folder` holds the rule and its test covers each case.
 - `App::start_cwd` now computes the folder when a tab opens, from the working folder kept at start, so the setting
   applies without a restart. On Linux the home is now read too (it was Windows only before).
 - The e2e scripts (Linux and Windows) start their windows with `--start-folder launch`, so they keep opening in their
@@ -25,7 +33,10 @@ only read.
 
 ## Choices made
 
-- **Name and values.** `start-folder` with the choices `home` / `launch`, like the other two-word choice settings
+- **Two settings, not one.** The first tab (nothing to follow) and later tabs (the active tab to follow) differ; the
+  person's last answer keeps following the active tab as the default for new tabs while the first tab's default is
+  home, which one setting cannot hold.
+- **Name and values.** `start-folder` with the choices `home` / `launch`, `new-tab-folder` with `active` / `home`, like the other two-word choice settings
   (`selection-esc`, `settings-button`). A path value (`start-folder = D:\work`) was left out: the person asked for home,
   and a path setting needs its own checks (missing folder, `~`, quoting); it can be added as a third form later without
   changing the meaning of the two words.
@@ -52,7 +63,7 @@ that opens at home instead of the launch folder is such a change, so this goes i
 
 ## Verified here (Windows, light, the PC in use)
 
-- `cargo test -p haetty-gui` (2 jobs, below-normal priority, the gate's test environment): 594 passed, 0 failed, 13
+- `cargo test -p haetty-gui` (2 jobs, below-normal priority, the gate's test environment): 595 passed, 0 failed, 13
   ignored, the reference frames included (the new row moves none of them).
 - `cargo clippy --all-targets -p haetty-gui`, `cargo fmt --check`: clean.
 - `bash -n` on every edited `.sh`, the PowerShell parser on every edited `.ps1`: no errors.
