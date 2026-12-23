@@ -11,7 +11,7 @@ else to read and when).
   2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
 - **Candidate 0.12.1 = `f5df5c2`** (protocol 32 as 0.12.0; `CANDIDATE … PASS` and the native 1 h soak PASS, 2026-12-23): tag, release, stable are the
   person's, commands in [history/2026-12-23-rel121.md](history/2026-12-23-rel121.md).
-- **After 0.12.1** ([WHOME](history/2026-12-23-whome.md)): `start-folder` (default home, a changed default) and the Git screen (G1), so the next
+- **After 0.12.1** ([WHOME](history/2026-12-23-whome.md)): `start-folder` (default `auto`: a terminal's folder, else home; `e960d13`) and the Git screen (G1), so the next
   candidate is **0.13.0**, a major: its one-hour soak follows its candidate check (soak rule `9f03755`).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:

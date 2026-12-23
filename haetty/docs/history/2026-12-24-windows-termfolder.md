@@ -49,3 +49,22 @@ touched.
   and `daemon-kill-shells.ps1` start their window on the desktop in use with `Start-Process` and do not use `lib.ps1`.
   Linux: not run here (kramers).
 - No one-hour soak (the rule of 2026-12-23).
+
+## Merged on kramers (2026-12-24)
+
+Merge `e960d13` into `main` after G1 (`2daec88`), in the worktree `WTF`. Conflict: `docs/waiting-for-person.md`, where
+main had rewritten item 30 (answered, being built) and added 31; item 30 goes as this branch does, 31 stays. Reviewed:
+`started_from_terminal` (its one comment is the `// SAFETY:` form the comment check allows), `StartFolder`, the tests,
+the Windows scripts; no protected path. The Linux e2e windows start with stdin from `/dev/null` and output to a file,
+so they are not "from a terminal" and `start-folder.sh`'s default case still opens at home.
+
+Checked on Linux (`HAETTY_TEST_TMP=/tmp/ht-g1`, through `tools/heavy.sh`):
+- `scripts/gate.sh` on the merge before its commit (`tools/stage/c.sh`): 19 steps, `GATE fail=0`; `cargo test` 968
+  passed, 0 failed, 12 ignored; self-tests 420 passed; `haetty` 16 203 760 bytes stripped (+320 against G1).
+- `tools/check-range.sh origin/main..e960d13`: `d8bfc94` and `e960d13` built, 0 failing.
+- `scripts/e2e/run-all.sh` at `e960d13`: 44 scripts, 0 with a failure; `startfolder` 7 of 7, `gitrun` 19 of 19,
+  `leftovers` 3 of 3.
+- Not run on Linux: `start-folder.ps1` and the `HAETTY_E2E_QUIET` paths (Windows only); a real start of haetty from
+  a terminal on Linux (`auto`'s Linux side is covered by `StartFolder::at_home`'s unit test, not by a window run); the
+  one-hour soak (the person: none).
+
