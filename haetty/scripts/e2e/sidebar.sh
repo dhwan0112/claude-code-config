@@ -125,7 +125,7 @@ stop
 printf 'observe-new-tabs = true\n' > $W/cfg/config
 
 rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
-start --cols 100 --rows 30 --restore-tabs false
+start --cols 100 --rows 30 --restore-tabs false --start-folder launch
 c0=$(sess cols); [ "$c0" = 100 ] && ok "narrow: no sidebar, the terminal has all 100 columns" || bad "narrow" "$c0"
 typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
 key ctrl+shift+s
@@ -138,7 +138,7 @@ key ctrl+shift+s
 stop
 for n in 120 121; do
   rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
-  start --cols $n --rows 30 --restore-tabs false
+  start --cols $n --rows 30 --restore-tabs false --start-folder launch
   typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
   c=$(sess cols)
   if [ $n = 120 ]; then
@@ -153,7 +153,7 @@ rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv $W/claude-args
 ZSH=$(command -v zsh) || bad "zsh" "not installed (the shell integration needs it)"
 mkdir -p $W/zhome/.local/bin; cp $W/bin/claude $W/zhome/.local/bin/claude
 printf 'PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH\nPS1="%%%% "\n' > $W/zhome/.zshrc
-HOME=$W/zhome SHELL=$ZSH start --cols 130 --rows 30 --restore-tabs false
+HOME=$W/zhome SHELL=$ZSH start --cols 130 --rows 30 --restore-tabs false --start-folder launch
 typ "claude"; sleep 1.5
 grep -qx -- "--settings" $W/claude-args && ok "zsh with ~/.local/bin first: claude went through the proxy" || bad "zsh proxy" "$(tr '\n' ' ' < $W/claude-args 2>/dev/null)"
 touch $W/step2; sleep 1.5
@@ -173,7 +173,7 @@ stop
 for th in "haetty classic" "IBM 5153 CGA (Black)"; do
   rm -f $W/step2 $W/step3 $W/state/tabs/last.tsv
   printf 'observe-new-tabs = true\ntheme = %s\n' "$th" > $W/cfg/config
-  start --cols 130 --rows 30 --restore-tabs false
+  start --cols 130 --rows 30 --restore-tabs false --start-folder launch
   typ "claude"; sleep 1.2; touch $W/step2; sleep 1.2
   shot "8-theme-$(echo "$th" | tr 'A-Z ()' 'a-z-' | tr -s - | sed 's/-$//')"
   stop

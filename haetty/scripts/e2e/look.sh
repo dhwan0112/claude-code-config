@@ -11,7 +11,7 @@ n=0
 dump() { sleep 1.3; n=$((n+1)); pnmtopng $W/f.ppm > "$OUT/$TAG-$n-$1.png" 2>/dev/null && echo "  dump $TAG-$n-$1.png"; }
 sizes() { HAETTY_LOG=warn $BIN status --json | python3 -I "$E2E/sizes.py"; }
 mkdir -p "$OUT"
-setsid $BIN --cols 70 --rows 12 sh -c 'printf "$ ls\nCargo.toml  README.md  crates  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $BIN --cols 70 --rows 12 --start-folder launch sh -c 'printf "$ ls\nCargo.toml  README.md  crates  docs\n$ "; exec sleep 600' > /dev/null 2>&1 < /dev/null & GP=$!
 sleep 3
 echo "  sessions: $(sizes)"
 if [ "$MODE" = x11 ]; then

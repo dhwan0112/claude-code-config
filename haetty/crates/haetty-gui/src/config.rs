@@ -83,6 +83,7 @@ pub struct Config {
     pub decorations: Decorations,
     pub scrollback_limit: usize,
     pub restore_tabs: bool,
+    pub start_home: bool,
     pub restore_claude: bool,
     pub restore_claude_args: bool,
     pub sidebar_auto: bool,
@@ -146,6 +147,7 @@ impl Default for Config {
             decorations: Decorations::Auto,
             scrollback_limit: haetty_core::DEFAULT_SCROLLBACK_LIMIT,
             restore_tabs: true,
+            start_home: true,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
@@ -498,6 +500,18 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Live,
         panel: false,
         cli: false,
+    },
+    Setting {
+        key: "start-folder",
+        kind: Kind::Choice(&["home", "launch"]),
+        default: "home",
+        default_note: None,
+        doc: "`home` / `launch` — the folder of a window's first tab, and of a new tab when the active tab has none: `home` is your home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere); `launch` the folder haetty was started in (on Windows a start in the Windows folder or System32 means home). Other new tabs open in the active tab's folder; tabs reopened from a saved tab set keep theirs",
+        line: "Folder of a window's first tab: your home folder, or where haetty was started.",
+        group: Group::Terminal,
+        when: When::Live,
+        panel: true,
+        cli: true,
     },
     Setting {
         key: "restore-tabs",
@@ -1475,6 +1489,7 @@ impl Config {
             "window-padding-x" => self.window_padding_x = num(),
             "window-padding-y" => self.window_padding_y = num(),
             "restore-tabs" => self.restore_tabs = flag(),
+            "start-folder" => self.start_home = text() == "home",
             "restore-claude" => self.restore_claude = text() == "resume",
             "restore-claude-args" => self.restore_claude_args = text() == "saved",
             "sidebar" => self.sidebar_auto = text() == "auto",
@@ -1643,6 +1658,7 @@ impl Config {
             .into(),
             "scrollback-limit" => self.scrollback_limit.to_string(),
             "restore-tabs" => b(self.restore_tabs),
+            "start-folder" => if self.start_home { "home" } else { "launch" }.into(),
             "restore-claude" => (if self.restore_claude { "resume" } else { "shell" }).into(),
             "restore-claude-args" => (if self.restore_claude_args { "saved" } else { "none" }).into(),
             "sidebar" => (if self.sidebar_auto { "auto" } else { "hide" }).into(),
@@ -1943,7 +1959,15 @@ pub fn path_once(value: &str, windows: bool) -> String {
     value.split(sep).filter(|e| seen.insert(key(e))).collect::<Vec<_>>().join(sep)
 }
 
-pub fn start_folder(cwd: Option<std::path::PathBuf>, system_root: Option<&str>, home: Option<&str>) -> Option<String> {
+pub fn start_folder(
+    at_home: bool,
+    cwd: Option<std::path::PathBuf>,
+    system_root: Option<&str>,
+    home: Option<&str>,
+) -> Option<String> {
+    if let Some(h) = home.filter(|_| at_home) {
+        return Some(h.to_string());
+    }
     let cwd = cwd.map(|d| d.to_string_lossy().into_owned())?;
     let plain = |p: &str| p.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
     let inherited = system_root.map(plain).is_some_and(|root| {
@@ -1980,19 +2004,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn start_folder_home_is_the_default_and_launch_keeps_the_folder_haetty_was_started_in() {
+        use std::path::PathBuf;
+        let c = Config::default();
+        assert!(c.start_home);
+        assert_eq!(c.value("start-folder").as_deref(), Some("home"));
+        assert_eq!(Setting::find("start-folder").map(|s| (s.panel, s.cli, s.when)), Some((true, true, When::Live)));
+        for cwd in [Some(r"C:\proj"), Some(r"C:\WINDOWS\system32"), Some("/usr/src"), None] {
+            let got = start_folder(true, cwd.map(PathBuf::from), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
+            assert_eq!(got.as_deref(), Some(r"C:\Users\p"), "{cwd:?}");
+        }
+        assert_eq!(
+            start_folder(true, Some(PathBuf::from("/srv/x")), None, Some("/home/p")).as_deref(),
+            Some("/home/p")
+        );
+        assert_eq!(start_folder(true, Some(PathBuf::from("/srv/x")), None, None).as_deref(), Some("/srv/x"), "no home");
+        let mut c = Config::default();
+        c.set("start-folder", "launch").unwrap();
+        assert!(!c.start_home);
+        assert_eq!(c.value("start-folder").as_deref(), Some("launch"));
+        assert!(c.set("start-folder", "~").is_err());
+        assert!(!c.start_home, "a refused value changes nothing");
+        c.set("start-folder", "home").unwrap();
+        assert!(c.start_home);
+        let written = crate::config_edit::edit_text("", "start-folder", Some("launch"));
+        let mut read = Config::default();
+        read.apply_file(&written, &mut crate::keymap::Keymap::default());
+        assert!(!read.start_home, "{written}");
+    }
+
+    #[test]
     fn a_window_started_in_the_system_folder_opens_its_first_tab_at_home() {
         use std::path::PathBuf;
-        let at = |cwd: &str| start_folder(Some(PathBuf::from(cwd)), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
+        let at = |cwd: &str| start_folder(false, Some(PathBuf::from(cwd)), Some(r"C:\WINDOWS"), Some(r"C:\Users\p"));
         for system in [r"C:\WINDOWS\system32", r"C:\Windows\System32\", r"c:/windows/SysWOW64", r"C:\WINDOWS"] {
             assert_eq!(at(system).as_deref(), Some(r"C:\Users\p"), "{system}");
         }
         for kept in [r"C:\proj", r"C:\Windows\System32\drivers", r"C:\WINDOWS.old", r"D:\Windows\System32"] {
             assert_eq!(at(kept).as_deref(), Some(kept), "{kept}");
         }
-        let without_home = start_folder(Some(PathBuf::from(r"C:\WINDOWS\system32")), Some(r"C:\WINDOWS"), None);
+        let without_home = start_folder(false, Some(PathBuf::from(r"C:\WINDOWS\system32")), Some(r"C:\WINDOWS"), None);
         assert_eq!(without_home.as_deref(), Some(r"C:\WINDOWS\system32"), "no home: the folder as it is");
-        assert_eq!(start_folder(Some(PathBuf::from("/usr")), None, Some("/home/p")).as_deref(), Some("/usr"));
-        assert_eq!(start_folder(None, Some(r"C:\WINDOWS"), Some(r"C:\Users\p")), None);
+        assert_eq!(start_folder(false, Some(PathBuf::from("/usr")), None, Some("/home/p")).as_deref(), Some("/usr"));
+        assert_eq!(start_folder(false, None, Some(r"C:\WINDOWS"), Some(r"C:\Users\p")), None);
     }
 
     #[test]
@@ -2163,6 +2217,7 @@ mod tests {
             decorations: Decorations::Auto,
             scrollback_limit: 12_000_000,
             restore_tabs: true,
+            start_home: true,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,
@@ -2238,6 +2293,7 @@ mod tests {
             decorations: Decorations::Integrated,
             scrollback_limit: 4_000_000,
             restore_tabs: false,
+            start_home: true,
             restore_claude: true,
             restore_claude_args: true,
             sidebar_auto: true,

@@ -12,7 +12,7 @@ function Tabs { @(Last | ForEach-Object { $f = $_ -split "`t"; [pscustomobject]@
 function Tab-Programs { (Tabs | ForEach-Object { $_.Program }) -join "|" }
 function Config([string]$Text) { [IO.File]::WriteAllText("$W\cfg\config", $Text) }
 function Start-Default([string[]]$Extra = @(), [switch]$Restore) {
-    $al = @("--cols", "100", "--rows", "26") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args) + $Extra
+    $al = @("--cols", "100", "--rows", "26", "--start-folder", "launch") + $(if ($Restore) { @() } else { @("--restore-tabs", "false") }) + (Engine-Args) + $Extra
     $script:Gui = Start-Process -FilePath $Exe -ArgumentList $al -WorkingDirectory $W -PassThru
     for ($i = 0; $i -lt 60; $i++) { Start-Sleep -Milliseconds 250; $script:Gui.Refresh(); if ($script:Gui.MainWindowHandle -ne 0) { break } }
     Start-Sleep 2

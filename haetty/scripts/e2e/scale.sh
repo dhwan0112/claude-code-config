@@ -6,7 +6,7 @@ for s in 1 1.25 1.5 2; do
   W=$HAETTY_RUN/scale-$s; haetty_guard $W; mkdir -p $W/rt $W/cfg; chmod 700 $W/rt
   export HAETTY_INSTANCE=dev HAETTY_SOCKET=$W/rt/d.sock HAETTY_STATE_DIR=$W/state HAETTY_CONFIG_DIR=$W/cfg HAETTY_LOG=info
   export HAETTY_LOG_FILE=$W/gui.log
-  WINIT_X11_SCALE_FACTOR=$s setsid $BIN --cols 80 --rows 24 --restore-tabs false sh -c "stty size > $W/stty; exec sleep 600" \
+  WINIT_X11_SCALE_FACTOR=$s setsid $BIN --cols 80 --rows 24 --restore-tabs false --start-folder launch sh -c "stty size > $W/stty; exec sleep 600" \
     > /dev/null 2>&1 < /dev/null & GP=$!
   GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
   eval "$(xdotool getwindowgeometry --shell $GW)"

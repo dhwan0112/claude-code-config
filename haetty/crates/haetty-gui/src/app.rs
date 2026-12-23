@@ -396,7 +396,7 @@ struct Win {
     swallowed: HashSet<KeyCode>,
     command: (String, Vec<String>),
     explicit_command: bool,
-    start_cwd: Option<String>,
+    launch_cwd: Option<std::path::PathBuf>,
     theme: Theme,
     integrated: bool,
     buttons: titlebar::ButtonLayout,
@@ -651,11 +651,7 @@ impl App {
             swallowed: HashSet::new(),
             command,
             explicit_command: self.opts.explicit_program,
-            start_cwd: crate::config::start_folder(
-                std::env::current_dir().ok(),
-                std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
-                std::env::var("USERPROFILE").ok().filter(|h| cfg!(windows) && !h.is_empty()).as_deref(),
-            ),
+            launch_cwd: std::env::current_dir().ok(),
             theme,
             integrated,
             buttons,
@@ -1349,9 +1345,19 @@ impl Win {
         crate::config::child_env(inherited, self.saving_mode && haetty_cc::settings::is_claude(program))
     }
 
+    fn start_cwd(&self) -> Option<String> {
+        let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        crate::config::start_folder(
+            self.cfg.start_home,
+            self.launch_cwd.clone(),
+            std::env::var("SystemRoot").ok().filter(|_| cfg!(windows)).as_deref(),
+            std::env::var(home).ok().filter(|h| !h.is_empty()).as_deref(),
+        )
+    }
+
     fn open_spec(&mut self, spec: TabSpec) -> Result<(), String> {
         let cwd = spec.cwd.clone().or_else(|| self.tabs.get(self.active).and_then(Tab::folder));
-        let cwd = cwd.or_else(|| self.start_cwd.clone()).map(|p| osc7_path(&p));
+        let cwd = cwd.or_else(|| self.start_cwd()).map(|p| osc7_path(&p));
         let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.term_grid_for(integrated, self.tabs.len() + 1);
         let create = CreateSpec {

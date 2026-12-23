@@ -65,7 +65,7 @@ start() {
 stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; }
 cd $W/work || exit 2
 
-start --cols 100 --rows 24 --restore-tabs false; cells 100 24
+start --cols 100 --rows 24 --restore-tabs false --start-folder launch; cells 100 24
 typ "clear; cat lines.txt"; sleep 0.8
 g0=$(grid); r0=$(resizes)
 setclip clipboard sentinel; setclip primary sentinel
@@ -141,7 +141,7 @@ key Escape; key Escape
 [ "$(grid)" = "$g0" ] && ok "the grid is still $g0" || bad "grid end" "$(grid)"
 stop
 rm -f $W/quit $W/rewrite $W/esc.bin $W/mouse.bin
-start --cols 100 --rows 24 --restore-tabs false --selection-esc clear-and-send; cells 100 24
+start --cols 100 --rows 24 --restore-tabs false --start-folder launch --selection-esc clear-and-send; cells 100 24
 typ "python3 -I $E2E/select-prog.py $W"; sleep 1.2
 drag 0 0 6 0 shift; key Escape; setclip clipboard sentinel; copy
 [ "$(clip)" = sentinel ] && ok "selection-esc = clear-and-send: the Esc cleared the selection" || bad "esc clear" "$(clip)"
