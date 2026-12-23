@@ -1,5 +1,28 @@
 # Changelog
 
+## After 0.12.1: where a tab starts (`windows/2026-12-23-home`, merged 2026-12-23; for 0.13.0)
+
+Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at home), so under SELF-HOSTING
+"Releases" the next candidate is **0.13.0**, not a 0.12.x. Records `docs/history/2026-12-23-windows-home.md`,
+`docs/history/2026-12-23-whome.md`.
+
+**New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
+- `start-folder` (`home` / `launch`, default **`home`**): a window's first tab opens in your home folder (`$HOME`,
+  `%USERPROFILE%` on Windows), however haetty was started. `launch` (or `--start-folder launch` for one start) keeps
+  the folder haetty was started in, as every version before did. **Changed default.**
+- `new-tab-folder` (`active` / `home`, default `active`): a new tab (Ctrl+Shift+T, a profile's Ctrl+Shift+1 … 9, the
+  palette) opens in the active tab's folder as before, or with `home` always at home.
+- Tabs with a folder of their own keep it under both: tabs reopened from a tab set, workers in their worktree, a
+  remote host's tabs. Both settings are in the settings panel (Terminal), the config file and the command line, and
+  apply to the next tab without a restart.
+- Open (waiting item 30): whether a start from a terminal should keep that folder.
+
+**Checks** (no change in behaviour).
+- `scripts/e2e/start-folder.sh` (`0969852`): the first, new and restored tabs' folders in a real window, in
+  `run-all.sh`.
+- The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
+  after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
+
 ## 0.12.1 (2026-12-23, candidate)
 
 **Protocol 32, the same as 0.12.0** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged): a patch under

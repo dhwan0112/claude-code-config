@@ -12,6 +12,8 @@ else to read and when).
   2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
 - **Candidate 0.12.1 = `f5df5c2`** (protocol 32 as 0.12.0; `CANDIDATE … PASS` and the native 1 h soak PASS, 2026-12-23): tag, release, stable are the
   person's, commands in [history/2026-12-23-rel121.md](history/2026-12-23-rel121.md).
+- **After 0.12.1** ([WHOME](history/2026-12-23-whome.md)): `start-folder` (default home, a changed default), so the next
+  candidate is **0.13.0**, a major: its one-hour soak follows its candidate check (soak rule `9f03755`).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
   `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
@@ -32,7 +34,7 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 Stages:
 - **Next:** REL121 (0.12.1 candidate, 2026-12-23) after REL12; all of PR done 2026-12-21 ([decisions](history/2026-12-21-decisions.md),
   [24, 25](history/2026-12-21-decisions-24-25.md)). The next order is the person's.
-  Open for the person: 2, 3, 10, 11, 23, 26, 27, 29.
+  Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 30.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
@@ -79,6 +81,7 @@ Stages:
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
+  - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
