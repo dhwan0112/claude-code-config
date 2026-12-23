@@ -53,9 +53,16 @@ the system PATH or the registry.
 ```powershell
 pwsh -NoProfile -File tools\build.ps1 -Profile release,dist   # haetty.exe, haetty-headless.exe: path, size, --version
 pwsh -NoProfile -File tools\gate.ps1                          # the Windows gate: ends with "GATE fail=0"
+pwsh -NoProfile -File tools\gate.ps1 -Light [-Jobs 1]        # the same gate while the PC is in use: low priority, 2 (or N) jobs
 pwsh -NoProfile -File tools\heavy.ps1 -Status                 # who holds the two heavy slots
 ```
 
+- `-Light` changes how the gate runs, not what it checks: the gate's process and everything it starts run at
+  below-normal priority (Windows hands that class on to child processes), with `CARGO_BUILD_JOBS` and
+  `RUST_TEST_THREADS` set to `-Jobs` (2). The Windows PC runs its checks this way while the person uses it (the
+  person, 2026-12-22: no waiting for an idle desk); if memory still runs short, `-Jobs 1`, then one step at a time.
+  Window e2e scripts are not part of the gate: they take the focus and type keys, so they still need an idle desk
+  (`Require-Idle`) and are reported as not run, never as passed.
 - Why two toolchains: `libghostty-vt-sys` passes `-Dtarget` to Zig only when the build is a cross build (target ≠
   host). A gnu-hosted rustc building `x86_64-pc-windows-gnu` is a native build, and Ghostty's `build.zig` then picks
   the MSVC ABI: its C++ objects (simdutf) do not link with MinGW (`__std_terminate`, `type_info`). The MSVC-hosted
