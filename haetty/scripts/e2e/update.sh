@@ -62,7 +62,7 @@ EOS
 chmod +x $W/bin/claude
 export PATH=$W/bin:$PATH
 cd $W/work || exit 2
-setsid $LINK --cols 90 --rows 20 sh > /dev/null 2>&1 < /dev/null & GP=$!
+setsid $LINK --cols 90 --rows 20 --start-folder launch sh > /dev/null 2>&1 < /dev/null & GP=$!
 win $GP
 xdotool type --delay 20 "claude 'a prompt' --model haiku --add-dir '/w/a b'"; key Return; sleep 2
 waitlog "update check: 0.90.1 available" && ok "the check found 0.90.1 (one request to the test server)" || bad "check" "$(grep 'update check' $W/gui.log | tail -1)"

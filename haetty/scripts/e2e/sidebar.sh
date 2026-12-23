@@ -69,7 +69,7 @@ cpu() {
   python3 -Ic "print(round(($b-$a)*100/$(getconf CLK_TCK)/$2, 2))"
 }
 
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 cols0=$(sess cols); rows0=$(sess rows); [ -n "$cols0" ] && [ "$cols0" -le 90 ] && ok "a shell tab with the sidebar docked: $cols0 terminal columns of 130" || bad "docked" "cols=$cols0"
 shot 4-shell-tab
 typ "claude --model haiku"
@@ -108,7 +108,7 @@ stop
 grep -q "my dir 한글" $W/state/tabs/last.tsv && [ "$(stat -c %a $W/state/tabs/last.tsv)" = 600 ] && ok "the tab set keeps claude's arguments, mode 0600" || bad "tab set" "$(stat -c %a $W/state/tabs/last.tsv)"
 grep -q "sk-ant\|fix the parser" $W/state/tabs/last.tsv && bad "kept" "a key or the prompt in the tab set" || ok "no key-like value and no prompt in the tab set"
 rm -f $W/claude-args
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 for i in $(seq 1 30); do [ -s $W/claude-args ] && break; sleep 0.2; done
 want=$(printf '%s\n' --model haiku --add-dir "/w/my dir 한글" --permission-mode=acceptEdits --dangerously-skip-permissions --resume "$SID")
 [ "$(grep -v -x -e --settings -e '/.*settings.*json' $W/claude-args)" = "$want" ] && ok "restored: claude <its arguments> --resume $SID, in order, quoted" || bad "restore" "$(tr '\n' '|' < $W/claude-args 2>/dev/null)"
@@ -117,7 +117,7 @@ touch $W/step2; sleep 1
 stop
 printf 'observe-new-tabs = true\nrestore-claude-args = none\n' > $W/cfg/config
 rm -f $W/claude-args $W/step2
-start --cols 130 --rows 30
+start --cols 130 --rows 30 --start-folder launch
 for i in $(seq 1 30); do [ -s $W/claude-args ] && break; sleep 0.2; done
 [ "$(grep -v -x -e --settings -e '/.*settings.*json' $W/claude-args)" = "$(printf '%s\n' --resume "$SID")" ] && ok "restore-claude-args = none: claude --resume $SID only" || bad "none" "$(tr '\n' '|' < $W/claude-args 2>/dev/null)"
 touch $W/step2; sleep 1
