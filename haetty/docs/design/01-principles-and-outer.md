@@ -271,6 +271,22 @@ away. Functions stay; what changes is when they are visible.
   session's `pty`. A line in the status row was not taken: a shell tab has no status row and none may be reserved
   for it (above), and a row that appeared for this would be a layout change. Reference frame `tabs-console-host`
   (Windows); no Linux session has the fact, so no Linux frame changes.
+- Git (stage G1, DESIGN §2 change, approved for G1 only by the person 2026-12-24; design/19 §19.8): the palette's
+  `Git` (action `git`, no default key) opens an overlay over the terminal, like the Processes screen, grey only. A head
+  line (`Git · N repositories · M with changes`, `reading K of N` while the states are read, and `git-repos: K folder(s)
+  not in a repository` when the setting names such), a keys line, one reserved line (`reading the diff…`, or why a tab
+  did not open), then two columns split by a dim `│`. Left: the repositories of open tabs, of tasks and their
+  worktrees, of `mcp-task-repos` and of `git-repos`, a worktree indented under its repository, each with its branch,
+  `↑N`/`↓N` against its upstream and its changed, unmerged and untracked counts, or `not read: REASON`. Right: the
+  selected repository's name and folder over its log, the newest 200 commits (short id, date, subject, refs in
+  brackets). Below 72 columns only the focused column shows. Keys: ↑/↓, PageUp/PageDown, Home/End; Enter or → goes to
+  the log, Tab switches, ← or Esc goes back to the repositories; Enter on a commit shows its diff against its first
+  parent, `d` the working tree's diff, `t` opens a new tab in the repository and closes the screen, `r` reads again,
+  Esc closes. A diff is the diff view's drawing over the whole screen, its header naming `commit ID`, its last line the
+  keys that work there; Esc goes back to the list. Read only: the installed `git` (`status`, `log`, `diff-tree`,
+  `cat-file`), at most four at a time, each with the runner's limits, only while the screen is open; no fetch, no
+  write, no credential (design/19 §19.4). No accent colour, no sound, no pop-up; a window never shown the screen is
+  unchanged, so existing frames are unchanged. Reference frames `git-list`, `git-log`, `git-commit`, `git-narrow`.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

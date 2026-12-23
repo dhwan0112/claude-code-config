@@ -332,6 +332,88 @@ pub fn base(dir: &str, base: &str, l: &Limits) -> Result<Collected, String> {
     Ok(c)
 }
 
+fn commit_id(s: &str) -> bool {
+    (4..=64).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+pub fn commit(dir: &str, rev: &str, parent: Option<&str>, l: &Limits) -> Result<Collected, String> {
+    let t0 = Instant::now();
+    let deadline = t0 + l.time;
+    if !commit_id(rev) || parent.is_some_and(|p| !commit_id(p)) {
+        return Err("not a commit id".into());
+    }
+    let (top, _) = find_top(Path::new(dir)).ok_or("not in a git repository")?;
+    let mut args =
+        vec!["diff-tree", "-r", "-z", "--no-commit-id", "--name-only", "--no-renames", "--ignore-submodules=all"];
+    match parent {
+        Some(p) => args.push(p),
+        None => args.push("--root"),
+    }
+    args.push(rev);
+    let names = git(&top, &args, None, deadline, 16 << 20)?;
+    let mut paths: Vec<String> =
+        names.split(|&b| b == 0).filter(|e| !e.is_empty()).map(|e| String::from_utf8_lossy(e).into_owned()).collect();
+    paths.sort();
+    paths.dedup();
+    let mut c = Collected { top: top.clone(), changed: paths.len(), ..Default::default() };
+    if paths.len() > l.files {
+        c.notes.push(format!("{} changed files: the first {} are shown", paths.len(), l.files));
+        paths.truncate(l.files);
+    }
+    let ask: Vec<&str> = paths.iter().filter(|p| !looks_secret(p) && !p.contains('\n')).map(String::as_str).collect();
+    let before = match parent {
+        Some(p) => head_blobs(&top, p, &ask, l, deadline)?,
+        None => vec![Some(Ok(String::new())); ask.len()],
+    };
+    let after = head_blobs(&top, rev, &ask, l, deadline)?;
+    let mut blobs: std::collections::HashMap<&str, _> =
+        ask.iter().copied().zip(before.into_iter().zip(after)).collect();
+    for p in paths.iter() {
+        if looks_secret(p) {
+            c.files.push(FileDiff {
+                path: p.clone(),
+                before: None,
+                after: None,
+                why: Some("credential-like: never read".into()),
+            });
+            continue;
+        }
+        if p.contains('\n') {
+            c.files.push(FileDiff {
+                path: p.clone(),
+                before: None,
+                after: None,
+                why: Some("a line break in its name".into()),
+            });
+            continue;
+        }
+        if c.bytes > l.total_bytes || Instant::now() > deadline {
+            c.files.push(FileDiff {
+                path: p.clone(),
+                before: None,
+                after: None,
+                why: Some("over the view's limit".into()),
+            });
+            continue;
+        }
+        let (b, a) = blobs.remove(p.as_str()).unwrap_or((None, None));
+        match (b.unwrap_or(Ok(String::new())), a.unwrap_or(Ok(String::new()))) {
+            (Ok(b), Ok(a)) => {
+                c.bytes += (b.len() + a.len()) as u64;
+                c.files.push(FileDiff { path: p.clone(), before: Some(b), after: Some(a), why: None });
+            }
+            (Err(w), _) | (_, Err(w)) => {
+                c.files.push(FileDiff { path: p.clone(), before: None, after: None, why: Some(w.into()) })
+            }
+        }
+    }
+    if c.bytes > l.total_bytes {
+        c.notes.push(format!("stopped reading at {} MiB", l.total_bytes >> 20));
+    }
+    c.elapsed = t0.elapsed();
+    Ok(c)
+}
+
 pub fn summary(dir: &Path) -> (GitSummary, Option<String>) {
     let branch = repo_branch(dir).and_then(|n| n.split_once(':').map(|x| x.1.to_string()));
     let Some((top, _)) = find_top(dir) else { return (GitSummary::default(), branch) };
@@ -384,6 +466,48 @@ mod tests {
     fn write(p: &Path, s: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn a_commit_s_diff_is_against_its_first_parent_and_the_root_against_nothing() {
+        let Some(r) = repo("gitview-commit") else { return };
+        write(&r.join("a.txt"), "one\n");
+        write(&r.join(".env"), "KEY=1\n");
+        assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "root"]));
+        write(&r.join("a.txt"), "one\ntwo\n");
+        write(&r.join("b.txt"), "bee\n");
+        std::fs::remove_file(r.join(".env")).unwrap();
+        assert!(sh(&r, &["add", "-A"]) && sh(&r, &["commit", "-qm", "second"]));
+        write(&r.join("a.txt"), "uncommitted\n");
+        let id = |rev: &str| {
+            let out = run_git(&r, &["rev-parse", rev], Instant::now() + Duration::from_secs(5)).unwrap();
+            String::from_utf8(out).unwrap().trim().to_string()
+        };
+        let (root, second) = (id("HEAD~1"), id("HEAD"));
+        let l = Limits::default();
+        let dir = r.to_string_lossy();
+        let c = commit(&dir, &second, Some(&root), &l).unwrap();
+        let got: Vec<(&str, Option<&str>, Option<&str>)> =
+            c.files.iter().map(|f| (f.path.as_str(), f.before.as_deref(), f.after.as_deref())).collect();
+        assert_eq!(
+            got,
+            vec![
+                (".env", None, None),
+                ("a.txt", Some("one\n"), Some("one\ntwo\n")),
+                ("b.txt", Some(""), Some("bee\n"))
+            ],
+            "the commit's texts, not the working tree's; a credential-like file is never read"
+        );
+        assert_eq!(c.files[0].why.as_deref(), Some("credential-like: never read"));
+        assert_eq!(c.changed, 3);
+        let first = commit(&dir, &root, None, &l).unwrap();
+        let paths: Vec<&str> = first.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, [".env", "a.txt"]);
+        assert_eq!(first.files[1].before.as_deref(), Some(""));
+        for bad in ["", "HEAD", "-p", "--output=/tmp/x", "abc", "zzzzzzz"] {
+            assert!(commit(&dir, bad, None, &l).is_err(), "{bad:?}");
+            assert!(commit(&dir, &second, Some(bad), &l).is_err(), "parent {bad:?}");
+        }
     }
 
     #[test]

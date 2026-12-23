@@ -101,16 +101,15 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
      row warns before), or wait longer.
    - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
-30. **A start from a terminal: home or the folder it was started in** (2026-12-23, branch `windows/2026-12-23-home`,
-   record `history/2026-12-23-windows-home.md`).
-   - Built: `start-folder = home` (the default you asked for) opens a window's first tab at home however haetty was
-     started, `cd repo` then `haetty` included; `--start-folder launch` keeps the folder for one start.
-   - Needed: whether a start from a terminal should keep its folder (Ghostty's way: home only from a shortcut).
-   - Follows: "always home" changes nothing. "Keep it", and a third value `auto` becomes the default, with the terminal
-     told apart by the parent's console on Windows and a tty on Linux.
-31. **A git screen: G1's scope and five choices** (2026-12-23, branch `windows/2026-12-23-gitdesign`,
-   `design/19-git-screen.md` §19.9).
-   - Needed: approval of G1 (an overlay listing the repositories, a repository's log and diffs; read-only apart from
-     fetch) as a DESIGN §2 change, and the choices of §19.9: the backend (installed `git`/`gh`/`glab` or `gix`), pull
-     and push in a visible tab, which repositories are listed, remote repositories later, where GitLab is checked.
-   - Follows: an approval starts G1 on a `windows/*` branch with its reference frames; until then nothing is built.
+30. **A start from a terminal: answered 2026-12-24, being built** (record `history/2026-12-23-windows-home.md`).
+   - Answer: a start from a terminal keeps the folder it was started in. The Windows PC (KDH02) builds it on
+     `windows/2026-12-24-termfolder`; kramers merges it. Nothing more is needed from you.
+31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
+   - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
+     repositories of tabs, tasks and `git-repos`, read only, no credential.
+   - Needed: (a) fetch, which G1's design included but which needs the network: in the background with prompts off
+     (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, "needs a login: fetch in a tab") or only in a visible tab
+     (recommended: in a tab, like pull and push). (b) When G2 to G5 start, each with its own scope (G5 changes the
+     protocol). (c) Where G4's GitLab part is checked (`glab` is not installed on the Windows PC).
+   - Follows: (a) a small stage that adds `f` to the screen; (b) and (c) wait for their stages; until then G1 stays
+     read only.

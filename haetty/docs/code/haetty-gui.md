@@ -97,6 +97,10 @@ The window's side of the lessons (stage PL, DESIGN.md §13): the active tab's le
 - Note line (L1): Ctrl+Shift+N, the palette's "Note a correction", or the mark in the sidebar. `sync_lessons` (L3): a verified worker report turns its group encoded; the others' reasons are shown.
 - Enter on a lesson opens its evidence in the diff overlay: an edit snapshot the daemon still keeps, or a commit.
 
+### `crates/haetty-gui/src/app_git.rs`
+
+The Git screen (stage G1, design/19, DESIGN §2): opened by the palette's "Git" (action `git`, no default key). `git_folders` collects the folders to list (open tabs' own folders, tasks' repositories and worktrees, `mcp-task-repos`, `git-repos`); `gitrepos::repos` turns them into repositories. Each read runs on a thread of its own and comes back as `UserEvent::Git` with the screen's generation, so an answer for a screen that was closed or read again is dropped: the states of all repositories (`gitrepos::read_each`, at most four at a time), the log of the selected one when it has none yet, a commit's or the working tree's diff (`haetty_cc::gitview::commit`, `tree`). `t` opens a tab with the repository as its own folder (`open_tab`). Log lines (`git screen: …`) carry counts only, never a name, branch or folder. Nothing is read while the screen is closed, and nothing is written.
+
 ### `crates/haetty-gui/src/app_fleet.rs`
 
 The Fleet overlay (stage FL, design/16 §16.3): opened by the palette's "Fleet" or Ctrl+Shift+F. The model, the rows and the drawing are `crate::fleetview`; this file asks and acts.
@@ -428,6 +432,14 @@ back. `args` is the one source of both the line and the tab's arguments; besides
 `HAETTY_SSH_CONFIG`, the tests'), haetty adds nothing. `parse` takes ports 1 to 65535 and a target of letters, digits,
 `.`, `-`, `_` (no leading `-`); a host name that starts with `-` or holds white space is not offered. `hosts.rs` itself
 still builds no `-L` (a source test), and its connections keep only `-t`.
+
+### `crates/haetty-gui/src/gitrepos.rs`
+
+The Git screen's git side (stage G1). `repos` makes one row for each repository top from the listed folders: a linked worktree (its `.git` a file whose `commondir` leads to another repository's `.git`) is listed under that repository, which is added when it is not listed itself; repositories are sorted by name, each followed by its worktrees; a `git-repos` folder that is not in a repository is returned apart (tab folders outside one are skipped). `status` runs `git status --porcelain=v2 --branch -z --no-renames --untracked-files=normal --ignore-submodules=all` and `parse_status` reads the branch (or `detached` and the short id), the upstream, ahead and behind, and the changed, unmerged and untracked counts. `log` runs `git log -n 200 --no-show-signature` with a format of unit- and record-separated fields (`parse_log`); a branch without commits is an empty log. Both go through `haetty_cc::gitview::run_git` (3 s, no prompt, no optional locks). `read_each` runs at most `AT_ONCE` (4) reads at a time. A test searches every crate's sources for the credential commands, variables and files of design/19 §19.4 (RULES #178).
+
+### `crates/haetty-gui/src/gitscreen.rs`
+
+The Git screen's model, keys and drawing (stage G1). `GitScreen` holds the repositories, their states and logs by top folder, the selection, the focus (repositories or log), the reserved note line and an open diff. `key` returns what the window must do (`Log`, `Commit`, `Tree`, `Tab`, `Refresh`, `Close`); in a diff it moves the `DiffView` itself (n/p jump between files, `v` changes the layout, Esc goes back). `set_diff` builds the `DiffView` from the collected files: a commit's view is labelled `commit ID` (`DiffView::set_label`) and its footer names only the keys that work here (`DiffView::set_keys`). `draw` uses the four greys only; below 72 columns it shows the focused column alone. `tests::sample` and `tests::commit_sample` are the reference frames' scenes.
 
 ### `crates/haetty-gui/src/gitview.rs`
 

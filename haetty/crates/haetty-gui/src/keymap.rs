@@ -45,6 +45,7 @@ pub enum Action {
     Hosts,
     Processes,
     Fleet,
+    Git,
     FocusSidebar,
     FocusDiff,
 }
@@ -95,6 +96,7 @@ impl Action {
             Action::Hosts => "hosts".into(),
             Action::Processes => "processes".into(),
             Action::Fleet => "fleet".into(),
+            Action::Git => "git".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
             Action::FocusDiff => "focus_diff".into(),
         }
@@ -145,6 +147,7 @@ impl Action {
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
+            Action::Git => "Git (repositories, their log and diffs; read only)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
             Action::FocusDiff => "Docked diff: keyboard (j/k, n/p, ]/[, Esc)".into(),
         }
@@ -193,6 +196,7 @@ impl Action {
             "hosts" => Action::Hosts,
             "processes" => Action::Processes,
             "fleet" => Action::Fleet,
+            "git" => Action::Git,
             "focus_sidebar" => Action::FocusSidebar,
             "focus_diff" => Action::FocusDiff,
             _ => {
@@ -262,6 +266,7 @@ impl Action {
             Action::Hosts,
             Action::Processes,
             Action::Fleet,
+            Action::Git,
         ]);
         v
     }

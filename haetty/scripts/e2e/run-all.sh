@@ -63,6 +63,7 @@ run bash "$here/remote-install.sh"
 run bash "$here/tailscale.sh"
 run bash "$here/tailnet.sh"
 run bash "$here/processes.sh"
+run bash "$here/git.sh"
 run bash "$here/fleet.sh"
 run bash "$here/dispatch.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))

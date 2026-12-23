@@ -1,6 +1,10 @@
 # 19. A git screen: many repositories and their hubs (design only)
 
-**Not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
+**G1 built** (2026-12-24, stage G1, [record](../history/2026-12-24-g1.md)): the person approved G1 as a DESIGN §2
+change (G1's scope only) and §19.9's recommendations; fetch is left out of G1 (it needs the network: waiting item 31).
+G2 to G5 are not started.
+
+**Before that, not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
 시스템도 탑재되면 좋겠어", "한번에 여러 깃 관리 가능하게", "내말은 깃허브, 깃랩", "여러 저장소, 여러 헙" (a git manager like
 Sublime Merge inside haetty; several repositories at once; GitHub and GitLab; many repositories, many hubs).
 

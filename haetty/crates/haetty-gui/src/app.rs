@@ -44,6 +44,8 @@ use haetty_cc::orch::{self, WorkerState};
 mod app_conn;
 #[path = "app_fleet.rs"]
 mod app_fleet;
+#[path = "app_git.rs"]
+mod app_git;
 #[path = "app_hosts.rs"]
 mod app_hosts;
 #[path = "app_inline.rs"]
@@ -100,6 +102,7 @@ pub enum UserEvent {
     LinkSaid(String, u64, haetty_proto::wire::Secret<String>, bool),
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
+    Git(crate::gitscreen::Event),
 }
 
 #[derive(Debug)]
@@ -451,6 +454,7 @@ struct Win {
     session_view: Option<crate::sessionview::SessionView>,
     conn_view: Option<crate::connview::ConnView>,
     proc_view: Option<crate::procview::ProcView>,
+    git_view: Option<crate::gitscreen::GitScreen>,
     procs_last: std::collections::HashMap<String, (usize, u64)>,
     fleet_view: Option<crate::fleetview::FleetView>,
     fleet_local: Vec<SessionInfo>,
@@ -693,6 +697,7 @@ impl App {
             session_view: None,
             conn_view: None,
             proc_view: None,
+            git_view: None,
             procs_last: std::collections::HashMap::new(),
             fleet_view: None,
             fleet_local: Vec::new(),
@@ -2122,6 +2127,7 @@ impl Win {
             Action::Hosts => self.open_hosts(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
+            Action::Git => self.open_git(),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2249,6 +2255,7 @@ impl Win {
             _ if self.conn_view.is_some() => Overlay::Connections,
             _ if self.lesson_view.is_some() => Overlay::Lessons,
             _ if self.agent_view.is_some() => Overlay::Agents,
+            _ if self.git_view.is_some() => Overlay::Git,
             _ => Overlay::None,
         }
     }
@@ -2496,7 +2503,10 @@ impl Win {
                 let w = (self.grid.cols as usize).saturating_sub(docked);
                 Some((v.draw(w, area, g, now_ms()), None))
             }
-            (None, None) => None,
+            (None, None) => self
+                .git_view
+                .as_ref()
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
@@ -2692,6 +2702,8 @@ impl Win {
                     self.lesson_key(&chord)
                 } else if self.agent_view.is_some() {
                     self.agent_key(&chord)
+                } else if self.git_view.is_some() {
+                    self.git_key(&chord)
                 } else {
                     self.sidebar_key(&chord)
                 };
@@ -3357,6 +3369,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::HostSessions(host, list) => {
                 win.host_sessions_got(host, list);
+                return;
+            }
+            UserEvent::Git(ev) => {
+                win.git_event(ev);
                 return;
             }
         };

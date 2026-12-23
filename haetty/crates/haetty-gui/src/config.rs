@@ -116,6 +116,7 @@ pub struct Config {
     pub ssh_hosts: std::collections::BTreeMap<String, SshHost>,
     pub machine_name: String,
     pub mcp_task_repos: Vec<String>,
+    pub git_repos: Vec<String>,
     pub mcp_task_at_once: bool,
     pub notifications: bool,
     pub theme: String,
@@ -182,6 +183,7 @@ impl Default for Config {
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
+            git_repos: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
@@ -984,6 +986,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "git-repos",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen lists the repositories of open tabs and tasks only"),
+        doc: "more folders the Git screen (palette \"Git\") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only)",
+        line: "More repositories for the Git screen.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "mcp-task-start",
         kind: Kind::Choice(&["held", "at-once"]),
         default: "held",
@@ -1630,6 +1644,9 @@ impl Config {
                 self.mcp_task_repos =
                     text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
             }
+            "git-repos" => {
+                self.git_repos = text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
+            }
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
             "profile-order" => {
                 self.profile_order =
@@ -1742,6 +1759,7 @@ impl Config {
             "update-keep" => self.update_keep.to_string(),
             "machine-name" => self.machine_name.clone(),
             "mcp-task-repos" => self.mcp_task_repos.join(", "),
+            "git-repos" => self.git_repos.join(", "),
             "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
@@ -2327,6 +2345,7 @@ mod tests {
             ssh_hosts: Default::default(),
             machine_name: String::new(),
             mcp_task_repos: vec![],
+            git_repos: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: "IBM 5153 CGA".into(),
@@ -2552,6 +2571,7 @@ mod tests {
                         | "merge-gate"
                         | "new-tab-program"
                         | "mcp-task-repos"
+                        | "git-repos"
                 )
             })
             .filter(|k| !k.starts_with("ssh-host.") && !k.starts_with("profile"))

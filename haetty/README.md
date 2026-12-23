@@ -221,6 +221,7 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
+| Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -409,6 +410,7 @@ keybind = ctrl+shift+n=new_tab
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
+| `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only) | empty: the Git screen lists the repositories of open tabs and tasks only |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
 | `observe-new-tabs` | `true` / `false` — new tabs start observable by `haetty screen` / `haetty events` ([Observing a tab](#observing-a-tab-read-only)) | `false` |
@@ -660,6 +662,13 @@ shows a row's summary, `z` folds a machine. It reads only while open (every 2 s,
 machine, at most 200 rows for each), never opens a connection and answers nothing. `haetty fleet [--json]` and the MCP
 tool `fleet` give the same rows, observable tabs only and no command lines; machines other than this one come from the
 last list the window got, with `as_of`.
+
+**Git (palette "Git").** The git repositories of your open tabs, of tasks and their worktrees, and of the folders
+the `git-repos` setting names, on one screen: each with its branch, how far it is ahead (`↑`) or behind (`↓`) its
+upstream, and its changed and untracked files; a worktree under its repository. The right side shows the selected
+repository's newest 200 commits. Enter goes to the log, Enter on a commit shows its diff, `d` the working tree's
+diff, `t` opens a new tab in the repository, `r` reads again, Esc goes back or closes. It only reads, with the `git`
+you have installed, while it is open: no fetch, no commit, no login.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of

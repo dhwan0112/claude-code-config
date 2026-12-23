@@ -246,6 +246,14 @@ processes.sh [PNG-DIR]
 
 The Processes overlay (stage TM). A shell tab whose program starts `sleep 4711` and becomes `sleep 4712` (the session's own program). The palette and Ctrl+Shift+K open the overlay; it lists the child; `x` on the child sends TERM (the child ends, the list shrinks); `x` on the top row ends nothing; Esc closes it and the window logs no further processes line (it asks nothing while the screen is closed). Command lines are in no log.
 
+### `scripts/e2e/git.sh`
+
+```text
+git.sh [PNG-DIR]
+```
+
+The Git screen (stage G1). Three repositories and a worktree in the run folder (`alpha` with an upstream in a local bare repository, a committed change, a changed and an untracked file; `beta` clean; `gamma` without a commit), the window started in `alpha`, `git-repos` naming the others and a folder that is not a repository. The palette's "Git repositories" opens the screen: four repositories, the states read, the logs (3, 2, 4 and 0 commits) read once each as the selection moves, a commit's diff, the working tree's diff, `t` opens a tab whose shell starts in the worktree, `r` and a second opening read again, Esc closes and nothing more is read. No git line names a repository, branch or folder; `FETCH_HEAD` and the index are unchanged.
+
 ### `scripts/e2e/fleet.sh`
 
 ```text

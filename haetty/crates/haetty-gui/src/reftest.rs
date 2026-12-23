@@ -898,6 +898,30 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
 
+    let git_wide = screen(120, 14, &["$ ", "", ""], Some((0, 2)));
+    let git_small = screen(COLS, ROWS, &["$ ", "", ""], Some((0, 2)));
+    let mut log = crate::gitscreen::tests::sample();
+    log.key("enter", false, 120, 14);
+    log.key("down", false, 120, 14);
+    let git_views = [
+        ("git-list", crate::gitscreen::tests::sample(), &git_wide),
+        ("git-log", log, &git_wide),
+        ("git-commit", crate::gitscreen::tests::commit_sample(), &git_wide),
+    ];
+    for (name, v, s) in git_views.iter() {
+        let rows = v.draw(s.cols as usize, s.rows as usize, g);
+        out.push((
+            name,
+            Compose { cols: s.cols, rows: s.rows, settings: Some((rows, None)), ..compose(s) }.build(),
+            None,
+            None,
+        ));
+    }
+    let mut narrow = crate::gitscreen::tests::sample();
+    narrow.key("enter", false, COLS as usize, ROWS as usize);
+    let rows = narrow.draw(COLS as usize, ROWS as usize, g);
+    out.push(("git-narrow", Compose { settings: Some((rows, None)), ..compose(&git_small) }.build(), None, None));
+
     let fleet_screen = screen(COLS, ROWS, &["$ ", "", ""], Some((0, 2)));
     let fleet = |v: &crate::fleetview::FleetView| {
         Compose { settings: Some((v.draw(COLS as usize, ROWS as usize, g), None)), ..compose(&fleet_screen) }.build()

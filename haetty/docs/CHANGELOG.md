@@ -1,10 +1,21 @@
 # Changelog
 
-## After 0.12.1: where a tab starts (`windows/2026-12-23-home`, merged 2026-12-23; for 0.13.0)
+## After 0.12.1, for 0.13.0: where a tab starts, the Git screen
 
-Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at home), so under SELF-HOSTING
-"Releases" the next candidate is **0.13.0**, not a 0.12.x. Records `docs/history/2026-12-23-windows-home.md`,
-`docs/history/2026-12-23-whome.md`.
+Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at home) and a new screen, so under
+SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records `docs/history/2026-12-23-windows-home.md`,
+`docs/history/2026-12-23-whome.md`, `docs/history/2026-12-24-g1.md`.
+
+**New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
+- The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
+  their worktrees, of `mcp-task-repos` and of the new file-only setting **`git-repos`** (folders, separated by
+  commas): each with its branch, `↑`/`↓` against its upstream and its changed, unmerged and untracked counts, a
+  worktree under its repository. The right side shows the selected repository's newest 200 commits with their refs.
+- Enter on a commit shows its diff against its first parent, `d` the working tree's diff (the diff view's drawing,
+  `v` for the layout, `n`/`p` between files), `t` opens a new tab in the repository, `r` reads again.
+- Read only: the installed `git`, at most four calls at a time and only while the screen is open. No fetch (it needs
+  the network: waiting item 31), no commit, no login; nothing asks git, `gh` or `glab` for a credential (RULES #178,
+  checked by a test).
 
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`home` / `launch`, default **`home`**): a window's first tab opens in your home folder (`$HOME`,

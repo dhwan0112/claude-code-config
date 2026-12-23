@@ -146,6 +146,8 @@ pub struct DiffView {
     root: String,
     proposal: Option<u64>,
     syntax: bool,
+    label: Option<String>,
+    keys: Option<&'static str>,
     pub scroll: usize,
 }
 
@@ -198,6 +200,8 @@ impl DiffView {
             root: String::new(),
             proposal: None,
             syntax: false,
+            label: None,
+            keys: None,
             scroll: 0,
         }
     }
@@ -223,6 +227,8 @@ impl DiffView {
             root: String::new(),
             proposal: Some(id),
             syntax: false,
+            label: None,
+            keys: None,
             scroll: 0,
         }
     }
@@ -248,6 +254,8 @@ impl DiffView {
             root: String::new(),
             proposal: None,
             syntax: false,
+            label: None,
+            keys: None,
             scroll: 0,
         }
     }
@@ -347,6 +355,8 @@ impl DiffView {
             proposal: None,
             root: c.top.to_string_lossy().into_owned(),
             syntax: false,
+            label: None,
+            keys: None,
             scroll: 0,
         }
     }
@@ -458,6 +468,8 @@ impl DiffView {
             root: String::new(),
             proposal: None,
             syntax: false,
+            label: None,
+            keys: None,
             scroll: 0,
         }
     }
@@ -526,6 +538,18 @@ impl DiffView {
 
     pub fn root(&self) -> &str {
         &self.root
+    }
+
+    pub fn set_header(&mut self, header: String) {
+        self.header = header;
+    }
+
+    pub fn set_label(&mut self, label: String) {
+        self.label = Some(label);
+    }
+
+    pub fn set_keys(&mut self, keys: &'static str) {
+        self.keys = Some(keys);
     }
 
     pub fn set_root(&mut self, root: &str) {
@@ -760,7 +784,7 @@ impl DiffView {
                 shown(&f.path, &self.root),
                 f.added,
                 f.removed,
-                self.mode.label(),
+                self.label.as_deref().unwrap_or(self.mode.label()),
                 layout.label()
             ),
             None => format!("{}  {}", self.header, layout.label()),
@@ -768,7 +792,9 @@ impl DiffView {
         put(hdr, 1, &fit(&title, cols - 2), g.strong, bar, true);
         let foot = &mut grid[area.y + height - 1][x..x + cols];
         foot.fill(Cell { fg: Some(g.dim), bg: Some(bar), ..Default::default() });
-        let keys = if self.proposal.is_some() {
+        let keys = if let Some(k) = self.keys {
+            k
+        } else if self.proposal.is_some() {
             "a accept · d reject · esc keep asking · j/k · space/b · ]/[ hunk · v layout"
         } else {
             "j/k · space/b · g/G · n/p file · ]/[ hunk · v layout · m view · r · esc"
