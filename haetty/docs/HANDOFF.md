@@ -4,13 +4,15 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL121 (branch `haetty/REL121`, worktree `~/projects/claude-code-config-wt/REL121`). Remaining: 0.12.1: merge f41bce1; update names what still runs; rollback check; native 1 h soak; KDH02 branch if any; CHANGELOG, candidate check
+> **In progress:** stage REL121 (branch `haetty/REL121`, worktree `~/projects/claude-code-config-wt/REL121`). Remaining: the one-hour native soak of `f5df5c2` and its record, then `stage.sh finish`.
 
 ## 1. Current state
 
 - **Version `haetty-v0.12.0` = `fa01b30`** (protocol 32; before it 0.11.0 = `d420be3`, protocol 31; builds need glibc
   2.35 at most): tag and GitHub release published by the person (2026-12-23 03:12 UTC, "Latest", four assets; read
   2026-12-23). Record: [history/2026-12-22-rel12.md](history/2026-12-22-rel12.md).
+- **Candidate 0.12.1 = `f5df5c2`** (protocol 32 as 0.12.0; `CANDIDATE … PASS` 2026-12-23): tag, release, stable are the
+  person's, commands in [history/2026-12-23-rel121.md](history/2026-12-23-rel121.md).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
   `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
@@ -29,11 +31,9 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Next:** REL12 done 2026-12-23 (release rule in SELF-HOSTING; 1.0.0 draft, item 26). Before (2026-12-21,
-  [decisions](history/2026-12-21-decisions.md); STAGES "PR"): all of PR is done on
-  2026-12-21 (records in history/; main is protocol 32) except: DF4 merged 2026-12-22; AR1 merged (item 24 answered); 25 answered (no Tier 2 now); AR4 is on the Hosts screen
-  (the person, 2026-12-21: [decisions](history/2026-12-21-decisions-24-25.md)). The next order is the person's.
-  Open for the person: 2, 3, 10, 11, 23, 26, 27.
+- **Next:** REL121 (0.12.1 candidate, 2026-12-23) after REL12; all of PR done 2026-12-21 ([decisions](history/2026-12-21-decisions.md),
+  [24, 25](history/2026-12-21-decisions-24-25.md)). The next order is the person's.
+  Open for the person: 2, 3, 10, 11, 23, 26, 27, 29.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)) (TS 2026-12-13, protocol 28; R6·R7 and R4·R5 2026-12-12, 0.9.0 candidate `4abb43c`; P10 2026-12-07 design only:
   [design/16](design/16-fleet.md)); each has its record in [history/](history/). R2's record "For the person" numbers approvals 1–6 (given 2026-12-06; 1–2 used by R3).
