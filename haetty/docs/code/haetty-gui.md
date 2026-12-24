@@ -1084,6 +1084,15 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 - `denied`: the output asks for more rights than the user has (`tailscale up` without root or `--operator`); `after_change` then decides whether the next change is shown and run with `sudo`.
 - `ping` runs `tailscale ping -c 1 HOST`, blocking, at most 12 s; `ping_text` shows `ping: direct 3ms` or `ping: relayed (DERP sin) 45ms`.
 
+### `crates/haetty-gui/src/tailnetcli.rs`
+
+`haetty tailnet allow NAME | deny NAME | list` (stage TV1, DESIGN §20.3.2, decision Q1 = B): the person on the listening machine changes which Tailscale nodes may connect. It never goes through the network and touches only this instance's config file (`config::file_path`), only its `tailnet-allow` line.
+
+- `allow` and `deny` show the file, the list before and the line they would write, and act only on a bare Enter (anything else, or end of input, cancels and writes nothing). A name already allowed, or a denied name that is not in the list, changes nothing and says so.
+- Names are read as the daemon reads them (`parse_allow`: lower case, trailing dot dropped, sorted, no duplicates); `NAME` is one node name. The line is written with `ConfigFile::write`, the settings panel's path (DESIGN §3.16): other lines and their order stay, one backup is made. An empty list stays a line (`tailnet-allow = `), which accepts nobody.
+- `list` prints the names, whether `tailnet-listen` is `off`, `on` or `observe`, and the file's path; nothing secret.
+- The daemon's listener thread builds its settings again every 30 s (`REREAD` in `haetty-daemon/src/tailnet/listener.rs`) and each admission uses the snapshot taken then, so a change applies within 30 s, with no restart; the command says so.
+
 ### `crates/haetty-gui/src/tailnet_setup.rs`
 
 `haetty remote tailnet-setup` (stage TS, decision 33d): a systemd user unit that starts this machine's `haetty daemon` at login, so the tailnet listener (`tailnet-listen`) runs with no window open.
