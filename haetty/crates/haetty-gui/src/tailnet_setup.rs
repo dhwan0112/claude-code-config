@@ -94,13 +94,27 @@ pub fn device_step(
         let _ = writeln!(out, "\nskipped; no device was allowed (`haetty tailnet allow NAME` does it later)");
         return 0;
     }
-    match crate::tailnetcli::node_name(word) {
-        Ok(name) => crate::tailnetcli::run_with(&["allow".to_string(), name], input, out, config, status),
+    let name = match crate::tailnetcli::node_name(word) {
+        Ok(name) => name,
         Err(e) => {
             let _ = writeln!(out, "haetty remote tailnet-setup: {e}");
-            1
+            return 1;
         }
-    }
+    };
+    let _ = write!(out, "What may {name} do? input: type, answer, open and close sessions (Enter); view: watch only: ");
+    let _ = out.flush();
+    let mut right = String::new();
+    let _ = input.read_line(&mut right);
+    let flag = match right.trim() {
+        "" | "input" | "i" => "--input",
+        "view" | "v" => "--view",
+        other => {
+            let _ =
+                writeln!(out, "haetty remote tailnet-setup: {other:?} is neither input nor view; nothing was written");
+            return 1;
+        }
+    };
+    crate::tailnetcli::run_with(&["allow".to_string(), name, flag.to_string()], input, out, config, status)
 }
 
 pub fn run(input: &mut dyn BufRead, out: &mut dyn Write) -> i32 {
@@ -231,7 +245,7 @@ mod tests {
     #[test]
     fn without_a_bare_enter_the_device_is_not_written() {
         let p = config("refuse", Some("font-size = 11\n"));
-        for input in ["pauli\n", "pauli\ny\n", "pauli\n n\n"] {
+        for input in ["pauli\n\n", "pauli\n\ny\n", "pauli\n\n n\n"] {
             let (code, shown) = step(input, &p, Some(STATUS));
             assert_eq!(code, 1, "{input:?} {shown}");
             assert!(shown.contains("pauli=nPauli1CNTRL") && shown.contains("cancelled"), "{shown}");
@@ -242,7 +256,7 @@ mod tests {
     #[test]
     fn the_pinned_line_is_shown_and_written_on_a_bare_enter() {
         let p = config("pinned", Some("tailnet-allow = dirac\nfont-size = 11\n"));
-        let (code, shown) = step("Pauli\n\n", &p, Some(STATUS));
+        let (code, shown) = step("Pauli\n\n\n", &p, Some(STATUS));
         assert_eq!(code, 0, "{shown}");
         assert!(shown.contains("writes:  tailnet-allow = dirac, pauli=nPauli1CNTRL"), "{shown}");
         assert!(!shown.contains("NOT pinned"), "{shown}");
@@ -252,7 +266,7 @@ mod tests {
     #[test]
     fn an_unknown_device_gets_the_unpinned_warning_and_is_written_bare_on_enter() {
         let p = config("unpinned", None);
-        let (code, shown) = step("phone\n\n", &p, None);
+        let (code, shown) = step("phone\n\n\n", &p, None);
         assert_eq!(code, 0, "{shown}");
         assert!(shown.contains("NOT pinned"), "{shown}");
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = phone\n");
@@ -265,5 +279,21 @@ mod tests {
         assert_eq!(code, 1, "{shown}");
         assert!(shown.contains("give one node name"), "{shown}");
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn the_right_is_input_on_a_bare_enter_and_view_only_when_asked() {
+        let p = config("right", None);
+        let (code, shown) = step("Pauli\nview\n\n", &p, Some(STATUS));
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.contains("input: type, answer, open and close sessions (Enter)"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL/view\n");
+        let (code, shown) = step("Pauli\ninput\n\n", &p, Some(STATUS));
+        assert_eq!(code, 0, "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL\n");
+        let (code, shown) = step("Pauli\nwrite\n\n", &p, Some(STATUS));
+        assert_eq!(code, 1, "{shown}");
+        assert!(shown.contains("neither input nor view"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL\n");
     }
 }
