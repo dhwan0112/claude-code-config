@@ -408,26 +408,61 @@ pub fn spec(
     (spec, cfg.observe_workers)
 }
 
+pub const WINDOW_ENV: &str = "HAETTY_WINDOW";
+pub const OWNER_ENV: &str = "HAETTY_WINDOW_OWNER";
+
 pub fn open_window(sid: &str) -> Result<(), String> {
-    let exe = haetty_proto::product::exe_path();
-    start_window(window_command(&exe, sid)).map_err(|e| format!("a new window did not start: {e}"))
+    let dir = crate::tabsets::dir();
+    if crate::tabsets::open_rows(&dir, crate::tabsets::LAST, &crate::tabsets::alive).is_empty() {
+        let exe = haetty_proto::product::exe_path();
+        return start_window(window_command(&exe, None, Some(sid)))
+            .map(|_| ())
+            .map_err(|e| format!("a new window did not start: {e}"));
+    }
+    let id = crate::tabsets::reserve_window(&dir, crate::tabsets::LAST, std::process::id(), &crate::tabsets::alive)
+        .map_err(|e| format!("a new window did not start: {e}"))?;
+    open_window_in(&id, Some(sid)).inspect_err(|_| {
+        if let Err(e) = crate::tabsets::drop_window(&dir, crate::tabsets::LAST, &id) {
+            log::warn!("tab set last: window {id} not dropped: {e}");
+        }
+    })
 }
 
-fn window_command(exe: &std::path::Path, sid: &str) -> std::process::Command {
+pub fn open_window_in(id: &str, sid: Option<&str>) -> Result<(), String> {
+    let exe = haetty_proto::product::exe_path();
+    let child =
+        start_window(window_command(&exe, Some(id), sid)).map_err(|e| format!("a new window did not start: {e}"))?;
+    let own = std::process::id();
+    if let Err(e) =
+        crate::tabsets::update_row(&crate::tabsets::dir(), crate::tabsets::LAST, id, own, &mut |r| r.pid = child)
+    {
+        log::warn!("tab set last: window {id} stays reserved by this process: {e}");
+    }
+    Ok(())
+}
+
+fn window_command(exe: &std::path::Path, id: Option<&str>, sid: Option<&str>) -> std::process::Command {
     let mut c = std::process::Command::new(exe);
     c.arg("gui")
-        .env(crate::msgcli::ATTACH_ENV, sid)
         .env_remove(haetty_proto::product::SESSION_ENV)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
+    match id {
+        Some(id) => c.env(WINDOW_ENV, id).env(OWNER_ENV, std::process::id().to_string()),
+        None => c.env_remove(WINDOW_ENV).env_remove(OWNER_ENV),
+    };
+    match sid {
+        Some(sid) => c.env(crate::msgcli::ATTACH_ENV, sid),
+        None => c.env_remove(crate::msgcli::ATTACH_ENV),
+    };
     c
 }
 
-fn start_window(mut c: std::process::Command) -> std::io::Result<()> {
+fn start_window(mut c: std::process::Command) -> std::io::Result<u32> {
     #[cfg(windows)]
     haetty_proto::client::keep_standard_handles();
-    c.spawn().map(|_| ())
+    c.spawn().map(|child| child.id())
 }
 
 #[cfg(test)]
@@ -589,7 +624,7 @@ mod tests {
         } else {
             "/opt/새 폴더 a/haetty"
         });
-        let c = window_command(exe, "s-7");
+        let c = window_command(exe, Some("w2"), Some("s-7"));
         assert_eq!(c.get_program(), exe.as_os_str());
         assert_eq!(c.get_args().collect::<Vec<_>>(), ["gui"]);
         let mut env: Vec<_> = c.get_envs().collect();
@@ -598,7 +633,45 @@ mod tests {
             env,
             [
                 (OsStr::new(crate::msgcli::ATTACH_ENV), Some(OsStr::new("s-7"))),
-                (OsStr::new(haetty_proto::product::SESSION_ENV), None)
+                (OsStr::new(haetty_proto::product::SESSION_ENV), None),
+                (OsStr::new(WINDOW_ENV), Some(OsStr::new("w2"))),
+                (OsStr::new(OWNER_ENV), Some(OsStr::new(&std::process::id().to_string())))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_for_one_session_outside_the_set_gets_no_window_id() {
+        use std::ffi::OsStr;
+        let c = window_command(std::path::Path::new("/opt/haetty"), None, Some("s-7"));
+        let mut env: Vec<_> = c.get_envs().collect();
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                (OsStr::new(crate::msgcli::ATTACH_ENV), Some(OsStr::new("s-7"))),
+                (OsStr::new(haetty_proto::product::SESSION_ENV), None),
+                (OsStr::new(WINDOW_ENV), None),
+                (OsStr::new(OWNER_ENV), None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_of_the_set_without_a_session_is_started_with_its_id_only() {
+        use std::ffi::OsStr;
+        let exe = std::path::Path::new("/opt/haetty");
+        let c = window_command(exe, Some("w13"), None);
+        assert_eq!(c.get_args().collect::<Vec<_>>(), ["gui"]);
+        let mut env: Vec<_> = c.get_envs().collect();
+        env.sort();
+        assert_eq!(
+            env,
+            [
+                (OsStr::new(crate::msgcli::ATTACH_ENV), None),
+                (OsStr::new(haetty_proto::product::SESSION_ENV), None),
+                (OsStr::new(WINDOW_ENV), Some(OsStr::new("w13"))),
+                (OsStr::new(OWNER_ENV), Some(OsStr::new(&std::process::id().to_string())))
             ]
         );
     }
@@ -639,7 +712,7 @@ mod tests {
             [
                 own.display().to_string(),
                 exe.display().to_string(),
-                window_command(&exe, "s-7").get_program().to_string_lossy().into_owned(),
+                window_command(&exe, Some("w2"), Some("s-7")).get_program().to_string_lossy().into_owned(),
                 crate::mcp::server_exe(&exe).display().to_string(),
                 image_file(),
                 std::fs::canonicalize(&own).map(|p| p.display().to_string()).unwrap_or_default(),
@@ -757,7 +830,7 @@ mod tests {
     #[test]
     fn starts_the_stand_in_for_a_window() {
         let Some(exe) = std::env::var_os(STAND_IN) else { return };
-        start_window(window_command(std::path::Path::new(&exe), "s-7")).unwrap();
+        start_window(window_command(std::path::Path::new(&exe), Some("w2"), Some("s-7"))).unwrap();
     }
 
     #[test]
