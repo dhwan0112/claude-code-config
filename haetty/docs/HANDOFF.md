@@ -4,6 +4,8 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
+> **In progress:** stage G3 (branch `haetty/G3`, worktree `~/projects/claude-code-config-wt/G3`). Remaining: pull, push, merge, rebase, conflicts
+
 ## 1. Current state
 
 - **Version `haetty-v0.12.0` = `fa01b30`** (protocol 32; before it 0.11.0 = `d420be3`, protocol 31; builds need glibc
