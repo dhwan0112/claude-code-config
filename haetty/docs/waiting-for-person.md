@@ -126,3 +126,12 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      inside haetty.
    - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
      G2's scope.
+34. **The Git screen's Windows reference frames** (2026-12-24, record `history/2026-12-24-windows-check.md`).
+   - `reftest::reference_frames` fails on Windows on `main` `728a741`: the seven Git frames (`git-list`, `git-log`,
+     `git-commit`, `git-changes`, `git-hunk`, `git-branches`, `git-narrow`) exist for Linux only. Candidates were
+     written outside the repository on the Windows PC (`HAETTY_UPDATE_REFERENCE=1` with `HAETTY_REFERENCE_DIR`); the
+     other 64 Windows frames came out byte-identical, so only these seven are new.
+   - Needed: your look at the seven candidate pictures and "승인" (or what is wrong). Frames are a protected area.
+   - Follows: yes, the seven `.ccrf` files go into `tests/reference/windows/` in a commit of their own that says
+     "protected area, approved", on a `windows/*` branch; until then the Windows reftest fails on those seven and on
+     nothing else.

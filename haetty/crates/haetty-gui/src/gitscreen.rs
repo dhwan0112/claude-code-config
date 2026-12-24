@@ -2121,7 +2121,7 @@ pub(crate) mod tests {
         v.type_text("g2-w");
         let line = text_of(&v.draw(120, 14, greys()), 2);
         assert!(line.contains("new worktree branch: g2-w▏ · Enter: add at "), "{line}");
-        assert!(line.contains("api-wt/g2-w"), "{line}");
+        assert!(line.contains(&format!("api-wt{}g2-w", std::path::MAIN_SEPARATOR)), "{line}");
         let k = v.key("enter", false, 120, 14);
         assert_eq!(k, Key::AddWorktree(top.clone(), "g2-w".into(), "/home/p/src/api-wt/g2-w".into()));
         v.did(Ok(()));

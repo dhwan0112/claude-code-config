@@ -37,6 +37,11 @@ turning observing off for a session stops its frames to remote observers at once
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
   screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.
 
+**Fixed on Windows: the Git screen showed a repository's folder as `\\?\C:\...`** when it was found through one of
+its worktrees (a tab, a task or `git-repos` in the worktree): the main repository kept the long path form Windows
+gives a resolved folder, in its header and for `t`'s new tab. It is now written the usual way
+(`windows/2026-12-24-wincheck`).
+
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
   (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a
@@ -58,6 +63,8 @@ turning observing off for a session stops its frames to remote observers at once
 - `scripts/e2e/windows/start-folder.ps1`: the same first-tab cases on Windows, with a start from a terminal and one
   like a shortcut, on a desktop of its own (no key, no focus). `HAETTY_E2E_QUIET=1` runs any Windows script that sends
   no keys or pointer input that way.
+- `scripts/e2e/windows/daemon-crash.ps1` and `daemon-kill-shells.ps1` open their window on a desktop of their own too
+  (`quiet.ps1`), so they run while the PC is in use.
 - The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
   after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
 

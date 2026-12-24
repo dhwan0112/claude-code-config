@@ -146,7 +146,7 @@ fn main_of(top: &Path, gitdir: &Path) -> Option<PathBuf> {
     let common = std::fs::read_to_string(gitdir.join("commondir")).ok()?;
     let common = Path::new(common.trim());
     let common = if common.is_absolute() { common.to_path_buf() } else { gitdir.join(common) };
-    let common = std::fs::canonicalize(&common).unwrap_or(common);
+    let common = std::fs::canonicalize(&common).map_or(common, |c| haetty_cc::winpath::plain_path(&c));
     if common.file_name().is_some_and(|n| n == ".git") {
         common.parent().map(Path::to_path_buf)
     } else {
