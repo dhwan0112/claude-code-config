@@ -1,10 +1,18 @@
 # Changelog
 
-## After 0.12.1, for 0.13.0: where a tab starts, the Git screen
+## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
-Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at home) and a new screen, so under
-SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records `docs/history/2026-12-23-windows-home.md`,
-`docs/history/2026-12-23-whome.md`, `docs/history/2026-12-24-g1.md`.
+**Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has
+no change since `haetty-v0.12.1`). **The number is an exception the person made** (2026-12-25): under SELF-HOSTING
+"Releases" a changed default that you see (`start-folder` `auto`) and a new screen with a bundle of features (the Git
+screen) make a `0.n.0`, so the rule gives 0.13.0; the person decided "깃 내용 완료되면 다음 릴리즈로 끊을거야" / "G5까지
+전부" / "그 전은 마이너로": 0.13.0 comes when G1 to G5 of the Git screen are all in, and until then what is finished goes
+out as 0.12.x. The rule itself is unchanged. What a patch promises still holds: no setting or command is removed or
+renamed, no written setting changes its meaning, and the state files read as before. 0.12.2 windows, commands and
+hooks talk to a running 0.12.1 daemon and the other way round, so it installs while 0.12.1 runs. This is `main` after
+`haetty-v0.12.1`: where a tab starts, the Git screen (G1, GF, G2) and a fix for remote observers (TV0). Records
+`docs/history/2026-12-25-rel122.md`, `docs/history/2026-12-23-windows-home.md`, `docs/history/2026-12-23-whome.md`,
+`docs/history/2026-12-24-g1.md`.
 
 **Fixed: a remote observer saw sessions you had not opened to observers** (stage TV0, the person's Q11 of 2026-12-24;
 design/20 F1). Through `haetty bridge --observe` or `tailnet-listen = observe`, an observer listed such a session only
@@ -61,7 +69,34 @@ turning observing off for a session stops its frames to remote observers at once
 - The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
   after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
 
-## 0.12.1 (2026-12-23, candidate)
+**Not in this version.** Two panes in one window (MV1: not yet on `main` when this candidate was made; the person,
+2026-12-25: without it); `windows/2026-12-24-wincheck` (the Windows fix under "Known problems", the quiet daemon
+scripts) and `windows/2026-12-24-keychain` (design 21, a draft), both of 2026-12-24 and not merged; as 0.12.1 named:
+`windows/2026-12-18-tn`, `-19-sshlink`, `-19-choices`, `-19-intoff`, `-20-icon`; never `windows/2026-12-20-shell`. The
+Git screen's G3 to G5, TV1, TV2 (on their branches). A restart that waits for the old daemon (waiting item 29).
+
+**Linux: verified** (kramers): each stage's checks in its record (WHOME, G1, GF, G2, TV0); the candidate check
+(record `docs/history/2026-12-25-rel122.md`).
+
+**Windows: verified** (the Windows PC, 2026-12-24, `main` `728a741`, whose crates equal this version's but the version
+number; record `docs/history/2026-12-24-windows-check.md` on `windows/2026-12-24-wincheck`): release build,
+`haetty-cc` 132 and `haetty-daemon` 86 passed, `haetty-gui` 658 passed and 4 failed (below), `start-folder.ps1` 6
+passed on a desktop of its own.
+
+**Windows: unverified:** a Windows build and test run of this commit itself; the Git screen's writes with `git.exe` (no
+twin of `git.sh`); `start-folder` from the real Start menu and taskbar; TV0 with a Windows observer; the in-app update
+from 0.12.1; the window scripts that type keys; everything 0.12.1 listed as unverified. The list:
+`docs/history/2026-12-25-rel122.md`, "Windows".
+
+**Known problems:**
+- *Windows, new:* the Git screen shows a repository found through one of its worktrees as `\\?\C:\...` (its header and
+  `t`'s new tab); fixed on `windows/2026-12-24-wincheck`, not in this version.
+- *Windows, new:* the reference frame test fails for the seven Git frames, which exist for Linux only (frames need the
+  person's approval).
+- *Rolling back to 0.12.1:* the new settings, once written, are reported there as unknown and skipped.
+- *Carried from 0.12.1:* every known problem listed there stands.
+
+## 0.12.1 (2026-12-23; published 2026-12-23)
 
 **Protocol 32, the same as 0.12.0** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged): a patch under
 SELF-HOSTING "Releases". No setting or command is removed or renamed, no written setting changes its meaning, and the

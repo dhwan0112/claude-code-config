@@ -164,3 +164,12 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
+36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
+   - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
+     repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds
+     the Windows check of `728a741`; Linux binaries unchanged. Its waiting item is numbered 34, which `main` gave to G5.
+     Not in the person's list for 0.12.2, so not merged.
+   - Needed: merge it after the 0.12.2 tag and make 0.12.3 of it (recommended: the fix is Windows only and the candidate
+     check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
+   - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
+     same before the tag, replacing this candidate; the third, nothing.
