@@ -83,6 +83,18 @@ fn close_confirmed(pending: Option<&(String, Instant)>, id: &str, now: Instant) 
     pending.is_some_and(|(p, t)| p == id && now.saturating_duration_since(*t) < CONFIRM)
 }
 
+fn close_ends_session(remote: bool) -> bool {
+    !remote
+}
+
+fn close_asks_again(running: bool, remote: bool) -> bool {
+    running && !remote
+}
+
+fn detached_hint(host: &str) -> String {
+    format!("detached · still runs on {host}")
+}
+
 fn close_hint(via: CloseVia, key: Option<&str>) -> String {
     match (via, key) {
         (CloseVia::Key, Some(k)) => format!("{k} again closes this tab"),
@@ -1490,7 +1502,9 @@ impl Win {
     }
 
     fn close_tab(&mut self, i: usize) {
-        if !self.shutting_down && !self.daemon_lost {
+        let far = self.tabs[i].remote.as_ref().map(|r| r.host.clone());
+        let end = close_ends_session(far.is_some());
+        if end && !self.shutting_down && !self.daemon_lost {
             if let Err(e) = tabsets::push_closed(&tabsets::dir(), self.saved_tab(i)) {
                 log::warn!("tab set closed: {e}");
             }
@@ -1498,13 +1512,45 @@ impl Win {
         match self.client_of(i) {
             Some(c) => {
                 let id = &self.tabs[i].session.id;
-                if let Err(e) = c.close(id) {
-                    log::warn!("close session {id}: {e}");
+                if end {
+                    if let Err(e) = c.close(id) {
+                        log::warn!("close session {id}: {e}");
+                    }
                 }
                 let _ = c.detach(id);
             }
             None => log::warn!("tab {}: its host is not connected; the remote session keeps running there", i + 1),
         }
+        let t = self.tabs.remove(i);
+        if self.tabs.is_empty() {
+            self.quit = Some(t.exited.flatten().map_or(0, |c| c as i32));
+            self.save_last();
+            return;
+        }
+        self.after_removal(i);
+        if let (Some(host), false) = (far, self.shutting_down) {
+            self.show_hint(detached_hint(crate::hosts::short(&host)));
+        }
+    }
+
+    fn end_remote_session(&mut self) {
+        if self.tab().remote.is_none() {
+            self.show_hint("this tab is on this machine; Close tab ends it".to_string());
+            return;
+        }
+        let i = self.active;
+        match self.client_of(i) {
+            Some(c) => {
+                let id = &self.tabs[i].session.id;
+                if let Err(e) = c.close(id) {
+                    log::warn!("end session {id}: {e}");
+                }
+                let _ = c.detach(id);
+            }
+            None => log::warn!("tab {}: its host is not connected; the session keeps running there", i + 1),
+        }
+        self.pending_close = None;
+        self.hint = None;
         let t = self.tabs.remove(i);
         if self.tabs.is_empty() {
             self.quit = Some(t.exited.flatten().map_or(0, |c| c as i32));
@@ -1933,9 +1979,9 @@ impl Win {
 
     fn request_close(&mut self, via: CloseVia) {
         let id = self.tab().session.id.clone();
-        let running = self.tab().exited.is_none();
+        let asks = close_asks_again(self.tab().exited.is_none(), self.tab().remote.is_some());
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
-        if !running || confirmed {
+        if !asks || confirmed {
             self.pending_close = None;
             self.hint = None;
             self.close_tab(self.active);
@@ -2008,6 +2054,7 @@ impl Win {
                 self.recompose();
             }
             Action::DetachTab => self.detach_tab(),
+            Action::EndSession => self.end_remote_session(),
             Action::MoveTabToNewWindow => self.move_tab_to_window(),
             Action::StopMessages | Action::ReceiveMessages => {
                 let on = a == Action::ReceiveMessages;
@@ -3808,6 +3855,23 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn closing_ends_a_local_session_and_only_detaches_a_remote_one() {
+        use super::{close_ends_session, detached_hint};
+        assert!(close_ends_session(false));
+        assert!(!close_ends_session(true));
+        assert_eq!(detached_hint("pauli"), "detached · still runs on pauli");
+    }
+
+    #[test]
+    fn only_a_running_local_tab_asks_for_the_second_close_key() {
+        use super::close_asks_again;
+        assert!(close_asks_again(true, false));
+        assert!(!close_asks_again(false, false));
+        assert!(!close_asks_again(true, true));
+        assert!(!close_asks_again(false, true));
+    }
+
     #[test]
     fn close_hint_names_what_the_person_can_do_from_where_they_started() {
         use super::{close_hint, CloseVia};
