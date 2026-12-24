@@ -173,7 +173,7 @@ Role check and input rules (protected area; DESIGN.md §3.7; moved here from `li
 
 The daemon on the tailnet (stage TS, design/14 §14.14): the settings, what makes this node ready to listen, and the rule for who is accepted. Off by default.
 
-- Settings: `tailnet-listen` (on: Control and Observe; observe: Observe only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads names separated by commas or spaces, lower case, without a final dot.
+- Settings: `tailnet-listen` (on: Control and Observe; observe: Observe only), `tailnet-port` (default `DEFAULT_PORT` 47501, decision 33a) and `tailnet-allow` (node names, lower case; empty accepts nobody, decision 33c). `parse_allow` reads entries separated by commas or spaces. An entry is `NAME` or `NAME=STABLEID` (item 33 (b), approved 2026-12-24): the name is lower case without a final dot, the StableID keeps its case (it is compared exactly), and `=` never occurs in a node name, so `split_entry` reads it unambiguously. An entry with an empty name, an empty StableID or a second `=` is dropped, so a mistyped pin never becomes a bare name.
 - `test_var`: an environment variable of the tests, read only when `HAETTY_TEST_TMP` is set. `HAETTY_TEST_TAILNET_ADDRS` (space or comma separated) puts addresses in place of the status's; `ranges_apply` is then false, so a peer need not lie in the tailnet's ranges.
 - `bind_list`: the addresses a listener may bind are this node's own that lie in the tailnet's two ranges. Never `0.0.0.0`, `::`, loopback or an address of another interface.
 - `readiness_of`: listening needs `tailnet-allow` not empty, `BackendState = Running`, `TUN = true` and an untagged node with an address in the tailnet's ranges. `Readiness::NotReady` carries one line, without any address or name of a peer. `readiness` is `readiness_of` with tailscaled's LocalAPI and the test override. `status_line` is `haetty status`'s line for the listener.
@@ -185,7 +185,7 @@ Who a tailnet connection may be (design/14 §14.14.4, "Who is accepted", steps 1
 - `Reason::text` is what the `Refused` message and the log line say. A refusal carries the reason and the peer's node name when whois gave one.
 - `Policy`: `bound` is the addresses the listener is bound to; `ranges` says whether the peer must lie in the tailnet's ranges (off only under the test override).
 - `in_tailnet`: `100.64.0.0/10` or `fd7a:115c:a1e0::/48`.
-- `admit` returns the node name (without the tailnet suffix) of the peer that connected to the local address, or why not. `whois` is asked only when step 1 holds.
+- `admit` returns the node name (without the tailnet suffix) of the peer that connected to the local address, or why not. `whois` is asked only when step 1 holds. Step 6 (protected area, approved 2026-12-24, item 33 (b)): a bare `NAME` entry matches the short or full node name as before; a pinned `NAME=STABLEID` entry admits only a peer whose name matches and whose whois `Node.StableID` equals the pin exactly (a whois without a StableID never matches a pin). The refusal is `not allowed` either way, so a removed device's name taken by a new device is refused.
 
 ### `crates/haetty-daemon/src/tailnet/listener.rs`
 
@@ -201,7 +201,7 @@ The tailnet listener (design/14 §14.14.4, TS-3): bound only to this node's tail
 A client of tailscaled's LocalAPI (design/14 §14.14.2): `GET` over its Unix socket, `status` and `whois`. Nothing of the answer is kept but the fields the admission rule reads.
 
 - `ApiError`: `Unreachable` (no tailscaled socket could be connected to), `Http` (the answer was not 200), `Bad` (the answer was not what the API gives), `Unsupported` (a platform without the LocalAPI client).
-- `Status` is this node as `status` tells it; `Whois` a peer as `whois` tells it. `Whois.name` is `Node.Name` in lower case without its final dot; `short_name` is the name without the tailnet's suffix.
+- `Status` is this node as `status` tells it; `Whois` a peer as `whois` tells it. `Whois.name` is `Node.Name` in lower case without its final dot; `Whois.stable_id` is `Node.StableID` as given (empty when whois has none); `short_name` is the name without the tailnet's suffix.
 - `parse_response` splits an HTTP/1.1 response into its status code and body (`Content-Length`, chunks or the rest up to the end).
 - `socket_paths`: the test's own when `HAETTY_TEST_TMP` is set and `HAETTY_TEST_LOCALAPI` names one.
 - `get`: `GET path` (with its query), returning the body of a 200 answer. A request may take a bounded time in all. The named pipe is Windows-only work (design/14 §14.14.6), not done on non-Unix.

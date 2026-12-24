@@ -1,6 +1,9 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use haetty_cc::json::Json;
+use haetty_daemon::tailnet::split_entry;
+
 use crate::config_edit::{read_value, ConfigFile};
 
 pub const TAILNET_USAGE: &str = "usage: haetty tailnet allow NAME | deny NAME | list";
@@ -17,7 +20,7 @@ pub enum Action {
 pub fn node_name(word: &str) -> Result<String, String> {
     let names = haetty_daemon::tailnet::parse_allow(word);
     match names.as_slice() {
-        [one] if !word.contains(|c: char| c == ',' || c.is_whitespace()) => Ok(one.clone()),
+        [one] if !word.contains(|c: char| c == ',' || c == '=' || c.is_whitespace()) => Ok(one.clone()),
         _ => Err(format!("{word:?}: give one node name, as Tailscale shows it")),
     }
 }
@@ -39,11 +42,49 @@ pub fn listen_mode(text: &str) -> String {
     read_value(text, "tailnet-listen").unwrap_or_else(|| "off".into())
 }
 
-pub fn changed(names: &[String], action: &Action) -> Option<Vec<String>> {
+pub enum Found {
+    One(String),
+    NotThere,
+    Several,
+}
+
+pub fn lookup(status: &str, name: &str) -> Found {
+    let Ok(j) = Json::parse(status) else { return Found::NotThere };
+    let Some(Json::Obj(peers)) = j.get("Peer") else { return Found::NotThere };
+    let mut ids: Vec<String> = peers
+        .iter()
+        .filter(|(_, p)| {
+            let dns = p.get("DNSName").and_then(Json::str).unwrap_or_default().trim_end_matches('.').to_lowercase();
+            let host = p.get("HostName").and_then(Json::str).unwrap_or_default().to_lowercase();
+            dns == name || (!dns.is_empty() && dns.split('.').next() == Some(name)) || (dns.is_empty() && host == name)
+        })
+        .filter_map(|(_, p)| p.get("ID").and_then(Json::str).filter(|i| !i.is_empty()).map(str::to_string))
+        .collect();
+    ids.sort();
+    ids.dedup();
+    match ids.len() {
+        0 => Found::NotThere,
+        1 => Found::One(ids.remove(0)),
+        _ => Found::Several,
+    }
+}
+
+pub fn entry_name(entry: &str) -> &str {
+    split_entry(entry).0
+}
+
+pub fn pin_of(entry: &str) -> Option<&str> {
+    split_entry(entry).1
+}
+
+pub fn changed(names: &[String], action: &Action, entry: &str) -> Option<Vec<String>> {
     let mut next = names.to_vec();
     match action {
-        Action::Allow(n) => next.push(n.clone()),
-        Action::Deny(n) => next.retain(|x| x != n),
+        Action::Allow(n) => {
+            next.retain(|x| entry_name(x) != n);
+            next.push(entry.to_string());
+        }
+        Action::Deny(n) => next.retain(|x| entry_name(x) != n),
         Action::List => return None,
     }
     next.sort();
@@ -56,7 +97,13 @@ pub fn list_text(text: &str, path: &Path) -> String {
     let shown = if names.is_empty() {
         "  (none: nobody may connect)\n".to_string()
     } else {
-        names.iter().map(|n| format!("  {n}\n")).collect()
+        names
+            .iter()
+            .map(|n| match pin_of(n) {
+                Some(id) => format!("  {}  pinned to StableID {id}\n", entry_name(n)),
+                None => format!("  {n}  not pinned: any device of your own with this name\n"),
+            })
+            .collect()
     };
     format!("tailnet-listen: {}\ntailnet-allow ({}):\n{shown}", listen_mode(text), path.display())
 }
@@ -70,6 +117,16 @@ fn value_of(names: &[String]) -> String {
 }
 
 pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, path: &Path) -> i32 {
+    run_with(args, input, out, path, &crate::tsfind::read_status)
+}
+
+pub fn run_with(
+    args: &[String],
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+    path: &Path,
+    status: &dyn Fn() -> Option<String>,
+) -> i32 {
     let action = match parse(args) {
         Ok(a) => a,
         Err(e) => {
@@ -94,7 +151,31 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, path: 
         Action::Allow(n) => ("allow", n),
         Action::Deny(n) => ("deny", n),
     };
-    let Some(next) = changed(&names, &action) else {
+    let mut note = String::new();
+    let entry = match &action {
+        Action::Allow(n) => {
+            let held = names.iter().find(|x| entry_name(x) == n);
+            match (status().map_or(Found::NotThere, |t| lookup(&t, n)), held) {
+                (Found::Several, _) => {
+                    let _ = writeln!(out, "haetty tailnet allow {n}: more than one device in `tailscale status` has this name; remove the old one in the Tailscale admin console first");
+                    return 1;
+                }
+                (Found::One(id), Some(h)) if pin_of(h).is_some_and(|p| p != id) => {
+                    let _ = writeln!(out, "haetty tailnet allow {n}: {n} is allowed with another StableID than the device that has this name now; if the old device is gone, `haetty tailnet deny {n}` first");
+                    return 1;
+                }
+                (Found::One(id), _) => format!("{n}={id}"),
+                (Found::NotThere, Some(h)) => h.clone(),
+                (Found::NotThere, None) => {
+                    note = format!("\n  {n} is not in `tailscale status` on this machine (offline or unknown), so the entry is NOT pinned: any device of your own that gets this name would be accepted. Run this again when {n} is online to pin it.");
+                    n.clone()
+                }
+            }
+        }
+        Action::Deny(n) => n.clone(),
+        Action::List => String::new(),
+    };
+    let Some(next) = changed(&names, &action, &entry) else {
         let why = if verb == "allow" { "already allowed" } else { "not in the list" };
         let _ = writeln!(out, "haetty tailnet {verb} {name}: {name} is {why}; nothing changed");
         return if verb == "allow" { 0 } else { 1 };
@@ -102,7 +183,7 @@ pub fn run(args: &[String], input: &mut dyn BufRead, out: &mut dyn Write, path: 
     let shown = if next.is_empty() { "(empty: nobody)".to_string() } else { value_of(&next) };
     let _ = writeln!(
         out,
-        "haetty tailnet {verb} {name}\n  file:    {}\n  before:  {}\n  writes:  {KEY} = {shown}\n  Other lines stay as they are; a backup is made once.",
+        "haetty tailnet {verb} {name}\n  file:    {}\n  before:  {}\n  writes:  {KEY} = {shown}{note}\n  Other lines stay as they are; a backup is made once.",
         path.display(),
         if names.is_empty() { "(empty: nobody)".to_string() } else { value_of(&names) }
     );
@@ -146,10 +227,20 @@ mod tests {
     }
 
     fn go(a: &[&str], path: &Path, input: &str) -> (i32, String) {
+        go_with(a, path, input, None)
+    }
+
+    fn go_with(a: &[&str], path: &Path, input: &str, status: Option<&str>) -> (i32, String) {
         let mut out = Vec::new();
-        let code = run(&args(a), &mut input.as_bytes(), &mut out, path);
+        let code = run_with(&args(a), &mut input.as_bytes(), &mut out, path, &|| status.map(str::to_string));
         (code, String::from_utf8(out).unwrap())
     }
+
+    const STATUS: &str = r#"{"Self":{"ID":"nSELFCNTRL","DNSName":"kramers.tail1.ts.net.","HostName":"kramers"},"Peer":{
+        "nodekey:a":{"ID":"nPauli1CNTRL","HostName":"Pauli","DNSName":"pauli.tail1.ts.net.","Online":true},
+        "nodekey:b":{"ID":"nDiracCNTRL","HostName":"dirac","DNSName":"dirac.tail1.ts.net.","Online":false},
+        "nodekey:c":{"ID":"nOldCNTRL","HostName":"twin","DNSName":"twin.tail1.ts.net."},
+        "nodekey:d":{"ID":"nNewCNTRL","HostName":"twin","DNSName":"twin.tail1.ts.net."}}}"#;
 
     #[test]
     fn the_words_are_parsed_and_names_are_lower_cased() {
@@ -244,9 +335,101 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
         let (code, shown) = go(&["list"], &p, "");
         assert_eq!(code, 0);
-        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac\n"), "{shown}");
+        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac  not pinned"), "{shown}");
         std::fs::write(&p, "tailnet-listen = observe\n").unwrap();
         let (_, shown) = go(&["list"], &p, "");
         assert!(shown.contains("tailnet-listen: observe") && shown.contains("nobody may connect"), "{shown}");
+    }
+
+    #[test]
+    fn allow_pins_the_stable_id_of_the_device_in_the_status_and_says_which_field_it_used() {
+        let d = dir("pin");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac\nfont-size = 11\n").unwrap();
+        let (code, shown) = go_with(&["allow", "Pauli"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.contains("writes:  tailnet-allow = dirac, pauli=nPauli1CNTRL"), "{shown}");
+        assert!(!shown.contains("NOT pinned"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac, pauli=nPauli1CNTRL\nfont-size = 11\n");
+        let (code, shown) = go_with(&["allow", "pauli"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0);
+        assert!(shown.contains("already allowed"), "{shown}");
+    }
+
+    #[test]
+    fn a_bare_entry_is_pinned_when_the_device_is_found_and_stays_bare_when_it_is_not() {
+        let d = dir("upgrade");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac, pauli\n").unwrap();
+        let (code, _) = go_with(&["allow", "dirac"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0);
+        assert_eq!(allowed(&std::fs::read_to_string(&p).unwrap()), ["dirac=nDiracCNTRL", "pauli"]);
+        let (code, shown) = go_with(&["allow", "pauli"], &p, "\n", None);
+        assert_eq!(code, 0);
+        assert!(shown.contains("already allowed"), "{shown}");
+        assert_eq!(allowed(&std::fs::read_to_string(&p).unwrap()), ["dirac=nDiracCNTRL", "pauli"]);
+    }
+
+    #[test]
+    fn a_device_that_is_not_in_the_status_is_written_bare_only_after_enter_and_the_text_says_it_is_not_pinned() {
+        let d = dir("unpinned");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac\n").unwrap();
+        for status in [None, Some(STATUS)] {
+            let (code, shown) = go_with(&["allow", "phone"], &p, "n\n", status);
+            assert_eq!(code, 1, "{shown}");
+            assert!(shown.contains("NOT pinned") && shown.contains("not in `tailscale status`"), "{shown}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
+        }
+        let (code, shown) = go_with(&["allow", "phone"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0, "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac, phone\n");
+    }
+
+    #[test]
+    fn a_name_of_two_devices_is_not_pinned_and_a_changed_stable_id_needs_a_deny_first() {
+        let d = dir("twice");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = pauli=nOldPauliCNTRL\n").unwrap();
+        let (code, shown) = go_with(&["allow", "twin"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 1);
+        assert!(shown.contains("more than one device"), "{shown}");
+        let (code, shown) = go_with(&["allow", "pauli"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 1);
+        assert!(shown.contains("another StableID") && shown.contains("deny pauli"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nOldPauliCNTRL\n");
+    }
+
+    #[test]
+    fn deny_removes_a_pinned_or_a_bare_entry_by_its_name_and_a_pin_is_no_node_name() {
+        let d = dir("denypin");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac, pauli=nPauli1CNTRL, phone\n").unwrap();
+        let (code, _) = go(&["deny", "Pauli"], &p, "\n");
+        assert_eq!(code, 0);
+        assert_eq!(allowed(&std::fs::read_to_string(&p).unwrap()), ["dirac", "phone"]);
+        assert!(parse(&args(&["deny", "pauli=nPauli1CNTRL"])).is_err());
+        assert!(parse(&args(&["allow", "pauli=nPauli1CNTRL"])).is_err());
+    }
+
+    #[test]
+    fn list_shows_which_entries_are_pinned() {
+        let d = dir("listpin");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac, pauli=nPauli1CNTRL\n").unwrap();
+        let (code, shown) = go(&["list"], &p, "");
+        assert_eq!(code, 0);
+        assert!(shown.contains("  dirac  not pinned"), "{shown}");
+        assert!(shown.contains("  pauli  pinned to StableID nPauli1CNTRL\n"), "{shown}");
+    }
+
+    #[test]
+    fn the_stable_id_is_the_id_field_of_a_peer_found_by_its_dns_label_or_host_name() {
+        assert!(matches!(lookup(STATUS, "pauli"), Found::One(i) if i == "nPauli1CNTRL"));
+        assert!(matches!(lookup(STATUS, "pauli.tail1.ts.net"), Found::One(_)));
+        assert!(matches!(lookup(STATUS, "kramers"), Found::NotThere), "this machine is not a peer");
+        assert!(matches!(lookup("not json", "pauli"), Found::NotThere));
+        let no_dns = r#"{"Peer":{"k":{"ID":"nHostCNTRL","HostName":"Phone","DNSName":""}}}"#;
+        assert!(matches!(lookup(no_dns, "phone"), Found::One(i) if i == "nHostCNTRL"));
     }
 }

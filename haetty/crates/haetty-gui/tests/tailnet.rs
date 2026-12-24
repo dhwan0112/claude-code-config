@@ -32,9 +32,13 @@ enum Fixture {
 }
 
 fn whois(name: &str, user: u64, profile: u64, sharer: u64, tagged: bool) -> Fixture {
+    whois_id(name, &format!("n{name}CNTRL"), user, profile, sharer, tagged)
+}
+
+fn whois_id(name: &str, stable_id: &str, user: u64, profile: u64, sharer: u64, tagged: bool) -> Fixture {
     let tags = if tagged { r#"["tag:server"]"# } else { "null" };
     Fixture::Json(format!(
-        r#"{{"Node":{{"ID":9,"Name":"{name}.tail1.ts.net.","User":{user},"Sharer":{sharer},"Tags":{tags}}},"UserProfile":{{"ID":{profile},"LoginName":"{LOGIN}","DisplayName":"{DISPLAY}"}},"CapMap":{{"x":[]}}}}"#
+        r#"{{"Node":{{"ID":9,"StableID":"{stable_id}","Name":"{name}.tail1.ts.net.","User":{user},"Sharer":{sharer},"Tags":{tags}}},"UserProfile":{{"ID":{profile},"LoginName":"{LOGIN}","DisplayName":"{DISPLAY}"}},"CapMap":{{"x":[]}}}}"#
     ))
 }
 
@@ -55,6 +59,7 @@ fn standard_fixtures() -> HashMap<String, Fixture> {
     f.insert("127.0.0.9".into(), Fixture::Silent);
     f.insert("127.0.0.10".into(), Fixture::Garbage);
     f.insert("127.0.0.11".into(), whois("stranger", 7, 7, 0, false));
+    f.insert("127.0.0.12".into(), whois_id("kramers", "nReAddedKramersCNTRL", 7, 7, 0, false));
     f
 }
 
@@ -472,6 +477,22 @@ fn a_node_that_is_not_in_the_allow_list_is_refused_and_a_listed_one_is_not() {
     let rig = start(plan);
     rig.listening();
     assert_eq!(rig.refused_with("127.0.0.3", Role::Control), "not allowed");
+}
+
+#[test]
+fn an_entry_pinned_to_a_stable_id_refuses_a_node_that_took_the_same_name_with_another_one() {
+    let mut plan = Plan::new("ts-pin");
+    plan.config = "tailnet-listen = on\ntailnet-allow = kramers=nkramersCNTRL\n".into();
+    let rig = start(plan);
+    rig.listening();
+    drop(rig.welcomed("127.0.0.3", Role::Control));
+    assert_eq!(rig.refused_with("127.0.0.12", Role::Control), "not allowed", "{}", rig.log());
+    rig.wait_log("tailnet: refused (kramers): not allowed");
+    let lines = rig.refusals();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_refusal_line(&lines[0], "kramers", "not allowed");
+    assert!(!rig.log().contains("ReAdded") && !rig.log().contains("CNTRL"), "the log names a StableID:\n{}", rig.log());
+    assert_no_identity_in(&rig);
 }
 
 #[test]
