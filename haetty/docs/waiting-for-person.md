@@ -173,3 +173,28 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+37. **MV2: the DESIGN §2.1 paragraph "Up to four panes" and its 21 new reference frames** (2026-12-25, stage MV2,
+   record `history/2026-12-24-mv2.md`, branch `haetty/mv2`).
+   - Seen: the paragraph, with three small changes to MV1's "Two panes" paragraph, is at the end of the record. The
+     frames `panes-three`, `panes-grid`, `panes-tee`, `panes-max`, `panes-drag-sep`, `panes-drag-tab`, `panes-dock`,
+     each in the default theme, `haetty-classic` and `ibm-5153-cga-black`, are in `/var/tmp/htt-mv2/frames/` (`.png`
+     to look at, `.ccrf` to register). No existing frame changes.
+   - Needed: yes, or what to change (a sentence, a frame).
+   - Follows: yes: one commit marked "DESIGN §2 change, approved (…)" adds the paragraph, registers the seven scenes
+     and the 21 frames, and the GUI tests run again; MV2 can then merge. A change: the text or scene is redone and
+     shown again. Until then MV2 does not merge.
+38. **MV2: the Alt+Shift layout chords before their Windows check** (2026-12-25, stage MV2, record
+   `history/2026-12-24-mv2.md`).
+   - Seen: Q8 approved "the Alt+Shift presets only after the Windows check" (Alt+Shift switches the input language on
+     Windows with Korean installed). MV2 binds Alt+Shift+1–5, 8 and 9 on every OS; the Windows check with the Korean
+     IME is on the PW list; the palette's layouts work everywhere.
+   - Needed: keep them bound everywhere (recommended: where Windows takes a chord, haetty just does not see it), or
+     leave them unbound on Windows until the PW check.
+   - Follows: the first, nothing; the second, a few lines in `keymap.rs` and its test before the merge.
+39. **MV2: the diff docked beside a pane needs a pane of 180 columns** (2026-12-25, stage MV2, record
+   `history/2026-12-24-mv2.md`).
+   - Seen: the dock follows today's rule inside the pane: the program keeps 80 columns and the panel gets
+     `diff-split-cols` (100). On a 250-column window only rows or a maximized pane dock it; two columns get MV1's
+     overlay over the pane.
+   - Needed: one rule for one pane and many (recommended), or a one-column diff docked from about 60 columns of panel.
+   - Follows: the first, nothing; the second, a new threshold, a changed DESIGN sentence and a changed `panes-dock`.

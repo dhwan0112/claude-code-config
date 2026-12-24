@@ -66,6 +66,36 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 - While the screen is shown nothing reaches the program.
 - `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
 
+### `crates/haetty-gui/src/app_drag.rs`
+
+Dragging a separator or a tab label (stage MV2, design/20 §20.4.4; record `docs/history/2026-12-24-mv2.md`). The state
+is `PaneState.drag: Option<Drag>` (`app_panes.rs`).
+- `Drag::Sep { edge, cells, at }`: `drag_press_sep` (from `pane_press`, left button) starts it on a separator cell
+  (`Shown::edge_at`; a joint, `┼ ├ ┤ ┬ ┴`, belongs to its column edge) and keeps the layout's cells and the
+  pointer's last column (row) `at`. The press reaches no program, focuses nothing and starts no selection.
+  `drag_motion` (from `CursorMoved`) stores `at` and redraws only when the would-be layout changes; nothing is resized
+  or saved meanwhile. The would-be layout is never stored: `sep_now` (`sep_result`) applies `Panes::with_edge` at
+  `at` to the live `Panes` each time (outline and release), so a key act during the drag (a new or closed tab, a
+  focus move) is kept, and a changed set of cells (a preset, a split, a closed pane) cancels the drag silently.
+  `drag_release` logs `panes: drag separator x1: FROM -> TO` (the separator's column or row), relayouts (one resize
+  per session whose grid changed) and saves; a release where it started changes nothing.
+- `Drag::Tab { uid, at, started, target }`: `arm_tab_drag(uid)` is called by `pane_press` (a pane's tab row) and
+  `title_press` (`Hit::Tab`, the one-pane tab row or the integrated title's labels) after the press did its usual
+  work. It starts when the pointer reaches another cell with the button held; a release before that is an ordinary
+  click (`drag_release` returns false). `drop_zone` (`zone_at`) finds the shown pane under the pointer
+  (`panes::zone_in`, then `Panes::drop_target`) and its outline rect (`panes::zone_rect`) from the live `Panes` each
+  time it is asked (motion, outline, release), so a layout change by a key during the drag never drops the tab into a
+  pane by a stale index. The pointer cell is `drag_cell` (`cell_in`): unclamped, so nothing outside the window, and
+  nothing over the sidebar (docked or shown over the panes, `panel_cols().max(overlay_cols())`) or the docked diff.
+  `target` is kept only to redraw when the zone changes. On release `Panes::drop_tab` moves the tab (`panes: drop tab
+  into pane P`) or splits the pane there (`panes: drop tab on pane P SIDE half -> N panes`, P from 1); then
+  `focus_moved`, `relayout`, `save_last`. No zone (or a tab closed meanwhile): a release cancels.
+- `drag_outline` gives `ui::Outline::Lines` (the edge's segments at the would-be position) or `ui::Outline::Box`,
+  both computed from the live `Panes`, for the compose. `drag_escape` (Escape while a drag shows) and `drag_cancel` (Escape, the window losing the focus) log
+  `panes: drag cancelled`, redraw, and eat the button's release.
+- Pointer: with no drag and no button held, `sep_pointer` sets `CursorIcon::ColResize` / `RowResize` over a
+  separator cell and the default elsewhere; the integrated title's window edges keep their own shapes.
+
 ### `crates/haetty-gui/src/app_hosts.rs`
 
 The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`hosts::read_all`). A connection is the system's `ssh` in a new tab. A tab whose `ssh` ended with its connection error (255) stays with "connection lost - Enter to reconnect", and Enter starts the same connection again in its place (`reconnect`).
@@ -113,41 +143,68 @@ The Fleet overlay (stage FL, design/16 §16.3): opened by the palette's "Fleet" 
 
 ### `crates/haetty-gui/src/app_panes.rs`
 
-The window's side of two panes (stage MV1; the model is `panes.rs`; record `docs/history/2026-12-24-mv1.md`).
+The window's side of the panes: two since stage MV1, up to four since MV2 (the model is `panes.rs`; records
+`docs/history/2026-12-24-mv1.md`, `docs/history/2026-12-24-mv2.md`).
 - Every `Tab` has a `uid` (`new_uid`, per window); `Win.panes` holds the uids. `self.active` is the `tabs` index of
   the focused pane's active tab (`sync_active` after every change of the panes); while the focused pane is empty
   `focused_empty()` is true, `self.active` keeps the last tab (the sidebar shows it) and no key, IME text, paste,
   mouse report or wheel reaches any program, and actions on the current tab (`on_current_tab`: close, paste, diff,
   rename, detach, move to a window, messages, observe, processes, note) do nothing.
-- Geometry: `geo` places the panes in the window minus the docked sidebar (and the integrated title row while split)
-  with `Panes::place` and `pane-min-cols` (`Config::pane_min_cols`, read live); a pane has a tab row from two tabs,
-  or always when folded; with one pane the old rule (`top()`) holds. `grid_for_tab`, `grid_for_new`, `focused_body`,
-  `in_focused` (pointer cell to the focused pane's program cell) and `pane_px` (pixel offset for mouse reports; while split bounded to the focused pane on both axes, clamped to its edge while a button is held) read it.
-  `split_docks` / `split_undocked`: the sidebar undocks first (`panes::sidebar_docks`).
+- Geometry: `panes_area` is the window minus the docked sidebar (and the integrated title row while split); `geo`
+  places the panes in it with `Panes::place` and `pane-min-cols` (`min_cols`, `Config::pane_min_cols` clamped to
+  40–400, read live). A pane has a tab row from two tabs, or always while folded or maximized; with one pane the old
+  rule (`top()`) holds. `grid_for_tab`, `grid_for_new`, `focused_body`, `in_focused` (pointer cell to the focused
+  pane's program cell) and `pane_px` (pixel offset for mouse reports; while split bounded to the focused pane on both
+  axes, clamped to its edge while a button is held) read it. A fresh press never reaches `pane_px` from outside the
+  focused body: `pane_press` eats it (below). `split_docks` / `split_undocked`: the sidebar docks only
+  while the window minus the sidebar gives the layout's `need_cols` (`panes::sidebar_docks`), so it undocks before
+  the panes fold, and maximizing or folding never docks or undocks it.
+- The docked diff beside a pane (MV2): while split, `pane_dock` is `dock_width(the focused pane's columns, 0,
+  diff-split-cols)` when the diff is open with `diff_docked`, else 0; `Win::dock_cols` returns it while split, so
+  `dock_open`, `dock_tick`, `diff_keys` and `focus_diff` work as with one pane. `geo` records it for the focused pane
+  (`Geo.dock`, `geo_docked`; `grid_for_new` and its restore slot use the same, so a tab opened beside the dock starts
+  at the narrowed width and gets no extra resize): `grid_with` gives that pane's tabs its columns minus the dock, `focused_body` (the program's part) and
+  `pane_dock_rect` (the right `dock` columns of the pane's body; `dock_hit`, `pane_dock_hit`, `wheel_to_diff`) split
+  the body. `pane_fits_dock` decides at the diff key. A layout change, a step, a drag or maximize recompute it; a pane
+  too narrow then shows the diff as the overlay over the pane. A press that moves the focus away relayouts, so the
+  pane that had the dock gets its width back with one resize.
 - `relayout` resizes only tabs whose grid changed (`resize session … to C×R` in the debug log, one line each); tabs of
-  a folded-away pane and exited tabs keep their size. Its callers are acts of the person, a window resize, the start,
-  and a remote link coming up (only the tabs it reattaches).
-- `pane_areas` builds `ui::PaneArea`s for `recompose` (the focused pane's bar `ui::tab_bar`, the other `tab_bar_dim`,
-  `1/2` or `2/2` while folded, the pane's status row).
-- `pane_action` runs the eleven pane actions, then `focus_moved` (clears the selection, closes the diff, moves the
-  window focus report and the IDE link to the new tab), `relayout`, `save_last`. Close pane reorders `tabs` to the
-  merged pane's order. `cycle_tab` and `goto_tab` (next/previous, Ctrl+Shift+digit, Alt+digit) act in the focused pane.
-- Mouse: `pane_press` (a press in the other pane, or on a pane's tab row, only focuses or selects; the press and its
-  release (`release_eaten`) reach no program), `pane_wheel` (the pane under the pointer, its active tab, no focus
+  a pane not shown (folded away or hidden by maximize) and exited tabs keep their size. Its callers are acts of the
+  person, a window resize, the start, and a remote link coming up (only the tabs it reattaches).
+- `pane_areas` builds `ui::PaneArea`s and the separators (`Shown::seps`) for `recompose`: the focused pane's bar
+  `ui::tab_bar`, the others `tab_bar_dim`, `N/M` (the focused pane's number from 1, the number of panes) while folded
+  or maximized, the pane's status row, and `dock` for the focused pane.
+- `pane_action` runs every pane action (`Action::SplitRight` … `ClosePane`, `Layout(Preset)`, `MaximizePane`,
+  `WidenPane`, `NarrowPane`, `EqualPanes`, `MoveTabToPane(n)`), then, when something changed, logs
+  `panes: NAME -> N pane(s), focus F` (F from 1), calls `focus_moved` (clears the selection, closes the diff, moves
+  the window focus report and the IDE link to the new tab; nothing when the focused tab is the same), `relayout` and
+  `save_last`. Hints: a fifth split "at most four panes"; a split or preset that folds in this window
+  (`fold_hint`, e.g. "4 columns need 323 columns (pane-min-cols 80): showing the focused pane"); Ctrl+Shift+M with
+  one pane or while folded; a step or equal sizes while folded or maximized ("show all panes first (Ctrl+Shift+M)");
+  a step at its limit ("the pane cannot grow" / "the pane cannot shrink"). When the result is one pane, `tabs` takes
+  pane 0's order. `cycle_tab` and `goto_tab` (next/previous, Alt+digit) act in the focused pane.
+- Mouse: `pane_press` (first `drag_press_sep` for a separator cell; then a press in another pane, or on a pane's tab
+  row, only focuses or selects, and a press on a tab label also arms a tab drag (`arm_tab_drag`); the press and its
+  release (`release_eaten`) reach no program; any other press outside the focused pane's program body, such as a
+  right or middle press on a separator or a press on the focused pane's own status row, is eaten too (`eat_press`,
+  `reaches_program`): mouse reports go only to the focused pane, and only for presses in it), `pane_wheel` (the pane under the pointer, its active tab, no focus
   change; nothing while the focused pane is empty).
-- Tab sets: `pane_column` fills `SavedTab.pane`, `pane_active` marks each pane's own active tab (a split writes two
-  active rows, one pane one as before), `save_set` writes the `#layout` line. Restoring a set (`plan_start` at the
-  window's start, `plan_set` for Open saved/previous tabs into a window that is not split) installs the saved layout
-  with placeholder ids before any tab is created (`planned`); `slot_session`/`slot_row` tie the tab being created to
-  its placeholder, so `grid_for_new` gives it its pane's final size (a tab of a folded-away pane the size it gets when
-  shown), `place_tab` swaps the placeholder for the tab, and `finish_plan` drops unused placeholders (a pane left
-  empty: one pane) and relayouts, which then resizes nothing (log `panes: restoring a … split`). A tab not in the set
-  (the requested start tab, a detached session) joins the focused pane. Into a split window a set's tabs join the
-  focused pane. `adopt_last` keeps a reconnected tab's uid.
+- Tab sets: `pane_column` fills `SavedTab.pane` with the full pane index 0–3 (`tabsets.rs` writes 0 or 1);
+  `pane_active` marks each pane's own active tab (a split writes one active row per pane); `layout_for(tabs)` is
+  `Panes::layout_line_with` over the rows' panes (with `panes=` for three or four panes), and `save_set` writes it.
+  Restoring a set (`plan_start` at the window's start, `plan_set` for Open saved/previous tabs into a window that is
+  not split) takes each row's pane from `panes::row_panes(layout, column)` (`row_panes_of`) and installs the saved
+  layout with placeholder ids before any tab is created (`planned`); `slot_session`/`slot_row` tie the tab being
+  created to its placeholder, so `grid_for_new` gives it its pane's final size (a tab of a folded-away pane the size
+  it gets when shown), `place_tab` swaps the placeholder for the tab, and `finish_plan` drops unused placeholders (a
+  pane left empty: one pane) and relayouts, which then resizes nothing (log `panes: restoring N panes, focus F`). A
+  tab not in the set (the requested start tab, a detached session) joins the focused pane. Into a split window a set's
+  tabs join the focused pane. `adopt_last` keeps a reconnected tab's uid.
 - `request_close`, `ide_sync` and the diff's accept/reject keys do nothing while the focused pane is empty;
   `drop_stale_selection` (app_select.rs) clears a terminal selection whose tab left the focused pane. `overlay_span`
   is the diff overlay's columns (the focused pane while split, `ui::pane_body`), and overlay selections stay inside
-  it; `wheel_to_diff` sends the wheel to the overlay only over the focused pane while split.
+  it; `wheel_to_diff` sends the wheel to the docked diff over its rect, else to the overlay only over the focused pane
+  while split.
 
 ### `crates/haetty-gui/src/app_procs.rs`
 
@@ -596,6 +653,7 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - `Keymap::apply` takes `CHORD=ACTION` or `CHORD=unbind`; `chord_for` is the first chord bound to an action.
 - Notable bindings: `ctrl+,` opens the settings (Claude Code binds no Ctrl+comma; a program that wants it: `keybind = ctrl+,=unbind`, README "Settings"). `ctrl+shift+d` `DiffView`, `ctrl+shift+a` `AllAgents`, `ctrl+shift+o` `Sessions`, `ctrl+shift+e` `FocusSidebar`, `ctrl+shift+r` `RenameTab`, `ctrl+shift+n` `NoteCorrection`, `ctrl+shift+c` `Copy` (Claude Code binds the plain Ctrl letters: exit, stash, line start, transcript view, line end, history search, next history line, interrupt). A keyboard's Paste key is bound to `Paste`; on Windows Ctrl+V pastes (Windows Terminal convention), while on Linux plain Ctrl+V reaches the application (Claude Code pastes images with it).
 - Pane actions (stage MV1, DESIGN §2.1): `SplitRight` `ctrl+shift+\`, `SplitDown` `ctrl+shift+-`, `FocusPaneLeft/Right/Up/Down` `ctrl+shift+arrow`, `MoveTabToPaneLeft/Right/Up/Down` `ctrl+shift+alt+arrow`, `ClosePane` `ctrl+shift+x`; names `split_right`, `split_down`, `focus_pane_left`…, `move_tab_to_pane_left`…, `close_pane`; they sit after the tab actions in `Action::all`. All eleven are handled in `Win::run` by one arm calling `Win::pane_action` (`app_panes.rs`). `chord_of` reads `key_without_modifiers`, so a layout whose unshifted key at the `\` or `-` position differs (German: `\` needs AltGr, `-` sits at the `/` key) does not match the default chord; a `keybind` line rebinds.
+- Pane actions of stage MV2 (design/20 §20.4.3–4), after `ClosePane` in `Action::all`: `Layout(Preset)` (`layout_columns:1`…`4` `alt+shift+1`…`4`, `layout_grid` `alt+shift+5`, `layout_rows:2` / `3` `alt+shift+8` / `9`; labels "Layout: one pane" … "Layout: three rows"), `MaximizePane` `ctrl+shift+m`, `WidenPane` `ctrl+shift+alt+=`, `NarrowPane` `ctrl+shift+alt+-`, `EqualPanes` `ctrl+shift+alt+0`, `MoveTabToPane(1..=4)` (`move_tab_to_pane:N`, palette only). `Action::parse` accepts `layout_columns:1–4`, `layout_rows:2–3` and `move_tab_to_pane:1–4` only. Alt+Shift+digit arrives with the unshifted digit (`key_without_modifiers`), so it does not collide with `goto_tab` (Alt+digit) or `profile` (Ctrl+Shift+digit). The same `Win::run` arm calls `pane_action`.
 - Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
 
 ### `crates/haetty-gui/src/lessoncli.rs`
@@ -761,27 +819,45 @@ The Fleet overlay's model (stage FL, DESIGN.md §2.1, design/16 §16.3). Pure: n
 
 ### `crates/haetty-gui/src/panes.rs`
 
-The pane layout of a window (stage MV1, DESIGN §2.1 "Two panes", design/20 §20.4; record
-`docs/history/2026-12-24-mv1.md`). Pure data and functions, no window code; `app_panes.rs` holds the window's side.
-- `Panes { split: Option<Split>, panes: Vec<Pane>, focus }`: one pane (`split` None) or two (`Split::Cols` side by
-  side, `Split::Rows` one above the other). `Pane { tabs: Vec<TabId>, active }` holds the pane's tabs in order by the
-  window's own tab ids (`TabId = u64`), not by index. `Default` is one empty pane.
+The pane layout of a window: up to four panes (stage MV1 two, MV2 four; DESIGN §2.1, design/20 §20.4; records
+`docs/history/2026-12-24-mv1.md`, `docs/history/2026-12-24-mv2.md`). Pure data and functions, no window code;
+`app_panes.rs` and `app_drag.rs` hold the window's side.
+- `Panes` holds a layout (column and row edges in units of 1/10000, `ONE_BP`; 1–4 `Cell`s on edge indices that tile
+  the area exactly, cell i is pane i), the panes (`Pane { tabs: Vec<TabId>, active }`, by the window's own tab ids),
+  the focus and the maximize flag. `Default` is one empty pane. `cells()` and `edges(axis)` read the layout.
 - Tabs: `add` appends to the focused pane and makes it active; `add_to(pane, id)` appends without changing the active
   tab (a restore); `remove` takes a tab out and clamps the active index the way the window's `after_removal` does (a
   pane may become empty and stays); `select(id)` makes a tab active and focuses its pane; `select_index(pane, i)`;
   `cycle(step)` within the focused pane.
-- Layout acts: `split_focused(split)` adds an empty pane after the one pane and focuses it (false while split);
-  `focus_dir(dir)` and `neighbour(pane, dir)` (Cols: Left → 0, Right → 1; Rows: Up → 0, Down → 1; any other
-  direction: none); `move_active(dir)` moves the focused pane's active tab to the end of the neighbour's tabs and
-  the focus follows it; `close_focused` appends the focused pane's tabs to the other pane, whose active tab stays.
-- `place(area, min_cols) -> Shown { panes: Vec<Placed { pane, rect }>, sep, folded }`: Cols gives the left pane
-  `(cols-1)/2` columns, the separator column, the rest to the right; Rows the same on rows. `fold` (Cols only, an area
-  narrower than `need_cols = 2 × min + 1`) shows only the focused pane over the whole area, `folded` true; Rows never
-  folds (`need_cols` = `min`). `sidebar_docks(window, sidebar, split, min)`: the sidebar stays docked only while the
-  window minus the sidebar still gives `need_cols`, so the sidebar undocks before the panes fold.
-- Tab sets: `layout_line()` is the `#layout` line's text (`cols=… rows=… cells=… focus=N`; None while not split);
-  `from_saved(line, &[(id, pane column)])` rebuilds it; an unknown or damaged line, or one that would leave a pane
-  empty, gives one pane with every tab in order. Restored panes have their first tab active.
+- Layout acts (each clears maximize): `split_focused(split)` halves the focused cell (reusing an inner edge nearest
+  the midpoint, else a new edge at the midpoint) while fewer than `MAX_PANES` exist; the new empty pane comes after it
+  and takes the focus. `close_focused` gives the freed cell to a neighbour covering a whole side, else to the
+  neighbours tiling a side (left, right, up, down), appends the tabs to the first of them, removes unused edges.
+  `apply(Preset)` (`Columns(1..=4)`, `Grid`, `Rows(n)`) merges the panes beyond the preset into its last pane, keeps
+  the focused tab in front, adds empty panes, and does nothing when the layout is already that preset with equal
+  sizes. `step(area, min, grow)` moves the focused cell's right (bottom) edge, or its left (top) edge at the window's
+  side, by `STEP_BP` (5 %), clamped at `min` columns or `MIN_ROWS`; `equalize` spaces every edge equally; both do
+  nothing while maximized or folded. `with_edge(area, min, edge, at)` is the layout with that edge's separator at
+  cell `at` after the same clamp (None when nothing would change).
+- Focus and tabs: `neighbour(pane, dir)` (the cell across that side overlapping the span, the one holding the span's
+  midpoint first), `focus_dir`, `move_active(dir)` and `move_to(id, pane)` (the tab is appended, becomes active, the
+  focus follows it). `toggle_max` / `maxed` (false with one pane).
+- Tab drops: `drop_target(id, pane, zone)` is the effective `Zone` (`Row`: move into the pane; `Half(dir)`: split
+  there; a half on four panes becomes a move; nothing on the tab's own pane, or a half there when it is its only tab);
+  `drop_tab` applies it (left and up put the new pane before the one split). `zone_in(rect, col, row)` (the first row
+  is `Row`, else the nearest side by the diagonals) and `zone_rect(rect, zone)` (the outline).
+- `place(area, min) -> Shown { panes: Vec<Placed { pane, rect }>, lines: Vec<Line { sep, edge }>, folded, maxed }`:
+  every separator takes one column (row); boundaries `floor(e × content / 10000)`, clamped in order to `min` columns
+  (`MIN_ROWS` rows) when the area allows; two equal columns give MV1's geometry exactly. `need_cols(min)` is
+  `nc × min + nc − 1` with `nc ≥ 2` column intervals, `min` for rows only, 0 for one pane; `folds` (columns only,
+  all or nothing) and maximize show the focused pane alone over the area. `Shown::seps()` lists the separators;
+  `edge_at(col, row)` the edge under a cell (a joint belongs to its column edge). `sidebar_docks(window, sidebar,
+  need)`: the window minus the sidebar still gives `need`.
+- Tab sets: `layout_line()` is the `#layout` line (`cols=… rows=… cells=x0,y0,x1,y1;… focus=N`, fractions with up to
+  four digits; None for one pane; MV1's two lines for two equal panes); `layout_line_with(rows)` adds `panes=` (each
+  row's pane) for three or four panes. `row_panes(line, column)` takes `panes=` when it has one valid entry per row,
+  else the 0/1 column. `from_saved(line, &[(id, pane)])` rebuilds the layout (a missing, invalid or unknown-cells
+  line, or one that would leave a pane empty, gives one pane with every tab in order). Maximize is not saved.
 
 ### `crates/haetty-gui/src/procview.rs`
 
@@ -810,6 +886,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
+- `refpanes::mv2_scenes` (stage MV2) builds the four-pane scenes with the real `Panes::place`: `panes-three` (three columns at 250, the sidebar undocked by the need rule, the middle pane focused), `panes-grid` (2x2, the `┼` joint), `panes-tee` (the right column split down, `├`), `panes-max` (four panes, pane 2 maximized, `2/4`), `panes-drag-sep` (the separator drag's outline at 60 % with `pane-min-cols` 40), `panes-drag-tab` (the drop box over the right half of the right pane), `panes-dock` (two rows, the diff docked beside the focused bottom pane); each also in `haetty-classic` and `ibm-5153-cga-black`. They are not registered in `scenes()` until their frames are approved (`register.patch`, waiting item 35); a unit test builds them and checks their sizes, a joint, an outline corner, the mark and the dock's first column.
 
 Ignored tests that write look dumps (not compared); run with `HAETTY_LOOK_DIR=docs/look`:
 
@@ -1111,7 +1188,7 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `tab_share`: equal shares of 6-32 cells.
 - `tab_bar`: ` 1 name ` per tab, all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only. The `/clear` hint needs room for it and a name.
 - `tab_bar_dim` (stage MV1): the tab row of a pane without the focus: every label dim and not bold; the active tab keeps its underline (dim).
-- Panes (stage MV1): `Compose.panes: Vec<PaneArea>` and `Compose.sep`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other pane's cursor cell gets `CellFlags::HOLLOW_CURSOR`. `sep` is a `│` column or a `─` row in the dim grey (`HAETTY_UI`). The caller passes no window tab bar or status row then, except the integrated title row.
+- Panes (stages MV1, MV2): `Compose.panes: Vec<PaneArea>`, `Compose.seps` and `Compose.outline`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused, dock }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` or `2/4` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other panes' cursor cells get `CellFlags::HOLLOW_CURSOR`. `draw_seps` draws each `seps` entry as a `│` column or a `─` row in the dim grey (`HAETTY_UI`) and joins them where they meet (`┼ ├ ┤ ┬ ┴`, by which neighbouring cells are separator cells; any other cell keeps its own glyph, so two panes draw only `│` or `─`). `outline` (`Outline::Lines` for a separator drag, `Outline::Box` for a tab drop) is drawn by `draw_outline` after the panes and before the diff, palette and hint, in the normal grey, never as program cells. A focused pane with `dock > 0` gets the diff in the right `dock` columns of its body (`pane_dock_rect`) and keeps its cursor; otherwise the diff is the overlay over the focused pane's body. The caller passes no window tab bar or status row then, except the integrated title row.
 - `Palette` modes:
   - `Rename`: the query is the active tab's new name.
   - `Closed`: closed tabs, (name, details) each.

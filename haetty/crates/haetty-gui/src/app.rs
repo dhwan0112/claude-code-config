@@ -42,6 +42,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_drag.rs"]
+mod app_drag;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -1007,8 +1009,11 @@ impl Win {
     }
 
     pub(super) fn dock_cols(&self) -> u16 {
-        if self.diff.is_none() || !self.diff_docked || self.panes.is_split() {
+        if self.diff.is_none() || !self.diff_docked {
             return 0;
+        }
+        if self.panes.is_split() {
+            return self.pane_dock();
         }
         dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).unwrap_or(0)
     }
@@ -1057,6 +1062,9 @@ impl Win {
     }
 
     fn dock_hit(&self) -> bool {
+        if self.panes.is_split() {
+            return self.pane_dock_hit();
+        }
         if !self.dock_open() {
             return false;
         }
@@ -1754,11 +1762,11 @@ impl Win {
     }
 
     fn diff_cols(&self) -> usize {
-        if let Some(b) = self.split_body() {
-            return b.cols as usize;
-        }
         if self.dock_open() {
             return self.dock_cols() as usize;
+        }
+        if let Some(b) = self.split_body() {
+            return b.cols as usize;
         }
         (self.grid.cols - self.panel_cols().max(self.overlay_cols())) as usize
     }
@@ -2023,7 +2031,11 @@ impl Win {
                     self.show_hint("the diff view is for Claude Code tabs".into());
                 } else {
                     self.diff_pref = None;
-                    let fits = dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).is_some();
+                    let fits = if self.panes.is_split() {
+                        self.pane_fits_dock()
+                    } else {
+                        dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).is_some()
+                    };
                     self.diff_docked = self.cfg.diff_dock && fits;
                     self.open_diff(DiffMode::Edit, None, None);
                     if self.dock_open() {
@@ -2055,7 +2067,13 @@ impl Win {
             | Action::MoveTabToPaneRight
             | Action::MoveTabToPaneUp
             | Action::MoveTabToPaneDown
-            | Action::ClosePane => self.pane_action(a),
+            | Action::ClosePane
+            | Action::Layout(_)
+            | Action::MaximizePane
+            | Action::WidenPane
+            | Action::NarrowPane
+            | Action::EqualPanes
+            | Action::MoveTabToPane(_) => self.pane_action(a),
             Action::StopMessages | Action::ReceiveMessages => {
                 let on = a == Action::ReceiveMessages;
                 let sid = self.tab().session.id.clone();
@@ -2270,7 +2288,12 @@ impl Win {
         }
         let Some(col) = self.title_col() else { return false };
         match titlebar::hit(&self.title_layout(), col, self.title_tabs()) {
-            titlebar::Hit::Tab(i) => self.select(i),
+            titlebar::Hit::Tab(i) => {
+                self.select(i);
+                if let Some(uid) = self.tabs.get(i).map(|t| t.uid) {
+                    self.arm_tab_drag(uid);
+                }
+            }
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
                 let now = Instant::now();
@@ -2562,9 +2585,10 @@ impl Win {
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
-        let (pane_areas, sep) = self.pane_areas(g, &names, &empty, gear_at, &diff_key);
+        let (pane_areas, seps) = self.pane_areas(g, &names, &empty, gear_at, &diff_key);
+        let outline = self.drag_outline();
         let mut next = Compose {
-            dock: self.dock_cols() as usize,
+            dock: if self.panes.is_split() { 0 } else { self.dock_cols() as usize },
             screen,
             accents: &self.theme.palette,
             cols: self.grid.cols,
@@ -2589,7 +2613,8 @@ impl Win {
                 hover: self.gear_hover || self.update_pending(),
             }),
             panes: pane_areas,
-            sep,
+            seps,
+            outline,
         }
         .build();
         self.inline_paint(&mut next);
@@ -2702,6 +2727,10 @@ impl Win {
             self.gear_away(false);
         }
         let plain_escape = code == Some(KeyCode::Escape) && self.mods.is_empty();
+        if ev.state == ElementState::Pressed && code == Some(KeyCode::Escape) && self.drag_escape() {
+            self.swallowed.insert(KeyCode::Escape);
+            return;
+        }
         if ev.state == ElementState::Pressed
             && plain_escape
             && self.sel.is_some()
@@ -3553,6 +3582,9 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 win.mouse = position;
                 win.title_hover();
+                if win.drag_motion() {
+                    return;
+                }
                 win.update_link_hover();
                 win.gear_pointer();
                 if !win.select_motion() && win.mouse_tracking() {
@@ -3613,6 +3645,9 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     ElementState::Released => {
                         use crate::mouse_route::{release, Armed, Release};
+                        if win.drag_release(b) {
+                            return;
+                        }
                         if win.release_eaten(b) {
                             return;
                         }
@@ -3691,6 +3726,7 @@ impl ApplicationHandler<UserEvent> for App {
                 win.focused = f;
                 if !f {
                     win.forget_eaten();
+                    win.drag_cancel();
                 }
                 if !win.focused_empty() {
                     win.handle().focus(f);

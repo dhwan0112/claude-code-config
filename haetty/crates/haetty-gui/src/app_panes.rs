@@ -6,7 +6,7 @@ use winit::event::MouseScrollDelta;
 use super::Win;
 use crate::input;
 use crate::keymap::Action;
-use crate::panes::{self, Dir, Panes, Rect, Sep, Shown, Split, TabId};
+use crate::panes::{self, Axis, Dir, Panes, Rect, Sep, Shown, Split, TabId};
 use crate::tabsets::{self, SavedTab};
 use crate::ui::{self, PaneArea, TabView};
 
@@ -25,21 +25,31 @@ pub(super) struct PaneState {
     next_uid: TabId,
     plan: Option<Plan>,
     slot: Option<TabId>,
-    eaten: Option<MouseButton>,
+    pub(super) eaten: Option<MouseButton>,
+    pub(super) drag: Option<super::app_drag::Drag>,
+    pub(super) icon: Option<Axis>,
 }
 
 pub(super) struct Geo {
     pub shown: Shown,
     bars: Vec<bool>,
+    dock: Option<(usize, u16)>,
 }
 
 impl Geo {
-    fn rect(&self, pane: usize) -> Option<Rect> {
+    pub(super) fn rect(&self, pane: usize) -> Option<Rect> {
         self.shown.panes.iter().find(|p| p.pane == pane).map(|p| p.rect)
     }
 
     fn bar(&self, pane: usize) -> bool {
         self.bars.get(pane).copied().unwrap_or(false)
+    }
+
+    fn dock_of(&self, pane: usize) -> u16 {
+        match self.dock {
+            Some((p, d)) if p == pane => d,
+            _ => 0,
+        }
     }
 }
 
@@ -53,19 +63,46 @@ struct Frame {
     min: u16,
 }
 
-fn geo_with(p: &Panes, f: Frame) -> Geo {
+fn area_with(p: &Panes, f: Frame) -> Rect {
     let split = p.is_split();
     let title = u16::from(split && f.integrated);
     let side = if split { f.side_split } else { f.side_one };
-    let area =
-        Rect { x: 0, y: title, cols: f.grid.cols.saturating_sub(side).max(1), rows: f.grid.rows.saturating_sub(title) };
-    let shown = p.place(area, f.min);
-    let bars = p
-        .panes()
-        .iter()
-        .map(|x| if split { x.tabs.len() >= 2 || shown.folded } else { f.integrated || x.tabs.len() >= 2 })
-        .collect();
-    Geo { shown, bars }
+    Rect { x: 0, y: title, cols: f.grid.cols.saturating_sub(side).max(1), rows: f.grid.rows.saturating_sub(title) }
+}
+
+fn geo_with(p: &Panes, f: Frame) -> Geo {
+    let split = p.is_split();
+    let shown = p.place(area_with(p, f), f.min);
+    let bars =
+        p.panes()
+            .iter()
+            .map(|x| {
+                if split {
+                    x.tabs.len() >= 2 || shown.folded || shown.maxed
+                } else {
+                    f.integrated || x.tabs.len() >= 2
+                }
+            })
+            .collect();
+    Geo { shown, bars, dock: None }
+}
+
+fn dock_on(p: &Panes, g: &Geo, split_cols: Option<u16>) -> Option<u16> {
+    let split_cols = split_cols.filter(|_| p.is_split())?;
+    let r = g.rect(p.focus())?;
+    super::dock_width(r.cols, 0, split_cols)
+}
+
+fn geo_docked(p: &Panes, f: Frame, split_cols: Option<u16>) -> Geo {
+    let mut g = geo_with(p, f);
+    g.dock = dock_on(p, &g, split_cols).map(|d| (p.focus(), d));
+    g
+}
+
+fn grid_new(p: &Panes, f: Frame, split_cols: Option<u16>, integrated: bool, fallback: GridSize) -> GridSize {
+    let mut q = p.clone();
+    q.add(TabId::MAX);
+    grid_with(&geo_docked(&q, f, split_cols), f, q.focus(), integrated).unwrap_or(fallback)
 }
 
 fn grid_with(g: &Geo, f: Frame, pane: usize, integrated: bool) -> Option<GridSize> {
@@ -73,12 +110,12 @@ fn grid_with(g: &Geo, f: Frame, pane: usize, integrated: bool) -> Option<GridSiz
     let status = u16::from(integrated && f.status_ok);
     let mut out = f.grid;
     out.rows = r.rows.saturating_sub(u16::from(g.bar(pane)) + status).max(1);
-    out.cols = r.cols.max(1);
+    out.cols = r.cols.saturating_sub(g.dock_of(pane)).max(1);
     Some(out)
 }
 
-fn grid_shown(p: &Panes, f: Frame, pane: usize, integrated: bool) -> GridSize {
-    let g = geo_with(p, f);
+fn grid_shown(p: &Panes, f: Frame, split_cols: Option<u16>, pane: usize, integrated: bool) -> GridSize {
+    let g = geo_docked(p, f, split_cols);
     if let Some(s) = grid_with(&g, f, pane, integrated) {
         return s;
     }
@@ -102,6 +139,11 @@ fn planned(layout: Option<&str>, rows: &[(TabId, u8, bool)]) -> Option<Panes> {
     Some(p)
 }
 
+fn row_panes_of(rows: &[SavedTab], layout: Option<&str>) -> Vec<u8> {
+    let column: Vec<u8> = rows.iter().map(|t| t.pane).collect();
+    panes::row_panes(layout, &column)
+}
+
 fn active_in_pane(p: &Panes, uid: TabId) -> bool {
     p.pane_of(uid).and_then(|q| p.active_of(q)) == Some(uid)
 }
@@ -110,8 +152,18 @@ fn placeholder(k: usize) -> TabId {
     TabId::MAX - 1 - k as TabId
 }
 
-fn inside(r: Rect, col: u16, row: u16) -> bool {
+pub(super) fn inside(r: Rect, col: u16, row: u16) -> bool {
     col >= r.x && col < r.x + r.cols && row >= r.y && row < r.y + r.rows
+}
+
+fn reaches_program(body: Option<Rect>, col: u16, row: u16) -> bool {
+    body.is_some_and(|b| inside(b, col, row))
+}
+
+fn fold_hint(p: &Panes, min: u16) -> String {
+    let nc = p.edges(Axis::X).len().saturating_sub(1);
+    let what = if p.cells().len() > nc { "this layout needs".to_string() } else { format!("{nc} columns need") };
+    format!("{what} {} columns (pane-min-cols {min}): showing the focused pane", p.need_cols(min))
 }
 
 fn dir_of(a: Action) -> Option<Dir> {
@@ -163,13 +215,15 @@ impl Win {
         }
     }
 
-    fn min_cols(&self) -> u16 {
+    pub(super) fn min_cols(&self) -> u16 {
         self.cfg.pane_min_cols.clamp(40, 400)
     }
 
     pub(super) fn split_docks(&self, width: u16) -> u16 {
-        let split = self.panes.split();
-        if width == 0 || split.is_none() || panes::sidebar_docks(self.grid.cols, width, split, self.min_cols()) {
+        if width == 0
+            || !self.panes.is_split()
+            || panes::sidebar_docks(self.grid.cols, width, self.panes.need_cols(self.min_cols()))
+        {
             width
         } else {
             0
@@ -193,15 +247,46 @@ impl Win {
         Frame {
             grid: self.grid,
             side_split: panel,
-            side_one: self.side_cols(),
+            side_one: if self.panes.is_split() { panel } else { self.side_cols() },
             integrated: self.integrated,
             status_ok: panel == 0,
             min: self.min_cols(),
         }
     }
 
-    fn geo(&self) -> Geo {
-        geo_with(&self.panes, self.frame())
+    pub(super) fn geo(&self) -> Geo {
+        geo_docked(&self.panes, self.frame(), self.dock_split())
+    }
+
+    pub(super) fn panes_area(&self) -> Rect {
+        area_with(&self.panes, self.frame())
+    }
+
+    fn dock_split(&self) -> Option<u16> {
+        (self.diff.is_some() && self.diff_docked).then_some(self.cfg.diff_split_cols as u16)
+    }
+
+    pub(super) fn pane_dock(&self) -> u16 {
+        dock_on(&self.panes, &geo_with(&self.panes, self.frame()), self.dock_split()).unwrap_or(0)
+    }
+
+    pub(super) fn pane_fits_dock(&self) -> bool {
+        let g = geo_with(&self.panes, self.frame());
+        g.rect(self.panes.focus())
+            .is_some_and(|r| super::dock_width(r.cols, 0, self.cfg.diff_split_cols as u16).is_some())
+    }
+
+    pub(super) fn pane_dock_rect(&self) -> Option<Rect> {
+        let g = self.geo();
+        let (pane, d) = g.dock?;
+        let b = self.full_body(&g, pane)?;
+        let d = d.min(b.cols);
+        Some(Rect { x: b.x + b.cols - d, cols: d, ..b })
+    }
+
+    pub(super) fn pane_dock_hit(&self) -> bool {
+        let (col, row) = self.pointer();
+        self.pane_dock_rect().is_some_and(|r| inside(r, col, row))
     }
 
     fn pane_or_focus(&self, uid: TabId) -> usize {
@@ -214,13 +299,11 @@ impl Win {
     }
 
     pub(super) fn grid_for_new(&self, integrated: bool) -> GridSize {
-        let f = self.frame();
+        let (f, dock) = (self.frame(), self.dock_split());
         if let Some(pane) = self.pane_state.slot.and_then(|ph| self.panes.pane_of(ph)) {
-            return grid_shown(&self.panes, f, pane, integrated);
+            return grid_shown(&self.panes, f, dock, pane, integrated);
         }
-        let mut p = self.panes.clone();
-        p.add(TabId::MAX);
-        grid_with(&geo_with(&p, f), f, p.focus(), integrated).unwrap_or(self.grid)
+        grid_new(&self.panes, f, dock, integrated, self.grid)
     }
 
     pub(super) fn place_tab(&mut self, uid: TabId) {
@@ -249,11 +332,16 @@ impl Win {
         self.recompose();
     }
 
-    fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
+    fn full_body(&self, g: &Geo, pane: usize) -> Option<Rect> {
         let r = g.rect(pane)?;
         let integrated =
             self.panes.active_of(pane).and_then(|u| self.index_of(u)).is_some_and(|i| self.tabs[i].integrated);
         Some(ui::pane_body(r, g.bar(pane), integrated && self.panel_cols() == 0))
+    }
+
+    fn body_in(&self, g: &Geo, pane: usize) -> Option<Rect> {
+        let b = self.full_body(g, pane)?;
+        Some(Rect { cols: b.cols.saturating_sub(g.dock_of(pane)), ..b })
     }
 
     pub(super) fn focused_body(&self) -> Option<Rect> {
@@ -274,6 +362,10 @@ impl Win {
     pub(super) fn wheel_to_diff(&self) -> bool {
         if self.diff.is_none() {
             return false;
+        }
+        if let Some(r) = self.pane_dock_rect() {
+            let (col, row) = self.pointer();
+            return inside(r, col, row);
         }
         match self.split_body() {
             Some(b) => {
@@ -347,9 +439,9 @@ impl Win {
         empty: &'a Snapshot,
         gear: Option<(usize, usize)>,
         diff_key: &str,
-    ) -> (Vec<PaneArea<'a>>, Option<Sep>) {
+    ) -> (Vec<PaneArea<'a>>, Vec<Sep>) {
         if !self.panes.is_split() {
-            return (vec![], None);
+            return (vec![], vec![]);
         }
         let geo = self.geo();
         let docked = self.panel_cols();
@@ -372,7 +464,8 @@ impl Win {
                     ui::tab_bar_dim(&views, pane.active, r.cols as usize, g)
                 }
             });
-            let more = (geo.shown.folded && bar.is_some()).then(|| format!("{}/2", self.panes.focus() + 1));
+            let more = ((geo.shown.folded || geo.shown.maxed) && bar.is_some())
+                .then(|| format!("{}/{}", self.panes.focus() + 1, self.panes.len()));
             let tab = self.panes.active_of(placed.pane).and_then(|u| self.index_of(u));
             let screen = tab.map(|i| self.tabs[i].snap.as_ref().unwrap_or(empty));
             let status = tab.filter(|&i| self.tabs[i].integrated && docked == 0).map(|i| {
@@ -389,9 +482,9 @@ impl Win {
                     narrow,
                 )
             });
-            out.push(PaneArea { rect: r, bar, more, screen, status, focused });
+            out.push(PaneArea { rect: r, bar, more, screen, status, focused, dock: geo.dock_of(placed.pane) });
         }
-        (out, geo.shown.sep)
+        (out, geo.shown.seps())
     }
 
     pub(super) fn focus_moved(&mut self, before: Option<TabId>) {
@@ -418,9 +511,18 @@ impl Win {
 
     pub(super) fn pane_action(&mut self, a: Action) {
         let before = self.panes.focused_tab();
+        let (area, min) = (self.panes_area(), self.min_cols());
+        let folded = self.panes.folds(area.cols, min);
+        let held = self.panes.maxed() || folded;
         let changed = match a {
-            Action::SplitRight => self.panes.split_focused(Split::Cols),
-            Action::SplitDown => self.panes.split_focused(Split::Rows),
+            Action::SplitRight | Action::SplitDown => {
+                let s = if a == Action::SplitRight { Split::Cols } else { Split::Rows };
+                let done = self.panes.split_focused(s);
+                if !done && self.panes.len() >= panes::MAX_PANES {
+                    self.show_hint("at most four panes".into());
+                }
+                done
+            }
             Action::FocusPaneLeft | Action::FocusPaneRight | Action::FocusPaneUp | Action::FocusPaneDown => {
                 dir_of(a).is_some_and(|d| self.panes.focus_dir(d))
             }
@@ -428,20 +530,50 @@ impl Win {
             | Action::MoveTabToPaneRight
             | Action::MoveTabToPaneUp
             | Action::MoveTabToPaneDown => dir_of(a).and_then(|d| self.panes.move_active(d)).is_some(),
-            Action::ClosePane => {
-                let closed = self.panes.close_focused();
-                if closed {
-                    let order = self.panes.pane(0).map(|p| p.tabs.clone()).unwrap_or_default();
-                    self.tabs.sort_by_key(|t| order.iter().position(|u| *u == t.uid).unwrap_or(usize::MAX));
-                }
-                closed
+            Action::MoveTabToPane(n) => {
+                let to = usize::from(n).saturating_sub(1);
+                self.panes.focused_tab().is_some_and(|id| self.panes.move_to(id, to))
             }
+            Action::ClosePane => self.panes.close_focused(),
+            Action::Layout(p) => self.panes.apply(p),
+            Action::MaximizePane => {
+                if !self.panes.is_split() {
+                    self.show_hint("one pane: nothing to maximize".into());
+                    false
+                } else if folded {
+                    self.show_hint("the window shows one pane already".into());
+                    false
+                } else {
+                    self.panes.toggle_max()
+                }
+            }
+            Action::WidenPane | Action::NarrowPane | Action::EqualPanes if held && self.panes.is_split() => {
+                self.show_hint("show all panes first (Ctrl+Shift+M)".into());
+                false
+            }
+            Action::WidenPane | Action::NarrowPane => {
+                let grow = a == Action::WidenPane;
+                let done = self.panes.step(area, min, grow);
+                if !done && self.panes.is_split() {
+                    self.show_hint(if grow { "the pane cannot grow" } else { "the pane cannot shrink" }.into());
+                }
+                done
+            }
+            Action::EqualPanes => self.panes.equalize(),
             _ => false,
         };
         if !changed {
             return;
         }
+        if !self.panes.is_split() {
+            let order = self.panes.pane(0).map(|p| p.tabs.clone()).unwrap_or_default();
+            self.tabs.sort_by_key(|t| order.iter().position(|u| *u == t.uid).unwrap_or(usize::MAX));
+        }
         log::info!("panes: {} -> {} pane(s), focus {}", a.name(), self.panes.len(), self.panes.focus() + 1);
+        let grew = matches!(a, Action::SplitRight | Action::SplitDown | Action::Layout(_));
+        if grew && self.panes.folds(self.panes_area().cols, min) {
+            self.show_hint(fold_hint(&self.panes, min));
+        }
         self.focus_moved(before);
         self.relayout();
         self.save_last();
@@ -469,29 +601,52 @@ impl Win {
         if !self.panes.is_split() || self.palette.is_some() || self.settings_panel.is_some() || self.over_terminal() {
             return false;
         }
+        if self.drag_press_sep(b) {
+            return true;
+        }
         let (col, row) = self.pointer();
         let geo = self.geo();
-        let Some(p) = geo.shown.panes.iter().find(|p| inside(p.rect, col, row)) else { return false };
+        let Some(p) = geo.shown.panes.iter().find(|p| inside(p.rect, col, row)) else { return self.eat_press(b) };
         let (pane, r) = (p.pane, p.rect);
         let before = self.panes.focused_tab();
+        let docked = self.dock_open();
+        let mut label = None;
         if geo.bar(pane) && row == r.y {
             let n = self.panes.pane(pane).map_or(0, |x| x.tabs.len());
             let share = ui::tab_share(r.cols as usize, n).max(1);
             let i = (col - r.x) as usize / share;
-            if !(i < n && self.panes.select_index(pane, i)) {
+            if i < n && self.panes.select_index(pane, i) {
+                label = self.panes.active_of(pane);
+            } else {
                 self.panes.set_focus(pane);
             }
         } else if pane == self.panes.focus() {
-            return false;
+            if reaches_program(self.body_in(&geo, pane), col, row) {
+                return false;
+            }
+            return self.eat_press(b);
         } else {
             self.panes.set_focus(pane);
         }
         log::debug!("panes: a press in pane {} focuses it", pane + 1);
         self.pane_state.eaten = Some(b);
         self.focus_moved(before);
-        self.full = true;
-        self.recompose();
+        if let Some(uid) = label.filter(|_| b == MouseButton::Left) {
+            self.arm_tab_drag(uid);
+        }
+        if docked {
+            self.relayout();
+        } else {
+            self.full = true;
+            self.recompose();
+        }
         self.save_last();
+        true
+    }
+
+    fn eat_press(&mut self, b: MouseButton) -> bool {
+        log::debug!("panes: a press outside the focused pane's body is not reported");
+        self.pane_state.eaten = Some(b);
         true
     }
 
@@ -532,15 +687,20 @@ impl Win {
     }
 
     pub(super) fn pane_column(&self, i: usize) -> u8 {
-        self.panes.pane_of(self.tabs[i].uid).map_or(0, |p| u8::from(p == 1))
+        self.panes.pane_of(self.tabs[i].uid).map_or(0, |p| p as u8)
     }
 
     pub(super) fn pane_active(&self, i: usize) -> bool {
         active_in_pane(&self.panes, self.tabs[i].uid)
     }
 
+    pub(super) fn layout_for(&self, tabs: &[SavedTab]) -> Option<String> {
+        let rows: Vec<u8> = tabs.iter().map(|t| t.pane).collect();
+        self.panes.layout_line_with(&rows)
+    }
+
     pub(super) fn save_set(&self, name: &str, tabs: &[SavedTab]) -> std::io::Result<()> {
-        tabsets::save_with(&tabsets::dir(), name, tabs, self.panes.layout_line().as_deref())
+        tabsets::save_with(&tabsets::dir(), name, tabs, self.layout_for(tabs).as_deref())
     }
 
     fn install_plan(&mut self, layout: Option<&str>, keys: Vec<(Key, u8, bool)>) {
@@ -556,7 +716,7 @@ impl Win {
             plan.push((key, placeholder(k)));
         }
         let Some(p) = planned(layout, &rows) else { return };
-        log::info!("panes: restoring a {:?} split, focus {}", p.split(), p.focus() + 1);
+        log::info!("panes: restoring {} panes, focus {}", p.len(), p.focus() + 1);
         self.panes = p;
         self.pane_state.plan = Some(Plan { keys: plan });
     }
@@ -570,12 +730,13 @@ impl Win {
     ) {
         let mut row = 0;
         let mut keys = vec![];
-        for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
+        let at = row_panes_of(previous, layout);
+        for ((t, m), pane) in previous.iter().zip(tabsets::matched(previous, live)).zip(at) {
             match m {
-                Some(id) if detached.iter().any(|s| s.id == id) => keys.push((Key::Session(id), t.pane, t.active)),
+                Some(id) if detached.iter().any(|s| s.id == id) => keys.push((Key::Session(id), pane, t.active)),
                 Some(_) => {}
                 None => {
-                    keys.push((Key::Row(row), t.pane, t.active));
+                    keys.push((Key::Row(row), pane, t.active));
                     row += 1;
                 }
             }
@@ -584,7 +745,8 @@ impl Win {
     }
 
     pub(super) fn plan_set(&mut self, set: &[SavedTab], layout: Option<&str>) {
-        let keys = set.iter().enumerate().map(|(i, t)| (Key::Row(i), t.pane, t.active)).collect();
+        let at = row_panes_of(set, layout);
+        let keys = set.iter().zip(at).enumerate().map(|(i, (t, pane))| (Key::Row(i), pane, t.active)).collect();
         self.install_plan(layout, keys);
     }
 
@@ -666,7 +828,7 @@ mod tests {
         let rows: Vec<(TabId, u8, bool)> = (0..5).map(|k| (placeholder(k), u8::from(k == 4), k == 4)).collect();
         let mut p = planned(Some(COLS), &rows).expect("split");
         let first: Vec<GridSize> =
-            (0..5).map(|k| grid_shown(&p, f, p.pane_of(placeholder(k)).unwrap_or(9), false)).collect();
+            (0..5).map(|k| grid_shown(&p, f, None, p.pane_of(placeholder(k)).unwrap_or(9), false)).collect();
         for k in 0..5 {
             assert!(p.replace(placeholder(k), k as TabId + 1));
         }
@@ -681,11 +843,58 @@ mod tests {
     }
 
     #[test]
+    fn a_new_tab_beside_a_docked_diff_starts_at_the_width_relayout_gives_it() {
+        let f = frame(200, 30);
+        let mut p = Panes::default();
+        p.add(1);
+        assert!(p.split_focused(Split::Rows));
+        p.add(2);
+        assert_eq!(p.focus(), 1);
+        for dock in [Some(60), None] {
+            let new = grid_new(&p, f, dock, false, f.grid);
+            let mut q = p.clone();
+            q.add(3);
+            let after = grid_with(&geo_docked(&q, f, dock), f, q.pane_of(3).unwrap_or(9), false);
+            assert_eq!(after, Some(new), "dock {dock:?}");
+            assert_eq!(new.cols, if dock.is_some() { 100 } else { 200 });
+        }
+        let mut q = p.clone();
+        q.add(placeholder(0));
+        let slot = grid_shown(&q, f, Some(60), 1, false);
+        assert!(q.replace(placeholder(0), 3));
+        assert_eq!(grid_with(&geo_docked(&q, f, Some(60)), f, 1, false), Some(slot));
+        assert_eq!(slot.cols, 100);
+    }
+
+    #[test]
+    fn only_a_press_in_the_focused_body_reaches_the_program() {
+        let f = frame(200, 30);
+        let mut p = Panes::default();
+        assert!(p.apply(crate::panes::Preset::Grid));
+        for i in 0..4 {
+            p.add_to(i, i as TabId + 1);
+        }
+        p.set_focus(0);
+        assert_eq!(p.focus(), 0);
+        let g = geo_with(&p, f);
+        let r = g.rect(0).unwrap_or_default();
+        let body = Some(ui::pane_body(r, g.bar(0), true));
+        assert!(reaches_program(body, r.x, r.y));
+        assert!(reaches_program(body, r.x + r.cols - 1, r.y + r.rows - 2));
+        assert!(!reaches_program(body, r.x, r.y + r.rows - 1), "the pane's own status row");
+        let (bl, br) = (g.rect(2).unwrap_or_default(), g.rect(3).unwrap_or_default());
+        assert_eq!(bl.x + bl.cols + 1, br.x);
+        assert!(!g.shown.panes.iter().any(|q| inside(q.rect, bl.x + bl.cols, bl.y)), "the separator is in no pane");
+        assert!(!reaches_program(body, bl.x + bl.cols, bl.y), "the separator between panes 3 and 4");
+        assert!(!reaches_program(None, r.x, r.y));
+    }
+
+    #[test]
     fn a_tab_of_the_folded_away_pane_starts_at_the_size_it_gets_when_shown() {
         let f = frame(150, 30);
         let rows = [(placeholder(0), 0, false), (placeholder(1), 1, true)];
         let p = planned(Some(COLS), &rows).expect("split");
-        let hidden = grid_shown(&p, f, 0, false);
+        let hidden = grid_shown(&p, f, None, 0, false);
         assert_eq!((hidden.cols, hidden.rows), (150, 29));
         let mut q = p.clone();
         q.set_focus(0);
@@ -722,6 +931,65 @@ mod tests {
             back.iter().enumerate().map(|(i, t)| (i as TabId + 1, t.pane, t.active)).collect();
         let q = planned(tabsets::layout_of(&text).as_deref(), &rows).expect("split");
         assert_eq!((q.focus(), q.active_of(0), q.active_of(1)), (0, Some(3), Some(5)));
+    }
+
+    #[test]
+    fn three_panes_survive_a_save_and_a_restore_through_panes_and_the_column() {
+        let mut p = Panes::default();
+        p.add(1);
+        assert!(p.apply(panes::Preset::Columns(3)));
+        p.add_to(1, 2);
+        p.add_to(1, 3);
+        p.add_to(2, 4);
+        p.set_focus(2);
+        let rows: Vec<u8> = (1..=4).map(|id| p.pane_of(id).unwrap_or(9) as u8).collect();
+        assert_eq!(rows, [0, 1, 1, 2]);
+        let line = p.layout_line_with(&rows).expect("line");
+        assert_eq!(line, "cols=0,0.3333,0.6667,1 rows=0,1 cells=0,0,1,1;1,0,2,1;2,0,3,1 focus=2 panes=0,1,1,2");
+        let saved: Vec<SavedTab> = (1..=4)
+            .map(|id| SavedTab {
+                name: format!("t{id}"),
+                program: "sh".into(),
+                pane: rows[id as usize - 1],
+                active: active_in_pane(&p, id),
+                ..SavedTab::default()
+            })
+            .collect();
+        let text = tabsets::format_with("last", &saved, Some(&line));
+        let back = tabsets::parse(&text);
+        assert_eq!(back.iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1, 0], "the column holds 0 or 1");
+        let layout = tabsets::layout_of(&text);
+        let at = row_panes_of(&back, layout.as_deref());
+        assert_eq!(at, [0, 1, 1, 2]);
+        let plan: Vec<(TabId, u8, bool)> =
+            back.iter().zip(&at).enumerate().map(|(i, (t, pane))| (i as TabId + 1, *pane, t.active)).collect();
+        let q = planned(layout.as_deref(), &plan).expect("three panes");
+        assert_eq!((q.len(), q.focus(), q.pane_of(4), q.pane_of(2)), (3, 2, Some(2), Some(1)));
+    }
+
+    #[test]
+    fn a_docked_diff_narrows_only_the_focused_panes_grid() {
+        let f = frame(200, 31);
+        let mut p = Panes::default();
+        p.add(1);
+        assert!(p.split_focused(Split::Rows));
+        p.add(2);
+        let mut g = geo_with(&p, f);
+        let full = grid_with(&g, f, 1, false).expect("shown");
+        assert_eq!((full.cols, full.rows), (200, 15));
+        g.dock = super::super::dock_width(200, 0, 100).map(|d| (1, d));
+        assert_eq!(g.dock, Some((1, 100)));
+        assert_eq!(grid_with(&g, f, 1, false).map(|s| (s.cols, s.rows)), Some((100, 15)));
+        assert_eq!(grid_with(&g, f, 0, false).map(|s| (s.cols, s.rows)), Some((200, 15)));
+    }
+
+    #[test]
+    fn the_folded_hint_names_the_columns_and_their_need() {
+        let mut p = Panes::default();
+        p.apply(panes::Preset::Columns(4));
+        assert_eq!(fold_hint(&p, 80), "4 columns need 323 columns (pane-min-cols 80): showing the focused pane");
+        p.apply(panes::Preset::Grid);
+        assert_eq!(fold_hint(&p, 80), "this layout needs 161 columns (pane-min-cols 80): showing the focused pane");
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::panes::Preset;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     NewTab,
@@ -35,6 +37,12 @@ pub enum Action {
     MoveTabToPaneUp,
     MoveTabToPaneDown,
     ClosePane,
+    Layout(Preset),
+    MaximizePane,
+    WidenPane,
+    NarrowPane,
+    EqualPanes,
+    MoveTabToPane(u8),
     StopMessages,
     ReceiveMessages,
     StopMessagesFrom,
@@ -97,6 +105,14 @@ impl Action {
             Action::MoveTabToPaneUp => "move_tab_to_pane_up".into(),
             Action::MoveTabToPaneDown => "move_tab_to_pane_down".into(),
             Action::ClosePane => "close_pane".into(),
+            Action::Layout(Preset::Columns(n)) => format!("layout_columns:{n}"),
+            Action::Layout(Preset::Grid) => "layout_grid".into(),
+            Action::Layout(Preset::Rows(n)) => format!("layout_rows:{n}"),
+            Action::MaximizePane => "maximize_pane".into(),
+            Action::WidenPane => "widen_pane".into(),
+            Action::NarrowPane => "narrow_pane".into(),
+            Action::EqualPanes => "equal_panes".into(),
+            Action::MoveTabToPane(n) => format!("move_tab_to_pane:{n}"),
             Action::StopMessages => "stop_messages".into(),
             Action::NoteCorrection => "note_correction".into(),
             Action::Lessons => "lessons".into(),
@@ -159,6 +175,12 @@ impl Action {
             Action::MoveTabToPaneUp => "Move tab to pane above".into(),
             Action::MoveTabToPaneDown => "Move tab to pane below".into(),
             Action::ClosePane => "Close pane".into(),
+            Action::Layout(p) => format!("Layout: {}", layout_label(p)),
+            Action::MaximizePane => "Maximize pane / show all panes".into(),
+            Action::WidenPane => "Widen pane (5 %)".into(),
+            Action::NarrowPane => "Narrow pane (5 %)".into(),
+            Action::EqualPanes => "Equal pane sizes".into(),
+            Action::MoveTabToPane(n) => format!("Move tab to pane {n}"),
             Action::StopMessages => "Stop messages to this tab".into(),
             Action::NoteCorrection => "Note a correction".into(),
             Action::Lessons => "Lessons".into(),
@@ -219,6 +241,11 @@ impl Action {
             "move_tab_to_pane_up" => Action::MoveTabToPaneUp,
             "move_tab_to_pane_down" => Action::MoveTabToPaneDown,
             "close_pane" => Action::ClosePane,
+            "layout_grid" => Action::Layout(Preset::Grid),
+            "maximize_pane" => Action::MaximizePane,
+            "widen_pane" => Action::WidenPane,
+            "narrow_pane" => Action::NarrowPane,
+            "equal_panes" => Action::EqualPanes,
             "stop_messages" => Action::StopMessages,
             "note_correction" => Action::NoteCorrection,
             "lessons" => Action::Lessons,
@@ -243,6 +270,7 @@ impl Action {
             "git" => Action::Git,
             "focus_sidebar" => Action::FocusSidebar,
             "focus_diff" => Action::FocusDiff,
+            _ if s.contains(':') && !s.starts_with("goto_tab:") && !s.starts_with("profile:") => numbered(s)?,
             _ => {
                 let (goto, rest) = match s.strip_prefix("goto_tab:") {
                     Some(r) => (true, r),
@@ -282,6 +310,21 @@ impl Action {
             Action::MoveTabToPaneUp,
             Action::MoveTabToPaneDown,
             Action::ClosePane,
+            Action::Layout(Preset::Columns(1)),
+            Action::Layout(Preset::Columns(2)),
+            Action::Layout(Preset::Columns(3)),
+            Action::Layout(Preset::Columns(4)),
+            Action::Layout(Preset::Grid),
+            Action::Layout(Preset::Rows(2)),
+            Action::Layout(Preset::Rows(3)),
+            Action::MaximizePane,
+            Action::WidenPane,
+            Action::NarrowPane,
+            Action::EqualPanes,
+            Action::MoveTabToPane(1),
+            Action::MoveTabToPane(2),
+            Action::MoveTabToPane(3),
+            Action::MoveTabToPane(4),
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));
@@ -325,6 +368,30 @@ impl Action {
         ]);
         v
     }
+}
+
+fn layout_label(p: Preset) -> &'static str {
+    match p {
+        Preset::Columns(1) => "one pane",
+        Preset::Columns(2) => "two columns",
+        Preset::Columns(3) => "three columns",
+        Preset::Columns(4) => "four columns",
+        Preset::Grid => "grid (2x2)",
+        Preset::Rows(2) => "two rows",
+        Preset::Rows(3) => "three rows",
+        Preset::Columns(_) | Preset::Rows(_) => "other",
+    }
+}
+
+fn numbered(s: &str) -> Option<Action> {
+    let (head, n) = s.split_once(':')?;
+    let n: u8 = n.parse().ok()?;
+    Some(match head {
+        "layout_columns" if (1..=4).contains(&n) => Action::Layout(Preset::Columns(n)),
+        "layout_rows" if (2..=3).contains(&n) => Action::Layout(Preset::Rows(n)),
+        "move_tab_to_pane" if (1..=4).contains(&n) => Action::MoveTabToPane(n),
+        _ => return None,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -425,6 +492,16 @@ impl Default for Keymap {
         b("ctrl+shift+alt+up", Action::MoveTabToPaneUp);
         b("ctrl+shift+alt+down", Action::MoveTabToPaneDown);
         b("ctrl+shift+x", Action::ClosePane);
+        for n in 1..=4u8 {
+            b(&format!("alt+shift+{n}"), Action::Layout(Preset::Columns(n)));
+        }
+        b("alt+shift+5", Action::Layout(Preset::Grid));
+        b("alt+shift+8", Action::Layout(Preset::Rows(2)));
+        b("alt+shift+9", Action::Layout(Preset::Rows(3)));
+        b("ctrl+shift+m", Action::MaximizePane);
+        b("ctrl+shift+alt+=", Action::WidenPane);
+        b("ctrl+shift+alt+-", Action::NarrowPane);
+        b("ctrl+shift+alt+0", Action::EqualPanes);
         b("ctrl+shift+n", Action::NoteCorrection);
         b("ctrl+shift+c", Action::Copy);
         b("ctrl+shift+v", Action::Paste);
@@ -544,6 +621,62 @@ mod tests {
             assert_eq!(k.chord_for(action), Some(&ch(chord)));
         }
         assert_eq!(ch("ctrl+shift+\\").to_string(), "Ctrl+Shift+\\");
+        let mut seen = std::collections::HashSet::new();
+        for (c, _) in &k.binds {
+            assert!(seen.insert(c.clone()), "duplicate default chord {c}");
+        }
+    }
+
+    #[test]
+    fn mv2_pane_actions_have_their_chords_names_and_palette_entries() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            ("alt+shift+1", Action::Layout(Preset::Columns(1)), "layout_columns:1", "Layout: one pane"),
+            ("alt+shift+2", Action::Layout(Preset::Columns(2)), "layout_columns:2", "Layout: two columns"),
+            ("alt+shift+3", Action::Layout(Preset::Columns(3)), "layout_columns:3", "Layout: three columns"),
+            ("alt+shift+4", Action::Layout(Preset::Columns(4)), "layout_columns:4", "Layout: four columns"),
+            ("alt+shift+5", Action::Layout(Preset::Grid), "layout_grid", "Layout: grid (2x2)"),
+            ("alt+shift+8", Action::Layout(Preset::Rows(2)), "layout_rows:2", "Layout: two rows"),
+            ("alt+shift+9", Action::Layout(Preset::Rows(3)), "layout_rows:3", "Layout: three rows"),
+            ("ctrl+shift+m", Action::MaximizePane, "maximize_pane", "Maximize pane / show all panes"),
+            ("ctrl+shift+alt+=", Action::WidenPane, "widen_pane", "Widen pane (5 %)"),
+            ("ctrl+shift+alt+-", Action::NarrowPane, "narrow_pane", "Narrow pane (5 %)"),
+            ("ctrl+shift+alt+0", Action::EqualPanes, "equal_panes", "Equal pane sizes"),
+        ];
+        let all = Action::all();
+        for (chord, action, name, label) in want {
+            assert_eq!(k.action(&ch(chord)), Some(action), "{chord}");
+            assert_eq!((action.name().as_str(), action.label().as_str()), (name, label));
+            assert_eq!(Action::parse(name), Some(action));
+            assert!(all.contains(&action), "{name} is in the palette");
+            assert_eq!(k.chord_for(action), Some(&ch(chord)));
+        }
+        for n in 1..=4u8 {
+            let a = Action::MoveTabToPane(n);
+            assert_eq!(a.name(), format!("move_tab_to_pane:{n}"));
+            assert_eq!(a.label(), format!("Move tab to pane {n}"));
+            assert_eq!(Action::parse(&a.name()), Some(a));
+            assert!(all.contains(&a));
+            assert_eq!(k.chord_for(a), None, "no default chord");
+        }
+        for bad in [
+            "layout_columns:0",
+            "layout_columns:5",
+            "layout_rows:1",
+            "layout_rows:4",
+            "layout_rows:x",
+            "move_tab_to_pane:0",
+            "move_tab_to_pane:5",
+            "layout_grid:1",
+            "layout:2",
+        ] {
+            assert_eq!(Action::parse(bad), None, "{bad}");
+        }
+        assert_eq!(k.action(&ch("alt+1")), Some(Action::GotoTab(1)), "Alt+1 still goes to a tab");
+        assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::OpenProfile(1)));
+        let pos = |a: Action| all.iter().position(|x| *x == a);
+        assert_eq!(pos(Action::Layout(Preset::Columns(1))), pos(Action::ClosePane).map(|p| p + 1));
         let mut seen = std::collections::HashSet::new();
         for (c, _) in &k.binds {
             assert!(seen.insert(c.clone()), "duplicate default chord {c}");

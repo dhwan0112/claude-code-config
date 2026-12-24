@@ -152,6 +152,7 @@ fn build(t: &Theme, p: &Plan) -> Snapshot {
             screen: shot.as_ref(),
             status: None,
             focused: *i == p.focus,
+            dock: 0,
         })
         .collect();
     let dummy = screen_in(t, 1, 1, &[], None);
@@ -161,7 +162,7 @@ fn build(t: &Theme, p: &Plan) -> Snapshot {
         rows,
         panel: p.sidebar.then(|| sidebar_panel(t, rows)),
         panes: areas,
-        sep,
+        seps: sep.into_iter().collect(),
         ..compose(main, &t.palette)
     }
     .build()
@@ -237,4 +238,253 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
         }
     }
     out
+}
+
+const CLAUDE: Spec = Spec {
+    tabs: &["claude fix", "bash"],
+    active: 0,
+    lines: &["> Fix the off-by-one in main.rs", "", "● Update src/main.rs", "  ⎿ +3 -2", "", "> "],
+    cursor: Some((2, 5)),
+};
+
+const WATCH: Spec = Spec {
+    tabs: &["watch"],
+    active: 0,
+    lines: &["Every 2s: git status", "", "On branch main", "nothing to commit"],
+    cursor: None,
+};
+
+const MV2_NAMES: [[&str; 3]; 7] = [
+    ["panes-three", "panes-three-haetty-classic", "panes-three-ibm-5153-cga-black"],
+    ["panes-grid", "panes-grid-haetty-classic", "panes-grid-ibm-5153-cga-black"],
+    ["panes-tee", "panes-tee-haetty-classic", "panes-tee-ibm-5153-cga-black"],
+    ["panes-max", "panes-max-haetty-classic", "panes-max-ibm-5153-cga-black"],
+    ["panes-drag-sep", "panes-drag-sep-haetty-classic", "panes-drag-sep-ibm-5153-cga-black"],
+    ["panes-drag-tab", "panes-drag-tab-haetty-classic", "panes-drag-tab-ibm-5153-cga-black"],
+    ["panes-dock", "panes-dock-haetty-classic", "panes-dock-ibm-5153-cga-black"],
+];
+
+const MV2_THEMES: [&str; 2] = ["haetty classic", "IBM 5153 CGA (Black)"];
+
+struct Mv2 {
+    window: u16,
+    rows: u16,
+    min: u16,
+    sidebar: bool,
+    model: crate::panes::Panes,
+    specs: Vec<&'static Spec>,
+    outline: Option<Mv2Outline>,
+    dock: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Mv2Outline {
+    Sep(u16),
+    Half(usize, crate::panes::Dir),
+}
+
+fn mv2_build(t: &Theme, p: &Mv2) -> Snapshot {
+    use crate::panes::{Axis, Edge, Zone};
+    let side = if p.sidebar { DOCK_SIDEBAR } else { 0 };
+    let area = Rect { x: 0, y: 0, cols: p.window - side, rows: p.rows };
+    let shown = p.model.place(area, p.min);
+    let focus = p.model.focus();
+    let n = p.model.len();
+    let mut shots = vec![];
+    let mut bars = vec![];
+    let mut docks = vec![];
+    for placed in &shown.panes {
+        let spec = p.specs[placed.pane];
+        let r = placed.rect;
+        let has_bar = spec.tabs.len() >= 2 || shown.folded || shown.maxed;
+        let focused = placed.pane == focus;
+        let dock = if p.dock && focused { crate::app::dock_width(r.cols, 0, 100).unwrap_or(0) } else { 0 };
+        let body = r.rows - u16::from(has_bar);
+        shots.push(screen_in(t, r.cols - dock, body, spec.lines, spec.cursor));
+        bars.push(has_bar.then(|| bar(t, spec, r.cols, focused)));
+        docks.push(dock);
+    }
+    let areas: Vec<PaneArea> = shown
+        .panes
+        .iter()
+        .zip(&shots)
+        .zip(bars)
+        .zip(&docks)
+        .map(|(((placed, shot), b), dock)| PaneArea {
+            rect: placed.rect,
+            more: ((shown.folded || shown.maxed) && b.is_some()).then(|| format!("{}/{n}", focus + 1)),
+            bar: b,
+            screen: Some(shot),
+            status: None,
+            focused: placed.pane == focus,
+            dock: *dock,
+        })
+        .collect();
+    let outline = p.outline.map(|o| match o {
+        Mv2Outline::Sep(at) => {
+            let edge = Edge { axis: Axis::X, index: 1 };
+            let moved = p.model.with_edge(area, p.min, edge, at).unwrap_or_else(|| p.model.clone());
+            let lines = moved.place(area, p.min).lines.into_iter().filter(|l| l.edge == edge).map(|l| l.sep).collect();
+            ui::Outline::Lines(lines)
+        }
+        Mv2Outline::Half(pane, d) => {
+            let r = shown.panes.iter().find(|x| x.pane == pane).map_or(area, |x| x.rect);
+            ui::Outline::Box(crate::panes::zone_rect(r, Zone::Half(d)))
+        }
+    });
+    let mut v = diff_view();
+    v.set_layout(crate::diffview::DiffLayoutPref::Auto, 100);
+    let main = &shots[0];
+    Compose {
+        cols: p.window,
+        rows: p.rows,
+        panel: p.sidebar.then(|| sidebar_panel(t, p.rows)),
+        panes: areas,
+        seps: shown.seps(),
+        outline,
+        diff: p.dock.then_some(&v),
+        ..compose(main, &t.palette)
+    }
+    .build()
+}
+
+fn mv2_plans() -> Vec<Mv2> {
+    use crate::panes::{Dir, Panes, Preset, Split};
+    let preset = |p: Preset, focus: usize| {
+        let mut m = Panes::default();
+        m.apply(p);
+        m.set_focus(focus);
+        m
+    };
+    let mut tee = preset(Preset::Columns(2), 1);
+    tee.split_focused(Split::Rows);
+    let mut max = preset(Preset::Grid, 1);
+    max.toggle_max();
+    vec![
+        Mv2 {
+            window: 250,
+            rows: 12,
+            min: 80,
+            sidebar: false,
+            model: preset(Preset::Columns(3), 1),
+            specs: vec![&LEFT, &RIGHT, &SINGLE],
+            outline: None,
+            dock: false,
+        },
+        Mv2 {
+            window: 170,
+            rows: 21,
+            min: 80,
+            sidebar: false,
+            model: preset(Preset::Grid, 3),
+            specs: vec![&LEFT, &RIGHT, &SINGLE, &WATCH],
+            outline: None,
+            dock: false,
+        },
+        Mv2 {
+            window: 170,
+            rows: 21,
+            min: 80,
+            sidebar: false,
+            model: tee,
+            specs: vec![&LEFT, &RIGHT, &SINGLE],
+            outline: None,
+            dock: false,
+        },
+        Mv2 {
+            window: 170,
+            rows: 12,
+            min: 80,
+            sidebar: false,
+            model: max,
+            specs: vec![&LEFT, &RIGHT, &SINGLE, &WATCH],
+            outline: None,
+            dock: false,
+        },
+        Mv2 {
+            window: 170,
+            rows: 12,
+            min: 40,
+            sidebar: false,
+            model: preset(Preset::Columns(2), 0),
+            specs: vec![&LEFT, &RIGHT],
+            outline: Some(Mv2Outline::Sep(170 * 60 / 100)),
+            dock: false,
+        },
+        Mv2 {
+            window: 170,
+            rows: 12,
+            min: 80,
+            sidebar: false,
+            model: preset(Preset::Columns(2), 0),
+            specs: vec![&LEFT, &RIGHT],
+            outline: Some(Mv2Outline::Half(1, Dir::Right)),
+            dock: false,
+        },
+        Mv2 {
+            window: 200,
+            rows: 21,
+            min: 80,
+            sidebar: false,
+            model: preset(Preset::Rows(2), 1),
+            specs: vec![&LEFT, &CLAUDE],
+            outline: None,
+            dock: true,
+        },
+    ]
+}
+
+pub(super) fn mv2_scenes() -> Vec<(&'static str, Snapshot)> {
+    let mut out = vec![];
+    let themes: Vec<Theme> =
+        std::iter::once(theme()).chain(MV2_THEMES.iter().map(|n| Theme::builtin(n).expect("built in"))).collect();
+    for (k, th) in themes.iter().enumerate() {
+        for (plan, names) in mv2_plans().iter().zip(MV2_NAMES) {
+            out.push((names[k], mv2_build(th, plan)));
+        }
+    }
+    out
+}
+
+#[test]
+fn the_mv2_scenes_have_their_sizes_joints_outlines_marks_and_dock() {
+    let scenes = mv2_scenes();
+    assert_eq!(scenes.len(), 21);
+    let mut names: Vec<&str> = scenes.iter().map(|(n, _)| *n).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), 21);
+    let get = |name: &str| &scenes.iter().find(|(n, _)| *n == name).expect("scene").1;
+    let at = |s: &Snapshot, x: u16, y: u16| s.cells[y as usize * s.cols as usize + x as usize].text.clone();
+    let row = |s: &Snapshot, y: u16| (0..s.cols).map(|x| at(s, x, y)).collect::<String>();
+    let three = get("panes-three");
+    assert_eq!((three.cols, three.rows), (250, 12));
+    assert_eq!((at(three, 82, 0), at(three, 166, 11)), ("│".to_string(), "│".to_string()));
+    let grid = get("panes-grid");
+    assert_eq!((grid.cols, grid.rows), (170, 21));
+    assert_eq!((at(grid, 84, 10), at(grid, 84, 9), at(grid, 83, 10)), ("┼".into(), "│".into(), "─".into()));
+    let tee = get("panes-tee");
+    assert_eq!((at(tee, 84, 10), at(tee, 84, 0), at(tee, 85, 10)), ("├".into(), "│".into(), "─".into()));
+    assert_ne!(at(tee, 83, 10), "─");
+    let max = get("panes-max");
+    assert_eq!((max.cols, max.rows), (170, 12));
+    assert!(row(max, 0).trim_end().ends_with("2/4"), "{}", row(max, 0));
+    assert!(!row(max, 5).contains('│'));
+    let sep = get("panes-drag-sep");
+    assert_eq!((at(sep, 102, 3), at(sep, 84, 3)), ("│".into(), "│".into()));
+    let fg = |s: &Snapshot, x: u16, y: u16| s.cells[y as usize * s.cols as usize + x as usize].fg;
+    assert_ne!(fg(sep, 102, 3), fg(sep, 84, 3), "the outline is in the normal grey, the separator dim");
+    let tab = get("panes-drag-tab");
+    assert_eq!(
+        (at(tab, 128, 0), at(tab, 169, 0), at(tab, 128, 11), at(tab, 169, 11)),
+        ("┌".into(), "┐".into(), "└".into(), "┘".into())
+    );
+    let dock = get("panes-dock");
+    assert_eq!((dock.cols, dock.rows), (200, 21));
+    let flag = |s: &Snapshot, x: u16, y: u16| {
+        s.cells[y as usize * s.cols as usize + x as usize].flags.has(CellFlags::HAETTY_UI)
+    };
+    assert!(flag(dock, 100, 12) && !flag(dock, 99, 12), "the dock starts at the pane's column 100");
+    assert!(row(dock, 12).starts_with("> Fix"), "{}", row(dock, 12));
+    assert!(dock.cursor.is_some_and(|c| c.y >= 11 && c.x < 100));
 }
