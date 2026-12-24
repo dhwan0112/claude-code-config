@@ -24,6 +24,17 @@ pub enum Action {
     ReopenClosedTab,
     DetachTab,
     MoveTabToNewWindow,
+    SplitRight,
+    SplitDown,
+    FocusPaneLeft,
+    FocusPaneRight,
+    FocusPaneUp,
+    FocusPaneDown,
+    MoveTabToPaneLeft,
+    MoveTabToPaneRight,
+    MoveTabToPaneUp,
+    MoveTabToPaneDown,
+    ClosePane,
     StopMessages,
     ReceiveMessages,
     StopMessagesFrom,
@@ -75,6 +86,17 @@ impl Action {
             Action::ReopenClosedTab => "reopen_closed_tab".into(),
             Action::DetachTab => "detach_tab".into(),
             Action::MoveTabToNewWindow => "move_tab_to_new_window".into(),
+            Action::SplitRight => "split_right".into(),
+            Action::SplitDown => "split_down".into(),
+            Action::FocusPaneLeft => "focus_pane_left".into(),
+            Action::FocusPaneRight => "focus_pane_right".into(),
+            Action::FocusPaneUp => "focus_pane_up".into(),
+            Action::FocusPaneDown => "focus_pane_down".into(),
+            Action::MoveTabToPaneLeft => "move_tab_to_pane_left".into(),
+            Action::MoveTabToPaneRight => "move_tab_to_pane_right".into(),
+            Action::MoveTabToPaneUp => "move_tab_to_pane_up".into(),
+            Action::MoveTabToPaneDown => "move_tab_to_pane_down".into(),
+            Action::ClosePane => "close_pane".into(),
             Action::StopMessages => "stop_messages".into(),
             Action::NoteCorrection => "note_correction".into(),
             Action::Lessons => "lessons".into(),
@@ -126,6 +148,17 @@ impl Action {
             Action::ReopenClosedTab => "Reopen a closed tab".into(),
             Action::DetachTab => "Detach tab (keeps running)".into(),
             Action::MoveTabToNewWindow => "Move tab to new window".into(),
+            Action::SplitRight => "Split pane right".into(),
+            Action::SplitDown => "Split pane down".into(),
+            Action::FocusPaneLeft => "Focus pane left".into(),
+            Action::FocusPaneRight => "Focus pane right".into(),
+            Action::FocusPaneUp => "Focus pane above".into(),
+            Action::FocusPaneDown => "Focus pane below".into(),
+            Action::MoveTabToPaneLeft => "Move tab to pane left".into(),
+            Action::MoveTabToPaneRight => "Move tab to pane right".into(),
+            Action::MoveTabToPaneUp => "Move tab to pane above".into(),
+            Action::MoveTabToPaneDown => "Move tab to pane below".into(),
+            Action::ClosePane => "Close pane".into(),
             Action::StopMessages => "Stop messages to this tab".into(),
             Action::NoteCorrection => "Note a correction".into(),
             Action::Lessons => "Lessons".into(),
@@ -175,6 +208,17 @@ impl Action {
             "reopen_closed_tab" => Action::ReopenClosedTab,
             "detach_tab" => Action::DetachTab,
             "move_tab_to_new_window" => Action::MoveTabToNewWindow,
+            "split_right" => Action::SplitRight,
+            "split_down" => Action::SplitDown,
+            "focus_pane_left" => Action::FocusPaneLeft,
+            "focus_pane_right" => Action::FocusPaneRight,
+            "focus_pane_up" => Action::FocusPaneUp,
+            "focus_pane_down" => Action::FocusPaneDown,
+            "move_tab_to_pane_left" => Action::MoveTabToPaneLeft,
+            "move_tab_to_pane_right" => Action::MoveTabToPaneRight,
+            "move_tab_to_pane_up" => Action::MoveTabToPaneUp,
+            "move_tab_to_pane_down" => Action::MoveTabToPaneDown,
+            "close_pane" => Action::ClosePane,
             "stop_messages" => Action::StopMessages,
             "note_correction" => Action::NoteCorrection,
             "lessons" => Action::Lessons,
@@ -227,6 +271,17 @@ impl Action {
             Action::ReopenClosedTab,
             Action::DetachTab,
             Action::MoveTabToNewWindow,
+            Action::SplitRight,
+            Action::SplitDown,
+            Action::FocusPaneLeft,
+            Action::FocusPaneRight,
+            Action::FocusPaneUp,
+            Action::FocusPaneDown,
+            Action::MoveTabToPaneLeft,
+            Action::MoveTabToPaneRight,
+            Action::MoveTabToPaneUp,
+            Action::MoveTabToPaneDown,
+            Action::ClosePane,
             Action::ToggleObserve,
         ];
         v.extend((1..=9).map(Action::GotoTab));
@@ -359,6 +414,17 @@ impl Default for Keymap {
         b("ctrl+shift+e", Action::FocusSidebar);
         b("ctrl+shift+g", Action::FocusDiff);
         b("ctrl+shift+r", Action::RenameTab);
+        b("ctrl+shift+\\", Action::SplitRight);
+        b("ctrl+shift+-", Action::SplitDown);
+        b("ctrl+shift+left", Action::FocusPaneLeft);
+        b("ctrl+shift+right", Action::FocusPaneRight);
+        b("ctrl+shift+up", Action::FocusPaneUp);
+        b("ctrl+shift+down", Action::FocusPaneDown);
+        b("ctrl+shift+alt+left", Action::MoveTabToPaneLeft);
+        b("ctrl+shift+alt+right", Action::MoveTabToPaneRight);
+        b("ctrl+shift+alt+up", Action::MoveTabToPaneUp);
+        b("ctrl+shift+alt+down", Action::MoveTabToPaneDown);
+        b("ctrl+shift+x", Action::ClosePane);
         b("ctrl+shift+n", Action::NoteCorrection);
         b("ctrl+shift+c", Action::Copy);
         b("ctrl+shift+v", Action::Paste);
@@ -448,6 +514,39 @@ mod tests {
         assert_eq!(k.action(&ch("ctrl+shift+1")), Some(Action::GotoTab(4)));
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
+        }
+    }
+
+    #[test]
+    fn pane_actions_have_unbound_default_chords() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            ("ctrl+shift+\\", Action::SplitRight, "split_right"),
+            ("ctrl+shift+-", Action::SplitDown, "split_down"),
+            ("ctrl+shift+left", Action::FocusPaneLeft, "focus_pane_left"),
+            ("ctrl+shift+right", Action::FocusPaneRight, "focus_pane_right"),
+            ("ctrl+shift+up", Action::FocusPaneUp, "focus_pane_up"),
+            ("ctrl+shift+down", Action::FocusPaneDown, "focus_pane_down"),
+            ("ctrl+shift+alt+left", Action::MoveTabToPaneLeft, "move_tab_to_pane_left"),
+            ("ctrl+shift+alt+right", Action::MoveTabToPaneRight, "move_tab_to_pane_right"),
+            ("ctrl+shift+alt+up", Action::MoveTabToPaneUp, "move_tab_to_pane_up"),
+            ("ctrl+shift+alt+down", Action::MoveTabToPaneDown, "move_tab_to_pane_down"),
+            ("ctrl+shift+x", Action::ClosePane, "close_pane"),
+        ];
+        let all = Action::all();
+        for (chord, action, name) in want {
+            assert_eq!(k.action(&ch(chord)), Some(action), "{chord}");
+            assert_eq!(action.name(), name);
+            assert_eq!(Action::parse(name), Some(action));
+            assert!(all.contains(&action), "{name} is in the palette");
+            assert_eq!(k.binds.iter().filter(|(c, _)| *c == ch(chord)).count(), 1, "{chord} bound once");
+            assert_eq!(k.chord_for(action), Some(&ch(chord)));
+        }
+        assert_eq!(ch("ctrl+shift+\\").to_string(), "Ctrl+Shift+\\");
+        let mut seen = std::collections::HashSet::new();
+        for (c, _) in &k.binds {
+            assert!(seen.insert(c.clone()), "duplicate default chord {c}");
         }
     }
 }

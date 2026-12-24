@@ -204,6 +204,11 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Paste | Ctrl+Shift+V, Shift+Insert, Paste key; Windows also Ctrl+V | `paste` |
 | Diff overlay (Claude Code tabs): last edit, `m` → vs HEAD → working tree | Ctrl+Shift+D | `diff_view` |
 | Rename tab | Ctrl+Shift+R | `rename_tab` |
+| Split pane right (one pane only: adds an empty pane after it and focuses it) | Ctrl+Shift+\ | `split_right` |
+| Split pane down | Ctrl+Shift+- | `split_down` |
+| Focus pane left / right / above / below | Ctrl+Shift+←, →, ↑, ↓ | `focus_pane_left`, `focus_pane_right`, `focus_pane_up`, `focus_pane_down` |
+| Move the pane's active tab to the pane left / right / above / below (the focus follows) | Ctrl+Shift+Alt+←, →, ↑, ↓ | `move_tab_to_pane_left`, `move_tab_to_pane_right`, `move_tab_to_pane_up`, `move_tab_to_pane_down` |
+| Close pane (only while split; its tabs go to the other pane) | Ctrl+Shift+X | `close_pane` |
 | Settings panel ([Settings](#settings)) | Ctrl+, | `settings` |
 | Updates ([Updates](#updates)) | — (palette) | `updates` |
 | Reopen a closed tab (last 20) | — (palette) | `reopen_closed_tab` |

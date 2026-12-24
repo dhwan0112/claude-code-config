@@ -54,6 +54,8 @@ mod app_inline;
 mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_panes.rs"]
+mod app_panes;
 #[path = "app_procs.rs"]
 mod app_procs;
 #[path = "app_query.rs"]
@@ -2013,6 +2015,17 @@ impl Win {
             }
             Action::DetachTab => self.detach_tab(),
             Action::MoveTabToNewWindow => self.move_tab_to_window(),
+            Action::SplitRight
+            | Action::SplitDown
+            | Action::FocusPaneLeft
+            | Action::FocusPaneRight
+            | Action::FocusPaneUp
+            | Action::FocusPaneDown
+            | Action::MoveTabToPaneLeft
+            | Action::MoveTabToPaneRight
+            | Action::MoveTabToPaneUp
+            | Action::MoveTabToPaneDown
+            | Action::ClosePane => self.pane_action(a),
             Action::StopMessages | Action::ReceiveMessages => {
                 let on = a == Action::ReceiveMessages;
                 let sid = self.tab().session.id.clone();
