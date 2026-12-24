@@ -47,6 +47,10 @@ size, it first reported another size (1424x714 px on the Windows PC), so the fir
 resized to that grid and back before its program had drawn. The first tabs now open after the window's first frame,
 as on Wayland (`windows/2026-12-24-wincheck`; the same change is on `windows/2026-12-25-mv1`).
 
+**Fixed on Windows: a dispatch mark or pending task could be lost** when two haetty processes wrote `dispatch.json`
+at the same moment: creating the lock file while the other writer deleted it gave "access denied", which ended the
+write instead of waiting for the lock (`windows/2026-12-24-wincheck`).
+
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
   (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a

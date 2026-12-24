@@ -97,3 +97,17 @@ opens its first tabs after the first frame, as Wayland does since A7), applied h
 MV1; the two branches carry the same lines of `app.rs` and `config.rs`. Checked with it: the config tests 25 passed,
 fmt and clippy clean; `daemon-crash.ps1` 4 passed, `daemon-kill-shells.ps1` 12 passed, `start-folder.ps1` 6 passed,
 `restore-cmd.ps1` (quiet) 15 passed, 0 failed each. Light gate on this tree: `GATE fail=0` (536 s).
+
+## The dispatch lock on Windows (found 2026-12-25; the test that failed once above)
+
+`dispatchstate::tests::two_writers_at_once_lose_nothing_and_a_stale_lock_is_broken` failed once in the full run of
+2026-12-24 and passed alone. Run 300 times while the light gate ran: 1 failure; three loops of 300 at once: 2, 1 and 2.
+A build that printed the error (scratch only, never committed) showed the cause each time: creating `dispatch.lock`
+with `create_new` while another writer deleted it returned `PermissionDenied` (raw error 5, "access denied"), not
+`AlreadyExists`; `lock` treated every other error as final, so that `commit_at` returned false and its change was lost.
+In use: two haetty processes (a window and `haetty hosts`, or two windows) writing `dispatch.json` at the same moment
+could drop a mark or a pending task.
+
+Fix: on Windows `PermissionDenied` counts as busy like `AlreadyExists` (`held_while_deleted`, with a unit test), so
+the writer waits and tries again within `LOCK_TRIES`. Checked: the same three loops of 300 at once, 0, 0 and 0
+failures; `cargo test -p haetty-gui -- dispatch` 44 passed, 0 failed; fmt and clippy clean. Light gate: `GATE fail=0` (532 s).

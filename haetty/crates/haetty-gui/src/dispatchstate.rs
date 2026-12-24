@@ -230,6 +230,10 @@ impl Drop for Lock {
     }
 }
 
+fn held_while_deleted(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied
+}
+
 fn lock(path: &Path) -> Option<Lock> {
     let lock_path = path.with_extension("lock");
     if let Some(d) = path.parent() {
@@ -238,7 +242,7 @@ fn lock(path: &Path) -> Option<Lock> {
     for _ in 0..LOCK_TRIES {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock_path) {
             Ok(_) => return Some(Lock(lock_path)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists || held_while_deleted(&e) => {
                 let age = std::fs::metadata(&lock_path)
                     .and_then(|m| m.modified())
                     .ok()
@@ -498,6 +502,14 @@ mod tests {
         assert!(after.mark_text("dirac").is_some(), "a mark set meanwhile is not lost");
         assert_eq!(after.hosts["pauli"].pending.len(), 1);
         haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_lock_file_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(held_while_deleted(&Error::from(ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&Error::from(ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&Error::from(ErrorKind::AlreadyExists)));
     }
 
     #[test]
