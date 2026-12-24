@@ -1,15 +1,15 @@
 # 20. Other devices' sessions over the tailnet, panes in a window, several windows (design only)
 
-**Status: design only, nothing decided** (2026-12-24). The person's words, 2026-12-24 13:04 KST, relayed from another
+**Status: decided 2026-12-24 14:15 KST, "전부 권고대로" (all as recommended): §20.8, record [history/2026-12-24-design20-decisions.md](../history/2026-12-24-design20-decisions.md); stages in STAGES "PV". Nothing built yet.** Written 2026-12-24. The person's words, 2026-12-24 13:04 KST, relayed from another
 session: "내가 haetty를 윈도우에서 띄우고 같은 테일스케일 내의 다른 해티 세션들도 볼 수 있게 (인증코드로 연동? 같은 네트워크면
 바로?) 멀티세션뷰는 서브라임 텍스트 멀티뷰같이" (I start haetty on Windows and can also see the other haetty sessions on
 the same Tailscale; pairing by a code, or at once when it is the same network?; the multi-session view like Sublime
 Text's multi-view). Added the same day: "여러 창 띄울 수 있게 하는 방향도" (also the direction of opening several
 windows), meant as several haetty windows next to the panes of one window.
 
-Also relayed in the brief, not yet written in any record of this repository: the first step of the panes is already
-approved as "two panes, saved in tab sets, one pane when the window is narrow" (§20.6, stage MV1), and the person's
-font is always the IBM Plex family (§20.2 F8). §20.8 asks for both to be recorded.
+The first step of the panes was approved at 13:00 KST as "two panes, saved in tab sets, one pane when the window is
+narrow" ("1~3번 권고대로", stage MV1), and the font is always the IBM Plex family ("폰트는 항상 ibm plex계열로"); both
+are recorded in the decisions record above (Q14, Q15).
 
 This is a document only: no code, protocol, setting, test or reference frame changed. Every new screen element is a
 DESIGN §2 change, and the role and input changes touch protected areas, so nothing here is built before the person
@@ -56,7 +56,12 @@ a real tailnet.
   ("An observe-only client gets observable sessions only") says Attach should too. So an observer, also one over
   the tailnet in `tailnet-listen = observe`, which sees a non-observable session only as its id in the reduced list,
   can still attach that id and get its screen frames. `roles.rs` is a protected area: not changed here; a small
-  stage TV0 (§20.6) with a test in `tests/observe.rs` and `tests/tailnet.rs` is proposed.
+  stage TV0 (§20.6) with a test in `tests/observe.rs` and `tests/tailnet.rs` is proposed. Found when TV0 was
+  written: a **local** Observe client attaching any session is relied on (`haetty status --screen ID`, `cli.rs:70-95`,
+  "for scripts and tests", used by `scripts/e2e/remote.sh`, `ssh.sh`, `regression.sh`, `connections.sh`, `tailnet.sh`
+  and Windows twins). A local client runs as the same OS user and could connect as Control, so the gap is a boundary
+  only for a **remote** observer (`Via::is_remote`: a bridge or the tailnet), the same condition as the reduced
+  `ListSessions`. TV0 closes it there.
 - **F2. Closing a window ends every session it shows, remote ones too.** `close_window` (`app.rs:3677-3686`) runs
   `close_tab` for every tab, which sends `Close` and then `Detach` (`app.rs:1492-1515`), also through a link to a
   remote daemon and for a session another window also attaches. Ctrl+Shift+W on a remote tab does the same. For the
@@ -280,7 +285,7 @@ Needed only for the Windows PC as a listener (F10):
 
 | Change | Protected / §2 | Protocol |
 |---|---|---|
-| TV0: `Attach`/`NextFrame` of an Observe client limited to observable sessions | IPC role checks (`roles.rs`) | none (behaviour) |
+| TV0: `Attach` of a remote Observe client limited to observable sessions | IPC role checks (`roles.rs`) | none (behaviour) |
 | `Role::View`, its row in `Daemon::message`, its refusal of every input in `Daemon::input` | IPC role checks; the permission-prompt path (View can never answer) | new role value, protocol 33 |
 | Allow entries with a right and a `StableID` pin; `Refused: view only`; `deny` closing live connections | the new listener boundary (TS-3's area) | the refusal text only |
 | Discovery on screen open (§20.3.3 (iii)); Fleet and session browser opening tailnet links | design/14 §14.14.5 and design/16 §16.3 rules | none |
@@ -478,7 +483,7 @@ the gate; each new screen element comes with its reference frames in the approve
 
 | Stage | Scope | Protocol | Protected / §2 | Size | Tests | Risks |
 |---|---|---|---|---|---|---|
-| **TV0** | Observe's `Attach`/`NextFrame` limited to observable sessions (F1) | none | `roles.rs` | ~40 | `tests/observe.rs`, `tests/tailnet.rs`: an observer attaching a non-observable session is denied, an observable one still streams | a tool that relied on the gap (none known: `haetty screen` uses `GetScreen`) |
+| **TV0** | a remote Observe client's `Attach` limited to observable sessions, and its frames stopped when observing is turned off (F1; local observers unchanged) | none | `roles.rs` | ~40 | `tests/observe.rs`, `tests/tailnet.rs`: an observer attaching a non-observable session is denied, an observable one still streams | a tool that relied on the gap (none known: `haetty screen` uses `GetScreen`) |
 | **MV1** (approved first step, as relayed) | the layout model, two panes as columns or rows, focus, move a tab to the other pane, close a pane, the narrow rule, the sidebar rule, tab-set columns, per-pane hit-tests | none | DESIGN §2, frames `panes-two`, `panes-rows`, `panes-narrow`, `panes-empty`, in three themes | ~1800 | Xvfb e2e: one `Resize` per person's act and none on events (the resize log); keys reach only the focused pane; a permission question in the other pane gets no key; an old tab set loads as one pane and a new one in an old reader as one pane; idle CPU ~0 %; latency unchanged | hit-test regressions (selection, inline diff, links); Claude Code redraws on every split |
 | **TV1** | tailnet devices in Fleet and the session browser (known devices, (ii)); open a session from Fleet in a tab or pane; close = detach for another device's session; `End session on HOST` | none | §16.3's rule, DESIGN §2 rows and lines | ~700 | two instances over the fake LocalAPI: the device's rows, Enter opens, closing detaches (the session still runs), a refused device's line, `as of` after a drop, no ssh started | F2's behaviour change surprises the person once (the hint names it) |
 | **TV2** | `Role::View`, allow entries with a right and a `StableID` pin, `haetty tailnet allow/deny/list`, the tailnet-setup step, `view` marks and lines, F6 | 33 | IPC role checks, permission path (View never answers), DESIGN §2 | ~1200 | View can list and watch every session and every input message is denied (unit and `tests/tailnet.rs`); a renamed node with the old name is refused; `deny` closes the live link; bare entries keep `input`; a `Refused` of protocol 32 is decoded | a rule that matches `Role::Control` directly and misses View (a test that walks every `ClientMsg`) |
@@ -490,7 +495,7 @@ the gate; each new screen element comes with its reference frames in the approve
 
 ### 20.6.1 The order proposed for STAGES
 
-A new bundle after the person's order of today (HANDOFF "Next session", G1 done, G2–G5 open), here called **PV**:
+A new bundle **PV**, after G2 and before G3 (the person, Q13):
 
 1. **TV0** (small, protected, independent; may run beside any stage).
 2. **MV1**: the approved first step; no protocol, no network, gives the person two machines side by side at once
@@ -500,6 +505,7 @@ A new bundle after the person's order of today (HANDOFF "Next session", G1 done,
 5. **MW1**: several windows that come back as they were.
 6. **MV2**, **TV3**, **MW2**: in that order, each on the person's word after using the one before.
 7. **TS-W**: on the Windows PC whenever it runs PW work; it does not block 1–6 (F10).
+8. **FP** (Q14, added with the decisions): `font-family` defaults to IBM Plex Mono; beside MV1, not before it.
 
 Releases: MV1 and TV1 fit a patch or minor of protocol 32; TV2 and MW2 change the protocol (minor). Each candidate
 check as OPERATING says.
@@ -514,6 +520,13 @@ check as OPERATING says.
 - Positions on Wayland.
 
 ## 20.8 For the person to decide
+
+**Decided 2026-12-24 14:15 KST: "전부 권고대로"** (all as recommended), each answer as in the list below, with the
+person's own words for Q1 ((B)), Q5 (close = detach), Q11 (TV0 approved), Q13 (after G2, before G3, the order of
+§20.6.1), Q14 ("폰트는 항상 ibm plex계열로": IBM Plex Mono as the default, today's fallback list when it is missing; changed
+reference frames shown before and after and approved separately) and Q15 (approved at 13:00 KST: "1~3번 권고대로").
+Record: [history/2026-12-24-design20-decisions.md](../history/2026-12-24-design20-decisions.md). The list stays as it was
+asked.
 
 1. **Q1 Pairing:** (B) the same-account rule with graded, pinned allow entries and the `allow`/`deny` commands
    (recommended), or (A) a pairing code with a stored secret (then waiting item 23 first). Follows: (B) → TV2 as

@@ -1448,6 +1448,53 @@ built form needs a sentence of §2 changed, propose it and stop. Tests: `scripts
 (the command shown equals the one run; no `-L` anywhere else in `hosts.rs`; the existing test that allows only `-t`
 stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
 
+## PV. Other devices' sessions, panes, several windows: TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2 (the person's decisions of 2026-12-24)
+
+The person's words are in [history/2026-12-24-design20-decisions.md](history/2026-12-24-design20-decisions.md) ("전부
+권고대로", 14:15 KST; MV1's scope "1~3번 권고대로", 13:00 KST). Design: [design/20](design/20-tailnet-sessions-panes-windows.md),
+whose §20.6 holds each stage's scope, size, tests and risks. PQ's common rules apply to each stage.
+
+**Order** (HANDOFF "Next session"): after G2, before G3. TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2. Beside them:
+FP (the font, any time, not before MV1) and TS-W (the Windows listener branch, on the Windows PC). MV2, TV3 and MW2
+start on the person's word after using the stage before.
+
+**Approved for every PV stage:** the choices of design/20 §20.8 (Q1–Q15). **Not approved by them:** a stage's DESIGN §2
+sentences and new reference frames (except MV1's, within Q15's scope), any change of an existing reference frame (shown
+before and after, Q14's rule), and any protected-area or protocol change other than TV0's. Each stage proposes these
+when it starts and stops for the person's approval.
+
+### TV0. Remote observers attach only observable sessions (protected area; the person's Q11, 2026-12-24)
+
+Scope
+- design/20 F1: an Observe client through a bridge or the tailnet (`Via::is_remote`) that sends `Attach` for a session
+  that is not observable gets `Denied` ("not observable"), as `GetScreen`, `GetClaude`, `GetRows` and the others do;
+  an observable session still streams. A local Observe client is unchanged (`haetty status --screen` and the e2e
+  scripts rely on it; it runs as the same OS user).
+- When the person turns observing off for a session, the remote observers attached to it stop getting its frames.
+- In `crates/haetty-daemon/src/roles.rs` (protected: a commit of its own whose message carries "protected area,
+  approved (the person, 2026-12-24: Q11, …)") and, for the second point, `set_observable` in `lib.rs`.
+- No protocol change (an existing reply, `Denied`), no new message, no change to any other role rule. If the fix needs
+  more than this, stop and ask.
+
+Tests: a regression test through a bridge (`--observe`) and through the tailnet (`tailnet-listen = observe`, the fake
+LocalAPI): a non-observable session is denied and sends no frame; an observable one streams; turning observing off
+stops the frames; a local observer still attaches. Layers 1 and 2, the touched test files, the gate and check-range
+before the merge. The merge waits for G2 on `main`, then the checks run again on the newest `main`.
+
+### MV1. Two panes (point 1; the person's Q15, 2026-12-24)
+
+Content: design/20 §20.4 for two panes (columns or rows), focus, moving a tab to the other pane, closing a pane, the
+narrow rule (`pane-min-cols = 80`; the sidebar undocks first), tab-set columns, per-pane hit-tests, the keys of
+§20.4.3 marked MV1. Approved: that scope and its new frames (`panes-two`, `panes-rows`, `panes-narrow`, `panes-empty`);
+the DESIGN §2 sentences are written first and shown with the frames in the approved commit. Tests and risks: §20.6.
+
+### TV1, TV2, MW1, MV2, TV3, MW2, FP, TS-W
+
+Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2 (protocol 33) and MW2 (protocol 34, or
+with TV2's) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
+for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
+every Linux reference frame changes: the before and after frames go to the person first.
+
 ## PW. Windows catch-up (last)
 
 After all other stages. Inputs: the branches `checks/windows-2026-11-17` (its record's "For kramers": the fixes
