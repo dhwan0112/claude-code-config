@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{endpoint, spec, TestDaemon};
-use haetty_core::{MouseAction, MouseButton, MouseInput};
+use haetty_core::{KeyInput, MouseAction, MouseButton, MouseInput, SessionEvent};
 use haetty_proto::paths::Endpoint;
 use haetty_proto::transport::Stream;
 use haetty_proto::wire::{
@@ -1052,4 +1052,118 @@ fn a_control_client_over_the_tailnet_types_answers_creates_resizes_and_closes() 
     assert!(ids(&rig.local()).contains(&id), "and only that one");
     assert!(rig.refusals().is_empty(), "{:?}", rig.refusals());
     assert!(!rig.log().contains("denied "), "no message was denied:\n{}", rig.log());
+}
+
+struct Lane {
+    name: &'static str,
+    client: Client,
+    id: String,
+    session: haetty_proto::RemoteSession,
+    times: Vec<Duration>,
+}
+
+fn lane(name: &'static str, client: Client) -> Lane {
+    let mut sp = spec("cat", &[]);
+    sp.size = haetty_proto::wire::Grid { cols: 120, rows: 36, cell_width: 9, cell_height: 18 };
+    let id = client.create(sp).unwrap();
+    let session = client.attach(&id, None).unwrap();
+    Lane { name, client, id, session, times: vec![] }
+}
+
+fn cursor_of(l: &Lane) -> Option<(u16, u16)> {
+    l.session.handle.snapshot().and_then(|sn| sn.cursor.map(|c| (c.x, c.y)))
+}
+
+fn settle(l: &Lane) {
+    let end = Instant::now() + Duration::from_millis(300);
+    while Instant::now() < end {
+        if let Ok(SessionEvent::Wakeup) = l.session.events.recv_timeout(Duration::from_millis(50)) {
+            l.session.handle.snapshot();
+        }
+    }
+}
+
+fn one_key(l: &mut Lane, i: usize, keep: bool) {
+    let before = cursor_of(l);
+    let ch = (b'a' + (i % 26) as u8) as char;
+    let t0 = Instant::now();
+    l.session.handle.key(Origin::Human, KeyInput::parse(&ch.to_string()).unwrap());
+    loop {
+        match l.session.events.recv_timeout(Duration::from_secs(5)) {
+            Ok(SessionEvent::Wakeup) if cursor_of(l) != before => {
+                if keep {
+                    l.times.push(t0.elapsed());
+                }
+                return;
+            }
+            Ok(_) => {}
+            Err(_) => panic!("{}: no echo for key {i}", l.name),
+        }
+    }
+}
+
+fn percentile(sorted: &[Duration], p: usize) -> f64 {
+    let at = (sorted.len() * p / 100).min(sorted.len() - 1);
+    sorted[at].as_secs_f64() * 1000.0
+}
+
+#[test]
+#[ignore = "measurement, about 10 s: cargo test -p haetty-gui --test tailnet input_latency -- --ignored --nocapture"]
+fn input_latency_local_socket_tailnet_and_bridge() {
+    let samples: usize = std::env::var("HAETTY_TEST_LATENCY_SAMPLES").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+    let warmup = 50usize;
+    let rig = start(Plan::new("ts-latency"));
+    rig.listening();
+    let (bridge_stream, bridge_thread) = {
+        let (client_r, bridge_w) = std::io::pipe().unwrap();
+        let (bridge_r, client_w) = std::io::pipe().unwrap();
+        let ep = rig.ep.clone();
+        let env = vec![("PATH".to_string(), std::env::var("PATH").unwrap_or_default())];
+        let t = std::thread::spawn(move || haetty_proto::bridge::serve(bridge_r, bridge_w, &ep, false, env, false));
+        (Stream::pipes(client_r, client_w), t)
+    };
+    let bridge = Client::over(bridge_stream, Role::Control, "latency-bridge").unwrap();
+    let mut lanes = vec![
+        lane("local socket", rig.local()),
+        lane("tailnet tcp (loopback)", {
+            let tcp = rig.dial("127.0.0.3");
+            tcp.set_nodelay(true).unwrap();
+            Client::over(Stream::tcp(tcp).unwrap(), Role::Control, "latency-tailnet").unwrap()
+        }),
+        lane("bridge (in-process pipes)", bridge),
+    ];
+    for l in &lanes {
+        settle(l);
+    }
+    for i in 0..warmup + samples {
+        for l in lanes.iter_mut() {
+            one_key(l, i, i >= warmup);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if i % 100 == 99 {
+            for l in lanes.iter() {
+                l.session.handle.key(Origin::Human, KeyInput::parse("Enter").unwrap());
+                settle(l);
+            }
+        }
+    }
+    println!("key -> frame with the echoed character, cat in 120x36, {samples} samples after {warmup} warmup");
+    println!("{:<28} {:>8} {:>8} {:>8} {:>8}", "path", "p50 ms", "p95 ms", "p99 ms", "max ms");
+    for l in lanes.iter_mut() {
+        l.times.sort();
+        let t = &l.times;
+        println!(
+            "{:<28} {:>8.2} {:>8.2} {:>8.2} {:>8.2}",
+            l.name,
+            percentile(t, 50),
+            percentile(t, 95),
+            percentile(t, 99),
+            t[t.len() - 1].as_secs_f64() * 1000.0
+        );
+    }
+    for l in &lanes {
+        let _ = l.client.close(&l.id);
+    }
+    drop(lanes);
+    let _ = bridge_thread;
 }

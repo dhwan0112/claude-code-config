@@ -1433,6 +1433,13 @@ Shell integration (DESIGN.md §13.8, stage PI): a zsh or bash shell tab keeps th
 
 Unix only. Stage TS: the daemon on the tailnet (design/14 §14.14.7). A real `haetty daemon` (dev instance in a test run folder, settings in a config file there) listens on 127.0.0.2; a fake LocalAPI (a Unix socket answering `status` and `whois` from fixtures chosen by the peer's address) stands for tailscaled; each client binds a source address of its own (127.0.0.3 and on), so one address is one kind of peer. Never a real tailscaled.
 
+Measurement, ignored in a normal run: `input_latency_local_socket_tailnet_and_bridge` starts three Control clients on the
+rig's daemon (the local socket, a TCP connection from `127.0.0.3` with `TCP_NODELAY` as `tsway` sets it, an in-process
+`haetty_proto::bridge::serve` over pipes), each with its own `cat` session of 120x36. It sends one key to each path in turn,
+timing from the send to the first wake-up whose snapshot has a moved cursor, 50 warm-up keys and then
+`HAETTY_TEST_LATENCY_SAMPLES` (default 200) samples, and prints p50, p95, p99 and max per path. No threshold; run it as
+`cargo test -p haetty-gui --test tailnet input_latency -- --ignored --nocapture`.
+
 ### `crates/haetty-gui/tests/tailnet_setup.rs`
 
 Unix only. `haetty remote tailnet-setup` (stage TS, decision 33d): shows the unit and the commands and runs them only on a bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked; the home is the test's own.
