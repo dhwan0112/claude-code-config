@@ -67,11 +67,11 @@ The pass and fail counts of the Windows e2e scripts, dot-sourced by `lib.ps1` (a
 
 ### `scripts/e2e/windows/daemon-crash.ps1`
 
-The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
+The daemon dies (`Stop-Process` by its own PID, never by name); its sessions' programs must not stay behind, and the GUI keeps its window and tab set. Takes `-Exe`. The window opens on a desktop of its own (`quiet.ps1`), never the one in use; the script sends no key or pointer input. Isolation: `test-guard.ps1` run directory, dev instance. Counts as a heavy job (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together (`tools/heavy.ps1`). Each session's program and everything under it (powershell, conhost/OpenConsole) must be gone.
 
 ### `scripts/e2e/windows/daemon-kill-shells.ps1`
 
-What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemon-kill-shells.sh`; defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a Windows PowerShell tab and a Git Bash tab, opened from a saved tab set; no key or pointer input, so the window needs no focus. Two rounds, each with a daemon of its own:
+What a killed daemon leaves of its shell tabs (counterpart of `scripts/e2e/daemon-kill-shells.sh`; defect of 2026-12-02, "a killed daemon leaves a Git Bash tab's bash"). One haetty window with a cmd tab, a Windows PowerShell tab and a Git Bash tab, opened from a saved tab set on a desktop of its own (`quiet.ps1`), never the one in use; no key or pointer input, so the window needs no focus. Two rounds, each with a daemon of its own:
 
 1. Every tab starts a background program and `claude` (the tab's PATH resolves it to the claude proxy); the fake real claude (a console program in the run directory) notes `HAETTY_PROXIED`, starts a child and waits. The daemon is ended by PID; shells, background programs, proxies, fake claudes, their children and console hosts must all be gone within 10 s, and the window stays.
 2. Every tab starts one background program after the other (300 each) and the daemon is ended in the middle: none of those programs and no console host may run 8 s later. A build without the job of haetty-pty's Windows backend fails here: the closing console misses a program that is just starting.
@@ -274,6 +274,10 @@ pwsh -NoProfile -File scripts\e2e\windows\proxy-tab.ps1 -Exe <release haetty.exe
 ### `scripts/e2e/windows/proxy.ps1`
 
 The claude proxy (stage PH, H1; written, not run on Windows yet per its header). Takes `-Exe`. A proxy folder with `claude.cmd` as the daemon writes it (`"<haetty.exe>" claude-proxy %*`), a fake real `claude.cmd` that records its arguments, and the environment a shell tab gets. Checks what needs no terminal: the real claude runs with the same arguments and its exit code comes back; `-p` passes unchanged; a missing real claude gives exit 127 and one line; cmd and PowerShell both find `claude.cmd` first. The injected `--settings` needs a terminal (stdout): a person check (§6.1, "Windows proxy"). Isolation: `test-guard.ps1` run directory. PATH is only the proxy folder, the fake real claude and Windows' own folders: with the person's PATH behind them, "no real claude" found the installed Claude Code and started it (stage W1, 2026-11-17).
+
+### `scripts/e2e/windows/quiet.ps1`
+
+Dot-sourced by `lib.ps1`, `daemon-crash.ps1` and `daemon-kill-shells.ps1`. `Start-Quiet WORDS CWD` starts a program (WORDS: the program, then its arguments) on the desktop `haetty-e2e-quiet-PID` of window station `WinSta0` (`QuietDesk`: `CreateDesktopW` once per script, `CreateProcessW` with `lpDesktop`) and returns its process. A window there never takes the foreground of the desktop in use and gets no input from it; its process has no `MainWindowHandle` for the caller, so callers wait by time or by `status --json`, not for the window handle. `Quiet-Line` quotes each word that is empty or holds a space or a quote.
 
 ### `scripts/e2e/windows/real-claude-check.ps1`
 
@@ -703,6 +707,6 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File start-folder.ps1 -E
   wins over a shortcut-like start; a restored tab opens in its own folder.
 
 Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `Open-Gui` start the window on the
-desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
+desktop `haetty-e2e-quiet-PID` (`Start-Quiet` of `quiet.ps1`), `Require-Idle` does not wait for an idle desktop, and
 `Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
 way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.

@@ -26,6 +26,7 @@ $NoGuard = [ordered]@{
     "scripts\e2e\windows\soak-verdict.ps1" = "reads a soak's samples; it starts nothing"
     "scripts\e2e\windows\test-idle.ps1" = "idle.ps1's self-test; it starts no haetty"
     "scripts\e2e\windows\test-soak-verdict.ps1" = "soak-verdict.ps1's self-test; it starts no haetty"
+    "scripts\e2e\windows\quiet.ps1" = "Start-Quiet, dot-sourced by lib.ps1, daemon-crash.ps1 and daemon-kill-shells.ps1, which guard before they start a window; it starts only what its caller gives"
     "scripts\e2e\windows\real-claude.ps1" = "functions dot-sourced by real-claude-check.ps1 after New-HaettyRun"
     "scripts\e2e\windows\sshd.ps1" = "the test sshd, dot-sourced by scripts that guard; Test-TestSshdLogin refuses a login whose Claude Code folder is outside the fixture"
     "scripts\test-guard.ps1" = "defines the guard; Stop-HaettyDaemon runs in scripts that called it"

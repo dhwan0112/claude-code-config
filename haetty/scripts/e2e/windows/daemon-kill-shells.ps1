@@ -6,6 +6,7 @@ if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-
 Enter-HaettyHeavy "daemon-kill-shells.ps1"
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
+. (Join-Path $PSScriptRoot "quiet.ps1")
 $Exe = (Resolve-Path -LiteralPath $Exe).ProviderPath
 if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Exe) "haetty-headless.exe"))) { Write-Host "daemon-kill-shells.ps1: no haetty-headless.exe beside $Exe (no claude proxy without it)"; exit 2 }
 $git = Join-Path $env:HAETTY_REAL_PROGRAMFILES "Git"
@@ -72,7 +73,7 @@ function Open-Round([string]$tag, [object[]]$tabs) {
     $rest = @($tabs | Select-Object -Skip 1 | ForEach-Object { Tab-Line $_.name $_.program $_.args })
     [IO.File]::WriteAllText("$state\tabs\last.tsv", (($rest -join "`n") + "`n"))
     $first = $tabs[0]
-    $gui = Start-Process -FilePath $Exe -ArgumentList (@("--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) -WorkingDirectory $w -PassThru
+    $gui = Start-Quiet (@($Exe, "--cols", "100", "--rows", "24", "--start-folder", "launch", $first.program) + $first.args) $w
     $st = $null
     for ($i = 0; $i -lt 80; $i++) {
         Start-Sleep -Milliseconds 250

@@ -6,6 +6,7 @@ if (-not (Get-Command Enter-HaettyHeavy -ErrorAction SilentlyContinue)) { Write-
 Enter-HaettyHeavy "daemon-crash.ps1 $args"
 $run = Initialize-HaettyGuard -Name HAETTY_TEST_TMP
 Set-HaettyClaudeGuard
+. (Join-Path $PSScriptRoot "quiet.ps1")
 $w = Join-Path $run "crash"; Assert-HaettyPath $w
 foreach ($d in "$w", "$w\state\tabs", "$w\cfg") { New-Item -ItemType Directory -Force $d | Out-Null }
 $env:HAETTY_INSTANCE = "dev"; $env:HAETTY_SOCKET = "\\.\pipe\haetty-crash-$PID"
@@ -13,7 +14,7 @@ $env:HAETTY_STATE_DIR = "$w\state"; $env:HAETTY_CONFIG_DIR = "$w\cfg"; $env:HAET
 $ps = (Get-Command powershell.exe).Source
 $line = "tab2`t$($w -replace '\\', '\\')`t$($ps -replace '\\', '\\')`t" + ((@("-NoLogo", "-NoProfile", "-Command", "Start-Sleep 600") | ForEach-Object { $_ }) -join [char]0x1f) + "`t`t0`t0"
 [IO.File]::WriteAllText("$w\state\tabs\last.tsv", "$line`n")
-$gui = Start-Process -FilePath $Exe -ArgumentList @("--cols", "90", "--rows", "20", "--start-folder", "launch", $ps, "-NoLogo", "-NoProfile", "-Command", "Start-Sleep 600") -WorkingDirectory $w -PassThru
+$gui = Start-Quiet @($Exe, "--cols", "90", "--rows", "20", "--start-folder", "launch", $ps, "-NoLogo", "-NoProfile", "-Command", "Start-Sleep 600") $w
 Start-Sleep 6
 $st = cmd /c "`"$Exe`" status --json" | Out-String | ConvertFrom-Json
 $dp = $st.daemon_pid; $pids = @($st.sessions | ForEach-Object { $_.pid })
