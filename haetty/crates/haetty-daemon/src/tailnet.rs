@@ -32,10 +32,24 @@ impl Default for Settings {
     }
 }
 
+pub fn split_entry(entry: &str) -> (&str, Option<&str>) {
+    match entry.split_once('=') {
+        Some((name, id)) => (name, Some(id)),
+        None => (entry, None),
+    }
+}
+
 pub fn parse_allow(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .split(|c: char| c == ',' || c.is_whitespace())
-        .map(|n| n.trim().trim_end_matches('.').to_lowercase())
+        .map(str::trim)
+        .filter_map(|word| match split_entry(word) {
+            (name, None) => Some(name.trim_end_matches('.').to_lowercase()),
+            (name, Some(id)) if !name.is_empty() && !id.is_empty() && !id.contains('=') => {
+                Some(format!("{}={id}", name.trim_end_matches('.').to_lowercase()))
+            }
+            _ => None,
+        })
         .filter(|n| !n.is_empty())
         .collect();
     v.sort();
@@ -226,6 +240,22 @@ mod tests {
             ["dirac", "kramers.tail1.ts.net", "pauli"]
         );
         assert!(parse_allow(" , ").is_empty());
+    }
+
+    #[test]
+    fn an_entry_may_carry_the_stable_id_after_an_equals_sign_which_keeps_its_case() {
+        assert_eq!(
+            parse_allow("Pauli.=nAbC123CNTRL, dirac kramers=nK1CNTRL"),
+            ["dirac", "kramers=nK1CNTRL", "pauli=nAbC123CNTRL"]
+        );
+        assert_eq!(split_entry("pauli=nAbC"), ("pauli", Some("nAbC")));
+        assert_eq!(split_entry("pauli"), ("pauli", None));
+    }
+
+    #[test]
+    fn a_malformed_pin_is_dropped_so_it_never_admits_by_name_alone() {
+        assert_eq!(parse_allow("pauli=, =nAbC, a=b=c, dirac"), ["dirac"]);
+        assert_eq!(parse_allow("pauli=nA, pauli"), ["pauli", "pauli=nA"]);
     }
 
     #[test]

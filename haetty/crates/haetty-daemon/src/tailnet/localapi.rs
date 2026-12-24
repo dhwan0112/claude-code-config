@@ -43,6 +43,7 @@ pub struct Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Whois {
     pub name: String,
+    pub stable_id: String,
     pub tagged: bool,
     pub sharer: u64,
     pub user: u64,
@@ -111,6 +112,7 @@ impl Whois {
         let name = node.get("Name").and_then(Json::str).ok_or_else(|| bad("no Node.Name"))?;
         Ok(Whois {
             name: name.trim_end_matches('.').to_lowercase(),
+            stable_id: node.get("StableID").and_then(Json::str).unwrap_or_default().to_string(),
             tagged: non_empty_list(node.get("Tags"))?,
             sharer: id(node.get("Sharer"))?,
             user: id(node.get("User"))?,
@@ -260,7 +262,7 @@ mod tests {
 
     const STATUS: &str = r#"{"Version":"1.2","TUN":true,"BackendState":"Running","TailscaleIPs":["100.64.0.1","fd7a:115c:a1e0::1"],
         "Self":{"ID":"n1","UserID":1234567890123,"TailscaleIPs":["100.64.0.1","fd7a:115c:a1e0::1"],"Tags":null,"HostName":"kramers"}}"#;
-    const WHOIS: &str = r#"{"Node":{"ID":5,"Name":"Pauli.Tail1.ts.net.","User":1234567890123,"Tags":null,"Addresses":["100.64.0.2/32"]},
+    const WHOIS: &str = r#"{"Node":{"ID":5,"StableID":"nPauliCNTRL","Name":"Pauli.Tail1.ts.net.","User":1234567890123,"Tags":null,"Addresses":["100.64.0.2/32"]},
         "UserProfile":{"ID":1234567890123,"LoginName":"someone@example.com","DisplayName":"Someone"},"CapMap":{}}"#;
 
     #[test]
@@ -272,6 +274,9 @@ mod tests {
         assert_eq!(s.self_ips.len(), 2);
         let w = Whois::parse(WHOIS).unwrap();
         assert_eq!((w.name.as_str(), w.short_name()), ("pauli.tail1.ts.net", "pauli"));
+        assert_eq!(w.stable_id, "nPauliCNTRL", "the StableID keeps its case");
+        let without = WHOIS.replace(r#""StableID":"nPauliCNTRL","#, "");
+        assert_eq!(Whois::parse(&without).unwrap().stable_id, "", "no StableID reads as empty");
         assert_eq!((w.tagged, w.sharer, w.user, w.profile), (false, 0, 1234567890123, 1234567890123));
         let tagged = WHOIS.replace(r#""Tags":null"#, r#""Tags":["tag:server"]"#);
         assert!(Whois::parse(&tagged).unwrap().tagged);
