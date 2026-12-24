@@ -60,6 +60,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Waits for: the Windows PC to run the record's list (`history/2026-12-18-windows-tailnet.md` on the branch) and to
      confirm the two pipe assumptions (the pipe needs no token; only an administrator can make it). The branch merges
      after that, not before. Then this item goes into the stage's record.
+   - Also: stage TV4 (Linux works the Windows PC's sessions, later, not started) waits for the same run
+     (`history/2026-12-25-tv4-plan.md`).
 23. **Stored secrets (the proposal's keychain): not decided** (2026-12-21, `history/2026-12-21-architecture-proposal-review.md`,
    its own section; answered "as recommended" on 2026-12-21, but the review recommends nothing here: `history/2026-12-21-decisions.md`, 23).
    - Nothing is built and no stage is written. It stays yours alone: an exception changes "No credentials handled" in
@@ -149,22 +151,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
-35. **TV2, the View role: approve the protected-area changes** (2026-12-24, stage TV2, record `history/2026-12-24-tv2.md`,
-   patch `history/2026-12-24-tv2-pending.patch`).
-   - Done: the stage is built and tested with the patch applied (fmt, clippy 0, 23 + 75 daemon and proto tests, 581 GUI
-     tests, 25 tailnet tests); nothing of the source is committed, because the IPC role checks (`roles.rs`), the
-     admission beyond the pin (`admit.rs`), DESIGN §2 and two reference frames need your approval phrase.
-   - Needed: (a) your approval of `roles.rs` and `admit.rs` as in the record's table, with the words for the phrase
-     `protected area, approved (...)`; (b) of the view mark `pauli ts view` and the line `view only · on HOST: haetty
-     tailnet allow THIS --input` with their two frames, for `DESIGN §2 change, approved (...)`; (c) yes or no to the
-     choices: View only through the tailnet (recommended), the lesser right wins (recommended), `allow NAME` without a
-     flag is `input` (recommended, as today; the alternative is `view`, safer for a new device), and the three things
-     not built (`120x36`, the permission line, `GetEdit` for View).
-   - Follows: yes: the patch is applied by `git apply` and committed in the two commits of the record, the Windows
-     frames are added by the Windows PC, and the rest of TV2 (the setup step's view or input question, `deny`
-     closing live links) is built on it; no or changes: the patch is revised before anything is committed. Until then no device can be given
-     the view right, and nothing running changes.
-   - Recommendation: approve (a) to (c) as written; the role table's only new arm is one line.
 36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
    - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
      repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds
