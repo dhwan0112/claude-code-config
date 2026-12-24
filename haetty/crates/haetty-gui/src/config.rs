@@ -982,7 +982,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text { empty_ok: true },
         default: "",
         default_note: Some("empty: nobody"),
-        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used (file only)",
+        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); a suffix `/view` (`NAME/view`, `NAME=STABLEID/view`) lets the device only watch, no suffix or `/input` also lets it type (`haetty tailnet allow NAME --view` or `--input`); empty accepts nobody, so a listener with no names is never used; within 30 s the running daemon closes the open connections of a device that is no longer listed, and of one whose entry no longer lets it type (file only)",
         line: "The Tailscale nodes that may connect to this daemon.",
         group: Group::Advanced,
         when: When::NextStart,

@@ -12,6 +12,9 @@ and TV2, for 0.13.0. TV1's closing part is in the section after 0.12.2 below (`d
   person's device. `haetty fleet --json` lists the devices that refused or did not answer, with the reason.
 - `haetty tailnet allow NAME`, `deny NAME`, `list` change this machine's `tailnet-allow` after Enter (applied by the
   daemon within 30 s).
+- `haetty tailnet deny NAME` now also ends that device's open connections within 30 s (the daemon re-reads the list
+  every 30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose
+  entry became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
 
 ## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3, detached remote tabs
 
