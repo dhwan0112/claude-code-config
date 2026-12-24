@@ -12,6 +12,13 @@ by its id but could still attach that id and receive its screen. Now that attach
 turning observing off for a session stops its frames to remote observers at once. Local observers (`haetty status
 --screen`) are unchanged. No protocol change.
 
+**Changed: closing another device's tab detaches it** (stage TV1's closing part, design/20 Q5 and waiting item 33
+(d), the person 2026-12-24). Ctrl+Shift+W, a tab's close and the window's close send only a detach for a remote tab,
+with the hint `detached · still runs on HOST`, and ask nothing first; the session keeps running there and the session
+list attaches it again. The palette action **End session on host** (no default key) ends it. A detached remote tab is
+not put on the reopen list. Local tabs close as before. No protocol, setting or state-file change. Record
+`docs/history/2026-12-25-tv1-close.md`.
+
 **New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
 - The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
   their worktrees, of `mcp-task-repos` and of the new file-only setting **`git-repos`** (folders, separated by
