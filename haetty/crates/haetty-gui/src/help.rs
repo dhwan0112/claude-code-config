@@ -38,6 +38,16 @@ pub const SUBS: &[Sub] = &[
         ],
     },
     Sub {
+        name: "tailnet",
+        usage: "haetty tailnet allow NAME | deny NAME | list",
+        about: "change or show which Tailscale nodes may connect to this machine's daemon (the `tailnet-allow` line of this instance's config; allow and deny show the new line and act on a bare Enter)",
+        options: &[
+            ("allow NAME", "add a node name"),
+            ("deny NAME", "remove a node name"),
+            ("list", "the names and whether tailnet-listen is on"),
+        ],
+    },
+    Sub {
         name: "events",
         usage: "haetty events [--follow] [--json] [--since CURSOR]",
         about: "the event log of observable tabs, read-only (DESIGN.md §6.1)",

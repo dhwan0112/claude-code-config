@@ -71,6 +71,7 @@ mod tabnames;
 mod tabsets;
 mod tailnet;
 mod tailnet_setup;
+mod tailnetcli;
 mod tasks;
 mod titlebar;
 mod tokens;
@@ -185,6 +186,7 @@ pub enum Command {
     RemoteCheck { host: String },
     RemoteInstall { host: String, activate: bool },
     RemoteTailnetSetup,
+    Tailnet(Vec<String>),
     SshList { json: bool },
     Daemon,
     Status { json: bool },
@@ -425,6 +427,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
         Some("merge") => mergecli::parse_merge(&args[1..]).map(Command::Merge),
+        Some("tailnet") => tailnetcli::parse(&args[1..]).map(|_| Command::Tailnet(args[1..].to_vec())),
         Some("lesson") if args.len() > 1 => Ok(Command::Lesson(args[1..].to_vec())),
         Some("lesson") => Err(lessoncli::LESSON_USAGE.into()),
         Some("install-layout") => Ok(Command::InstallLayout(args[1..].to_vec())),
@@ -1001,6 +1004,11 @@ fn main() {
             windows_console(false);
             let (text, code) = mergecli::cli(&id);
             exit_with(&text, code)
+        }
+        Command::Tailnet(a) => {
+            init_log(None);
+            let stdin = std::io::stdin();
+            std::process::exit(tailnetcli::run(&a, &mut stdin.lock(), &mut std::io::stdout(), &config::file_path()))
         }
         Command::Lesson(a) => {
             init_log(None);
