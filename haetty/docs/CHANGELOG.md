@@ -1,5 +1,18 @@
 # Changelog
 
+## After 0.12.3, for 0.13.0: other devices' sessions over the tailnet
+
+Not in the release after 0.12.2: the release order of 2026-12-25 keeps TV1's setting, allow-entry form and state file,
+and TV2, for 0.13.0. TV1's closing part is in the section after 0.12.2 below (`docs/history/2026-12-25-tv1-close.md`).
+
+**New: your other devices' sessions over the tailnet** (stage TV1, design/20; off by default).
+- `tailnet-discover = on` (file only, default `off`): while Fleet or the session browser is open, your own online,
+  untagged Tailscale devices that run haetty are asked once each (at most 8 at a time) and shown as machines with their
+  sessions; Enter opens one as a tab with the `ts` mark. Nothing is asked in the background, nothing over ssh, no other
+  person's device. `haetty fleet --json` lists the devices that refused or did not answer, with the reason.
+- `haetty tailnet allow NAME`, `deny NAME`, `list` change this machine's `tailnet-allow` after Enter (applied by the
+  daemon within 30 s).
+
 ## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3, detached remote tabs
 
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
