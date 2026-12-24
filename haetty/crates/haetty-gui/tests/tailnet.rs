@@ -1168,6 +1168,82 @@ fn input_latency_local_socket_tailnet_and_bridge() {
     let _ = bridge_thread;
 }
 
+const REREAD_MS: &str = "300";
+
+fn deny_rig(name: &str, allow: &str) -> Rig {
+    let mut plan = Plan::new(name);
+    plan.config = format!("tailnet-listen = on\ntailnet-allow = {allow}\n");
+    plan.daemon_env = vec![("HAETTY_TEST_TAILNET_REREAD_MS", REREAD_MS)];
+    let rig = start(plan);
+    rig.listening();
+    rig
+}
+
+impl Rig {
+    fn set_allow(&self, allow: &str) {
+        let text = format!("tailnet-listen = on\ntailnet-allow = {allow}\ntailnet-port = {}\n", self.port);
+        std::fs::write(self.dir.join("config").join("config"), text).unwrap();
+    }
+}
+
+fn closed_with(s: &mut TcpStream) -> String {
+    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    let reason = match read_msg::<DaemonMsg>(s) {
+        Ok(DaemonMsg::Refused { reason }) => reason,
+        other => panic!("the connection was not closed with a refusal: {other:?}"),
+    };
+    assert!(read_msg::<DaemonMsg>(s).is_err(), "the connection stays open after the refusal");
+    reason
+}
+
+fn answers(s: &mut TcpStream) -> bool {
+    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    write_msg(s, &ClientMsg::ListSessions).is_ok() && matches!(read_msg::<DaemonMsg>(s), Ok(DaemonMsg::Sessions(_)))
+}
+
+#[test]
+fn removing_an_entry_closes_that_node_s_live_connections_and_no_other_and_a_new_hello_is_refused() {
+    let rig = deny_rig("ts-deny-live", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let mut a = rig.welcomed("127.0.0.14", Role::Control);
+    let mut a_view = rig.welcomed("127.0.0.14", Role::View);
+    let mut b = rig.welcomed("127.0.0.3", Role::Control);
+    assert!(answers(&mut a) && answers(&mut a_view) && answers(&mut b));
+    rig.set_allow("kramers=nkramersCNTRL");
+    assert_eq!(closed_with(&mut a), "not allowed");
+    assert_eq!(closed_with(&mut a_view), "not allowed");
+    assert_eq!(rig.refused_with("127.0.0.14", Role::Control), "not allowed");
+    assert!(answers(&mut b), "the node that is still listed keeps its connection");
+    rig.wait_log("tailnet: closed (writer): not allowed");
+    assert!(!rig.log().contains("closed (kramers)"), "{}", rig.log());
+}
+
+#[test]
+fn an_entry_that_drops_to_view_closes_control_and_observe_but_a_view_connection_stays() {
+    let rig = deny_rig("ts-deny-view", "writer=nwriterCNTRL, kramers=nkramersCNTRL");
+    let mut control = rig.welcomed("127.0.0.14", Role::Control);
+    let mut observe = rig.welcomed("127.0.0.14", Role::Observe);
+    let mut view = rig.welcomed("127.0.0.14", Role::View);
+    assert!(answers(&mut control) && answers(&mut view));
+    rig.set_allow("writer=nwriterCNTRL/view, kramers=nkramersCNTRL");
+    assert_eq!(closed_with(&mut control), "view only");
+    assert_eq!(closed_with(&mut observe), "view only");
+    assert!(answers(&mut view), "a View connection stays while view is allowed");
+    assert_eq!(rig.refused_with("127.0.0.14", Role::Control), "view only");
+    drop(rig.welcomed("127.0.0.14", Role::View));
+}
+
+#[test]
+fn emptying_the_list_closes_every_tailnet_connection_and_the_local_socket_is_untouched() {
+    let rig = deny_rig("ts-deny-empty", "kramers=nkramersCNTRL");
+    let local = rig.local();
+    let mut b = rig.welcomed("127.0.0.3", Role::Control);
+    assert!(answers(&mut b));
+    rig.set_allow("");
+    assert_eq!(closed_with(&mut b), "not allowed");
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(local.list_sessions().is_ok(), "a local-socket client is never closed by the list");
+}
+
 fn reset(s: TcpStream) {
     use std::os::fd::AsRawFd;
     let linger = libc::linger { l_onoff: 1, l_linger: 0 };

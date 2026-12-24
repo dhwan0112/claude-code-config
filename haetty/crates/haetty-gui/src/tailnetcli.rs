@@ -131,6 +131,10 @@ pub fn applies_note() -> &'static str {
     "The running daemon reads the config again every 30 s and applies the new list to admissions after that; nothing is restarted."
 }
 
+pub fn deny_note() -> &'static str {
+    "Connections of this device that are open now end within 30 s."
+}
+
 fn value_of(names: &[String]) -> String {
     names.join(", ")
 }
@@ -221,6 +225,9 @@ pub fn run_with(
                 let _ = writeln!(out, "  backup {}", b.display());
             }
             let _ = writeln!(out, "done. {}", applies_note());
+            if verb == "deny" {
+                let _ = writeln!(out, "{}", deny_note());
+            }
             0
         }
         Err(e) => {
@@ -327,6 +334,7 @@ mod tests {
         let (code, shown) = go(&["deny", "pauli"], &p, "\n");
         assert_eq!(code, 0);
         assert!(shown.contains("(empty: nobody)"), "{shown}");
+        assert!(shown.contains("open now end within 30 s"), "{shown}");
         let t = std::fs::read_to_string(&p).unwrap();
         assert!(allowed(&t).is_empty() && t.starts_with("a = 1\n") && t.ends_with("b = 2\n"), "{t}");
     }

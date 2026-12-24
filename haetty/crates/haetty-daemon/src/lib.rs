@@ -459,12 +459,16 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
     let (wtx, wrx) = unbounded::<DaemonMsg>();
     let _ = std::thread::Builder::new().name(format!("haetty-writer-{id}")).spawn(move || {
         for m in wrx {
-            if write_msg(&mut w, &m).is_err() {
+            let last = matches!(m, DaemonMsg::Refused { .. });
+            if write_msg(&mut w, &m).is_err() || last {
                 w.shutdown();
                 break;
             }
         }
     });
+    if let Some(d) = &door {
+        d.register(role, wtx.clone());
+    }
     if tx.send(Ev::Hello(id, role, name, via, wtx)).is_err() {
         return;
     }
