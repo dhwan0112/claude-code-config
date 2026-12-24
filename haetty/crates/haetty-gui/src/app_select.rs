@@ -35,6 +35,7 @@ pub(super) struct Sel {
     pub dragging: bool,
     seen: Vec<(u64, String)>,
     bounds: (Point, Point),
+    span: (u16, u16),
 }
 
 struct ScreenRows<'a> {
@@ -60,11 +61,18 @@ impl Rows for ScreenRows<'_> {
     }
 }
 
-struct DrawnRows<'a>(&'a Snapshot);
+struct DrawnRows<'a>(&'a Snapshot, (u16, u16));
+
+fn drawn_row(frame: &Snapshot, y: u16, span: (u16, u16)) -> TextRow {
+    let mut r = frame.text_row(y);
+    let end = (span.1 as usize).min(r.cells.len());
+    r.cells = r.cells.drain(..end).skip(span.0 as usize).collect();
+    TextRow { wrapped: false, ..r }
+}
 
 impl Rows for DrawnRows<'_> {
     fn row(&mut self, n: u64) -> Option<TextRow> {
-        u16::try_from(n).ok().filter(|&y| y < self.0.rows).map(|y| TextRow { wrapped: false, ..self.0.text_row(y) })
+        u16::try_from(n).ok().filter(|&y| y < self.0.rows).map(|y| drawn_row(self.0, y, self.1))
     }
 }
 
@@ -73,18 +81,28 @@ fn top_of(s: &Snapshot) -> u64 {
 }
 
 impl Win {
-    pub(super) fn term_area(&self) -> (u16, u16, u16) {
-        let rows = self.tab().snap.as_ref().map_or(0, |s| s.rows);
-        let cols = self.grid.cols.saturating_sub(self.side_cols());
-        (self.top(), rows, cols)
+    pub(super) fn term_area(&self) -> (u16, u16, u16, u16) {
+        let b = self.focused_body().unwrap_or_default();
+        let rows = if self.focused_empty() { 0 } else { self.tab().snap.as_ref().map_or(0, |s| s.rows) };
+        let rows = if self.panes.is_split() { rows.min(b.rows) } else { rows };
+        (b.x, b.y, rows, b.cols)
     }
 
     pub(super) fn pointer_cell(&self) -> ((u16, u16), bool) {
-        let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-        let (top, rows, cols) = self.term_area();
+        let (col, row) = self.pointer();
+        let (x, top, rows, cols) = self.term_area();
         let (_, y) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
-        let inside = y >= 0.0 && row >= top && row < top + rows && col < cols;
+        let inside = y >= 0.0 && row >= top && row < top + rows && col >= x && col < x + cols;
         ((col, row), inside)
+    }
+
+    fn sel_tab(&self) -> Option<usize> {
+        let Over::Term { session, .. } = &self.sel.as_ref()?.over else { return None };
+        self.tabs.iter().position(|t| t.session.id == *session)
+    }
+
+    fn sel_snap(&self) -> Option<&Snapshot> {
+        self.tabs.get(self.sel_tab()?)?.snap.as_ref()
     }
 
     pub(super) fn overlay_open(&self) -> bool {
@@ -158,8 +176,9 @@ impl Win {
 
     fn term_point(&self, col: u16, row: u16) -> Option<Point> {
         let s = self.tab().snap.as_ref()?;
-        let y = row.checked_sub(self.top())?.min(s.rows.saturating_sub(1));
-        Some(Point { row: top_of(s) + y as u64, col: col.min(s.cols.saturating_sub(1)) })
+        let (x, top, _, _) = self.term_area();
+        let y = row.checked_sub(top)?.min(s.rows.saturating_sub(1));
+        Some(Point { row: top_of(s) + y as u64, col: col.saturating_sub(x).min(s.cols.saturating_sub(1)) })
     }
 
     fn start_term(&mut self, col: u16, row: u16, unit: Unit, rect: bool, extend: bool) {
@@ -182,12 +201,14 @@ impl Win {
             cache: vec![],
         };
         let sel = Selection::new(at, unit, rect, &mut src, &wc);
-        self.sel = Some(Sel { over: self.over_now(), bounds: (at, at), sel, dragging: true, seen: vec![] });
+        self.sel =
+            Some(Sel { over: self.over_now(), bounds: (at, at), sel, dragging: true, seen: vec![], span: (0, 0) });
         self.sel_changed();
     }
 
     fn start_overlay(&mut self, col: u16, row: u16, unit: Unit, rect: bool, extend: bool) {
-        let at = Point { row: row as u64, col };
+        let span = self.overlay_span();
+        let at = Point { row: row as u64, col: col.clamp(span.0, span.1.saturating_sub(1).max(span.0)) - span.0 };
         if extend {
             if let Some(s) = self.sel.as_mut() {
                 s.sel.extend(at);
@@ -198,8 +219,8 @@ impl Win {
         }
         let wc = self.word_chars();
         let Some(drawn) = self.composed.as_ref() else { return };
-        let sel = Selection::new(at, unit, rect, &mut DrawnRows(drawn), &wc);
-        self.sel = Some(Sel { over: Over::Overlay, bounds: (at, at), sel, dragging: true, seen: vec![] });
+        let sel = Selection::new(at, unit, rect, &mut DrawnRows(drawn, span), &wc);
+        self.sel = Some(Sel { over: Over::Overlay, bounds: (at, at), sel, dragging: true, seen: vec![], span });
         self.sel_changed();
     }
 
@@ -207,26 +228,28 @@ impl Win {
         if !self.sel.as_ref().is_some_and(|s| s.dragging) {
             return false;
         }
-        let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-        let (top, rows, cols) = self.term_area();
+        if self.drop_stale_selection() {
+            return false;
+        }
+        let (col, row) = self.pointer();
+        let (x, top, rows, cols) = self.term_area();
         let (_, py) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
         let term = matches!(self.sel.as_ref().map(|s| &s.over), Some(Over::Term { .. }));
-        let col = col.min(cols.saturating_sub(1));
+        let last = (top + rows).saturating_sub(1).max(top);
         if term {
+            let col = col.clamp(x, (x + cols).saturating_sub(1).max(x));
             let above = py < (top as u32 * self.layout.cell.height) as f32;
             let below = row >= top + rows;
             self.sel_scroll = (above || below).then(|| self.sel_scroll.unwrap_or_else(Instant::now));
-            let row = row.clamp(top, (top + rows).saturating_sub(1));
-            if let Some(at) = self.term_point(col, row) {
+            if let Some(at) = self.term_point(col, row.clamp(top, last)) {
                 if let Some(s) = self.sel.as_mut() {
                     s.sel.extend(at);
                 }
             }
-        } else {
-            let row = row.clamp(top, (top + rows).saturating_sub(1));
-            if let Some(s) = self.sel.as_mut() {
-                s.sel.extend(Point { row: row as u64, col });
-            }
+        } else if let Some(s) = self.sel.as_mut() {
+            let (a, b) = s.span;
+            let col = col.clamp(a, b.saturating_sub(1).max(a)) - a;
+            s.sel.extend(Point { row: row.clamp(top, last) as u64, col });
         }
         self.sel_changed();
         true
@@ -250,14 +273,32 @@ impl Win {
 
     pub(super) fn select_tick(&mut self, now: Instant) -> Option<Instant> {
         let since = self.sel_scroll?;
+        if self.drop_stale_selection() {
+            return None;
+        }
         if now.duration_since(since) < AUTOSCROLL {
             return Some(since + AUTOSCROLL);
         }
         let (_, py) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
-        let up = py < (self.top() as u32 * self.layout.cell.height) as f32;
+        let (_, top, _, _) = self.term_area();
+        let up = py < (top as u32 * self.layout.cell.height) as f32;
         self.handle().scroll(ScrollTo::Delta(if up { -1 } else { 1 }));
         self.sel_scroll = Some(now);
         Some(now + AUTOSCROLL)
+    }
+
+    pub(super) fn drop_stale_selection(&mut self) -> bool {
+        let Some(s) = self.sel.as_ref() else { return false };
+        let stale = match s.over {
+            Over::Term { .. } => self.focused_empty() || self.sel_tab() != Some(self.active),
+            Over::Overlay => false,
+        };
+        if stale {
+            self.sel = None;
+            self.sel_scroll = None;
+            self.recompose();
+        }
+        stale
     }
 
     pub(super) fn clear_selection(&mut self) {
@@ -281,12 +322,13 @@ impl Win {
         let Some(s) = self.sel.as_ref() else { return };
         let b = match &s.over {
             Over::Overlay => match self.composed.as_ref() {
-                Some(frame) => s.sel.bounds(&mut DrawnRows(frame), &wc),
+                Some(frame) => s.sel.bounds(&mut DrawnRows(frame, s.span), &wc),
                 None => return,
             },
             Over::Term { session, .. } => {
-                let Some(snap) = self.tab().snap.as_ref() else { return };
-                let client = self.client_of(self.active).unwrap_or(&self.client);
+                let Some(i) = self.sel_tab() else { return };
+                let Some(snap) = self.tabs[i].snap.as_ref() else { return };
+                let client = self.client_of(i).unwrap_or(&self.client);
                 let mut src = ScreenRows { snap, top: top_of(snap), client, session, cache: vec![] };
                 s.sel.bounds(&mut src, &wc)
             }
@@ -301,9 +343,12 @@ impl Win {
             self.sel = None;
         }
         let Some(s) = self.sel.as_ref() else { return };
-        let Over::Term { session, cols, alt } = &s.over else { return };
-        let Some(snap) = self.tab().snap.as_ref() else { return };
-        if *session != self.tab().session.id || *cols != snap.cols || *alt != snap.modes.alt_screen {
+        let Over::Term { cols, alt, .. } = &s.over else { return };
+        let Some(snap) = self.sel_tab().filter(|&i| i == self.active).and_then(|i| self.tabs[i].snap.as_ref()) else {
+            self.sel = None;
+            return;
+        };
+        if *cols != snap.cols || *alt != snap.modes.alt_screen {
             self.sel = None;
             return;
         }
@@ -321,10 +366,10 @@ impl Win {
             return;
         }
         if dragging {
-            let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-            let (t, rows, cols) = self.term_area();
-            let row = row.clamp(t, (t + rows).saturating_sub(1));
-            if let Some(at) = self.term_point(col.min(cols.saturating_sub(1)), row) {
+            let (col, row) = self.pointer();
+            let (x, t, rows, cols) = self.term_area();
+            let row = row.clamp(t, (t + rows).saturating_sub(1).max(t));
+            if let Some(at) = self.term_point(col.clamp(x, (x + cols).saturating_sub(1).max(x)), row) {
                 if let Some(s) = self.sel.as_mut() {
                     s.sel.extend(at);
                 }
@@ -335,7 +380,8 @@ impl Win {
     }
 
     fn remember_rows(&mut self) {
-        let Some(snap) = self.tabs.get(self.active).and_then(|t| t.snap.as_ref()) else { return };
+        let Some(i) = self.sel_tab() else { return };
+        let Some(snap) = self.tabs[i].snap.as_ref() else { return };
         let top = top_of(snap);
         let Some(s) = self.sel.as_mut() else { return };
         if s.over == Over::Overlay {
@@ -353,9 +399,9 @@ impl Win {
         let b = s.bounds;
         match &s.over {
             Over::Term { .. } => {
-                let Some(snap) = self.tab().snap.as_ref() else { return };
+                let Some(snap) = self.sel_snap() else { return };
                 let top = top_of(snap);
-                let (t, rows, cols) = self.term_area();
+                let (px, t, rows, cols) = self.term_area();
                 for y in 0..rows {
                     let n = top + y as u64;
                     if n < b.0.row || n > b.1.row {
@@ -363,17 +409,18 @@ impl Win {
                     }
                     for x in 0..cols.min(snap.cols) {
                         if selection::contains(b, s.sel.rect, Point { row: n, col: x }) {
-                            mark(frame, x, t + y, false);
+                            mark(frame, px + x, t + y, false);
                         }
                     }
                 }
             }
             Over::Overlay if !self.overlay_open() => {}
             Over::Overlay => {
+                let (a, e) = (s.span.0, s.span.1.min(frame.cols));
                 for y in b.0.row..=b.1.row.min(frame.rows.saturating_sub(1) as u64) {
-                    for x in 0..frame.cols {
+                    for x in 0..e.saturating_sub(a) {
                         if selection::contains(b, s.sel.rect, Point { row: y, col: x }) {
-                            mark(frame, x, y as u16, true);
+                            mark(frame, a + x, y as u16, true);
                         }
                     }
                 }
@@ -387,13 +434,12 @@ impl Win {
         match &s.over {
             Over::Overlay => {
                 let Some(frame) = self.composed.as_ref() else { return };
-                let rows: Vec<TextRow> =
-                    (0..frame.rows).map(|y| TextRow { wrapped: false, ..frame.text_row(y) }).collect();
+                let rows: Vec<TextRow> = (0..frame.rows).map(|y| drawn_row(frame, y, s.span)).collect();
                 let text = selection::text(b, s.sel.rect, 0, &rows);
                 self.put(to, text, false);
             }
             Over::Term { session, .. } => {
-                let Some(snap) = self.tab().snap.as_ref() else { return };
+                let Some(snap) = self.sel_snap() else { return };
                 let top = top_of(snap);
                 let rect = s.sel.rect;
                 if b.0.row >= top && b.1.row < top + snap.rows as u64 {
@@ -432,7 +478,7 @@ impl Win {
 
     fn paste_primary(&mut self) {
         let Some(text) = self.clipboard.get_primary() else { return };
-        if self.tab().exited.is_some() || text.is_empty() {
+        if self.tab().exited.is_some() || text.is_empty() || self.focused_empty() {
             return;
         }
         self.handle().paste(haetty_proto::wire::Origin::Human, text);
