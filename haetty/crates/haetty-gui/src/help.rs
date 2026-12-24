@@ -39,10 +39,10 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "tailnet",
-        usage: "haetty tailnet allow NAME | deny NAME | list",
+        usage: "haetty tailnet allow NAME [--view | --input] | deny NAME | list",
         about: "change or show which Tailscale nodes may connect to this machine's daemon (the `tailnet-allow` line of this instance's config; allow and deny show the new line and act on a bare Enter)",
         options: &[
-            ("allow NAME", "add a node name"),
+            ("allow NAME", "add a node name; --view lets it watch only, --input (the default) lets it type too"),
             ("deny NAME", "remove a node name"),
             ("list", "the names and whether tailnet-listen is on"),
         ],

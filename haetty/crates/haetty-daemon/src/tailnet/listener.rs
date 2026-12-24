@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender};
 use haetty_proto::transport::Stream;
-use haetty_proto::wire::{write_msg, DaemonMsg, Via};
+use haetty_proto::wire::{write_msg, DaemonMsg, Role, Via};
 
-use super::{admit, readiness, whois, Mode, Policy, Readiness, Settings, Status};
+use super::{admit, readiness, role_refusal, whois, Mode, Policy, Readiness, Refusal, Right, Settings, Status};
 use crate::{client_reader, ClientId, Ev};
 
 const REREAD: Duration = Duration::from_secs(30);
@@ -64,6 +64,7 @@ impl Drop for Slot {
 
 pub(crate) struct Door {
     node: String,
+    right: Right,
     observe_only: bool,
     sock: TcpStream,
     slot: Option<Slot>,
@@ -79,8 +80,8 @@ impl Door {
         Via::Tailnet { node: self.node.clone() }
     }
 
-    pub(crate) fn observe_only(&self) -> bool {
-        self.observe_only
+    pub(crate) fn refusal(&self, role: Role) -> Option<Refusal> {
+        role_refusal(self.right, self.observe_only, role)
     }
 
     pub(crate) fn refused(&self, reason: &str) {
@@ -217,10 +218,16 @@ fn connection(id: ClientId, tcp: TcpStream, peer: SocketAddr, slot: Slot, shared
             log::warn!("tailnet: refused ({}): {}", d.node.as_deref().unwrap_or("unknown"), d.reason.text());
             refuse(tcp, d.reason.text());
         }
-        Ok(node) => {
+        Ok(admitted) => {
             let (Ok(sock), Ok(stream)) = (tcp.try_clone(), Stream::tcp(tcp)) else { return };
             let _ = sock.set_read_timeout(Some(HELLO_WITHIN));
-            let door = Door { node, observe_only: cur.settings.mode == Mode::Observe, sock, slot: Some(slot) };
+            let door = Door {
+                node: admitted.node,
+                right: admitted.right,
+                observe_only: cur.settings.mode == Mode::Observe,
+                sock,
+                slot: Some(slot),
+            };
             client_reader(id, stream, shared.tx.clone(), Some(door));
         }
     }

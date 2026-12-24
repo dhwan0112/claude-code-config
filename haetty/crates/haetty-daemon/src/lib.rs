@@ -6,6 +6,8 @@ mod messages;
 mod procs;
 mod queries;
 mod roles;
+#[cfg(test)]
+mod roles_view;
 pub mod tailnet;
 
 pub use messages::{HostPolicy, Policy};
@@ -437,16 +439,15 @@ fn client_reader(id: ClientId, mut s: Stream, tx: Sender<Ev>, mut door: Option<t
         );
         return;
     }
-    if role != Role::Observe && door.as_ref().is_some_and(tailnet::Door::observe_only) {
+    if role == Role::View && !matches!(via, Via::Tailnet { .. }) {
+        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: "View is accepted only through the tailnet".into() });
+        return;
+    }
+    if let Some(r) = door.as_ref().and_then(|d| d.refusal(role)) {
         if let Some(d) = &door {
-            d.refused("observe only");
+            d.refused(r.label());
         }
-        let _ = write_msg(
-            &mut s,
-            &DaemonMsg::Refused {
-                reason: "this daemon carries Observe only on the tailnet (tailnet-listen = observe)".into(),
-            },
-        );
+        let _ = write_msg(&mut s, &DaemonMsg::Refused { reason: r.text().into() });
         return;
     }
     let Ok(mut w) = s.try_clone() else { return };

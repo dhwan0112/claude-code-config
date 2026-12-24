@@ -2,22 +2,25 @@ use std::io::{BufRead, Write};
 use std::path::Path;
 
 use haetty_cc::json::Json;
-use haetty_daemon::tailnet::split_entry;
+use haetty_daemon::tailnet::{entry_right, entry_text, split_entry, Right};
 
 use crate::config_edit::{read_value, ConfigFile};
 
-pub const TAILNET_USAGE: &str = "usage: haetty tailnet allow NAME | deny NAME | list";
+pub const TAILNET_USAGE: &str = "usage: haetty tailnet allow NAME [--view | --input] | deny NAME | list";
 
 const KEY: &str = "tailnet-allow";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Action {
-    Allow(String),
+    Allow(String, Right),
     Deny(String),
     List,
 }
 
 pub fn node_name(word: &str) -> Result<String, String> {
+    if word.starts_with('-') {
+        return Err(format!("{word:?}: give one node name, as Tailscale shows it"));
+    }
     let names = haetty_daemon::tailnet::parse_allow(word);
     match names.as_slice() {
         [one] if !word.contains(|c: char| c == ',' || c == '=' || c.is_whitespace()) => Ok(one.clone()),
@@ -25,10 +28,21 @@ pub fn node_name(word: &str) -> Result<String, String> {
     }
 }
 
+fn right_flag(word: &str) -> Option<Right> {
+    match word {
+        "--view" => Some(Right::View),
+        "--input" => Some(Right::Input),
+        _ => None,
+    }
+}
+
 pub fn parse(args: &[String]) -> Result<Action, String> {
     match args {
         [c] if c == "list" => Ok(Action::List),
-        [c, n] if c == "allow" => node_name(n).map(Action::Allow),
+        [c, n] if c == "allow" => node_name(n).map(|n| Action::Allow(n, Right::Input)),
+        [c, n, f] | [c, f, n] if c == "allow" && right_flag(f).is_some() && right_flag(n).is_none() => {
+            node_name(n).map(|n| Action::Allow(n, right_flag(f).unwrap_or(Right::Input)))
+        }
         [c, n] if c == "deny" => node_name(n).map(Action::Deny),
         _ => Err(TAILNET_USAGE.into()),
     }
@@ -80,7 +94,7 @@ pub fn pin_of(entry: &str) -> Option<&str> {
 pub fn changed(names: &[String], action: &Action, entry: &str) -> Option<Vec<String>> {
     let mut next = names.to_vec();
     match action {
-        Action::Allow(n) => {
+        Action::Allow(n, _) => {
             next.retain(|x| entry_name(x) != n);
             next.push(entry.to_string());
         }
@@ -99,9 +113,14 @@ pub fn list_text(text: &str, path: &Path) -> String {
     } else {
         names
             .iter()
-            .map(|n| match pin_of(n) {
-                Some(id) => format!("  {}  pinned to StableID {id}\n", entry_name(n)),
-                None => format!("  {n}  not pinned: any device of your own with this name\n"),
+            .map(|n| {
+                let right = entry_right(n).word();
+                match pin_of(n) {
+                    Some(id) => format!("  {}  {right}  pinned to StableID {id}\n", entry_name(n)),
+                    None => {
+                        format!("  {}  {right}  not pinned: any device of your own with this name\n", entry_name(n))
+                    }
+                }
             })
             .collect()
     };
@@ -148,14 +167,14 @@ pub fn run_with(
             let _ = write!(out, "{}", list_text(&text, path));
             return 0;
         }
-        Action::Allow(n) => ("allow", n),
+        Action::Allow(n, _) => ("allow", n),
         Action::Deny(n) => ("deny", n),
     };
     let mut note = String::new();
     let entry = match &action {
-        Action::Allow(n) => {
+        Action::Allow(n, right) => {
             let held = names.iter().find(|x| entry_name(x) == n);
-            match (status().map_or(Found::NotThere, |t| lookup(&t, n)), held) {
+            let pin = match (status().map_or(Found::NotThere, |t| lookup(&t, n)), held) {
                 (Found::Several, _) => {
                     let _ = writeln!(out, "haetty tailnet allow {n}: more than one device in `tailscale status` has this name; remove the old one in the Tailscale admin console first");
                     return 1;
@@ -164,13 +183,14 @@ pub fn run_with(
                     let _ = writeln!(out, "haetty tailnet allow {n}: {n} is allowed with another StableID than the device that has this name now; if the old device is gone, `haetty tailnet deny {n}` first");
                     return 1;
                 }
-                (Found::One(id), _) => format!("{n}={id}"),
-                (Found::NotThere, Some(h)) => h.clone(),
+                (Found::One(id), _) => Some(id),
+                (Found::NotThere, Some(h)) => pin_of(h).map(str::to_string),
                 (Found::NotThere, None) => {
                     note = format!("\n  {n} is not in `tailscale status` on this machine (offline or unknown), so the entry is NOT pinned: any device of your own that gets this name would be accepted. Run this again when {n} is online to pin it.");
-                    n.clone()
+                    None
                 }
-            }
+            };
+            entry_text(n, pin.as_deref(), *right)
         }
         Action::Deny(n) => n.clone(),
         Action::List => String::new(),
@@ -244,7 +264,7 @@ mod tests {
 
     #[test]
     fn the_words_are_parsed_and_names_are_lower_cased() {
-        assert_eq!(parse(&args(&["allow", "Pauli."])), Ok(Action::Allow("pauli".into())));
+        assert_eq!(parse(&args(&["allow", "Pauli."])), Ok(Action::Allow("pauli".into(), Right::Input)));
         assert_eq!(parse(&args(&["deny", "dirac"])), Ok(Action::Deny("dirac".into())));
         assert_eq!(parse(&args(&["list"])), Ok(Action::List));
         for bad in [
@@ -335,7 +355,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
         let (code, shown) = go(&["list"], &p, "");
         assert_eq!(code, 0);
-        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac  not pinned"), "{shown}");
+        assert!(shown.contains("tailnet-listen: off") && shown.contains("  dirac  input  not pinned"), "{shown}");
         std::fs::write(&p, "tailnet-listen = observe\n").unwrap();
         let (_, shown) = go(&["list"], &p, "");
         assert!(shown.contains("tailnet-listen: observe") && shown.contains("nobody may connect"), "{shown}");
@@ -419,8 +439,87 @@ mod tests {
         std::fs::write(&p, "tailnet-allow = dirac, pauli=nPauli1CNTRL\n").unwrap();
         let (code, shown) = go(&["list"], &p, "");
         assert_eq!(code, 0);
-        assert!(shown.contains("  dirac  not pinned"), "{shown}");
-        assert!(shown.contains("  pauli  pinned to StableID nPauli1CNTRL\n"), "{shown}");
+        assert!(shown.contains("  dirac  input  not pinned"), "{shown}");
+        assert!(shown.contains("  pauli  input  pinned to StableID nPauli1CNTRL\n"), "{shown}");
+    }
+
+    #[test]
+    fn the_right_is_a_flag_before_or_after_the_name_and_without_one_it_is_input() {
+        assert_eq!(parse(&args(&["allow", "Pauli", "--view"])), Ok(Action::Allow("pauli".into(), Right::View)));
+        assert_eq!(parse(&args(&["allow", "--view", "pauli"])), Ok(Action::Allow("pauli".into(), Right::View)));
+        assert_eq!(parse(&args(&["allow", "pauli", "--input"])), Ok(Action::Allow("pauli".into(), Right::Input)));
+        assert_eq!(parse(&args(&["allow", "--input", "pauli"])), Ok(Action::Allow("pauli".into(), Right::Input)));
+        assert_eq!(parse(&args(&["allow", "pauli"])), Ok(Action::Allow("pauli".into(), Right::Input)));
+        for bad in [
+            &["allow", "pauli", "--edit"][..],
+            &["allow", "--view", "--input"],
+            &["allow", "--view"],
+            &["allow", "pauli", "--view", "--input"],
+            &["deny", "pauli", "--view"],
+            &["list", "--view"],
+        ] {
+            assert!(parse(&args(bad)).is_err(), "{bad:?}");
+        }
+        assert!(TAILNET_USAGE.contains("[--view | --input]"));
+    }
+
+    #[test]
+    fn allow_with_view_writes_the_pinned_view_entry_and_list_shows_the_right() {
+        let d = dir("view");
+        let p = d.join("config");
+        std::fs::write(
+            &p,
+            "tailnet-allow = dirac
+",
+        )
+        .unwrap();
+        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.contains("writes:  tailnet-allow = dirac, pauli=nPauli1CNTRL/view"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac, pauli=nPauli1CNTRL/view\n");
+        let (_, shown) = go(&["list"], &p, "");
+        assert!(shown.contains("  dirac  input  not pinned"), "{shown}");
+        assert!(shown.contains("  pauli  view  pinned to StableID nPauli1CNTRL\n"), "{shown}");
+        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "\n", Some(STATUS));
+        assert_eq!(code, 0);
+        assert!(shown.contains("already allowed"), "{shown}");
+    }
+
+    #[test]
+    fn allow_with_input_replaces_a_view_entry_and_keeps_its_pin() {
+        let d = dir("upgrade-right");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = pauli=nPauli1CNTRL/view\n").unwrap();
+        let (code, shown) = go_with(&["allow", "pauli", "--input"], &p, "\n", None);
+        assert_eq!(code, 0, "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL\n");
+        let (code, _) = go_with(&["allow", "pauli", "--view"], &p, "\n", None);
+        assert_eq!(code, 0);
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = pauli=nPauli1CNTRL/view\n");
+    }
+
+    #[test]
+    fn an_unpinned_view_entry_is_written_with_the_note_and_deny_removes_a_view_entry_by_name() {
+        let d = dir("view-unpinned");
+        let p = d.join("config");
+        let (code, shown) = go_with(&["allow", "phone", "--view"], &p, "\n", None);
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.contains("NOT pinned"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = phone/view\n");
+        let (code, _) = go(&["deny", "phone"], &p, "\n");
+        assert_eq!(code, 0);
+        assert!(allowed(&std::fs::read_to_string(&p).unwrap()).is_empty());
+    }
+
+    #[test]
+    fn a_cancelled_view_allow_writes_nothing() {
+        let d = dir("view-cancel");
+        let p = d.join("config");
+        std::fs::write(&p, "tailnet-allow = dirac\n").unwrap();
+        let (code, shown) = go_with(&["allow", "pauli", "--view"], &p, "n\n", Some(STATUS));
+        assert_eq!(code, 1);
+        assert!(shown.contains("cancelled"), "{shown}");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "tailnet-allow = dirac\n");
     }
 
     #[test]

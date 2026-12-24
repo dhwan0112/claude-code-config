@@ -1043,12 +1043,13 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 
 ### `crates/haetty-gui/src/tailnetcli.rs`
 
-`haetty tailnet allow NAME | deny NAME | list` (stage TV1; pinning: item 33 (b), DESIGN §20.3.2, decision Q1 = B): the person on the listening machine changes which Tailscale nodes may connect. It never goes through the network and touches only this instance's config file (`config::file_path`), only its `tailnet-allow` line.
+`haetty tailnet allow NAME [--view | --input] | deny NAME | list` (stage TV1, rights in stage TV2; pinning: item 33 (b), DESIGN §20.3.2, decision Q1 = B): the person on the listening machine changes which Tailscale nodes may connect. It never goes through the network and touches only this instance's config file (`config::file_path`), only its `tailnet-allow` line.
 
 - `allow` and `deny` show the file, the list before and the line they would write, and act only on a bare Enter (anything else, or end of input, cancels and writes nothing). A name already allowed, or a denied name that is not in the list, changes nothing and says so.
 - Names are read as the daemon reads them (`parse_allow`: lower case, trailing dot dropped, sorted, no duplicates); `NAME` is one node name. The line is written with `ConfigFile::write`, the settings panel's path (DESIGN §3.16): other lines and their order stay, one backup is made. An empty list stays a line (`tailnet-allow = `), which accepts nobody.
 - `allow NAME` looks NAME up in this machine's `tailscale status --json` (`tsfind::read_status`): a peer whose `DNSName` first label or full name (or its `HostName` when it has no DNS name) is NAME, and its `ID` field, which is Tailscale's `ipnstate.PeerStatus.ID`, the node's `StableNodeID`, the same value as whois's `Node.StableID`. It writes `NAME=STABLEID`. A bare entry already in the list is pinned this way; an entry pinned to another StableID is not replaced (`deny NAME` first); a name that two peers have is refused. A device that is not in the status (offline or unknown) is written as the bare name, only after the Enter, and the shown text says the entry is NOT pinned. `deny NAME` removes the entry of that name in either form; a `NAME=ID` argument is not a node name. `lookup` and `run_with` (which takes the status as a function) are what the tests use.
-- `list` prints the names, which of them are pinned (and to which StableID), whether `tailnet-listen` is `off`, `on` or `observe`, and the file's path; nothing secret.
+- `--view` or `--input` (before or after the name; none means `--input`, as every entry written before TV2) sets the right: the entry is written `NAME=STABLEID/view` or without a suffix. A name already in the list gets the new right and keeps its pin; `allow` of the same name and right changes nothing.
+- `list` prints the names, their right (`view` or `input`), which of them are pinned (and to which StableID), whether `tailnet-listen` is `off`, `on` or `observe`, and the file's path; nothing secret.
 - The daemon's listener thread builds its settings again every 30 s (`REREAD` in `haetty-daemon/src/tailnet/listener.rs`) and each admission uses the snapshot taken then, so a change applies within 30 s, with no restart; the command says so.
 
 ### `crates/haetty-gui/src/tailnet_setup.rs`
@@ -1125,11 +1126,12 @@ The tailnet way to a remote daemon (design/14 §14.14.5, stage TS).
 - `connect`: the connect waits `CONNECT_WITHIN`, the answer `ANSWER_WITHIN` (the daemon asks tailscaled before it reads the `Hello`).
 - `dial`: `connect` plus the remote daemon's running sessions, what a tab needs to attach.
 - `Failure::Refused` carries the daemon's reason; `Failure::NoAnswer` means nothing listened, nothing answered in time, or the connection ended before an answer.
-- `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe only.
+- `stops`: a refusal that will not change until the person acts: another user's device, a tagged or shared one, one `tailnet-allow` does not name, a daemon of another version, or one that carries Observe and View only (the window asked as View already).
 - `failure_text`: `refused by HOST: REASON` (a version refusal as the bridge says it, with both versions), else that nothing answered. `text_stops` tells whether such a text stops the retries.
 - `first` (decision 33b): the tailnet way for an online device with a Tailscale IPv4 address; else what the row did before (the ssh bridge for a host with `ssh-host.NAME.daemon = yes`, else a plain ssh tab).
 - `then`: after a failed tailnet way, the ssh bridge when the host has one, whatever the failure; else, for a device that did not answer (no haetty listener), the plain ssh tab; a refusal stays on the tab's line.
-- `host_mark`: `HOST`, or `HOST ts` (the `ts` dim) for a host reached through the tailnet.
+- `host_mark(host, ts, view)`: `HOST`, or `HOST ts` (the `ts` dim) for a host reached through the tailnet, or `HOST ts view` (both dim) when the link is a `Role::View` client (stage TV2). `view_hint` is the line of a view-only tab when a key is typed or text pasted: `view only · on HOST: haetty tailnet allow THIS --input` (THIS is this machine's name from the last `tailscale status` the window read, or the word `THIS` before it read one).
+- `connect` asks as `Role::Control`; a refusal that is `view only` or the observe-mode text (`retry_as_view`) is answered with one more connection as `Role::View`, never a third. `Link::by_view` and `Remote::view` say whether a tab's link is a View client; such a tab does not send `Resize` (`relayout`), its keys and pastes are not sent (`App::view_blocks` shows the hint; the client library drops every other input as well) and its session is drawn by `Compose::build` at the session's size, clipped at the right and bottom or padded with blank cells; a cursor outside the clipped part is not drawn.
 
 ### `crates/haetty-gui/src/ui.rs`
 

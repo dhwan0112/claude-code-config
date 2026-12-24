@@ -161,6 +161,10 @@ impl Link {
         self.went == Way::Ts
     }
 
+    pub fn by_view(&self) -> bool {
+        self.up().is_some_and(|c| c.role == Role::View)
+    }
+
     pub fn summary(&self) -> &'static str {
         match &self.state {
             State::Up => "connected",

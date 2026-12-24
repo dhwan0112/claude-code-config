@@ -4,7 +4,7 @@ mod localapi;
 
 use std::net::IpAddr;
 
-pub use admit::{admit, in_tailnet, Denied, Policy, Reason};
+pub use admit::{admit, in_tailnet, Admitted, Denied, Policy, Reason};
 pub use listener::Provider;
 pub(crate) use listener::{start, Door, Handle};
 pub use localapi::{whois, ApiError, Status, Whois};
@@ -32,29 +32,111 @@ impl Default for Settings {
     }
 }
 
-pub fn split_entry(entry: &str) -> (&str, Option<&str>) {
-    match entry.split_once('=') {
-        Some((name, id)) => (name, Some(id)),
-        None => (entry, None),
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Right {
+    View,
+    Input,
+}
+
+impl Right {
+    pub fn word(self) -> &'static str {
+        match self {
+            Right::View => "view",
+            Right::Input => "input",
+        }
     }
+}
+
+fn split_right(entry: &str) -> Option<(&str, Right)> {
+    match entry.rsplit_once('/') {
+        None => Some((entry, Right::Input)),
+        Some((rest, w)) if w.eq_ignore_ascii_case("view") => Some((rest, Right::View)),
+        Some((rest, w)) if w.eq_ignore_ascii_case("input") => Some((rest, Right::Input)),
+        Some(_) => None,
+    }
+}
+
+pub fn entry_right(entry: &str) -> Right {
+    split_right(entry).map_or(Right::Input, |(_, r)| r)
+}
+
+fn split_pin(core: &str) -> (&str, Option<&str>) {
+    match core.split_once('=') {
+        Some((name, id)) => (name, Some(id)),
+        None => (core, None),
+    }
+}
+
+pub fn split_entry(entry: &str) -> (&str, Option<&str>) {
+    split_pin(split_right(entry).map_or(entry, |(c, _)| c))
+}
+
+pub fn entry_text(name: &str, pin: Option<&str>, right: Right) -> String {
+    let mut text = name.to_string();
+    if let Some(id) = pin {
+        text = format!("{text}={id}");
+    }
+    if right == Right::View {
+        text.push_str("/view");
+    }
+    text
 }
 
 pub fn parse_allow(text: &str) -> Vec<String> {
     let mut v: Vec<String> = text
         .split(|c: char| c == ',' || c.is_whitespace())
         .map(str::trim)
-        .filter_map(|word| match split_entry(word) {
-            (name, None) => Some(name.trim_end_matches('.').to_lowercase()),
-            (name, Some(id)) if !name.is_empty() && !id.is_empty() && !id.contains('=') => {
-                Some(format!("{}={id}", name.trim_end_matches('.').to_lowercase()))
+        .filter_map(|word| {
+            let (core, right) = split_right(word)?;
+            let (name, pin) = split_pin(core);
+            let name = name.trim_end_matches('.').to_lowercase();
+            match pin {
+                _ if name.is_empty() || name.contains('/') => None,
+                None => Some(entry_text(&name, None, right)),
+                Some(id) if !id.is_empty() && !id.contains(['=', '/']) => Some(entry_text(&name, Some(id), right)),
+                Some(_) => None,
             }
-            _ => None,
         })
-        .filter(|n| !n.is_empty())
         .collect();
     v.sort();
     v.dedup();
     v
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    ViewOnly,
+    ObserveOnly,
+}
+
+impl Refusal {
+    pub fn label(self) -> &'static str {
+        match self {
+            Refusal::ViewOnly => "view only",
+            Refusal::ObserveOnly => "observe only",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Refusal::ViewOnly => VIEW_ONLY,
+            Refusal::ObserveOnly => OBSERVE_ONLY,
+        }
+    }
+}
+
+pub const VIEW_ONLY: &str = "view only";
+pub const OBSERVE_ONLY: &str = "this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)";
+
+pub fn role_refusal(right: Right, observe_only: bool, role: haetty_proto::Role) -> Option<Refusal> {
+    use haetty_proto::Role;
+    match role {
+        Role::View => None,
+        _ if right == Right::View => Some(Refusal::ViewOnly),
+        Role::Observe => None,
+        _ if observe_only => Some(Refusal::ObserveOnly),
+        _ => None,
+    }
 }
 
 pub(crate) fn test_var(name: &str) -> Option<String> {
@@ -256,6 +338,73 @@ mod tests {
     fn a_malformed_pin_is_dropped_so_it_never_admits_by_name_alone() {
         assert_eq!(parse_allow("pauli=, =nAbC, a=b=c, dirac"), ["dirac"]);
         assert_eq!(parse_allow("pauli=nA, pauli"), ["pauli", "pauli=nA"]);
+    }
+
+    #[test]
+    fn an_entry_may_end_in_a_right_and_a_bare_entry_is_input() {
+        assert_eq!(
+            parse_allow("Pauli/view, dirac=nDirac/VIEW kramers=nK1/input, phone/input, tab"),
+            ["dirac=nDirac/view", "kramers=nK1", "pauli/view", "phone", "tab"]
+        );
+        assert_eq!(split_entry("pauli=nAbC/view"), ("pauli", Some("nAbC")));
+        assert_eq!(split_entry("pauli/view"), ("pauli", None));
+        assert_eq!(split_entry("pauli/input"), ("pauli", None));
+        assert_eq!(entry_right("pauli=nAbC/view"), Right::View);
+        assert_eq!(entry_right("pauli=nAbC"), Right::Input);
+        assert_eq!(entry_right("pauli/input"), Right::Input);
+        assert_eq!(Right::View.word(), "view");
+        assert_eq!(Right::Input.word(), "input");
+        assert!(Right::View < Right::Input);
+    }
+
+    #[test]
+    fn an_entry_with_an_unknown_right_or_a_second_one_or_an_empty_name_is_dropped() {
+        assert_eq!(parse_allow("pauli/edit, pauli/, /view, a/view/view, a=b/c/view, dirac"), ["dirac"]);
+        assert_eq!(parse_allow("pauli=/view, =nA/view, a=b=c/view"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn the_text_of_an_entry_is_the_one_parse_allow_reads_back() {
+        for (name, pin, right) in [
+            ("pauli", None, Right::Input),
+            ("pauli", None, Right::View),
+            ("pauli", Some("nAbC"), Right::Input),
+            ("pauli", Some("nAbC"), Right::View),
+        ] {
+            let text = entry_text(name, pin, right);
+            assert_eq!(parse_allow(&text), std::slice::from_ref(&text));
+            assert_eq!(split_entry(&text), (name, pin));
+            assert_eq!(entry_right(&text), right);
+        }
+        assert_eq!(entry_text("pauli", Some("nAbC"), Right::View), "pauli=nAbC/view");
+        assert_eq!(entry_text("pauli", None, Right::Input), "pauli");
+    }
+
+    #[test]
+    fn a_view_entry_admits_the_view_role_only_and_an_input_entry_admits_control_and_view() {
+        use haetty_proto::Role;
+        let some = |r| Some(r);
+        for role in [Role::Control, Role::Observe, Role::Report, Role::Task] {
+            assert_eq!(role_refusal(Right::View, false, role), some(Refusal::ViewOnly), "{role:?}");
+            assert_eq!(role_refusal(Right::View, true, role), some(Refusal::ViewOnly), "{role:?} in observe mode");
+        }
+        assert_eq!(role_refusal(Right::View, false, Role::View), None);
+        assert_eq!(role_refusal(Right::View, true, Role::View), None);
+        for role in [Role::Control, Role::Observe, Role::View] {
+            assert_eq!(role_refusal(Right::Input, false, role), None, "{role:?}");
+        }
+    }
+
+    #[test]
+    fn the_observe_mode_admits_observe_and_view_and_refuses_control() {
+        use haetty_proto::Role;
+        assert_eq!(role_refusal(Right::Input, true, Role::Observe), None);
+        assert_eq!(role_refusal(Right::Input, true, Role::View), None);
+        assert_eq!(role_refusal(Right::Input, true, Role::Control), Some(Refusal::ObserveOnly));
+        assert!(Refusal::ObserveOnly.text().contains("Observe and View only"));
+        assert_eq!(Refusal::ViewOnly.text(), "view only");
+        assert_eq!(Refusal::ViewOnly.label(), "view only");
+        assert_eq!(Refusal::ObserveOnly.label(), "observe only");
     }
 
     #[test]

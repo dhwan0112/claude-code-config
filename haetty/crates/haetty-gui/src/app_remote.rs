@@ -17,6 +17,7 @@ pub(super) struct Remote {
     pub live: bool,
     pub known: bool,
     pub ts: bool,
+    pub view: bool,
 }
 
 pub(super) enum TsStart {
@@ -125,7 +126,7 @@ impl Win {
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
         let size = self.grid_for_new(false);
-        let remote = Remote { host: host.to_string(), live: false, known, ts: false };
+        let remote = Remote { host: host.to_string(), live: false, known, ts: false, view: false };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
     }
 
@@ -310,6 +311,7 @@ impl Win {
                 continue;
             }
             let ts = self.link_of(host).is_some_and(Link::by_ts);
+            let view = self.link_of(host).is_some_and(Link::by_view);
             let old = self.tabs[i].session.id.clone();
             let running = still_running(r.known, &old, live);
             if r.known && !running {
@@ -325,7 +327,7 @@ impl Win {
                     log::info!("remote {short}: tab {} = session {} there", i + 1, session.id);
                     let t = &mut self.tabs[i];
                     t.session = session;
-                    t.remote = Some(Remote { live: true, known: true, ts, ..r });
+                    t.remote = Some(Remote { live: true, known: true, ts, view, ..r });
                     t.size = GridSize { cols: 0, rows: 0, cell_width: 0, cell_height: 0 };
                     t.exited = None;
                 }
