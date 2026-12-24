@@ -162,7 +162,7 @@ question stops a pasted instruction. The design answers with the following (deci
 - `fleet --json` equal to the screen;
 - 0 queries while it is closed.
 
-## 16.4 F3: choosing the machine to send to (not a scheduler)
+## 16.4 F3: choosing the machine to send to (the queue is design/22)
 
 **Forms.**
 - `task new --host auto`
@@ -189,13 +189,18 @@ question stops a pasted instruction. The design answers with the following (deci
 `chose pauli: 1 worker, load 0.2; dirac: excluded (max-workers 2 reached); hpc1: not a dispatch host`.
 
 **Not done** (written down so it stays so):
-- no queue: with no fitting host the command is refused with the reasons;
-- no retry;
-- a failed task is not moved to another host, and a running task is never moved;
-- nothing starts in the background.
+- `task new` has no queue: with no fitting host the command is refused with the reasons;
+- no retry: a host choice that fails is not tried again;
+- a failed task is not moved to another host, and a running task is never moved.
+
+**The queue is a separate layer** (design/22, approved by the person 2026-12-25 for branch `haetty/orch` only):
+`haetty orch`, off by default (config `orch = on` turns it on). Only items the person registered start by themselves,
+in order; items an LLM adds wait for the person's `haetty orch approve qN`. No automatic retry: `orch requeue` is
+explicit and bounded by `orch-max-attempts`. Nothing starts unless a runner the person can see (`haetty orch run`)
+runs. A running task is never moved there either.
 
 Spreading several tasks is the coordinating session's job: it reads `haetty fleet --json` and calls `task new`
-several times. A draft for CONNECT.md:
+several times, or puts items on the queue (design/22). A draft for CONNECT.md:
 
 ```
 haetty fleet --json | jq '.hosts[] | {name, workers: (.workers|length), state}'

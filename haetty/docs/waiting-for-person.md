@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`; 43 and 45 in `history/2026-12-25-orch.md`.
 
 ## Open
 
@@ -164,16 +164,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
-43. **The orchestration layer: change design/16 §16.4's "no queue"** (2026-12-25, stage OQ0,
-   `design/22-orchestration-layer.md` §22.11).
-   - Needed: approval of the scope change. design/16:165 ("not a scheduler"), 16:192-195 ("no queue", "no retry",
-     "nothing starts in the background"), RULES #168, CONNECT.md:36 and :63 and help.rs:154 say there is no queue.
-     Recommended: "a queue exists, as a separate layer the person turns on; still no automatic retry (requeue is
-     explicit), a running task is never moved, nothing starts unless a runner the person can see runs". design/06
-     §8's "one task → one worker" stays true (an item becomes one task with one worker).
-   - Follows: (a) yes: the texts of §22.11 change together in one commit and OQ1 (`haetty orch` over the store)
-     starts. (b) no: `crates/haetty-orch` stays unused and the coordinating session keeps spreading work with
-     `task new`.
 44. **Where the queue's runner runs, and how it wakes** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
    §22.7.1, §22.7.2).
    - Needed: the runner's placement. Recommended: (B) `haetty orch run`, a client process in a tab the person sees;
@@ -185,13 +175,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `haetty mcp`. (b) B with workers not observable: the runner reads the session list once a second, a polling
      loop against design/01:25. (c) A or C: a daemon that stays up, git in the daemon, a protocol bump; design/22 is
      rewritten for it.
-45. **Starting workers without the person's command for each task** (2026-12-25, stage OQ0,
-   `design/22-orchestration-layer.md` §22.5).
-   - Needed: whether the runner may start an item's worker at once. Recommended: yes for items added at grade plan
-     (the CLI in a local haetty tab), within the limits the person set in the config; items added at grade propose
-     (MCP) always start held. The pure rule that propose adds only held items is built as recommended.
-   - Follows: (a) yes: OQ2's runner starts plan items at once, and design/14:547-549 gains the queue's runner. (b)
-     held for every grade: each item waits for the person's click. (c) no: OQ2 is not built.
 46. **The queue's default limits** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.6.1).
    - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
      2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
