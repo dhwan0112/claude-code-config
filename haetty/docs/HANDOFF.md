@@ -4,7 +4,7 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage G3 (branch `haetty/G3`, worktree `~/projects/claude-code-config-wt/G3`). Remaining: pull, push, merge, rebase, conflicts
+> **In progress:** stage REL122 (branch `haetty/REL122`, worktree `~/projects/claude-code-config-wt/REL122`). Remaining: candidate check, record, commands
 
 ## 1. Current state
 
