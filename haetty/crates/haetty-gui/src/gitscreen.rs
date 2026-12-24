@@ -6,7 +6,7 @@ use haetty_proto::query::Collected;
 
 use crate::diffview::{self, DiffLayoutPref, DiffView, Layout, Rect};
 use crate::gitgraph;
-use crate::gitrepos::{Change, Commit, Repo, Status};
+use crate::gitrepos::{self, Branch, Change, Commit, Repo, Status, Worktree};
 use crate::ui::{blank, fit, put, Greys};
 
 #[derive(Debug)]
@@ -21,6 +21,40 @@ pub enum Event {
     Hunk(u64, bool, Result<(), String>),
     Message(u64, Result<String, String>),
     Saved(bool, Result<String, String>),
+    Branches(u64, PathBuf, Result<Vec<Branch>, String>),
+    Worktrees(u64, PathBuf, Result<Vec<Worktree>, String>),
+    Repos(u64, Vec<Repo>),
+    Did(Did, Result<(), String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Did {
+    Switched,
+    Created,
+    Renamed,
+    Deleted,
+    Added,
+    Removed,
+}
+
+impl Did {
+    pub fn worktree(self) -> bool {
+        matches!(self, Did::Added | Did::Removed)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    Branch(String),
+    Worktree(PathBuf),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Typed {
+    Commit,
+    Branch,
+    Rename(String),
+    Worktree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +141,22 @@ impl ChangeList {
     }
 }
 
+pub struct BranchList {
+    pub top: PathBuf,
+    pub items: Option<Result<Vec<Branch>, String>>,
+    pub at: usize,
+    scroll: usize,
+}
+
+pub struct WorktreeList {
+    pub top: PathBuf,
+    pub items: Option<Result<Vec<Worktree>, String>>,
+    pub at: usize,
+    scroll: usize,
+}
+
 pub struct Typing {
+    pub kind: Typed,
     pub amend: bool,
     pub text: String,
     pub orig: String,
@@ -145,6 +194,15 @@ pub enum Key {
     HeadMessage(PathBuf),
     Save(PathBuf, String),
     Amend(PathBuf, String, bool),
+    Branches(PathBuf),
+    Switch(PathBuf, String),
+    NewBranch(PathBuf, String),
+    RenameBranch(PathBuf, String, String),
+    DeleteBranch(PathBuf, String),
+    Worktrees(PathBuf),
+    AddWorktree(PathBuf, String, PathBuf),
+    RemoveWorktree(PathBuf, PathBuf),
+    Adopted(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,6 +210,8 @@ pub enum Focus {
     Repos,
     Log,
     Changes,
+    Branches,
+    Worktrees,
 }
 
 pub struct Look {
@@ -167,6 +227,10 @@ pub struct GitScreen {
     pub graphs: HashMap<PathBuf, Vec<String>>,
     pub changes: Option<ChangeList>,
     pub typing: Option<Typing>,
+    pub branches: Option<BranchList>,
+    pub worktrees: Option<WorktreeList>,
+    pub confirm: Option<Ask>,
+    pub extra: Vec<PathBuf>,
     pub file: Option<Target>,
     size: (usize, usize),
     pub not_repos: Vec<PathBuf>,
@@ -223,6 +287,39 @@ pub fn status_text(s: Option<&Result<Status, String>>) -> String {
     format!("{t} · {}", parts.join(" · "))
 }
 
+pub fn branch_line(b: &Branch) -> String {
+    let mark = if b.current { '*' } else { ' ' };
+    let mut t = format!("{mark} {}", b.name);
+    if let Some(u) = &b.upstream {
+        t.push_str(&format!("  {u}"));
+        if b.gone {
+            t.push_str(" gone");
+        }
+        if b.ahead > 0 {
+            t.push_str(&format!(" ↑{}", b.ahead));
+        }
+        if b.behind > 0 {
+            t.push_str(&format!(" ↓{}", b.behind));
+        }
+    }
+    t
+}
+
+pub fn worktree_line(w: &Worktree) -> String {
+    let label = match (&w.branch, &w.detached) {
+        (Some(b), _) => b.clone(),
+        (None, Some(d)) => format!("detached {d}"),
+        _ => "no branch".to_string(),
+    };
+    let mut t = format!("{label}  {}", short(&w.path));
+    for (on, word) in [(w.main, "main"), (w.locked, "locked"), (w.prunable, "prunable")] {
+        if on {
+            t.push_str(&format!(" · {word}"));
+        }
+    }
+    t
+}
+
 pub fn commit_line(c: &Commit) -> String {
     let refs = if c.refs.is_empty() { String::new() } else { format!("  [{}]", c.refs) };
     format!("{}  {}  {}{refs}", c.short, c.date, c.subject)
@@ -241,6 +338,10 @@ impl GitScreen {
             graphs: HashMap::new(),
             changes: None,
             typing: None,
+            branches: None,
+            worktrees: None,
+            confirm: None,
+            extra: vec![],
             file: None,
             size: (120, 30),
             not_repos,
@@ -307,13 +408,19 @@ impl GitScreen {
         }
         match self.focus {
             Focus::Repos => {
-                "↑↓ repository · Enter: log · c: changes · d: working tree · f: fetch (tab) · t: tab there · r: read again · Esc"
+                "↑↓ repo · Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch (tab) · t: tab · r: read · Esc"
             }
             Focus::Log => {
-                "↑↓ commit · Enter: diff · c: changes · d: working tree · f: fetch (tab) · t: tab there · ←: repositories · Esc"
+                "↑↓ commit · Enter: diff · c: changes · b: branches · w: worktrees · d: tree · f: fetch (tab) · t: tab · ←: back"
             }
             Focus::Changes => {
-                "↑↓ file · Space: stage/unstage · +/-: all · Enter: diff · c: commit · a: amend · ←: repositories · Esc"
+                "↑↓ file · Space: toggle · +/-: all · Enter: diff · c: commit · a: amend · b: branches · w: worktrees · ←: back"
+            }
+            Focus::Branches => {
+                "↑↓ branch · Enter: switch · n: new · m: rename · D: delete · w: worktrees · c: changes · ←: back · Esc"
+            }
+            Focus::Worktrees => {
+                "↑↓ worktree · Enter: select · t: tab there · n: new · D: remove · b: branches · c: changes · ←: back · Esc"
             }
         }
     }
@@ -332,6 +439,8 @@ impl GitScreen {
             self.commit = 0;
             self.log_scroll = 0;
             self.changes = None;
+            self.branches = None;
+            self.worktrees = None;
         }
         self.needs_log().map_or(Key::Stay, Key::Log)
     }
@@ -384,11 +493,18 @@ impl GitScreen {
             }
             return Key::Stay;
         }
-        if self.focus == Focus::Changes {
-            if let Some(k) = self.changes_key(key, shift, h) {
-                self.keep_in_view(h);
-                return k;
-            }
+        if let Some(ask) = self.confirm.take() {
+            return self.answer(ask, key);
+        }
+        let own = match self.focus {
+            Focus::Changes => self.changes_key(key, shift, h),
+            Focus::Branches => self.branches_key(key, shift, h),
+            Focus::Worktrees => self.worktrees_key(key, shift, h),
+            _ => None,
+        };
+        if let Some(k) = own {
+            self.keep_in_view(h);
+            return k;
         }
         let page = Self::page(h) as isize;
         let top = self.current().map(|r| r.top.clone());
@@ -398,14 +514,16 @@ impl GitScreen {
                 self.focus = Focus::Repos;
                 Key::Stay
             }
-            (Focus::Repos | Focus::Log, "c", false) => self.open_changes(),
+            (Focus::Repos | Focus::Log | Focus::Branches | Focus::Worktrees, "c", false) => self.open_changes(),
+            (_, "b", false) => self.open_branches(),
+            (_, "w", false) => self.open_worktrees(),
             (_, "tab", _) => match self.focus {
                 Focus::Repos => {
                     self.focus = Focus::Log;
                     Key::Stay
                 }
                 Focus::Log => self.open_changes(),
-                Focus::Changes => {
+                Focus::Changes | Focus::Branches | Focus::Worktrees => {
                     self.focus = Focus::Repos;
                     Key::Stay
                 }
@@ -513,13 +631,292 @@ impl GitScreen {
         Some(k)
     }
 
+    fn open_branches(&mut self) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        self.focus = Focus::Branches;
+        let keep = self.branches.take().filter(|c| c.top == top);
+        self.branches = Some(match keep {
+            Some(c) => c,
+            None => BranchList { top: top.clone(), items: None, at: 0, scroll: 0 },
+        });
+        Key::Branches(top)
+    }
+
+    fn open_worktrees(&mut self) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        self.focus = Focus::Worktrees;
+        let keep = self.worktrees.take().filter(|c| c.top == top);
+        self.worktrees = Some(match keep {
+            Some(c) => c,
+            None => WorktreeList { top: top.clone(), items: None, at: 0, scroll: 0 },
+        });
+        Key::Worktrees(top)
+    }
+
+    fn selected_branch(&self) -> Option<Branch> {
+        let l = self.branches.as_ref()?;
+        match l.items.as_ref()? {
+            Ok(items) => items.get(l.at).cloned(),
+            Err(_) => None,
+        }
+    }
+
+    fn selected_worktree(&self) -> Option<Worktree> {
+        let l = self.worktrees.as_ref()?;
+        match l.items.as_ref()? {
+            Ok(items) => items.get(l.at).cloned(),
+            Err(_) => None,
+        }
+    }
+
+    fn branches_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
+        let page = Self::page(h) as isize;
+        let top = self.current().map(|r| r.top.clone())?;
+        let sel = self.selected_branch();
+        let go = |s: &mut GitScreen, by: isize| {
+            if let Some(l) = s.branches.as_mut() {
+                let n = match &l.items {
+                    Some(Ok(i)) => i.len(),
+                    _ => 0,
+                };
+                if n > 0 {
+                    l.at = (l.at as isize + by).clamp(0, n as isize - 1) as usize;
+                }
+            }
+            Key::Stay
+        };
+        let k = match (key, shift) {
+            ("escape" | "left" | "h", _) => {
+                self.focus = Focus::Repos;
+                Key::Stay
+            }
+            ("down" | "j", _) => go(self, 1),
+            ("up" | "k", _) => go(self, -1),
+            ("pagedown", _) => go(self, page),
+            ("pageup", _) => go(self, -page),
+            ("home", _) => go(self, -1_000_000),
+            ("end", _) => go(self, 1_000_000),
+            ("enter", _) => match sel {
+                Some(b) if b.current => {
+                    self.note = Some("already on this branch".into());
+                    Key::Stay
+                }
+                Some(b) => Key::Switch(top, b.name),
+                None => Key::Stay,
+            },
+            ("n", false) => {
+                self.typing = Some(Typing {
+                    kind: Typed::Branch,
+                    amend: false,
+                    text: String::new(),
+                    orig: String::new(),
+                    busy: false,
+                });
+                Key::Stay
+            }
+            ("m", false) => {
+                if let Some(b) = sel {
+                    self.typing = Some(Typing {
+                        kind: Typed::Rename(b.name.clone()),
+                        amend: false,
+                        text: b.name.clone(),
+                        orig: b.name,
+                        busy: false,
+                    });
+                }
+                Key::Stay
+            }
+            ("d", true) => {
+                match sel {
+                    Some(b) if b.current => self.note = Some("the current branch cannot be deleted".into()),
+                    Some(b) => self.confirm = Some(Ask::Branch(b.name)),
+                    None => {}
+                }
+                Key::Stay
+            }
+            _ => return None,
+        };
+        Some(k)
+    }
+
+    fn worktrees_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
+        let page = Self::page(h) as isize;
+        self.current()?;
+        let sel = self.selected_worktree();
+        let go = |s: &mut GitScreen, by: isize| {
+            if let Some(l) = s.worktrees.as_mut() {
+                let n = match &l.items {
+                    Some(Ok(i)) => i.len(),
+                    _ => 0,
+                };
+                if n > 0 {
+                    l.at = (l.at as isize + by).clamp(0, n as isize - 1) as usize;
+                }
+            }
+            Key::Stay
+        };
+        let k = match (key, shift) {
+            ("escape" | "left" | "h", _) => {
+                self.focus = Focus::Repos;
+                Key::Stay
+            }
+            ("down" | "j", _) => go(self, 1),
+            ("up" | "k", _) => go(self, -1),
+            ("pagedown", _) => go(self, page),
+            ("pageup", _) => go(self, -page),
+            ("home", _) => go(self, -1_000_000),
+            ("end", _) => go(self, 1_000_000),
+            ("enter", _) => sel.map_or(Key::Stay, |w| self.adopt(w.path)),
+            ("t", false) => sel.map_or(Key::Stay, |w| Key::Tab(w.path)),
+            ("n", false) => {
+                self.typing = Some(Typing {
+                    kind: Typed::Worktree,
+                    amend: false,
+                    text: String::new(),
+                    orig: String::new(),
+                    busy: false,
+                });
+                Key::Stay
+            }
+            ("d", true) => {
+                match sel {
+                    Some(w) if w.main => self.note = Some("the main worktree cannot be removed".into()),
+                    Some(w) => self.confirm = Some(Ask::Worktree(w.path)),
+                    None => {}
+                }
+                Key::Stay
+            }
+            _ => return None,
+        };
+        Some(k)
+    }
+
+    fn adopt(&mut self, path: PathBuf) -> Key {
+        let same = |a: &Path, b: &Path| {
+            a == b || std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y)
+        };
+        if let Some(i) = self.repos.iter().position(|r| same(&r.top, &path)) {
+            self.selected = i;
+        } else {
+            let main = self.worktrees.as_ref().and_then(|l| match &l.items {
+                Some(Ok(items)) => items.first().map(|w| w.path.clone()),
+                _ => None,
+            });
+            let name = path
+                .file_name()
+                .map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
+            let at = main
+                .as_ref()
+                .and_then(|m| self.repos.iter().position(|r| same(&r.top, m)))
+                .map(|i| {
+                    let mut end = i + 1;
+                    while self.repos.get(end).is_some_and(|r| r.worktree_of.as_deref() == main.as_deref()) {
+                        end += 1;
+                    }
+                    end
+                })
+                .unwrap_or(self.repos.len());
+            self.repos.insert(at, Repo { top: path.clone(), name, worktree_of: main });
+            self.extra.push(path.clone());
+            self.selected = at;
+        }
+        self.commit = 0;
+        self.log_scroll = 0;
+        self.focus = Focus::Repos;
+        let missing = !self.status.contains_key(&path);
+        if missing {
+            Key::Adopted(path)
+        } else {
+            self.needs_log().map_or(Key::Stay, Key::Log)
+        }
+    }
+
+    fn answer(&mut self, ask: Ask, key: &str) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        if key != "y" {
+            return Key::Stay;
+        }
+        match ask {
+            Ask::Branch(name) => Key::DeleteBranch(top, name),
+            Ask::Worktree(path) => Key::RemoveWorktree(top, path),
+        }
+    }
+
+    pub fn confirm_line(&self) -> Option<String> {
+        Some(match self.confirm.as_ref()? {
+            Ask::Branch(n) => format!("delete branch {n}? y: delete · other key: cancel"),
+            Ask::Worktree(p) => format!("remove worktree {}? y: remove · other key: cancel", short(p)),
+        })
+    }
+
+    pub fn worktree_target(&self, name: &str) -> Result<PathBuf, String> {
+        let items = match self.worktrees.as_ref().and_then(|l| l.items.as_ref()) {
+            Some(Ok(i)) => i,
+            _ => return Err("the worktrees are not read yet".into()),
+        };
+        let main = items.first().map(|w| w.path.clone()).ok_or("no main worktree")?;
+        let listed: Vec<PathBuf> = items.iter().map(|w| w.path.clone()).collect();
+        gitrepos::worktree_path(&main, &listed, name)
+    }
+
+    pub fn set_branches(&mut self, top: &Path, r: Result<Vec<Branch>, String>) -> Option<usize> {
+        let l = self.branches.as_mut().filter(|l| l.top == top)?;
+        let old = match &l.items {
+            Some(Ok(i)) => i.get(l.at).map(|b| b.name.clone()),
+            _ => None,
+        };
+        let n = r.as_ref().map_or(0, Vec::len);
+        l.at = match (&r, old) {
+            (Ok(items), Some(name)) => {
+                items.iter().position(|b| b.name == name).unwrap_or(l.at.min(n.saturating_sub(1)))
+            }
+            _ => 0,
+        };
+        l.items = Some(r);
+        Some(n)
+    }
+
+    pub fn set_worktrees(&mut self, top: &Path, r: Result<Vec<Worktree>, String>) -> Option<usize> {
+        let l = self.worktrees.as_mut().filter(|l| l.top == top)?;
+        let old = match &l.items {
+            Some(Ok(i)) => i.get(l.at).map(|w| w.path.clone()),
+            _ => None,
+        };
+        let n = r.as_ref().map_or(0, Vec::len);
+        l.at = match (&r, old) {
+            (Ok(items), Some(path)) => {
+                items.iter().position(|w| w.path == path).unwrap_or(l.at.min(n.saturating_sub(1)))
+            }
+            _ => 0,
+        };
+        l.items = Some(r);
+        Some(n)
+    }
+
+    pub fn set_repos(&mut self, repos: Vec<Repo>) {
+        let keep = self.current().map(|r| r.top.clone());
+        self.selected = keep.and_then(|t| repos.iter().position(|r| r.top == t)).unwrap_or(self.selected);
+        self.selected = self.selected.min(repos.len().saturating_sub(1));
+        self.extra.retain(|e| repos.iter().any(|r| &r.top == e));
+        self.repos = repos;
+    }
+
+    pub fn did(&mut self, r: Result<(), String>) {
+        self.typing = None;
+        self.confirm = None;
+        if let Err(e) = r {
+            self.note = Some(e);
+        }
+    }
+
     fn start_commit(&mut self) {
         let staged = self.changes.as_ref().map_or(0, |c| c.counts().0);
         if staged == 0 {
             self.note = Some("nothing staged".into());
             return;
         }
-        self.typing = Some(Typing { amend: false, text: String::new(), orig: String::new(), busy: false });
+        self.typing =
+            Some(Typing { kind: Typed::Commit, amend: false, text: String::new(), orig: String::new(), busy: false });
     }
 
     fn start_amend(&mut self, top: PathBuf) -> Key {
@@ -534,7 +931,8 @@ impl GitScreen {
         match r {
             Ok(m) => {
                 let first = m.lines().next().unwrap_or_default().to_string();
-                self.typing = Some(Typing { amend: true, text: first.clone(), orig: first, busy: false });
+                self.typing =
+                    Some(Typing { kind: Typed::Commit, amend: true, text: first.clone(), orig: first, busy: false });
             }
             Err(e) => self.note = Some(format!("no amend: {e}")),
         }
@@ -571,14 +969,35 @@ impl GitScreen {
     }
 
     fn send_message(&mut self) -> Key {
-        let Some((amend, text, orig)) =
-            self.typing.as_ref().map(|t| (t.amend, t.text.trim().to_string(), t.orig.clone()))
+        let Some((amend, text, orig, kind)) =
+            self.typing.as_ref().map(|t| (t.amend, t.text.trim().to_string(), t.orig.clone(), t.kind.clone()))
         else {
             return Key::Stay;
         };
         let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
         if text.is_empty() {
             return Key::Stay;
+        }
+        match kind {
+            Typed::Commit => {}
+            Typed::Branch => return self.start_work(Key::NewBranch(top, text)),
+            Typed::Rename(old) => {
+                if text == old {
+                    self.typing = None;
+                    return Key::Stay;
+                }
+                return self.start_work(Key::RenameBranch(top, old, text));
+            }
+            Typed::Worktree => {
+                return match self.worktree_target(&text) {
+                    Ok(path) => self.start_work(Key::AddWorktree(top, text, path)),
+                    Err(e) => {
+                        self.typing = None;
+                        self.note = Some(e);
+                        Key::Stay
+                    }
+                };
+            }
         }
         if !amend && self.changes.as_ref().is_none_or(|c| c.counts().0 == 0) {
             self.typing = None;
@@ -594,6 +1013,13 @@ impl GitScreen {
         } else {
             Key::Save(top, text)
         }
+    }
+
+    fn start_work(&mut self, k: Key) -> Key {
+        if let Some(t) = self.typing.as_mut() {
+            t.busy = true;
+        }
+        k
     }
 
     pub fn saved(&mut self, amend: bool, r: Result<String, String>) {
@@ -681,6 +1107,20 @@ impl GitScreen {
     }
 
     fn keep_in_view(&mut self, h: usize) {
+        let room = h.saturating_sub(LIST_TOP + 1).max(1);
+        let follow = |at: usize, scroll: &mut usize| {
+            if at < *scroll {
+                *scroll = at;
+            } else if at >= *scroll + room {
+                *scroll = at + 1 - room;
+            }
+        };
+        if let Some(l) = self.branches.as_mut() {
+            follow(l.at, &mut l.scroll);
+        }
+        if let Some(l) = self.worktrees.as_mut() {
+            follow(l.at, &mut l.scroll);
+        }
         if let Some(c) = self.changes.as_mut() {
             let room = h.saturating_sub(LIST_TOP + 1).max(1);
             if c.at < c.scroll {
@@ -743,7 +1183,11 @@ impl GitScreen {
         };
         text(&mut rows, 2, 0, &self.head(), inner, g.strong, true);
         text(&mut rows, 2, 1, self.keys_line(), inner, g.dim, false);
-        let note = self.typing_line(inner).or_else(|| self.waiting_diff.clone()).or_else(|| self.note.clone());
+        let note = self
+            .typing_line(inner)
+            .or_else(|| self.confirm_line())
+            .or_else(|| self.waiting_diff.clone())
+            .or_else(|| self.note.clone());
         if let Some(n) = note {
             text(&mut rows, 2, 2, &n, inner, g.normal, false);
         }
@@ -798,6 +1242,15 @@ impl GitScreen {
                 }
                 return rows;
             }
+            if self.focus == Focus::Branches || self.focus == Focus::Worktrees {
+                if let Some(r) = self.current() {
+                    let kind = if self.focus == Focus::Branches { "branches" } else { "worktrees" };
+                    let head = format!("{} · {} · {kind}", r.name, short(&r.top));
+                    text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
+                    self.draw_lists(&mut rows, (x, y0, width, h), g);
+                }
+                return rows;
+            }
             match self.log() {
                 None => text(&mut rows, x, y0, "reading the log…", width, g.dim, false),
                 Some(Err(e)) => text(&mut rows, x, y0, &format!("log not read: {e}"), width, g.dim, false),
@@ -827,15 +1280,75 @@ impl GitScreen {
     fn typing_line(&self, inner: usize) -> Option<String> {
         let ty = self.typing.as_ref()?;
         if ty.busy {
-            return Some(if ty.amend { "amending…" } else { "committing…" }.into());
+            return Some(
+                match ty.kind {
+                    Typed::Commit if ty.amend => "amending…",
+                    Typed::Commit => "committing…",
+                    _ => "working…",
+                }
+                .into(),
+            );
         }
-        let (what, enter) = if ty.amend { ("amend", "amend") } else { ("commit", "commit") };
+        let (what, enter) = match &ty.kind {
+            Typed::Commit if ty.amend => ("amend message".to_string(), "amend".to_string()),
+            Typed::Commit => ("commit message".to_string(), "commit".to_string()),
+            Typed::Branch => ("new branch".to_string(), "create and switch".to_string()),
+            Typed::Rename(_) => ("rename branch".to_string(), "rename".to_string()),
+            Typed::Worktree => {
+                let at = match self.worktree_target(ty.text.trim()) {
+                    Ok(p) if !ty.text.trim().is_empty() => format!("add at {}", short(&p)),
+                    Ok(_) => "add".to_string(),
+                    Err(e) => format!("add: {e}"),
+                };
+                ("new worktree branch".to_string(), at)
+            }
+        };
         let tail = format!("▏ · Enter: {enter} · Esc: cancel");
-        let head = format!("{what} message: ");
+        let head = format!("{what}: ");
         let room = inner.saturating_sub(head.chars().count() + tail.chars().count()).max(8);
         let n = ty.text.chars().count();
         let shown: String = ty.text.chars().skip(n.saturating_sub(room)).collect();
         Some(format!("{head}{shown}{tail}"))
+    }
+
+    fn draw_lists(&self, rows: &mut [Vec<Cell>], area: (usize, usize, usize, usize), g: Greys) {
+        let (x, y0, width, h) = area;
+        let (lines, at, scroll, empty): (Result<Vec<String>, String>, usize, usize, &str) =
+            if self.focus == Focus::Branches {
+                let Some(l) = self.branches.as_ref() else { return };
+                let lines = match &l.items {
+                    None => Err("reading the branches…".into()),
+                    Some(Err(e)) => Err(format!("branches not read: {e}")),
+                    Some(Ok(i)) => Ok(i.iter().map(branch_line).collect()),
+                };
+                (lines, l.at, l.scroll, "no branch yet")
+            } else {
+                let Some(l) = self.worktrees.as_ref() else { return };
+                let lines = match &l.items {
+                    None => Err("reading the worktrees…".into()),
+                    Some(Err(e)) => Err(format!("worktrees not read: {e}")),
+                    Some(Ok(i)) => Ok(i.iter().map(worktree_line).collect()),
+                };
+                (lines, l.at, l.scroll, "no worktree")
+            };
+        let mut put_text = |y: usize, x: usize, t: &str, w: usize, fg, bold| {
+            if let Some(row) = rows.get_mut(y) {
+                put(row, x, &fit(t, w), fg, g.bg, bold);
+            }
+        };
+        let lines = match lines {
+            Err(t) => return put_text(y0, x, &t, width, g.dim, false),
+            Ok(l) if l.is_empty() => return put_text(y0, x, empty, width, g.dim, false),
+            Ok(l) => l,
+        };
+        for (i, t) in lines.iter().enumerate().skip(scroll).take(h.saturating_sub(y0)) {
+            let y = y0 + i - scroll;
+            let sel = i == at;
+            if sel {
+                put_text(y, x.saturating_sub(1), "›", 1, g.normal, false);
+            }
+            put_text(y, x + 1, t, width.saturating_sub(1), if sel { g.strong } else { g.normal }, sel);
+        }
     }
 
     fn draw_changes(&self, rows: &mut [Vec<Cell>], c: &ChangeList, area: (usize, usize, usize, usize), g: Greys) {
@@ -1036,50 +1549,80 @@ pub(crate) mod tests {
     #[test]
     fn the_keys_lines_fit_the_wide_test_frame_and_name_every_key() {
         let mut v = sample();
-        for (focus, keys) in [
+        let all: [(Focus, &[&str]); 5] = [
             (
                 Focus::Repos,
-                [
+                &[
                     "↑↓",
                     "Enter: log",
                     "c: changes",
-                    "d: working tree",
+                    "b: branches",
+                    "w: worktrees",
+                    "d: tree",
                     "f: fetch (tab)",
-                    "t: tab there",
-                    "r: read again",
+                    "t: tab",
+                    "r: read",
                     "Esc",
-                ]
-                .as_slice(),
+                ],
             ),
             (
                 Focus::Log,
-                [
+                &[
                     "↑↓",
                     "Enter: diff",
                     "c: changes",
-                    "d: working tree",
+                    "b: branches",
+                    "w: worktrees",
+                    "d: tree",
                     "f: fetch (tab)",
-                    "t: tab there",
-                    "←: repositories",
-                    "Esc",
-                ]
-                .as_slice(),
+                    "t: tab",
+                    "←: back",
+                ],
             ),
             (
                 Focus::Changes,
-                [
+                &[
                     "↑↓",
-                    "Space: stage/unstage",
+                    "Space: toggle",
                     "+/-: all",
                     "Enter: diff",
                     "c: commit",
                     "a: amend",
-                    "←: repositories",
-                    "Esc",
-                ]
-                .as_slice(),
+                    "b: branches",
+                    "w: worktrees",
+                    "←: back",
+                ],
             ),
-        ] {
+            (
+                Focus::Branches,
+                &[
+                    "↑↓",
+                    "Enter: switch",
+                    "n: new",
+                    "m: rename",
+                    "D: delete",
+                    "w: worktrees",
+                    "c: changes",
+                    "←: back",
+                    "Esc",
+                ],
+            ),
+            (
+                Focus::Worktrees,
+                &[
+                    "↑↓",
+                    "Enter: select",
+                    "t: tab there",
+                    "n: new",
+                    "D: remove",
+                    "b: branches",
+                    "c: changes",
+                    "←: back",
+                    "Esc",
+                ],
+            ),
+        ];
+        for (focus, keys) in all {
             v.focus = focus;
             let line = v.keys_line();
             assert!(line.chars().count() <= 116, "{} {line}", line.chars().count());
@@ -1423,6 +1966,175 @@ pub(crate) mod tests {
         assert_eq!(v.key("u", false, 120, 6), Key::Hunk(st, 0));
         assert_eq!(v.key("escape", false, 120, 6), Key::Stay);
         assert!(v.diff.is_none() && v.file.is_none() && v.focus == Focus::Changes);
+    }
+
+    pub fn branches_sample() -> GitScreen {
+        let mut v = sample();
+        v.key("b", false, 120, 14);
+        let br = |name: &str, current, up: Option<&str>, ahead, behind, gone| Branch {
+            name: name.into(),
+            current,
+            upstream: up.map(str::to_string),
+            ahead,
+            behind,
+            gone,
+        };
+        v.set_branches(
+            Path::new("/home/p/src/api"),
+            Ok(vec![
+                br("main", true, Some("origin/main"), 2, 0, false),
+                br("old-fix", false, Some("origin/old-fix"), 0, 0, true),
+                br("task-6", false, None, 0, 0, false),
+                br("task-7", false, Some("origin/task-7"), 0, 4, false),
+            ]),
+        );
+        v.key("down", false, 120, 14);
+        v
+    }
+
+    fn worktrees_sample() -> GitScreen {
+        let mut v = sample();
+        v.key("w", false, 120, 14);
+        let wt = |path: &str, branch: Option<&str>, locked, main| Worktree {
+            path: path.into(),
+            branch: branch.map(str::to_string),
+            detached: branch.is_none().then(|| "abc1234".to_string()),
+            locked,
+            prunable: false,
+            main,
+        };
+        v.set_worktrees(
+            Path::new("/home/p/src/api"),
+            Ok(vec![
+                wt("/home/p/src/api", Some("main"), false, true),
+                wt("/home/p/src/api-wt/task-7", Some("task-7"), false, false),
+                wt("/home/p/src/api-wt/spare", None, true, false),
+            ]),
+        );
+        v
+    }
+
+    #[test]
+    fn b_opens_the_branches_and_the_keys_switch_create_rename_and_delete_with_a_confirmation() {
+        let top = PathBuf::from("/home/p/src/api");
+        let mut v = sample();
+        assert_eq!(v.key("b", false, 120, 14), Key::Branches(top.clone()));
+        assert_eq!(v.focus, Focus::Branches);
+        let mut v = branches_sample();
+        assert_eq!(v.selected_branch().unwrap().name, "old-fix");
+        assert_eq!(v.key("enter", false, 120, 14), Key::Switch(top.clone(), "old-fix".into()));
+        v.key("up", false, 120, 14);
+        assert_eq!(v.key("enter", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("already on this branch"));
+        v.key("d", true, 120, 14);
+        assert_eq!(v.note.as_deref(), Some("the current branch cannot be deleted"));
+        assert!(v.confirm.is_none());
+        v.key("end", false, 120, 14);
+        assert_eq!(v.key("d", true, 120, 14), Key::Stay);
+        assert_eq!(v.confirm_line().as_deref(), Some("delete branch task-7? y: delete · other key: cancel"));
+        assert!(text_of(&v.draw(120, 14, greys()), 2).contains("delete branch task-7? y: delete · other key: cancel"));
+        assert_eq!(v.key("x", false, 120, 14), Key::Stay);
+        assert!(v.confirm.is_none());
+        v.key("d", true, 120, 14);
+        assert_eq!(v.key("y", false, 120, 14), Key::DeleteBranch(top.clone(), "task-7".into()));
+        v.key("n", false, 120, 14);
+        v.type_text("g2/new");
+        assert!(text_of(&v.draw(120, 14, greys()), 2)
+            .contains("new branch: g2/new▏ · Enter: create and switch · Esc: cancel"));
+        assert_eq!(v.key("enter", false, 120, 14), Key::NewBranch(top.clone(), "g2/new".into()));
+        v.did(Err("'x y' is not a valid branch name".into()));
+        assert!(!v.typing_open());
+        assert_eq!(v.note.as_deref(), Some("'x y' is not a valid branch name"));
+        v.key("m", false, 120, 14);
+        assert_eq!(v.typing.as_ref().unwrap().text, "task-7");
+        assert!(text_of(&v.draw(120, 14, greys()), 2).contains("rename branch: task-7▏ · Enter: rename"));
+        assert_eq!(v.key("enter", false, 120, 14), Key::Stay, "an unchanged name renames nothing");
+        assert!(!v.typing_open());
+        v.key("m", false, 120, 14);
+        v.type_text("2");
+        assert_eq!(v.key("enter", false, 120, 14), Key::RenameBranch(top, "task-7".into(), "task-72".into()));
+        assert_eq!(v.key("escape", false, 120, 14), Key::Stay);
+        assert!(v.typing_open(), "busy: keys are ignored");
+        v.did(Ok(()));
+        assert_eq!(v.key("escape", false, 120, 14), Key::Stay);
+        assert_eq!(v.focus, Focus::Repos);
+    }
+
+    #[test]
+    fn the_branch_and_worktree_columns_draw_marks_and_stay_grey() {
+        let g = greys();
+        let rows = branches_sample().draw(120, 14, g);
+        assert!(
+            text_of(&rows, 3).contains("api · ") && text_of(&rows, 3).contains("· branches"),
+            "{}",
+            text_of(&rows, 3)
+        );
+        let lines: Vec<String> = (4..8).map(|y| text_of(&rows, y)).collect();
+        assert!(lines[0].contains("* main  origin/main ↑2"), "{lines:?}");
+        assert!(lines[1].contains("›") && lines[1].contains("  old-fix  origin/old-fix gone"), "{lines:?}");
+        assert!(lines[3].contains("task-7  origin/task-7 ↓4"), "{lines:?}");
+        let greys = [g.bg, g.bar, g.dim, g.normal, g.strong];
+        for c in rows.iter().flatten() {
+            assert!(c.fg.is_none_or(|f| greys.contains(&f)) && c.bg.is_none_or(|b| greys.contains(&b)), "{c:?}");
+        }
+        let rows = worktrees_sample().draw(120, 14, g);
+        assert!(text_of(&rows, 3).contains("· worktrees"));
+        let lines: Vec<String> = (4..7).map(|y| text_of(&rows, y)).collect();
+        assert!(lines[0].contains("main  ") && lines[0].contains("· main"), "{lines:?}");
+        assert!(lines[1].contains("task-7  ") && !lines[1].contains("· main"), "{lines:?}");
+        assert!(lines[2].contains("detached abc1234") && lines[2].contains("· locked"), "{lines:?}");
+        for c in rows.iter().flatten() {
+            assert!(c.fg.is_none_or(|f| greys.contains(&f)) && c.bg.is_none_or(|b| greys.contains(&b)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn w_opens_the_worktrees_and_enter_lists_and_selects_one_while_t_opens_a_tab() {
+        let top = PathBuf::from("/home/p/src/api");
+        let mut v = sample();
+        assert_eq!(v.key("w", false, 120, 14), Key::Worktrees(top.clone()));
+        let mut v = worktrees_sample();
+        assert_eq!(v.key("enter", false, 120, 14), Key::Stay, "the main worktree is listed: it is selected");
+        assert_eq!((v.selected, v.focus), (0, Focus::Repos));
+        let mut v = worktrees_sample();
+        v.key("down", false, 120, 14);
+        assert_eq!(v.key("enter", false, 120, 14), Key::Log("/home/p/src/api-wt/task-7".into()));
+        assert_eq!(v.current().unwrap().top, PathBuf::from("/home/p/src/api-wt/task-7"));
+        let mut v = worktrees_sample();
+        v.key("end", false, 120, 14);
+        assert_eq!(v.key("t", false, 120, 14), Key::Tab("/home/p/src/api-wt/spare".into()));
+        let n = v.repos.len();
+        let k = v.key("enter", false, 120, 14);
+        assert_eq!(k, Key::Adopted("/home/p/src/api-wt/spare".into()));
+        assert_eq!(v.repos.len(), n + 1);
+        assert_eq!(v.current().unwrap().name, "spare");
+        assert_eq!(v.current().unwrap().worktree_of, Some(PathBuf::from("/home/p/src/api")));
+        assert_eq!(v.extra, [PathBuf::from("/home/p/src/api-wt/spare")]);
+        assert_eq!(v.repos[2].name, "spare", "right after the worktrees of its repository");
+    }
+
+    #[test]
+    fn a_worktree_is_added_at_the_computed_path_and_removed_after_a_confirmation() {
+        let top = PathBuf::from("/home/p/src/api");
+        let mut v = worktrees_sample();
+        v.key("n", false, 120, 14);
+        v.type_text("g2-w");
+        let line = text_of(&v.draw(120, 14, greys()), 2);
+        assert!(line.contains("new worktree branch: g2-w▏ · Enter: add at "), "{line}");
+        assert!(line.contains("api-wt/g2-w"), "{line}");
+        let k = v.key("enter", false, 120, 14);
+        assert_eq!(k, Key::AddWorktree(top.clone(), "g2-w".into(), "/home/p/src/api-wt/g2-w".into()));
+        v.did(Ok(()));
+        v.key("d", true, 120, 14);
+        assert_eq!(v.note.as_deref(), Some("the main worktree cannot be removed"));
+        v.key("down", false, 120, 14);
+        v.key("d", true, 120, 14);
+        assert!(text_of(&v.draw(120, 14, greys()), 2).contains("remove worktree "));
+        assert!(text_of(&v.draw(120, 14, greys()), 2).contains("task-7? y: remove · other key: cancel"));
+        assert_eq!(v.key("n", false, 120, 14), Key::Stay);
+        assert!(v.confirm.is_none() && !v.typing_open());
+        v.key("d", true, 120, 14);
+        assert_eq!(v.key("y", false, 120, 14), Key::RemoveWorktree(top, "/home/p/src/api-wt/task-7".into()));
     }
 
     #[test]

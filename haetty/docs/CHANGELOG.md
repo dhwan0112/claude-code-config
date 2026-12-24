@@ -23,6 +23,9 @@ SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records 
   `+`/`-` all files; Enter shows a file's diff, where `]`/`[` select a hunk and `s`/`u` stage or unstage it.
 - `c` there commits with a one-line message typed on the screen (`git commit -F -`, hooks run), `a` amends the last
   commit (an unchanged subject keeps the whole message). Nothing is forced, reset or discarded.
+- `b` lists the local branches: Enter switches, `n` creates and switches, `m` renames, `D` deletes a merged branch
+  after `y`. `w` lists the worktrees: Enter adds one to the list, `t` opens a tab there, `n` adds a worktree for a new
+  branch beside the repository (`NAME-wt/BRANCH`), `D` removes one that has no changes, after `y`.
 
 **New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the

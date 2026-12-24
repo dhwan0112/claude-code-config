@@ -4,8 +4,6 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage G2 (branch `haetty/G2`, worktree `~/projects/claude-code-config-wt/G2`). Remaining: graph, staging, branches, worktrees
-
 ## 1. Current state
 
 - **Version `haetty-v0.12.0` = `fa01b30`** (protocol 32; before it 0.11.0 = `d420be3`, protocol 31; builds need glibc
@@ -32,8 +30,8 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Next:** the person's order. G1 (the Git screen, read only) and GF (fetch in a tab) done 2026-12-24
-  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md)); G2 next, G3–G5 not started. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
+- **Next:** the person's order. G1, GF (fetch) and G2 (staging, commit, graph, branches, worktrees) done 2026-12-24
+  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)); each has its record in [history/](history/).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -80,7 +78,7 @@ Stages:
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
-  - G1, GF, G2: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`; a twin of `git.sh` (`git.exe` in a tab; staging, commit, CRLF).
+  - G1, GF, G2: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`; a twin of `git.sh` (`git.exe` in a tab; staging, commit, CRLF, worktree paths).
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`

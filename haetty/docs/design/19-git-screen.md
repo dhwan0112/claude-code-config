@@ -9,7 +9,8 @@ G2 to G5 are not started.
 G2 starts with §19.8's G2 scope.
 
 **G2 built** (2026-12-24, stage G2, [record](../history/2026-12-24-g2.md)): the commit graph, staging and
-unstaging of files and hunks, commit and amend; branches and worktrees follow in the same stage.
+unstaging of files and hunks, commit and amend; branches (create, switch, rename, delete) and worktrees (list, add, remove, open a tab). G3 to G5
+are not started; G3's open questions are waiting item 32.
 
 **Before that, not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
 시스템도 탑재되면 좋겠어", "한번에 여러 깃 관리 가능하게", "내말은 깃허브, 깃랩", "여러 저장소, 여러 헙" (a git manager like

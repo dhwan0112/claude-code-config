@@ -131,6 +131,53 @@ key Escape; key Escape
 waitlog "git screen: closed" 3 && ok "Esc, Esc: the screen closed" || bad "close 3" "$(grep "git screen:" $W/gui.log | tail -2)"
 grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|staged from|h\.txt|a\.txt|new\.txt|'"$R" && bad "log 3" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|beta|gamma|side|other|staged from|h\.txt|a\.txt' | head -2)" || ok "the staging, commit and amend lines name no repository, branch, folder, file or message"
 
+sel() { local i; for i in 1 2 3 4; do key Up; done; for ((i=0;i<$1;i++)); do key Down; done; }
+bidx() { local c; c=$(g $R/alpha branch --show-current); { echo "$c"; g $R/alpha for-each-ref --format='%(refname:short)' refs/heads | grep -vx "$c" | sort; } | grep -nx "$1" | cut -d: -f1 | awk '{print $1-1}'; }
+widx() { g $R/alpha worktree list --porcelain | grep '^worktree ' | grep -nx "worktree $R/alpha-worktrees/$1" | cut -d: -f1 | awk '{print $1-1}'; }
+NB=$(g $R/alpha for-each-ref refs/heads | wc -l)
+O=$(count "git screen: opened"); RD=$(count "git screen: 4 read")
+pal "Git repositories"
+waitlog "git screen: opened" $((O+1)) && waitlog "git screen: 4 read" $((RD+1)) && ok "opened for the branches" || bad "reopen 5" "$(grep "git screen:" $W/gui.log | tail -3)"
+B=$(count "git screen: branches,")
+key b
+waitlog "git screen: branches, $NB" $((B+1)) && ok "b: the branches column, one row per local branch" || bad "branches" "$(grep "git screen:" $W/gui.log | tail -3)"
+shot g2-e2e-5-branches
+C=$(count "git screen: branch created")
+key n; typ g2-b; key Return
+waitlog "git screen: branch created" $((C+1)) && [ "$(g $R/alpha branch --show-current)" = g2-b ] && ok "n, a name, Enter: g2-b created and switched to" || bad "branch created" "$(g $R/alpha branch --show-current)"
+S=$(count "git screen: switched")
+sel "$(bidx main)"; key Return
+waitlog "git screen: switched" $((S+1)) && [ "$(g $R/alpha branch --show-current)" = main ] && ok "Enter on main: switched back to main" || bad "switched" "$(g $R/alpha branch --show-current)"
+D=$(count "git screen: branch deleted")
+sel "$(bidx g2-b)"; key shift+d; key y
+waitlog "git screen: branch deleted" $((D+1)) && ! g $R/alpha rev-parse --verify -q refs/heads/g2-b > /dev/null && g $R/alpha rev-parse --verify -q refs/heads/main > /dev/null && g $R/alpha rev-parse --verify -q refs/heads/side > /dev/null && ok "shift+D, y: g2-b deleted, main and side kept" || bad "branch deleted" "$(g $R/alpha branch --list | tr '\n' '|')"
+g $R/alpha branch -q g2-u main
+UC=$(g $R/alpha commit-tree "$(g $R/alpha rev-parse 'main^{tree}')" -p main -m "g2-u only")
+g $R/alpha update-ref refs/heads/g2-u "$UC"
+key Escape
+B=$(count "git screen: branches,")
+key b
+waitlog "git screen: branches," $((B+1)) && ok "b again: the branches read again with g2-u" || bad "branches 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+RF=$(count "git screen: branch refused")
+sel "$(bidx g2-u)"; key shift+d; key y
+waitlog "git screen: branch refused" $((RF+1)) && g $R/alpha rev-parse --verify -q refs/heads/g2-u > /dev/null && g $R/alpha rev-parse --verify -q refs/heads/side > /dev/null && ok "shift+D, y on the unmerged g2-u: refused, the branch is still there" || bad "branch refused" "$(g $R/alpha branch --list | tr '\n' '|')"
+key Escape
+NW=$(g $R/alpha worktree list --porcelain | grep -c '^worktree ')
+WT=$(count "git screen: worktrees,")
+key w
+waitlog "git screen: worktrees, $NW" $((WT+1)) && ok "w: the worktrees column, main and the linked ones" || bad "worktrees" "$(grep "git screen:" $W/gui.log | tail -3)"
+shot g2-e2e-6-worktrees
+WA=$(count "git screen: worktree added")
+key n; typ g2-w; key Return
+waitlog "git screen: worktree added" $((WA+1)) && [ -d $R/alpha-worktrees/g2-w ] && g $R/alpha worktree list --porcelain | grep -qx "worktree $R/alpha-worktrees/g2-w" && ok "n, a name, Enter: a worktree on a new branch in the fallback folder" || bad "worktree added" "$(g $R/alpha worktree list --porcelain | grep '^worktree ')"
+WR=$(count "git screen: worktree removed")
+sel "$(widx g2-w)"; key shift+d; key y
+waitlog "git screen: worktree removed" $((WR+1)) && [ ! -e $R/alpha-worktrees/g2-w ] && ! g $R/alpha worktree list --porcelain | grep -q 'g2-w' && g $R/alpha worktree list --porcelain | grep -qx "worktree $R/alpha-wt" && ok "shift+D, y: g2-w removed, the other worktree kept" || bad "worktree removed" "$(g $R/alpha worktree list --porcelain | grep '^worktree ')"
+CL=$(count "git screen: closed")
+key Escape; key Escape
+waitlog "git screen: closed" $((CL+1)) && ok "Esc, Esc: the screen closed" || bad "close 4" "$(grep "git screen:" $W/gui.log | tail -2)"
+grep "git screen:" $W/gui.log | grep -qE 'alpha|side|g2-b|g2-u|g2-w|'"$R" && bad "log 4" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|side|g2-' | head -2)" || ok "the branch and worktree lines name no repository, branch or folder"
+
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL gitrun: $P passed, $F failed"

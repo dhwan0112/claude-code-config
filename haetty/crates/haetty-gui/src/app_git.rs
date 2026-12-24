@@ -6,7 +6,7 @@ use haetty_proto::query::Collected;
 use super::{TabSpec, UserEvent, Win};
 use crate::gitpatch;
 use crate::gitrepos::{self, Source};
-use crate::gitscreen::{Event, Focus, GitScreen, Key, Look, What, Wrote, FETCH_ARGS};
+use crate::gitscreen::{Did, Event, Focus, GitScreen, Key, Look, What, Wrote, FETCH_ARGS};
 use crate::keymap::Chord;
 
 impl Win {
@@ -31,6 +31,29 @@ impl Win {
             out.push((PathBuf::from(r), Source::Setting));
         }
         out
+    }
+
+    fn git_all_folders(&self) -> Vec<(PathBuf, Source)> {
+        let mut out = self.git_folders();
+        if let Some(v) = self.git_view.as_ref() {
+            out.extend(v.extra.iter().map(|p| (p.clone(), Source::Task)));
+        }
+        out
+    }
+
+    fn git_read_missing(&mut self) {
+        let Some(v) = self.git_view.as_ref() else { return };
+        let tops: Vec<PathBuf> =
+            v.repos.iter().filter(|r| !v.status.contains_key(&r.top)).map(|r| r.top.clone()).collect();
+        if tops.is_empty() {
+            return;
+        }
+        self.git_run("missing", move |gen, send| {
+            for top in tops {
+                let r = gitrepos::status(&top);
+                send(Event::Status(gen, top, r));
+            }
+        });
     }
 
     pub(super) fn open_git(&mut self) {
@@ -119,6 +142,7 @@ impl Win {
 
     pub(super) fn git_event(&mut self, ev: Event) {
         let Some(v) = self.git_view.as_mut() else { return };
+        let mut relisted = false;
         match ev {
             Event::Status(gen, top, r) if gen == v.gen => {
                 v.status.insert(top, r);
@@ -176,6 +200,48 @@ impl Win {
                 v.open_file_diff(target, r, replace);
             }
             Event::Message(gen, r) if gen == v.gen => v.begin_amend(r),
+            Event::Branches(gen, top, r) if gen == v.gen => {
+                let ok = r.is_ok();
+                if let Some(n) = v.set_branches(&top, r) {
+                    if v.focus == Focus::Branches {
+                        if ok {
+                            log::info!("git screen: branches, {n}");
+                        } else {
+                            log::info!("git screen: branches not read");
+                        }
+                    }
+                }
+            }
+            Event::Worktrees(gen, top, r) if gen == v.gen => {
+                let ok = r.is_ok();
+                if let Some(n) = v.set_worktrees(&top, r) {
+                    if v.focus == Focus::Worktrees {
+                        if ok {
+                            log::info!("git screen: worktrees, {n}");
+                        } else {
+                            log::info!("git screen: worktrees not read");
+                        }
+                    }
+                }
+            }
+            Event::Repos(gen, repos) if gen == v.gen => {
+                v.set_repos(repos);
+                relisted = true;
+            }
+            Event::Did(what, r) => {
+                let word = match (what, r.is_ok()) {
+                    (Did::Switched, true) => "switched",
+                    (Did::Created, true) => "branch created",
+                    (Did::Renamed, true) => "branch renamed",
+                    (Did::Deleted, true) => "branch deleted",
+                    (Did::Added, true) => "worktree added",
+                    (Did::Removed, true) => "worktree removed",
+                    (w, false) if w.worktree() => "worktree refused",
+                    _ => "branch refused",
+                };
+                log::info!("git screen: {word}");
+                v.did(r);
+            }
             Event::Diff(gen, what, r) if gen == v.gen => {
                 match &r {
                     Ok(c) => log::info!("git screen: diff, {} file(s) of {} changed", c.files.len(), c.changed),
@@ -184,6 +250,9 @@ impl Win {
                 v.set_diff(what, r);
             }
             _ => return,
+        }
+        if relisted {
+            self.git_read_missing();
         }
         self.full = true;
         self.recompose();
@@ -272,6 +341,48 @@ impl Win {
                 send(Event::Saved(true, gitrepos::amend(&top, &subject, unchanged)));
                 git_reload(&top, gen, send);
             }),
+            Key::Branches(top) => self.git_run("branches", move |gen, send| {
+                send(Event::Branches(gen, top.clone(), gitrepos::branches(&top)));
+            }),
+            Key::Switch(top, name) => self.git_run("switch", move |gen, send| {
+                send(Event::Did(Did::Switched, gitrepos::switch_branch(&top, &name)));
+                git_reload(&top, gen, send);
+            }),
+            Key::NewBranch(top, name) => self.git_run("branch-new", move |gen, send| {
+                send(Event::Did(Did::Created, gitrepos::create_branch(&top, &name)));
+                git_reload(&top, gen, send);
+            }),
+            Key::RenameBranch(top, old, new) => self.git_run("branch-rename", move |gen, send| {
+                send(Event::Did(Did::Renamed, gitrepos::rename_branch(&top, &old, &new)));
+                git_reload(&top, gen, send);
+            }),
+            Key::DeleteBranch(top, name) => self.git_run("branch-delete", move |gen, send| {
+                send(Event::Did(Did::Deleted, gitrepos::delete_branch(&top, &name)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Worktrees(top) => self.git_run("worktrees", move |gen, send| {
+                send(Event::Worktrees(gen, top.clone(), gitrepos::worktrees(&top)));
+            }),
+            Key::AddWorktree(top, name, path) => {
+                let folders = self.git_all_folders();
+                self.git_run("worktree-add", move |gen, send| {
+                    send(Event::Did(Did::Added, gitrepos::add_worktree(&top, &name, &path)));
+                    git_relist(&folders, gen, send);
+                    git_reload(&top, gen, send);
+                });
+            }
+            Key::RemoveWorktree(top, path) => {
+                let folders = self.git_all_folders();
+                self.git_run("worktree-remove", move |gen, send| {
+                    send(Event::Did(Did::Removed, gitrepos::remove_worktree(&top, &path)));
+                    git_relist(&folders, gen, send);
+                    git_reload(&top, gen, send);
+                });
+            }
+            Key::Adopted(path) => self.git_run("adopt", move |gen, send| {
+                send(Event::Status(gen, path.clone(), gitrepos::status(&path)));
+                send(Event::Log(gen, path.clone(), gitrepos::log(&path)));
+            }),
             Key::Fetch(top) => {
                 let spec = TabSpec {
                     program: "git".into(),
@@ -319,4 +430,11 @@ fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
     send(Event::Changes(gen, top.to_path_buf(), gitrepos::changes(top)));
     send(Event::Status(gen, top.to_path_buf(), gitrepos::status(top)));
     send(Event::Log(gen, top.to_path_buf(), gitrepos::log(top)));
+    send(Event::Branches(gen, top.to_path_buf(), gitrepos::branches(top)));
+    send(Event::Worktrees(gen, top.to_path_buf(), gitrepos::worktrees(top)));
+}
+
+fn git_relist(folders: &[(PathBuf, Source)], gen: u64, send: &dyn Fn(Event)) {
+    let (repos, _) = gitrepos::repos(folders);
+    send(Event::Repos(gen, repos));
 }

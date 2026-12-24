@@ -299,8 +299,14 @@ away. Functions stay; what changes is when they are visible.
   reserved line (`commit message: …▏ · Enter: commit · Esc: cancel`), `a` an amend with the last subject; a refusal
   or git's first error line goes on that line. Writes: the installed `git` (`add`, `restore --staged`, `rm --cached`,
   `apply --cached`, `commit -F -`, `commit --amend`), each on its own thread with a deadline, never forced, nothing
-  discarded, the hooks run. Reference frames `git-changes`, `git-hunk` (new); `git-list`, `git-log`, `git-narrow`
-  changed (graph, keys line).
+  discarded, the hooks run. `b` opens the branches column (local branches, the current first with `*`, each with
+  its upstream, `↑N`/`↓N` or `gone`): Enter switches, `n` creates and switches, `m` renames, `D` deletes after a `y` on
+  the reserved line (`git branch -d` only). `w` opens the worktrees column (the main first, `locked`/`prunable`):
+  Enter lists and selects one, `t` opens a tab there, `n` adds one for a new branch at `<parent>/<repository>-wt/NAME`
+  (or `-worktrees/NAME` where that would be inside another worktree; the path shown before Enter), `D` removes a
+  linked one after a `y` (`git worktree remove`, never forced: a worktree with changes stays). Branch names are checked
+  with `git check-ref-format --branch` first. Reference frames `git-changes`, `git-hunk`, `git-branches` (new);
+  `git-list`, `git-log`, `git-narrow` changed (graph, keys line).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

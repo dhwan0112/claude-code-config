@@ -671,7 +671,9 @@ diff, `t` opens a new tab in the repository, `f` opens a new tab there that runs
 prompt is git's own, in that tab), `r` reads again, Esc goes back or closes. The log draws the commit graph. `c` shows
 the repository's changes, staged and not staged: Space stages or unstages a file, `+`/`-` all of them, Enter shows a
 file's diff where `]`/`[` pick a hunk and `s`/`u` stage or unstage it, `c` commits with a one-line message and `a`
-amends the last commit. It uses the `git` you have installed and asks for no login; nothing is forced or discarded.
+amends the last commit. `b` lists the branches (Enter switches, `n` new, `m` rename, `D` delete a merged one) and `w`
+the worktrees (Enter lists one, `t` opens a tab, `n` adds one for a new branch beside the repository, `D` removes one
+without changes). It uses the `git` you have installed and asks for no login; nothing is forced or discarded.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of

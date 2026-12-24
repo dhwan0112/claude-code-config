@@ -111,3 +111,18 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      2026-12-24 answers it (pauli where possible, stopping at any login; not G4's start): it goes into the decision
      record after G2.
    - Follows: (c) waits for G4.
+32. **G3 of the git screen: what it needs decided** (2026-12-24, stage G2, `design/19-git-screen.md` §19.8, record
+   `history/2026-12-24-g2.md`; G3 not started: the person's instruction of 16:16 KST put the scope at G2).
+   - G3 in design/19: pull and push in a tab, merge and rebase with `haetty merge`'s pattern, the conflict view.
+   - Needed: (a) G3's scope as a DESIGN §2 change, with new frames and the Git frames' keys lines changing again
+     (recommended: yes, §19.8's scope). (b) push: only the current branch to its upstream, in a tab; a branch without an
+     upstream asks on the reserved line naming remote and branch (`git push -u REMOTE BRANCH`, `y` to run); never
+     `--force` or `--force-with-lease` (recommended), or a forced push behind a named confirmation. (c) pull:
+     `--ff-only` only (recommended, as design/19) or also `--rebase`. (d) merge and rebase of any listed repository: run
+     by the screen (`merge --no-edit`, `rebase`), a conflict leaves the operation open and opens the conflict view, `A`
+     aborts (recommended; `haetty merge` aborts at once and runs the gate, which stays for task worktrees only), or both
+     in a tab. (e) the conflict view: ours and theirs side by side with the base on a key, ours/theirs per hunk written
+     to the file, `git add` marks it resolved, free editing in a tab with the person's editor (recommended), or an editor
+     inside haetty.
+   - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
+     G2's scope.
