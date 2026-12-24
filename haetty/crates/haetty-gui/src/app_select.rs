@@ -478,7 +478,7 @@ impl Win {
 
     fn paste_primary(&mut self) {
         let Some(text) = self.clipboard.get_primary() else { return };
-        if self.tab().exited.is_some() || text.is_empty() || self.focused_empty() {
+        if self.tab().exited.is_some() || text.is_empty() || self.focused_empty() || self.view_blocks(true) {
             return;
         }
         self.handle().paste(haetty_proto::wire::Origin::Human, text);
