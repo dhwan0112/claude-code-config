@@ -20,12 +20,13 @@ i = s.index("\n## 1. ")
 s = s[:i] + line + s[i:]
 p.write_text(s, encoding="utf-8", newline="\n")
 PY
+  msgf=$(mktemp "${TMPDIR:-/tmp}/stage-msg.XXXXXX")
   printf "HANDOFF: in progress - stage %s
 
 Remaining: %s
 (Also commits HANDOFF records pending on main, if any.)
-" "$NAME" "$REM" > /tmp/stage-msg.txt
-  out=$(HAETTY_PROJ=$M/haetty bash $S/c.sh /tmp/stage-msg.txt) || true; grep -E "^c.sh: |GATE|NOT COMMITTED|^[0-9a-f]{7} " <<< "$out" || true
+" "$NAME" "$REM" > "$msgf"
+  out=$(HAETTY_PROJ=$M/haetty bash $S/c.sh "$msgf") || true; rm -f "$msgf"; grep -E "^c.sh: |GATE|NOT COMMITTED|^[0-9a-f]{7} " <<< "$out" || true
   grep -q "NOT COMMITTED" <<< "$out" && { echo "STAGE STARTED WITHOUT ITS HANDOFF LINE: the worktree is ready; the in-progress line stays uncommitted in the main checkout"; exit 1; }
   git -C $WTROOT/$NAME merge -q --ff-only main || echo "note: the branch has commits already; rebase it on main before finish"
   bash $S/push.sh

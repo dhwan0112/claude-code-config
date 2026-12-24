@@ -22,7 +22,7 @@ Windows PC checks and fixes on `windows/<date>-<stage>` branches (no WSL, remove
 `main`: "Windows: its own branches, merged by kramers" below.
 
 Heavy commands (the gate, builds, long test runs) go through `tools/heavy.sh --label NAME -- COMMAND`; at most two run at
-a time. A commit message file lives outside the repository (the session folder or `/tmp`).
+a time. A commit message file lives outside the repository.
 
 ## Start of a session
 
@@ -38,14 +38,14 @@ a time. A commit message file lives outside the repository (the session folder o
 
 1. `tools/stage/stage.sh start NAME "remaining work"` (through `tools/heavy.sh`). It refuses a main with changes in
    `haetty/` other than HANDOFF and `.gitignore`.
-2. Change files in the stage worktree (`~/projects/claude-code-config-wt/NAME/haetty`) only. Keep the changes small; the commit message says
+2. Change files in the stage worktree only. Keep the changes small; the commit message says
    what was checked.
 3. Commit with `tools/stage/c.sh MSGFILE`: on `haetty/*` the hooks and the changed crates' tests; documents only:
    their checks and the tests that read them (the person, 2026-12-24).
 4. Once on the tip: `stage.sh gate` (`finish` refuses without it), `tools/check-range.sh --tip-only
    origin/main..HEAD`, `scripts/e2e/run-all.sh` if code changed; then `stage.sh finish`.
-5. Nobody waits for a running check: the next stage starts in its own worktree.
-6. HANDOFF: the in-progress line goes; "Next session" says what is done and what is next; `tools/check-docs.py` (the gate) keeps it under 400 lines.
+5. Nobody waits for a running check: the next stage starts meanwhile.
+6. HANDOFF: the in-progress line goes; "Next session" says what is done and what is next; `tools/check-docs.py` keeps it under 400 lines.
 7. Helpers: one worktree each, claimed per start (`tools/worktree-claim.sh claim NAME`, the name only in the start
    prompt; heavy jobs carry `HAETTY_CLAIM=NAME`), released at the end. Never message a running helper: stop it; the
    starter or the person takes the worktree over under a new name (`take-over`), and the work starts again.

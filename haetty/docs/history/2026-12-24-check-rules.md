@@ -76,3 +76,13 @@ commit and `HAETTY_COMMIT_MODE=gate` the gate.
   run-all alone before the merge), and the candidate check keeps them.
 - Waiting item 27's T1 is marked answered by rule 3; T2–T5 concern the candidate check, which stays, so they remain
   open.
+
+## Incident: a commit message on `main` taken from this branch's self-test
+
+`cab1c58` on `origin/main` (2026-12-24 15:30:04, the G2 session's `stage.sh start G2`) carries the message "HANDOFF: in
+progress - stage s3 / Remaining: rest" while its change is G2's own in-progress line. `stage.sh start` wrote its
+message to the fixed path `/tmp/stage-msg.txt`, and `tools/test-stage.sh`, run inside the gate on `34efb6a` at the same
+minute, wrote its own scratch stage's message to that same path between G2's write and G2's `c.sh`. Only the message
+is wrong; the tree is G2's. Pushed history is not rewritten (RULES #30): recorded here. Fixed before the
+merge: `stage.sh start` writes its message to its own `mktemp` file and removes it; the self-test runs with `TMPDIR` in
+its run folder and checks that nothing named `stage-msg.*` is left there.

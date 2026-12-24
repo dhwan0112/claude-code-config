@@ -8,7 +8,7 @@ unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL CA
 r=$HAETTY_RUN/repo
 export HOME=$HAETTY_RUN/home FAKE_LOG=$HAETTY_RUN/fake.log HAETTY_REPO=$r HAETTY_WTROOT=$HAETTY_RUN/wt
 export HAETTY_WORK=$HAETTY_RUN/work HAETTY_TEST_BASE=$HAETTY_RUN/tmp HAETTY_TEST_TMP=$HAETTY_RUN/tmp HAETTY_DROPBOX=
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 TMPDIR=$HAETTY_RUN/tmp
 mkdir -p "$HOME" "$HAETTY_RUN/fake" "$HAETTY_TEST_TMP"
 printf '#!/usr/bin/env bash\necho "cargo $*" >> "$FAKE_LOG"\necho "test result: ok. 1 passed; 0 failed; 0 ignored"\n' > "$HAETTY_RUN/fake/cargo"
 chmod +x "$HAETTY_RUN/fake/cargo"
@@ -129,6 +129,7 @@ printf 'Co-Authored-By: someone\n' > "$msg.co"
 : > "$FAKE_LOG"; (cd "$h" && bash tools/stage/c.sh "$msg.co") > "$HAETTY_RUN/out.txt" 2>&1
 grep -q "NOT COMMITTED" "$HAETTY_RUN/out.txt" && ok "the message check still comes first" || bad "the message check still comes first"
 nolog "...before any test" "^cargo"
+is "start leaves no message file in the shared /tmp" "$(find "$TMPDIR" -maxdepth 1 -name 'stage-msg.*' | wc -l)" 0
 git -C "$r" reset -q --hard HEAD
 
 echo "TOTAL stage: $pass passed, $fail failed"
