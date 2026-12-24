@@ -1472,7 +1472,8 @@ into the window and `config.rs`; then the line becomes a plain `mod`.
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
   `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word
   rules of `profile.NAME.command`), `panel-view.NAME.file` (todo and diagram: an absolute path or one starting with
-  `~/`, never relative to a folder; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
+  `~/`, never relative to a folder; on Windows absolute means with a drive, `C:\notes\todo.txt`, and `\notes\todo.txt`
+  is refused; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
   default 10), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
   first, then the others in their usual order). There is no config key for the default view: it is `workflow`
   (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still

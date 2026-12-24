@@ -1000,7 +1000,7 @@ mod tests {
             ("panel-view.map.kind", "diagram"),
             ("panel-view.map.file", "~/notes/map.txt"),
             ("panel-view.mine.kind", "todo"),
-            ("panel-view.mine.file", "/home/u/todo.txt"),
+            ("panel-view.mine.file", if cfg!(windows) { r"C:\home\u\todo.txt" } else { "/home/u/todo.txt" }),
             ("sidebar-width", "42"),
         ]);
         assert!(bad.is_empty(), "{bad:?}");
@@ -1194,9 +1194,11 @@ mod tests {
         for bad in ["a.txt", "./a.txt", "../a.txt", "~other/a", "", "/a\u{1b}b"] {
             assert!(ViewFile::parse(bad).is_none(), "{bad:?}");
         }
-        let abs = ViewFile::parse("/x/y").unwrap();
-        assert_eq!(abs.resolve(Path::new("/home/u")), PathBuf::from("/x/y"));
-        assert_eq!(abs.written(), "/x/y");
+        let written = if cfg!(windows) { r"C:\x\y" } else { "/x/y" };
+        let abs = ViewFile::parse(written).unwrap();
+        assert_eq!(abs.resolve(Path::new("/home/u")), PathBuf::from(written));
+        assert_eq!(abs.written(), written);
+        assert!(ViewFile::parse(r"\x\y").is_none());
     }
 
     fn with_video() -> Registry {
