@@ -1099,7 +1099,8 @@ Tailscale on the Hosts screen (stage T1, design/14 §14.11, decision 14): what t
 `haetty remote tailnet-setup` (stage TS, decision 33d): a systemd user unit that starts this machine's `haetty daemon` at login, so the tailnet listener (`tailnet-listen`) runs with no window open.
 
 - It shows what it would do and runs only on a bare Enter, and only what belongs to the person's own user: the unit file under `~/.config/systemd/user/` (`$XDG_CONFIG_HOME/systemd/user` when set, `unit_dir`), `systemctl --user daemon-reload` and `systemctl --user enable --now`.
-- Machine settings such as `loginctl enable-linger` are printed as a step the person runs (`machine_steps`); haetty never runs them, and it writes nothing into the config file.
+- Machine settings such as `loginctl enable-linger` are printed as a step the person runs (`machine_steps`); haetty never runs them.
+- `device_step` (TV2, RULES #154) comes after the unit steps: it asks which device may connect (a node name; empty or end of input skips), then hands the name to `tailnetcli::run_with` as `allow NAME`, the same code as `haetty tailnet allow` (StableID pinned from `tailscale status`, or the NOT pinned warning), which shows the `tailnet-allow` line and writes it only on a bare Enter. Only the `input` right exists; the step takes no right. `--uninstall` is not changed.
 - The unit's name is one per instance (`unit_name`), so a dev instance never touches the stable one's unit.
 - Windows (a Task Scheduler entry at logon) is not written yet.
 
