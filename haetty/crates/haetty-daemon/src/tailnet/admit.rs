@@ -54,6 +54,11 @@ fn denied(reason: Reason, node: Option<&str>) -> Denied {
     Denied { reason, node: node.map(str::to_string) }
 }
 
+fn entry_admits(entry: &str, w: &Whois) -> bool {
+    let (name, pin) = super::split_entry(entry);
+    (name == w.short_name() || name == w.name) && pin.is_none_or(|id| !w.stable_id.is_empty() && id == w.stable_id)
+}
+
 pub fn admit(
     p: &Policy,
     local: IpAddr,
@@ -81,7 +86,7 @@ pub fn admit(
     if me == 0 || w.user != me || w.profile != me {
         return Err(denied(Reason::OtherUser, node));
     }
-    if !p.allow.iter().any(|a| a == w.short_name() || *a == w.name) {
+    if !p.allow.iter().any(|a| entry_admits(a, &w)) {
         return Err(denied(Reason::NotAllowed, node));
     }
     Ok(w.short_name().to_string())
@@ -106,7 +111,14 @@ mod tests {
     }
 
     fn whois() -> Whois {
-        Whois { name: "pauli.tail1.ts.net".into(), tagged: false, sharer: 0, user: 7, profile: 7 }
+        Whois {
+            name: "pauli.tail1.ts.net".into(),
+            stable_id: "nPauliCNTRL".into(),
+            tagged: false,
+            sharer: 0,
+            user: 7,
+            profile: 7,
+        }
     }
 
     fn run(
@@ -217,6 +229,47 @@ mod tests {
             (Reason::NotAllowed, Some("pauli".into()))
         );
         assert_eq!(refused(run(&status(), &[], "100.64.0.1", "100.64.0.2", Ok(whois()))).0, Reason::NotAllowed);
+    }
+
+    #[test]
+    fn step_6_an_entry_pinned_to_a_stable_id_admits_only_the_node_that_has_it() {
+        let (r, _) = run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+        assert_eq!(r, Ok("pauli".into()));
+        let (r, _) = run(&status(), &["pauli.tail1.ts.net=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()));
+        assert_eq!(r, Ok("pauli".into()), "the full name matches a pinned entry too");
+    }
+
+    #[test]
+    fn step_6_a_renamed_or_re_added_node_with_the_same_name_and_another_stable_id_is_refused() {
+        let mut w = whois();
+        w.stable_id = "nOtherCNTRL".into();
+        assert_eq!(
+            refused(run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(w.clone()))),
+            (Reason::NotAllowed, Some("pauli".into()))
+        );
+        w.stable_id = String::new();
+        assert_eq!(
+            refused(run(&status(), &["pauli=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(w))).0,
+            Reason::NotAllowed,
+            "a whois without a StableID never matches a pin"
+        );
+        assert_eq!(
+            refused(run(&status(), &["pauli=npaulicntrl"], "100.64.0.1", "100.64.0.2", Ok(whois()))).0,
+            Reason::NotAllowed,
+            "the StableID is compared exactly"
+        );
+    }
+
+    #[test]
+    fn step_6_the_pin_does_not_let_another_name_in_and_a_bare_entry_still_matches_by_name() {
+        assert_eq!(
+            refused(run(&status(), &["dirac=nPauliCNTRL"], "100.64.0.1", "100.64.0.2", Ok(whois()))).0,
+            Reason::NotAllowed
+        );
+        let mut w = whois();
+        w.stable_id = "nOtherCNTRL".into();
+        let (r, _) = run(&status(), &["pauli"], "100.64.0.1", "100.64.0.2", Ok(w));
+        assert_eq!(r, Ok("pauli".into()));
     }
 
     #[test]

@@ -982,7 +982,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text { empty_ok: true },
         default: "",
         default_note: Some("empty: nobody"),
-        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only)",
+        doc: "the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces, or `NAME=STABLEID` to accept only the device with that StableID (`haetty tailnet allow NAME` writes it); empty accepts nobody, so a listener with no names is never used (file only)",
         line: "The Tailscale nodes that may connect to this daemon.",
         group: Group::Advanced,
         when: When::NextStart,
