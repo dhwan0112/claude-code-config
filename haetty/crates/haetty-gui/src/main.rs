@@ -39,6 +39,8 @@ mod inline_diff;
 mod input;
 mod install;
 mod keymap;
+#[cfg(test)]
+mod layoutlook;
 mod lessoncli;
 mod lessonview;
 mod links;
@@ -49,6 +51,10 @@ mod migrate;
 mod mouse_route;
 mod msgcli;
 mod newtab;
+#[cfg(test)]
+mod outer_layout;
+#[cfg(test)]
+mod panelview;
 mod panes;
 mod procview;
 mod profiles;

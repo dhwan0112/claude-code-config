@@ -1401,3 +1401,181 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
 - Feature `update-test`: test builds only (`scripts/e2e/update.sh`). It trusts the test key and test CA, and checks under
   `HAETTY_TEST_TMP` when `HAETTY_UPDATE_TEST=1`. Never in a release: `tools/release.sh` builds without it and
   `crates/haetty-update/tests/update.rs` checks the binary.
+
+### `crates/haetty-gui/src/outer_layout.rs`
+
+The outer layout in cells for the planned layout (design 21 draft: a git strip on the left, the terminal panes, the
+sidebar on the right with the free panel, "sidebar 2", at its bottom). Pure: `plan(&Input) -> Regions`, no window,
+no I/O; the same input always gives the same output. Not wired into the window yet: the module is compiled for tests
+only (`#[cfg(test)]` in `main.rs`) until the app takes it over, so the binary has no unused code; the prototype scenes
+can use it.
+
+- `Input` holds only what the window size, the settings and the person decide: window `cols`/`rows`, `tabs` and
+  `titlebar` (the tab bar row), `claude_tab` (the active tab is a Claude Code tab, for the status row), the sidebar
+  (`auto`, `min_cols`, `width`, `shown` by Ctrl+Shift+S, `overlay` opened over a narrow window), the strip
+  (`enabled`; `width`, the width the person selected, narrow or wide; `narrow`, the person's narrow width, the fallback
+  of a wide width), the panel (`enabled`, `folded`, the person's `rows`), the panes (`two`, `split` = `Split::Cols`
+  side by side or `Split::Rows` stacked, used only with `two`; `focus`; `min_cols` = `pane-min-cols`, clamped to its
+  setting's range 40..400 by `PanesIn::min_cols()`) and `diff_dock` (`diff-split-cols` while the person has the diff
+  open, clamped to 40..400). No agent, workflow or hook data is an input. Whether a view has nothing to show is judged
+  outside, at a tab's first frame or by the person, and arrives as `panel.folded`. `Input::window` gives the defaults
+  (strip and panel off).
+- `StripWidths` is the person's strip state: `narrow` (8..19, default 12), `wide` (20..60, default 40) and `wide_on`.
+  `select_narrow` / `select_wide` are Ctrl+Shift+[ and ]; `drag_to(w)` is a drag of the strip's line that ends at `w`:
+  under 20 it sets the narrow width and selects narrow, else the wide width and selects wide, so neither drag loses
+  the other width. `input(enabled)` gives the `StripIn`. `strip_width` (8..60), `strip_narrow_width` and
+  `strip_wide_width` are the clamps.
+- `Regions`: `tab_bar`, `strip` (`Shown`: `graph` and its 1-column `line`, `width` with the line, `subjects` from
+  `STRIP_SUBJECTS_FROM` (20) columns, `narrowed` when the selected wide width did not fit and the person's narrow width
+  was used; `Hidden` with the reason: `Off`, `SidebarUndocked`, `Dock`, `Narrow`), `terminal` (the area for the panes),
+  `panes` (pane index and rect), `pane_sep` (a 1-column separator for `Cols`, a 1-row separator for `Rows`),
+  `panes_folded`, `sides_follow` (the pane the strip and the sidebar describe: the focused one), `dock` (`Closed`,
+  `Docked`, `Overlay`), `status`, `sidebar` (`Docked` with its `line`, `top` for Lead/Agents/Files/Workers/Log and
+  `panel`; `Over` the overlay rect, never 0 columns: a window of 10 columns or fewer gives `Narrow` or `Off` instead;
+  `Narrow` for the dim mark; `Off`). Columns left to right: strip, terminal, dock, sidebar. The regions (tab bar,
+  strip graph and line, terminal, docked dock, status row, sidebar line, top, panel title and body) tile the window
+  exactly, and the panes and their separator tile the terminal; `Over` lies on top of the terminal.
+- `Panel`: `title` row and `body`, the grid a program view's small terminal gets; `folded` is one title row and the
+  top part gets the rest; `squeezed` when a short window gave it less than asked. `panel_rows(sidebar_rows, asked,
+  folded)` gives the panel's rows with its title row, the same numbers as `panelview::Panel::placed_rows` (a test
+  compares them): 0 when the sidebar has no more than `SIDE_TOP_MIN_ROWS` rows (no panel at all); 1, the title row,
+  when folded or when the room left after the top is under `PANEL_MIN_ROWS`; else the person's height clamped to
+  `PANEL_MIN_ROWS`..`PANEL_MAX_ROWS` and to the room. The sizes are `panelview`'s constants (`PANEL_ROWS` =
+  `DEFAULT_ROWS`, `PANEL_MIN_ROWS` = `MIN_ROWS`, `PANEL_MAX_ROWS` = `MAX_ROWS`, `SIDE_TOP_MIN_ROWS` = `TOP_MIN_ROWS`),
+  so the two modules cannot differ. The person's saved height is never changed by `plan`, so a taller window gives it
+  back. The panel exists only in a docked sidebar.
+- `pane_need(split, pane_min)` is MV1's `need_cols`: 0 for one pane, `pane_min` for rows, `2 × pane_min + 1` for
+  columns. The sidebar docks as `sidebar::docked_cols` says (from 121 columns, 42 wide, 79 terminal columns at 121);
+  with two panes it also needs `pane_need` beside it (MV1's `sidebar_docks`), else it undocks; only `Cols` fold to the
+  focused pane, below `pane_need`. The status row exists only for a Claude Code tab without the docked sidebar, from
+  the strip's right to the window's edge; with two panes `status` is `None` and each pane's row is MV1's.
+- `strip_need(split, pane_min)`: the strip shows only while every pane keeps at least 80 columns (`CHAT_MIN_COLS`, the
+  diff dock's `DOCK_MIN_PROGRAM`) and `pane-min-cols`: 80 for one pane, `max(80, pane_min)` for rows,
+  `2 × max(80, pane_min) + 1` for columns (161 with the default). `need_cols(columns, pane_min)` is the same for one
+  pane or two columns. The strip shows only while the sidebar is docked or hidden by the person or the setting, never
+  while the window's width undocked it: the selected width, else (for a wide width) the person's narrow width, else
+  hidden; a narrow width that does not fit hides the strip. The diff dock ranks above the strip (`app::dock_width`,
+  the strip not counted): with one pane and the diff open, the strip is computed from what the docked dock leaves, and
+  while the diff is open but falls back to the overlay (the window is below the dock's threshold) the strip stays
+  hidden (`Dock`), so a narrower window never shows it again; it comes back when the person closes the diff. With two
+  panes the diff is always the overlay and does not affect the strip. Hide order as the window narrows: strip
+  subjects, strip, diff dock to overlay, sidebar, panes fold to the focused one (design/20 §20.4.9). The strip's width
+  never shrinks when the window gets wider.
+- Tests: wide window; 121 and 120 columns; narrow window and the overlay in windows of 1 to 11 columns; the strip
+  widened until the terminal would drop under 80; the person's narrow width (16 shows at 138 and hides at 137, also as
+  the wide width's fallback); the strip width clamps and selections; the panel folded, resized, clamped and in short
+  sidebars, and compared with `panelview::Panel::placed_rows` for every sidebar height; two panes as columns with each
+  focus, two rows with the strip and the sidebar; both sides of every edge of the §21.3 table (one pane, two columns,
+  sidebar hidden) and of the dock's threshold; `pane-min-cols` clamped and 80 columns per pane in split view; the tab
+  bar with one and two tabs; and a seeded sweep over 0..340 and up to 65535 columns, 0 to 65535 rows and random
+  sidebar, strip, panel, pane, tab and dock inputs: same output twice, the regions tile the window and the panes tile
+  the terminal, the strip never beside an undocked sidebar or a dock overlay and never with a pane under 80, a panel
+  never under its minimums, a wider window never gives a narrower strip.
+
+### `crates/haetty-gui/src/panelview.rs`
+
+The free panel ("sidebar 2", design 21 draft) without a screen or a process: its views from the settings, its
+state, its redraw gate and what happens to a program view's program. No PTY; its only I/O is `UserFile::read`
+(one read of the config file). Compiled for tests only (`#[cfg(test)]` in `main.rs`) until the panel stage wires it
+into the window and `config.rs`; then the line becomes a plain `mod`.
+
+- Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
+  `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word
+  rules of `profile.NAME.command`), `panel-view.NAME.file` (todo and diagram: an absolute path or one starting with
+  `~/`, never relative to a folder; a written diagram view needs one), `panel-view.NAME.fps` (program only, 1..30,
+  default 10), `panel-view.NAME.title`, `panel-view.NAME.hidden`, and `panel-view-order = a, b, c` (named views
+  first, then the others in their usual order). There is no config key for the default view: it is `workflow`
+  (`RECOMMENDED_DEFAULT`), else the first shown view, else the first view (with every view hidden the panel still
+  shows one; `Registry::default_view` always names an existing view). The person's choice after that is the ui state
+  below.
+- Built-in views without any line: `workflow` (Workflow), `todo` (To-do: Claude Code's task list of the focused
+  tab, or the person's file when `panel-view.todo.file` is set) and `diagram` (Diagram: the file of
+  `panel-view.diagram.file`; without one the view is empty and shows one dim line, `no file: set
+  panel-view.diagram.file`). A line for a built-in name may retitle, hide, move or give it a file; its kind stays: a
+  different written `kind` gives `BuiltInKind` and the built-in keeps its own form (the same kind written again is
+  accepted). Order: the built-ins, then written views in file order, then `panel-view-order` moves the named ones
+  first. A hidden view is skipped by Next/Prev (`Registry::shown_views`); `Select(name)` still opens it.
+- Reading: `UserFile::read(path)` reads the file only when `path` is exactly `config::file_path()` (else
+  `ReadProblem::NotTheUserFile`, no read; a failed read is `ReadProblem::Io(kind)`). The token holds the text it
+  read, and `parse(&UserFile)` is the only way to build a `Registry` with written views: no text from another origin
+  (a repository file, Claude's output, a flag, the settings panel) can reach it, and `ProgramCommand` has no public
+  constructor. `parse` walks the text with `haetty_core::theme::lines`, skips comments, lines without `=` and keys
+  that are not panel keys (`config.rs` reports those), and reads every `panel-view.NAME.command` value from the line
+  as written (the same rule as `config.rs`'s `words_as_written`), because `lines` strips a value's outer quotes and
+  `"/a b/x" "--c d"` would lose its word boundaries. It returns the `Registry` and the typed `PanelViewError`s (a bad
+  line is skipped; a view-level error drops that view: a program view without a command, a written diagram without a
+  file, a view without a kind, a field that does not fit the kind). Every error has a one-line `Display`; nothing
+  panics. `Registry::default()` is the built-ins alone.
+- Other sources: `not_from_file(key)` gives `NotFromUser` for every panel key (`panel-view.*`, `panel-view-order`),
+  for `config.rs` to answer a flag, an IPC or settings-panel set; `is_panel_key` lets `apply_file` hand those lines
+  to this module instead of its own table.
+- Limits of the file-only rule, stated: the token proves the text came from the file at the config path, not who
+  wrote it. Claude Code runs as the same user and can edit that file, and `HAETTY_CONFIG_DIR` moves the path. The
+  backstop is the person's Enter on the `run: CMD · Enter` line (`Confirmed`, below): no command runs before it.
+- A command whose program is Claude Code (`haetty_cc::settings::is_claude`) is refused (`ClaudeCommand`), also
+  behind leading `env` (its `-u NAME` / `-C DIR` arguments and other options skipped) and `VAR=value` words. Not
+  caught, and no test can close it: a shell or launcher that starts Claude Code itself (`sh -c claude`,
+  `npx @anthropic-ai/claude-code`, a script); the Enter confirmation covers those. `ProgramCommand::shown()` is the
+  text the `run: CMD · Enter` line shows; it is never logged.
+- `Panel` (window-level: `view`, `rows`, `standing`) and `TabFold` (per tab: only the `auto` rule's first-frame
+  answer, unknown before the tab's first frame). `Standing` is the person's fold choice for the window: `Folded`
+  (their Fold: folded in every tab), `Open` (their Unfold: open in every tab, also with nothing to show), `Auto` (the
+  default, and their "fold when empty": each tab's first-frame answer). Only `Panel::act(&TabFold, &Registry,
+  PersonAction)` changes the panel; it never changes a `TabFold`. Actions: `NextView`, `PrevView`, `Select(name)`,
+  `Fold`, `Unfold`, `FoldWhenEmpty`, `Resize(n)` (clamped to `MIN_ROWS`..`MAX_ROWS`, 5..60, default 14). It returns
+  the `Change`: `View`, `Folded` / `Unfolded` (the fold in the given tab changed), `Standing(s)` (only the standing
+  changed; other tabs may change), `Rows(n)`, `Nothing`; or `Refused` (`UnknownView`, `NoView`).
+- `Panel::folded(&TabFold, &Registry)`: `Folded` → folded, `Open` → open, `Auto` → open for a program view (it never
+  folds for being empty), else the tab's first-frame answer (`None` before it). A program view's fold is therefore
+  the same in every tab under every standing, so a tab switch never folds or unfolds it and never starts or stops
+  its program; `Panel::program(&TabFold, &Registry)` names the command that should be running (a program view,
+  unfolded), equal for every tab.
+- `Panel::event(&self, &TabFold, …)` takes both by shared reference, so an event cannot change the view, the fold or
+  the height; it only says what to repaint: `TitleRow(items)` while folded on a built-in view (the folded title shows
+  the count), `Body` while open, `Nothing` before the first frame, for program output while a built-in view shows and
+  for built-in content while a program view shows.
+- Fold rule: `TabFold::first_frame(&Panel, &Registry, empty)` records once per tab whether the current built-in view
+  had nothing to show then, and returns the panel's fold in that tab. Later calls return the same answer whatever the
+  content. The person's action beats the first-frame rule (any standing other than `Auto` ignores it), and the rule
+  beats events. A later view switch (the person's act) keeps the tab's recorded answer.
+- `Panel::placed_rows(&TabFold, &Registry, sidebar_rows)`: the panel's rows with its title row; 1 when folded (or
+  before the first frame under `Auto`) or when the sidebar cannot give it `MIN_ROWS` and keep `TOP_MIN_ROWS` (8,
+  design/21 §21.1.2) for the top; 0 when even the top does not fit. The person's height is never changed by it.
+- Saved state for the `ui` file: `Panel::saved()` gives `sidebar-panel-view`, `sidebar-panel-rows`,
+  `sidebar-panel-fold` (`auto` | `open` | `folded`); `Panel::from_saved(&Registry, pairs)` reads them and ignores
+  unknown keys and values; a saved view not in the registry falls back to the default. The `sidebar-panel-*` names
+  keep them apart from the config's `panel-view.*` family.
+- Redraw gate: `Gate::new(fps)` (clamped 1..`MAX_FPS`, 30; the interval is 1 s / fps rounded up to the nanosecond, so
+  no second, sliding or not, holds more than fps draws), `Gate::for_view` (a program view's `fps`, built-in views
+  `BUILT_IN_FPS`, 4). `decide(now, Visibility)` / `ask` (records the draw; the only way to record one, and a record
+  never moves the last draw back) answer `Now`, `At(instant)` (schedule a tick then; no polling) or `Stopped`
+  whenever `Visibility::hidden()`: not placed by the last compose, folded, covered by an overlay, sidebar hidden or
+  undocked, window minimised or occluded. Shown again, it draws at once if its interval passed.
+- Lifecycle: `program_step(Situation, running, confirmed)` → `ProgramStep`, every situation about the current view's
+  program. Not running: `Shown` (the person chose the view, unfolded it or showed the sidebar) gives `Start` only
+  when `confirmed`, else `AskFirst`; `CommandChanged` gives `AskFirst` (never a start by a reload); everything else
+  `Nothing`. Running: `Shown` and `Resumed` (overlay closed, window restored, sidebar docked again, panel no longer
+  squeezed) give `ResumeDrawing`, never a second copy; `ViewSwitchedAway`, `Folded`, `SidebarHiddenByPerson`,
+  `PanelOff` (`sidebar-panel` turned off), `ViewRemoved` (a reload removed or hid it), `KindChanged`, `WindowClosed`
+  and `Quit` give `End` (`END_STEPS`: hangup, 2 s, terminate, 2 s, kill; by PID and start time);
+  `SidebarUndockedByWidth`, `Squeezed` (a short window cut it to its title row), `Covered`, `Minimised` and
+  `Occluded` give `StopDrawing`; `TabClosed` and `PaneClosed` give `KeepRunning` (it belongs to the window);
+  `ProgramExited` gives `ShowExited` (never restarted by itself); `CommandChanged` gives `HoldNewCommand` (the old one
+  keeps running until the person's Enter). Not situations here: a GUI crash (the OS ends the program when the PTY
+  master closes, or the job object on Windows) and a daemon restart (the program is not the daemon's); a tab switch
+  (no step, above).
+- `Confirmed`: the person's Enter on the `run: CMD` line (`person_confirmed`), kept as a sha256 of the command's
+  words (length-framed, so `"a b"` and `a b` differ), at most `MAX_CONFIRMED` (16, the oldest dropped). `saved()`
+  gives `sidebar-panel-confirmed = HASH,HASH` for the ui state file (no command text); `from_saved` reads it back and
+  drops anything that is not a lowercase 64-digit hash. A changed command has another hash, so after a restart it
+  asks again.
+- Tests: built-ins (three) and default, the built-in diagram with a file, file order and fields, quotes kept as
+  written in a command and skipped lines, a line before its kind line, every error kind, built-in overrides with
+  order and a refused kind change, the fallback default down to every view hidden, refused sources, `UserFile::read`
+  refusing other paths without reading, Claude Code refused also behind `env` and assignments, file paths, every
+  person action, a fold or unfold holding in every tab and a tab switch giving the same program, an unfold staying
+  open in new empty tabs, events leave view, fold and height unchanged for every view, standing and tab answer,
+  repaint answers, the first-frame rule, saved state round trip for every standing, placed rows, the gate with a fake
+  clock (hidden: 0 draws; 1, 3, 4, 7, 10, 24 and 30 fps stepped at each named moment and per millisecond: exactly fps
+  in the first second and never more in any sliding second; the next moment; a late record), the lifecycle for every
+  situation running and not, and confirmations across a restart.
