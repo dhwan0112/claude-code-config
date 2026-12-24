@@ -4,9 +4,11 @@ use haetty_cc::gitview::{self, Limits};
 use haetty_proto::query::Collected;
 
 use super::{TabSpec, UserEvent, Win};
+use crate::gitconflict;
+use crate::gitops;
 use crate::gitpatch;
 use crate::gitrepos::{self, Source};
-use crate::gitscreen::{Did, Event, Focus, GitScreen, Key, Look, What, Wrote, FETCH_ARGS};
+use crate::gitscreen::{safe_push_args, Did, Event, Focus, GitScreen, Key, Look, Ran, What, Wrote, FETCH_ARGS};
 use crate::keymap::Chord;
 
 impl Win {
@@ -51,6 +53,7 @@ impl Win {
         self.git_run("missing", move |gen, send| {
             for top in tops {
                 let r = gitrepos::status(&top);
+                send(Event::Ops(gen, top.clone(), gitops::in_progress(&top)));
                 send(Event::Status(gen, top, r));
             }
         });
@@ -86,6 +89,8 @@ impl Win {
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new().name("haetty-git".into()).spawn(move || {
             gitrepos::read_each(&tops, gitrepos::status, |top, r| {
+                let op = gitops::in_progress(top);
+                let _ = proxy.send_event(UserEvent::Git(Event::Ops(gen, top.to_path_buf(), op)));
                 let _ = proxy.send_event(UserEvent::Git(Event::Status(gen, top.to_path_buf(), r)));
             });
             let _ = proxy.send_event(UserEvent::Git(Event::Done(gen)));
@@ -138,6 +143,35 @@ impl Win {
             let r = read();
             let _ = proxy.send_event(UserEvent::Git(Event::Diff(gen, what, r)));
         });
+    }
+
+    fn git_note(&mut self, note: String) {
+        if let Some(v) = self.git_view.as_mut() {
+            v.note = Some(note);
+        }
+    }
+
+    fn git_tab(&mut self, top: PathBuf, args: Vec<String>, what: &str) {
+        if what.starts_with("push") && !safe_push_args(&args) {
+            self.git_note("push refused: only a plain push of the current branch is allowed".into());
+            return;
+        }
+        let spec = TabSpec {
+            program: "git".into(),
+            name: Some(format!("git {}", args.join(" "))),
+            args,
+            cwd: Some(top.to_string_lossy().into_owned()),
+            custom: true,
+            plain: true,
+            ..TabSpec::default()
+        };
+        match self.open_spec(spec) {
+            Ok(()) => {
+                self.git_view = None;
+                log::info!("git screen: {what}; the screen closed");
+            }
+            Err(e) => self.git_note(format!("no tab: {e}")),
+        }
     }
 
     pub(super) fn git_event(&mut self, ev: Event) {
@@ -224,6 +258,20 @@ impl Win {
                     }
                 }
             }
+            Event::Ops(gen, top, op) if gen == v.gen => v.set_op(top, op),
+            Event::Unmerged(gen, top, r) if gen == v.gen => v.set_unmerged(&top, r),
+            Event::Ran(gen, ..) | Event::Aborted(gen, ..) if gen != v.gen => {
+                v.working = None;
+            }
+            Event::Ran(_, ran, top, outcome) => {
+                let line = v.ran(ran, top, outcome);
+                log::info!("git screen: {line}");
+            }
+            Event::Aborted(_, top, r) => {
+                let line = v.aborted(top, r);
+                log::info!("git screen: {line}");
+            }
+            Event::Conflict(gen, top, r) if gen == v.gen => v.open_conflict(top, r),
             Event::Repos(gen, repos) if gen == v.gen => {
                 v.set_repos(repos);
                 relisted = true;
@@ -405,6 +453,78 @@ impl Win {
                     }
                 }
             }
+            Key::Pull(top) => match gitops::pull_args(&top) {
+                Ok(args) => self.git_tab(top, args, "pull in a new tab"),
+                Err(e) => self.git_note(e),
+            },
+            Key::Push(top) => match gitops::push_plan(&top) {
+                Ok(gitops::PushPlan::Tracked { args }) => self.git_tab(top, args, "push in a new tab"),
+                Ok(gitops::PushPlan::NeedsUpstream { remote, branch, args }) => {
+                    if let Some(v) = self.git_view.as_mut() {
+                        v.ask_push(remote, branch, args);
+                    }
+                    log::info!("git screen: push asked for an upstream");
+                }
+                Err(e) => self.git_note(e),
+            },
+            Key::PushTab(top, args) => self.git_tab(top, args, "push in a new tab"),
+            Key::Merge(top, name) => self.git_run("merge", move |gen, send| {
+                send(Event::Ran(gen, Ran::Merge, top.clone(), gitops::merge(&top, &name)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Rebase(top, name) => self.git_run("rebase", move |gen, send| {
+                send(Event::Ran(gen, Ran::Rebase, top.clone(), gitops::rebase(&top, &name)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Abort(top, op) => self.git_run("abort", move |gen, send| {
+                send(Event::Aborted(gen, top.clone(), gitops::abort(&top, op)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Continue(top, op) => self.git_run("continue", move |gen, send| {
+                send(Event::Ran(gen, Ran::Continue, top.clone(), gitops::continue_op(&top, op)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Conflicts(top) => self.git_run("conflicts", move |gen, send| {
+                send(Event::Ops(gen, top.clone(), gitops::in_progress(&top)));
+                send(Event::Unmerged(gen, top.clone(), gitops::unmerged(&top)));
+            }),
+            Key::ReadConflict(top, path) => self.git_run("conflict-read", move |gen, send| {
+                let r = gitconflict::read(&top, &path);
+                send(Event::Conflict(gen, top, r));
+            }),
+            Key::Chose(_) => {
+                let r = self.git_view.as_mut().map(GitScreen::conflict_write);
+                match r {
+                    Some(Ok(())) => log::info!("git screen: conflict chosen"),
+                    _ => log::info!("git screen: conflict refused"),
+                }
+            }
+            Key::Resolve(top) => {
+                let r = self.git_view.as_mut().map(GitScreen::conflict_resolve);
+                match r {
+                    Some(Ok(())) => {
+                        log::info!("git screen: conflict resolved");
+                        self.git_run("resolved", move |gen, send| {
+                            send(Event::Ops(gen, top.clone(), gitops::in_progress(&top)));
+                            send(Event::Unmerged(gen, top.clone(), gitops::unmerged(&top)));
+                            git_reload(&top, gen, send);
+                        });
+                    }
+                    _ => log::info!("git screen: conflict refused"),
+                }
+            }
+            Key::Edit(top, path) => match editor_spec(&top, &path) {
+                Ok(spec) => match self.open_spec(spec) {
+                    Ok(()) => {
+                        if let Some(v) = self.git_view.as_mut() {
+                            v.open = None;
+                        }
+                        log::info!("git screen: editor in a new tab");
+                    }
+                    Err(e) => self.git_note(format!("no editor tab: {e}")),
+                },
+                Err(e) => self.git_note(e),
+            },
             Key::Tab(top) => {
                 let dir = top.to_string_lossy().into_owned();
                 match self.open_tab(Some(dir)) {
@@ -427,6 +547,11 @@ impl Win {
 }
 
 fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
+    let op = gitops::in_progress(top);
+    send(Event::Ops(gen, top.to_path_buf(), op));
+    if op.is_some() {
+        send(Event::Unmerged(gen, top.to_path_buf(), gitops::unmerged(top)));
+    }
     send(Event::Changes(gen, top.to_path_buf(), gitrepos::changes(top)));
     send(Event::Status(gen, top.to_path_buf(), gitrepos::status(top)));
     send(Event::Log(gen, top.to_path_buf(), gitrepos::log(top)));
@@ -437,4 +562,64 @@ fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
 fn git_relist(folders: &[(PathBuf, Source)], gen: u64, send: &dyn Fn(Event)) {
     let (repos, _) = gitrepos::repos(folders);
     send(Event::Repos(gen, repos));
+}
+
+fn editor_spec(top: &Path, path: &str) -> Result<TabSpec, String> {
+    let real = gitconflict::contained(top, path)?;
+    let command = if cfg!(windows) {
+        "notepad".to_string()
+    } else {
+        ["VISUAL", "EDITOR"]
+            .iter()
+            .filter_map(|k| std::env::var(k).ok())
+            .find(|v| !v.trim().is_empty())
+            .unwrap_or_else(|| "vi".into())
+    };
+    let mut words = command.split_whitespace().map(str::to_string);
+    let program = words.next().ok_or("no editor")?;
+    let mut args: Vec<String> = words.collect();
+    args.push(real.to_string_lossy().into_owned());
+    Ok(TabSpec {
+        name: Some(format!("{program} {path}")),
+        program,
+        args,
+        cwd: Some(top.to_string_lossy().into_owned()),
+        custom: true,
+        plain: true,
+        ..TabSpec::default()
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_editor_tab_runs_the_editor_on_the_resolved_file_inside_the_repository() {
+        let top = haetty_testkit::run_dir("g3u-editor-spec");
+        std::fs::create_dir_all(top.join("src")).unwrap();
+        std::fs::write(top.join("src/config.rs"), "x\n").unwrap();
+        let spec = editor_spec(&top, "src/config.rs").unwrap();
+        assert!(!spec.program.is_empty());
+        let file = top.canonicalize().unwrap().join("src/config.rs").to_string_lossy().into_owned();
+        assert_eq!(spec.args.last(), Some(&file));
+        assert_eq!(spec.cwd.as_deref(), Some(top.to_string_lossy().as_ref()));
+        assert!(spec.plain && spec.custom);
+        assert!(editor_spec(&top, "../x").is_err());
+        assert!(editor_spec(&top, "/etc/passwd").is_err());
+        assert!(editor_spec(&top, "a/../../x").is_err());
+        assert!(editor_spec(&top, "missing.rs").is_err());
+        assert!(editor_spec(&top, ".env").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_that_leads_out_of_the_repository_is_refused() {
+        let base = haetty_testkit::run_dir("g3u-editor-link");
+        let top = base.join("repo");
+        std::fs::create_dir_all(&top).unwrap();
+        std::fs::write(base.join("outside.txt"), "x\n").unwrap();
+        std::os::unix::fs::symlink(base.join("outside.txt"), top.join("link.txt")).unwrap();
+        assert!(editor_spec(&top, "link.txt").is_err());
+    }
 }

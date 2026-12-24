@@ -324,6 +324,25 @@ away. Functions stay; what changes is when they are visible.
   linked one after a `y` (`git worktree remove`, never forced: a worktree with changes stays). Branch names are checked
   with `git check-ref-format --branch` first. Reference frames `git-changes`, `git-hunk`, `git-branches` (new);
   `git-list`, `git-log`, `git-narrow` changed (graph, keys line).
+  G3 (stage G3, the person 2026-12-24, waiting item 32 (a)–(e): design/19 §19.8's G3 scope; DESIGN §2 change
+  approved for that scope): `p` opens a new tab in the repository that runs `git pull --ff-only` and `P` one that
+  pushes the current branch to its upstream (`git push REMOTE BRANCH:UPSTREAM`), each closing the screen, so any
+  login prompt is git's own in a terminal the person sees; a branch without an upstream first asks on the reserved
+  line (`push BRANCH to REMOTE and set it as upstream? y: push`, then `git push -u REMOTE BRANCH` in the tab).
+  Nothing of the force family, no `--delete`, no `+` refspec. In the branches column `M` merges the selected branch
+  into the current one (`git merge --no-edit`) and `R` rebases the current one onto it (`git rebase`), each after a
+  `y` on the reserved line, on a thread; a repository with a merge or rebase open shows `merging · ` or `rebasing · `
+  before its branch. A conflict leaves the operation open and opens the conflicts column (`x` opens it too): a banner
+  (`merging: N file(s) in conflict`) over the unmerged files (`  U path`); `A` aborts after a `y` (`merge --abort` /
+  `rebase --abort`), `C` continues once no file is left (`commit --no-edit` / `rebase --continue`, with
+  `GIT_EDITOR=true`). Enter on a file opens the conflict view over the whole screen: each conflict's ours and theirs
+  side by side, `o` or `t` writes that side for the selected conflict into the file, `a` marks the file resolved
+  (`git add`) once no marker of any kind is left, `b` shows the common base (a third column, or a block under each
+  conflict on a narrow screen; a note when the file has none), `e` opens a tab with the person's editor on the file
+  (free editing there) and closes the view, Esc goes back. Before `o`, `t` or `a` the file is read again, and a file
+  changed since the view was read is refused (`the file changed: read again (Esc, Enter)`). The abort asks
+  `abort the merge? edits in the files in conflict are lost · y: abort` (or the rebase). Reference frames `git-conflicts`, `git-conflict` (new); the keys lines of `git-list`, `git-log`,
+  `git-narrow`, `git-changes`, `git-branches` changed (`p/P: pull/push`, `x: merge`, `M`, `R`).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

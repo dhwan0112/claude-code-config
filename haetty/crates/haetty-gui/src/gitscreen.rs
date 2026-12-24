@@ -5,7 +5,9 @@ use haetty_core::Cell;
 use haetty_proto::query::Collected;
 
 use crate::diffview::{self, DiffLayoutPref, DiffView, Layout, Rect};
+use crate::gitconflict::{self, ConflictFile, ConflictKey, ConflictView};
 use crate::gitgraph;
+use crate::gitops::{Op, Outcome};
 use crate::gitrepos::{self, Branch, Change, Commit, Repo, Status, Worktree};
 use crate::ui::{blank, fit, put, Greys};
 
@@ -25,6 +27,18 @@ pub enum Event {
     Worktrees(u64, PathBuf, Result<Vec<Worktree>, String>),
     Repos(u64, Vec<Repo>),
     Did(Did, Result<(), String>),
+    Ops(u64, PathBuf, Option<Op>),
+    Unmerged(u64, PathBuf, Result<Vec<String>, String>),
+    Ran(u64, Ran, PathBuf, Outcome),
+    Aborted(u64, PathBuf, Result<(), String>),
+    Conflict(u64, PathBuf, Result<ConflictFile, String>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ran {
+    Merge,
+    Rebase,
+    Continue,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +61,10 @@ impl Did {
 pub enum Ask {
     Branch(String),
     Worktree(PathBuf),
+    Merge { name: String, current: String },
+    Rebase { name: String, current: String },
+    Push { remote: String, branch: String, args: Vec<String> },
+    Abort(Op),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -155,6 +173,19 @@ pub struct WorktreeList {
     scroll: usize,
 }
 
+pub struct ConflictList {
+    pub top: PathBuf,
+    pub files: Option<Result<Vec<String>, String>>,
+    pub at: usize,
+    scroll: usize,
+}
+
+pub struct OpenConflict {
+    pub top: PathBuf,
+    pub view: ConflictView,
+    pub disk: String,
+}
+
 pub struct Typing {
     pub kind: Typed,
     pub amend: bool,
@@ -203,6 +234,18 @@ pub enum Key {
     AddWorktree(PathBuf, String, PathBuf),
     RemoveWorktree(PathBuf, PathBuf),
     Adopted(PathBuf),
+    Pull(PathBuf),
+    Push(PathBuf),
+    PushTab(PathBuf, Vec<String>),
+    Merge(PathBuf, String),
+    Rebase(PathBuf, String),
+    Conflicts(PathBuf),
+    ReadConflict(PathBuf, String),
+    Chose(PathBuf),
+    Resolve(PathBuf),
+    Edit(PathBuf, String),
+    Abort(PathBuf, Op),
+    Continue(PathBuf, Op),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +255,7 @@ pub enum Focus {
     Changes,
     Branches,
     Worktrees,
+    Conflicts,
 }
 
 pub struct Look {
@@ -229,6 +273,10 @@ pub struct GitScreen {
     pub typing: Option<Typing>,
     pub branches: Option<BranchList>,
     pub worktrees: Option<WorktreeList>,
+    pub ops: HashMap<PathBuf, Option<Op>>,
+    pub conflicts: Option<ConflictList>,
+    pub open: Option<OpenConflict>,
+    pub working: Option<String>,
     pub confirm: Option<Ask>,
     pub extra: Vec<PathBuf>,
     pub file: Option<Target>,
@@ -250,6 +298,18 @@ pub struct GitScreen {
 const LIST_TOP: usize = 3;
 pub const FETCH_ARGS: [&str; 3] = ["fetch", "--all", "--prune"];
 pub const DIFF_KEYS: &str = "j/k · space/b · g/G · n/p file · ]/[ hunk · v layout · esc: back to the list";
+
+pub fn safe_push_args(args: &[String]) -> bool {
+    let name = |a: &str| !a.is_empty() && !a.starts_with('-') && !a.starts_with('+') && !a.contains(['+', ':', ' ']);
+    match args {
+        [push, remote, spec] if push == "push" => match spec.split_once(':') {
+            Some((b, u)) => name(remote) && name(b) && name(u),
+            None => false,
+        },
+        [push, flag, remote, branch] if push == "push" && flag == "-u" => name(remote) && name(branch),
+        _ => false,
+    }
+}
 
 fn short(p: &Path) -> String {
     crate::sessionview::home_short(&p.to_string_lossy())
@@ -340,6 +400,10 @@ impl GitScreen {
             typing: None,
             branches: None,
             worktrees: None,
+            ops: HashMap::new(),
+            conflicts: None,
+            open: None,
+            working: None,
             confirm: None,
             extra: vec![],
             file: None,
@@ -408,19 +472,22 @@ impl GitScreen {
         }
         match self.focus {
             Focus::Repos => {
-                "↑↓ repo · Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch (tab) · t: tab · r: read · Esc"
+                "Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · Esc"
             }
             Focus::Log => {
-                "↑↓ commit · Enter: diff · c: changes · b: branches · w: worktrees · d: tree · f: fetch (tab) · t: tab · ←: back"
+                "Enter: diff · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · ←"
             }
             Focus::Changes => {
-                "↑↓ file · Space: toggle · +/-: all · Enter: diff · c: commit · a: amend · b: branches · w: worktrees · ←: back"
+                "↑↓ Space: toggle · +/-: all · Enter: diff · c: commit · a: amend · b: branches · p/P: pull/push · x: merge · ←: back"
             }
             Focus::Branches => {
-                "↑↓ branch · Enter: switch · n: new · m: rename · D: delete · w: worktrees · c: changes · ←: back · Esc"
+                "↑↓ Enter: switch · n: new · m: rename · D: delete · M: merge · R: rebase · p/P: pull/push · x: merge · w · ←: back"
             }
             Focus::Worktrees => {
-                "↑↓ worktree · Enter: select · t: tab there · n: new · D: remove · b: branches · c: changes · ←: back · Esc"
+                "↑↓ Enter: select · t: tab there · n: new · D: remove · b: branches · p/P: pull/push · x: merge · c · ←: back"
+            }
+            Focus::Conflicts => {
+                "↑↓ Enter: open · A: abort · C: continue · b: branches · c: changes · p/P: pull/push · w: worktrees · ←: back"
             }
         }
     }
@@ -441,6 +508,7 @@ impl GitScreen {
             self.changes = None;
             self.branches = None;
             self.worktrees = None;
+            self.conflicts = None;
         }
         self.needs_log().map_or(Key::Stay, Key::Log)
     }
@@ -456,6 +524,9 @@ impl GitScreen {
         self.size = (w, h);
         if self.typing.is_some() {
             return self.typing_key(key);
+        }
+        if self.open.is_some() {
+            return self.conflict_key(key, shift, h);
         }
         if let Some(d) = self.diff.as_mut() {
             let layout = d.layout(w, self.look.pref, self.look.split_cols);
@@ -500,6 +571,7 @@ impl GitScreen {
             Focus::Changes => self.changes_key(key, shift, h),
             Focus::Branches => self.branches_key(key, shift, h),
             Focus::Worktrees => self.worktrees_key(key, shift, h),
+            Focus::Conflicts => self.conflicts_key(key, shift, h),
             _ => None,
         };
         if let Some(k) = own {
@@ -514,7 +586,12 @@ impl GitScreen {
                 self.focus = Focus::Repos;
                 Key::Stay
             }
-            (Focus::Repos | Focus::Log | Focus::Branches | Focus::Worktrees, "c", false) => self.open_changes(),
+            (Focus::Repos | Focus::Log | Focus::Branches | Focus::Worktrees | Focus::Conflicts, "c", false) => {
+                self.open_changes()
+            }
+            (_, "p", false) => top.map_or(Key::Stay, Key::Pull),
+            (_, "p", true) => top.map_or(Key::Stay, Key::Push),
+            (_, "x", false) => self.open_conflicts(),
             (_, "b", false) => self.open_branches(),
             (_, "w", false) => self.open_worktrees(),
             (_, "tab", _) => match self.focus {
@@ -523,7 +600,7 @@ impl GitScreen {
                     Key::Stay
                 }
                 Focus::Log => self.open_changes(),
-                Focus::Changes | Focus::Branches | Focus::Worktrees => {
+                Focus::Changes | Focus::Branches | Focus::Worktrees | Focus::Conflicts => {
                     self.focus = Focus::Repos;
                     Key::Stay
                 }
@@ -726,6 +803,8 @@ impl GitScreen {
                 }
                 Key::Stay
             }
+            ("m", true) => self.ask_merge(sel, false),
+            ("r", true) => self.ask_merge(sel, true),
             ("d", true) => {
                 match sel {
                     Some(b) if b.current => self.note = Some("the current branch cannot be deleted".into()),
@@ -791,6 +870,286 @@ impl GitScreen {
         Some(k)
     }
 
+    fn current_branch(&self) -> Option<String> {
+        let l = self.branches.as_ref()?;
+        match l.items.as_ref()? {
+            Ok(items) => items.iter().find(|b| b.current).map(|b| b.name.clone()),
+            Err(_) => None,
+        }
+    }
+
+    fn op_of(&self, top: &Path) -> Option<Op> {
+        self.ops.get(top).copied().flatten()
+    }
+
+    fn busy(&mut self) -> bool {
+        if self.working.is_some() {
+            self.note = Some("still working".into());
+            return true;
+        }
+        false
+    }
+
+    fn ask_merge(&mut self, sel: Option<Branch>, rebase: bool) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        if self.busy() {
+            return Key::Stay;
+        }
+        let Some(b) = sel else { return Key::Stay };
+        if self.op_of(&top).is_some() {
+            self.note = Some("a merge or rebase is open already: x opens its conflicts".into());
+            return Key::Stay;
+        }
+        let Some(current) = self.current_branch() else {
+            self.note = Some("no current branch: HEAD is detached".into());
+            return Key::Stay;
+        };
+        if b.current {
+            self.note = Some("that is the current branch".into());
+            return Key::Stay;
+        }
+        let name = b.name;
+        self.confirm = Some(if rebase { Ask::Rebase { name, current } } else { Ask::Merge { name, current } });
+        Key::Stay
+    }
+
+    fn open_conflicts(&mut self) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        if self.op_of(&top).is_none() {
+            self.note = Some("no merge or rebase in progress".into());
+            return Key::Stay;
+        }
+        self.show_conflicts(&top);
+        Key::Conflicts(top)
+    }
+
+    pub fn show_conflicts(&mut self, top: &Path) {
+        self.focus = Focus::Conflicts;
+        let keep = self.conflicts.take().filter(|c| c.top == top);
+        self.conflicts = Some(keep.unwrap_or(ConflictList { top: top.to_path_buf(), files: None, at: 0, scroll: 0 }));
+    }
+
+    fn conflict_files(&self) -> &[String] {
+        match self.conflicts.as_ref().and_then(|c| c.files.as_ref()) {
+            Some(Ok(f)) => f,
+            _ => &[],
+        }
+    }
+
+    fn conflicts_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
+        let page = Self::page(h) as isize;
+        let top = self.current().map(|r| r.top.clone())?;
+        let go = |s: &mut GitScreen, by: isize| {
+            let n = s.conflict_files().len();
+            if let Some(l) = s.conflicts.as_mut() {
+                if n > 0 {
+                    l.at = (l.at as isize + by).clamp(0, n as isize - 1) as usize;
+                }
+            }
+            Key::Stay
+        };
+        let k = match (key, shift) {
+            ("escape" | "left" | "h", _) => {
+                self.focus = Focus::Repos;
+                Key::Stay
+            }
+            ("down" | "j", _) => go(self, 1),
+            ("up" | "k", _) => go(self, -1),
+            ("pagedown", _) => go(self, page),
+            ("pageup", _) => go(self, -page),
+            ("home", _) => go(self, -1_000_000),
+            ("end", _) => go(self, 1_000_000),
+            ("enter", _) => {
+                let at = self.conflicts.as_ref().map_or(0, |c| c.at);
+                match self.conflict_files().get(at) {
+                    Some(path) => Key::ReadConflict(top, path.clone()),
+                    None => Key::Stay,
+                }
+            }
+            ("a", true) => {
+                match (self.busy(), self.op_of(&top)) {
+                    (true, _) => {}
+                    (false, Some(op)) => self.confirm = Some(Ask::Abort(op)),
+                    (false, None) => self.note = Some("no merge or rebase in progress".into()),
+                }
+                Key::Stay
+            }
+            ("c", true) => {
+                if self.busy() {
+                    return Some(Key::Stay);
+                }
+                let Some(op) = self.op_of(&top) else {
+                    self.note = Some("no merge or rebase in progress".into());
+                    return Some(Key::Stay);
+                };
+                let files = self.conflicts.as_ref().and_then(|c| c.files.as_ref());
+                match files {
+                    None => {
+                        self.note = Some("the files are not read yet".into());
+                        Key::Stay
+                    }
+                    Some(Ok(f)) if !f.is_empty() => {
+                        self.note = Some(format!("{} file(s) still in conflict", f.len()));
+                        Key::Stay
+                    }
+                    Some(_) => {
+                        self.working = Some("continuing…".into());
+                        Key::Continue(top, op)
+                    }
+                }
+            }
+            _ => return None,
+        };
+        Some(k)
+    }
+
+    fn conflict_key(&mut self, key: &str, shift: bool, h: usize) -> Key {
+        let Some(o) = self.open.as_mut() else { return Key::Stay };
+        let top = o.top.clone();
+        match o.view.key(key, shift, h) {
+            ConflictKey::Stay => Key::Stay,
+            ConflictKey::Close => {
+                self.open = None;
+                Key::Stay
+            }
+            ConflictKey::Chose => Key::Chose(top),
+            ConflictKey::Resolve => Key::Resolve(top),
+            ConflictKey::Edit => Key::Edit(top, o.view.file().path.clone()),
+        }
+    }
+
+    pub fn open_conflict(&mut self, top: PathBuf, r: Result<ConflictFile, String>) {
+        match r {
+            Ok(f) => {
+                let disk = gitconflict::render(&f);
+                self.open = Some(OpenConflict { top, view: ConflictView::new(f), disk });
+            }
+            Err(e) => self.note = Some(format!("no conflict view: {e}")),
+        }
+    }
+
+    pub fn conflict_note(&mut self, note: Option<String>) {
+        if let Some(o) = self.open.as_mut() {
+            o.view.set_note(note);
+        }
+    }
+
+    fn unchanged(o: &OpenConflict) -> Result<(), String> {
+        match gitconflict::disk_text(&o.top, &o.view.file().path) {
+            Ok(t) if t == o.disk => Ok(()),
+            Ok(_) => Err("the file changed: read again (Esc, Enter)".into()),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn conflict_write(&mut self) -> Result<(), String> {
+        let Some(o) = self.open.as_ref() else { return Err("no conflict open".into()) };
+        let r = Self::unchanged(o).and_then(|()| gitconflict::write(&o.top, o.view.file()));
+        if r.is_ok() {
+            if let Some(o) = self.open.as_mut() {
+                o.disk = gitconflict::render(o.view.file());
+            }
+        }
+        self.conflict_note(r.as_ref().err().cloned());
+        r
+    }
+
+    pub fn conflict_resolve(&mut self) -> Result<(), String> {
+        let Some(o) = self.open.as_ref() else { return Err("no conflict open".into()) };
+        let r = Self::unchanged(o).and_then(|()| gitconflict::mark_resolved(&o.top, &o.view.file().path));
+        match &r {
+            Ok(()) => self.open = None,
+            Err(e) => self.conflict_note(Some(e.clone())),
+        }
+        r
+    }
+
+    pub fn set_op(&mut self, top: PathBuf, op: Option<Op>) {
+        self.ops.insert(top, op);
+    }
+
+    pub fn set_unmerged(&mut self, top: &Path, r: Result<Vec<String>, String>) {
+        let Some(c) = self.conflicts.as_mut().filter(|c| c.top == top) else { return };
+        let old = match &c.files {
+            Some(Ok(f)) => f.get(c.at).cloned(),
+            _ => None,
+        };
+        let n = r.as_ref().map_or(0, Vec::len);
+        c.at = match (&r, old) {
+            (Ok(f), Some(p)) => f.iter().position(|x| *x == p).unwrap_or(c.at.min(n.saturating_sub(1))),
+            _ => 0,
+        };
+        c.files = Some(r);
+    }
+
+    pub fn ask_push(&mut self, remote: String, branch: String, args: Vec<String>) {
+        self.confirm = Some(Ask::Push { remote, branch, args });
+    }
+
+    pub fn ran(&mut self, ran: Ran, top: PathBuf, o: Outcome) -> String {
+        self.working = None;
+        match (ran, o) {
+            (Ran::Merge, Outcome::Done) => {
+                self.note = Some("merged".into());
+                "merged".into()
+            }
+            (Ran::Rebase, Outcome::Done) => {
+                self.note = Some("rebased".into());
+                "rebased".into()
+            }
+            (Ran::Continue, Outcome::Done) => {
+                self.note = Some("continued".into());
+                self.ops.insert(top.clone(), None);
+                if self.focus == Focus::Conflicts && self.current().is_some_and(|r| r.top == top) {
+                    self.focus = Focus::Repos;
+                    self.conflicts = None;
+                }
+                "continued".into()
+            }
+            (r, Outcome::Refused(e)) => {
+                self.note = Some(e);
+                match r {
+                    Ran::Merge => "merge refused",
+                    Ran::Rebase => "rebase refused",
+                    Ran::Continue => "continue refused",
+                }
+                .into()
+            }
+            (r, Outcome::Conflicts(n)) => {
+                self.note = Some(format!("{n} file(s) in conflict"));
+                let op = match r {
+                    Ran::Merge => Some(Op::Merge),
+                    Ran::Rebase => Some(Op::Rebase),
+                    Ran::Continue => self.op_of(&top),
+                };
+                self.ops.insert(top.clone(), op);
+                if self.current().is_some_and(|c| c.top == top) {
+                    self.show_conflicts(&top);
+                }
+                format!("conflicts, {n}")
+            }
+        }
+    }
+
+    pub fn aborted(&mut self, top: PathBuf, r: Result<(), String>) -> &'static str {
+        self.working = None;
+        match r {
+            Ok(()) => {
+                self.note = Some("aborted".into());
+                self.ops.insert(top.clone(), None);
+                if self.focus == Focus::Conflicts && self.current().is_some_and(|r| r.top == top) {
+                    self.focus = Focus::Repos;
+                    self.conflicts = None;
+                }
+                "aborted"
+            }
+            Err(e) => {
+                self.note = Some(e);
+                "abort refused"
+            }
+        }
+    }
+
     fn adopt(&mut self, path: PathBuf) -> Key {
         let same = |a: &Path, b: &Path| {
             a == b || std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y)
@@ -839,6 +1198,19 @@ impl GitScreen {
         match ask {
             Ask::Branch(name) => Key::DeleteBranch(top, name),
             Ask::Worktree(path) => Key::RemoveWorktree(top, path),
+            Ask::Merge { name, .. } => {
+                self.working = Some("merging…".into());
+                Key::Merge(top, name)
+            }
+            Ask::Rebase { name, .. } => {
+                self.working = Some("rebasing…".into());
+                Key::Rebase(top, name)
+            }
+            Ask::Push { args, .. } => Key::PushTab(top, args),
+            Ask::Abort(op) => {
+                self.working = Some("aborting…".into());
+                Key::Abort(top, op)
+            }
         }
     }
 
@@ -846,6 +1218,17 @@ impl GitScreen {
         Some(match self.confirm.as_ref()? {
             Ask::Branch(n) => format!("delete branch {n}? y: delete · other key: cancel"),
             Ask::Worktree(p) => format!("remove worktree {}? y: remove · other key: cancel", short(p)),
+            Ask::Merge { name, current } => format!("merge {name} into {current}? y: merge · other key: cancel"),
+            Ask::Rebase { name, current } => format!("rebase {current} onto {name}? y: rebase · other key: cancel"),
+            Ask::Push { remote, branch, .. } => {
+                format!("push {branch} to {remote} and set it as upstream? y: push · other key: cancel")
+            }
+            Ask::Abort(Op::Merge) => {
+                "abort the merge? edits in the files in conflict are lost · y: abort · other key: cancel".into()
+            }
+            Ask::Abort(Op::Rebase) => {
+                "abort the rebase? edits in the files in conflict are lost · y: abort · other key: cancel".into()
+            }
         })
     }
 
@@ -1121,6 +1504,14 @@ impl GitScreen {
         if let Some(l) = self.worktrees.as_mut() {
             follow(l.at, &mut l.scroll);
         }
+        if let Some(l) = self.conflicts.as_mut() {
+            let room = room.saturating_sub(1).max(1);
+            if l.at < l.scroll {
+                l.scroll = l.at;
+            } else if l.at >= l.scroll + room {
+                l.scroll = l.at + 1 - room;
+            }
+        }
         if let Some(c) = self.changes.as_mut() {
             let room = h.saturating_sub(LIST_TOP + 1).max(1);
             if c.at < c.scroll {
@@ -1175,6 +1566,10 @@ impl GitScreen {
             d.draw(&mut rows, Rect { x: 0, y: 0, w, h }, g, self.look.pref, self.look.split_cols);
             return rows;
         }
+        if let Some(o) = &self.open {
+            o.view.draw(&mut rows, Rect { x: 0, y: 0, w, h }, g);
+            return rows;
+        }
         let inner = w.saturating_sub(4);
         let text = |rows: &mut [Vec<Cell>], x: usize, y: usize, t: &str, width: usize, fg, bold| {
             if let Some(row) = rows.get_mut(y) {
@@ -1186,6 +1581,7 @@ impl GitScreen {
         let note = self
             .typing_line(inner)
             .or_else(|| self.confirm_line())
+            .or_else(|| self.working.clone())
             .or_else(|| self.waiting_diff.clone())
             .or_else(|| self.note.clone());
         if let Some(n) = note {
@@ -1206,7 +1602,12 @@ impl GitScreen {
                 let y = LIST_TOP + i - self.repo_scroll;
                 let sel = i == self.selected;
                 let indent = if r.worktree_of.is_some() { "  " } else { "" };
-                let line = format!("{indent}{}  {}", r.name, status_text(self.status.get(&r.top)));
+                let op = match self.op_of(&r.top) {
+                    Some(Op::Merge) => "merging · ",
+                    Some(Op::Rebase) => "rebasing · ",
+                    None => "",
+                };
+                let line = format!("{indent}{}  {op}{}", r.name, status_text(self.status.get(&r.top)));
                 let fg = if sel {
                     g.strong
                 } else if r.worktree_of.is_some() {
@@ -1239,6 +1640,14 @@ impl GitScreen {
                     let head = format!("{} · {} · changes", r.name, short(&r.top));
                     text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
                     self.draw_changes(&mut rows, c, (x, y0, width, h), g);
+                }
+                return rows;
+            }
+            if self.focus == Focus::Conflicts {
+                if let Some(r) = self.current() {
+                    let head = format!("{} · {} · conflicts", r.name, short(&r.top));
+                    text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
+                    self.draw_conflicts(&mut rows, (x, y0, width, h), g);
                 }
                 return rows;
             }
@@ -1348,6 +1757,48 @@ impl GitScreen {
                 put_text(y, x.saturating_sub(1), "›", 1, g.normal, false);
             }
             put_text(y, x + 1, t, width.saturating_sub(1), if sel { g.strong } else { g.normal }, sel);
+        }
+    }
+
+    pub fn conflicts_banner(&self) -> String {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return String::new() };
+        let word = match self.op_of(&top) {
+            Some(Op::Merge) => "merging",
+            Some(Op::Rebase) => "rebasing",
+            None => return "no merge or rebase in progress".into(),
+        };
+        match self.conflicts.as_ref().and_then(|c| c.files.as_ref()) {
+            None => format!("{word}: reading the files…"),
+            Some(Err(e)) => format!("{word}: files not read: {e}"),
+            Some(Ok(f)) => format!("{word}: {} file(s) in conflict", f.len()),
+        }
+    }
+
+    fn draw_conflicts(&self, rows: &mut [Vec<Cell>], area: (usize, usize, usize, usize), g: Greys) {
+        let (x, y0, width, h) = area;
+        let Some(c) = self.conflicts.as_ref() else { return };
+        let mut put_text = |y: usize, x: usize, t: &str, w: usize, fg, bold| {
+            if let Some(row) = rows.get_mut(y) {
+                put(row, x, &fit(t, w), fg, g.bg, bold);
+            }
+        };
+        put_text(y0, x, &self.conflicts_banner(), width, g.dim, true);
+        let Some(Ok(files)) = c.files.as_ref() else { return };
+        let room = h.saturating_sub(y0 + 1);
+        for (i, f) in files.iter().enumerate().skip(c.scroll).take(room) {
+            let y = y0 + 1 + i - c.scroll;
+            let sel = i == c.at;
+            if sel {
+                put_text(y, x.saturating_sub(1), "›", 1, g.normal, false);
+            }
+            put_text(
+                y,
+                x + 1,
+                &format!("  U {f}"),
+                width.saturating_sub(1),
+                if sel { g.strong } else { g.normal },
+                sel,
+            );
         }
     }
 
@@ -1549,34 +2000,35 @@ pub(crate) mod tests {
     #[test]
     fn the_keys_lines_fit_the_wide_test_frame_and_name_every_key() {
         let mut v = sample();
-        let all: [(Focus, &[&str]); 5] = [
+        let all: [(Focus, &[&str]); 6] = [
             (
                 Focus::Repos,
                 &[
-                    "↑↓",
                     "Enter: log",
                     "c: changes",
                     "b: branches",
                     "w: worktrees",
                     "d: tree",
-                    "f: fetch (tab)",
+                    "f: fetch",
+                    "p/P: pull/push",
+                    "x: merge",
                     "t: tab",
-                    "r: read",
                     "Esc",
                 ],
             ),
             (
                 Focus::Log,
                 &[
-                    "↑↓",
                     "Enter: diff",
                     "c: changes",
                     "b: branches",
                     "w: worktrees",
                     "d: tree",
-                    "f: fetch (tab)",
+                    "f: fetch",
+                    "p/P: pull/push",
+                    "x: merge",
                     "t: tab",
-                    "←: back",
+                    "←",
                 ],
             ),
             (
@@ -1589,7 +2041,8 @@ pub(crate) mod tests {
                     "c: commit",
                     "a: amend",
                     "b: branches",
-                    "w: worktrees",
+                    "p/P: pull/push",
+                    "x: merge",
                     "←: back",
                 ],
             ),
@@ -1601,10 +2054,12 @@ pub(crate) mod tests {
                     "n: new",
                     "m: rename",
                     "D: delete",
-                    "w: worktrees",
-                    "c: changes",
+                    "M: merge",
+                    "R: rebase",
+                    "p/P: pull/push",
+                    "x: merge",
+                    "w",
                     "←: back",
-                    "Esc",
                 ],
             ),
             (
@@ -1616,9 +2071,24 @@ pub(crate) mod tests {
                     "n: new",
                     "D: remove",
                     "b: branches",
-                    "c: changes",
+                    "p/P: pull/push",
+                    "x: merge",
+                    "c",
                     "←: back",
-                    "Esc",
+                ],
+            ),
+            (
+                Focus::Conflicts,
+                &[
+                    "↑↓",
+                    "Enter: open",
+                    "A: abort",
+                    "C: continue",
+                    "b: branches",
+                    "c: changes",
+                    "p/P: pull/push",
+                    "w: worktrees",
+                    "←: back",
                 ],
             ),
         ];
@@ -2162,7 +2632,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("up", false, 120, 30), Key::Stay);
         assert_eq!(v.key("enter", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Log);
-        assert!(v.keys_line().starts_with("↑↓ commit"));
+        assert!(v.keys_line().starts_with("Enter: diff"));
         v.key("down", false, 120, 30);
         v.key("down", false, 120, 30);
         assert_eq!(v.commit, 2);
@@ -2179,7 +2649,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("t", false, 120, 30), Key::Tab("/home/p/src/api".into()));
         assert_eq!(v.key("r", false, 120, 30), Key::Refresh);
         assert_eq!(v.key("f", false, 120, 30), Key::Fetch("/home/p/src/api".into()));
-        assert!(v.keys_line().contains("f: fetch (tab)"));
+        assert!(v.keys_line().contains("f: fetch"));
         assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos);
         v.key("end", false, 120, 30);
@@ -2188,7 +2658,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("enter", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos, "no log read yet: the focus stays on the repositories");
         assert_eq!(v.key("escape", false, 120, 30), Key::Close);
-        assert!(v.keys_line().contains("f: fetch (tab)"));
+        assert!(v.keys_line().contains("f: fetch"));
         let empty = GitScreen::new(vec![], vec![], Look { pref: DiffLayoutPref::Auto, split_cols: 120, syntax: false });
         let mut e = empty;
         assert_eq!(e.key("f", false, 120, 30), Key::Stay, "no repository: nothing to fetch");
@@ -2250,5 +2720,313 @@ pub(crate) mod tests {
         assert!(line(&narrow[4]).contains("Parse the new header"), "{}", line(&narrow[4]));
         let empty = GitScreen::new(vec![], vec![], Look { pref: DiffLayoutPref::Auto, split_cols: 120, syntax: false });
         assert!(line(&empty.draw(100, 6, g)[3]).contains("No repository"));
+    }
+
+    pub fn conflicts_sample() -> GitScreen {
+        let mut v = sample();
+        v.set_op("/home/p/src/api".into(), Some(Op::Merge));
+        v.key("x", false, 120, 14);
+        v.set_unmerged(Path::new("/home/p/src/api"), Ok(vec!["src/config.rs".into(), "src/retry.rs".into()]));
+        v
+    }
+
+    fn api() -> PathBuf {
+        PathBuf::from("/home/p/src/api")
+    }
+
+    fn all_greys(rows: &[Vec<Cell>], g: Greys) {
+        let ok = [g.bg, g.bar, g.dim, g.normal, g.strong];
+        for c in rows.iter().flatten() {
+            assert!(c.fg.is_none_or(|f| ok.contains(&f)) && c.bg.is_none_or(|b| ok.contains(&b)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn p_pulls_and_shift_p_pushes_from_every_column() {
+        for focus in [Focus::Repos, Focus::Log, Focus::Changes, Focus::Branches, Focus::Worktrees, Focus::Conflicts] {
+            let mut v = sample();
+            v.focus = focus;
+            assert_eq!(v.key("p", false, 120, 30), Key::Pull(api()), "{focus:?}");
+            v.focus = focus;
+            assert_eq!(v.key("p", true, 120, 30), Key::Push(api()), "{focus:?}");
+        }
+    }
+
+    #[test]
+    fn a_push_without_an_upstream_asks_and_only_y_opens_the_tab() {
+        let mut v = sample();
+        let args: Vec<String> = ["push", "-u", "origin", "task-7"].iter().map(|a| a.to_string()).collect();
+        v.ask_push("origin".into(), "task-7".into(), args.clone());
+        assert_eq!(
+            v.confirm_line().as_deref(),
+            Some("push task-7 to origin and set it as upstream? y: push · other key: cancel")
+        );
+        assert!(text_of(&v.draw(120, 12, greys()), 2).contains("set it as upstream? y: push"));
+        assert_eq!(v.key("y", false, 120, 30), Key::PushTab(api(), args.clone()));
+        v.ask_push("origin".into(), "task-7".into(), args);
+        assert_eq!(v.key("n", false, 120, 30), Key::Stay);
+        assert!(v.confirm.is_none());
+    }
+
+    #[test]
+    fn only_a_plain_push_of_one_branch_passes_the_guard() {
+        let a = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<String>>();
+        assert!(safe_push_args(&a(&["push", "origin", "main:main"])));
+        assert!(safe_push_args(&a(&["push", "-u", "origin", "main"])));
+        for bad in [
+            &["push", "--force", "origin", "main"][..],
+            &["push", "--force-with-lease", "origin", "main"],
+            &["push", "-f", "origin", "main"],
+            &["push", "origin", "+main:main"],
+            &["push", "origin", "main:+main"],
+            &["push", "--delete", "origin", "main"],
+            &["pull", "--ff-only"],
+            &["push", "origin", "main"],
+            &["push", "origin", ":main"],
+            &["push", "origin", "main:"],
+            &["push", "origin", ":"],
+            &["push", "", "main:main"],
+            &["push", "-x", "origin", "main"],
+            &["push", "-u", "origin", "-f"],
+            &["push", "-u", "origin", "+main"],
+            &["push", "-u", "origin", "main", "extra"],
+            &["push", "-u", "-origin", "main"],
+            &["push", "-origin", "main:main"],
+            &["push", "origin", "main:-x"],
+            &[],
+        ] {
+            assert!(!safe_push_args(&a(bad)), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn m_and_r_in_the_branches_ask_and_y_runs_them() {
+        let mut v = branches_sample();
+        assert_eq!(v.key("m", true, 120, 14), Key::Stay);
+        assert_eq!(v.confirm_line().as_deref(), Some("merge old-fix into main? y: merge · other key: cancel"));
+        assert_eq!(v.key("y", false, 120, 14), Key::Merge(api(), "old-fix".into()));
+        assert_eq!(v.working.as_deref(), Some("merging…"));
+        assert!(text_of(&v.draw(120, 12, greys()), 2).contains("merging…"));
+        assert_eq!(v.key("m", true, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("still working"));
+        v.working = None;
+        v.note = None;
+        assert_eq!(v.key("r", true, 120, 14), Key::Stay);
+        assert_eq!(v.confirm_line().as_deref(), Some("rebase main onto old-fix? y: rebase · other key: cancel"));
+        assert_eq!(v.key("y", false, 120, 14), Key::Rebase(api(), "old-fix".into()));
+        assert_eq!(v.working.as_deref(), Some("rebasing…"));
+        v.working = None;
+        assert_eq!(v.key("r", true, 120, 14), Key::Stay);
+        assert_eq!(v.key("escape", false, 120, 14), Key::Stay);
+        assert!(v.confirm.is_none() && v.working.is_none());
+    }
+
+    #[test]
+    fn merging_the_current_branch_or_while_an_operation_is_open_only_sets_a_note() {
+        let mut v = branches_sample();
+        v.key("up", false, 120, 14);
+        v.key("m", true, 120, 14);
+        assert_eq!(v.note.as_deref(), Some("that is the current branch"));
+        assert!(v.confirm.is_none());
+        let mut v = branches_sample();
+        v.set_op(api(), Some(Op::Rebase));
+        v.key("m", true, 120, 14);
+        assert!(v.confirm.is_none());
+        assert!(v.note.as_deref().unwrap_or_default().contains("open already"));
+    }
+
+    #[test]
+    fn x_needs_an_operation_and_opens_the_conflicts_column() {
+        let mut v = sample();
+        assert_eq!(v.key("x", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("no merge or rebase in progress"));
+        assert_eq!(v.focus, Focus::Repos);
+        let v = conflicts_sample();
+        assert_eq!(v.focus, Focus::Conflicts);
+        assert_eq!(v.conflicts_banner(), "merging: 2 file(s) in conflict");
+        let mut v = v;
+        v.set_op(api(), Some(Op::Rebase));
+        assert_eq!(v.conflicts_banner(), "rebasing: 2 file(s) in conflict");
+        v.set_op(api(), None);
+        assert_eq!(v.conflicts_banner(), "no merge or rebase in progress");
+    }
+
+    #[test]
+    fn the_repository_row_says_merging_or_rebasing() {
+        let g = greys();
+        let mut v = sample();
+        assert!(!text_of(&v.draw(120, 12, g), 3).contains("merging"));
+        v.set_op(api(), Some(Op::Merge));
+        assert!(text_of(&v.draw(120, 12, g), 3).contains("merging · "));
+        v.set_op(api(), Some(Op::Rebase));
+        assert!(text_of(&v.draw(120, 12, g), 3).contains("rebasing · "));
+    }
+
+    #[test]
+    fn the_conflicts_column_lists_files_and_enter_opens_the_selected_one() {
+        let g = greys();
+        let mut v = conflicts_sample();
+        let rows = v.draw(120, 14, g);
+        assert!(text_of(&rows, 3).contains("conflicts"), "{}", text_of(&rows, 3));
+        assert!(text_of(&rows, 4).contains("merging: 2 file(s) in conflict"));
+        assert!(text_of(&rows, 5).contains("U src/config.rs"));
+        assert!(text_of(&rows, 6).contains("U src/retry.rs"));
+        assert_eq!(v.key("enter", false, 120, 14), Key::ReadConflict(api(), "src/config.rs".into()));
+        v.key("down", false, 120, 14);
+        assert_eq!(v.key("enter", false, 120, 14), Key::ReadConflict(api(), "src/retry.rs".into()));
+        v.key("down", false, 120, 14);
+        assert_eq!(v.conflicts.as_ref().map(|c| c.at), Some(1));
+        v.key("up", false, 120, 14);
+        v.key("up", false, 120, 14);
+        assert_eq!(v.conflicts.as_ref().map(|c| c.at), Some(0));
+        assert_eq!(v.key("left", false, 120, 14), Key::Stay);
+        assert_eq!(v.focus, Focus::Repos);
+    }
+
+    #[test]
+    fn a_asks_to_abort_and_c_continues_only_when_no_file_is_left() {
+        let mut v = conflicts_sample();
+        assert_eq!(v.key("a", true, 120, 14), Key::Stay);
+        assert_eq!(
+            v.confirm_line().as_deref(),
+            Some("abort the merge? edits in the files in conflict are lost · y: abort · other key: cancel")
+        );
+        assert_eq!(v.key("x", false, 120, 14), Key::Stay);
+        assert!(v.confirm.is_none() && v.working.is_none());
+        assert_eq!(v.key("c", true, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("2 file(s) still in conflict"));
+        v.set_unmerged(Path::new("/home/p/src/api"), Ok(vec![]));
+        assert_eq!(v.key("c", true, 120, 14), Key::Continue(api(), Op::Merge));
+        assert_eq!(v.working.as_deref(), Some("continuing…"));
+        v.working = None;
+        v.set_op(api(), Some(Op::Rebase));
+        v.key("a", true, 120, 14);
+        assert_eq!(
+            v.confirm_line().as_deref(),
+            Some("abort the rebase? edits in the files in conflict are lost · y: abort · other key: cancel")
+        );
+        assert_eq!(v.key("y", false, 120, 14), Key::Abort(api(), Op::Rebase));
+        assert_eq!(v.working.as_deref(), Some("aborting…"));
+    }
+
+    #[test]
+    fn what_ran_sets_the_note_the_log_word_and_the_column() {
+        let mut v = branches_sample();
+        assert_eq!(v.ran(Ran::Merge, api(), Outcome::Done), "merged");
+        assert_eq!(v.note.as_deref(), Some("merged"));
+        assert_eq!(v.ran(Ran::Rebase, api(), Outcome::Done), "rebased");
+        assert_eq!(v.ran(Ran::Merge, api(), Outcome::Refused("dirty".into())), "merge refused");
+        assert_eq!(v.note.as_deref(), Some("dirty"));
+        assert_eq!(v.ran(Ran::Rebase, api(), Outcome::Refused("x".into())), "rebase refused");
+        assert_eq!(v.ran(Ran::Continue, api(), Outcome::Refused("x".into())), "continue refused");
+        assert_eq!(v.focus, Focus::Branches);
+        assert_eq!(v.ran(Ran::Merge, api(), Outcome::Conflicts(3)), "conflicts, 3");
+        assert_eq!(v.focus, Focus::Conflicts);
+        assert_eq!(v.ops.get(&api()), Some(&Some(Op::Merge)));
+        assert_eq!(v.ran(Ran::Continue, api(), Outcome::Done), "continued");
+        assert_eq!(v.focus, Focus::Repos);
+        assert_eq!(v.ops.get(&api()), Some(&None));
+        v.set_op(api(), Some(Op::Rebase));
+        v.show_conflicts(&api());
+        assert_eq!(v.aborted(api(), Err("no".into())), "abort refused");
+        assert_eq!(v.focus, Focus::Conflicts);
+        assert_eq!(v.aborted(api(), Ok(())), "aborted");
+        assert_eq!(v.focus, Focus::Repos);
+        assert_eq!(v.ops.get(&api()), Some(&None));
+    }
+
+    #[test]
+    fn the_open_conflict_view_maps_o_t_a_e_and_esc_and_covers_the_screen() {
+        let g = greys();
+        let mut v = conflicts_sample();
+        v.open_conflict(api(), Ok(crate::gitconflict::tests::sample().file().clone()));
+        assert!(v.open.is_some());
+        let rows = v.draw(120, 14, g);
+        assert!(text_of(&rows, 0).contains("src/config.rs"), "{}", text_of(&rows, 0));
+        all_greys(&rows, g);
+        assert_eq!(v.key("o", false, 120, 14), Key::Chose(api()));
+        assert_eq!(v.key("t", false, 120, 14), Key::Chose(api()));
+        assert_eq!(v.key("a", false, 120, 14), Key::Resolve(api()));
+        assert_eq!(v.key("e", false, 120, 14), Key::Edit(api(), "src/config.rs".into()));
+        assert_eq!(v.key("escape", false, 120, 14), Key::Stay);
+        assert!(v.open.is_none());
+        assert_eq!(v.focus, Focus::Conflicts);
+        v.open_conflict(api(), Err("gone".into()));
+        assert!(v.open.is_none());
+        assert_eq!(v.note.as_deref(), Some("no conflict view: gone"));
+    }
+
+    #[test]
+    fn the_conflicts_column_is_grey_only_and_fits_every_width() {
+        let g = greys();
+        for w in [40, 60, 72, 100, 120, 200] {
+            let rows = conflicts_sample().draw(w, 14, g);
+            all_greys(&rows, g);
+            assert!(rows.iter().all(|r| r.len() == w));
+        }
+        let mut v = conflicts_sample();
+        v.confirm = Some(Ask::Abort(Op::Merge));
+        all_greys(&v.draw(120, 14, g), g);
+    }
+
+    fn real_conflict(name: &str) -> Option<PathBuf> {
+        use crate::gitview::tests::{repo, sh};
+        let top = repo(name)?;
+        std::fs::write(top.join("f.txt"), "a\nb\nc\n").ok()?;
+        let ok = sh(&top, &["add", "f.txt"]) && sh(&top, &["commit", "-q", "-m", "base"]);
+        std::fs::write(top.join("f.txt"), "a\nours\nc\n").ok()?;
+        let ok = ok && sh(&top, &["checkout", "-q", "-b", "topic", "HEAD"]);
+        let ok = ok && sh(&top, &["checkout", "-q", "main"]);
+        let ok = ok && sh(&top, &["commit", "-q", "-am", "ours"]);
+        let ok = ok && sh(&top, &["checkout", "-q", "topic"]);
+        std::fs::write(top.join("f.txt"), "a\ntheirs\nc\n").ok()?;
+        let ok = ok && sh(&top, &["commit", "-q", "-am", "theirs"]);
+        let ok = ok && sh(&top, &["checkout", "-q", "main"]);
+        let _ = sh(&top, &["merge", "-q", "--no-edit", "topic"]);
+        ok.then_some(top)
+    }
+
+    #[test]
+    fn a_file_changed_on_disk_since_the_view_was_read_is_refused_and_left_alone() {
+        let Some(top) = real_conflict("g3u-screen-changed") else { return };
+        let mut v = sample();
+        v.repos[0].top = top.clone();
+        v.set_op(top.clone(), Some(Op::Merge));
+        v.open_conflict(top.clone(), crate::gitconflict::read(&top, "f.txt"));
+        let edited = "a\nmy own words\nc\n";
+        std::fs::write(top.join("f.txt"), edited).unwrap();
+        assert_eq!(v.key("t", false, 120, 14), Key::Chose(top.clone()));
+        assert_eq!(v.conflict_write(), Err("the file changed: read again (Esc, Enter)".into()));
+        assert_eq!(std::fs::read_to_string(top.join("f.txt")).unwrap(), edited);
+        assert_eq!(v.conflict_resolve(), Err("the file changed: read again (Esc, Enter)".into()));
+        assert!(v.open.is_some());
+    }
+
+    #[test]
+    fn a_malformed_file_does_not_open_the_view() {
+        let mut v = conflicts_sample();
+        v.open_conflict(api(), crate::gitconflict::parse("f.txt", "a\n<<<<<<< H\nx\n=======\ny\n=======\n>>>>>>> t\n"));
+        assert!(v.open.is_none());
+        assert_eq!(v.note.as_deref(), Some("no conflict view: malformed conflict markers"));
+    }
+
+    #[test]
+    fn choosing_writes_the_file_and_marking_resolved_goes_back_to_the_list() {
+        let Some(top) = real_conflict("g3u-screen-conflict") else { return };
+        let mut v = sample();
+        v.repos[0].top = top.clone();
+        v.set_op(top.clone(), Some(Op::Merge));
+        v.open_conflict(top.clone(), crate::gitconflict::read(&top, "f.txt"));
+        assert!(v.open.is_some());
+        assert!(v.conflict_resolve().is_err());
+        assert!(v.open.is_some());
+        assert_eq!(v.key("down", false, 120, 14), Key::Stay);
+        assert_eq!(v.key("t", false, 120, 14), Key::Chose(top.clone()));
+        assert_eq!(v.conflict_write(), Ok(()));
+        assert_eq!(std::fs::read_to_string(top.join("f.txt")).unwrap_or_default(), "a\ntheirs\nc\n");
+        assert_eq!(v.key("a", false, 120, 14), Key::Resolve(top.clone()));
+        assert_eq!(v.conflict_resolve(), Ok(()));
+        assert!(v.open.is_none());
+        assert_eq!(crate::gitops::unmerged(&top), Ok(vec![]));
     }
 }

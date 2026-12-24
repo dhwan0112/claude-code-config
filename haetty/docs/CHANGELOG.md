@@ -60,6 +60,16 @@ turning observing off for a session stops its frames to remote observers at once
   after `y`. `w` lists the worktrees: Enter adds one to the list, `t` opens a tab there, `n` adds a worktree for a new
   branch beside the repository (`NAME-wt/BRANCH`), `D` removes one that has no changes, after `y`.
 
+**New: pull, push, merge, rebase and conflicts on the Git screen** (stage G3, the person 2026-12-24, waiting item
+32).
+- `p` opens a tab that runs `git pull --ff-only`, `P` one that pushes the current branch to its upstream; a branch
+  without an upstream asks `y` first and pushes with `-u`. Nothing is ever forced; a login is git's own in that tab.
+- In the branches column `M` merges the selected branch into the current one and `R` rebases onto it, after `y`. A
+  conflict leaves the merge or rebase open and lists the files in conflict (`x` lists them later): Enter shows a file's
+  conflicts with ours and theirs side by side, `o`/`t` take a side, `b` shows the common base, `a` marks the file
+  resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
+  is never overwritten.
+
 **New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
   screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.

@@ -49,9 +49,21 @@ pub fn repo_branch(dir: &Path) -> Option<String> {
 }
 
 fn git(top: &Path, args: &[&str], input: Option<Vec<u8>>, deadline: Instant, cap: u64) -> Result<Vec<u8>, String> {
+    git_env(top, args, &[], input, deadline, cap)
+}
+
+fn git_env(
+    top: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+    input: Option<Vec<u8>>,
+    deadline: Instant,
+    cap: u64,
+) -> Result<Vec<u8>, String> {
     let mut c = Command::new("git");
     c.arg("-C").arg(top).args(["-c", "core.quotepath=off", "--no-pager"]).args(args);
     c.env("GIT_OPTIONAL_LOCKS", "0").env("GIT_TERMINAL_PROMPT", "0");
+    c.envs(env.iter().copied());
     c.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() });
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -147,6 +159,10 @@ fn head_blobs(
 
 pub fn run_git(top: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, String> {
     git(top, args, None, deadline, 1 << 20)
+}
+
+pub fn run_git_env(top: &Path, args: &[&str], env: &[(&str, &str)], deadline: Instant) -> Result<Vec<u8>, String> {
+    git_env(top, args, env, None, deadline, 1 << 20)
 }
 
 pub fn run_git_input(top: &Path, args: &[&str], input: Vec<u8>, deadline: Instant) -> Result<Vec<u8>, String> {

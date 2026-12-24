@@ -12,6 +12,11 @@ G2 starts with §19.8's G2 scope.
 unstaging of files and hunks, commit and amend; branches (create, switch, rename, delete) and worktrees (list, add, remove, open a tab). G3 to G5
 are not started; G3's open questions are waiting item 32.
 
+**G3 built** (2026-12-24, stage G3, [record](../history/2026-12-24-g3.md)): the person's answer to waiting item 32
+(a)–(e), as recommended: pull (`--ff-only`) and push (the current branch, nothing forced, `y` before setting an
+upstream) in a tab; merge and rebase run by the screen, a conflict leaving the operation open; the conflict view with
+ours and theirs side by side, a choice per conflict, `A` to abort, free editing in a tab's editor.
+
 **Before that, not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
 시스템도 탑재되면 좋겠어", "한번에 여러 깃 관리 가능하게", "내말은 깃허브, 깃랩", "여러 저장소, 여러 헙" (a git manager like
 Sublime Merge inside haetty; several repositories at once; GitHub and GitLab; many repositories, many hubs).

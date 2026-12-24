@@ -26,12 +26,13 @@ echo dirty >> $R/alpha/a.txt; echo new > $R/alpha/new.txt
 for i in 1 2 3 4; do echo "b$i" > $R/beta/b.txt; g $R/beta add .; g $R/beta commit -qm "beta $i"; done
 FH=$(stat -c %Y.%s $R/alpha/.git/FETCH_HEAD)
 printf 'git-repos = %s, %s, %s, %s\n' $R/beta $R/gamma $R/alpha-wt $W/plain > $W/cfg/config
+echo 'font-family = IBM Plex Mono' >> $W/cfg/config
 printf '#!/bin/sh\npwd -P >> %s/pwd.log\nexec sleep 600\n' $W > $W/bin/fsh; chmod +x $W/bin/fsh
 export SHELL=$W/bin/fsh
 
 cd $R/alpha || exit 2
 setsid $BIN --cols 130 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
-GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
+GW=$(timeout 30 xdotool search --sync --onlyvisible --pid $GP | head -1); [ -n "$GW" ] || { echo "FAIL window: none within 30 s"; kill $GP; exit 1; }; sleep 2; xdotool windowfocus --sync $GW; sleep 0.3
 cd $W || exit 2
 sleep 1
 [ "$(count 'git screen:')" = 0 ] && ok "closed: no git line and no git read before the screen opens" || bad "closed" "$(grep "git screen:" $W/gui.log)"
@@ -177,6 +178,94 @@ CL=$(count "git screen: closed")
 key Escape; key Escape
 waitlog "git screen: closed" $((CL+1)) && ok "Esc, Esc: the screen closed" || bad "close 4" "$(grep "git screen:" $W/gui.log | tail -2)"
 grep "git screen:" $W/gui.log | grep -qE 'alpha|side|g2-b|g2-u|g2-w|'"$R" && bad "log 4" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|side|g2-' | head -2)" || ok "the branch and worktree lines name no repository, branch or folder"
+
+reopen() { local o r; o=$(count "git screen: opened"); r=$(count "git screen: 4 read"); pal "Git repositories"; waitlog "git screen: opened" $((o+1)) && waitlog "git screen: 4 read" $((r+1)); }
+until_eq() { local n=0; until [ "$(eval "$1")" = "$(eval "$2")" ] || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done; [ "$(eval "$1")" = "$(eval "$2")" ]; }
+closescreen() { local c; c=$(count "git screen: closed"); key Escape; key Escape; waitlog "git screen: closed" $((c+1)); }
+
+g $R/alpha commit -qam "clean tree"
+g $R/alpha merge -q --no-edit origin/main
+[ -z "$(g $R/alpha status --porcelain=v1 --untracked-files=no)" ] && g $R/alpha merge-base --is-ancestor origin/main main && ok "prepared: alpha's tracked files are clean and main holds origin's commit" || bad "g3 prepare" "$(g $R/alpha status --short)"
+reopen && ok "opened for the push" || bad "g3 reopen 1" "$(grep "git screen:" $W/gui.log | tail -3)"
+PS=$(count "git screen: push in a new tab; the screen closed")
+key shift+p
+waitlog "git screen: push in a new tab; the screen closed" $((PS+1)) && ok "P on alpha: a push tab opened, the screen closed" || bad "push tab" "$(grep "git screen:" $W/gui.log | tail -3)"
+until_eq "g $R/origin.git rev-parse main" "g $R/alpha rev-parse main" && ok "the tab's push brought origin's main to alpha's main" || bad "pushed" "origin $(g $R/origin.git rev-parse --short main), alpha $(g $R/alpha rev-parse --short main)"
+shot g3-e2e-1-push
+
+g $R/other pull -q --ff-only
+echo o2 >> $R/other/o.txt; g $R/other commit -qam "other 2"; g $R/other push -q origin main
+NEW2=$(g $R/other rev-parse HEAD); OLD2=$(g $R/alpha rev-parse main)
+reopen && ok "opened for the pull" || bad "g3 reopen 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+PL=$(count "git screen: pull in a new tab; the screen closed")
+key p
+waitlog "git screen: pull in a new tab; the screen closed" $((PL+1)) && ok "p on alpha: a pull tab opened, the screen closed" || bad "pull tab" "$(grep "git screen:" $W/gui.log | tail -3)"
+until_eq "g $R/alpha rev-parse main" "echo $NEW2" && [ "$NEW2" != "$OLD2" ] && [ -z "$(g $R/alpha status --porcelain=v1 --untracked-files=no)" ] && ok "the tab's pull fast-forwarded alpha's main to origin's new commit" || bad "pulled" "alpha $(g $R/alpha rev-parse --short main), want $(g $R/other rev-parse --short HEAD)"
+shot g3-e2e-2-pull
+
+g $R/alpha switch -q -c g3-x
+echo x > $R/alpha/x.txt; g $R/alpha add x.txt; g $R/alpha commit -qm "g3 x"
+reopen && ok "opened on a branch without an upstream" || bad "g3 reopen 3" "$(grep "git screen:" $W/gui.log | tail -3)"
+AU=$(count "git screen: push asked for an upstream"); PS=$(count "git screen: push in a new tab; the screen closed")
+key shift+p
+waitlog "git screen: push asked for an upstream" $((AU+1)) && ok "P without an upstream: the screen asks first" || bad "push asked" "$(grep "git screen:" $W/gui.log | tail -3)"
+shot g3-e2e-3-upstream-ask
+[ -z "$(g $R/origin.git for-each-ref refs/heads/g3-x)" ] && ok "nothing was pushed before the answer" || bad "asked only" "$(g $R/origin.git branch --list)"
+key y
+waitlog "git screen: push in a new tab; the screen closed" $((PS+1)) && ok "y: the push tab opened, the screen closed" || bad "push upstream tab" "$(grep "git screen:" $W/gui.log | tail -3)"
+until_eq "g $R/origin.git rev-parse refs/heads/g3-x" "g $R/alpha rev-parse g3-x" && [ "$(g $R/alpha config branch.g3-x.remote)" = origin ] && [ "$(g $R/alpha config branch.g3-x.merge)" = refs/heads/g3-x ] && ok "origin has g3-x and alpha's g3-x tracks it" || bad "upstream set" "$(g $R/origin.git branch --list | tr '\n' '|') $(g $R/alpha config --get-regexp 'branch.g3-x' | tr '\n' '|')"
+g $R/alpha switch -q main
+
+printf 'base\n' > $R/alpha/c.txt; g $R/alpha add c.txt; g $R/alpha commit -qm "c base"
+g $R/alpha switch -q -c g3-c; printf 'theirs\n' > $R/alpha/c.txt; g $R/alpha commit -qam "c theirs"
+g $R/alpha switch -q main; printf 'ours\n' > $R/alpha/c.txt; g $R/alpha commit -qam "c ours"
+MH=$(g $R/alpha rev-parse HEAD)
+reopen && ok "opened for the merge" || bad "g3 reopen 4" "$(grep "git screen:" $W/gui.log | tail -3)"
+B=$(count "git screen: branches,")
+key b
+waitlog "git screen: branches," $((B+1)) && ok "b: the branches read" || bad "g3 branches" "$(grep "git screen:" $W/gui.log | tail -3)"
+CF=$(count "git screen: conflicts, 1")
+sel "$(bidx g3-c)"; key shift+m; shot g3-e2e-4-merge-ask; key y
+waitlog "git screen: conflicts, 1" $((CF+1)) && ok "M, y on g3-c: the merge stopped with one file in conflict" || bad "merge conflicts" "$(grep "git screen:" $W/gui.log | tail -3)"
+g $R/alpha rev-parse -q --verify MERGE_HEAD > /dev/null && [ "$(g $R/alpha rev-parse HEAD)" = "$MH" ] && grep -q '^<<<<<<< ' $R/alpha/c.txt && ok "the merge is open: MERGE_HEAD exists, HEAD unmoved, the file holds markers" || bad "merge open" "$(g $R/alpha status --short)"
+shot g3-e2e-5-conflicts
+CC=$(count "git screen: conflict chosen")
+key Return; sleep 1
+shot g3-e2e-6-conflict-view
+key t
+waitlog "git screen: conflict chosen" $((CC+1)) && ok "Enter on the file, t: theirs chosen" || bad "chosen" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ "$(cat $R/alpha/c.txt)" = theirs ] && ok "the working file holds theirs at once" || bad "chosen file" "$(cat $R/alpha/c.txt)"
+CR=$(count "git screen: conflict resolved")
+key a
+waitlog "git screen: conflict resolved" $((CR+1)) && [ -z "$(g $R/alpha diff --name-only --diff-filter=U)" ] && ok "a: the file marked resolved, nothing left unmerged" || bad "resolved" "$(g $R/alpha status --short)"
+CT=$(count "git screen: continued")
+key shift+c
+waitlog "git screen: continued" $((CT+1)) && ok "C: the merge continued" || bad "continued" "$(grep "git screen:" $W/gui.log | tail -3)"
+! g $R/alpha rev-parse -q --verify MERGE_HEAD > /dev/null && [ "$(g $R/alpha rev-list --parents -n 1 HEAD | wc -w)" = 3 ] && [ "$(g $R/alpha rev-parse HEAD^1)" = "$MH" ] && [ "$(g $R/alpha rev-parse HEAD^2)" = "$(g $R/alpha rev-parse g3-c)" ] && [ "$(cat $R/alpha/c.txt)" = theirs ] && ok "HEAD is a merge commit of the old main and g3-c, the file holds theirs" || bad "merge commit" "$(g $R/alpha log --graph --oneline -4)"
+shot g3-e2e-7-merged
+closescreen && ok "Esc, Esc: the screen closed" || bad "g3 close 1" "$(grep "git screen:" $W/gui.log | tail -2)"
+
+printf 'base\n' > $R/alpha/r.txt; g $R/alpha add r.txt; g $R/alpha commit -qm "r base"
+g $R/alpha switch -q -c g3-ra; printf 'theirs\n' > $R/alpha/r.txt; g $R/alpha commit -qam "r theirs"
+g $R/alpha switch -q main; g $R/alpha switch -q -c g3-rb; printf 'ours\n' > $R/alpha/r.txt; g $R/alpha commit -qam "r ours"
+RH=$(g $R/alpha rev-parse HEAD)
+reopen && ok "opened for the rebase" || bad "g3 reopen 5" "$(grep "git screen:" $W/gui.log | tail -3)"
+B=$(count "git screen: branches,")
+key b
+waitlog "git screen: branches," $((B+1)) && ok "b: the branches read" || bad "g3 branches 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+CF=$(count "git screen: conflicts, 1")
+sel "$(bidx g3-ra)"; key shift+r; shot g3-e2e-8-rebase-ask; key y
+waitlog "git screen: conflicts, 1" $((CF+1)) && ok "R, y: the rebase onto g3-ra stopped with one file in conflict" || bad "rebase conflicts" "$(grep "git screen:" $W/gui.log | tail -3)"
+{ [ -d $R/alpha/.git/rebase-merge ] || [ -d $R/alpha/.git/rebase-apply ]; } && ok "the rebase is open" || bad "rebase open" "$(g $R/alpha status --short)"
+shot g3-e2e-9-rebase-conflicts
+AB=$(count "git screen: aborted")
+key shift+a
+shot g3-e2e-10-abort-ask
+key y
+waitlog "git screen: aborted" $((AB+1)) && ok "A, y: aborted" || bad "aborted" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ ! -d $R/alpha/.git/rebase-merge ] && [ ! -d $R/alpha/.git/rebase-apply ] && [ "$(g $R/alpha rev-parse HEAD)" = "$RH" ] && [ "$(g $R/alpha branch --show-current)" = g3-rb ] && [ "$(cat $R/alpha/r.txt)" = ours ] && ok "no rebase in progress, g3-rb and its file as before" || bad "abort state" "$(g $R/alpha status --short | head -5)"
+closescreen && ok "Esc, Esc: the screen closed" || bad "g3 close 2" "$(grep "git screen:" $W/gui.log | tail -2)"
+grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|g3-|origin|[cxr]\.txt|'"$R" && bad "log 5" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|side|other|g3-|origin|[cxr]\.txt' | head -2)" || ok "the pull, push, merge, rebase and conflict lines name no repository, branch, remote, folder or file"
 
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"

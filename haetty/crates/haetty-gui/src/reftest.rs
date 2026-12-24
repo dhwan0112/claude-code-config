@@ -912,6 +912,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         ("git-changes", crate::gitscreen::tests::changes_sample(), &git_wide),
         ("git-hunk", crate::gitscreen::tests::hunk_sample(), &git_wide),
         ("git-branches", crate::gitscreen::tests::branches_sample(), &git_wide),
+        ("git-conflicts", crate::gitscreen::tests::conflicts_sample(), &git_wide),
     ];
     for (name, v, s) in git_views.iter() {
         let rows = v.draw(s.cols as usize, s.rows as usize, g);
@@ -922,6 +923,15 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
             None,
         ));
     }
+    let conflict = crate::gitconflict::tests::sample();
+    let mut grid = vec![vec![crate::ui::blank(g.normal, g.bg); 120]; 14];
+    conflict.draw(&mut grid, crate::diffview::Rect { x: 0, y: 0, w: 120, h: 14 }, g);
+    out.push((
+        "git-conflict",
+        Compose { cols: 120, rows: 14, settings: Some((grid, None)), ..compose(&git_wide) }.build(),
+        None,
+        None,
+    ));
     let mut narrow = crate::gitscreen::tests::sample();
     narrow.key("enter", false, COLS as usize, ROWS as usize);
     let rows = narrow.draw(COLS as usize, ROWS as usize, g);

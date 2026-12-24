@@ -679,7 +679,11 @@ the repository's changes, staged and not staged: Space stages or unstages a file
 file's diff where `]`/`[` pick a hunk and `s`/`u` stage or unstage it, `c` commits with a one-line message and `a`
 amends the last commit. `b` lists the branches (Enter switches, `n` new, `m` rename, `D` delete a merged one) and `w`
 the worktrees (Enter lists one, `t` opens a tab, `n` adds one for a new branch beside the repository, `D` removes one
-without changes). It uses the `git` you have installed and asks for no login; nothing is forced or discarded.
+without changes). `p` and `P` open a tab that pulls (`--ff-only`) or pushes the current branch (a branch without an
+upstream asks `y` first); in the branches column `M` merges and `R` rebases, after `y`. A conflict lists its files
+(`x`); Enter shows ours and theirs side by side, `o`/`t` take a side, `b` shows the base, `a` marks the file resolved, `e` opens
+your editor in a tab, `C` continues and `A` aborts. It uses the `git` you have installed and asks for no login; a login
+for a pull or push is git's own, in its tab; nothing is forced or discarded.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of
