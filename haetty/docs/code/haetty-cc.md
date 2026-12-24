@@ -288,6 +288,79 @@ Windows spells one path in several ways (stage PW4). Text only: nothing here ask
 - `windows_spelling` is `haetty_proto::paths::windows_folder_key` (`\` for `/`, no separator at the end, ASCII lower case) of the path without its `\\?\` prefix: `c:/Users/u/Proj/`, `C:\users\u\proj` and `\\?\C:\Users\u\Proj` are one folder.
 - `same_folder_with_or_without_prefix` says whether the path and the text name the same folder as spelled: the same text; on Windows also with another `windows_spelling`, so unlike `haetty_proto::paths::same_folder_spelling` with or without the `\\?\` prefix (a key Claude Code wrote into `.claude.json` against a tab's folder). The folders need not exist.
 
+### `crates/haetty-cc/src/workflow.rs`
+
+The goal and the steps of a Claude Code session, and its to-do list, for the sidebar's Workflow and To-do views
+(the layout proposal; no wire type and no screen use it yet). Pure and read-only: it is given transcript lines or hook
+inputs and keeps a small model in memory; it reads no file, writes nothing and logs nothing. Titles are Claude's or the
+person's text: a caller that sends them anywhere wraps them in `Secret`.
+
+- `Reader::push(line)` takes one transcript JSONL line (`read_str` a whole text). Only lines that can matter are
+  parsed: a `tool_use`, a `*-title` record, the first prompt, a `tool_result` whose `"tool_use_id":` value is a call
+  still waited for (one map lookup per id, not a search per waiting call); a line over 4 MiB is counted (`big_lines`) and skipped, one that does not parse is counted
+  (`bad_lines`). A subagent's own lines are in `<session>/subagents/agent-*.jsonl`, not in the main transcript: only
+  those records carry `agentId`. A caller that wants a subagent's to-do list and the agents it launched pushes those
+  files into the same `Reader`; from the main file alone every call is the main agent's.
+- `Reader::hook(input)` takes the same calls from a hook's input (`PreToolUse`, `PreToolUseAll`, `PostToolUse`,
+  `PostToolUseFailure`: `tool_input`, `tool_response`, `tool_use_id`, `agent_id`), and `SessionStart` with `source` `clear`, `resume` or `startup`, which empties it (the same
+  sources that empty the sidebar's workers in `agents.rs`; `compact` keeps it). A resumed session's earlier steps come
+  back only from its transcript. A hook's `tool_response` and a transcript's `toolUseResult` are read the same way.
+- Sources, the first one present wins (`Workflow::source`):
+  1. `Tasks`: `TaskCreate` (`subject`, `description`, `activeForm`) makes a step; its id is the result's `task.id`, else
+     the number in `Task #N` of the result text; until then the call's `tool_use_id`. A failed create is dropped.
+     `TaskUpdate` (`taskId`, `status`, `subject`, `description`, `activeForm`, `addBlockedBy`, `addBlocks`) is applied
+     when its result comes and did not fail; `status` `deleted` removes the step and every link to it; an update of an
+     id never created here makes a step titled `#id`. `depends_on` is the blocked-by list, kept to ids that exist.
+  2. `Todos`: the latest `TodoWrite` `todos[]` (`content`, `status`, `activeForm`), applied at the call. One list per
+     agent (the record's `agentId`, or the hook's `agent_id`; none for the main agent). The main agent's list is used
+     when it has items, else the latest written one; a subagent's list puts that agent in every step's `agent`.
+     Ids are `todo:1`, `todo:2`, … by position. No dependencies: the data has none.
+  3. `Phases`: `meta.phases` of the latest `Workflow` call's `tool_input.script`, ids `phase:1`, …, title and detail;
+     status `Unknown`, because nothing reports a running phase. A phase may also be a plain string (its title): accepted,
+     but no recorded script uses that form (11 real scripts all use `{ title, detail }` objects). A call that gives no
+     inline meta (only `scriptPath`, with or without `resumeFromRunId`; the module reads no file) has no phases: when
+     its result comes and did not fail, it replaces the older phases with just a name, the result's `workflowName`,
+     else `scriptPath`'s file stem. A failed call changes nothing. An inline meta without `name` takes `workflowName`.
+  With none of the three the workflow is empty (no steps, no source), however many agents the session launched:
+  agents are the sidebar's Agents section, never steps (design/21 §21.5.2).
+- Agent links: every `Agent` (older: `Task`) call is kept as its `description` and, once its result names it, its
+  `agentId` (a failed launch is dropped). A step with no exact link (a subagent's own to-do list is exact) is linked to
+  the one launched agent whose description equals the step's title or `activeForm`; two or more matches give no link.
+  Such a link sets `inferred`, so a screen draws it only as an inferred mark.
+- Status: `pending`, `in_progress`, `completed` map to `Pending`, `Active`, `Done`; any other text is `Unknown`.
+  A `Pending` step with a dependency in the list that is not `Done` becomes `Blocked` (and back).
+- `Workflow::attach_workers(workers)` (the hook-made `ClaudeInfo.workers`): links steps that still have no agent to
+  the one worker whose `description` equals the title or `activeForm`, the same rule, `inferred` set. It never adds,
+  removes or reorders a step.
+- Goal (`Reader::goal`, and `Workflow::goal`): the best of `GoalSource`, in this order: `Task` (a haetty task title),
+  `CustomTitle` (`custom-title`), `Workflow` (`meta.description`, else `meta.name`), `SessionName` (the status line's
+  name), `AiTitle` (`ai-title`), `Prompt` (`convo::first_prompt`). `Task` and `SessionName` are not in a transcript:
+  the caller gives them with `Workflow::offer_goal`, which keeps the better source. Every text is one line, cut to
+  `TITLE_CHARS` (details `DETAIL_CHARS`), control characters removed.
+- `Reader::todos`: the To-do view's items: the task steps when there are any, else the chosen `TodoWrite` list.
+- `tree(steps)` / `Workflow::tree`: one `Row` per step (index, depth, parent row's step). The order is topological
+  (every step after the steps it depends on that are in the list) and stable: roots in list order, and a step's
+  dependents right after it when they become free, so a pure tree reads parent then children. The parent is the
+  dependency placed last; depth is the parent's plus one. Unknown ids and repeats are ignored; a cycle or a self link
+  does not stop it: the first unplaced step in list order is placed next, as if its open links were gone.
+- `Workflow::current`: the first `Active` step in tree order. `next`: the first `Pending` one; `waiting`: all of them.
+  `step(id)`, `for_agent(agent_id)` (the step indexes linked to an Agents row, for marking both sides).
+- `meta_of(script)`: the object literal assigned to `meta` (`meta = {…}` or `meta: {…}`) in JavaScript text, as `Json`:
+  quoted or bare keys, `'`, `"` and `` ` `` strings, numbers, `true`/`false`, trailing commas and comments; a bare name
+  or a call is `null` (comments inside the call are skipped), a spread is skipped; strings and comments are not
+  searched; `import.meta` is not it. At most `MAX_SCRIPT` (1 MiB) and 32 levels deep; anything else is no meta. Linear
+  in the script: a failed `meta` literal resumes the search where that attempt stopped, so a `meta` inside it is not
+  tried again (an unclosed call or literal ends the search).
+- Limits: `MAX_STEPS` (500) tasks, to-dos, phases and agent launches each; 256 calls waiting for their result, past which
+  they are forgotten.
+- Evidence: the agent ids, the hook path (`tests/data/h0-run1.jsonl`), the `Workflow` input and result keys and the
+  task-notification records were checked against recorded runs. The `TodoWrite`, `TaskCreate` and `TaskUpdate` tests
+  are synthetic: no recorded transcript here uses those tools. Confirmed from the Claude Code 2.1.358 binary only: the
+  `Task #N created successfully` result text and `TodoWrite`'s `content`, `status`, `activeForm`; the
+  `toolUseResult.task.id` shape and `TaskUpdate`'s result are assumptions until a run is recorded.
+  The Agent hook path is tested on `tests/data/h0-run1.jsonl`, whose agent ids equal those `agents.rs` makes; the
+  transcript tests build their records in the recorded shape (no fixture file of a transcript yet).
+
 ### `crates/haetty-cc/tests/gitview_cases.rs`
 
 Checks the git views (stage R3's answers to a remote tab) with what a Windows machine and odd names give them:
