@@ -994,3 +994,62 @@ fn the_observe_mode_admits_a_view_client_which_sees_every_session_and_refuses_co
     assert_eq!(rig.refused_with("127.0.0.13", Role::Observe), "view only");
     drop(rig.welcomed("127.0.0.13", Role::View));
 }
+
+#[test]
+fn a_control_client_over_the_tailnet_types_answers_creates_resizes_and_closes() {
+    let rig = start(Plan::new("ts-control-works"));
+    rig.listening();
+    let c = rig.over("127.0.0.3");
+    let script = "trap 'echo SIZE-$(stty size)' WINCH; echo SIZE0-$(stty size); read x; echo GOT-$x; while :; do sleep 0.1; done";
+    let id = c.create(spec("sh", &["-c", script])).unwrap();
+    assert!(c.list_sessions().unwrap().iter().any(|i| i.id == id), "the created session is listed");
+    let s = c.attach(&id, None).unwrap();
+    let shows = |needle: &str| {
+        let end = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < end {
+            let _ = s.events.recv_timeout(Duration::from_millis(100));
+            if s.handle.snapshot().is_some_and(|snap| snap.text().contains(needle)) {
+                return true;
+            }
+        }
+        false
+    };
+    assert!(shows("SIZE0-8 40"), "the shell starts at the size the client asked for");
+    s.handle.write(Origin::Human, b"AAA".to_vec());
+    assert!(shows("AAA"));
+    s.handle.paste(Origin::Human, "BBB");
+    assert!(shows("AAABBB"));
+    let mut raw = rig.welcomed("127.0.0.3", Role::Control);
+    let key = haetty_proto::wire::WireKey {
+        key: 0,
+        action: 1,
+        mods: 0,
+        consumed_mods: 0,
+        text: Some("C".into()),
+        unshifted: None,
+        composing: false,
+    };
+    assert!(taken_over(&mut raw, ClientMsg::Key { session: id.clone(), origin: Origin::Human, key }));
+    assert!(shows("AAABBBC"), "Write, Paste and Key all reach the shell over the tailnet");
+    s.handle.write(Origin::Human, b"\r".to_vec());
+    assert!(shows("GOT-AAABBBC"));
+    s.handle.resize(haetty_core::GridSize { cols: 57, rows: 11, cell_width: 9, cell_height: 18 });
+    assert!(shows("SIZE-11 57"), "a Control client's Resize changes the PTY size the shell sees");
+    let seen = c.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!((seen.cols, seen.rows), (57, 11));
+    let second = c.create(spec("sh", &["-c", "sleep 30"])).unwrap();
+    let ids = |c: &Client| c.list_sessions().unwrap().into_iter().map(|i| i.id).collect::<Vec<_>>();
+    assert!(ids(&c).contains(&second) && ids(&c).contains(&id));
+    c.detach(&second).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(ids(&rig.local()).contains(&second), "detaching, as closing a tab does, leaves the session on the host");
+    c.close(&second).unwrap();
+    let end = Instant::now() + Duration::from_secs(20);
+    while ids(&rig.local()).contains(&second) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!ids(&rig.local()).contains(&second), "Close from a tailnet Control client ends the session");
+    assert!(ids(&rig.local()).contains(&id), "and only that one");
+    assert!(rig.refusals().is_empty(), "{:?}", rig.refusals());
+    assert!(!rig.log().contains("denied "), "no message was denied:\n{}", rig.log());
+}
