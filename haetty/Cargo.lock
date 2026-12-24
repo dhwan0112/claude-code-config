@@ -777,6 +777,7 @@ dependencies = [
  "haetty-cc",
  "haetty-core",
  "haetty-daemon",
+ "haetty-orch",
  "haetty-proto",
  "haetty-testkit",
  "haetty-update",

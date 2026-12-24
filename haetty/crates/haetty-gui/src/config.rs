@@ -61,6 +61,46 @@ pub fn reserved_host_name(name: &str) -> bool {
     matches!(name, "auto" | "any") || name.starts_with("any:")
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Orch {
+    pub on: bool,
+    pub active: u32,
+    pub open: u32,
+    pub per_hour: u32,
+    pub max_attempts: u32,
+    pub start_grace_s: u64,
+    pub resources: std::collections::BTreeMap<String, u32>,
+}
+
+pub const ORCH_HEAVY: (&str, u32) = ("heavy", 2);
+
+impl Default for Orch {
+    fn default() -> Self {
+        Orch {
+            on: false,
+            active: 3,
+            open: 6,
+            per_hour: 12,
+            max_attempts: 3,
+            start_grace_s: 120,
+            resources: [(ORCH_HEAVY.0.to_string(), ORCH_HEAVY.1)].into_iter().collect(),
+        }
+    }
+}
+
+pub fn limits_from_config(c: &Config) -> haetty_orch::model::Limits {
+    let o = &c.orch;
+    haetty_orch::model::Limits {
+        active: o.active,
+        open: o.open,
+        per_hour: o.per_hour,
+        resources: o.resources.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+        hosts: Vec::new(),
+        start_grace_ms: o.start_grace_s.saturating_mul(1000),
+        max_attempts: o.max_attempts,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SshHost {
     pub dir: String,
@@ -119,6 +159,7 @@ pub struct Config {
     pub mcp_task_repos: Vec<String>,
     pub git_repos: Vec<String>,
     pub mcp_task_at_once: bool,
+    pub orch: Orch,
     pub notifications: bool,
     pub theme: String,
     pub colors: Vec<(String, String)>,
@@ -187,6 +228,7 @@ impl Default for Config {
             mcp_task_repos: vec![],
             git_repos: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
             colors: vec![],
@@ -1024,6 +1066,90 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "orch",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — whether `haetty orch run` may start the queue's items (design/22); every other `haetty orch` command works while it is off. Only items the person added start by themselves; an item a Claude Code tab added waits for `haetty orch approve` (file only)",
+        line: "Whether haetty orch run starts the queue.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-active",
+        kind: num(1.0, 64.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how many of the queue's workers may start or run at once (a whole number from 1 to 64) (file only)",
+        line: "How many queue workers run at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-open",
+        kind: num(1.0, 256.0, 1.0, true, false),
+        default: "6",
+        default_note: None,
+        doc: "how many of the queue's workers may be open at once, waiting ones included (a whole number from 1 to 256) (file only)",
+        line: "How many queue workers may be open at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-per-hour",
+        kind: num(1.0, 1000.0, 1.0, true, false),
+        default: "12",
+        default_note: None,
+        doc: "how many of the queue's items may start within an hour (a whole number from 1 to 1000) (file only)",
+        line: "How many queue starts an hour.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-max-attempts",
+        kind: num(1.0, 20.0, 1.0, true, false),
+        default: "3",
+        default_note: None,
+        doc: "how often an item may start before a requeue or a recovery gives up on it (`gave_up`); haetty never retries by itself (a whole number from 1 to 20) (file only)",
+        line: "How many starts before the queue gives up on an item.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-start-grace",
+        kind: num(10.0, 3600.0, 1.0, true, false),
+        default: "120",
+        default_note: None,
+        doc: "seconds a started worker may go without a turn before the queue lists it as `no_turn_yet` (a whole number from 10 to 3600) (file only)",
+        line: "Seconds before a queue worker without a turn is listed.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "orch-resource.NAME",
+        kind: num(0.0, 64.0, 1.0, true, false),
+        default: "2",
+        default_note: None,
+        doc: "how many units of the resource NAME the queue's items (`--needs NAME:N`) and `haetty orch slot run` may hold at once (a whole number from 0 to 64; `heavy` is 2 unless set; one line per resource) (file only)",
+        line: "How many units of a queue resource may be held at once.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "notifications",
         kind: BOOL,
         default: "true",
@@ -1506,6 +1632,9 @@ impl Config {
         if let Some(rest) = key.strip_prefix("profile.") {
             return self.set_profile(rest, value);
         }
+        if let Some(name) = key.strip_prefix("orch-resource.") {
+            return self.set_orch_resource(name, value);
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1669,6 +1798,12 @@ impl Config {
                 self.git_repos = text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
             }
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
+            "orch" => self.orch.on = text() == "on",
+            "orch-active" => self.orch.active = int() as u32,
+            "orch-open" => self.orch.open = int() as u32,
+            "orch-per-hour" => self.orch.per_hour = int() as u32,
+            "orch-max-attempts" => self.orch.max_attempts = int() as u32,
+            "orch-start-grace" => self.orch.start_grace_s = int(),
             "profile-order" => {
                 self.profile_order =
                     text().split(',').map(|n| n.trim().to_ascii_lowercase()).filter(|n| !n.is_empty()).collect()
@@ -1789,6 +1924,15 @@ impl Config {
             "git-repos" => self.git_repos.join(", "),
             "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
+            "orch" => (if self.orch.on { "on" } else { "off" }).into(),
+            "orch-active" => self.orch.active.to_string(),
+            "orch-open" => self.orch.open.to_string(),
+            "orch-per-hour" => self.orch.per_hour.to_string(),
+            "orch-max-attempts" => self.orch.max_attempts.to_string(),
+            "orch-start-grace" => self.orch.start_grace_s.to_string(),
+            k if k.starts_with("orch-resource.") => {
+                self.orch.resources.get(&k["orch-resource.".len()..]).map(u32::to_string)?
+            }
             k if theme::KEYS.contains(&k) && k != "palette" => {
                 self.colors.iter().rev().find(|(ck, _)| ck == k).map(|(_, v)| v.clone()).unwrap_or_default()
             }
@@ -1929,6 +2073,17 @@ impl Config {
             _ => return Err(bad()),
         }
         Ok(())
+    }
+
+    fn set_orch_resource(&mut self, name: &str, value: &str) -> Result<(), String> {
+        haetty_orch::queue::check_name("resource", name).map_err(|e| format!("orch-resource.{name}: {e}"))?;
+        match value.trim().parse::<u32>() {
+            Ok(n) if n <= 64 => {
+                self.orch.resources.insert(name.to_string(), n);
+                Ok(())
+            }
+            _ => Err(format!("orch-resource.{name} is a whole number from 0 to 64, not {:?}", value.trim())),
+        }
     }
 
     pub fn ssh_host(&self, name: &str) -> SshHost {
@@ -2411,6 +2566,7 @@ mod tests {
             mcp_task_repos: vec![],
             git_repos: vec![],
             mcp_task_at_once: false,
+            orch: Orch::default(),
             notifications: true,
             theme: "IBM 5153 CGA".into(),
             colors: vec![],
@@ -2714,6 +2870,56 @@ mod tests {
         assert_eq!(c.value("mcp-task-repos").unwrap(), "/a/one, /b/two with space");
         assert!(c.set("mcp-task-start", "sometimes").is_err());
         assert!(!is_cli_key("mcp-task-repos") && !is_cli_key("mcp-task-start"), "file only");
+    }
+
+    #[test]
+    fn the_orch_keys_default_to_off_and_the_design_limits_and_read_back_as_written() {
+        let c = Config::default();
+        assert!(!c.orch.on);
+        assert_eq!(limits_from_config(&c), haetty_orch::model::Limits::default());
+        for (k, v) in [
+            ("orch", "off"),
+            ("orch-active", "3"),
+            ("orch-open", "6"),
+            ("orch-per-hour", "12"),
+            ("orch-max-attempts", "3"),
+            ("orch-start-grace", "120"),
+            ("orch-resource.heavy", "2"),
+        ] {
+            assert_eq!(c.value(k).as_deref(), Some(v), "{k}");
+            assert!(!is_cli_key(k), "{k}: file only");
+        }
+        let mut c = Config::default();
+        let bad = c.apply_file(
+            "orch = on\norch-active = 2\norch-open = 4\norch-per-hour = 30\norch-max-attempts = 5\n\
+             orch-start-grace = 45\norch-resource.heavy = 1\norch-resource.gpu = 0\norch-resource.disk-io = 3\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.orch.on);
+        let l = limits_from_config(&c);
+        assert_eq!((l.active, l.open, l.per_hour, l.max_attempts, l.start_grace_ms), (2, 4, 30, 5, 45_000));
+        assert_eq!(l.resources, [("disk-io".to_string(), 3), ("gpu".to_string(), 0), ("heavy".to_string(), 1)]);
+        assert!(l.hosts.is_empty());
+        assert_eq!(c.value("orch").as_deref(), Some("on"));
+        assert_eq!(c.value("orch-resource.gpu").as_deref(), Some("0"));
+        assert_eq!(c.value("orch-resource.none"), None);
+        for (k, v) in [
+            ("orch", "yes"),
+            ("orch-active", "0"),
+            ("orch-active", "65"),
+            ("orch-open", "257"),
+            ("orch-per-hour", "0"),
+            ("orch-max-attempts", "21"),
+            ("orch-start-grace", "9"),
+            ("orch-start-grace", "3601"),
+            ("orch-resource.heavy", "65"),
+            ("orch-resource.heavy", "-1"),
+            ("orch-resource.a b", "1"),
+            ("orch-resource.", "1"),
+        ] {
+            assert!(c.clone().set(k, v).is_err(), "{k} = {v}");
+        }
     }
 
     #[test]

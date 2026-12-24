@@ -5,11 +5,13 @@ pub const STUCK_DEP: &str = "stuck_dep";
 pub const PAUSED: &str = "paused";
 pub const OPEN_FULL: &str = "open_full";
 pub const CANNOT_START: &str = "cannot_start";
+pub const APPROVE: &str = "approve";
 
 pub const STUCK_DEP_ACTION: &str = "edit its after list or cancel";
 pub const PAUSED_ACTION: &str = "resume";
 pub const OPEN_FULL_ACTION: &str = "act on a waiting item to free a slot";
 pub const CANNOT_START_ACTION: &str = "edit its needs or base, or cancel";
+pub const APPROVE_ACTION: &str = "approve it: haetty orch approve qN";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decision {
@@ -30,18 +32,21 @@ pub fn action_for(status: Status) -> Option<&'static str> {
         Status::Waiting(Wait::NoReport) => Some("read its last turn; send, accept or cancel"),
         Status::Stopped(Stop::StartRefused) => Some("fix the cause, then requeue or cancel"),
         Status::Stopped(Stop::Lost) => Some("restore its tab, or requeue or cancel"),
+        Status::Stopped(Stop::GaveUp) => Some("cancel, skip, or raise orch-max-attempts and requeue"),
         Status::Pending
         | Status::Ready
         | Status::Starting
         | Status::Running
         | Status::Background
         | Status::Done
-        | Status::Cancelled => None,
+        | Status::Cancelled
+        | Status::Skipped => None,
     }
 }
 
 pub fn list(state: &State, limits: &Limits, _now: Ms) -> Vec<Decision> {
     let mut out: Vec<Decision> = state.items.iter().filter_map(|i| of_item(state, limits, i)).collect();
+    out.extend(state.items.iter().filter_map(unapproved));
     out.extend(paused(state));
     out.extend(open_full(state, limits));
     out.sort_by_key(|d| (d.item.is_none(), d.since_ms, d.item, d.what));
@@ -56,10 +61,20 @@ fn of_item(state: &State, limits: &Limits, item: &Item) -> Option<Decision> {
     }
     let action = action_for(item.status)?;
     let detail = match item.status {
-        Status::Stopped(Stop::StartRefused) => item.why.clone(),
+        Status::Stopped(Stop::StartRefused | Stop::GaveUp) => item.why.clone(),
         _ => item.spec.title.clone(),
     };
     Some(Decision { item: Some(item.id), what: item.status.word(), since_ms: item.since_ms, action, detail })
+}
+
+fn unapproved(item: &Item) -> Option<Decision> {
+    (!item.approved && !item.status.is_final()).then(|| Decision {
+        item: Some(item.id),
+        what: APPROVE,
+        since_ms: item.added_ms,
+        action: APPROVE_ACTION,
+        detail: item.spec.title.clone(),
+    })
 }
 
 fn cannot_start(state: &State, limits: &Limits, item: &Item) -> Option<Decision> {
@@ -95,7 +110,7 @@ fn stuck(state: &State, item: &Item) -> Option<Decision> {
 }
 
 fn paused(state: &State) -> Option<Decision> {
-    let brake = state.brake.as_ref().filter(|b| b.grade == Grade::Person)?;
+    let brake = state.brake.as_ref().filter(|b| b.grade == Grade::Person || b.is_stop())?;
     let detail = if brake.reason.is_empty() { brake.by.clone() } else { format!("{}: {}", brake.by, brake.reason) };
     Some(Decision { item: None, what: PAUSED, since_ms: brake.at_ms, action: PAUSED_ACTION, detail })
 }
@@ -138,6 +153,8 @@ mod tests {
             branch: None,
             host_used: None,
             why: format!("why of q{n}"),
+            approved: true,
+            held: None,
         }
     }
 
@@ -163,7 +180,7 @@ mod tests {
         ds.iter().map(|d| d.what).collect()
     }
 
-    const PERSON_STATUSES: [(Status, &str); 8] = [
+    const PERSON_STATUSES: [(Status, &str); 9] = [
         (Status::Waiting(Wait::Asks), "answer it in its tab"),
         (Status::Waiting(Wait::Held), "start it (click or Enter)"),
         (Status::Waiting(Wait::NoTurnYet), "open its tab: a start-up question?"),
@@ -172,10 +189,18 @@ mod tests {
         (Status::Waiting(Wait::NoReport), "read its last turn; send, accept or cancel"),
         (Status::Stopped(Stop::StartRefused), "fix the cause, then requeue or cancel"),
         (Status::Stopped(Stop::Lost), "restore its tab, or requeue or cancel"),
+        (Status::Stopped(Stop::GaveUp), "cancel, skip, or raise orch-max-attempts and requeue"),
     ];
 
-    const MOVING_STATUSES: [Status; 6] =
-        [Status::Running, Status::Background, Status::Starting, Status::Ready, Status::Done, Status::Cancelled];
+    const MOVING_STATUSES: [Status; 7] = [
+        Status::Running,
+        Status::Background,
+        Status::Starting,
+        Status::Ready,
+        Status::Done,
+        Status::Cancelled,
+        Status::Skipped,
+    ];
 
     #[test]
     fn every_waiting_and_stopped_item_is_listed_with_its_word_and_action() {
@@ -506,5 +531,97 @@ mod tests {
         }
         assert_eq!(s.items[0].status, Status::Ready);
         assert_eq!(whats(&list(&s, &l, 2000)), vec![CANNOT_START]);
+    }
+
+    fn unapproved(mut it: Item) -> Item {
+        it.approved = false;
+        it.by = "llm".to_string();
+        it.by_grade = Grade::Plan;
+        it
+    }
+
+    #[test]
+    fn every_unapproved_item_that_is_not_final_is_listed_for_approval() {
+        let s = state(vec![
+            unapproved(item(1, Status::Pending, 30)),
+            unapproved(item(2, Status::Ready, 10)),
+            unapproved(item(3, Status::Cancelled, 5)),
+            unapproved(item(4, Status::Skipped, 5)),
+            unapproved(item(5, Status::Done, 5)),
+            item(6, Status::Ready, 1),
+        ]);
+        let ds = list(&s, &limits(6), 1000);
+        let got: Vec<(Option<ItemId>, &str, &str, &str)> =
+            ds.iter().map(|d| (d.item, d.what, d.action, d.detail.as_str())).collect();
+        assert_eq!(
+            got,
+            vec![
+                (Some(ItemId(2)), APPROVE, "approve it: haetty orch approve qN", "title of q2"),
+                (Some(ItemId(1)), APPROVE, "approve it: haetty orch approve qN", "title of q1"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_approval_is_listed_from_the_time_the_item_was_added() {
+        let mut it = unapproved(item(1, Status::Ready, 900));
+        it.added_ms = 100;
+        let ds = list(&state(vec![it]), &limits(6), 1000);
+        assert_eq!(ds[0].since_ms, 100);
+    }
+
+    #[test]
+    fn an_unapproved_item_with_a_stuck_dependency_is_listed_for_both() {
+        let s = state(vec![item(1, Status::Cancelled, 10), unapproved(after(item(2, Status::Pending, 20), &[1]))]);
+        let ds = list(&s, &limits(6), 1000);
+        assert_eq!(whats(&ds), vec![APPROVE, STUCK_DEP]);
+    }
+
+    #[test]
+    fn a_held_item_is_never_listed() {
+        for grade in [Grade::Plan, Grade::Person] {
+            for status in [Status::Pending, Status::Ready] {
+                let mut it = item(1, status, 10);
+                it.held = Some(grade);
+                assert!(list(&state(vec![it]), &limits(6), 1000).is_empty(), "{}", status.word());
+            }
+        }
+    }
+
+    #[test]
+    fn a_gave_up_item_is_listed_with_its_reason() {
+        let s = state(vec![item(1, Status::Stopped(Stop::GaveUp), 10)]);
+        let ds = list(&s, &limits(6), 1000);
+        assert_eq!(
+            (ds[0].what, ds[0].action, ds[0].detail.as_str()),
+            ("gave_up", "cancel, skip, or raise orch-max-attempts and requeue", "why of q1")
+        );
+    }
+
+    #[test]
+    fn a_skipped_dependency_counts_as_done_and_a_gave_up_one_is_stuck() {
+        let s = state(vec![item(1, Status::Skipped, 10), after(item(2, Status::Pending, 20), &[1])]);
+        assert!(list(&s, &limits(6), 1000).is_empty());
+        let s = state(vec![item(1, Status::Stopped(Stop::GaveUp), 10), after(item(2, Status::Pending, 20), &[1])]);
+        let ds = list(&s, &limits(6), 1000);
+        assert_eq!(whats(&ds), vec!["gave_up", STUCK_DEP]);
+        assert_eq!(ds[1].detail, "after q1 (gave_up)");
+    }
+
+    #[test]
+    fn a_stop_by_the_plan_is_listed_because_only_the_person_lifts_it() {
+        let mut s = state(Vec::new());
+        s.brake = Some(brake(Grade::Plan, "stop"));
+        assert_eq!(whats(&list(&s, &limits(6), 1000)), vec![PAUSED]);
+        s.brake = Some(brake(Grade::Plan, "lunch"));
+        assert!(list(&s, &limits(6), 1000).is_empty());
+    }
+
+    #[test]
+    fn a_stop_by_the_person_is_listed_as_paused_with_its_reason() {
+        let mut s = state(Vec::new());
+        s.brake = Some(brake(Grade::Person, "stop"));
+        let ds = list(&s, &limits(6), 1000);
+        assert_eq!((ds[0].what, ds[0].action, ds[0].detail.as_str()), (PAUSED, PAUSED_ACTION, "kim: stop"));
     }
 }

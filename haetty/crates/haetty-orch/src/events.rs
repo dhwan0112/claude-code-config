@@ -36,8 +36,21 @@ fn primary(before: &State, op: &Op, after: &State) -> Option<Event> {
         Op::Edit { id, spec, .. } => spec_fields(Event::new("orch_edited", Some(*id)), spec),
         Op::Cancel { id, .. } => Event::new("orch_cancelled", Some(*id)),
         Op::Accept { id, .. } => Event::new("orch_accepted", Some(*id)),
-        Op::Requeue { id, .. } => Event::new("orch_requeued", Some(*id)),
-        Op::Pause { grade, .. } => Event::new("orch_paused", None).with("grade", grade.word()),
+        Op::Requeue { id, max_attempts, .. } => {
+            let requeued = Event::new("orch_requeued", Some(*id)).with("max_attempts", max_attempts);
+            match before.item(*id) {
+                Some(item) => requeued.with("attempts", item.attempts),
+                None => requeued,
+            }
+        }
+        Op::Approve { id, .. } => Event::new("orch_approved", Some(*id)),
+        Op::Hold { id, grade, .. } => Event::new("orch_held", Some(*id)).with("grade", grade.word()),
+        Op::Unhold { id, grade, .. } => Event::new("orch_unheld", Some(*id)).with("grade", grade.word()),
+        Op::Skip { id, .. } => Event::new("orch_skipped", Some(*id)),
+        Op::Pause { grade, .. } => {
+            let stop = after.brake.as_ref().is_some_and(|b| b.is_stop());
+            Event::new("orch_paused", None).with("grade", grade.word()).with("stop", stop)
+        }
         Op::Resume { grade, .. } => Event::new("orch_resumed", None).with("grade", grade.word()),
         Op::Starting { id, token, host, .. } => {
             let start = Event::new("orch_start", Some(*id)).with("token", token).with("host", host);
@@ -122,9 +135,10 @@ mod tests {
     use super::*;
     use crate::model::{Accept, Base, Brake, Grade, Host, Item, Lease, Need, StartMode, Status, Stop, Wait, HOUR_MS};
 
-    const MARKS: [&str; 10] = [
+    const MARKS: [&str; 11] = [
         "ZEBRA_TITLE",
         "QUOKKA_BRIEF",
+        "DUGONG_BRIEF_TEXT",
         "/home/AXOLOTL_REPO",
         "NARWHAL_BASE_BRANCH",
         "PANGOLIN_BY",
@@ -139,6 +153,7 @@ mod tests {
         Spec {
             title: format!("{title} ZEBRA_TITLE"),
             brief: "QUOKKA_BRIEF\nwith a second line".to_string(),
+            brief_text: "DUGONG_BRIEF_TEXT\nsecond line".to_string(),
             repo: "/home/AXOLOTL_REPO".to_string(),
             base: Base::Branch("NARWHAL_BASE_BRANCH".to_string()),
             host: Host::Local,
@@ -165,6 +180,8 @@ mod tests {
             branch: None,
             host_used: None,
             why: "OKAPI_WHY".to_string(),
+            approved: true,
+            held: None,
         }
     }
 
@@ -330,7 +347,7 @@ mod tests {
     fn a_requeue_reports_requeued_and_its_status() {
         let before = state(vec![item(1, Status::Stopped(Stop::Lost))]);
         let after = set(&before, 1, Status::Ready);
-        let events = of(&before, &Op::Requeue { id: ItemId(1), at_ms: 3 }, &after);
+        let events = of(&before, &Op::Requeue { id: ItemId(1), max_attempts: u32::MAX, at_ms: 3 }, &after);
         assert_eq!(kinds(&events), vec!["orch_requeued", "orch_status"]);
         assert_eq!(events[1].field("from"), Some("lost"));
         assert_eq!(events[1].field("to"), Some("ready"));
@@ -403,7 +420,7 @@ mod tests {
         };
         let events = of(&before, &op, &after);
         assert_eq!(kinds(&events), vec!["orch_paused"]);
-        assert_eq!(line(&events[0]), "orch_paused\t\tgrade=plan");
+        assert_eq!(line(&events[0]), "orch_paused\t\tgrade=plan\tstop=false");
         assert_no_marks(&events);
     }
 
@@ -517,7 +534,7 @@ mod tests {
             Op::Edit { id: ItemId(3), spec: rich, at_ms: 2 },
             Op::Cancel { id: ItemId(6), at_ms: 2 },
             Op::Accept { id: ItemId(6), at_ms: 2 },
-            Op::Requeue { id: ItemId(5), at_ms: 2 },
+            Op::Requeue { id: ItemId(5), max_attempts: u32::MAX, at_ms: 2 },
             Op::Pause {
                 grade: Grade::Person,
                 by: "MARMOT_BRAKER".to_string(),
@@ -537,6 +554,10 @@ mod tests {
             Op::Observed { id: ItemId(1), status: Status::Done, at_ms: 2 },
             Op::Take { lease: 2, resource: "heavy".to_string(), units: 1, item: Some(ItemId(1)), pid: 9, at_ms: 2 },
             Op::Give { lease: 1, at_ms: 2 },
+            Op::Approve { id: ItemId(3), at_ms: 2 },
+            Op::Hold { id: ItemId(3), grade: Grade::Plan, at_ms: 2 },
+            Op::Unhold { id: ItemId(3), grade: Grade::Person, at_ms: 2 },
+            Op::Skip { id: ItemId(6), at_ms: 2 },
         ];
         let mut after = before.clone();
         for (n, status) in [(1, Status::Done), (2, Status::Ready), (4, Status::Stopped(Stop::StartRefused))] {
@@ -564,8 +585,77 @@ mod tests {
             "orch_cancelled",
             "orch_accepted",
             "orch_requeued",
+            "orch_approved",
+            "orch_held",
+            "orch_unheld",
+            "orch_skipped",
         ] {
             assert!(seen.contains(&kind), "{kind} never emitted");
         }
+    }
+
+    #[test]
+    fn approve_hold_unhold_and_skip_report_ids_and_grades_only() {
+        let before = state(vec![item(1, Status::Ready), item(2, Status::Pending)]);
+        let mut held = before.clone();
+        held.item_mut(ItemId(1)).unwrap().held = Some(Grade::Plan);
+        let cases = [
+            (Op::Approve { id: ItemId(1), at_ms: 2 }, "orch_approved\tq1"),
+            (Op::Hold { id: ItemId(1), grade: Grade::Plan, at_ms: 2 }, "orch_held\tq1\tgrade=plan"),
+            (Op::Unhold { id: ItemId(1), grade: Grade::Person, at_ms: 2 }, "orch_unheld\tq1\tgrade=person"),
+        ];
+        for (op, want) in cases {
+            let events = of(&before, &op, &held);
+            assert_eq!(events.iter().map(line).collect::<Vec<_>>(), vec![want.to_string()]);
+            assert_no_marks(&events);
+        }
+        let mut skipped = set(&before, 1, Status::Skipped);
+        skipped = set(&skipped, 2, Status::Ready);
+        let events = of(&before, &Op::Skip { id: ItemId(1), at_ms: 2 }, &skipped);
+        assert_eq!(
+            events.iter().map(line).collect::<Vec<_>>(),
+            vec![
+                "orch_skipped\tq1".to_string(),
+                "orch_status\tq1\tfrom=ready\tto=skipped".to_string(),
+                "orch_status\tq2\tfrom=pending\tto=ready".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stop_is_marked_on_its_pause_without_the_reason_text() {
+        let before = state(Vec::new());
+        let mut after = before.clone();
+        after.brake = Some(Brake {
+            grade: Grade::Person,
+            by: "MARMOT_BRAKER".to_string(),
+            reason: crate::model::STOP_REASON.to_string(),
+            at_ms: 1,
+        });
+        let op = Op::Pause {
+            grade: Grade::Person,
+            by: "MARMOT_BRAKER".to_string(),
+            reason: crate::model::STOP_REASON.to_string(),
+            at_ms: 1,
+        };
+        assert_eq!(
+            of(&before, &op, &after).iter().map(line).collect::<Vec<_>>(),
+            vec!["orch_paused\t\tgrade=person\tstop=true"]
+        );
+    }
+
+    #[test]
+    fn a_requeue_reports_the_attempts_and_the_limit_and_a_give_up_as_a_status() {
+        let mut before = state(vec![item(1, Status::Stopped(Stop::Lost))]);
+        before.item_mut(ItemId(1)).unwrap().attempts = 3;
+        let after = set(&before, 1, Status::Stopped(Stop::GaveUp));
+        let events = of(&before, &Op::Requeue { id: ItemId(1), max_attempts: 3, at_ms: 2 }, &after);
+        assert_eq!(
+            events.iter().map(line).collect::<Vec<_>>(),
+            vec![
+                "orch_requeued\tq1\tmax_attempts=3\tattempts=3".to_string(),
+                "orch_status\tq1\tfrom=lost\tto=gave_up".to_string(),
+            ]
+        );
     }
 }

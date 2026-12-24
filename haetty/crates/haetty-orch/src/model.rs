@@ -158,6 +158,8 @@ impl Host {
     }
 }
 
+pub const BRIEF_MAX: usize = 64 << 10;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Need {
     pub resource: String,
@@ -168,6 +170,7 @@ pub struct Need {
 pub struct Spec {
     pub title: String,
     pub brief: String,
+    pub brief_text: String,
     pub repo: String,
     pub base: Base,
     pub host: Host,
@@ -183,6 +186,7 @@ impl Spec {
         Spec {
             title: title.to_string(),
             brief: String::new(),
+            brief_text: String::new(),
             repo: String::new(),
             base: Base::Branch("main".to_string()),
             host: Host::Local,
@@ -209,6 +213,7 @@ pub enum Wait {
 pub enum Stop {
     StartRefused,
     Lost,
+    GaveUp,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -222,10 +227,11 @@ pub enum Status {
     Stopped(Stop),
     Done,
     Cancelled,
+    Skipped,
 }
 
 impl Status {
-    pub const ALL: [Status; 15] = [
+    pub const ALL: [Status; 17] = [
         Status::Pending,
         Status::Ready,
         Status::Starting,
@@ -239,8 +245,10 @@ impl Status {
         Status::Waiting(Wait::NoReport),
         Status::Stopped(Stop::StartRefused),
         Status::Stopped(Stop::Lost),
+        Status::Stopped(Stop::GaveUp),
         Status::Done,
         Status::Cancelled,
+        Status::Skipped,
     ];
 
     pub fn word(self) -> &'static str {
@@ -258,8 +266,10 @@ impl Status {
             Status::Waiting(Wait::NoReport) => "no_report",
             Status::Stopped(Stop::StartRefused) => "start_refused",
             Status::Stopped(Stop::Lost) => "lost",
+            Status::Stopped(Stop::GaveUp) => "gave_up",
             Status::Done => "done",
             Status::Cancelled => "cancelled",
+            Status::Skipped => "skipped",
         }
     }
 
@@ -268,7 +278,11 @@ impl Status {
     }
 
     pub fn is_final(self) -> bool {
-        matches!(self, Status::Done | Status::Cancelled)
+        matches!(self, Status::Done | Status::Cancelled | Status::Skipped)
+    }
+
+    pub fn satisfies_deps(self) -> bool {
+        matches!(self, Status::Done | Status::Skipped)
     }
 
     pub fn holds_active(self) -> bool {
@@ -303,6 +317,8 @@ pub struct Item {
     pub branch: Option<String>,
     pub host_used: Option<String>,
     pub why: String,
+    pub approved: bool,
+    pub held: Option<Grade>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -311,6 +327,14 @@ pub struct Brake {
     pub by: String,
     pub reason: String,
     pub at_ms: Ms,
+}
+
+pub const STOP_REASON: &str = "stop";
+
+impl Brake {
+    pub fn is_stop(&self) -> bool {
+        self.reason == STOP_REASON
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -345,7 +369,7 @@ impl State {
     }
 
     pub fn deps_done(&self, item: &Item) -> bool {
-        item.spec.after.iter().all(|d| self.item(*d).is_some_and(|i| i.status == Status::Done))
+        item.spec.after.iter().all(|d| self.item(*d).is_some_and(|i| i.status.satisfies_deps()))
     }
 
     pub fn active(&self, host: Option<&str>) -> u32 {
@@ -393,6 +417,7 @@ pub struct Limits {
     pub resources: Vec<(String, u32)>,
     pub hosts: Vec<(String, u32)>,
     pub start_grace_ms: Ms,
+    pub max_attempts: u32,
 }
 
 impl Default for Limits {
@@ -404,6 +429,7 @@ impl Default for Limits {
             resources: vec![("heavy".to_string(), 2)],
             hosts: Vec::new(),
             start_grace_ms: 120_000,
+            max_attempts: 3,
         }
     }
 }
@@ -424,7 +450,11 @@ pub enum Op {
     Edit { id: ItemId, spec: Spec, at_ms: Ms },
     Cancel { id: ItemId, at_ms: Ms },
     Accept { id: ItemId, at_ms: Ms },
-    Requeue { id: ItemId, at_ms: Ms },
+    Requeue { id: ItemId, max_attempts: u32, at_ms: Ms },
+    Approve { id: ItemId, at_ms: Ms },
+    Hold { id: ItemId, grade: Grade, at_ms: Ms },
+    Unhold { id: ItemId, grade: Grade, at_ms: Ms },
+    Skip { id: ItemId, at_ms: Ms },
     Pause { grade: Grade, by: String, reason: String, at_ms: Ms },
     Resume { grade: Grade, at_ms: Ms },
     Starting { id: ItemId, token: u64, host: String, at_ms: Ms },
@@ -443,6 +473,10 @@ impl Op {
             Op::Cancel { .. } => "cancel",
             Op::Accept { .. } => "accept",
             Op::Requeue { .. } => "requeue",
+            Op::Approve { .. } => "approve",
+            Op::Hold { .. } => "hold",
+            Op::Unhold { .. } => "unhold",
+            Op::Skip { .. } => "skip",
             Op::Pause { .. } => "pause",
             Op::Resume { .. } => "resume",
             Op::Starting { .. } => "starting",
@@ -461,6 +495,10 @@ impl Op {
             | Op::Cancel { at_ms, .. }
             | Op::Accept { at_ms, .. }
             | Op::Requeue { at_ms, .. }
+            | Op::Approve { at_ms, .. }
+            | Op::Hold { at_ms, .. }
+            | Op::Unhold { at_ms, .. }
+            | Op::Skip { at_ms, .. }
             | Op::Pause { at_ms, .. }
             | Op::Resume { at_ms, .. }
             | Op::Starting { at_ms, .. }
@@ -479,6 +517,10 @@ impl Op {
             | Op::Cancel { id, .. }
             | Op::Accept { id, .. }
             | Op::Requeue { id, .. }
+            | Op::Approve { id, .. }
+            | Op::Hold { id, .. }
+            | Op::Unhold { id, .. }
+            | Op::Skip { id, .. }
             | Op::Starting { id, .. }
             | Op::Started { id, .. }
             | Op::StartRefused { id, .. }

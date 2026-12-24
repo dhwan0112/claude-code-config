@@ -175,11 +175,17 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `haetty mcp`. (b) B with workers not observable: the runner reads the session list once a second, a polling
      loop against design/01:25. (c) A or C: a daemon that stays up, git in the daemon, a protocol bump; design/22 is
      rewritten for it.
+   - OQ1 (2026-12-25): B is built, with (b)'s poll: `haetty orch run` runs in the foreground and reads the session
+     list as an Observe client every 2 s, so its workers need not be observable (design/22 §22.7.2). Still needed:
+     whether this departure from design/01:25 stands until the event-driven wake (a candidate, design/22 §22.13.3).
+     Recommended: yes, until the wake is built after the merge. Follows: no: the wake comes before OQ1 is used.
 46. **The queue's default limits** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.6.1).
    - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
      2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
      `orch-resource.NAME` (OQ1).
    - Follows: (a) yes: nothing changes. (b) other numbers: only the defaults and the config table change.
+   - OQ1: built as recommended, the keys in the config file (file only), plus `orch-start-grace` (120 s) and
+     `orch-max-attempts` (3), and `orch` itself (off). Open as before.
 47. **`accept = auto` by default for items a plan adds** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
    §22.3.1).
    - Needed: whether a `verified` report with evidence counts as done for dependencies. Recommended: auto for plan
@@ -187,6 +193,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `Spec::new` defaults to auto; `queue::check` refuses a propose add without accept review.
    - Follows: (a) yes: nothing changes. (b) review by default: every item stops at `needs_review` until the person
      accepts it, and its dependents wait.
+   - OQ1: unchanged, built as recommended (`haetty orch add` defaults to `--accept auto`).
 48. **The grade of each client** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.5, §22.4.5).
    - Needed: who acts at which grade. Recommended: `haetty mcp --orch NAME` at grade propose, plan only with the
      config `mcp-orch.NAME = plan`; the CLI inside a Claude Code session (`CLAUDECODE` set) at grade plan; the CLI
@@ -197,11 +204,17 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: (a) yes: OQ5 adds `orch_list`, `orch_decisions`, `orch_wait`, `orch_add`, `orch_pause` and a second named
      exception to the read-only test (mcp.rs:719-737). (b) no MCP writing: only the three reading tools. (c) no person
      grade on the CLI: accepting a review item and releasing the person's brake wait for OQ6's GUI.
+   - OQ1: the command-line part is built as recommended (the approval asked for a person and an LLM on the command
+     line): a non-empty `CLAUDECODE` gives grade plan, named `llm` or `llm-SESSION`; any other command line is the
+     person. The MCP part stays open (OQ5).
 49. **Where orchestrator events are written and who reads them** (2026-12-25, stage OQ0,
    `design/22-orchestration-layer.md` §22.4.4).
    - Needed: the place and the readers. Recommended: `<state>/orch/events.log`, the daemon log's line format with its
-     own `seq`, read by `haetty orch events [--follow]` at Control level; Observe readers get only `orch list`
+     own `seq`, read by `haetty orch log [--follow]` at Control level; Observe readers get only `orch list`
      (derived), not raw events. The fields are derived only (built as recommended in OQ0's `events.rs`).
+   - OQ1: built as recommended: `<state>/orch/events.log`, written with each journaled operation and read from the
+     file by `haetty orch log [--follow]`. The daemon's log is a candidate only (design/22 §22.13.3). Open as
+     before.
    - Follows: (a) yes: OQ3 needs no protocol change. (b) the daemon's `events.log`: a new client message (no
      `ClientMsg` appends an event today), a protocol bump, and a rule for sessionless events and Observe readers.
 50. **The decisions list feeding Fleet's "Waiting for you"** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
@@ -210,21 +223,29 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      3's rule stays for other tabs.
    - Follows: (a) yes: OQ3 changes Fleet's count and its test. (b) no: `haetty orch decisions` stays a command of its
      own.
+   - OQ1: unchanged and open; `haetty orch decisions` is built as a command of its own.
 51. **A person-only "close all orchestrated workers"** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
    §22.6.4).
    - Needed: whether and when. Recommended: later, as a GUI action only, not in OQ1 to OQ5; the brake already stops
      every new start.
    - Follows: (a) later: the person closes tabs one by one meanwhile. (b) now: a GUI action with its frame, a DESIGN §2
      change.
+   - OQ1: the approval asked for stop-all, so `haetty orch stop --close` is built on the command line, the person only
+     (refused under `CLAUDECODE`); it closes the live workers' sessions as closing their tabs does. The GUI action
+     stays open as asked here.
 52. **The `<state>/orch/` folder and the link between an item and its task** (2026-12-25, stage OQ0,
    `design/22-orchestration-layer.md` §22.7.3, §22.7.4).
    - Needed: where the queue lives and how a start is linked to its task record. Recommended: `<state>/orch/`
-     (`queue.json`, `journal`, `lock`, `runner.lock`), and the link in a side file `tasks/tN.orch` written after
+     (`queue.json`, `journal`, `lock`, a runner lock), and the link in a side file `tasks/tN.orch` written after
      `tasks::create` and before the worker session. The first proposal, a key `orch=` in `tasks/tN.task`, is dropped
      when `tasks::save` rewrites the record (tasks.rs:101), which `coord::make` does for a caller with a parent
      session (coord.rs:363-366).
    - Follows: (a) the side file: no wire type changes; OQ2 writes it. (b) a field `orch` in `Task`: it survives every
      rewrite, but `Task` is a wire type (`Answer::Tasks`), so a protocol bump.
+   - OQ1: the folder is built (`queue.json`, `journal`, `lock` and `lock.pid`, `runner/lock` and `runner/lock.pid`,
+     `events.log`). The link is neither: the runner names every task `qN: <title>` and finds a crashed start's task by
+     that title and its `created_ms` (design/22 §22.7.4): no side file, no wire change. Still needed: whether the
+     title link stands. Recommended: yes. Follows: no: the side file of (a) is added.
 53. **The queue on screen: the Workers section, or a panel of design/21** (2026-12-25, stage OQ0,
    `design/22-orchestration-layer.md` §22.9).
    - Needed: where item states are shown. Recommended: the Workers section and Fleet first; a panel `Kind::Queue`
@@ -232,6 +253,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      design/21's Workflow view keeps "no fourth source".
    - Follows: (a) Workers first: OQ6 changes the Workers lines only. (b) a panel now: design/21's view list and its "no
      fourth source" text change on that branch.
+   - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/22
+     §22.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
 54. **The commit method of stage OQ0** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.13, §22.15
    Q12).
    - Needed: whether OQ0's crate may be committed with a plain `git commit` with the hooks on (the crate's tests and
@@ -240,3 +263,31 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      Recommended, and used meanwhile: the plain commit.
    - Follows: (a) yes: later stages that only add a crate may do the same, and RULES #113 gains that exception. (b)
      no: the next commit goes through `c.sh` and pays the whole-workspace run; OQ0's commit stays as made.
+   - OQ1: committed the same way (hooks on; its tests run by hand on pauli, `docs/history/2026-12-25-orch.md`, "OQ1:
+     the queue that runs"). It changes app code too, so (b) would mean one `c.sh` run on the branch before a merge.
+55. **`haetty orch run` under `CLAUDECODE`** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md` §22.4.1,
+   §22.15 Q13).
+   - Built: a command line run by Claude Code may start the runner. The runner starts only items the person added or
+     approved, answers no question and never starts a held worker.
+   - Needed: whether an LLM may run the runner. Recommended: yes, so the coordinating session can start it in a tab
+     the person sees.
+   - Follows: (a) yes: nothing changes. (b) no: `orch run` refuses under `CLAUDECODE`, like `orch stop --close`, and
+     only the person starts a runner.
+56. **What `haetty orch approve` approves** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md` §22.4.1,
+   §22.15 Q14).
+   - Built: `approve qN` prints what it approved (title, repository, base, the brief's path, size and stored text) and
+     binds to no version. An edit by the LLM after the approval takes it back, but an edit between the person's
+     `show` and `approve` is approved too.
+   - Needed: whether to bind the approval to what the person saw. Recommended: yes, `approve qN --seen V` with a
+     version that `show` prints; a model change, no protocol change.
+   - Follows: (a) yes: a stage changes `Op::Approve` and `show`, and the queue refuses a stale approval. (b) no: as
+     built.
+57. **Room in `docs/HANDOFF.md` for OQ1's Windows line** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md`
+   §22.12, §22.15 Q15).
+   - Built: the end-to-end test is Unix only (its fake agent is a `sh` script). The PW line for a Windows run does
+     not fit: with it the always-read files are 24,305 bytes, over the 24,000 that `tools/check-docs.py` allows. The
+     line is kept in `docs/code/haetty-gui.md`, in the section of `crates/haetty-gui/tests/orch_queue.rs`.
+   - Needed: where the room comes from. Recommended: move a finished stage's lines out of HANDOFF into its record and
+     keep the limit.
+   - Follows: (a) that: the line goes into HANDOFF with OQ1's commit. (b) a higher limit in `tools/check-docs.py`. (c)
+     the line stays out of HANDOFF until the merge.

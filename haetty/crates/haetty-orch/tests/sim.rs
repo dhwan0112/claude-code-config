@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use haetty_orch::model::{
     Accept, Actor, Base, Grade, Item, ItemId, Limits, Ms, Need, Op, Seen, Spec, StartMode, State, Status, Stop, Wait,
-    Word, Worker,
+    Word, Worker, STOP_REASON,
 };
 use haetty_orch::pick::{self, Why};
 use haetty_orch::{decide, events, queue, reconcile, slots, step, store};
@@ -51,6 +51,8 @@ struct Plan {
     priority: i32,
     accept: Accept,
     start: StartMode,
+    by_person: bool,
+    approve_at: Option<u64>,
     attempts: Vec<Option<Vec<Phase>>>,
 }
 
@@ -64,6 +66,8 @@ impl Plan {
             priority: 0,
             accept: Accept::Auto,
             start: StartMode::Run,
+            by_person: false,
+            approve_at: Some(0),
             attempts: vec![Some(script.to_vec())],
         }
     }
@@ -90,6 +94,14 @@ impl Plan {
 
     fn held(self) -> Plan {
         Plan { start: StartMode::Held, ..self }
+    }
+
+    fn by_person(self) -> Plan {
+        Plan { by_person: true, ..self }
+    }
+
+    fn approved_at(self, tick: Option<u64>) -> Plan {
+        Plan { approve_at: tick, ..self }
     }
 
     fn first_refused(mut self) -> Plan {
@@ -263,6 +275,16 @@ enum Crash {
     BeforeWorldStart(u32),
     AfterWorldStart { item: u32, kill: bool },
     AfterAppend(u32),
+    BeforeNthStart { item: u32, nth: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    Skip(u32),
+    Hold(u32),
+    Unhold(u32),
+    Stop,
+    Resume,
 }
 
 #[derive(Debug)]
@@ -287,6 +309,7 @@ struct Sim {
     fired: Vec<Crash>,
     cancel_blocked: bool,
     pause: Option<(u64, u64)>,
+    acts: Vec<(u64, Act)>,
     runner_appends: u32,
     starts: BTreeMap<ItemId, u32>,
     requeues: BTreeMap<ItemId, u32>,
@@ -315,7 +338,7 @@ fn get(map: &BTreeMap<ItemId, u32>, id: ItemId) -> u32 {
 
 impl Sim {
     fn new(name: &str, plans: Vec<Plan>, limits: Limits, crashes: Vec<Crash>) -> Sim {
-        let specs: Vec<Spec> = plans.iter().map(Plan::spec).collect();
+        let specs: Vec<(Spec, bool)> = plans.iter().map(|p| (p.spec(), p.by_person)).collect();
         let mut sim = Sim {
             dir: haetty_testkit::run_dir(name),
             limits,
@@ -327,6 +350,7 @@ impl Sim {
             fired: Vec::new(),
             cancel_blocked: true,
             pause: None,
+            acts: Vec::new(),
             runner_appends: 0,
             starts: BTreeMap::new(),
             requeues: BTreeMap::new(),
@@ -340,9 +364,11 @@ impl Sim {
             recoveries: Vec::new(),
             died_leases: Vec::new(),
         };
-        for (k, spec) in specs.into_iter().enumerate() {
+        for (k, (spec, by_person)) in specs.into_iter().enumerate() {
             let id = ItemId(u32::try_from(k + 1).unwrap());
-            sim.client(&plan_actor(), &Op::Add { id, spec, by: "lead".to_string(), grade: Grade::Plan, at_ms: 0 });
+            let actor = if by_person { Actor::person() } else { plan_actor() };
+            let (by, grade) = (actor.name().to_string(), actor.grade().unwrap());
+            sim.client(&actor, &Op::Add { id, spec, by, grade, at_ms: 0 });
         }
         sim
     }
@@ -450,7 +476,8 @@ impl Sim {
             self.runner(&op)?;
             self.check_start(id);
             self.start_log.push(record);
-            if self.take_crash(Crash::BeforeWorldStart(id.0)) {
+            let nth = Crash::BeforeNthStart { item: id.0, nth: get(&self.starts, id) };
+            if self.take_crash(Crash::BeforeWorldStart(id.0)) || self.take_crash(nth) {
                 return Err(Crashed);
             }
             let base = match &item.spec.base {
@@ -509,7 +536,7 @@ impl Sim {
             }
         }
         let seen = self.world.observe(&self.state);
-        let ops = reconcile::recover(&self.state, &seen, now);
+        let ops = reconcile::recover(&self.state, &seen, &self.limits, now);
         for op in &ops {
             assert!(!matches!(op, Op::Starting { .. }));
             assert!(!self.put(&Actor::Runner, op, false));
@@ -571,8 +598,40 @@ impl Sim {
         }
     }
 
-    fn person(&mut self) {
+    fn act(&mut self, act: Act) {
         let (now, me) = (self.now(), Actor::person());
+        let op = match act {
+            Act::Skip(n) => Op::Skip { id: q(n), at_ms: now },
+            Act::Hold(n) => Op::Hold { id: q(n), grade: Grade::Person, at_ms: now },
+            Act::Unhold(n) => Op::Unhold { id: q(n), grade: Grade::Person, at_ms: now },
+            Act::Stop => Op::Pause {
+                grade: Grade::Person,
+                by: "person".to_string(),
+                reason: STOP_REASON.to_string(),
+                at_ms: now,
+            },
+            Act::Resume => Op::Resume { grade: Grade::Person, at_ms: now },
+        };
+        self.client(&me, &op);
+    }
+
+    fn person(&mut self) {
+        let acts: Vec<Act> = self.acts.iter().filter(|(t, _)| *t == self.tick).map(|&(_, a)| a).collect();
+        for act in acts {
+            self.act(act);
+        }
+        let (now, me) = (self.now(), Actor::person());
+        let approvals: Vec<ItemId> = self
+            .state
+            .items
+            .iter()
+            .filter(|i| !i.approved && !i.status.is_final())
+            .filter(|i| self.world.plan(i.id).approve_at.is_some_and(|t| t <= self.tick))
+            .map(|i| i.id)
+            .collect();
+        for id in approvals {
+            self.client(&me, &Op::Approve { id, at_ms: now });
+        }
         if let Some((from, to)) = self.pause {
             if self.tick == from {
                 let op = Op::Pause {
@@ -601,7 +660,10 @@ impl Sim {
                 Status::Waiting(Wait::NeedsReview | Wait::NoReport) if waited >= 2 * TICK => {
                     Op::Accept { id, at_ms: now }
                 }
-                Status::Stopped(_) if waited >= 2 * TICK => Op::Requeue { id, at_ms: now },
+                Status::Stopped(Stop::GaveUp) => continue,
+                Status::Stopped(_) if waited >= 2 * TICK => {
+                    Op::Requeue { id, max_attempts: self.limits.max_attempts, at_ms: now }
+                }
                 Status::Waiting(Wait::Blocked) if self.cancel_blocked && waited >= 3 * TICK => {
                     Op::Cancel { id, at_ms: now }
                 }
@@ -613,6 +675,12 @@ impl Sim {
 
     fn alone(&self, item: &Item) -> Option<&'static str> {
         let (s, l) = (&self.state, &self.limits);
+        if !item.approved {
+            return Some("approval");
+        }
+        if item.held.is_some() {
+            return Some("held");
+        }
         if s.starts_within_hour(self.now()) >= l.per_hour {
             return Some("budget");
         }
@@ -668,6 +736,7 @@ impl Sim {
                     Why::BaseUnknown(dep) => {
                         !budget_spent && !open_full && self.state.item(*dep).is_some_and(|d| d.branch.is_none())
                     }
+                    Why::NotApproved | Why::Held => true,
                     Why::Paused | Why::ActiveFull | Why::HostFull(_) => false,
                 };
                 assert!(fair, "tick {}: {id} is held back as {} with an active slot free", self.tick, why.text());
@@ -764,6 +833,7 @@ fn sim_limits() -> Limits {
         resources: vec![(HEAVY.to_string(), 2)],
         hosts: Vec::new(),
         start_grace_ms: 120_000,
+        max_attempts: 3,
     }
 }
 
@@ -1080,5 +1150,211 @@ fn a_worker_waiting_for_its_commit_check_lets_the_next_ready_feature_start_in_th
             assert!(!line.contains(s.as_str()), "{line:?} shows {s:?}");
         }
     }
+    sim.clean();
+}
+
+fn starts_of(sim: &Sim, item: ItemId) -> Vec<u64> {
+    sim.runner_ops
+        .iter()
+        .filter(|(_, op)| matches!(op, Op::Starting { id, .. } if *id == item))
+        .map(|(t, _)| *t)
+        .collect()
+}
+
+fn event_lines(sim: &Sim) -> Vec<String> {
+    let (_, ops, _) = store::load(&sim.dir).unwrap();
+    let mut state = State::default();
+    let mut lines = Vec::new();
+    for op in &ops {
+        let before = state.clone();
+        queue::apply(&mut state, op).unwrap();
+        lines.extend(events::of(&before, op, &state).iter().map(events::line));
+    }
+    lines
+}
+
+fn approval_items() -> Vec<Plan> {
+    vec![
+        Plan::new("person first", &[Work(2), Verified]).by_person(),
+        Plan::new("llm idea", &[Work(2), Verified]).approved_at(Some(5)),
+        Plan::new("person after the idea", &[Work(1), Verified]).by_person().after(&[2]),
+    ]
+}
+
+#[test]
+fn an_item_the_llm_added_waits_for_the_persons_approval_and_is_listed_until_then() {
+    let mut sim = Sim::new("orch-sim-f", approval_items(), sim_limits(), Vec::new());
+    sim.run_to(4);
+    assert_eq!(starting_ids(&sim.ops_at(0)), vec![q(1)]);
+    assert!(starts_of(&sim, q(2)).is_empty());
+    for t in 0..=4 {
+        assert!(sim.held[t].contains(&(q(2), Why::NotApproved)), "tick {t}: {:?}", sim.held[t]);
+    }
+    assert_eq!(sim.state.item(q(1)).unwrap().status, Status::Done);
+    assert!(!sim.state.item(q(2)).unwrap().approved);
+    assert!(sim.state.item(q(3)).unwrap().approved);
+    let listed = decide::list(&sim.state, &sim.limits, sim.now());
+    let got: Vec<(Option<ItemId>, &str, &str)> = listed.iter().map(|d| (d.item, d.what, d.action)).collect();
+    assert_eq!(got, vec![(Some(q(2)), decide::APPROVE, decide::APPROVE_ACTION)]);
+    sim.run_to(5);
+    assert!(sim.state.item(q(2)).unwrap().approved);
+    assert_eq!(starting_ids(&sim.ops_at(5)), vec![q(2)]);
+    sim.run_out();
+    sim.finish();
+    assert!(sim.outcome().iter().all(|(_, s)| *s == Status::Done));
+    assert!(event_lines(&sim).iter().any(|l| l == "orch_approved\tq2"));
+    sim.clean();
+}
+
+fn skip_items() -> Vec<Plan> {
+    vec![
+        Plan::new("slow base", &[Work(30), Verified]).by_person(),
+        Plan::new("after base", &[Work(2), Verified]).by_person().after(&[1]),
+        Plan::new("also after base", &[Work(2), Verified]).by_person().after(&[1]),
+        Plan::new("not needed", &[Work(2), Verified]).by_person().after(&[1]),
+    ]
+}
+
+#[test]
+fn a_skip_releases_its_dependents_at_once_and_the_skipped_worker_goes_on() {
+    let mut sim = Sim::new("orch-sim-g", skip_items(), sim_limits(), Vec::new());
+    sim.acts = vec![(1, Act::Skip(4)), (3, Act::Skip(1))];
+    sim.run_to(2);
+    assert_eq!(sim.state.item(q(4)).unwrap().status, Status::Skipped);
+    assert_eq!(sim.state.item(q(2)).unwrap().status, Status::Pending);
+    assert_eq!(sim.state.item(q(1)).unwrap().status, Status::Running);
+    sim.run_to(3);
+    let base = sim.state.item(q(1)).unwrap();
+    assert_eq!(base.status, Status::Skipped);
+    assert_eq!(base.why, "skipped while running: the worker goes on; close it yourself");
+    assert_eq!(starting_ids(&sim.ops_at(3)), vec![q(2), q(3)]);
+    let left = sim.world.workers.iter().find(|w| w.id == q(1)).unwrap().left;
+    sim.run_to(6);
+    let worker = sim.world.workers.iter().find(|w| w.id == q(1)).unwrap();
+    assert!(worker.alive && worker.left < left);
+    sim.run_out();
+    sim.finish();
+    assert_eq!(
+        sim.outcome(),
+        vec![(q(1), Status::Skipped), (q(2), Status::Done), (q(3), Status::Done), (q(4), Status::Skipped)]
+    );
+    assert_eq!(sim.world.created.get(&q(4)), None);
+    assert!(sim.world.workers.iter().find(|w| w.id == q(1)).unwrap().alive);
+    let lines = event_lines(&sim);
+    assert!(lines.iter().any(|l| l == "orch_skipped\tq1"));
+    assert!(lines.iter().any(|l| l == "orch_status\tq2\tfrom=pending\tto=ready"));
+    sim.clean();
+}
+
+fn hold_items() -> Vec<Plan> {
+    vec![
+        Plan::new("held back", &[Work(2), Verified]).by_person(),
+        Plan::new("one", &[Work(2), Verified]).by_person(),
+        Plan::new("two", &[Work(2), Verified]).by_person(),
+        Plan::new("three", &[Work(2), Verified]).by_person(),
+        Plan::new("after the held one", &[Work(1), Verified]).by_person().after(&[1]),
+    ]
+}
+
+#[test]
+fn a_hold_keeps_one_item_back_while_the_rest_of_the_queue_moves() {
+    let mut sim = Sim::new("orch-sim-h", hold_items(), sim_limits(), Vec::new());
+    sim.acts = vec![(0, Act::Hold(1)), (8, Act::Unhold(1))];
+    sim.run_to(7);
+    assert_eq!(starting_ids(&sim.ops_at(0)), vec![q(2), q(3), q(4)]);
+    for t in 0..=7 {
+        assert!(sim.held[t].contains(&(q(1), Why::Held)), "tick {t}: {:?}", sim.held[t]);
+    }
+    assert!(starts_of(&sim, q(1)).is_empty());
+    for n in 2..=4 {
+        assert_eq!(sim.state.item(q(n)).unwrap().status, Status::Done, "q{n}");
+    }
+    assert_eq!(sim.state.item(q(1)).unwrap().status, Status::Ready);
+    assert_eq!(sim.state.item(q(5)).unwrap().status, Status::Pending);
+    assert!(decide::list(&sim.state, &sim.limits, sim.now()).is_empty());
+    sim.run_to(8);
+    assert_eq!(starting_ids(&sim.ops_at(8)), vec![q(1)]);
+    sim.run_out();
+    sim.finish();
+    assert!(sim.outcome().iter().all(|(_, s)| *s == Status::Done));
+    let lines = event_lines(&sim);
+    assert!(lines.iter().any(|l| l == "orch_held\tq1\tgrade=person"));
+    assert!(lines.iter().any(|l| l == "orch_unheld\tq1\tgrade=person"));
+    sim.clean();
+}
+
+fn flaky_items() -> Vec<Plan> {
+    vec![Plan::new("flaky", &[Work(1), Gone]).by_person(), Plan::new("steady", &[Work(2), Verified]).by_person()]
+}
+
+#[test]
+fn an_item_whose_worker_is_lost_three_times_gives_up_and_never_starts_a_fourth_time() {
+    let mut sim = Sim::new("orch-sim-i", flaky_items(), sim_limits(), Vec::new());
+    sim.run_to(30);
+    let flaky = sim.state.item(q(1)).unwrap();
+    assert_eq!((flaky.status, flaky.attempts), (Status::Stopped(Stop::GaveUp), 3));
+    assert_eq!(flaky.why, "gave up after 3 attempts (orch-max-attempts = 3)");
+    assert_eq!(starts_of(&sim, q(1)).len(), 3);
+    assert_eq!(sim.world.created.get(&q(1)), Some(&3));
+    assert_eq!(get(&sim.requeues, q(1)), 3);
+    let listed = decide::list(&sim.state, &sim.limits, sim.now());
+    let got: Vec<(Option<ItemId>, &str, &str)> = listed.iter().map(|d| (d.item, d.what, d.action)).collect();
+    assert_eq!(got, vec![(Some(q(1)), "gave_up", "cancel, skip, or raise orch-max-attempts and requeue")]);
+    let again = Op::Requeue { id: q(1), max_attempts: sim.limits.max_attempts, at_ms: sim.now() };
+    let err = queue::check(&Actor::person(), &sim.state, &again).unwrap_err();
+    assert!(err.contains("raise orch-max-attempts above 3"), "{err}");
+    sim.finish();
+    sim.acts = vec![(31, Act::Skip(1))];
+    sim.run_out();
+    sim.finish();
+    assert_eq!(sim.outcome(), vec![(q(1), Status::Skipped), (q(2), Status::Done)]);
+    assert_eq!(starts_of(&sim, q(1)).len(), 3);
+    assert_eq!(sim.world.created.get(&q(1)), Some(&3));
+    sim.clean();
+}
+
+#[test]
+fn a_third_start_cut_short_by_a_crash_gives_up_on_recovery_instead_of_starting_again() {
+    let crash = Crash::BeforeNthStart { item: 1, nth: 3 };
+    let mut sim = Sim::new("orch-sim-j", flaky_items(), sim_limits(), vec![crash]);
+    sim.run_to(30);
+    assert_eq!(sim.fired, vec![crash]);
+    let flaky = sim.state.item(q(1)).unwrap();
+    assert_eq!((flaky.status, flaky.attempts), (Status::Stopped(Stop::GaveUp), 3));
+    assert_eq!(flaky.why, "gave up after 3 attempts; the last start never happened");
+    assert_eq!(sim.world.created.get(&q(1)), Some(&2));
+    assert_eq!(starts_of(&sim, q(1)).len(), 3);
+    assert_eq!(sim.recoveries.len(), 1);
+    let (tick, ops) = &sim.recoveries[0];
+    assert_eq!(ops, &vec![Op::Observed { id: q(1), status: Status::Stopped(Stop::GaveUp), at_ms: tick * TICK }]);
+    sim.finish();
+    sim.clean();
+}
+
+#[test]
+fn a_stop_holds_every_start_until_the_person_resumes_and_the_plan_cannot_lift_it() {
+    let mut sim = Sim::new("orch-sim-k", ten_items(), sim_limits(), Vec::new());
+    sim.acts = vec![(1, Act::Stop), (8, Act::Resume)];
+    sim.run_to(7);
+    let brake = sim.state.brake.clone().unwrap();
+    assert!(brake.is_stop());
+    let stopped: Vec<&Op> = (1..=7).flat_map(|t| sim.ops_at(t)).collect();
+    assert!(!stopped.iter().any(|op| matches!(op, Op::Starting { .. })), "{stopped:?}");
+    assert!(stopped.iter().any(|op| matches!(op, Op::Observed { status: Status::Done, .. })));
+    let listed = decide::list(&sim.state, &sim.limits, sim.now());
+    assert!(listed.iter().any(|d| d.what == decide::PAUSED && d.detail == "person: stop"), "{listed:?}");
+    for actor in [plan_actor(), check_actor()] {
+        let resume = Op::Resume { grade: Grade::Plan, at_ms: sim.now() };
+        assert!(queue::check(&actor, &sim.state, &resume).is_err());
+        let pause = Op::Pause { grade: Grade::Plan, by: actor.name().to_string(), reason: String::new(), at_ms: 0 };
+        assert!(queue::check(&actor, &sim.state, &pause).is_err());
+    }
+    sim.run_to(8);
+    assert_eq!(sim.state.brake, None);
+    assert!(sim.ops_at(8).iter().any(|op| matches!(op, Op::Starting { .. })));
+    sim.run_out();
+    sim.finish();
+    assert_eq!(sim.outcome(), expected_ten());
+    assert!(event_lines(&sim).iter().any(|l| l == "orch_paused\t\tgrade=person\tstop=true"));
     sim.clean();
 }

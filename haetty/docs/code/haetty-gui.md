@@ -308,6 +308,12 @@ Types and fields:
 - `Config::apply_file` returns one message per skipped line (numbered). Colour keys are checked at once and applied after the theme. It reads lines like `theme::lines` (`haetty_core::theme::lines`).
 - `words_as_written`, `command_words`, `Config::worker_words`, `Config::merge_gate_words` and `Config::new_tab_words`: `worker-command`, `merge-gate` and `new-tab-program` are split at spaces and tabs; a part in double or single quotes keeps its spaces (quotes go; a backslash is a plain character, as in a Windows path). A quoted value as a whole (`"claude --model opus"`) is one program name, as a quoted path is (PW4, `546bcb3`), and such a worker cannot start; `worker_words_note` says so where the worker is started. For a setting whose quotes belong to its words, the line is taken as written (`worker-command`, `merge-gate` and `new-tab-program`; `worker-command = "C:\Program Files\nodejs\claude.cmd"` is one quoted word); a value in two pairs, as the settings writer writes one that starts and ends with a quote, loses the outer pair.
 - `file_mtime` is `None` without a file. `reread` reads the file again with the command line's settings on top; key bindings are not re-read.
+- `Orch` (`Config.orch`, stage OQ1, file only: not on the panel or the command line): `orch` (`off` default, `on`),
+  `orch-active` (3, 1 to 64), `orch-open` (6, 1 to 256), `orch-per-hour` (12, 1 to 1000), `orch-max-attempts` (3, 1
+  to 20), `orch-start-grace` (120 seconds, 10 to 3600) and `orch-resource.NAME` (0 to 64, one line per resource;
+  `heavy` is 2 unless set, `ORCH_HEAVY`). `set_orch_resource` checks NAME with `haetty_orch::queue::check_name`.
+  `limits_from_config` builds `haetty_orch::model::Limits` from them (no host limits in this stage); the CLI and the
+  runner read the file again on every command, look and start; haetty never writes it.
 - `CHILD_MARKERS` are the variables of a Claude Code session that mark it as a child of another or belong to the parent. haetty does not pass them on: a tab started from inside Claude Code would turn transcript saving off ("inherited CLAUDE_CODE_CHILD_SESSION marker") and could not be resumed. The names were read from a Claude Code session's environment on 2026-11-09 (values never printed). `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_EXECPATH` and `CLAUDE_EFFORT` are not child markers and are not in it. Test: `docs/history/2026-11-09-k2-child-markers.md`.
 - `child_env`: the inherited variables without the child markers and without the terminal's own variables (`haetty_core::TERMINAL_ENV`; the daemon sets those, and an inherited `TERM` or `TMUX` would win over them), then `SAVING_ENV` when `saving` is on (the caller decides: a Claude Code program in saving mode). `PATH` (any case of the name on Windows) goes through `path_once`: an entry given again is dropped, the first stays in its place (Windows compares without ASCII case and a trailing `\`; Unix exactly). A user `PATH` that repeats the system one (Windows joins Machine;User) then reaches tabs once.
 - `SAVING_ENV`: `BASH_MAX_OUTPUT_LENGTH` and `MAX_MCP_OUTPUT_TOKENS`, 12000 each; the values are from the G1 measurement (docs/tokens/README.md, "Saving mode"). `saving_env` replaces a value the environment already has.
@@ -357,6 +363,8 @@ Commands for a coordinating session (stage P2b): `haetty workers`, `haetty task 
 - `task_session`: the session in the task's worktree, a running one first, then the newest.
 - `Row::word` is the state word, `asks` while a permission question waits; `detached` is a running worker session that no window shows.
 - `workers`: `haetty workers [--json]`, one line per task: id, state, session, title.
+- `sessions(name)` is the daemon's session list as an Observe client (empty when no daemon runs);
+  `sessions_if_running(name)` is the same with `None` when no daemon runs (the `orch` runner waits then).
 - `WorkerWait`: waits until one task's (or, with `task: None`, any task's) state word changes or reaches one of `until`. `--host HOST` runs the wait on that machine (stage R7). `check` looks at the rows once; `seen` holds each task's word from the first look.
 - `wait_worker` looks once a second and returns the line to print and the exit code: 0, 124 on timeout, 1 on an error.
 - `NewTask::parent` is the session that made the task (`haetty handoff --to worktree`), else this process's tab when it has one; `host` makes it on that machine by its own haetty (stage R7).
@@ -505,6 +513,9 @@ Help texts and shell completions, from one table of subcommands and the settings
 
 - `Sub` is a subcommand: usage line, one line about it, options. `GUI_OPTIONS` are the window's own options (`haetty [gui] ...`) besides the settings.
 - `RESERVED` names end with an error (see `main.rs`). `sub_help("gui")` gives the main help.
+- `orch` (stage OQ1): its usage line is `orchcli::USAGE_LINE`; its actions (`add`, `list`, ...) are option rows,
+  as `mcp`'s `install` is, so completions offer them. Its `--brief FILE` row says the brief is read at add or edit
+  and stored with the item, as `orchcli.rs` does.
 - Completion words: `top_words` (no subcommand given: subcommands, the window's options, every setting as `--KEY`), `gui_words`, `sub_words`; `words` takes the option words of a list (`--since CURSOR` gives `--since`; `--follow, -f` gives both).
 
 ### `crates/haetty-gui/src/hostrun.rs`
@@ -643,7 +654,7 @@ haetty statusline        (run by Claude Code)
 - `KEY` is any setting in `config` (`--window-padding-color extend` or `--window-padding-color=extend`). `--font` is the short name of `--font-family`.
 - Environment: `HAETTY_LOG=off|error|warn|info|debug|trace` (default warn); `HAETTY_INSTANCE=NAME` (a separate instance: own daemon, directories, app id; DESIGN.md §3.9); `HAETTY_LOG_FILE=path` (log there instead of stderr; on Windows the release build has no console); `HAETTY_DUMP_FRAME=path.ppm` (write every frame as an image, for debugging); `HAETTY_FONT_DIR=dir` (extra fonts); `HAETTY_DEBUG_PADDING=1` (paint everything outside the grid red).
 - `SUBCOMMANDS` are all subcommand names (`docs/DESIGN.md` §3.2, §6). Implemented ones are in `IMPLEMENTED` and must be the first word; the others are reserved: as a first word they end with an error instead of running a program of that name, so adding them later does not change what a command line does. `help::RESERVED` (`run`, `headless`) are such names.
-- Command lines: `bridge [--observe]` (stage R1) is run by `ssh HOST haetty bridge`, the daemon on standard input and output; `remote check HOST` goes through the bridge as an observer; `remote install HOST [--activate]` (stage R5) copies this release to a host, on Enter; `remote tailnet-setup` (stage TS, decision 33d) makes a systemd user unit for the daemon, on Enter; `status --screen ID` prints one session's screen as text (read-only); `agents [--json] [SESSION]` prints the agent tables of observable Claude Code tabs (stage PH); `events [--follow] [--json] [--since CURSOR]` the event log of observable sessions (DESIGN.md §6.1); `screen [--json] SESSION` an observable session's screen and state; `wait pid|file|screen|event ...` waits for one thing and prints one line (`wait.rs`); `run [--summary-lines N] -- COMMAND [ARGS...]` runs a command quietly, output in a run log (`run.rs`); `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` shows a run log in parts, or the saved runs (`run.rs`); `tokens [--top N] [PATH...]` the token use of Claude Code transcripts (`haetty_cc::transcript`); `completions SHELL` (`help.rs`); `update --check [--json]` (stage PU) asks once and applies nothing; `install-layout ...` (tools/install-stable.sh) and `release-manifest ...` (tools/release.sh); `workers [--json]` and `task new ...` (stage P2b, `coord.rs`); `send`, `ask`, `handoff` (stage PT, `msgcli.rs`); `lesson` (stage PL); `sessions [--json]` (stage P4, `convos.rs`); `ps [--json] [SESSION]` (stage TM, `ps.rs`); `fleet [--json] [--self]` (stage FL, `fleetcli.rs`; `--self` stage AD); `hosts [--dispatch-again HOST]` (stage AD, `dispatchstate.rs`); `mcp` (stage P5, `mcp.rs`) is the MCP server on standard input and output; `mcp install|uninstall ...` runs Claude Code's own command that registers or removes it; `ssh [--claude] HOST` makes the first tab that connection (stage P6).
+- Command lines: `bridge [--observe]` (stage R1) is run by `ssh HOST haetty bridge`, the daemon on standard input and output; `remote check HOST` goes through the bridge as an observer; `remote install HOST [--activate]` (stage R5) copies this release to a host, on Enter; `remote tailnet-setup` (stage TS, decision 33d) makes a systemd user unit for the daemon, on Enter; `status --screen ID` prints one session's screen as text (read-only); `agents [--json] [SESSION]` prints the agent tables of observable Claude Code tabs (stage PH); `events [--follow] [--json] [--since CURSOR]` the event log of observable sessions (DESIGN.md §6.1); `screen [--json] SESSION` an observable session's screen and state; `wait pid|file|screen|event ...` waits for one thing and prints one line (`wait.rs`); `run [--summary-lines N] -- COMMAND [ARGS...]` runs a command quietly, output in a run log (`run.rs`); `log [FILE] [--grep TEXT] [--lines A:B] [--tail N]` shows a run log in parts, or the saved runs (`run.rs`); `tokens [--top N] [PATH...]` the token use of Claude Code transcripts (`haetty_cc::transcript`); `completions SHELL` (`help.rs`); `update --check [--json]` (stage PU) asks once and applies nothing; `install-layout ...` (tools/install-stable.sh) and `release-manifest ...` (tools/release.sh); `workers [--json]` and `task new ...` (stage P2b, `coord.rs`); `send`, `ask`, `handoff` (stage PT, `msgcli.rs`); `lesson` (stage PL); `sessions [--json]` (stage P4, `convos.rs`); `ps [--json] [SESSION]` (stage TM, `ps.rs`); `fleet [--json] [--self]` (stage FL, `fleetcli.rs`; `--self` stage AD); `hosts [--dispatch-again HOST]` (stage AD, `dispatchstate.rs`); `mcp` (stage P5, `mcp.rs`) is the MCP server on standard input and output; `mcp install|uninstall ...` runs Claude Code's own command that registers or removes it; `ssh [--claude] HOST` makes the first tab that connection (stage P6); `orch ...` is the queue (stage OQ1, design/22, `orchcli.rs`; the runner `orch run` is `orchrun.rs`).
 - `haetty SUBCOMMAND --help` prints the same texts as `haetty --help`. A bad `run`, `log` or `wait` line (including a bad `--timeout`) is a usage error with exit 2, not usage text (exit 0). `--version` prints on stdout with exit 0 (the `haetty ` prefix): version, commit, build date (UTC), the daemon protocol this build speaks (`haetty_proto::wire::VERSION`) and the instance this process would run as (`HAETTY_INSTANCE`; none = "stable"). The instance stays the last item: `tools/install-stable` reads `commit X,` … `instance stable)`, and `hostrun::parse_version` and `dispatchrun::probe_command` read only the version and the commit. `status` prints the daemon's pid and sessions, not the protocol (it names protocols only when they differ).
 - Startup order: Claude Code's hooks and status line come first, before any setup: they must end within milliseconds and never print (DESIGN.md §3.13). Next, a start as `claude` from a shell tab's proxy folder (Windows: `claude.cmd` runs `haetty claude-proxy`) runs the real claude with the observing settings (stage PH, H1). The daemon and other non-window commands start no window, fonts or event loop (DESIGN.md §3.1).
 - `Options`: `explicit_program` is true when a program was named on the command line; `first_hint` is shown over the bottom row at start (migration from ccterm); `theme` is `config.theme` with the colour keys on top; `settings` are the command line's, applied after the config file; `watch_start` marks a freshly updated version's first start, confirmed after 20 s (stage PU; `updater::start_guard` rolls back, and does not return, after a start that did not stay up).
@@ -758,6 +769,151 @@ The Fleet overlay's model (stage FL, DESIGN.md §2.1, design/16 §16.3). Pure: n
 - `plan(now_ms, up)` / `done` / `next_ms`: the asking schedule. `EVERY_MS` 2000, `GIVE_UP_MS` 5000. A host with a question out is asked nothing more; the order is tasks, sessions, then one process count for each running row. A host not in `up` has its queue dropped. A test-only counter (`ASKED`) counts the questions planned.
 - `Row::id` is `task:ID` for a task row, else the session id, so a selection survives a task getting its session. `set_machines` drops process counts of rows that ended, are gone or sit on a machine that is not live.
 - `json`, `file_text`, `from_file` (`HEARTBEAT_MS` 30000, `FRESH_MS` 75000): `{"hosts":[{"name","host","state","as_of","protocol","workers":[{"session","task","title","state","why","cwd"}],"more"}],"waiting":[{"host","session","task","title","state"}]}`; the file form is one machine with its `as_of` in ms.
+
+### `crates/haetty-gui/src/orchcli.rs`
+
+`haetty orch ...` (stage OQ1, design/22 §22.4.1): every command of the queue except the runner loop, which `orch run`
+hands to `orchrun::run(once)` after it checked `orch = on` (else `OFF`, `orch is off (config: orch = on)`, exit 2).
+Exit codes: 0 done, 1 refused or unknown (`haetty orch: <why>` on standard error), 2 a bad line (usage on standard
+error), 124 a time limit (`wait::EXIT_TIMEOUT`). `parse(args)` gives `Cmd`; `--help` or `-h` before a `--` gives the
+help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared with `help.rs`.
+
+- The store is `store_dir()`, `<state dir>/orch` (`haetty_proto::paths::state_dir`, as `tasks::dir`). Every read and
+  write goes through `haetty_orch::cell::Cell`: `read` (lock, load and replay) and `write` (the same, then
+  `queue::check` with the actor and `apply` on the whole batch, the journal, compaction past 1000 lines, and the
+  derived `events.log`). Every read prints the load notes on standard error (`haetty orch: <note>`); a journal whose
+  read stopped at a damaged line refuses every write with that note (exit 1) until the line is repaired or removed.
+- `actor_from(CLAUDECODE, HAETTY_SESSION_ID)` and `actor()`: with `CLAUDECODE` set and not empty (Claude Code's Bash
+  tool sets it) the command acts at grade plan, named `llm`, or `llm-SESSION` when `HAETTY_SESSION_ID` is set
+  (`sanitize_name`: letters, digits, `.`, `_`, `-`, at most 64; other characters become `-`; the spec's
+  `llm:SESSION` would not pass `queue::check_name`). Any non-empty `CLAUDECODE` counts, not only `1`: the safe side.
+  Otherwise it is `Actor::person()`. A cooperative separation like the daemon's roles (design/02: not a security
+  boundary). The plan's items wait for `approve` (person only) and stand in `decisions` as `approve` until then.
+- `Ctx`: the store folder, the actor, the limits (`config::limits_from_config`), `orch` on or off, the current
+  folder, the tasks folder and two functions, `sessions` (the daemon's list, as `haetty workers` reads it) and
+  `close` (Control `Close` of session ids, followed by `sync`). `run` makes the real one; `exec(ctx, cmd)` does the
+  work, so tests pass a store under `run_dir` and stand-ins for the daemon.
+- `add`: `--repo` defaults to the git top level of the current folder (`gitview::find_top`); a given one is made
+  absolute and taken to its top level. `--base` defaults to the repository's current branch (`gitview::repo_branch`,
+  as `task new`); `@qN` adds qN to `--after` when missing. `--brief FILE` is read at once (a file of at most
+  `MAX_BRIEF`, 64 KiB, through `coord::read_brief`) and its text is stored in the item (`Spec.brief_text`) beside the
+  absolute path (`Spec.brief`, shown only). The worker is given the stored text, so a change to the file after the
+  add or the approval changes nothing until an `edit --brief`. `--host` other than `local` is refused with
+  `NOT_LOCAL`, `only local items in this stage`. `--held` is the worker's start mode (`start = held`: only the
+  person's click starts claude), not a hold of the item. Prints `qN`, and `(waits for the person: haetty orch approve
+  qN)` when the plan added it; `--json` prints the item.
+- `edit qN`: the flags of add over the item's spec; `--after ''` and `--needs none` clear, `--run` undoes `--held`.
+  Paths, the brief's text and the repository are worked out first (`resolve`); the fields are then put on the item
+  as the write finds it under the store lock (`edit_ops`, `put_fields`), so a change made in between stays. The
+  queue takes the approval back when an item added below grade person is edited; when the person edits such an item
+  that was approved, `Approve` is written with the `Edit`, so the person's own edit does not cost the approval.
+- `approve qN` (the person's) prints `approved qN: STATUS` and then what was approved (`approved_text`): title,
+  repo, base, the brief's path and size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`). It binds
+  to no version: an edit by the plan between `show` and `approve` is approved too; a later edit by the plan takes the
+  approval back.
+- `cancel`, `skip`, `accept`, `requeue` write one op each; `requeue` carries `limits.max_attempts`
+  (`Op::Requeue { max_attempts }`), so at the limit the item gives up (`gave_up`) instead of starting again. Output:
+  `VERB qN: STATUS` with ` (WHY)` when the item has a why.
+- `pause qN` and `resume qN`: `Hold` and `Unhold` with the actor's grade, only for an item not started (a started one
+  gets the queue's `qN is running: haetty does not interrupt a worker; open its tab`). Output `held qN: STATUS (it
+  does not start until haetty orch resume qN)` and `released qN: STATUS`. `pause [--reason T]` and `resume` without
+  an item: the queue's brake (`Pause`, default reason `PAUSE_REASON`, `paused`; the reason `stop` is refused there,
+  it is `orch stop`'s), `resumed the queue`.
+- `stop [--close]`: the brake with reason `stop` (`STOP_REASON`) at the actor's grade; a second stop only says
+  `the queue was already stopped by NAME`. It then names the items whose start is under way (`starting: q1, q2`:
+  the runner checks the stop again before it makes their task and before it makes their worker, and such a start
+  goes back to ready) and lists the live workers (`live_workers`: started, not final items whose task's session is
+  not exited, found with `coord::task_session`), or `no live workers`, or `live workers unknown: WHY`. `--close` is
+  the person's (`CLOSE_IS_PERSONS`, `orch stop --close is the person's`, under `CLAUDECODE`: exit 1, nothing
+  written) and closes those sessions as closing their tabs does: worktree, branch, task record and conversation
+  stay. A close that fails prints the live workers and exits 1.
+- `list` (`list_text`: one line per item, `id  status  title` and its marks `after`, `needs`, `(not approved)`,
+  `(held by G)`, `task tN`, `- why`; then the brake), `show qN` (`show_text`: one row per field, then the stored
+  brief text between `--- brief ---` lines), `decisions` (`decide::list`; `action_text` puts the item's id in place
+  of `qN`; `nothing waits for the person` when empty) and `status` (`status_text`: on or off, the limits, counts by
+  status word in `Status::ALL` order, the brake, the runner from `runner_pid`: `Cell::runner`, a probe of the OS lock
+  on `<store>/runner/lock` with the pid from `<store>/runner/lock.pid`; `runs (pid unknown)` when the lock is held
+  and the pid file cannot be read; `none` otherwise).
+- JSON (`item_json`, `list_json`, `decisions_json`, `status_json`; one line each):
+  - an item, keys in this order: `id`, `title`, `status`, `approved`, `held` (`null`, `"plan"`, `"person"`), `after`
+    (`["q1"]`), `needs` (`[{"resource","units"}]`), `priority`, `accept`, `start`, `attempts`, `task`, `branch`
+    (`null` until started), `why`, `since_ms`, `by`, `grade`, `repo`, `base` (`main` or `@q1`), `brief`,
+    `brief_text`, `host`, `added_ms`. `list --json` is an array of them in id order;
+  - `decisions --json`: `[{"item","what","since_ms","action","detail"}]` (`item` `null` for the brake and
+    `open_full`);
+  - `status --json`: `{"orch","limits":{"active","open","per_hour","max_attempts","start_grace_s",
+    "resources":{NAME:N}},"counts":{WORD:N},"brake":null|{"grade","by","reason","stop","at_ms"},"runner":PID|null,
+    "runner_runs":BOOL}`.
+- `wait qN|any [--until WORDS] [--timeout S]` (`wait_check`, a look each second, default `WAIT_DEFAULT_S` 110 s as
+  `haetty ask`): for an item, a status in WORDS (also when it is already there), or any change without WORDS; for
+  `any`, an item that comes into one of WORDS (one already there at the first look is no news), or any change or new
+  item without WORDS. Exit 0 with `qN is WORD after T s` or `qN: A -> B after T s`, 124 at the limit
+  (`timed out after S s: ...`), 1 for an unknown item.
+- `log [--follow]`: `<store>/events.log`; `--follow` (`-f`) prints whole new lines each second until its output is
+  closed, and starts again from the top when the file got shorter.
+- `slot run NAME[:N] [--timeout S] -- COMMAND...` (`slot_run`, `take_slot`, `give_slot`): the item is
+  `HAETTY_ORCH_ITEM` (`ITEM_ENV`) when set (not an item id is refused). When that item has started and holds at least
+  N of NAME through its own `needs` (`covered`), COMMAND runs at once without a lease (design/22 §22.6.3, the
+  nested-run rule of `tools/heavy.sh`), with a line on standard error. Otherwise each try first gives back every
+  lease whose pid has ended (`slots::reclaim` with `pid_alive`, in the same write), so a killed holder blocks
+  nothing even while no runner runs, then writes `slots::take` as the actor with this process's pid once the units
+  fit. An unknown resource, or more units than exist, is refused at once; else it says once on standard error what
+  it waits for and tries each second (124 at the time limit, none by default). COMMAND runs with this console and
+  standard streams; then the lease is given back (a lease already reclaimed is no error; a failed give is said on
+  standard error and left to a reclaim) and the exit code is COMMAND's (128 + the signal on Unix).
+- `pid_alive(pid)` is `wait::pid_ended` is not `Ok(true)`: an OS where it errs counts the pid as alive.
+
+### `crates/haetty-gui/src/orchrun.rs`
+
+The runner of `haetty orch run [--once]` (stage OQ1, spec decision 5): `run(once) -> (text, exit code)`, in the
+foreground. It never answers a permission question, never sends `StartHeld` and starts no daemon. Any grade may run
+it, an LLM's command line too (waiting item 55); it starts only what the queue lets start.
+
+- `run`: refuses with `OFF` (`orchcli::OFF`), exit 2, while `orch` is off; opens the store `orchcli::store_dir()`
+  with `Cell::open` and holds `Cell::runner_lock` (an OS lock on `<store>/runner/lock`, the pid and time in
+  `<store>/runner/lock.pid`) for the whole run; a second runner gets `a runner runs (pid N)` (`runner_busy`), exit 1.
+  Then a look every `EVERY` (2 s), or one look and its `summary` line with `--once`. A stop brake (`orch stop`) ends
+  it with `STOPPED` ("stopped by orch stop"), exit 0; `orch` turned off meanwhile ends it with `OFF`, exit 2. A look
+  that fails (for example a damaged journal) is said once on standard error with `(nothing starts until this clears)`,
+  and `the queue is readable again` when it clears.
+- A look (`tick`): rereads the config (`config::limits_from_config`); reads the session list through
+  `coord::sessions_if_running` (an Observe client named `orch`; `None` when no daemon runs: it says `WAITING` once,
+  still sees a stop, and recovers at the next look that reaches the daemon) and `tasks::load_all`. In one
+  `Cell::write` as `Actor::Runner` it first puts back the ops an earlier look could not journal (`still_valid`: those
+  that still check and apply), checks for a stop and computes `plan` from the state the write loaded. Each
+  `Starting` it wrote is performed outside the store lock, then `Started`, `StartRefused` or `Observed ready` is
+  written in its own write; when that write fails the op is kept and journaled first at the next look, so a start
+  never holds its slot for ever. Standard output gets one line per start (`qN started: task tK on BRANCH, session S:
+  qN: title`), refusal (`qN start refused: why`) or start taken back (`qN not started: why; it is ready again`).
+- `plan(state, limits, tasks, sessions, recover, alive, now)` (pure): `adoptions` first (a `Starting` without
+  `Started` whose task exists after a crash: the newest task titled `"qN: "` created at most `SKEW_MS` (5 s) before
+  the start, never one another item owns), then `reconcile::recover` when asked (at the first look, after the daemon
+  was away, and when `restarted` sees every orchestrated session gone while their records remain), then
+  `step::step`; each op is applied to a scratch copy so the list stays valid in order.
+- Observations: `seen` maps each started, not final item to `Worker`: no task record `NoRecord`; no session `Gone`;
+  an exited session `Alive` with its report's word when it reported `verified`, `blocked` or `needs_review` (as
+  `haetty workers` shows it, so a worker that reports and exits is done, not lost), else `Gone`; a held session
+  `Alive{Held}`; a running one the word of `coord::rows(..).word()`, the same as `haetty workers`, with the
+  session's `turns`. Lease reclaim uses `orchcli::pid_alive` (`wait::pid_ended`; an OS where it errs counts the pid
+  as alive).
+- The gate (`gate`, `halt_of`): before the task is made and again after it is made and before the worker is made,
+  the runner rereads the config and the queue. It goes on only while `orch` is on and the item is still starting with
+  its token and no brake is set. Otherwise (`Halt`): a stop, a pause, `orch` turned off or an unreadable queue gives
+  `Observed ready` (the item waits again; its attempt counts); a cancel or skip gives `StartRefused` with
+  `cancelled before its start` or `skipped before its start`; another token gives nothing. A task made before the
+  second gate failed is taken back with `tasks::remove_with_branch`. A worker made after the second gate is the only
+  one a stop or cancel can still meet; it goes on and is listed by `orch stop`.
+- A start (`start`, the parts of `coord::make` without the current folder): `job` (title `"qN: <title>"`, the
+  repository, the base with `@qN` resolved by `base_of` to that item's branch, the stored brief text `Spec.brief_text`; a named
+  host is refused "only local items in this stage"), `make_task` (`tasks::create`, with no sender: a queue task is
+  not a tool's task, so the window's `mcp-task-start = at-once` never starts a held one and `haetty mcp --tasks`'s
+  open limit does not count it), `tasks::worker_args` and `tasks::prompt`, `coord::spec(.., None)` (no coordinator)
+  with `HAETTY_ORCH_ITEM=qN` added to the worker's environment (for `orch slot run`), a Control client's `create`, or
+  `create_held` only when the item's start is `held` (the person's click starts it), then `set_observable` when the
+  config says so. A worker the daemon refuses undoes the task with `tasks::remove_with_branch` and is refused; when
+  the daemon does not answer in time (10 s), the task is kept and `Started` is journaled (`session not confirmed`),
+  so the next look sees whether its worker runs (a missing one becomes `lost`) instead of leaving a worker nobody
+  tracks. A refused start is never retried by itself.
 
 ### `crates/haetty-gui/src/panes.rs`
 
@@ -1050,7 +1206,14 @@ Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the
 - `create`: a branch and a worktree beside the repository, the record, and the briefing file. The model and effort are checked before anything is made. The worker tab is opened by the caller.
 - `remove` is the person's cleanup: `git worktree remove` without `--force` (a worktree with changes is refused, and its briefing stays with it), then the task file. The branch stays.
 - A task file from before the optional answers has them blank.
-- `create_by` takes the lock file `.lock` of the tasks folder (created new, taken over after 60 s, waited for up to 15 s) across the count of tasks made from outside, `next_id`, the worktree and the save, and writes `by` in the record. `remove_with_branch` also deletes the branch with `git branch -d`. `at_once_allowed`, `plain` and `is_format` are described with `mcptask.rs` and the Workers line.
+- `create_by` takes the lock file `.lock` of the tasks folder (created new with the holder's pid, taken over after
+  60 s or at once when that pid has ended (stage OQ1), waited for up to 15 s; pid 0, this process's pid or an
+  unreadable file is never taken over early) across the count of tasks made from outside, the id, the worktree and
+  the save, and writes `by` in the record. The id (stage OQ1) is the next number after the records' highest that has
+  no leftover branch `task/tN-*` and no leftover folder `<repo>-tasks/tN-*` (`free_id`, at most `LEFTOVER_SKIP` 100
+  tried), so a branch left by a killed creator (its `git worktree add` finished after it died) is skipped instead of
+  refusing the task; this applies to `haetty task new` too. `remove_with_branch` also deletes the branch with `git
+  branch -d`. `at_once_allowed`, `plain` and `is_format` are described with `mcptask.rs` and the Workers line.
 - `by` (stage D1) is the name of the tool that made the task through `haetty mcp --tasks`; empty for the person's own tasks.
 
 ### `crates/haetty-gui/src/titlebar.rs`
@@ -1290,6 +1453,55 @@ The observe-only interface (DESIGN.md §6.1) against a real daemon:
 - following the event log delivers only allowed events, also through `haetty events --follow --json --since CURSOR`;
 - a cursor continues where it stopped, also across a daemon restart (what was allowed in the old run is not shown by the new one);
 - `bridged`: a connection as `haetty bridge` makes it, `Hello` with `via: Bridge` and the bridge's environment.
+
+### `crates/haetty-gui/tests/orch_queue.rs`
+
+The queue that runs (stage OQ1, design/22), end to end. The built binary's `daemon` runs with HOME, XDG, Claude and
+haetty folders under `haetty_testkit::run_dir`; `haetty orch run` runs as a subprocess; every `haetty orch` command
+goes through the binary; `worker-command` is a fake `claude` in the run's `bin`. The fake reads the item's title from
+the first line of its prompt (`act-WORD-NAME`) and reports through the real `haetty hook` as Claude Code does:
+SessionStart, UserPromptSubmit, then Stop with a STATUS report. `ask`: a PermissionRequest, then it waits for the file
+`answer-NAME` that the test writes in the person's place. `background`: a Stop with `background_tasks`, a second
+turn, then verified. `quick`: verified, then it exits. It records its pid, name, act and `HAETTY_ORCH_ITEM` in
+`fake-started`, and stays idle recording every byte it reads in a raw terminal (python3, as in `orchestrator.rs`).
+
+The tests (each waits at most 180 s for a condition):
+- `ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answered`: ten items, `orch-active = 2`,
+  with dependencies, a held item resumed later, a skipped item whose dependent still runs, an item added under
+  `CLAUDECODE=1` that its own `orch approve` cannot approve (exit 1), that starts only after the person's
+  `orch approve` and sits in the decisions as `approve` until then. Checked
+  from `events.log`: every started item started once, no start before its dependencies were done or skipped, at
+  most two items starting or running at any start. The asking item stays `asks` in the decisions until the answer
+  file exists; at the end the decisions hold only the blocked item; `orch stop` ends the runner with 0; no worker
+  received a byte.
+- `a_runner_killed_in_the_middle_of_a_start_comes_back_without_a_second_worker`: a runner killed by its PID while a
+  start waits for the task lock (the test holds `tasks/.lock`); the next runner makes the cut start again and every
+  item ends with one task record and one worker.
+- `the_runner_refuses_and_starts_nothing_while_orch_is_off`: `orch run` and `orch run --once` exit 2 with the off
+  text and start nothing.
+- `a_start_that_keeps_failing_gives_up_after_three_attempts_and_never_starts_a_fourth_time`: an item whose
+  repository was removed is refused three times, the third requeue makes it `gave_up`.
+- `a_cancel_and_a_stop_while_starts_wait_for_the_task_lock_leave_no_task_and_no_worker`: with two starts waiting for
+  the task lock, `orch cancel q2` and `orch stop --close`; q1's task, made after the stop, is taken back and q1 is
+  ready again, q2's start is refused as cancelled, the runner ends with 0, and no task, branch or worker is left.
+- `a_runner_killed_while_it_makes_a_task_comes_back_and_finishes_without_a_refusal`: a runner killed by its PID
+  inside `git worktree add` (a slow post-checkout hook), so its task lock stays and the orphaned git leaves a
+  branch; the next runner takes the dead holder's lock, skips the leftover id and finishes both items.
+- `a_worker_that_reports_verified_and_exits_is_done_and_its_dependent_runs`: the `quick` fake is done, not lost, and
+  each worker's `HAETTY_ORCH_ITEM` is its item.
+- `a_dead_slot_holder_is_reclaimed_by_the_next_slot_run_while_no_runner_runs`.
+- `a_damaged_line_in_the_middle_of_the_journal_refuses_every_write_and_says_why`: `orch add` is refused with the
+  note, `orch list` shows what it read and the note on standard error, and the journal is not changed.
+
+The environment of the daemon and of every command drops `CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_*SESSION*`,
+`HAETTY_SESSION_ID`, `HAETTY_COORDINATOR`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR`, `HAETTY_CLAUDE_SETTINGS`,
+`HAETTY_IDE_PORT`, `HAETTY_ORCH_ITEM` and `SSH_*`, sets HOME, ZDOTDIR, SHELL, the XDG folders, `CLAUDE_CONFIG_DIR`,
+`HAETTY_CONFIG_DIR` and git's global config to the run's own, and puts the run's `bin` (the fake `claude`) first on
+`PATH`. Only the LLM's add and approve set `CLAUDECODE=1`, on purpose.
+
+Unix only (`#![cfg(unix)]`: the fake is a `sh` script). PW candidate, not yet in `docs/HANDOFF.md` (its always-read
+budget of 24 000 bytes has no room left; waiting item 57): the same scenarios on Windows with a
+`haetty_testkit::fake::named` claude.exe, and the runner lock's pid as `orch status` shows it.
 
 ### `crates/haetty-gui/tests/orchestrator.rs`
 

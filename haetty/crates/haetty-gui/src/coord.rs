@@ -104,10 +104,14 @@ pub(crate) fn json(rows: &[Row]) -> String {
 }
 
 pub(crate) fn sessions(name: &str) -> Result<Vec<SessionInfo>, String> {
+    sessions_if_running(name).map(Option::unwrap_or_default)
+}
+
+pub(crate) fn sessions_if_running(name: &str) -> Result<Option<Vec<SessionInfo>>, String> {
     let ep = Endpoint::default_for_user().map_err(|e| e.to_string())?;
     match Client::connect(&ep, Role::Observe, name) {
-        Ok(c) => c.list_sessions().map_err(|e| e.to_string()),
-        Err(ConnectError::NotRunning) => Ok(vec![]),
+        Ok(c) => c.list_sessions().map(Some).map_err(|e| e.to_string()),
+        Err(ConnectError::NotRunning) => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }

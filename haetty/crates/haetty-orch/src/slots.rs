@@ -104,6 +104,8 @@ mod tests {
             branch: None,
             host_used: None,
             why: String::new(),
+            approved: true,
+            held: None,
         }
     }
 

@@ -30,6 +30,7 @@ haetty-proto = { path = "crates/haetty-proto", default-features = false }
 haetty-daemon = { path = "crates/haetty-daemon", default-features = false }
 haetty-cc = { path = "crates/haetty-cc", default-features = false }
 haetty-json = { path = "crates/haetty-json" }
+haetty-orch = { path = "crates/haetty-orch" }
 haetty-testkit = { path = "crates/haetty-testkit" }
 haetty-update = { path = "crates/haetty-update" }
 haetty-vt = { path = "crates/haetty-vt" }
