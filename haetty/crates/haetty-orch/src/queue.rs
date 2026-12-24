@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::model::{
     Accept, Actor, Base, Brake, Grade, Host, Item, ItemId, Lease, Ms, Op, Spec, StartMode, State, Status, Stop, Wait,
-    HOUR_MS,
+    BRIEF_MAX, HOUR_MS,
 };
 
 pub fn check(actor: &Actor, state: &State, op: &Op) -> Result<(), String> {
@@ -63,9 +63,19 @@ fn authorize(actor: &Actor, state: &State, op: &Op) -> Result<(), String> {
                 _ => Ok(()),
             }
         }
-        Op::Requeue { id, .. } => {
+        Op::Requeue { id, .. } | Op::Skip { id, .. } => {
             at_least(grade, Grade::Plan, op)?;
             owned(grade, name, state, *id)
+        }
+        Op::Approve { .. } => at_least(grade, Grade::Person, op),
+        Op::Hold { id, grade: carried, .. } | Op::Unhold { id, grade: carried, .. } => {
+            at_least(grade, Grade::Plan, op)?;
+            owned(grade, name, state, *id)?;
+            if *carried != grade {
+                Err(format!("a {} by {name} must carry grade {}", op.kind(), grade.word()))
+            } else {
+                Ok(())
+            }
         }
         Op::Cancel { id, .. } => {
             owned(grade, name, state, *id)?;
@@ -190,8 +200,26 @@ fn check_host(host: &Host) -> Result<(), String> {
     }
 }
 
-fn cancelled_while_starting(item: &Item) -> bool {
-    item.status == Status::Cancelled && item.token.is_some() && item.task.is_none()
+fn ended_why(how: &str, status: Status) -> String {
+    if status == Status::Starting {
+        format!("{how} while starting: the runner does not make a worker it has not made yet; one already made goes on")
+    } else {
+        format!("{how} while {}: the worker goes on; close it yourself", status.word())
+    }
+}
+
+fn ended_while_starting(item: &Item) -> bool {
+    matches!(item.status, Status::Cancelled | Status::Skipped) && item.token.is_some() && item.task.is_none()
+}
+
+pub const MAX_ATTEMPTS_KEY: &str = "orch-max-attempts";
+
+fn holdable(item: &Item) -> Result<(), String> {
+    match item.status {
+        Status::Pending | Status::Ready => Ok(()),
+        status if status.is_final() => Err(format!("{} is {}: it will not start", item.id, status.word())),
+        status => Err(format!("{} is {}: haetty does not interrupt a worker; open its tab", item.id, status.word())),
+    }
 }
 
 pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
@@ -230,16 +258,60 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
             }
             Ok(())
         }
-        Op::Requeue { id, .. } => {
+        Op::Requeue { id, max_attempts, .. } => {
             let item = find(state, *id)?;
             if !matches!(item.status, Status::Stopped(_)) {
                 return Err(format!("{id} is {}: only a stopped item can be requeued", item.status.word()));
+            }
+            if item.status == Status::Stopped(Stop::GaveUp) && item.attempts >= *max_attempts {
+                return Err(format!(
+                    "{id} gave up after {} attempts: raise {MAX_ATTEMPTS_KEY} above {} to requeue it",
+                    item.attempts, item.attempts
+                ));
+            }
+            Ok(())
+        }
+        Op::Approve { id, .. } => {
+            let item = find(state, *id)?;
+            if item.status.is_final() {
+                return Err(format!("{id} is already {}", item.status.word()));
+            }
+            if item.approved {
+                return Err(format!("{id} is already approved"));
+            }
+            Ok(())
+        }
+        Op::Hold { id, grade, .. } => {
+            let item = find(state, *id)?;
+            holdable(item)?;
+            match item.held {
+                Some(by) if by >= *grade => Err(format!("{id} is already held with grade {}", by.word())),
+                _ => Ok(()),
+            }
+        }
+        Op::Unhold { id, grade, .. } => {
+            let item = find(state, *id)?;
+            match item.held {
+                None => Err(format!("{id} is not held")),
+                Some(by) if by > *grade => {
+                    Err(format!("{id} was held with grade {}; grade {} may not release it", by.word(), grade.word()))
+                }
+                Some(_) => Ok(()),
+            }
+        }
+        Op::Skip { id, .. } => {
+            let item = find(state, *id)?;
+            if item.status.is_final() {
+                return Err(format!("{id} is already {}", item.status.word()));
             }
             Ok(())
         }
         Op::Pause { grade, .. } => match &state.brake {
             Some(brake) if brake.grade > *grade => {
                 Err(format!("already paused by {} with grade {}", brake.by, brake.grade.word()))
+            }
+            Some(brake) if brake.is_stop() && *grade < Grade::Person => {
+                Err(format!("stopped by {}: only the person may change a stop", brake.by))
             }
             _ => Ok(()),
         },
@@ -250,12 +322,21 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
                 brake.grade.word(),
                 grade.word()
             )),
+            Some(brake) if brake.is_stop() && *grade < Grade::Person => {
+                Err(format!("stopped by {}: only the person may resume after a stop", brake.by))
+            }
             Some(_) => Ok(()),
         },
         Op::Starting { id, token, host, .. } => {
             let item = find(state, *id)?;
             if item.status != Status::Ready {
                 return Err(format!("{id} is {}: only a ready item can start", item.status.word()));
+            }
+            if !item.approved {
+                return Err(format!("{id} waits for the person's approval: haetty orch approve {id}"));
+            }
+            if let Some(grade) = item.held {
+                return Err(format!("{id} is held with grade {}: haetty orch resume {id}", grade.word()));
             }
             if let Some(brake) = &state.brake {
                 return Err(format!("paused by {}: no new start", brake.by));
@@ -268,7 +349,7 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
         }
         Op::Started { id, token, .. } | Op::StartRefused { id, token, .. } => {
             let item = find(state, *id)?;
-            if item.status != Status::Starting && !cancelled_while_starting(item) {
+            if item.status != Status::Starting && !ended_while_starting(item) {
                 return Err(format!("{id} is {}, not starting", item.status.word()));
             }
             if item.token != Some(*token) {
@@ -314,8 +395,8 @@ fn observable(item: &Item, to: Status) -> Result<(), String> {
         return Err(format!("{} is {}: it has no worker to observe", item.id, from.word()));
     }
     let allowed = match to {
-        Status::Ready => from == Status::Starting,
-        Status::Pending | Status::Starting | Status::Cancelled => false,
+        Status::Ready | Status::Stopped(Stop::GaveUp) => from == Status::Starting,
+        Status::Pending | Status::Starting | Status::Cancelled | Status::Skipped => false,
         Status::Running | Status::Background | Status::Waiting(_) | Status::Stopped(_) | Status::Done => true,
     };
     if allowed {
@@ -328,6 +409,9 @@ fn observable(item: &Item, to: Status) -> Result<(), String> {
 fn check_spec(state: &State, id: ItemId, spec: &Spec) -> Result<(), String> {
     if spec.title.trim().is_empty() {
         return Err("the title must not be empty".to_string());
+    }
+    if spec.brief_text.len() > BRIEF_MAX {
+        return Err(format!("the brief is longer than {} KiB", BRIEF_MAX >> 10));
     }
     let mut listed = BTreeSet::new();
     for dep in &spec.after {
@@ -410,7 +494,11 @@ fn cycle(state: &State, id: ItemId, after: &[ItemId]) -> Option<Vec<ItemId>> {
 }
 
 fn all_done(state: &State, after: &[ItemId]) -> bool {
-    after.iter().all(|d| state.item(*d).is_some_and(|i| i.status == Status::Done))
+    after.iter().all(|d| state.item(*d).is_some_and(|i| i.status.satisfies_deps()))
+}
+
+fn gave_up_why(attempts: u32, max_attempts: u32) -> String {
+    format!("gave up after {attempts} attempts ({MAX_ATTEMPTS_KEY} = {max_attempts})")
 }
 
 fn waiting_status(state: &State, after: &[ItemId]) -> Status {
@@ -463,6 +551,8 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
                 branch: None,
                 host_used: None,
                 why: String::new(),
+                approved: *grade == Grade::Person,
+                held: None,
             });
             state.next_id = id.0;
         }
@@ -470,12 +560,15 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
             let status = waiting_status(state, &spec.after);
             let item = find_mut(state, *id)?;
             item.spec = spec.clone();
+            if item.by_grade < Grade::Person {
+                item.approved = false;
+            }
             set_status(item, status, *at_ms);
         }
         Op::Cancel { id, at_ms } => {
             let item = find_mut(state, *id)?;
             if item.status.holds_open() {
-                item.why = format!("cancelled while {}: the worker goes on; close it yourself", item.status.word());
+                item.why = ended_why("cancelled", item.status);
             }
             set_status(item, Status::Cancelled, *at_ms);
         }
@@ -483,12 +576,28 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
             set_status(find_mut(state, *id)?, Status::Done, *at_ms);
             release(state, *at_ms);
         }
-        Op::Requeue { id, at_ms } => {
+        Op::Requeue { id, max_attempts, at_ms } => {
             let status = waiting_status(state, &find(state, *id)?.spec.after);
             let item = find_mut(state, *id)?;
-            clear_start(item);
-            item.why.clear();
-            set_status(item, status, *at_ms);
+            if item.attempts >= *max_attempts {
+                item.why = gave_up_why(item.attempts, *max_attempts);
+                set_status(item, Status::Stopped(Stop::GaveUp), *at_ms);
+            } else {
+                clear_start(item);
+                item.why.clear();
+                set_status(item, status, *at_ms);
+            }
+        }
+        Op::Approve { id, .. } => find_mut(state, *id)?.approved = true,
+        Op::Hold { id, grade, .. } => find_mut(state, *id)?.held = Some(*grade),
+        Op::Unhold { id, .. } => find_mut(state, *id)?.held = None,
+        Op::Skip { id, at_ms } => {
+            let item = find_mut(state, *id)?;
+            if item.status.holds_open() {
+                item.why = ended_why("skipped", item.status);
+            }
+            set_status(item, Status::Skipped, *at_ms);
+            release(state, *at_ms);
         }
         Op::Pause { grade, by, reason, at_ms } => {
             state.brake = Some(Brake { grade: *grade, by: by.clone(), reason: reason.clone(), at_ms: *at_ms });
@@ -511,8 +620,8 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
         }
         Op::StartRefused { id, why, at_ms, .. } => {
             let item = find_mut(state, *id)?;
-            if item.status == Status::Cancelled {
-                item.why = format!("cancelled while starting; the start was refused: {why}");
+            if matches!(item.status, Status::Cancelled | Status::Skipped) {
+                item.why = format!("{} while starting; the start was refused: {why}", item.status.word());
             } else {
                 set_status(item, Status::Stopped(Stop::StartRefused), *at_ms);
                 item.why = why.clone();
@@ -525,7 +634,11 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
                 clear_start(item);
                 set_status(item, status, *at_ms);
             } else {
-                set_status(find_mut(state, *id)?, *status, *at_ms);
+                let item = find_mut(state, *id)?;
+                if *status == Status::Stopped(Stop::GaveUp) {
+                    item.why = format!("gave up after {} attempts; the last start never happened", item.attempts);
+                }
+                set_status(item, *status, *at_ms);
                 if *status == Status::Done {
                     release(state, *at_ms);
                 }
@@ -550,7 +663,7 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::Need;
+    use crate::model::{Limits, Need};
 
     fn q(n: u32) -> ItemId {
         ItemId(n)
@@ -632,7 +745,7 @@ mod tests {
             Op::Edit { id: q(1), spec: Spec::new("x"), at_ms: 5 },
             Op::Cancel { id: q(1), at_ms: 5 },
             Op::Accept { id: q(1), at_ms: 5 },
-            Op::Requeue { id: q(1), at_ms: 5 },
+            Op::Requeue { id: q(1), max_attempts: u32::MAX, at_ms: 5 },
             Op::Pause { grade, by: name.to_string(), reason: String::new(), at_ms: 5 },
             Op::Resume { grade, at_ms: 5 },
             Op::Take {
@@ -760,7 +873,7 @@ mod tests {
         let ops = [
             Op::Edit { id, spec: proposal("x"), at_ms: 5 },
             Op::Accept { id, at_ms: 5 },
-            Op::Requeue { id, at_ms: 5 },
+            Op::Requeue { id, max_attempts: u32::MAX, at_ms: 5 },
             Op::Take { lease: 2, resource: "heavy".to_string(), units: 1, item: None, pid: 3, at_ms: 5 },
             Op::Give { lease: 1, at_ms: 5 },
         ];
@@ -782,7 +895,7 @@ mod tests {
             let cancel = Op::Cancel { id, at_ms: 5 };
             assert_eq!(check(&planner, &state, &cancel).is_ok(), id == mine);
             put(&mut state, id, Status::Stopped(Stop::Lost));
-            let requeue = Op::Requeue { id, at_ms: 5 };
+            let requeue = Op::Requeue { id, max_attempts: u32::MAX, at_ms: 5 };
             assert_eq!(check(&planner, &state, &requeue).is_ok(), id == mine);
             put(&mut state, id, Status::Running);
             assert_eq!(check(&planner, &state, &Op::Cancel { id, at_ms: 5 }).is_ok(), id == mine);
@@ -817,7 +930,7 @@ mod tests {
         assert!(check(&person, &state, &Op::Edit { id, spec: Spec::new("x"), at_ms: 5 }).is_ok());
         assert!(check(&person, &state, &Op::Cancel { id, at_ms: 5 }).is_ok());
         put(&mut state, id, Status::Stopped(Stop::StartRefused));
-        assert!(check(&person, &state, &Op::Requeue { id, at_ms: 5 }).is_ok());
+        assert!(check(&person, &state, &Op::Requeue { id, max_attempts: u32::MAX, at_ms: 5 }).is_ok());
         assert!(check(&person, &state, &Op::Accept { id, at_ms: 5 }).is_ok());
         let take = Op::Take { lease: 1, resource: "heavy".to_string(), units: 2, item: Some(id), pid: 1, at_ms: 5 };
         run(&mut state, &person, &take).unwrap();
@@ -1059,7 +1172,7 @@ mod tests {
     fn a_final_item_cannot_be_cancelled() {
         let mut state = State::default();
         let one = add(&mut state, "one", &[]);
-        for st in [Status::Done, Status::Cancelled] {
+        for st in [Status::Done, Status::Cancelled, Status::Skipped] {
             put(&mut state, one, st);
             let err = check(&Actor::person(), &state, &Op::Cancel { id: one, at_ms: 5 }).unwrap_err();
             assert_eq!(err, format!("q1 is already {}", st.word()));
@@ -1086,7 +1199,8 @@ mod tests {
         let one = add(&mut state, "one", &[]);
         for st in Status::ALL {
             put(&mut state, one, st);
-            let ok = check(&Actor::person(), &state, &Op::Requeue { id: one, at_ms: 5 }).is_ok();
+            let ok =
+                check(&Actor::person(), &state, &Op::Requeue { id: one, max_attempts: u32::MAX, at_ms: 5 }).is_ok();
             assert_eq!(ok, matches!(st, Status::Stopped(_)), "{}", st.word());
         }
     }
@@ -1100,7 +1214,7 @@ mod tests {
         let three = add(&mut state, "three", &[1]);
         started(&mut state, two, 2000);
         observe(&mut state, two, Status::Stopped(Stop::Lost), 3000).unwrap();
-        run(&mut state, &person, &Op::Requeue { id: two, at_ms: 4000 }).unwrap();
+        run(&mut state, &person, &Op::Requeue { id: two, max_attempts: u32::MAX, at_ms: 4000 }).unwrap();
         let item = state.item(two).unwrap();
         assert_eq!((item.status, item.since_ms, item.attempts), (Status::Ready, 4000, 1));
         assert_eq!(
@@ -1109,7 +1223,7 @@ mod tests {
         );
         put(&mut state, one, Status::Running);
         put(&mut state, three, Status::Stopped(Stop::StartRefused));
-        run(&mut state, &person, &Op::Requeue { id: three, at_ms: 5000 }).unwrap();
+        run(&mut state, &person, &Op::Requeue { id: three, max_attempts: u32::MAX, at_ms: 5000 }).unwrap();
         assert_eq!(status(&state, three), Status::Pending);
     }
 
@@ -1135,6 +1249,42 @@ mod tests {
         assert_eq!((item.status, item.since_ms, item.token, item.attempts), (Status::Starting, 7000, Some(42), 1));
         assert_eq!(item.host_used.as_deref(), Some("pauli"));
         assert_eq!((state.next_token, state.starts_ms.clone()), (42, vec![7000]));
+    }
+
+    #[test]
+    fn an_item_that_waits_for_approval_or_is_held_cannot_be_journaled_as_starting() {
+        let mut state = State::default();
+        let plan = client(Grade::Plan, "llm");
+        let one = add_as(&mut state, &plan, Spec::new("from the llm"));
+        assert_eq!(
+            check(&Actor::Runner, &state, &starting_op(&state, one, 5)).unwrap_err(),
+            "q1 waits for the person's approval: haetty orch approve q1"
+        );
+        let mut replayed = state.clone();
+        assert!(apply(&mut replayed, &starting_op(&state, one, 5)).is_err(), "a replay refuses it too");
+        run(&mut state, &Actor::person(), &Op::Approve { id: one, at_ms: 6 }).unwrap();
+        run(&mut state, &Actor::person(), &Op::Hold { id: one, grade: Grade::Person, at_ms: 7 }).unwrap();
+        assert_eq!(
+            check(&Actor::Runner, &state, &starting_op(&state, one, 8)).unwrap_err(),
+            "q1 is held with grade person: haetty orch resume q1"
+        );
+        run(&mut state, &Actor::person(), &Op::Unhold { id: one, grade: Grade::Person, at_ms: 9 }).unwrap();
+        assert!(check(&Actor::Runner, &state, &starting_op(&state, one, 10)).is_ok());
+    }
+
+    #[test]
+    fn a_brief_longer_than_the_limit_is_refused_at_add_and_edit() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        let mut long = Spec::new("long");
+        long.brief_text = "x".repeat(BRIEF_MAX + 1);
+        let refused = add_op(&state, &Actor::person(), long.clone(), 5);
+        assert_eq!(check(&Actor::person(), &state, &refused).unwrap_err(), "the brief is longer than 64 KiB");
+        let edit = Op::Edit { id: one, spec: long, at_ms: 5 };
+        assert_eq!(check(&Actor::person(), &state, &edit).unwrap_err(), "the brief is longer than 64 KiB");
+        let mut fits = Spec::new("fits");
+        fits.brief_text = "x".repeat(BRIEF_MAX);
+        assert!(check(&Actor::person(), &state, &add_op(&state, &Actor::person(), fits, 5)).is_ok());
     }
 
     #[test]
@@ -1200,8 +1350,8 @@ mod tests {
                 let started = !matches!(from, Status::Pending | Status::Ready) && !from.is_final();
                 let expected = started
                     && match to {
-                        Status::Ready => from == Status::Starting,
-                        Status::Pending | Status::Starting | Status::Cancelled => false,
+                        Status::Ready | Status::Stopped(Stop::GaveUp) => from == Status::Starting,
+                        Status::Pending | Status::Starting | Status::Cancelled | Status::Skipped => false,
                         _ => true,
                     };
                 assert_eq!(ok, expected, "{} -> {}", from.word(), to.word());
@@ -1358,6 +1508,7 @@ mod tests {
         send(&mut state, &proposer, op);
         let op = add_op(&state, &person, spec("solo", &[]), 130);
         send(&mut state, &person, op);
+        send(&mut state, &person, Op::Approve { id: q(1), at_ms: 190 });
         let op = starting_op(&state, q(1), 200);
         send(&mut state, &Actor::Runner, op);
         send(
@@ -1386,9 +1537,10 @@ mod tests {
             &Actor::Runner,
             Op::StartRefused { id: q(4), token: 2, why: "disk full".to_string(), at_ms: 290 },
         );
-        send(&mut state, &person, Op::Requeue { id: q(4), at_ms: 300 });
+        send(&mut state, &person, Op::Requeue { id: q(4), max_attempts: u32::MAX, at_ms: 300 });
         send(&mut state, &proposer, Op::Cancel { id: q(3), at_ms: 310 });
         send(&mut state, &planner, Op::Edit { id: q(2), spec: spec("child edited", &[1]), at_ms: 320 });
+        send(&mut state, &person, Op::Approve { id: q(2), at_ms: 325 });
         let op = starting_op(&state, q(2), 330);
         send(&mut state, &Actor::Runner, op);
         send(&mut state, &Actor::Runner, Op::Observed { id: q(2), status: Status::Waiting(Wait::Blocked), at_ms: 340 });
@@ -1397,7 +1549,7 @@ mod tests {
         let notes = replay(&mut replayed, &journal);
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(replayed, state);
-        assert_eq!(state.seq, 20);
+        assert_eq!(state.seq, 22);
         assert_eq!(status(&state, q(2)), Status::Done);
         assert_eq!(status(&state, q(4)), Status::Ready);
     }
@@ -1447,7 +1599,7 @@ mod tests {
         let person = Actor::person();
         let grade = Grade::ALL[usize::try_from(rng.below(4)).unwrap()];
         let live = |s: Status| s.holds_open() || matches!(s, Status::Stopped(_));
-        match rng.below(40) {
+        match rng.below(46) {
             0..=5 => {
                 let s = generated_spec(rng, state);
                 (person.clone(), add_op(state, &person, s, at_ms))
@@ -1458,7 +1610,10 @@ mod tests {
             }
             8 => (person, Op::Cancel { id: pick_id(rng, state, |s| !s.is_final()), at_ms }),
             9..=11 => (person, Op::Accept { id: pick_id(rng, state, |s| s.for_person()), at_ms }),
-            12..=13 => (person, Op::Requeue { id: pick_id(rng, state, |s| matches!(s, Status::Stopped(_))), at_ms }),
+            12..=13 => (
+                person,
+                Op::Requeue { id: pick_id(rng, state, |s| matches!(s, Status::Stopped(_))), max_attempts: 4, at_ms },
+            ),
             14 => (client(grade, "c"), Op::Pause { grade, by: "c".to_string(), reason: String::new(), at_ms }),
             15..=16 => (client(grade, "c"), Op::Resume { grade, at_ms }),
             17..=21 => {
@@ -1478,7 +1633,7 @@ mod tests {
             }
             26..=33 => {
                 let id = pick_id(rng, state, live);
-                let to = Status::ALL[usize::try_from(rng.below(15)).unwrap()];
+                let to = Status::ALL[usize::try_from(rng.below(Status::ALL.len() as u64)).unwrap()];
                 (Actor::Runner, Op::Observed { id, status: to, at_ms })
             }
             34..=36 => {
@@ -1487,7 +1642,14 @@ mod tests {
                 let op = Op::Take { lease, resource: "heavy".to_string(), units: 1, item, pid: 1, at_ms };
                 (Actor::Runner, op)
             }
-            _ => (Actor::Runner, Op::Give { lease: rng.below(state.next_lease + 2), at_ms }),
+            37..=39 => (Actor::Runner, Op::Give { lease: rng.below(state.next_lease + 2), at_ms }),
+            40 => (person, Op::Approve { id: pick_id(rng, state, |s| !s.is_final()), at_ms }),
+            41..=42 => {
+                let id = pick_id(rng, state, |s| matches!(s, Status::Pending | Status::Ready));
+                (client(grade, "c"), Op::Hold { id, grade, at_ms })
+            }
+            43 => (client(grade, "c"), Op::Unhold { id: pick_id(rng, state, |_| true), grade, at_ms }),
+            _ => (person, Op::Skip { id: pick_id(rng, state, |s| !s.is_final()), at_ms }),
         }
     }
 
@@ -1605,7 +1767,10 @@ mod tests {
             (item.status, item.task.as_deref(), item.branch.as_deref()),
             (Status::Cancelled, Some("t9"), Some("b9"))
         );
-        assert_eq!(item.why, "cancelled while starting: the worker goes on; close it yourself");
+        assert_eq!(
+            item.why,
+            "cancelled while starting: the runner does not make a worker it has not made yet; one already made goes on"
+        );
         assert_eq!(check(&Actor::Runner, &state, &started).unwrap_err(), "q1 is cancelled, not starting");
         let refused = Op::StartRefused { id, token, why: "late".to_string(), at_ms: 103 };
         assert!(check(&Actor::Runner, &state, &refused).unwrap_err().contains("cancelled, not starting"));
@@ -1644,7 +1809,7 @@ mod tests {
         assert_eq!(err, "q1 was added with grade person; grade plan may not change it");
         assert!(check(&fake, &state, &Op::Edit { id, spec: Spec::new("x"), at_ms: 5 }).is_err());
         put(&mut state, id, Status::Stopped(Stop::Lost));
-        assert!(check(&fake, &state, &Op::Requeue { id, at_ms: 5 }).is_err());
+        assert!(check(&fake, &state, &Op::Requeue { id, max_attempts: u32::MAX, at_ms: 5 }).is_err());
         assert!(check(&fake, &state, &Op::Accept { id, at_ms: 5 }).is_err());
         let promoted = client(Grade::Plan, "bot");
         let proposed = add_as(&mut state, &client(Grade::Propose, "bot"), proposal("p"));
@@ -1666,5 +1831,318 @@ mod tests {
         assert!(check(&Actor::person(), &state, &Op::Edit { id, spec: Spec::new("x"), at_ms: 3 }).is_ok());
         put(&mut state, id, Status::Waiting(Wait::Blocked));
         assert!(check(&planner, &state, &Op::Accept { id, at_ms: 4 }).is_err());
+    }
+
+    fn planner() -> Actor {
+        client(Grade::Plan, "llm")
+    }
+
+    fn approved(state: &State, id: ItemId) -> bool {
+        state.item(id).unwrap().approved
+    }
+
+    #[test]
+    fn an_item_the_person_adds_is_approved_and_one_the_plan_adds_waits_for_approval() {
+        let mut state = State::default();
+        let mine = add(&mut state, "mine", &[]);
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let proposed = add_as(&mut state, &client(Grade::Propose, "bot"), proposal("bot"));
+        assert!(approved(&state, mine));
+        assert!(!approved(&state, llm));
+        assert!(!approved(&state, proposed));
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 7 }).unwrap();
+        assert!(approved(&state, llm));
+        assert_eq!(state.item(llm).unwrap().since_ms, 1000);
+    }
+
+    #[test]
+    fn only_the_person_approves_and_only_an_item_that_is_not_final_or_approved_yet() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let approve = Op::Approve { id: llm, at_ms: 5 };
+        for grade in [Grade::Observe, Grade::Propose, Grade::Plan] {
+            assert!(check(&client(grade, "llm"), &state, &approve).is_err(), "{}", grade.word());
+        }
+        assert!(check(&Actor::Runner, &state, &approve).unwrap_err().contains("the runner may not approve"));
+        for st in [Status::Done, Status::Cancelled, Status::Skipped] {
+            put(&mut state, llm, st);
+            assert_eq!(check(&Actor::person(), &state, &approve).unwrap_err(), format!("q1 is already {}", st.word()));
+        }
+        put(&mut state, llm, Status::Pending);
+        run(&mut state, &Actor::person(), &approve).unwrap();
+        assert_eq!(check(&Actor::person(), &state, &approve).unwrap_err(), "q1 is already approved");
+        assert_eq!(
+            check(&Actor::person(), &state, &Op::Approve { id: q(9), at_ms: 5 }).unwrap_err(),
+            "q9: no such item"
+        );
+    }
+
+    #[test]
+    fn an_edit_of_an_item_the_plan_added_takes_its_approval_back() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let mine = add(&mut state, "mine", &[]);
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 5 }).unwrap();
+        run(&mut state, &planner(), &Op::Edit { id: llm, spec: Spec::new("other work"), at_ms: 6 }).unwrap();
+        assert!(!approved(&state, llm));
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 7 }).unwrap();
+        run(&mut state, &Actor::person(), &Op::Edit { id: llm, spec: Spec::new("fixed"), at_ms: 8 }).unwrap();
+        assert!(!approved(&state, llm));
+        run(&mut state, &Actor::person(), &Op::Edit { id: mine, spec: Spec::new("mine again"), at_ms: 9 }).unwrap();
+        assert!(approved(&state, mine));
+    }
+
+    #[test]
+    fn the_plan_holds_and_releases_its_own_items_and_the_person_any() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let mine = add(&mut state, "mine", &[]);
+        let hold = |id, grade| Op::Hold { id, grade, at_ms: 5 };
+        let unhold = |id, grade| Op::Unhold { id, grade, at_ms: 6 };
+        let err = check(&planner(), &state, &hold(mine, Grade::Plan)).unwrap_err();
+        assert!(err.contains("added by person, not by llm"), "{err}");
+        let err = check(&client(Grade::Propose, "llm"), &state, &hold(llm, Grade::Propose)).unwrap_err();
+        assert!(err.contains("grade propose may not hold"), "{err}");
+        assert!(check(&planner(), &state, &hold(llm, Grade::Person)).unwrap_err().contains("must carry grade plan"));
+        run(&mut state, &planner(), &hold(llm, Grade::Plan)).unwrap();
+        assert_eq!(state.item(llm).unwrap().held, Some(Grade::Plan));
+        assert_eq!(
+            check(&planner(), &state, &hold(llm, Grade::Plan)).unwrap_err(),
+            "q1 is already held with grade plan"
+        );
+        run(&mut state, &planner(), &unhold(llm, Grade::Plan)).unwrap();
+        assert_eq!(state.item(llm).unwrap().held, None);
+        assert_eq!(check(&planner(), &state, &unhold(llm, Grade::Plan)).unwrap_err(), "q1 is not held");
+        run(&mut state, &Actor::person(), &hold(mine, Grade::Person)).unwrap();
+        run(&mut state, &Actor::person(), &unhold(mine, Grade::Person)).unwrap();
+        assert_eq!(state.item(mine).unwrap().held, None);
+    }
+
+    #[test]
+    fn a_hold_by_the_person_cannot_be_lifted_by_the_plan() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        run(&mut state, &planner(), &Op::Hold { id: llm, grade: Grade::Plan, at_ms: 5 }).unwrap();
+        run(&mut state, &Actor::person(), &Op::Hold { id: llm, grade: Grade::Person, at_ms: 6 }).unwrap();
+        assert_eq!(state.item(llm).unwrap().held, Some(Grade::Person));
+        let err = check(&planner(), &state, &Op::Unhold { id: llm, grade: Grade::Plan, at_ms: 7 }).unwrap_err();
+        assert_eq!(err, "q1 was held with grade person; grade plan may not release it");
+        let err = check(&planner(), &state, &Op::Hold { id: llm, grade: Grade::Plan, at_ms: 7 }).unwrap_err();
+        assert_eq!(err, "q1 is already held with grade person");
+        run(&mut state, &Actor::person(), &Op::Unhold { id: llm, grade: Grade::Person, at_ms: 8 }).unwrap();
+        assert_eq!(state.item(llm).unwrap().held, None);
+    }
+
+    #[test]
+    fn a_started_item_is_never_held_because_haetty_does_not_interrupt_a_worker() {
+        let mut state = State::default();
+        let id = add(&mut state, "one", &[]);
+        for st in Status::ALL {
+            put(&mut state, id, st);
+            let result = check(&Actor::person(), &state, &Op::Hold { id, grade: Grade::Person, at_ms: 5 });
+            match st {
+                Status::Pending | Status::Ready => assert!(result.is_ok()),
+                st if st.is_final() => {
+                    assert_eq!(result.unwrap_err(), format!("q1 is {}: it will not start", st.word()))
+                }
+                st => assert_eq!(
+                    result.unwrap_err(),
+                    format!("q1 is {}: haetty does not interrupt a worker; open its tab", st.word())
+                ),
+            }
+        }
+        put(&mut state, id, Status::Running);
+        let err = check(&Actor::person(), &state, &Op::Hold { id, grade: Grade::Person, at_ms: 5 }).unwrap_err();
+        assert_eq!(err, "q1 is running: haetty does not interrupt a worker; open its tab");
+    }
+
+    #[test]
+    fn a_held_item_stays_ready_and_keeps_its_hold_through_an_edit() {
+        let mut state = State::default();
+        let id = add(&mut state, "one", &[]);
+        run(&mut state, &Actor::person(), &Op::Hold { id, grade: Grade::Person, at_ms: 5 }).unwrap();
+        assert_eq!(status(&state, id), Status::Ready);
+        run(&mut state, &Actor::person(), &Op::Edit { id, spec: Spec::new("two"), at_ms: 6 }).unwrap();
+        assert_eq!(state.item(id).unwrap().held, Some(Grade::Person));
+    }
+
+    #[test]
+    fn a_skip_ends_the_item_and_releases_its_dependents_like_done() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        let two = add(&mut state, "two", &[1]);
+        let three = add(&mut state, "three", &[1, 2]);
+        run(&mut state, &Actor::person(), &Op::Skip { id: one, at_ms: 2000 }).unwrap();
+        assert_eq!(status(&state, one), Status::Skipped);
+        assert_eq!((status(&state, two), state.item(two).unwrap().since_ms), (Status::Ready, 2000));
+        assert_eq!(status(&state, three), Status::Pending);
+        assert!(state.deps_done(state.item(two).unwrap()));
+        run(&mut state, &Actor::person(), &Op::Skip { id: two, at_ms: 3000 }).unwrap();
+        assert_eq!(status(&state, three), Status::Ready);
+        let err = check(&Actor::person(), &state, &Op::Skip { id: one, at_ms: 4000 }).unwrap_err();
+        assert_eq!(err, "q1 is already skipped");
+        let four = add(&mut state, "four", &[1]);
+        assert_eq!(status(&state, four), Status::Ready);
+    }
+
+    #[test]
+    fn a_skipped_item_with_a_live_worker_frees_its_slots_and_its_worker_goes_on() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        started(&mut state, one, 2000);
+        observe(&mut state, one, Status::Running, 2100).unwrap();
+        assert_eq!(state.active(None), 1);
+        run(&mut state, &Actor::person(), &Op::Skip { id: one, at_ms: 3000 }).unwrap();
+        let item = state.item(one).unwrap();
+        assert_eq!(item.status, Status::Skipped);
+        assert_eq!(item.why, "skipped while running: the worker goes on; close it yourself");
+        assert_eq!(item.task.as_deref(), Some("t1"));
+        assert_eq!((state.active(None), state.open(None)), (0, 0));
+        assert!(observe(&mut state, one, Status::Done, 3100).unwrap_err().contains("a final item is not observed"));
+    }
+
+    #[test]
+    fn a_start_in_flight_of_a_skipped_item_is_still_recorded() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        let two = add(&mut state, "two", &[]);
+        let token = start(&mut state, one, 2000);
+        run(&mut state, &Actor::person(), &Op::Skip { id: one, at_ms: 2100 }).unwrap();
+        let op = Op::Started { id: one, token, task: "t1".to_string(), branch: "b1".to_string(), at_ms: 2200 };
+        run(&mut state, &Actor::Runner, &op).unwrap();
+        assert_eq!((status(&state, one), state.item(one).unwrap().task.as_deref()), (Status::Skipped, Some("t1")));
+        let token = start(&mut state, two, 2300);
+        run(&mut state, &Actor::person(), &Op::Skip { id: two, at_ms: 2400 }).unwrap();
+        run(&mut state, &Actor::Runner, &Op::StartRefused { id: two, token, why: "disk".to_string(), at_ms: 2500 })
+            .unwrap();
+        let item = state.item(two).unwrap();
+        assert_eq!(
+            (item.status, item.why.as_str()),
+            (Status::Skipped, "skipped while starting; the start was refused: disk")
+        );
+    }
+
+    #[test]
+    fn the_plan_skips_only_its_own_items_and_the_person_any() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let mine = add(&mut state, "mine", &[]);
+        let err = check(&planner(), &state, &Op::Skip { id: mine, at_ms: 5 }).unwrap_err();
+        assert!(err.contains("added by person, not by llm"), "{err}");
+        let err = check(&client(Grade::Propose, "llm"), &state, &Op::Skip { id: llm, at_ms: 5 }).unwrap_err();
+        assert!(err.contains("grade propose may not skip"), "{err}");
+        run(&mut state, &planner(), &Op::Skip { id: llm, at_ms: 5 }).unwrap();
+        run(&mut state, &Actor::person(), &Op::Skip { id: mine, at_ms: 5 }).unwrap();
+        assert_eq!((status(&state, llm), status(&state, mine)), (Status::Skipped, Status::Skipped));
+    }
+
+    fn stop_by(grade: Grade, by: &str, at_ms: Ms) -> Op {
+        Op::Pause { grade, by: by.to_string(), reason: crate::model::STOP_REASON.to_string(), at_ms }
+    }
+
+    #[test]
+    fn a_stop_is_lifted_only_by_the_person_whoever_set_it() {
+        let mut state = State::default();
+        run(&mut state, &planner(), &stop_by(Grade::Plan, "llm", 5)).unwrap();
+        assert!(state.brake.as_ref().unwrap().is_stop());
+        let err = check(&planner(), &state, &Op::Resume { grade: Grade::Plan, at_ms: 6 }).unwrap_err();
+        assert_eq!(err, "stopped by llm: only the person may resume after a stop");
+        let pause = Op::Pause { grade: Grade::Plan, by: "llm".to_string(), reason: "later".to_string(), at_ms: 6 };
+        assert_eq!(check(&planner(), &state, &pause).unwrap_err(), "stopped by llm: only the person may change a stop");
+        run(&mut state, &Actor::person(), &Op::Resume { grade: Grade::Person, at_ms: 7 }).unwrap();
+        assert_eq!(state.brake, None);
+        run(&mut state, &Actor::person(), &stop_by(Grade::Person, "person", 8)).unwrap();
+        let err = check(&planner(), &state, &Op::Resume { grade: Grade::Plan, at_ms: 9 }).unwrap_err();
+        assert!(err.contains("grade plan may not lift it"), "{err}");
+        run(&mut state, &Actor::person(), &Op::Resume { grade: Grade::Person, at_ms: 10 }).unwrap();
+        assert_eq!(state.brake, None);
+    }
+
+    #[test]
+    fn a_pause_that_is_not_a_stop_is_lifted_by_the_plan_as_before() {
+        let mut state = State::default();
+        let pause = Op::Pause { grade: Grade::Plan, by: "llm".to_string(), reason: "stop now".to_string(), at_ms: 5 };
+        run(&mut state, &planner(), &pause).unwrap();
+        assert!(!state.brake.as_ref().unwrap().is_stop());
+        run(&mut state, &planner(), &Op::Resume { grade: Grade::Plan, at_ms: 6 }).unwrap();
+        assert_eq!(state.brake, None);
+    }
+
+    fn lose(state: &mut State, id: ItemId, at_ms: Ms) {
+        started(state, id, at_ms);
+        observe(state, id, Status::Stopped(Stop::Lost), at_ms + 1).unwrap();
+    }
+
+    #[test]
+    fn a_requeue_at_the_attempt_limit_gives_up_and_the_next_requeue_needs_a_raised_limit() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        let person = Actor::person();
+        for k in 0..2u64 {
+            lose(&mut state, one, 2000 + k * 100);
+            run(&mut state, &person, &Op::Requeue { id: one, max_attempts: 3, at_ms: 2050 + k * 100 }).unwrap();
+            assert_eq!(status(&state, one), Status::Ready);
+        }
+        lose(&mut state, one, 3000);
+        assert_eq!(state.item(one).unwrap().attempts, 3);
+        run(&mut state, &person, &Op::Requeue { id: one, max_attempts: 3, at_ms: 3050 }).unwrap();
+        let item = state.item(one).unwrap();
+        assert_eq!((item.status, item.since_ms), (Status::Stopped(Stop::GaveUp), 3050));
+        assert_eq!(item.why, "gave up after 3 attempts (orch-max-attempts = 3)");
+        assert_eq!(item.task.as_deref(), Some("t1"));
+        let err = check(&person, &state, &Op::Requeue { id: one, max_attempts: 3, at_ms: 3100 }).unwrap_err();
+        assert_eq!(err, "q1 gave up after 3 attempts: raise orch-max-attempts above 3 to requeue it");
+        run(&mut state, &person, &Op::Requeue { id: one, max_attempts: 4, at_ms: 3200 }).unwrap();
+        let item = state.item(one).unwrap();
+        assert_eq!((item.status, item.task.clone(), item.why.as_str()), (Status::Ready, None, ""));
+    }
+
+    #[test]
+    fn a_gave_up_item_can_be_cancelled_skipped_or_accepted_by_the_person() {
+        let mut state = State::default();
+        let person = Actor::person();
+        for op in
+            [Op::Cancel { id: q(1), at_ms: 9 }, Op::Skip { id: q(1), at_ms: 9 }, Op::Accept { id: q(1), at_ms: 9 }]
+        {
+            let mut s = State::default();
+            let one = add(&mut s, "one", &[]);
+            put(&mut s, one, Status::Stopped(Stop::GaveUp));
+            run(&mut s, &person, &op).unwrap();
+            assert!(status(&s, one).is_final(), "{}", op.kind());
+        }
+        let one = add(&mut state, "one", &[]);
+        put(&mut state, one, Status::Stopped(Stop::GaveUp));
+        let starting = starting_op(&state, one, 5);
+        assert!(check(&Actor::Runner, &state, &starting).unwrap_err().contains("only a ready item can start"));
+    }
+
+    #[test]
+    fn the_runner_may_record_gave_up_only_for_a_start_that_never_happened() {
+        let mut state = State::default();
+        let one = add(&mut state, "one", &[]);
+        start(&mut state, one, 2000);
+        observe(&mut state, one, Status::Stopped(Stop::GaveUp), 2100).unwrap();
+        let item = state.item(one).unwrap();
+        assert_eq!(item.why, "gave up after 1 attempts; the last start never happened");
+        let two = add(&mut state, "two", &[]);
+        started(&mut state, two, 2200);
+        observe(&mut state, two, Status::Running, 2300).unwrap();
+        let err = observe(&mut state, two, Status::Stopped(Stop::GaveUp), 2400).unwrap_err();
+        assert_eq!(err, "q2 is running: it cannot be observed as gave_up");
+    }
+
+    #[test]
+    fn every_status_word_reads_back_and_the_new_ones_are_known() {
+        let words: BTreeSet<&str> = Status::ALL.iter().map(|s| s.word()).collect();
+        assert_eq!(words.len(), Status::ALL.len());
+        for st in Status::ALL {
+            assert_eq!(Status::parse(st.word()), Some(st));
+        }
+        assert_eq!(Status::parse("skipped"), Some(Status::Skipped));
+        assert_eq!(Status::parse("gave_up"), Some(Status::Stopped(Stop::GaveUp)));
+        assert!(Status::Skipped.is_final() && Status::Skipped.satisfies_deps());
+        assert!(!Status::Cancelled.satisfies_deps());
+        assert!(Status::Stopped(Stop::GaveUp).for_person());
+        assert_eq!(Limits::default().max_attempts, 3);
     }
 }

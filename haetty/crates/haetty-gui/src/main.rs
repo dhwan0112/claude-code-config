@@ -54,6 +54,8 @@ mod migrate;
 mod mouse_route;
 mod msgcli;
 mod newtab;
+mod orchcli;
+mod orchrun;
 mod outer_layout;
 mod paneldraw;
 mod panelprog;
@@ -161,6 +163,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "orch",
 ];
 pub const IMPLEMENTED: &[&str] = &[
     "gui",
@@ -196,6 +199,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "ssh",
     "bridge",
     "remote",
+    "orch",
 ];
 
 #[derive(Debug)]
@@ -235,6 +239,7 @@ pub enum Command {
     Hosts(Vec<String>),
     Mcp(Option<String>),
     McpAdmin(mcp::Admin),
+    Orch(Box<orchcli::Cmd>),
 }
 
 fn parse_command(args: Vec<String>) -> Result<Command, String> {
@@ -442,6 +447,7 @@ fn parse_command(args: Vec<String>) -> Result<Command, String> {
         }
         Some("mcp") => mcp::parse_admin(&args[1..]).map(Command::McpAdmin),
         Some("task") => coord::parse_task(&args[1..]).map(|n| Command::TaskNew(Box::new(n))),
+        Some("orch") => orchcli::parse(&args[1..]).map(|c| Command::Orch(Box::new(c))),
         Some("send") => msgcli::parse_send(&args[1..]).map(Command::Send),
         Some("ask") => msgcli::parse_ask(&args[1..]).map(Command::Ask),
         Some("handoff") => msgcli::parse_handoff(&args[1..]).map(Command::Handoff),
@@ -1028,6 +1034,15 @@ fn main() {
             let (text, code) = coord::task_new(&n);
             exit_with(&text, code)
         }
+        Command::Orch(c) => {
+            init_log(None);
+            #[cfg(windows)]
+            windows_console(false);
+            match orchcli::run(&c) {
+                (text, code) if text.is_empty() => std::process::exit(code),
+                (text, code) => exit_with(&text, code),
+            }
+        }
         Command::Send(c) => {
             init_log(None);
             let (text, code) = msgcli::send(&c);
@@ -1297,6 +1312,9 @@ mod tests {
             &["merge"],
             &["merge", "--gate", "x"],
             &["merge", "t1", "t2"],
+            &["orch"],
+            &["orch", "bogus"],
+            &["orch", "add", "--json"],
             &["daemon", "x"],
             &["--cols", "x"],
         ] {
@@ -1308,6 +1326,8 @@ mod tests {
             &["handoff", "--help"],
             &["status", "-h"],
             &["workers", "--help", "x"],
+            &["orch", "--help"],
+            &["orch", "stop", "--help"],
             &["--cols", "80", "--help"],
         ] {
             assert_eq!(code(asked), 0, "{asked:?}");

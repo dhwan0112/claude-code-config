@@ -7,6 +7,8 @@ use crate::slots;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
     Paused,
+    NotApproved,
+    Held,
     ActiveFull,
     OpenFull,
     HostFull(String),
@@ -21,6 +23,8 @@ impl Why {
     pub fn text(&self) -> String {
         match self {
             Why::Paused => "paused".to_string(),
+            Why::NotApproved => "waits for the person's approval".to_string(),
+            Why::Held => "held".to_string(),
             Why::ActiveFull => "active slots full".to_string(),
             Why::OpenFull => "open slots full".to_string(),
             Why::HostFull(host) => format!("host {host} full"),
@@ -83,6 +87,12 @@ impl<'a> Counters<'a> {
     }
 
     fn check(&mut self, state: &State, limits: &Limits, item: &'a Item) -> Result<String, Why> {
+        if !item.approved {
+            return Err(Why::NotApproved);
+        }
+        if item.held.is_some() {
+            return Err(Why::Held);
+        }
         if self.hour >= limits.per_hour {
             return Err(Why::Budget);
         }
@@ -195,6 +205,8 @@ mod tests {
             branch: None,
             host_used: None,
             why: String::new(),
+            approved: true,
+            held: None,
         }
     }
 
@@ -229,6 +241,7 @@ mod tests {
             resources: vec![("heavy".to_string(), 2)],
             hosts: Vec::new(),
             start_grace_ms: 0,
+            max_attempts: 3,
         }
     }
 
@@ -322,6 +335,7 @@ mod tests {
             resources: vec![("heavy".to_string(), 2)],
             hosts: vec![("box".to_string(), 1)],
             start_grace_ms: 0,
+            max_attempts: 3,
         };
         let reason = |s: &State, l: &Limits| held(&next(s, l, NOW)).first().map(|(_, w)| w.clone());
         assert_eq!(reason(&s, &limits), Some(Why::Budget));
@@ -540,6 +554,7 @@ mod tests {
             resources: vec![("heavy".to_string(), rng.small(4)), ("gpu".to_string(), rng.small(3))],
             hosts,
             start_grace_ms: 0,
+            max_attempts: 3,
         }
     }
 
@@ -684,5 +699,43 @@ mod tests {
         assert!(starts_seen > 500, "{starts_seen} starts");
         assert!(held_seen > 1000, "{held_seen} held");
         assert!(backfills > 100, "{backfills} backfills");
+    }
+
+    #[test]
+    fn an_unapproved_or_held_item_is_held_back_and_the_next_one_starts_in_its_place() {
+        let mut first = ready(1);
+        first.approved = false;
+        let mut second = ready(2);
+        second.held = Some(Grade::Plan);
+        let limits = Limits { active: 1, ..roomy() };
+        let choice = next(&state(vec![first, second, ready(3), ready(4)]), &limits, NOW);
+        assert_eq!(started(&choice), vec![3]);
+        assert_eq!(held(&choice), vec![(1, Why::NotApproved), (2, Why::Held), (4, Why::ActiveFull)]);
+        assert_eq!(Why::NotApproved.text(), "waits for the person's approval");
+        assert_eq!(Why::Held.text(), "held");
+    }
+
+    #[test]
+    fn approval_is_looked_at_before_the_hold_and_every_limit() {
+        let mut both = ready(1);
+        both.approved = false;
+        both.held = Some(Grade::Person);
+        let limits = Limits { active: 0, per_hour: 0, ..roomy() };
+        let choice = next(&state(vec![both]), &limits, NOW);
+        assert_eq!(held(&choice), vec![(1, Why::NotApproved)]);
+        let mut held_only = ready(1);
+        held_only.held = Some(Grade::Person);
+        assert_eq!(held(&next(&state(vec![held_only]), &limits, NOW)), vec![(1, Why::Held)]);
+    }
+
+    #[test]
+    fn under_a_brake_unapproved_and_held_items_are_held_back_as_paused_like_the_rest() {
+        let mut first = ready(1);
+        first.approved = false;
+        let mut second = ready(2);
+        second.held = Some(Grade::Plan);
+        let mut s = state(vec![first, second]);
+        s.brake = Some(Brake { grade: Grade::Person, by: "person".to_string(), reason: "stop".to_string(), at_ms: 1 });
+        assert_eq!(held(&next(&s, &roomy(), NOW)), vec![(1, Why::Paused), (2, Why::Paused)]);
     }
 }

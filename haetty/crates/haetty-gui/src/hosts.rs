@@ -800,6 +800,7 @@ mod tests {
             ("links.rs", "open_default", "xdg-open, not on Windows"),
             ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
             ("refstrip.rs", "git", "a test fixture of the reference frames, never in a build"),
+            ("orchcli.rs", "slot_run", "the command given to haetty orch slot run, on that command line's own console"),
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),

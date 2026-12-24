@@ -1,3 +1,4 @@
+pub mod cell;
 pub mod decide;
 pub mod events;
 pub mod model;

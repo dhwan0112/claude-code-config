@@ -43,6 +43,7 @@ mod tests {
             resources: vec![("heavy".to_string(), 2)],
             hosts: Vec::new(),
             start_grace_ms: 60_000,
+            max_attempts: 3,
         }
     }
 
@@ -345,6 +346,7 @@ mod tests {
                 resources: vec![("heavy".to_string(), 2)],
                 hosts: vec![("gpu1".to_string(), 1)],
                 start_grace_ms: 120_000,
+                max_attempts: 3,
             };
             Run {
                 rng: Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(17)),
@@ -454,7 +456,7 @@ mod tests {
                     if let Some(id) = self.rng.pick(&stopped) {
                         if !matches!(self.workers.get(&id), Some(Life::Alive(..))) {
                             self.workers.remove(&id);
-                            self.try_send(Op::Requeue { id, at_ms: now });
+                            self.try_send(Op::Requeue { id, max_attempts: u32::MAX, at_ms: now });
                         }
                     }
                 }
@@ -534,7 +536,7 @@ mod tests {
         fn recover(&mut self) {
             self.counts.recoveries += 1;
             let seen = self.seen();
-            for op in reconcile::recover(&self.state, &seen, self.now) {
+            for op in reconcile::recover(&self.state, &seen, &self.limits, self.now) {
                 self.send(&Actor::Runner, op);
             }
         }

@@ -12,6 +12,8 @@ pub const FORMAT: u64 = 1;
 pub const SNAPSHOT: &str = "queue.json";
 pub const JOURNAL: &str = "journal";
 pub const LOCK: &str = "lock";
+pub const HOLDER: &str = "lock.pid";
+pub const READ_STOPPED: &str = "the read stopped there";
 pub const SNAPSHOT_BAD: &str = "queue.json.bad";
 pub const JOURNAL_BAD: &str = "journal.bad";
 pub const BAD_KEPT: u32 = 100;
@@ -39,6 +41,7 @@ fn encode_spec(spec: &Spec) -> Json {
     obj([
         ("title", s(spec.title.as_str())),
         ("brief", s(spec.brief.as_str())),
+        ("brief_text", s(spec.brief_text.as_str())),
         ("repo", s(spec.repo.as_str())),
         ("base", s(spec.base.text())),
         ("host", s(spec.host.text())),
@@ -73,6 +76,8 @@ fn encode_item(i: &Item) -> Json {
         ("branch", opt_json(&i.branch, |b| s(b.as_str()))),
         ("host_used", opt_json(&i.host_used, |h| s(h.as_str()))),
         ("why", s(i.why.as_str())),
+        ("approved", Json::Bool(i.approved)),
+        ("held", opt_json(&i.held, |g| s(g.word()))),
     ])
 }
 
@@ -126,8 +131,18 @@ pub fn encode_op(seq: u64, op: &Op) -> Json {
             put("spec", encode_spec(spec));
             put("at_ms", num(*at_ms));
         }
-        Op::Cancel { id, at_ms } | Op::Accept { id, at_ms } | Op::Requeue { id, at_ms } => {
+        Op::Cancel { id, at_ms } | Op::Accept { id, at_ms } | Op::Approve { id, at_ms } | Op::Skip { id, at_ms } => {
             put("id", id_json(id));
+            put("at_ms", num(*at_ms));
+        }
+        Op::Requeue { id, max_attempts, at_ms } => {
+            put("id", id_json(id));
+            put("max_attempts", num(u64::from(*max_attempts)));
+            put("at_ms", num(*at_ms));
+        }
+        Op::Hold { id, grade, at_ms } | Op::Unhold { id, grade, at_ms } => {
+            put("id", id_json(id));
+            put("grade", s(grade.word()));
             put("at_ms", num(*at_ms));
         }
         Op::Pause { grade, by, reason, at_ms } => {
@@ -247,6 +262,22 @@ fn opt_id(j: &Json, k: &str) -> Result<Option<ItemId>, String> {
     present(j, k).map(|v| id_of(v, k)).transpose()
 }
 
+fn opt_bool(j: &Json, k: &str) -> Result<Option<bool>, String> {
+    match present(j, k) {
+        None => Ok(None),
+        Some(Json::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(format!("{k} is not true or false")),
+    }
+}
+
+fn opt_word<T>(j: &Json, k: &str, parse: impl Fn(&str) -> Option<T>) -> Result<Option<T>, String> {
+    opt_text(j, k)?.map(|t| parse(&t).ok_or_else(|| format!("{k} {t:?} is not known"))).transpose()
+}
+
+fn opt_uint32(j: &Json, k: &str) -> Result<Option<u32>, String> {
+    opt_uint(j, k)?.map(|n| u32::try_from(n).map_err(|_| format!("{k} does not fit 32 bits"))).transpose()
+}
+
 fn word<T>(j: &Json, k: &str, parse: impl Fn(&str) -> Option<T>) -> Result<T, String> {
     let t = text(j, k)?;
     parse(&t).ok_or_else(|| format!("{k} {t:?} is not known"))
@@ -278,6 +309,7 @@ fn decode_spec(j: &Json) -> Result<Spec, String> {
     Ok(Spec {
         title: text(j, "title")?,
         brief: text(j, "brief")?,
+        brief_text: opt_text(j, "brief_text")?.unwrap_or_default(),
         repo: text(j, "repo")?,
         base: word(j, "base", Base::parse)?,
         host: word(j, "host", Host::parse)?,
@@ -308,6 +340,8 @@ fn decode_item(j: &Json) -> Result<Item, String> {
         branch: opt_text(j, "branch")?,
         host_used: opt_text(j, "host_used")?,
         why: text(j, "why")?,
+        approved: opt_bool(j, "approved")?.unwrap_or(true),
+        held: opt_word(j, "held", Grade::parse)?,
     })
 }
 
@@ -379,7 +413,13 @@ pub fn decode_op(j: &Json) -> Result<(u64, Op), String> {
         "edit" => Op::Edit { id: id(j, "id")?, spec: spec(j)?, at_ms },
         "cancel" => Op::Cancel { id: id(j, "id")?, at_ms },
         "accept" => Op::Accept { id: id(j, "id")?, at_ms },
-        "requeue" => Op::Requeue { id: id(j, "id")?, at_ms },
+        "requeue" => {
+            Op::Requeue { id: id(j, "id")?, max_attempts: opt_uint32(j, "max_attempts")?.unwrap_or(u32::MAX), at_ms }
+        }
+        "approve" => Op::Approve { id: id(j, "id")?, at_ms },
+        "hold" => Op::Hold { id: id(j, "id")?, grade: word(j, "grade", Grade::parse)?, at_ms },
+        "unhold" => Op::Unhold { id: id(j, "id")?, grade: word(j, "grade", Grade::parse)?, at_ms },
+        "skip" => Op::Skip { id: id(j, "id")?, at_ms },
         "pause" => {
             Op::Pause { grade: word(j, "grade", Grade::parse)?, by: text(j, "by")?, reason: text(j, "reason")?, at_ms }
         }
@@ -502,7 +542,7 @@ fn load_journal(dir: &Path, after_seq: u64, notes: &mut Vec<String>) -> Result<V
                 };
                 let rest = lines.len() - k - 1 + usize::from(!tail.is_empty());
                 notes.push(format!(
-                    "{} line {} is damaged ({e}); the read stopped there with {rest} later line(s) not read; {kept}",
+                    "{} line {} is damaged ({e}); {READ_STOPPED} with {rest} later line(s) not read; {kept}",
                     path.display(),
                     n + 1
                 ));
@@ -641,6 +681,7 @@ pub fn compact(dir: &Path, st: &State) -> Result<(), String> {
 #[derive(Debug)]
 pub struct Lock {
     path: PathBuf,
+    holder: PathBuf,
     file: File,
 }
 
@@ -652,7 +693,7 @@ impl Lock {
 
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = self.file.set_len(0);
+        let _ = OpenOptions::new().write(true).open(&self.holder).and_then(|f| f.set_len(0));
         let _ = self.file.unlock();
     }
 }
@@ -664,17 +705,33 @@ fn holder_of(text: &str) -> Option<(u32, Ms)> {
     parts.next().is_none().then_some((pid, ms))
 }
 
-fn busy(path: &Path) -> String {
-    match fs::read_to_string(path).ok().as_deref().and_then(holder_of) {
-        Some((pid, _)) => format!("busy (pid {pid})"),
+fn holder_pid(dir: &Path) -> Option<u32> {
+    fs::read_to_string(dir.join(HOLDER)).ok().as_deref().and_then(holder_of).map(|(pid, _)| pid)
+}
+
+fn busy(dir: &Path) -> String {
+    match holder_pid(dir) {
+        Some(pid) => format!("busy (pid {pid})"),
         None => "busy (pid unknown)".to_string(),
+    }
+}
+
+pub fn held(dir: &Path) -> Option<Option<u32>> {
+    let file = OpenOptions::new().read(true).write(true).open(dir.join(LOCK)).ok()?;
+    match file.try_lock() {
+        Ok(()) => {
+            let _ = file.unlock();
+            None
+        }
+        Err(TryLockError::WouldBlock) => Some(holder_pid(dir)),
+        Err(TryLockError::Error(_)) => Some(None),
     }
 }
 
 pub fn lock(dir: &Path, now_ms: Ms) -> Result<Lock, String> {
     fs::create_dir_all(dir).map_err(|e| io_err(dir, e))?;
     let path = dir.join(LOCK);
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
@@ -683,15 +740,20 @@ pub fn lock(dir: &Path, now_ms: Ms) -> Result<Lock, String> {
         .map_err(|e| io_err(&path, e))?;
     match file.try_lock() {
         Ok(()) => {}
-        Err(TryLockError::WouldBlock) => return Err(busy(&path)),
+        Err(TryLockError::WouldBlock) => return Err(busy(dir)),
         Err(TryLockError::Error(e)) => return Err(io_err(&path, e)),
     }
+    let holder = dir.join(HOLDER);
     let mark = format!("{} {now_ms}", std::process::id());
-    file.set_len(0)
-        .and_then(|()| file.seek(SeekFrom::Start(0)))
-        .and_then(|_| file.write_all(mark.as_bytes()))
-        .map_err(|e| io_err(&path, e))?;
-    Ok(Lock { path, file })
+    let lock = Lock { path, holder, file };
+    let mut h = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&lock.holder)
+        .map_err(|e| io_err(&lock.holder, e))?;
+    h.write_all(mark.as_bytes()).map_err(|e| io_err(&lock.holder, e))?;
+    Ok(lock)
 }
 
 #[cfg(test)]
@@ -709,6 +771,7 @@ mod tests {
     fn rich_spec(n: u32) -> Spec {
         let mut sp = Spec::new(&format!("title {n} with \"quotes\", a tab\tand a newline\n and ünïcode"));
         sp.brief = format!("brief {n}\\ back\\slash");
+        sp.brief_text = format!("text {n}\n\"line\"\tand ünïcode");
         sp.repo = format!("/home/someone/repo{n}");
         sp.base =
             if n.is_multiple_of(2) { Base::Branch(format!("feature/b{n}")) } else { Base::After(ItemId(n.max(2) - 1)) };
@@ -741,12 +804,14 @@ mod tests {
                     branch: started.then(|| format!("haetty/t{n}")),
                     host_used: started.then(|| format!("host-{n}")),
                     why: if n.is_multiple_of(5) { format!("reason {n}: it broke") } else { String::new() },
+                    approved: !n.is_multiple_of(3),
+                    held: n.is_multiple_of(4).then_some(if n.is_multiple_of(8) { Grade::Person } else { Grade::Plan }),
                 }
             })
             .collect();
         State {
             items,
-            next_id: 15,
+            next_id: 17,
             next_token: 165,
             next_lease: 9,
             brake: Some(Brake {
@@ -778,7 +843,7 @@ mod tests {
             Op::Edit { id: ItemId(3), spec: rich_spec(5), at_ms },
             Op::Cancel { id: ItemId(1), at_ms },
             Op::Accept { id: ItemId(2), at_ms },
-            Op::Requeue { id: ItemId(12), at_ms },
+            Op::Requeue { id: ItemId(12), max_attempts: 3, at_ms },
             Op::Pause { grade: Grade::Person, by: "person".into(), reason: "lunch\nbreak".into(), at_ms },
             Op::Resume { grade: Grade::Plan, at_ms },
             Op::Starting { id: ItemId(7), token: 42, host: "pauli".into(), at_ms },
@@ -789,6 +854,11 @@ mod tests {
             Op::Take { lease: 5, resource: "heavy".into(), units: 1, item: Some(ItemId(7)), pid: 4242, at_ms },
             Op::Take { lease: 6, resource: "heavy".into(), units: 2, item: None, pid: 77, at_ms },
             Op::Give { lease: 5, at_ms },
+            Op::Approve { id: ItemId(3), at_ms },
+            Op::Hold { id: ItemId(4), grade: Grade::Plan, at_ms },
+            Op::Unhold { id: ItemId(4), grade: Grade::Person, at_ms },
+            Op::Skip { id: ItemId(5), at_ms },
+            Op::Observed { id: ItemId(9), status: Status::Stopped(Stop::GaveUp), at_ms },
         ]
     }
 
@@ -848,7 +918,7 @@ mod tests {
     fn every_op_kind_survives_a_round_trip_with_its_seq() {
         let ops = every_op();
         let kinds: BTreeSet<&str> = ops.iter().map(Op::kind).collect();
-        assert_eq!(kinds.len(), 13);
+        assert_eq!(kinds.len(), 17);
         for (n, op) in ops.iter().enumerate() {
             let seq = 9_007_199_254_740_000 + n as u64;
             let text = encode_op(seq, op).to_string();
@@ -1174,16 +1244,20 @@ mod tests {
     #[test]
     fn a_held_lock_refuses_a_second_holder_however_old_it_is_and_drop_frees_it() {
         let d = dir("lock-held");
+        assert_eq!(held(&d), None);
         let first = lock(&d, 1_000).unwrap();
         assert_eq!(first.path(), d.join(LOCK));
-        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), format!("{} 1000", std::process::id()));
+        assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), format!("{} 1000", std::process::id()));
+        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), "", "the locked file itself is never read");
         for now in [1_001, 61_001, 10 * 3_600_000] {
             assert_eq!(lock(&d, now).unwrap_err(), format!("busy (pid {})", std::process::id()));
         }
+        assert_eq!(held(&d), Some(Some(std::process::id())));
         drop(first);
-        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), "");
+        assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), "");
+        assert_eq!(held(&d), None);
         let again = lock(&d, 2_000).unwrap();
-        assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), format!("{} 2000", std::process::id()));
+        assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), format!("{} 2000", std::process::id()));
         drop(again);
         haetty_testkit::remove_dir_all(&d);
     }
@@ -1193,8 +1267,10 @@ mod tests {
         let d = dir("lock-left");
         for left in ["4242 1000", "", "garbled \u{0} text"] {
             fs::write(d.join(LOCK), left).unwrap();
+            fs::write(d.join(HOLDER), left).unwrap();
+            assert_eq!(held(&d), None, "a holder file without a held lock is no holder");
             let taken = lock(&d, 1_001).unwrap();
-            assert_eq!(fs::read_to_string(d.join(LOCK)).unwrap(), format!("{} 1001", std::process::id()));
+            assert_eq!(fs::read_to_string(d.join(HOLDER)).unwrap(), format!("{} 1001", std::process::id()));
             drop(taken);
         }
         haetty_testkit::remove_dir_all(&d);
@@ -1344,5 +1420,52 @@ mod tests {
         compact(&d, &live).unwrap();
         assert_eq!(load(&d).unwrap(), (live, Vec::new(), Vec::new()));
         haetty_testkit::remove_dir_all(&d);
+    }
+
+    fn without(mut j: Json, keys: &[&str]) -> Json {
+        if let Json::Obj(members) = &mut j {
+            members.retain(|(k, _)| !keys.contains(&k.as_str()));
+        }
+        j
+    }
+
+    #[test]
+    fn a_snapshot_written_before_approval_and_holds_reads_as_approved_and_not_held() {
+        let mut st = rich_state();
+        let mut j = encode_state(&st);
+        if let Some(Json::Arr(items)) = j.get("items").cloned() {
+            let old: Vec<Json> = items.into_iter().map(|i| without(i, &["approved", "held"])).collect();
+            j.set("items", Json::Arr(old));
+        }
+        for item in &mut st.items {
+            item.approved = true;
+            item.held = None;
+        }
+        assert_eq!(decode_state(&j).unwrap(), st);
+    }
+
+    #[test]
+    fn a_requeue_line_written_before_the_attempt_limit_reads_as_no_limit() {
+        let j = without(encode_op(4, &Op::Requeue { id: ItemId(2), max_attempts: 3, at_ms: 9 }), &["max_attempts"]);
+        assert_eq!(decode_op(&j).unwrap(), (4, Op::Requeue { id: ItemId(2), max_attempts: u32::MAX, at_ms: 9 }));
+    }
+
+    #[test]
+    fn the_new_members_are_written_as_words_and_a_bad_one_is_refused_with_its_name() {
+        let j = encode_state(&rich_state());
+        let items = j.get("items").and_then(Json::arr).unwrap();
+        assert_eq!(items[7].get("held").and_then(Json::str), Some("person"));
+        assert_eq!(items[3].get("held").and_then(Json::str), Some("plan"));
+        assert_eq!(items[2].get("approved"), Some(&Json::Bool(false)));
+        assert_eq!(items[16].get("status").and_then(Json::str), Some("skipped"));
+        assert_eq!(items[13].get("status").and_then(Json::str), Some("gave_up"));
+        let mut bad = items[0].clone();
+        bad.set("held", s("boss"));
+        assert_eq!(decode_item(&bad).unwrap_err(), "held \"boss\" is not known");
+        let mut bad = items[0].clone();
+        bad.set("approved", s("yes"));
+        assert_eq!(decode_item(&bad).unwrap_err(), "approved is not true or false");
+        let hold = encode_op(1, &Op::Hold { id: ItemId(1), grade: Grade::Person, at_ms: 2 });
+        assert_eq!(hold.to_string(), r#"{"seq":1,"op":"hold","id":"q1","grade":"person","at_ms":2}"#);
     }
 }

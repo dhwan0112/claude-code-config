@@ -9,12 +9,15 @@ pub fn observe(state: &State, seen: &[Seen], limits: &Limits, now: Ms) -> Vec<Op
     ops_in_id_order(state, seen, now, |item, worker| status_for(item, worker, limits, now))
 }
 
-pub fn recover(state: &State, seen: &[Seen], now: Ms) -> Vec<Op> {
-    ops_in_id_order(state, seen, now, recovered)
+pub fn recover(state: &State, seen: &[Seen], limits: &Limits, now: Ms) -> Vec<Op> {
+    ops_in_id_order(state, seen, now, |item, worker| recovered(item, worker, limits))
 }
 
-fn recovered(item: &Item, worker: &Worker) -> Option<Status> {
+fn recovered(item: &Item, worker: &Worker, limits: &Limits) -> Option<Status> {
     let wanted = match (item.status, worker) {
+        (Status::Starting, Worker::NoRecord) if item.task.is_none() && item.attempts >= limits.max_attempts => {
+            Some(Status::Stopped(Stop::GaveUp))
+        }
         (Status::Starting, Worker::NoRecord) if item.task.is_none() => Some(Status::Ready),
         (Status::Starting, Worker::Gone) => Some(Status::Stopped(Stop::Lost)),
         _ => target(item, worker, false),
@@ -40,7 +43,7 @@ fn unless_same(item: &Item, wanted: Option<Status>) -> Option<Status> {
 
 fn target(item: &Item, worker: &Worker, grace_over: bool) -> Option<Status> {
     match item.status {
-        Status::Pending | Status::Ready | Status::Done | Status::Cancelled => return None,
+        Status::Pending | Status::Ready | Status::Done | Status::Cancelled | Status::Skipped => return None,
         _ => {}
     }
     let stopped = matches!(item.status, Status::Stopped(_));
@@ -94,6 +97,8 @@ mod tests {
             branch: task.then(|| format!("haetty/t{id}")),
             host_used: started.then(|| "local".to_string()),
             why: String::new(),
+            approved: true,
+            held: None,
         }
     }
 
@@ -114,10 +119,7 @@ mod tests {
     }
 
     fn started_statuses() -> Vec<Status> {
-        Status::ALL
-            .into_iter()
-            .filter(|s| !matches!(s, Status::Pending | Status::Ready | Status::Done | Status::Cancelled))
-            .collect()
+        Status::ALL.into_iter().filter(|s| !matches!(s, Status::Pending | Status::Ready) && !s.is_final()).collect()
     }
 
     fn live_statuses() -> Vec<Status> {
@@ -344,7 +346,7 @@ mod tests {
 
     #[test]
     fn final_pending_and_ready_items_never_change() {
-        for status in [Status::Pending, Status::Ready, Status::Done, Status::Cancelled] {
+        for status in [Status::Pending, Status::Ready, Status::Done, Status::Cancelled, Status::Skipped] {
             for accept in [Accept::Auto, Accept::Review] {
                 for task in [true, false] {
                     let it = item(1, status, accept, task);
@@ -355,7 +357,7 @@ mod tests {
                         let state = state_of(vec![it.clone()]);
                         let seen = [seen(1, worker.clone())];
                         assert!(observe(&state, &seen, &limits(), late()).is_empty());
-                        assert!(recover(&state, &seen, late()).is_empty());
+                        assert!(recover(&state, &seen, &limits(), late()).is_empty());
                     }
                 }
             }
@@ -400,7 +402,7 @@ mod tests {
     fn observe_leaves_items_that_are_not_seen_untouched() {
         let state = state_of(vec![started(Status::Running)]);
         assert!(observe(&state, &[], &limits(), late()).is_empty());
-        assert!(recover(&state, &[], late()).is_empty());
+        assert!(recover(&state, &[], &limits(), late()).is_empty());
     }
 
     #[test]
@@ -426,7 +428,7 @@ mod tests {
     fn recover_turns_a_starting_item_without_a_record_back_into_ready() {
         let state = state_of(vec![item(1, Status::Starting, Accept::Auto, false)]);
         assert_eq!(
-            recover(&state, &[seen(1, Worker::NoRecord)], late()),
+            recover(&state, &[seen(1, Worker::NoRecord)], &limits(), late()),
             vec![Op::Observed { id: ItemId(1), status: Status::Ready, at_ms: late() }]
         );
     }
@@ -435,7 +437,7 @@ mod tests {
     fn recover_makes_a_starting_item_whose_recorded_task_has_no_record_lost() {
         let state = state_of(vec![item(1, Status::Starting, Accept::Auto, true)]);
         assert_eq!(
-            recover(&state, &[seen(1, Worker::NoRecord)], late()),
+            recover(&state, &[seen(1, Worker::NoRecord)], &limits(), late()),
             vec![Op::Observed { id: ItemId(1), status: Status::Stopped(Stop::Lost), at_ms: late() }]
         );
     }
@@ -445,7 +447,7 @@ mod tests {
         for task in [true, false] {
             let state = state_of(vec![item(1, Status::Starting, Accept::Auto, task)]);
             assert_eq!(
-                recover(&state, &[seen(1, Worker::Gone)], late()),
+                recover(&state, &[seen(1, Worker::Gone)], &limits(), late()),
                 vec![Op::Observed { id: ItemId(1), status: Status::Stopped(Stop::Lost), at_ms: late() }]
             );
         }
@@ -456,7 +458,7 @@ mod tests {
         let state = state_of(vec![started(Status::Starting)]);
         let worker = Worker::Alive { word: Word::Asks, turns: 0 };
         assert_eq!(
-            recover(&state, &[seen(1, worker)], late()),
+            recover(&state, &[seen(1, worker)], &limits(), late()),
             vec![Op::Observed { id: ItemId(1), status: Status::Waiting(Wait::Asks), at_ms: late() }]
         );
     }
@@ -465,7 +467,7 @@ mod tests {
     fn recover_leaves_a_starting_item_without_a_turn_to_the_next_observe() {
         let state = state_of(vec![started(Status::Starting)]);
         let worker = Worker::Alive { word: Word::NoReport, turns: 0 };
-        assert!(recover(&state, &[seen(1, worker)], Ms::MAX).is_empty());
+        assert!(recover(&state, &[seen(1, worker)], &limits(), Ms::MAX).is_empty());
     }
 
     #[test]
@@ -474,7 +476,7 @@ mod tests {
             for worker in [Worker::NoRecord, Worker::Gone] {
                 let state = state_of(vec![started(status)]);
                 assert_eq!(
-                    recover(&state, &[seen(1, worker)], late()),
+                    recover(&state, &[seen(1, worker)], &limits(), late()),
                     vec![Op::Observed { id: ItemId(1), status: Status::Stopped(Stop::Lost), at_ms: late() }],
                     "{}",
                     status.word()
@@ -496,7 +498,7 @@ mod tests {
                             .into_iter()
                             .collect();
                         let state = state_of(vec![it.clone()]);
-                        assert_eq!(recover(&state, &[seen(1, worker)], late()), want);
+                        assert_eq!(recover(&state, &[seen(1, worker)], &limits(), late()), want);
                     }
                 }
             }
@@ -512,7 +514,7 @@ mod tests {
         ]);
         let seen = [seen(3, Worker::NoRecord), seen(2, Worker::NoRecord), seen(1, Worker::NoRecord)];
         assert_eq!(
-            recover(&state, &seen, late()),
+            recover(&state, &seen, &limits(), late()),
             vec![
                 Op::Observed { id: ItemId(1), status: Status::Ready, at_ms: late() },
                 Op::Observed { id: ItemId(2), status: Status::Stopped(Stop::Lost), at_ms: late() },
@@ -534,16 +536,24 @@ mod tests {
                                 let Op::Observed { status: to, .. } = op else { panic!("{op:?}") };
                                 assert!(!matches!(
                                     to,
-                                    Status::Pending | Status::Ready | Status::Starting | Status::Cancelled
+                                    Status::Pending
+                                        | Status::Ready
+                                        | Status::Starting
+                                        | Status::Cancelled
+                                        | Status::Skipped
+                                        | Status::Stopped(Stop::GaveUp)
                                 ));
                                 if to == Status::Done {
                                     assert_eq!(accept, Accept::Auto);
                                     assert!(matches!(worker, Worker::Alive { word: Word::Verified, .. }));
                                 }
                             }
-                            for op in recover(&state, &seen, now) {
+                            for op in recover(&state, &seen, &limits(), now) {
                                 let Op::Observed { status: to, .. } = op else { panic!("{op:?}") };
-                                assert!(!matches!(to, Status::Pending | Status::Starting | Status::Cancelled));
+                                assert!(!matches!(
+                                    to,
+                                    Status::Pending | Status::Starting | Status::Cancelled | Status::Skipped
+                                ));
                                 if to == Status::Ready {
                                     assert_eq!(status, Status::Starting);
                                     assert_eq!(worker, Worker::NoRecord);
@@ -565,7 +575,8 @@ mod tests {
                 for worker in all_workers() {
                     let seen = [seen(1, worker.clone())];
                     for now in [0, early(), late(), Ms::MAX] {
-                        let ops = [observe(&state, &seen, &limits(), now), recover(&state, &seen, now)].concat();
+                        let ops =
+                            [observe(&state, &seen, &limits(), now), recover(&state, &seen, &limits(), now)].concat();
                         for op in ops {
                             assert!(!matches!(op, Op::Starting { .. } | Op::Requeue { .. }), "{op:?}");
                             let Op::Observed { status: to, .. } = op else { panic!("{op:?}") };
@@ -596,5 +607,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn recover_gives_up_a_start_that_never_happened_at_the_attempt_limit() {
+        for (attempts, want) in
+            [(2, Status::Ready), (3, Status::Stopped(Stop::GaveUp)), (4, Status::Stopped(Stop::GaveUp))]
+        {
+            let mut it = item(1, Status::Starting, Accept::Auto, false);
+            it.attempts = attempts;
+            let state = state_of(vec![it]);
+            assert_eq!(
+                recover(&state, &[seen(1, Worker::NoRecord)], &limits(), late()),
+                vec![Op::Observed { id: ItemId(1), status: want, at_ms: late() }],
+                "{attempts}"
+            );
+        }
+        let mut it = item(1, Status::Starting, Accept::Auto, false);
+        it.attempts = 3;
+        let raised = Limits { max_attempts: 4, ..limits() };
+        assert_eq!(
+            recover(&state_of(vec![it]), &[seen(1, Worker::NoRecord)], &raised, late()),
+            vec![Op::Observed { id: ItemId(1), status: Status::Ready, at_ms: late() }]
+        );
+    }
+
+    #[test]
+    fn a_skipped_item_with_a_live_worker_is_never_observed_again() {
+        let it = item(1, Status::Skipped, Accept::Auto, true);
+        for worker in all_workers() {
+            assert_eq!(status_for(&it, &worker, &limits(), late()), None);
+        }
+        let state = state_of(vec![it]);
+        assert!(observe(&state, &[seen(1, Worker::Gone)], &limits(), late()).is_empty());
+        assert!(recover(&state, &[seen(1, Worker::NoRecord)], &limits(), late()).is_empty());
     }
 }

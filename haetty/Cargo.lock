@@ -779,6 +779,7 @@ dependencies = [
  "haetty-cc",
  "haetty-core",
  "haetty-daemon",
+ "haetty-orch",
  "haetty-proto",
  "haetty-testkit",
  "haetty-update",
@@ -808,7 +809,7 @@ version = "0.13.0"
 
 [[package]]
 name = "haetty-orch"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "haetty-json",
  "haetty-testkit",

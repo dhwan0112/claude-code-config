@@ -86,7 +86,7 @@ Robustness rules (stage S4, 2026-11-06):
 | `haetty-cc` | Claude Code adapter: `--settings` builder, hook and status-line parsing, edit snapshots (milestone 3) |
 | `haetty-gui` (bin `haetty`) | window, renderer, tabs, palette, panels; subcommand dispatch (`gui`, `daemon`, `status`, `hook`, `statusline`, `install-desktop`) |
 | `haetty-headless` | in-process step runner |
-| `haetty-orch` | the orchestration layer's pure part: queue, dependencies, slots, the choice of the next start, the person's decisions, events, the store (stage OQ0, 2026-12-25; design/22; nothing uses it yet) |
+| `haetty-orch` | the orchestration layer's pure part: queue, dependencies, slots, the choice of the next start, the person's decisions, events, the store (stage OQ0, 2026-12-25; design/22); `haetty-gui` uses it for `haetty orch` (stage OQ1) |
 
 Rendering and UI stay in `haetty-gui` until a second consumer needs them
 (the earlier plan had `haetty-render` / `haetty-ui` crates; splitting now
