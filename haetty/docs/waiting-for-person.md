@@ -160,3 +160,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+36. **TV4 (Linux works the Windows PC's sessions): six choices** (2026-12-25, chosen overnight from your list,
+   `design/21-tv4-linux-works-windows-sessions.md` §21.7, record `history/2026-12-25-tv4-prep.md`). Not started.
+   - Needed, each with the recommendation: (1) TS-W and TV4 as two stages (two); (2) a Windows host without an
+     `ssh-host.NAME.shell` line (PowerShell by the peer's OS, a written line wins); (3) an OS mark on the device row
+     (no); (4) a hint for the second Windows user's or a sleeping PC's missing listener (no new text now); (5) Claude
+     Code's observing settings on a daemon-started Windows session (check on the Windows PC first); (6) a posix-shell
+     Windows host (`shell = posix` is enough).
+   - Also: a key in Fleet or the session browser for a new session on a found device (today only the hosts view,
+     `history/2026-12-25-windows-controls-linux.md`); it would need DESIGN §2 text. Recommended: one line in Fleet's
+     hint row with `n`, proposed with its frame when you say yes.
+   - Follows: "권고대로" sets (1)–(6) as recommended; TV4 still waits for TS-W (item 11) and for TV2 on `main`.
