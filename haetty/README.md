@@ -520,9 +520,9 @@ environment variables.
 
 | Set | Written | Opened |
 |---|---|---|
-| `last` | whenever the open tabs change | — |
+| `last` | whenever the open tabs, or a window's place and size, change | — |
 | `previous` | at start, from `last` | automatically at start; palette "Open the previous run's tabs" |
-| `saved` | palette "Save tabs" | palette "Open saved tabs" |
+| `saved` | palette "Save tabs" (every open window) | palette "Open saved tabs" |
 | `closed` | a tab closed on purpose (newest first, 20 at most) | palette "Reopen a closed tab" (one at a time) |
 
 - At start, haetty first takes back the daemon's running sessions that no
@@ -539,7 +539,36 @@ environment variables.
   again.
 - Palette "Detach tab" takes the active tab out of the window and leaves
   its program running; "Attach detached sessions" brings it back (also in
-  another window). Closing the window instead ends its tabs.
+  another window). Closing the window instead ends its tabs, except those
+  another window also shows: they keep running there.
+
+**Several windows.** Each window ("Move tab to new window",
+`haetty handoff --to new-window` while a window is open, or `haetty` started
+while a window is open) has an id (`w1`, `w2`, ...) and keeps its own tabs, split and place in the set:
+`tabs/last/w1.tsv`, `w2.tsv`, ... and `tabs/last/windows.tsv` (position from
+the monitor's top-left, size in cells and pixels, monitor, scale, maximized).
+`tabs/last.tsv` stays the first window's tabs plus a `#windows w1,w2` line, so
+an older haetty opens that window, and `rm tabs/last.tsv` still forgets the
+set.
+
+- The first `haetty` started while none of its windows runs brings back every
+  window of the set with its tabs; a `haetty` started while windows run opens
+  one more window with a new tab (or takes back a window of the set that
+  crashed, lost its daemon or was restarted by an update).
+- A window `haetty handoff --to new-window` opens while no window runs shows
+  only that session and stays outside the set, so the next start still brings
+  back your windows.
+- A window you close while others stay open is not brought back at the next
+  start (its tabs go to "Reopen a closed tab"); windows closed within 5 s of
+  each other (closing them all, logging out) all come back.
+- Position, monitor and maximized are restored on X11 and Windows. A missing
+  monitor puts the window on the primary one, moved and shrunk to fit; on a
+  monitor of another scale the window gets its grid in cells rather than its
+  pixels. `--cols`/`--rows` win over the saved size. On Wayland only the size
+  in cells and the maximized state come back: the compositor places the window.
+- "Save tabs" with several windows open saves all of them; opening such a set
+  opens its first window's tabs in this window and each other window as a new
+  window.
 
 ### Claude Code integration
 

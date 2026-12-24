@@ -70,6 +70,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_windows.rs"]
+mod app_windows;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -353,8 +355,7 @@ impl Tab {
 }
 
 struct PendingStart {
-    previous: Vec<tabsets::SavedTab>,
-    layout: Option<String>,
+    window: tabsets::Start,
     explicit: bool,
     first_hint: Option<String>,
 }
@@ -398,7 +399,6 @@ struct Win {
     update_remains: Option<String>,
     at_once_started: std::collections::HashSet<String>,
     open_asks: std::collections::HashMap<String, (u64, String)>,
-    secondary: bool,
     workers_at: Option<Instant>,
     worker_command: Vec<String>,
     hint: Option<(String, Instant)>,
@@ -504,6 +504,7 @@ struct Win {
     inline: Option<app_inline::Inline>,
     last_click: Option<(Instant, (u16, u16), u8)>,
     sel_middle: bool,
+    windows: app_windows::WinState,
 }
 
 impl App {
@@ -520,13 +521,6 @@ impl App {
     }
 
     fn create(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
-        let scale0 = el.primary_monitor().map_or(1.0, |m| m.scale_factor());
-        let fonts = self.fonts.take().ok_or("fonts already used")?;
-        let mut painter = Painter::new(fonts, self.font_px(scale0));
-        let theme = self.opts.theme.clone();
-        let look = Look { min_contrast: self.opts.config.minimum_contrast, ..Look::of(&theme) };
-        painter.set_look(look);
-        let pad0 = self.padding(scale0);
         #[cfg(windows)]
         let ws = crate::config::WindowSystem::Windows;
         #[cfg(not(windows))]
@@ -535,6 +529,28 @@ impl App {
         } else {
             crate::config::WindowSystem::X11
         };
+        let wanted = std::env::var(crate::coord::WINDOW_ENV).ok().filter(|v| !v.is_empty());
+        std::env::remove_var(crate::coord::WINDOW_ENV);
+        let owner = std::env::var(crate::coord::OWNER_ENV).ok().and_then(|v| v.trim().parse().ok());
+        std::env::remove_var(crate::coord::OWNER_ENV);
+        let ask = tabsets::Ask {
+            wanted: wanted.as_deref(),
+            owner,
+            one_session: std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty()),
+            restore: self.opts.config.restore_tabs,
+        };
+        let decision = tabsets::start(&tabsets::dir(), &ask, std::process::id(), &tabsets::alive);
+        let me = app_windows::me_of(&decision).row.clone();
+        log::info!("window {:?}: {}", me.id, app_windows::role_name(&decision));
+        let mons = app_windows::monitors(el);
+        let place = crate::winplace::place(&me, &mons, ws != crate::config::WindowSystem::Wayland);
+        let scale0 = place.scale.unwrap_or_else(|| el.primary_monitor().map_or(1.0, |m| m.scale_factor()));
+        let fonts = self.fonts.take().ok_or("fonts already used")?;
+        let mut painter = Painter::new(fonts, self.font_px(scale0));
+        let theme = self.opts.theme.clone();
+        let look = Look { min_contrast: self.opts.config.minimum_contrast, ..Look::of(&theme) };
+        painter.set_look(look);
+        let pad0 = self.padding(scale0);
         let deco = self.opts.config.decorations.effective(ws);
         let integrated = deco == Decorations::Integrated;
         log::info!("decorations: {:?} on {ws:?} -> {deco:?}", self.opts.config.decorations);
@@ -548,17 +564,31 @@ impl App {
         };
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let buttons = titlebar::ButtonLayout::none();
-        let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated));
-        let (w, h) = Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance }
-            .window_size(requested_grid.cols, requested_grid.rows);
+        let first = app_windows::first_place(
+            &place,
+            &mons,
+            Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance },
+            self.opts.size_given.then_some((self.opts.cols, self.opts.rows)),
+            (self.opts.cols, self.opts.rows),
+            integrated,
+        );
+        let requested_grid = first.grid;
+        let (w, h) = first.px;
         log::info!(
-            "window: {w}x{h} px asked for a {}x{} grid at scale {scale0}",
+            "window: {w}x{h} px asked for a {}x{} grid at scale {scale0}; at {:?}, maximized {}",
             requested_grid.cols,
-            requested_grid.rows
+            requested_grid.rows,
+            first.at,
+            place.maximized
         );
         let attrs = Window::default_attributes()
             .with_title(haetty_proto::product::display_name())
-            .with_inner_size(PhysicalSize::new(w, h));
+            .with_inner_size(PhysicalSize::new(w, h))
+            .with_maximized(place.maximized);
+        let attrs = match first.at {
+            Some((x, y)) => attrs.with_position(PhysicalPosition::new(x, y)),
+            None => attrs,
+        };
         #[cfg(not(windows))]
         let attrs = attrs.with_window_icon(crate::icon::window_icon());
         #[cfg(windows)]
@@ -651,7 +681,6 @@ impl App {
             update_remains: None,
             at_once_started: Default::default(),
             open_asks: Default::default(),
-            secondary: false,
             workers_at: None,
             worker_command: self.opts.config.worker_words(),
             hint: None,
@@ -755,21 +784,20 @@ impl App {
             inline: None,
             last_click: None,
             sel_middle: false,
+            windows: app_windows::WinState {
+                fit: first.at.and(place.monitor).and_then(|i| mons.get(i)).filter(|_| !place.maximized).map(|m| {
+                    (m.clone(), !self.opts.size_given && matches!(place.size, Some(crate::winplace::Size::Px(..))))
+                }),
+                ..app_windows::WinState::of(&me)
+            },
             pending_start: None,
             pending_since: None,
             requested_grid,
         };
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
-        let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
-        let (previous, layout) = if self.opts.config.restore_tabs && !one_session {
-            tabsets::rotate_last(&tabsets::dir())
-        } else {
-            (vec![], None)
-        };
         let start = PendingStart {
-            previous,
-            layout,
+            window: decision,
             explicit: self.opts.explicit_program,
             first_hint: self.opts.first_hint.take(),
         };
@@ -788,23 +816,27 @@ impl App {
 impl Win {
     fn start_tabs(&mut self, mut p: PendingStart) -> Result<(), String> {
         let live = self.client.list_sessions().unwrap_or_default();
-        if let Some(sid) = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty()) {
-            std::env::remove_var(crate::msgcli::ATTACH_ENV);
-            if let Some(s) = live.iter().find(|s| s.id == sid && s.state == SessionState::Running) {
-                self.secondary = true;
-                self.reattach(s)?;
-                return Ok(());
+        let attach = std::env::var(crate::msgcli::ATTACH_ENV).ok().filter(|s| !s.is_empty());
+        std::env::remove_var(crate::msgcli::ATTACH_ENV);
+        let attach = attach.and_then(|sid| {
+            let s = live.iter().find(|s| s.id == sid && s.state == SessionState::Running).cloned();
+            if s.is_none() {
+                log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
             }
-            log::warn!("{}: session {sid} is not running here", crate::msgcli::ATTACH_ENV);
+            s
+        });
+        let plan = self.start_plan(&p.window, &live);
+        if plan.closes_exited {
+            for s in live.iter().filter(|s| s.attached == 0 && matches!(s.state, SessionState::Exited { .. })) {
+                let _ = self.client.close(&s.id);
+            }
         }
-        for s in live.iter().filter(|s| s.attached == 0 && matches!(s.state, SessionState::Exited { .. })) {
-            let _ = self.client.close(&s.id);
-        }
-        let detached: Vec<SessionInfo> =
-            live.iter().filter(|s| s.attached == 0 && s.state == SessionState::Running).cloned().collect();
-        let missing = tabsets::not_live(&p.previous, &live);
-        self.plan_start(&p.previous, p.layout.as_deref(), &live, &detached);
-        if p.explicit || (detached.is_empty() && missing.is_empty()) {
+        let detached = plan.detached;
+        let mut missing = tabsets::not_live(&plan.tabs, &plan.live);
+        missing.extend(plan.extra);
+        self.plan_start(&plan.tabs, plan.layout.as_deref(), &plan.live, &detached);
+        let attach = attach.filter(|s| !detached.iter().any(|d| d.id == s.id));
+        if p.explicit || (detached.is_empty() && missing.is_empty() && attach.is_none()) {
             self.open_tab(None)?;
         }
         let mut back = 0;
@@ -814,14 +846,19 @@ impl Win {
                 Err(e) => log::warn!("reattach {}: {e}", s.id),
             }
         }
+        if let Some(s) = &attach {
+            if let Err(e) = self.reattach(s) {
+                log::warn!("reattach {}: {e}", s.id);
+            }
+        }
         let reopened = self.open_saved(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
         }
-        if back + reopened > 0 {
-            if !self.planned_now() {
-                self.select(0);
-            }
+        if back + reopened > 0 && !self.planned_now() {
+            self.select(0);
+        }
+        if plan.hints && back + reopened > 0 {
             let mut parts = vec![];
             if back > 0 {
                 parts.push(format!("reattached {back} running session(s)"));
@@ -832,10 +869,15 @@ impl Win {
             self.show_hint(parts.join(", "));
         }
         self.finish_plan();
+        for n in plan.notes {
+            self.show_hint(n);
+        }
         if let Some(h) = p.first_hint.take() {
             self.show_hint(h);
         }
         self.save_last();
+        self.windows.opened = true;
+        self.geometry_changed();
         Ok(())
     }
 
@@ -1325,10 +1367,7 @@ impl Win {
     }
 
     fn saved_tabs(&self) -> Vec<SavedTab> {
-        (0..self.tabs.len())
-            .filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain)
-            .map(|i| self.saved_tab(i))
-            .collect()
+        self.saved_indices().into_iter().map(|i| self.saved_tab(i)).collect()
     }
 
     fn saved_tab(&self, i: usize) -> SavedTab {
@@ -1364,12 +1403,10 @@ impl Win {
     }
 
     fn save_last(&self) {
-        if self.shutting_down || self.daemon_lost || self.secondary {
+        if self.shutting_down || self.daemon_lost {
             return;
         }
-        if let Err(e) = self.save_set("last", &self.saved_tabs()) {
-            log::warn!("tab set last: {e}");
-        }
+        self.save_window();
     }
 
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
@@ -1675,35 +1712,6 @@ impl Win {
                 }
             }
             Err(e) => self.show_hint(format!("task {} made, worker not started: {e}", t.id)),
-        }
-    }
-
-    fn move_tab_to_window(&mut self) {
-        if self.tabs.len() < 2 {
-            self.show_hint("the only tab is already a window of its own".into());
-            return;
-        }
-        let i = self.active;
-        if self.tabs[i].remote.is_some() {
-            self.show_hint("a remote tab cannot move to another window yet".into());
-            return;
-        }
-        let sid = self.tabs[i].session.id.clone();
-        let t = self.tabs.remove(i);
-        self.panes.remove(t.uid);
-        if let Err(e) = self.client.detach(&t.session.id) {
-            log::warn!("detach session {}: {e}", t.session.id);
-        }
-        self.after_removal(i);
-        match crate::coord::open_window(&sid) {
-            Ok(()) => {
-                log::info!("tab {} moved to a new window: session {sid}", i + 1);
-                self.show_hint("tab moved to a new window".into());
-            }
-            Err(e) => {
-                let key = Action::AttachDetached.label();
-                self.show_hint(format!("{e}; the tab is detached: \"{key}\" shows it again"));
-            }
         }
     }
 
@@ -2186,20 +2194,9 @@ impl Win {
                 let n = self.attach_detached();
                 self.show_hint(if n == 0 { "no detached sessions".into() } else { format!("attached {n} session(s)") });
             }
-            Action::SaveTabs => {
-                let tabs = self.saved_tabs();
-                match self.save_set("saved", &tabs) {
-                    Ok(()) => self.show_hint(format!("{} tab(s) saved as \"saved\"", tabs.len())),
-                    Err(e) => self.show_hint(format!("saving tabs failed: {e}")),
-                }
-            }
+            Action::SaveTabs => self.save_tabs(),
             Action::OpenSavedTabs | Action::OpenPreviousTabs => {
-                let name = if a == Action::OpenSavedTabs { "saved" } else { "previous" };
-                let (set, layout) = tabsets::load_with(&tabsets::dir(), name);
-                self.plan_set(&set, layout.as_deref());
-                let n = self.open_saved(&set);
-                self.finish_plan();
-                self.show_hint(format!("{n} tab(s) of \"{name}\" opened"));
+                self.open_set(if a == Action::OpenSavedTabs { tabsets::SAVED } else { tabsets::PREVIOUS })
             }
         }
     }
@@ -3229,6 +3226,7 @@ impl Win {
             self.recompose();
         }
         let relayout = self.settle_relayout(now);
+        let geometry = self.geometry_tick(now);
         let update = self.update_tick(now);
         let sidebar = if self.daemon_lost { None } else { self.sidebar_tick(now) };
         let dock = if self.daemon_lost { None } else { self.dock_tick(now) };
@@ -3238,7 +3236,7 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
+        [hint, relayout, geometry, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
     }
 }
 
@@ -3385,6 +3383,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
         if let Some(code) = win.quit.take() {
+            win.window_quits();
             self.exit_code = code;
             el.exit();
             return;
@@ -3453,6 +3452,7 @@ impl ApplicationHandler<UserEvent> for App {
                             win.client.daemon_pid
                         );
                         win.save_last();
+                        win.mark_ended();
                         win.daemon_lost = true;
                     }
                     win.tabs[i].exited = Some(None);
@@ -3524,7 +3524,11 @@ impl ApplicationHandler<UserEvent> for App {
                 win.gear_away(true);
             }
             WindowEvent::RedrawRequested => win.draw(),
-            WindowEvent::Resized(size) => win.resized(size),
+            WindowEvent::Resized(size) => {
+                win.resized(size);
+                win.geometry_changed();
+            }
+            WindowEvent::Moved(_) => win.geometry_changed(),
             WindowEvent::ScaleFactorChanged { scale_factor, mut inner_size_writer } => {
                 let px = (win.cfg.font_size * 96.0 / 72.0 * scale_factor) as f32;
                 win.renderer.set_font_px(px);
@@ -3546,6 +3550,7 @@ impl ApplicationHandler<UserEvent> for App {
                     win.grid = GridSize::new(0, 0);
                     win.resized(size);
                 }
+                win.geometry_changed();
             }
             WindowEvent::ModifiersChanged(m) => win.mods = m.state(),
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => win.keyboard(&event),
@@ -3713,6 +3718,7 @@ impl ApplicationHandler<UserEvent> for App {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
                 let daemon = win.client.daemon_pid;
+                win.mark_ended();
                 close_window(win, el);
                 self.restart = Some((form, previous, daemon));
             }
@@ -3745,9 +3751,7 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.save_last();
     win.fleet_exit();
     win.shutting_down = true;
-    while !win.tabs.is_empty() {
-        win.close_tab(win.tabs.len() - 1);
-    }
+    win.close_all_tabs();
     el.exit()
 }
 

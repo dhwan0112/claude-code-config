@@ -77,6 +77,7 @@ mod ui;
 mod updatecli;
 mod updater;
 mod wait;
+mod winplace;
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -88,6 +89,7 @@ use winit::event_loop::{ControlFlow, EventLoop};
 pub struct Options {
     pub cols: u16,
     pub rows: u16,
+    pub size_given: bool,
     pub command: CommandSpec,
     pub explicit_program: bool,
     pub from_terminal: bool,
@@ -449,6 +451,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
     let mut o = Options {
         cols: 120,
         rows: 36,
+        size_given: false,
         command,
         default_note,
         explicit_program: false,
@@ -471,8 +474,14 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Options, String>
                 o.config.set("font-family", &v)?;
                 o.settings.push(("font-family".into(), v));
             }
-            "--cols" => o.cols = val("--cols")?.parse().map_err(|_| "bad --cols")?,
-            "--rows" => o.rows = val("--rows")?.parse().map_err(|_| "bad --rows")?,
+            "--cols" => {
+                o.cols = val("--cols")?.parse().map_err(|_| "bad --cols")?;
+                o.size_given = true;
+            }
+            "--rows" => {
+                o.rows = val("--rows")?.parse().map_err(|_| "bad --rows")?;
+                o.size_given = true;
+            }
             "-h" | "--help" => return Err(help::main_help()),
             "--version" | "-V" => return Err(version_line()),
             "--" => {
@@ -1109,6 +1118,9 @@ mod tests {
         assert_eq!(o.config.font_size, 13.0);
         assert_eq!(o.settings, [("font-family".into(), "Iosevka".into()), ("font-size".into(), "13".into())]);
         assert_eq!(o.cols, 100);
+        assert!(o.size_given);
+        assert!(args(&["--rows", "20"]).is_ok_and(|o| o.size_given && o.cols == 120));
+        assert!(args(&["claude"]).is_ok_and(|o| !o.size_given));
         assert_eq!(o.command.program, "claude");
         assert_eq!(o.command.args, vec!["--resume"]);
         let o = args(&["--", "--weird-program", "-x"]).unwrap();

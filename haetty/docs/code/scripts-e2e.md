@@ -538,6 +538,47 @@ The in-app update end to end (stage PU, `DESIGN.md §2.4`, `§3.17`), in an isol
 - Form (b): a single executable replaced in place.
 - The real `~/.local/opt/haetty`, `~/.local/bin/haetty` and the stable haetty processes are compared before and after.
 
+### `scripts/e2e/windows.sh`
+
+```text
+bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh
+```
+
+Several windows that come back as they were (stage MW1, `design/20 §20.5`). Not executable and not in `run-all.sh`
+yet (waiting item 42). One GUI process per window; every process (the restorer's, a moved tab's, a joined one) is
+found through `xdotool search` / `getwindowpid` and the pid column of `tabs/last/windows.tsv`, kept only when
+`/proc/PID/exe` is this build and the process is not the daemon, and stopped by that PID (a zombie of a GUI parent
+counts as gone). Checks read files (`tabs/last.tsv`, `tabs/last/wN.tsv`, `tabs/last/windows.tsv`, `previous.tsv`,
+`closed.tsv`), `haetty status --json` and xdotool, never the log that all windows share; no frame dump is set.
+Tabs are told apart by three profiles (`tabprog one|two|three`, Ctrl+Shift+1..3), so the restorer's matching of
+rows to sessions is unambiguous. A close is the real close request: an inline `python3 -Ic` ctypes helper sends
+`WM_PROTOCOLS`/`WM_DELETE_WINDOW` to the window (and, for case 10, the `_NET_WM_STATE` maximize message to the root
+for `fake-wm.py`; xdotool 3.20160805 has no `windowstate`). Fixtures are written in the MW1 formats (`#windows`,
+13-column window files, the window rows). Cases:
+
+1. Move tab to new window: a second process; `w1.tsv` 2 rows, `w2.tsv` the moved row; `windows.tsv` w1, w2 with
+   the live pids; `last.tsv` has `#windows w1,w2` and only w1's rows; the moved session's grid unchanged. (1a) both
+   GUIs killed, the daemon alive, one start: two windows, each window's `session` column as before, every session
+   attached once, none reopened. (1b) GUIs and daemon stopped: two windows, rows as before, each reopened once,
+   `previous.tsv` with `#windows w1,w2`.
+2. A window started with `HAETTY_ATTACH=S1` joins as w2 (S1 attached 2); its close keeps S1 (attached 1), ends the
+   tab only it showed, marks its row closed; the last window's close is today's and `last.tsv` keeps its tabs.
+3. A row on a missing monitor (`HDMI-9`, 3000,2500, 800x600 px): the window lies inside the screen; after the save
+   at close its row names the Xvfb monitor (compared with `xrandr`'s first connected output when there is one).
+4. X11 round trip: `xdotool windowmove 310 220` and `windowsize 900 600` reach the row; a restart without
+   `--cols/--rows` puts the window there at that size.
+5. RSS (`VmRSS`) and PSS (`smaps_rollup`) of the first window's process and of two moved-tab windows, printed as
+   `INFO memory: …` (no threshold); the third window takes the id w3.
+6. A row saved at scale 2 (100x30 cells, 3000x2000 px) restores 100x30 cells on the scale-1 screen.
+7. An MV1 `last.tsv` (12 columns, a `#layout` split, panes 0 and 1, no folder) loads as w1 with its split; then
+   `last/w1.tsv` and the mirror carry its rows and layout.
+8. A second `haetty` while w1 runs joins as w2 with one fresh tab; `previous.tsv` unchanged; w1's sessions attached
+   once.
+9. Two windows closed within 1 s both come back; w2 closed and w1 6 s later: only w1 comes back, w2's tab is in
+   `closed.tsv` (waiting item 40's recommended rule).
+10. With `fake-wm.py`: maximized is saved (`maximized = 1`) and restored (`_NET_WM_STATE`); skipped with an `INFO`
+    line when `fake-wm.py` does not run.
+
 ### `scripts/e2e/xvfb.sh`
 
 ```text

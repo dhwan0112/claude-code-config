@@ -173,3 +173,26 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+40. **MW1: does a window closed while others stay open come back at the next start?** (2026-12-25, stage MW1, record
+   `history/2026-12-24-mw1.md`, branch `haetty/mw1`).
+   - Seen: MW1 restores every window that crashed, was killed, lost its daemon or restarted for an update. For a window
+     the person closes, design/20 gives no rule.
+   - Needed: no, unless it closed within 5 s of the others (closing all windows, a logout), its tabs going to "Reopen a
+     closed tab" (recommended, built); or every closed window comes back; or only the last one closed.
+   - Follows: the first, nothing; another answer changes `tabsets::restorable` and case 9 of `windows.sh`.
+41. **MW1: closing one tab whose session another window also shows** (2026-12-25, stage MW1, record
+   `history/2026-12-24-mw1.md`).
+   - Seen: closing a window only detaches a session another window still shows (design/20 §20.5). Closing one tab
+     (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
+   - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
+   - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
+42. **MW1: the window test is not executable and not in `run-all.sh`** (2026-12-25, stage MW1, record
+   `history/2026-12-24-mw1.md`).
+   - Seen: as with MV1's item 35, `chmod +x scripts/e2e/windows.sh` was refused by Claude Code's permission check
+     ("Undermining Oversight") for the session; nothing tried another way. The script runs with
+     `bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh` (43 passed, 0 failed on the final code).
+   - Needed: you run these three in `haetty/` of the MW1 worktree: `chmod +x scripts/e2e/windows.sh`,
+     `shellcheck -S warning -x -P SCRIPTDIR scripts/e2e/windows.sh`, and the line `run bash "$here/windows.sh"` right
+     after the `panes.sh` line of `scripts/e2e/run-all.sh`.
+   - Follows: the script and the line are committed together and the full window run before MW1's merge includes it.
+     Until then MW1's commits leave the script out.
