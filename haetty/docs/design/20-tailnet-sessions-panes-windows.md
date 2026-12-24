@@ -553,3 +553,9 @@ asked.
     (a size increase to measure; the Korean Plex face is several MB).
 15. **Q15 Record the approved first step** (two panes, tab sets, one pane when narrow) in a history record with your
     words, so that MV1 starts from a written approval.
+
+## 20.9 TV4: Linux works the Windows PC's sessions (design, not started)
+
+Written as its own file because this one is long:
+[21-tv4-linux-works-windows-sessions.md](21-tv4-linux-works-windows-sessions.md).
+It follows the plan record [history/2026-12-25-tv4-plan.md](../history/2026-12-25-tv4-plan.md); nothing is built.
