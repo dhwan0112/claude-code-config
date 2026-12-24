@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.12.2: two panes in one window
+## After 0.12.2, on `main`, not released: two panes in one window and the Git screen's G3
 
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
 "MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
@@ -18,6 +18,16 @@ change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
   `1/2` or `2/2` at the end of its tab row, and the other pane's programs keep their size.
 - A program gets one resize for each act of yours that changes its area, never on an event. The layout is saved in
   tab sets (a twelfth column and a `#layout` line); a haetty before this opens such a set as one pane.
+
+**New: pull, push, merge, rebase and conflicts on the Git screen** (stage G3, the person 2026-12-24, waiting item
+32).
+- `p` opens a tab that runs `git pull --ff-only`, `P` one that pushes the current branch to its upstream; a branch
+  without an upstream asks `y` first and pushes with `-u`. Nothing is ever forced; a login is git's own in that tab.
+- In the branches column `M` merges the selected branch into the current one and `R` rebases onto it, after `y`. A
+  conflict leaves the merge or rebase open and lists the files in conflict (`x` lists them later): Enter shows a file's
+  conflicts with ours and theirs side by side, `o`/`t` take a side, `b` shows the common base, `a` marks the file
+  resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
+  is never overwritten.
 
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
@@ -59,16 +69,6 @@ turning observing off for a session stops its frames to remote observers at once
 - `b` lists the local branches: Enter switches, `n` creates and switches, `m` renames, `D` deletes a merged branch
   after `y`. `w` lists the worktrees: Enter adds one to the list, `t` opens a tab there, `n` adds a worktree for a new
   branch beside the repository (`NAME-wt/BRANCH`), `D` removes one that has no changes, after `y`.
-
-**New: pull, push, merge, rebase and conflicts on the Git screen** (stage G3, the person 2026-12-24, waiting item
-32).
-- `p` opens a tab that runs `git pull --ff-only`, `P` one that pushes the current branch to its upstream; a branch
-  without an upstream asks `y` first and pushes with `-u`. Nothing is ever forced; a login is git's own in that tab.
-- In the branches column `M` merges the selected branch into the current one and `R` rebases onto it, after `y`. A
-  conflict leaves the merge or rebase open and lists the files in conflict (`x` lists them later): Enter shows a file's
-  conflicts with ours and theirs side by side, `o`/`t` take a side, `b` shows the common base, `a` marks the file
-  resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
-  is never overwritten.
 
 **New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
