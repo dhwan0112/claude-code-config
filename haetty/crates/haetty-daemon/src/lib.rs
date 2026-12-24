@@ -622,6 +622,9 @@ impl Daemon {
             if let Some(r) = self.observed.get_mut(&session).and_then(|v| v.last_mut()) {
                 r.1 = last;
             }
+            for cl in self.clients.values_mut().filter(|cl| cl.role == Role::Observe && cl.via.is_remote()) {
+                cl.subs.remove(&session);
+            }
         }
     }
 

@@ -6,6 +6,12 @@ Protocol 32 as 0.12.1. A changed default that you see (a window's first tab at h
 SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records `docs/history/2026-12-23-windows-home.md`,
 `docs/history/2026-12-23-whome.md`, `docs/history/2026-12-24-g1.md`.
 
+**Fixed: a remote observer saw sessions you had not opened to observers** (stage TV0, the person's Q11 of 2026-12-24;
+design/20 F1). Through `haetty bridge --observe` or `tailnet-listen = observe`, an observer listed such a session only
+by its id but could still attach that id and receive its screen. Now that attach is refused (`not observable`), and
+turning observing off for a session stops its frames to remote observers at once. Local observers (`haetty status
+--screen`) are unchanged. No protocol change.
+
 **New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
 - The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
   their worktrees, of `mcp-task-repos` and of the new file-only setting **`git-repos`** (folders, separated by
