@@ -208,7 +208,7 @@ waitrscr "T=haetty H=$W/rhome" "$RS" && ok "typed keys reach the remote shell; i
 [ "$(lcount)" = "$L0" ] && [ "$(nargs)" = "$A0" ] && ok "no new local session and no ssh was run" || bad "local" "sessions $L0 -> $(lcount), ssh runs $A0 -> $(nargs)"
 waitlog "connected as Control through the tailnet (kramers)" 1 40 "$W/rdaemon.log" && ok "the remote's log names the node that connected" || bad "remote log" "$(grep tailnet $W/rdaemon.log | tail -3)"
 grep -qE '127\.0\.0\.1|someone@example|Someone' $W/rdaemon.log && bad "log" "the remote's log has an address or a login name" || ok "the remote's log has no address and no login name"
-grep -h 'lone.t.ts.net' $W/state/tabs/last.tsv 2> /dev/null | grep -q '127.0.0.2$' && ok "the tab set keeps the tailnet address of the host" || bad "tab set" "$(cat $W/state/tabs/last.tsv 2>&1 | head -3)"
+grep -h 'lone.t.ts.net' $W/state/tabs/last.tsv 2> /dev/null | awk -F '\t' '$11 == "127.0.0.2"' | grep -q . && ok "the tab set keeps the tailnet address of the host" || bad "tab set" "$(cat $W/state/tabs/last.tsv 2>&1 | head -3)"
 shot tsn-1-ts-tab
 
 printf 'stranger\n' > $W/whois
@@ -279,7 +279,7 @@ sleep 1
 shot tsn-4-after-silence
 
 kill $GP; haetty_reap 20 $GP
-grep -h 'viaq.t.ts.net' $W/state/tabs/*.tsv 2> /dev/null | grep -q '127.0.0.7$' && ok "the tab set keeps the way: the tailnet address of viaq" || bad "set" "$(cat $W/state/tabs/*.tsv | head -4)"
+grep -h 'viaq.t.ts.net' $W/state/tabs/*.tsv 2> /dev/null | awk -F '\t' '$11 == "127.0.0.7"' | grep -q . && ok "the tab set keeps the way: the tailnet address of viaq" || bad "set" "$(cat $W/state/tabs/*.tsv | head -4)"
 N2=$(logn "remote lone.t.ts.net: connected over the tailnet") N3=$(logn "remote viaq.t.ts.net: connected over the tailnet")
 RN=$(rcount)
 start
