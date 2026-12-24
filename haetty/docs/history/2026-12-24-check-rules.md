@@ -44,7 +44,19 @@ already matches rule 2); the candidate check everywhere.
 | `tools/stage/stage.sh gate` (new), `finish` | `finish` merged whatever `c.sh` had gated | `gate` runs the gate once on the clean tip and records the pass (`tools/stage/gatemark.sh`, `$HAETTY_WORK/gate-pass/`, keyed by the tip's `haetty/` tree); `finish` refuses a tip without a pass (RULES #22), and for documents committed after a pass runs their checks |
 | `scripts/gate.sh` | — | `stage` added to the list of self-tests (`tools/test-stage.sh`, 36 cases, in a scratch repository with a fake cargo and gate) |
 
-MEASURE
+Measured (kramers, 2026-12-24, both heavy slots shared with other sessions' builds; before = the gate through `c.sh`,
+[2026-12-22-rel12.md](2026-12-22-rel12.md)):
+
+| Commit | Before (whole gate) | After |
+|---|---|---|
+| a documents commit | 747 s | the documents commit of this record: see the merge record of this branch |
+| a code commit on a stage branch (here: scripts, their self-tests and documents) | 477–575 s | `34efb6a` 305 s (light: `test-stage.sh`, the document checks, `haetty-cc` `lessons::` from a cold target); `bfa4c9a` 208 s (light: `test-gate-summary.sh`, `test-stage.sh`; heavy-slot waits included) |
+| the gate, once on a branch's tip | per commit | 1880 s on `34efb6a` (failed one self-test, fixed by `bfa4c9a`), then once more on the final tip |
+| run-all, once before the merge | per merge | 2918 s on `34efb6a`, 0 failing scripts; not repeated for `bfa4c9a`, which changes two shell scripts no e2e script runs |
+
+The first gate on `34efb6a` failed in `test-gate-summary.sh`: its `c.sh` cases use a scratch repository without a
+`haetty/` folder and make its first commit, which the new `c.sh` took for a documents commit. `bfa4c9a` gives a first
+commit and `HAETTY_COMMIT_MODE=gate` the gate.
 
 ## Left as they are (not among the three)
 
