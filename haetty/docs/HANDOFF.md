@@ -81,7 +81,7 @@ Stages:
   - F1: a silent console under heavy load (3 of 320 loaded runs) is open; the inheritance race in item 14's
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
-  - G1: frames `git-list`, `git-log`, `git-commit`, `git-narrow`; a twin of `git.sh`.
+  - G1, GF: frames `git-list`, `git-log`, `git-commit`, `git-narrow`; a twin of `git.sh` (with `f`: `git.exe` from PATH in a tab).
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`

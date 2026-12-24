@@ -3,9 +3,9 @@ use std::path::PathBuf;
 use haetty_cc::gitview::{self, Limits};
 use haetty_proto::query::Collected;
 
-use super::{UserEvent, Win};
+use super::{TabSpec, UserEvent, Win};
 use crate::gitrepos::{self, Source};
-use crate::gitscreen::{Event, GitScreen, Key, Look, What};
+use crate::gitscreen::{Event, GitScreen, Key, Look, What, FETCH_ARGS};
 use crate::keymap::Chord;
 
 impl Win {
@@ -146,6 +146,28 @@ impl Win {
                 self.git_ask_diff(What::Commit(name, c), move || {
                     gitview::commit(&dir, &id, parent.as_deref(), &Limits::default())
                 });
+            }
+            Key::Fetch(top) => {
+                let spec = TabSpec {
+                    program: "git".into(),
+                    args: FETCH_ARGS.iter().map(|a| a.to_string()).collect(),
+                    cwd: Some(top.to_string_lossy().into_owned()),
+                    name: Some(format!("git {}", FETCH_ARGS.join(" "))),
+                    custom: true,
+                    plain: true,
+                    ..TabSpec::default()
+                };
+                match self.open_spec(spec) {
+                    Ok(()) => {
+                        self.git_view = None;
+                        log::info!("git screen: fetch in a new tab in the selected repository; the screen closed");
+                    }
+                    Err(e) => {
+                        if let Some(v) = self.git_view.as_mut() {
+                            v.note = Some(format!("no fetch tab: {e}"));
+                        }
+                    }
+                }
             }
             Key::Tab(top) => {
                 let dir = top.to_string_lossy().into_owned();

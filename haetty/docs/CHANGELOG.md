@@ -13,9 +13,13 @@ SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records 
   worktree under its repository. The right side shows the selected repository's newest 200 commits with their refs.
 - Enter on a commit shows its diff against its first parent, `d` the working tree's diff (the diff view's drawing,
   `v` for the layout, `n`/`p` between files), `t` opens a new tab in the repository, `r` reads again.
-- Read only: the installed `git`, at most four calls at a time and only while the screen is open. No fetch (it needs
-  the network: waiting item 31), no commit, no login; nothing asks git, `gh` or `glab` for a credential (RULES #178,
+- Read only: the installed `git`, at most four calls at a time and only while the screen is open. No fetch on its own
+  (`f` below), no commit, no login; nothing asks git, `gh` or `glab` for a credential (RULES #178,
   checked by a test).
+
+**New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
+- `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
+  screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.
 
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder

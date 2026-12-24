@@ -74,6 +74,23 @@ grep "git screen:" $W/gui.log | grep -qE "alpha|beta|gamma|side|$R" && bad "log"
 [ "$(stat -c %Y.%s $R/alpha/.git/FETCH_HEAD)" = "$FH" ] && ok "no fetch ran (FETCH_HEAD unchanged)" || bad "fetch" "FETCH_HEAD changed"
 [ -z "$(g $R/alpha status --porcelain=v1 --untracked-files=no | grep -v '^ M a.txt$')" ] && [ -z "$(g $R/alpha diff --cached --name-only)" ] && ok "nothing was staged or changed in the repositories" || bad "changed" "$(g $R/alpha status --short)"
 
+git clone -q $R/origin.git $R/other; echo o > $R/other/o.txt; g $R/other add .; g $R/other commit -qm "other 1"; g $R/other push -q origin main
+NEW=$(g $R/other rev-parse HEAD); OLD=$(g $R/alpha rev-parse origin/main)
+pal "Git repositories"
+waitlog "git screen: opened" 3 && waitlog "git screen: 4 read" 4 && ok "opened for the fetch" || bad "reopen 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+key f
+waitlog "git screen: fetch in a new tab in the selected repository; the screen closed" && ok "f: a fetch tab opened, the screen closed" || bad "fetch tab" "$(grep "git screen:" $W/gui.log | tail -2)"
+n=0; until [ "$(g $R/alpha rev-parse origin/main)" = "$NEW" ] || [ $n -gt 40 ]; do n=$((n+1)); sleep 0.25; done
+[ "$(g $R/alpha rev-parse origin/main)" = "$NEW" ] && [ "$NEW" != "$OLD" ] && ok "the tab's git fetch brought origin's new commit into alpha" || bad "fetched" "origin/main $(g $R/alpha rev-parse --short origin/main), want $(g $R/other rev-parse --short HEAD)"
+[ "$(stat -c %Y.%s $R/alpha/.git/FETCH_HEAD)" != "$FH" ] && ok "FETCH_HEAD written by the tab's fetch" || bad "fetch head" "unchanged"
+[ "$(g $R/alpha rev-parse HEAD)" = "$(g $R/alpha rev-parse main)" ] && [ -z "$(g $R/alpha diff --cached --name-only)" ] && g $R/alpha status --porcelain=v1 | grep -q '^ M a.txt$' && ok "fetch only: alpha's branch, index and working tree as they were" || bad "fetch only" "$(g $R/alpha status --short)"
+shot gf-e2e-5-fetch-tab
+pal "Git repositories"
+waitlog "git screen: opened" 4 && waitlog "git screen: 4 read" 5 && ok "opened again after the fetch: read again" || bad "reopen 3" "$(grep "git screen:" $W/gui.log | tail -3)"
+key Escape
+waitlog "git screen: closed" 2 && ok "Esc closes it again" || bad "close 2" "$(grep "git screen:" $W/gui.log | tail -2)"
+grep "git screen:" $W/gui.log | grep -qE "alpha|beta|gamma|side|other|$R" && bad "log 2" "$(grep "git screen:" $W/gui.log | grep -E "alpha|beta|gamma|side|other" | head -2)" || ok "after the fetch too, the git lines name no repository, branch or folder"
+
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL gitrun: $P passed, $F failed"

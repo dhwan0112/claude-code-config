@@ -31,6 +31,7 @@ pub enum Key {
     Commit(PathBuf, Commit),
     Tree(PathBuf),
     Tab(PathBuf),
+    Fetch(PathBuf),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +65,7 @@ pub struct GitScreen {
 }
 
 const LIST_TOP: usize = 3;
+pub const FETCH_ARGS: [&str; 3] = ["fetch", "--all", "--prune"];
 pub const DIFF_KEYS: &str = "j/k · space/b · g/G · n/p file · ]/[ hunk · v layout · esc: back to the list";
 
 fn short(p: &Path) -> String {
@@ -180,8 +182,8 @@ impl GitScreen {
             return "";
         }
         match self.focus {
-            Focus::Repos => "↑↓ repository · Enter: its log · d: working tree · t: new tab there · r: read again · Esc",
-            Focus::Log => "↑↓ commit · Enter: its diff · d: working tree · t: new tab there · ←: repositories · Esc",
+            Focus::Repos => "↑↓ repository · Enter: its log · d: working tree · f: fetch in a tab · t: new tab there · r: read again · Esc",
+            Focus::Log => "↑↓ commit · Enter: its diff · d: working tree · f: fetch in a tab · t: new tab there · ←: repositories · Esc",
         }
     }
 
@@ -246,6 +248,7 @@ impl GitScreen {
             (_, "r", false) => Key::Refresh,
             (_, "d", false) => top.map_or(Key::Stay, Key::Tree),
             (_, "t", false) => top.map_or(Key::Stay, Key::Tab),
+            (_, "f", false) => top.map_or(Key::Stay, Key::Fetch),
             (Focus::Repos, "down" | "j", _) => self.move_repo(1),
             (Focus::Repos, "up" | "k", _) => self.move_repo(-1),
             (Focus::Repos, "pagedown", _) => self.move_repo(page),
@@ -544,6 +547,8 @@ pub(crate) mod tests {
         assert_eq!(v.key("d", false, 120, 30), Key::Tree("/home/p/src/api".into()));
         assert_eq!(v.key("t", false, 120, 30), Key::Tab("/home/p/src/api".into()));
         assert_eq!(v.key("r", false, 120, 30), Key::Refresh);
+        assert_eq!(v.key("f", false, 120, 30), Key::Fetch("/home/p/src/api".into()));
+        assert!(v.keys_line().contains("f: fetch in a tab"));
         assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos);
         v.key("end", false, 120, 30);
@@ -552,6 +557,16 @@ pub(crate) mod tests {
         assert_eq!(v.key("enter", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos, "no log read yet: the focus stays on the repositories");
         assert_eq!(v.key("escape", false, 120, 30), Key::Close);
+        assert!(v.keys_line().contains("f: fetch in a tab"));
+        let empty = GitScreen::new(vec![], vec![], Look { pref: DiffLayoutPref::Auto, split_cols: 120, syntax: false });
+        let mut e = empty;
+        assert_eq!(e.key("f", false, 120, 30), Key::Stay, "no repository: nothing to fetch");
+    }
+
+    #[test]
+    fn fetch_is_git_s_own_fetch_of_every_remote_and_never_forced_or_pushed() {
+        assert_eq!(FETCH_ARGS, ["fetch", "--all", "--prune"]);
+        assert!(!FETCH_ARGS.iter().any(|a| a.contains("force") || *a == "push" || *a == "pull"));
     }
 
     #[test]

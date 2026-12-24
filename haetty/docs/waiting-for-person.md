@@ -104,9 +104,9 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
 31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
    - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
      repositories of tabs, tasks and `git-repos`, read only, no credential.
-   - Needed: (a) fetch, which G1's design included but which needs the network: in the background with prompts off
-     (`GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, "needs a login: fetch in a tab") or only in a visible tab
-     (recommended: in a tab, like pull and push). (b) When G2 to G5 start, each with its own scope (G5 changes the
-     protocol). (c) Where G4's GitLab part is checked (`glab` is not installed on the Windows PC).
-   - Follows: (a) a small stage that adds `f` to the screen; (b) and (c) wait for their stages; until then G1 stays
-     read only.
+   - Answered 2026-12-24 12:52 KST: (a) and (b), "둘 다 권고대로" (fetch in a tab; G2 with design/19's G2 scope;
+     G3 to G5 not in that answer), verbatim in `history/2026-12-24-gf.md`; fetch built in stage GF.
+   - Needed: (c) where G4's GitLab part is checked (`glab` is not installed on the Windows PC). A later message of
+     2026-12-24 answers it (pauli where possible, stopping at any login; not G4's start): it goes into the decision
+     record after G2.
+   - Follows: (c) waits for G4.

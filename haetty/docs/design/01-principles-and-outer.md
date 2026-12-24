@@ -281,12 +281,14 @@ away. Functions stay; what changes is when they are visible.
   selected repository's name and folder over its log, the newest 200 commits (short id, date, subject, refs in
   brackets). Below 72 columns only the focused column shows. Keys: ↑/↓, PageUp/PageDown, Home/End; Enter or → goes to
   the log, Tab switches, ← or Esc goes back to the repositories; Enter on a commit shows its diff against its first
-  parent, `d` the working tree's diff, `t` opens a new tab in the repository and closes the screen, `r` reads again,
-  Esc closes. A diff is the diff view's drawing over the whole screen, its header naming `commit ID`, its last line the
+  parent, `d` the working tree's diff, `t` opens a new tab in the repository and closes the screen, `f` (stage GF, the
+  person 2026-12-24, waiting item 31 (a)) opens a new tab in the repository that runs `git fetch --all --prune` and
+  closes the screen, so any login prompt is git's own in a terminal the person sees, `r` reads again, Esc closes. A diff is the diff view's drawing over the whole screen, its header naming `commit ID`, its last line the
   keys that work there; Esc goes back to the list. Read only: the installed `git` (`status`, `log`, `diff-tree`,
-  `cat-file`), at most four at a time, each with the runner's limits, only while the screen is open; no fetch, no
-  write, no credential (design/19 §19.4). No accent colour, no sound, no pop-up; a window never shown the screen is
-  unchanged, so existing frames are unchanged. Reference frames `git-list`, `git-log`, `git-commit`, `git-narrow`.
+  `cat-file`), at most four at a time, each with the runner's limits, only while the screen is open; the screen itself
+  runs no network command (fetch only in its tab), no write, no credential (design/19 §19.4). No accent colour, no sound, no pop-up; a window never shown the screen is
+  unchanged, so existing frames are unchanged. Reference frames `git-list`, `git-log`, `git-commit`, `git-narrow`
+  (GF changed the keys line of `git-list`, `git-log`, `git-narrow`).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

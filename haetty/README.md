@@ -667,8 +667,9 @@ last list the window got, with `as_of`.
 the `git-repos` setting names, on one screen: each with its branch, how far it is ahead (`↑`) or behind (`↓`) its
 upstream, and its changed and untracked files; a worktree under its repository. The right side shows the selected
 repository's newest 200 commits. Enter goes to the log, Enter on a commit shows its diff, `d` the working tree's
-diff, `t` opens a new tab in the repository, `r` reads again, Esc goes back or closes. It only reads, with the `git`
-you have installed, while it is open: no fetch, no commit, no login.
+diff, `t` opens a new tab in the repository, `f` opens a new tab there that runs `git fetch --all --prune` (any login
+prompt is git's own, in that tab), `r` reads again, Esc goes back or closes. The screen itself only reads, with the
+`git` you have installed, while it is open: no commit, no login.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of
