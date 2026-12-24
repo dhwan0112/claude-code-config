@@ -71,7 +71,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      "never"; it adds `-o` options to haetty's own ssh commands); (3) open an exception, and then the wording of each
      sentence in the review's table and the protected approvals are written first, with the Windows and OTP cases settled.
    - Follows: (1) the item closes; (2) a stage is drafted; (3) a design record first.
-   - A draft for sudo and ssh (2026-12-24, documents only, nothing decided) is at `design/21-keychain.md`, with its questions Q1–Q9; the item stays open.
+   - A draft for sudo and ssh (2026-12-24, documents only, nothing decided) is at `design/22-keychain.md`, with its questions Q1–Q9; the item stays open.
 26. **1.0.0: what it needs** (2026-12-22, your question "1.0.0은 언제가 기준이야").
    - Nothing in the repository set a 1.0.0 criterion. A draft checklist with each item's state at `4095b9a` is in
      `history/2026-12-22-1.0.0-criteria-draft.md` (the four points, Linux and Windows alike, update and rollback,

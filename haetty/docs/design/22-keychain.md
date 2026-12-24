@@ -1,4 +1,4 @@
-# 21. Passwords for sudo and ssh used indirectly (design only, a draft)
+# 22. Passwords for sudo and ssh used indirectly (design only, a draft)
 
 **A draft proposal, nothing decided.** Waiting item 23 stays open, and its three answers are unchanged: (1) keep the rule
 as it stands, (2) the narrower way that stores no secret, (3) open an exception. Nothing here is built, and no stage is
@@ -7,16 +7,16 @@ are not changed by this document.
 
 The draft was asked for in another session's note of 2026-12-24 (waiting 23, "sudo and ssh, documents only"). That note
 also sets two conditions; they are the note's words, not yet the person's, and the person confirms or changes them
-with the decision (§21.10, Q1):
+with the decision (§22.10, Q1):
 
 - C1: every use of a sudo password is confirmed by the person at that moment;
 - C2: Claude (a Claude Code tab, a worker, any agent) never sees the value and never makes it be used on its own.
 
 Written on the Windows PC, branch `windows/2026-12-24-keychain` from `main` `728a741`. Facts about the code are from
 the documents named in each place; no code was read for secrets, no keychain, ssh configuration or key was opened, and
-the operating-system facts in §21.6 were not checked on any machine.
+the operating-system facts in §22.6 were not checked on any machine.
 
-## 21.1 What exists
+## 22.1 What exists
 
 | Part | Today | Where |
 |---|---|---|
@@ -36,44 +36,44 @@ also read, on Windows, another process's memory of the same user. C2 therefore c
 only where the value is in no place a program of that user reaches, or where the operating system or a device asks the
 person at each use.
 
-## 21.2 Threat model
+## 22.2 Threat model
 
 | Who | What it can do | What stops it |
 |---|---|---|
-| Claude Code in a tab, a worker, a tool it runs (same user) | run any command; open haetty's socket with any role and origin; read the user's files and environment; call the keychain's own tools (`secret-tool`, a PowerShell `CredRead`) | nothing in haetty; only a value that is not stored, or a store that asks the person at each use (§21.5) |
-| Such a program, through haetty | send `Write` or `Key` with `Origin::Human`; start `ssh` or `sudo -A` and wait for a helper to answer | per design: no IPC message returns a value, no helper is set in any tab's environment, a fill happens only on a key event of the window (§21.4) — cooperative, like every role |
-| A remote party (bridge, tailnet, MCP, `haetty send`) | send messages through the roles they are given | the role checks: no remote message can start a fill (§21.4) |
-| A wrong guess about the prompt | a password typed into an OTP, a host-key or a passphrase question, or into a program that shows it | an allow-list of prompts, the foreground program and the terminal's echo (§21.7), one fill per prompt |
+| Claude Code in a tab, a worker, a tool it runs (same user) | run any command; open haetty's socket with any role and origin; read the user's files and environment; call the keychain's own tools (`secret-tool`, a PowerShell `CredRead`) | nothing in haetty; only a value that is not stored, or a store that asks the person at each use (§22.5) |
+| Such a program, through haetty | send `Write` or `Key` with `Origin::Human`; start `ssh` or `sudo -A` and wait for a helper to answer | per design: no IPC message returns a value, no helper is set in any tab's environment, a fill happens only on a key event of the window (§22.4) — cooperative, like every role |
+| A remote party (bridge, tailnet, MCP, `haetty send`) | send messages through the roles they are given | the role checks: no remote message can start a fill (§22.4) |
+| A wrong guess about the prompt | a password typed into an OTP, a host-key or a passphrase question, or into a program that shows it | an allow-list of prompts, the foreground program and the terminal's echo (§22.7), one fill per prompt |
 | Another user of the machine | open the socket | the socket's permissions (unchanged) |
-| The person's own mistake (Enter pressed ahead) | confirm a fill that was not looked at | a key that is not Enter, and a key pressed before the confirmation was on screen does not count (§21.8) |
+| The person's own mistake (Enter pressed ahead) | confirm a fill that was not looked at | a key that is not Enter, and a key pressed before the confirmation was on screen does not count (§22.8) |
 
 Out of scope: a program of the same user that reads another process's memory (ptrace on Linux is limited by Yama's
 default to descendants, Windows lets a same-user process read another's memory), a compromised operating system, and a
 keylogger. No design that holds the value in a process of the user is proof against the first one; the designs below
 shorten the time the value is held.
 
-## 21.3 The options for sudo and ssh
+## 22.3 The options for sudo and ssh
 
 Item 23's three answers, mapped onto the two cases. Each cell says what the person does and what C1 and C2 become.
 
 | | (1) keep the rule | (2) store nothing in haetty | (3) open an exception: haetty stores and fills |
 |---|---|---|---|
-| ssh, password host | the person types at the hint line each time; their own `ControlMaster` in `~/.ssh/config` makes it once per host | decision 16 (ii) pulled forward: haetty's own master per host, started by the person in a tab, then reused; C2 holds (nothing stored) | a stored password filled on the person's key at ssh's prompt (§21.4); C2 holds only as "haetty offers no path" (§21.1) |
-| ssh, key with a passphrase | `ssh-agent`, the person's `ssh-add` | the same, plus a confirm-only helper for `ssh-add -c` (§21.5): the agent asks the person in haetty's window at each use and the helper returns yes or no, never a secret | a stored passphrase filled the same way; adds nothing over the agent |
-| ssh, OTP host | the person types each code | the master of (2) keeps one login for the day | never filled (§21.7) |
+| ssh, password host | the person types at the hint line each time; their own `ControlMaster` in `~/.ssh/config` makes it once per host | decision 16 (ii) pulled forward: haetty's own master per host, started by the person in a tab, then reused; C2 holds (nothing stored) | a stored password filled on the person's key at ssh's prompt (§22.4); C2 holds only as "haetty offers no path" (§22.1) |
+| ssh, key with a passphrase | `ssh-agent`, the person's `ssh-add` | the same, plus a confirm-only helper for `ssh-add -c` (§22.5): the agent asks the person in haetty's window at each use and the helper returns yes or no, never a secret | a stored passphrase filled the same way; adds nothing over the agent |
+| ssh, OTP host | the person types each code | the master of (2) keeps one login for the day | never filled (§22.7) |
 | sudo, Linux | the person types; sudo's own timestamp keeps it for a while | a per-use device: `pam_u2f` (a security key's touch) or `pam_fprintd` (a fingerprint), the person's own system settings; haetty changes nothing | a stored password filled on the person's key at sudo's prompt in a shell tab the person started; C1 holds by the key; C2 as in the cell above |
 | sudo, Windows | Windows' own `sudo` asks through UAC on the secure desktop, with no password typed into the terminal | the same: nothing to fill | nothing to fill: the secure desktop is out of reach of programs by design, and haetty does not reach into it |
-| What changes | nothing | haetty's ssh commands get `-o` options (already granted for job reads by decision 16); the helper of §21.5 | the "never" sentences, DESIGN §2, the input rules, `roles.rs` (§21.9) |
+| What changes | nothing | haetty's ssh commands get `-o` options (already granted for job reads by decision 16); the helper of §22.5 | the "never" sentences, DESIGN §2, the input rules, `roles.rs` (§22.9) |
 
-## 21.4 Option (3) in detail: a fill on the person's key
+## 22.4 Option (3) in detail: a fill on the person's key
 
 If the person opens an exception, this is the narrowest form found. It is a proposal for the decision, not a choice.
 
 1. **Store.** One item per kind, host and user (`sudo` on this machine, or `ssh` to `HOST` as `USER`) in the
-   operating system's store (§21.6). Items are added and removed only in the settings panel's own entry field, from the
+   operating system's store (§22.6). Items are added and removed only in the settings panel's own entry field, from the
    person's keys. No CLI command and no IPC message adds, reads or prints a value. `haetty creds` would only list
    the items' names and remove one by name.
-2. **Who reads it.** Only the window process. It reads an item after the person's confirming key (§21.8) and drops it
+2. **Who reads it.** Only the window process. It reads an item after the person's confirming key (§22.8) and drops it
    right after the write. The daemon never keeps a value: it passes one `Write` to one session's terminal, as `Secret`,
    and logs none of it.
 3. **Where it goes.** Only into the terminal of the tab the person is looking at. No `SSH_ASKPASS`, `SUDO_ASKPASS` or
@@ -87,7 +87,7 @@ If the person opens an exception, this is the narrowest form found. It is a prop
      list and the image path);
    - on Linux the terminal's echo is off (sudo and ssh turn it off for a password); on Windows the echo state of a
      ConPTY is not readable from outside, so the image check stands alone (Q7);
-   - the last line matches the allow-list of §21.7;
+   - the last line matches the allow-list of §22.7;
    - for ssh, the host-key question was not on this line: a yes/no question is never answered, and a changed host key
      stops the connection as now.
 5. **Once.** One fill per prompt. If the same program asks again (a wrong or changed password), the line says the stored
@@ -96,7 +96,7 @@ If the person opens an exception, this is the narrowest form found. It is a prop
 6. **Remote tabs.** For a remote tab, the value goes only to the local ssh of the bridge's line. A sudo prompt inside a
    remote tab would carry the value over the bridge to another machine's terminal. That is not in this draft (Q4).
 
-## 21.5 Ways that keep the value out of haetty (option (2) and the person's own settings)
+## 22.5 Ways that keep the value out of haetty (option (2) and the person's own settings)
 
 - **Login once per host** (decision 16 (ii)): the person logs in once in a tab; later bridges and reads reuse the master
   with `-O check` and `BatchMode`, and never log in on their own. This covers password and OTP hosts for a day, and
@@ -112,7 +112,7 @@ If the person opens an exception, this is the narrowest form found. It is a prop
 
 These are the only ways found in which C2 holds as a boundary and not as a promise.
 
-## 21.6 The stores, as design facts
+## 22.6 The stores, as design facts
 
 Not checked on any machine; to be read in each system's documentation before a stage.
 
@@ -127,7 +127,7 @@ Whatever the store, any program of the user can read it unless the store asks th
 Hello wrap above does that, and it exists on Windows only. A platform-only feature needs a counterpart or a written
 fallback on the other platform (CLAUDE.md "Judgement"). On Linux the fallback would be (2).
 
-## 21.7 How the prompt is told
+## 22.7 How the prompt is told
 
 An allow-list, never a deny-list. Anything that does not match is not offered.
 
@@ -136,10 +136,10 @@ An allow-list, never a deny-list. Anything that does not match is not offered.
 | sudo | sudo's default prompt in the English locale, `[sudo] password for USER: `, with `USER` the tab's user | a changed `passprompt`, a translated prompt, `sudo -S` (reads a pipe), any prompt after a refusal |
 | ssh | `USER@HOST's password: `, the keyboard-interactive `(USER@HOST) Password: ` and `Password: `, with `HOST` the tab's host | `Enter passphrase for key …` under option (3) (the agent covers keys; Q6); any line with `code`, `OTP`, `token`, `verification`, `Duo` or another word; every `yes/no` question; any prompt after a refusal |
 
-A program can print a line that looks like a prompt. The checks of §21.4 point 4 (the foreground program, the echo and
+A program can print a line that looks like a prompt. The checks of §22.4 point 4 (the foreground program, the echo and
 the tab) make printing it alone useless. The matcher is a pure function with its own unit tests.
 
-## 21.8 The confirmation at each use
+## 22.8 The confirmation at each use
 
 A DESIGN §2 change, so it needs the person's approval and new reference frames; the text below is a draft.
 
@@ -154,12 +154,12 @@ A DESIGN §2 change, so it needs the person's approval and new reference frames;
   refused · type it`.
 - The remote tab's hint line `HOST: <ssh's question>` (design/01 §2) gains the same choice. That line is protected too.
 
-## 21.9 What an implementation would touch, and the approvals
+## 22.9 What an implementation would touch, and the approvals
 
 | Area | Why | Approval |
 |---|---|---|
 | NORTH-STAR "Conditions that stay", CLAUDE.md "Credentials", STAGES "Never changed", a new RULES row | option (3) stores passwords | the person's explicit exception with its scope, in their own words (all three), before any code |
-| DESIGN §2 (design/01): the reserved line of §21.8, the remote tab's hint line | new text on screen | "DESIGN §2 change, approved", with frames |
+| DESIGN §2 (design/01): the reserved line of §22.8, the remote tab's hint line | new text on screen | "DESIGN §2 change, approved", with frames |
 | The input rules and `Origin::Human` (`roles.rs`) | a fill is a new kind of person's input that is not a key the program sees as typed | the protected-area phrase (RULES #176) |
 | The IPC role checks (`roles.rs`) | the fill's `Write` and its refusals for Observe, Task, Report, a bridge and the tailnet | the same |
 | `tools/protected-paths` | if a new file holds the fill decision | the same |
@@ -169,7 +169,7 @@ A DESIGN §2 change, so it needs the person's approval and new reference frames;
 Option (2) touches less. The `-o` options already granted by decision 16, and the confirm-only helper, need no change
 to any "never" sentence. Its line on the reserved line is a DESIGN §2 change.
 
-## 21.10 What must never be logged, and the tests a stage would need
+## 22.10 What must never be logged, and the tests a stage would need
 
 Never logged or recorded, anywhere (event log, crash text, a `Debug` print, the screen snapshot, `haetty events`, a
 reference frame, a test's output):
@@ -188,7 +188,7 @@ program that turns echo off and prints the prompt) and a test store. Never a rea
 keychain.
 
 - **Unit tests:**
-  - the prompt matcher's allow-list, every row of §21.7 both ways;
+  - the prompt matcher's allow-list, every row of §22.7 both ways;
   - one fill per prompt, and the lock after a refusal;
   - not offered when the foreground program is not the fake sudo or ssh, when echo is on, in a Claude Code tab, in
     a worker's tab, or with no focus;
@@ -199,10 +199,10 @@ keychain.
   fake secrets in logs).
 - **The environment test:** no tab's environment has `SSH_ASKPASS`, `SUDO_ASKPASS` or the helper's path.
 - **A window test per platform:** the fill into the fake program, on its own desktop (Windows `HAETTY_E2E_QUIET=1`), and
-  frames for the lines of §21.8.
+  frames for the lines of §22.8.
 - **Later:** a check by the person with the real store and a real host, one item, removed afterwards.
 
-## 21.11 For the person to decide
+## 22.11 For the person to decide
 
 - Q1. The conditions C1 (sudo confirmed by you at each use) and C2 (Claude never sees or uses the value on its own):
   are they yours, as worded?
@@ -211,7 +211,7 @@ keychain.
   kernel keyring), knowing C2 then holds only as "haetty offers no path"? Or only a store that asks you at each use
   (Windows Hello), with Linux left at (2)?
 - Q4. sudo inside a remote tab (the value would cross the bridge to the other machine): in scope or not?
-- Q5. The confirm-only helper for `ssh-add -c` (§21.5): wanted as a small stage under (2), with its line on the
+- Q5. The confirm-only helper for `ssh-add -c` (§22.5): wanted as a small stage under (2), with its line on the
   reserved line as a DESIGN §2 change?
 - Q6. Key passphrases under (3): left to the agent (as drafted) or filled too?
 - Q7. Windows: the ConPTY echo state cannot be read, so the fill there rests on the foreground image and the prompt.
@@ -220,4 +220,4 @@ keychain.
 - Q9. Windows' own sudo (UAC): left as the operating system's, with nothing filled (as drafted)?
 
 Follows: the answers go into a decision record. (2) can then become a stage of its own. (3) needs the texts and approvals
-of §21.9 written first.
+of §22.9 written first.
