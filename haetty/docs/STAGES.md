@@ -1478,8 +1478,8 @@ Scope
 
 Tests: a regression test through a bridge (`--observe`) and through the tailnet (`tailnet-listen = observe`, the fake
 LocalAPI): a non-observable session is denied and sends no frame; an observable one streams; turning observing off
-stops the frames; a local observer still attaches. Layers 1 and 2, the touched test files, the gate and check-range
-before the merge. The merge waits for G2 on `main`, then the checks run again on the newest `main`.
+stops the frames; a local observer still attaches. Each commit: the hooks and the touched crates' tests. After G2 is on
+`main`: rebase, then once on the tip `stage.sh gate`, `check-range --tip-only` and run-all, then the merge.
 
 ### MV1. Two panes (point 1; the person's Q15, 2026-12-24)
 
