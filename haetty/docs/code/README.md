@@ -24,6 +24,7 @@ A commit that adds a source file, renames one, or changes its usage or contract 
 | [haetty-pty.md](haetty-pty.md) | `crates/haetty-pty`: pseudo-terminals on Unix and ConPTY on Windows |
 | [haetty-testkit.md](haetty-testkit.md) | `crates/haetty-testkit` |
 | [haetty-json.md](haetty-json.md) | `crates/haetty-json`: the JSON reader and writer shared by `haetty-cc` and `haetty-update` |
+| [haetty-orch.md](haetty-orch.md) | `crates/haetty-orch`: the orchestration layer's queue, slots, next-start choice, decisions, events and store |
 | [haetty-update.md](haetty-update.md) | `crates/haetty-update`: releases, manifests, the in-app update |
 | [haetty-vt.md](haetty-vt.md) | `crates/haetty-vt`: haetty's own terminal engine and its generated tables |
 | [haetty-vtdiff.md](haetty-vtdiff.md) | `crates/haetty-vtdiff`: the differential tester against libghostty and the table generators |

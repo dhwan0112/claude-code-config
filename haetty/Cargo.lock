@@ -805,6 +805,14 @@ name = "haetty-json"
 version = "0.12.1"
 
 [[package]]
+name = "haetty-orch"
+version = "0.12.1"
+dependencies = [
+ "haetty-json",
+ "haetty-testkit",
+]
+
+[[package]]
 name = "haetty-proto"
 version = "0.12.1"
 dependencies = [

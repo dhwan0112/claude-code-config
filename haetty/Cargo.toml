@@ -13,6 +13,7 @@ members = [
   "crates/haetty-vt",
   "crates/haetty-vtdiff",
   "crates/haetty-update",
+  "crates/haetty-orch",
 ]
 
 [workspace.package]
