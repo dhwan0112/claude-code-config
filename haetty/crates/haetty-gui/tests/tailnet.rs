@@ -1167,3 +1167,276 @@ fn input_latency_local_socket_tailnet_and_bridge() {
     drop(lanes);
     let _ = bridge_thread;
 }
+
+fn reset(s: TcpStream) {
+    use std::os::fd::AsRawFd;
+    let linger = libc::linger { l_onoff: 1, l_linger: 0 };
+    let size = std::mem::size_of::<libc::linger>() as libc::socklen_t;
+    let set = unsafe {
+        libc::setsockopt(
+            s.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_LINGER,
+            &linger as *const _ as *const libc::c_void,
+            size,
+        )
+    };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    drop(s);
+}
+
+fn attached_to(local: &Client, id: &str) -> u32 {
+    local.list_sessions().unwrap().into_iter().find(|s| s.id == id).map_or(u32::MAX, |s| s.attached)
+}
+
+fn wait_attached(local: &Client, id: &str, n: u32) {
+    haetty_testkit::wait_until(&format!("{n} client(s) attached to {id}"), Duration::from_secs(20), || {
+        attached_to(local, id) == n
+    });
+}
+
+fn take_frames(s: &mut TcpStream, session: &str, want: usize) {
+    let end = Instant::now() + Duration::from_secs(20);
+    let mut got = 0;
+    while got < want {
+        let left = end.checked_duration_since(Instant::now()).filter(|d| !d.is_zero());
+        let left = left.unwrap_or_else(|| panic!("{got} of {want} frame(s) of {session}"));
+        s.set_read_timeout(Some(left)).unwrap();
+        if let Ok(DaemonMsg::Frame(f)) = read_msg::<DaemonMsg>(s) {
+            if f.session == session {
+                got += 1;
+                write_msg(s, &ClientMsg::NextFrame { session: session.into() }).unwrap();
+            }
+        }
+    }
+}
+
+fn shows(session: &haetty_proto::client::RemoteSession, needle: &str) -> bool {
+    session.handle.snapshot().is_some_and(|s| s.text().contains(needle))
+}
+
+fn wait_shows(session: &haetty_proto::client::RemoteSession, needle: &str) {
+    haetty_testkit::wait_until(&format!("{needle:?} on the screen"), Duration::from_secs(20), || {
+        shows(session, needle)
+    });
+}
+
+fn fast_ticking() -> haetty_proto::wire::CreateSpec {
+    spec("sh", &["-c", "i=0; while :; do i=$((i+1)); echo tick$i; sleep 0.02; done"])
+}
+
+fn counts(local: &Client) -> (u32, u32, u32) {
+    let now = local.health().unwrap().now;
+    (now.clients, now.fds.unwrap_or(0), now.threads.unwrap_or(0))
+}
+
+#[test]
+fn a_tailnet_client_that_vanishes_without_a_bye_is_cleaned_up_and_its_session_stays_attachable() {
+    let rig = start(Plan::new("ts-drop-vanish"));
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(ticking()).unwrap();
+    for how in ["closed", "reset"] {
+        let mut s = rig.welcomed("127.0.0.3", Role::Control);
+        write_msg(&mut s, &ClientMsg::Attach { session: id.clone() }).unwrap();
+        take_frames(&mut s, &id, 1);
+        wait_attached(&local, &id, 1);
+        let clients = counts(&local).0;
+        if how == "closed" {
+            drop(s);
+        } else {
+            reset(s);
+        }
+        wait_attached(&local, &id, 0);
+        haetty_testkit::wait_until("the client table", Duration::from_secs(20), || counts(&local).0 == clients - 1);
+        assert!(local.list_sessions().unwrap().iter().any(|i| i.id == id), "{how}: the session is still listed");
+    }
+    let mut again = rig.welcomed("127.0.0.3", Role::Control);
+    write_msg(&mut again, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    take_frames(&mut again, &id, 3);
+    wait_attached(&local, &id, 1);
+    assert!(rig.log().matches(") gone").count() >= 2, "{}", rig.log());
+    assert!(rig.daemon_alive());
+}
+
+#[test]
+fn a_half_open_tailnet_client_is_gone_when_its_write_side_ends_and_the_session_runs_on() {
+    let rig = start(Plan::new("ts-drop-half"));
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(ticking()).unwrap();
+    let mut s = rig.welcomed("127.0.0.3", Role::Control);
+    write_msg(&mut s, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    take_frames(&mut s, &id, 1);
+    wait_attached(&local, &id, 1);
+    s.shutdown(std::net::Shutdown::Write).unwrap();
+    wait_attached(&local, &id, 0);
+    let watcher = local.attach(&id, None).unwrap();
+    wait_shows(&watcher, "tick");
+    drop(s);
+    assert!(local.list_sessions().unwrap().iter().any(|i| i.id == id));
+}
+
+#[test]
+fn a_tailnet_client_that_stops_reading_does_not_stall_the_others_and_leaves_nothing_when_it_goes() {
+    let rig = start(Plan::new("ts-drop-slow"));
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(fast_ticking()).unwrap();
+    let watcher = local.attach(&id, None).unwrap();
+    wait_shows(&watcher, "tick");
+    let before = counts(&local);
+    let mut stuck = rig.welcomed("127.0.0.3", Role::Control);
+    {
+        use std::os::fd::AsRawFd;
+        let small: libc::c_int = 4096;
+        let size = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
+        let set = unsafe {
+            libc::setsockopt(
+                stuck.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_RCVBUF,
+                &small as *const _ as *const libc::c_void,
+                size,
+            )
+        };
+        assert_eq!(set, 0);
+    }
+    write_msg(&mut stuck, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    for _ in 0..200 {
+        write_msg(&mut stuck, &ClientMsg::NextFrame { session: id.clone() }).unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    wait_attached(&local, &id, 2);
+    let t = Instant::now();
+    let third = rig.over("127.0.0.3");
+    assert!(third.list_sessions().unwrap().iter().any(|i| i.id == id));
+    assert!(
+        t.elapsed() < Duration::from_secs(5),
+        "a listing took {:?} beside a client that does not read",
+        t.elapsed()
+    );
+    let seen = watcher.handle.snapshot().unwrap().text();
+    haetty_testkit::wait_until("the watcher goes on", Duration::from_secs(20), || {
+        watcher.handle.snapshot().is_some_and(|s| s.text() != seen)
+    });
+    drop(third);
+    reset(stuck);
+    wait_attached(&local, &id, 1);
+    haetty_testkit::wait_until("no thread or fd left", Duration::from_secs(20), || {
+        let now = counts(&local);
+        now.0 == before.0 && now.1 <= before.1 && now.2 <= before.2
+    });
+}
+
+#[test]
+fn repeated_drops_of_every_kind_leave_no_client_thread_or_descriptor_behind() {
+    let rig = start(Plan::new("ts-drop-repeat"));
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(ticking()).unwrap();
+    let one = |kind: usize| match kind % 5 {
+        0 => {
+            let mut s = rig.welcomed("127.0.0.3", Role::Control);
+            write_msg(&mut s, &ClientMsg::Attach { session: id.clone() }).unwrap();
+            take_frames(&mut s, &id, 1);
+        }
+        1 => {
+            let mut s = rig.welcomed("127.0.0.3", Role::Control);
+            write_msg(&mut s, &ClientMsg::Attach { session: id.clone() }).unwrap();
+            take_frames(&mut s, &id, 1);
+            reset(s);
+        }
+        2 => {
+            let mut s = rig.welcomed("127.0.0.3", Role::Control);
+            write_msg(&mut s, &ClientMsg::Attach { session: id.clone() }).unwrap();
+            take_frames(&mut s, &id, 1);
+            s.shutdown(std::net::Shutdown::Write).unwrap();
+            haetty_testkit::wait_until("the half-closed client gone", Duration::from_secs(20), || {
+                attached_to(&local, &id) == 0
+            });
+        }
+        3 => {
+            let c = rig.over("127.0.0.3");
+            let session = c.attach(&id, None).unwrap();
+            wait_shows(&session, "tick");
+        }
+        _ => drop(rig.welcomed("127.0.0.3", Role::Control)),
+    };
+    for kind in 0..5 {
+        one(kind);
+    }
+    wait_attached(&local, &id, 0);
+    haetty_testkit::wait_until("the client table", Duration::from_secs(20), || counts(&local).0 == 1);
+    let base = counts(&local);
+    for kind in 0..30 {
+        one(kind);
+    }
+    wait_attached(&local, &id, 0);
+    haetty_testkit::wait_until("no thread or fd left", Duration::from_secs(30), || {
+        let now = counts(&local);
+        now.0 == base.0 && now.1 <= base.1 && now.2 <= base.2
+    });
+    assert!(local.list_sessions().unwrap().iter().any(|i| i.id == id));
+}
+
+#[test]
+fn a_permission_question_pending_when_the_control_client_drops_is_still_pending_and_answerable_after_it_returns() {
+    let rig = start(Plan::new("ts-drop-permission"));
+    rig.listening();
+    let (local, id) = fake_claude(&rig);
+    hook(&rig, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
+    hook(&rig, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+    let attention = || local.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap().attention;
+    assert_eq!(attention(), Attention::Ask);
+    let first = rig.over("127.0.0.3");
+    let session = first.attach(&id, None).unwrap();
+    haetty_testkit::wait_until("the question on the mirror", Duration::from_secs(20), || {
+        session.handle.claude().is_some_and(|c| c.attention == Attention::Ask)
+    });
+    drop(session);
+    drop(first);
+    wait_attached(&local, &id, 0);
+    assert_eq!(attention(), Attention::Ask, "a client that left did not answer");
+    let mut raw = rig.welcomed("127.0.0.3", Role::Control);
+    write_msg(&mut raw, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    wait_attached(&local, &id, 1);
+    reset(raw);
+    wait_attached(&local, &id, 0);
+    assert_eq!(attention(), Attention::Ask, "a reset did not answer either");
+    let back = rig.over("127.0.0.3");
+    let again = back.attach(&id, None).unwrap();
+    haetty_testkit::wait_until("the question on the new mirror", Duration::from_secs(20), || {
+        again.handle.claude().is_some_and(|c| c.attention == Attention::Ask)
+    });
+    let mut window = rig.welcomed("127.0.0.3", Role::Control);
+    let write = ClientMsg::Write { session: id.clone(), origin: Origin::Program, bytes: Secret(b"y\r".to_vec()) };
+    assert!(!taken_over(&mut window, write), "a program's input is held after the return too");
+    assert_eq!(attention(), Attention::Ask);
+    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) };
+    assert!(taken_over(&mut window, click), "the person's click is taken");
+    assert_eq!(attention(), Attention::None, "and answers");
+}
+
+#[test]
+fn a_remote_tab_that_returns_attaches_the_same_session_and_its_screen_comes_back() {
+    let rig = start(Plan::new("ts-drop-screen"));
+    rig.listening();
+    let local = rig.local();
+    let id = local.create(spec("sh", &["-c", "echo MARK-42; read x; echo GOT-$x; sleep 60"])).unwrap();
+    let first = rig.over("127.0.0.3");
+    let session = first.attach(&id, None).unwrap();
+    wait_shows(&session, "MARK-42");
+    drop(session);
+    drop(first);
+    wait_attached(&local, &id, 0);
+    let back = rig.over("127.0.0.3");
+    let listed = back.list_sessions().unwrap();
+    assert_eq!(listed.iter().filter(|i| i.id == id).count(), 1, "{listed:?}");
+    let again = back.attach(&id, None).unwrap();
+    wait_shows(&again, "MARK-42");
+    wait_attached(&local, &id, 1);
+    again.handle.write(Origin::Human, b"back\r".to_vec());
+    wait_shows(&again, "GOT-back");
+}
