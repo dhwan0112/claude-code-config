@@ -1117,6 +1117,7 @@ impl Compose<'_> {
                 }
             }
         }
+        let cursor = cursor.filter(|c| (c.x as usize) < cols && (c.y as usize) < rows.saturating_sub(bottom));
         Snapshot {
             cols: self.cols,
             rows: self.rows,
@@ -1205,7 +1206,7 @@ mod tests {
     #[test]
     fn a_tab_reached_through_the_tailnet_has_a_dim_ts_after_its_host() {
         let g = Greys::from(FG, BG);
-        let tab = |ts| TabView {
+        let tab = |ts, view| TabView {
             name: "kim@pauli: ~/src",
             exited: false,
             attention: Attention::None,
@@ -1213,19 +1214,41 @@ mod tests {
             clear: false,
             mail: false,
             console_host: false,
-            host: Some(crate::tsway::host_mark("pauli", ts)),
+            host: Some(crate::tsway::host_mark("pauli", ts, view)),
         };
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
         };
-        let plain = tab_bar(&[tab(false)], 0, 50, g);
-        let marked = tab_bar(&[tab(true)], 0, 50, g);
+        let plain = tab_bar(&[tab(false, false)], 0, 50, g);
+        let marked = tab_bar(&[tab(true, false)], 0, 50, g);
         assert!(text(&plain).contains("kim@pauli: ~/src pauli") && !text(&plain).contains(" ts"), "{:?}", text(&plain));
         assert!(text(&marked).contains("kim@pauli: ~/src pauli ts"), "{:?}", text(&marked));
         let at = text(&marked).find("pauli ts").unwrap() + "pauli ".len();
         let ts: Vec<&Cell> = marked.iter().skip(at).take(2).collect();
         assert_eq!(ts.iter().map(|c| c.text.as_str()).collect::<String>(), "ts");
         assert!(ts.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+    }
+
+    #[test]
+    fn a_view_only_tab_has_a_dim_view_after_ts() {
+        let g = Greys::from(FG, BG);
+        let tab = TabView {
+            name: "~/src",
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some(crate::tsway::host_mark("pauli", true, true)),
+        };
+        let bar = tab_bar(&[tab], 0, 60, g);
+        let text: String = bar.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
+        assert!(text.contains("~/src pauli ts view"), "{text:?}");
+        let at = text.find("ts view").unwrap();
+        let word: Vec<&Cell> = bar.iter().skip(at).take(7).collect();
+        assert_eq!(word.iter().map(|c| c.text.as_str()).collect::<String>(), "ts view");
+        assert!(word.iter().all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
     }
 
     #[test]
@@ -1434,6 +1457,80 @@ mod tests {
         assert_eq!(after.cells, before.cells);
         assert_eq!(after.cursor, before.cursor);
         assert_eq!((s.cols, s.rows), (6, 4));
+    }
+
+    fn shown(session: (u16, u16), window: (u16, u16), cursor: (u16, u16)) -> Snapshot {
+        let mut s = Snapshot { cols: session.0, rows: session.1, default_fg: FG, default_bg: BG, ..Default::default() };
+        s.cells = (0..usize::from(session.0) * usize::from(session.1))
+            .map(|i| Cell { text: char::from(b'a' + (i % 26) as u8).to_string(), ..Default::default() })
+            .collect();
+        s.cursor = Some(Cursor { x: cursor.0, y: cursor.1, shape: haetty_core::CursorShape::Block, blinking: false });
+        Compose {
+            dock: 0,
+            screen: &s,
+            accents: &haetty_core::theme::Theme::base().palette,
+            cols: window.0,
+            rows: window.1,
+            tab_bar: None,
+            status: None,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings: None,
+            gear: None,
+            panes: vec![],
+            sep: None,
+        }
+        .build()
+    }
+
+    #[test]
+    fn a_session_larger_than_the_window_is_clipped_at_the_right_and_bottom() {
+        let out = shown((12, 6), (8, 4), (3, 2));
+        assert_eq!((out.cols, out.rows, out.cells.len()), (8, 4, 32));
+        for y in 0..4usize {
+            for x in 0..8usize {
+                let want = char::from(b'a' + ((y * 12 + x) % 26) as u8).to_string();
+                assert_eq!(out.cells[y * 8 + x].text, want, "{x},{y}");
+                assert!(out.cells[y * 8 + x].flags.0 & CellFlags::HAETTY_UI == 0, "program cell {x},{y}");
+            }
+        }
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((3, 2)), "a cursor inside the window stays");
+    }
+
+    #[test]
+    fn a_cursor_outside_the_clipped_window_is_not_drawn() {
+        assert!(shown((12, 6), (8, 4), (9, 1)).cursor.is_none(), "right of the window");
+        assert!(shown((12, 6), (8, 4), (2, 5)).cursor.is_none(), "below the window");
+        assert!(shown((12, 6), (8, 4), (8, 3)).cursor.is_none(), "the first column outside");
+        assert!(shown((12, 6), (8, 4), (7, 3)).cursor.is_some(), "the last cell inside");
+    }
+
+    #[test]
+    fn a_session_smaller_than_the_window_is_padded_with_blank_cells_at_the_right_and_bottom() {
+        let out = shown((6, 3), (10, 6), (5, 2));
+        assert_eq!((out.cols, out.rows, out.cells.len()), (10, 6, 60));
+        for y in 0..6usize {
+            for x in 0..10usize {
+                let cell = &out.cells[y * 10 + x];
+                if x < 6 && y < 3 {
+                    assert_eq!(cell.text, char::from(b'a' + ((y * 6 + x) % 26) as u8).to_string(), "{x},{y}");
+                } else {
+                    assert!(cell.text.is_empty(), "padding {x},{y} is blank");
+                    assert!(cell.flags.0 & CellFlags::HAETTY_UI != 0, "padding {x},{y} is not the program's");
+                }
+            }
+        }
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((5, 2)));
+    }
+
+    #[test]
+    fn a_session_of_the_windows_size_is_shown_as_it_is() {
+        let out = shown((8, 4), (8, 4), (0, 0));
+        assert_eq!((out.cols, out.rows), (8, 4));
+        assert!(out.cells.iter().all(|c| c.flags.0 & CellFlags::HAETTY_UI == 0));
     }
 
     #[test]

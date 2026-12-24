@@ -31,12 +31,23 @@ pub fn first_ipv4(ips: &[String]) -> Option<Ipv4Addr> {
     ips.iter().find_map(|s| s.parse::<Ipv4Addr>().ok())
 }
 
-pub fn host_mark(host: &str, ts: bool) -> String {
-    if ts {
-        format!("{host} ts")
-    } else {
-        host.to_string()
+pub fn host_mark(host: &str, ts: bool, view: bool) -> String {
+    match (ts, view) {
+        (true, true) => format!("{host} ts view"),
+        (true, false) => format!("{host} ts"),
+        (false, _) => host.to_string(),
     }
+}
+
+pub fn view_hint(host: &str, me: &str) -> String {
+    let me = if me.is_empty() { "THIS" } else { me };
+    let short = crate::hosts::short(host);
+    let name = if short.parse::<std::net::IpAddr>().is_ok() { short } else { short.split('.').next().unwrap_or(short) };
+    format!("view only · on {name}: haetty tailnet allow {me} --input")
+}
+
+pub fn retry_as_view(reason: &str) -> bool {
+    reason == haetty_daemon::tailnet::VIEW_ONLY || reason == haetty_daemon::tailnet::OBSERVE_ONLY
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,13 +57,20 @@ pub enum Failure {
 }
 
 pub fn connect(target: &Target) -> Result<Client, Failure> {
+    match connect_as(target, Role::Control) {
+        Err(Failure::Refused(r)) if retry_as_view(&r) => connect_as(target, Role::View),
+        other => other,
+    }
+}
+
+fn connect_as(target: &Target, role: Role) -> Result<Client, Failure> {
     let addr = SocketAddr::from((target.addr, target.port));
     let tcp = TcpStream::connect_timeout(&addr, CONNECT_WITHIN).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
     let _ = tcp.set_nodelay(true);
     let _ = tcp.set_read_timeout(Some(ANSWER_WITHIN));
     let control = tcp.try_clone().map_err(|e| Failure::NoAnswer(io_words(&e)))?;
     let stream = Stream::tcp(tcp).map_err(|e| Failure::NoAnswer(io_words(&e)))?;
-    match Client::over(stream, Role::Control, "gui") {
+    match Client::over(stream, role, "gui") {
         Ok(client) => {
             let _ = control.set_read_timeout(None);
             Ok(client)
@@ -94,7 +112,7 @@ pub fn stops(reason: &str) -> bool {
     let fixed = ["tagged", "shared", "other user", "not allowed"];
     fixed.contains(&reason)
         || reason.starts_with("remote haetty ")
-        || reason.starts_with("this daemon carries Observe only")
+        || reason.starts_with("this daemon carries Observe and View only")
         || reason.starts_with("Report is not accepted")
 }
 
@@ -202,9 +220,9 @@ mod tests {
         for s in ["tagged", "shared", "other user", "not allowed", "remote haetty 0.7.0 (protocol 24)"] {
             assert!(stops(s), "{s}");
         }
-        assert!(stops("this daemon carries Observe only on the tailnet (tailnet-listen = observe)"));
+        assert!(stops("this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)"));
         assert!(stops("Report is not accepted through the tailnet"));
-        for s in ["whois failed", "own address", "expected Hello", ""] {
+        for s in ["whois failed", "own address", "expected Hello", "view only", ""] {
             assert!(!stops(s), "{s}");
         }
         assert_eq!(text_stops("refused by pauli: not allowed"), Some(true));
@@ -262,8 +280,106 @@ mod tests {
 
     #[test]
     fn the_tab_bar_marks_a_host_reached_through_the_tailnet() {
-        assert_eq!(host_mark("pauli", true), "pauli ts");
-        assert_eq!(host_mark("pauli", false), "pauli");
+        assert_eq!(host_mark("pauli", true, false), "pauli ts");
+        assert_eq!(host_mark("pauli", false, false), "pauli");
+    }
+
+    #[test]
+    fn a_view_only_tab_has_view_after_ts_and_nothing_without_the_tailnet() {
+        assert_eq!(host_mark("pauli", true, true), "pauli ts view");
+        assert_eq!(host_mark("pauli", false, true), "pauli");
+    }
+
+    #[test]
+    fn the_hint_of_a_view_only_tab_names_the_host_and_the_command_to_run_there() {
+        assert_eq!(
+            view_hint("kim@pauli.tail1.ts.net", "winpc"),
+            "view only · on pauli: haetty tailnet allow winpc --input"
+        );
+        assert_eq!(view_hint("pauli", ""), "view only · on pauli: haetty tailnet allow THIS --input");
+    }
+
+    #[test]
+    fn only_view_only_and_the_observe_mode_text_make_the_window_ask_again_as_view() {
+        assert!(retry_as_view("view only"));
+        assert!(retry_as_view(haetty_daemon::tailnet::OBSERVE_ONLY));
+        for r in ["not allowed", "tagged", "other user", "whois failed", "View only", "view only ", ""] {
+            assert!(!retry_as_view(r), "{r:?}");
+        }
+    }
+
+    type Seen = std::sync::Arc<std::sync::Mutex<Vec<Role>>>;
+
+    fn serve(l: std::net::TcpListener, answers: Vec<haetty_proto::DaemonMsg>) -> (Seen, std::thread::JoinHandle<()>) {
+        let seen: Seen = Default::default();
+        let log = seen.clone();
+        let h = std::thread::spawn(move || {
+            for with in answers {
+                let (mut s, _) = l.accept().unwrap();
+                let hello: haetty_proto::ClientMsg = haetty_proto::wire::read_msg(&mut s).unwrap();
+                let haetty_proto::ClientMsg::Hello { role, .. } = hello else { panic!("no Hello") };
+                log.lock().unwrap().push(role);
+                haetty_proto::wire::write_msg(&mut s, &with).unwrap();
+                let mut rest = [0u8; 64];
+                let _ = std::io::Read::read(&mut s, &mut rest);
+            }
+        });
+        (seen, h)
+    }
+
+    fn welcome() -> haetty_proto::DaemonMsg {
+        haetty_proto::DaemonMsg::Welcome { version: haetty_proto::wire::VERSION, daemon_pid: 9 }
+    }
+
+    fn refused(why: &str) -> haetty_proto::DaemonMsg {
+        haetty_proto::DaemonMsg::Refused { reason: why.into() }
+    }
+
+    #[test]
+    fn a_daemon_that_says_view_only_is_asked_again_once_as_view() {
+        let (l, t) = listening();
+        let (seen, h) = serve(l, vec![refused("view only"), welcome()]);
+        let c = connect(&t).expect("welcome as View");
+        assert_eq!((c.role, c.daemon_pid), (Role::View, 9));
+        drop(c);
+        h.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View]);
+    }
+
+    #[test]
+    fn a_daemon_in_observe_mode_is_asked_again_as_view_too() {
+        let (l, t) = listening();
+        let (seen, h) = serve(l, vec![refused(haetty_daemon::tailnet::OBSERVE_ONLY), welcome()]);
+        let c = connect(&t).expect("welcome as View");
+        assert_eq!(c.role, Role::View);
+        drop(c);
+        h.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View]);
+    }
+
+    #[test]
+    fn the_second_ask_is_the_last_and_its_refusal_is_the_answer() {
+        let (l, t) = listening();
+        let (seen, h) = serve(l, vec![refused("view only"), refused("view only")]);
+        assert_eq!(connect(&t).err(), Some(Failure::Refused("view only".into())));
+        h.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [Role::Control, Role::View], "never a third connection");
+    }
+
+    #[test]
+    fn a_daemon_that_welcomes_control_or_refuses_for_another_reason_is_asked_once() {
+        let (l, t) = listening();
+        let (seen, h) = serve(l, vec![welcome()]);
+        let c = connect(&t).expect("welcome as Control");
+        assert_eq!(c.role, Role::Control);
+        drop(c);
+        h.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [Role::Control]);
+        let (l, t) = listening();
+        let (seen, h) = serve(l, vec![refused("not allowed")]);
+        assert_eq!(connect(&t).err(), Some(Failure::Refused("not allowed".into())));
+        h.join().unwrap();
+        assert_eq!(*seen.lock().unwrap(), [Role::Control]);
     }
 
     #[test]

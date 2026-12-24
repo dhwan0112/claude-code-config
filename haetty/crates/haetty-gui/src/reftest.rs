@@ -812,10 +812,25 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
         None,
     ));
-    let (bar, panel, s7) = remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true));
+    let (bar, panel, s7) = remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true, false));
     out.push((
         "remote-tab-ts",
         Compose { tab_bar: Some(bar.clone()), panel: Some(panel.clone()), ..compose(&s7) }.build(),
+        None,
+        None,
+    ));
+    let (view_bar, view_panel, s8) =
+        remote_tab_marked(&theme(), g, COLS, ROWS, &crate::tsway::host_mark("pauli", true, true));
+    out.push((
+        "remote-tab-view",
+        Compose { tab_bar: Some(view_bar.clone()), panel: Some(view_panel.clone()), ..compose(&s8) }.build(),
+        None,
+        None,
+    ));
+    let view_hint = crate::tsway::view_hint("pauli", "winpc");
+    out.push((
+        "remote-tab-view-hint",
+        Compose { tab_bar: Some(view_bar), panel: Some(view_panel), hint: Some(&view_hint), ..compose(&s8) }.build(),
         None,
         None,
     ));

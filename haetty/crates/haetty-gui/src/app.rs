@@ -313,9 +313,14 @@ impl Tab {
         self.name_from(Some(self.snap.as_ref().map_or("", |s| s.title.as_str())))
     }
 
+    fn view_only(&self) -> bool {
+        self.remote.as_ref().is_some_and(|r| r.view)
+    }
+
     fn bar_host(&self) -> Option<String> {
         let h = self.host_label()?;
-        Some(crate::tsway::host_mark(&h, self.remote.as_ref().is_some_and(|r| r.ts)))
+        let ts = self.remote.as_ref().is_some_and(|r| r.ts);
+        Some(crate::tsway::host_mark(&h, ts, self.view_only()))
     }
 
     fn host_label(&self) -> Option<String> {
@@ -1099,6 +1104,18 @@ impl Win {
 
     fn handle(&self) -> &RemoteHandle {
         &self.tab().session.handle
+    }
+
+    fn view_blocks(&mut self, say: bool) -> bool {
+        if !self.tab().view_only() {
+            return false;
+        }
+        if say {
+            let host = self.tab().remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+            let text = crate::tsway::view_hint(&host, &self.last.found.me);
+            self.show_hint(text);
+        }
+        true
     }
 
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
@@ -2055,7 +2072,7 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if self.tab().exited.is_some() || self.sidebar_keys() {
+                    if self.tab().exited.is_some() || self.sidebar_keys() || self.view_blocks(true) {
                     } else if origin == Origin::Program && self.tab().asking() {
                         self.show_hint("not sent: a permission dialog is open or was just answered — type it".into());
                     } else {
@@ -2955,6 +2972,9 @@ impl Win {
         if ev.state == ElementState::Pressed && self.cfg.selection_clear_on_typing && !input::is_modifier(code) {
             self.clear_selection();
         }
+        if self.view_blocks(ev.state == ElementState::Pressed && !input::is_modifier(code)) {
+            return;
+        }
         log_key(&k);
         self.handle().key(Origin::Human, k);
     }
@@ -3181,7 +3201,11 @@ impl Win {
                     p.selected = 0;
                     self.recompose();
                 } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
-                } else if !text.is_empty() && self.tab().exited.is_none() && !self.focused_empty() {
+                } else if !text.is_empty()
+                    && self.tab().exited.is_none()
+                    && !self.focused_empty()
+                    && !self.view_blocks(true)
+                {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
             }
@@ -4223,7 +4247,7 @@ mod tests {
             t.snap = Some(Snapshot { pwd: pwd.into(), ..Default::default() });
             t.place()
         };
-        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false });
+        let far = || Some(Remote { host: "kramers".into(), live: true, known: true, ts: false, view: false });
         assert_eq!(place(far(), "file://kramers/w/proj").as_deref(), Some("/w/proj"));
         assert_eq!(place(far(), "file://kramers/c").as_deref(), Some("/c"));
         assert_eq!(place(far(), "file://kramers/home/u/my%20dir").as_deref(), Some("/home/u/my dir"));
@@ -4247,7 +4271,7 @@ mod tests {
             Tab::new(RemoteSession::unreachable("s1"), spec, GridSize::new(80, 24), false, remote)
         };
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
-        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
+        let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false, view: false });
         assert_eq!(tab(far).task_in(&tasks), None);
     }
 }

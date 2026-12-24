@@ -68,6 +68,7 @@ pub enum Role {
     Observe,
     Report,
     Task,
+    View,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]

@@ -60,6 +60,8 @@ fn standard_fixtures() -> HashMap<String, Fixture> {
     f.insert("127.0.0.10".into(), Fixture::Garbage);
     f.insert("127.0.0.11".into(), whois("stranger", 7, 7, 0, false));
     f.insert("127.0.0.12".into(), whois_id("kramers", "nReAddedKramersCNTRL", 7, 7, 0, false));
+    f.insert("127.0.0.13".into(), whois("viewer", 7, 7, 0, false));
+    f.insert("127.0.0.14".into(), whois("writer", 7, 7, 0, false));
     f
 }
 
@@ -587,7 +589,7 @@ fn tailnet_listen_observe_accepts_observe_only_and_an_observer_sees_a_reduced_li
     let local = rig.local();
     local.create(spec("sh", &["-c", "sleep 30"])).unwrap();
     assert!(!local.list_sessions().unwrap()[0].program.is_empty());
-    assert!(rig.refused_with("127.0.0.3", Role::Control).contains("Observe only"));
+    assert!(rig.refused_with("127.0.0.3", Role::Control).contains("Observe and View only"));
     let mut s = rig.welcomed("127.0.0.3", Role::Observe);
     write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
     let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
@@ -754,4 +756,241 @@ fn a_refused_connection_is_told_why_before_it_is_closed() {
     rig.listening();
     let r = rig.over_or_refused("127.0.0.5");
     assert!(matches!(r, Err(ConnectError::Refused(ref why)) if why == "other user"), "{:?}", r.err());
+}
+
+const RIGHTS: &str =
+    "tailnet-listen = on\ntailnet-allow = viewer=nviewerCNTRL/view, writer=nwriterCNTRL, kramers=nkramersCNTRL/view\n";
+
+fn rights_rig(name: &str) -> Rig {
+    let mut plan = Plan::new(name);
+    plan.config = RIGHTS.into();
+    let rig = start(plan);
+    rig.listening();
+    rig
+}
+
+fn read_shell() -> haetty_proto::wire::CreateSpec {
+    spec("sh", &["-c", "read x; echo GOT-$x; sleep 30"])
+}
+
+fn text_of(c: &Client, id: &str) -> String {
+    let s = c.attach(id, None).unwrap();
+    let _ = s.events.recv_timeout(Duration::from_millis(300));
+    s.handle.snapshot().map(|snap| snap.text()).unwrap_or_default()
+}
+
+#[test]
+fn a_view_entry_gets_a_welcome_as_view_and_view_only_as_control_and_observe() {
+    let rig = rights_rig("ts-view-entry");
+    drop(rig.welcomed("127.0.0.13", Role::View));
+    assert_eq!(rig.refused_with("127.0.0.13", Role::Control), "view only");
+    assert_eq!(rig.refused_with("127.0.0.13", Role::Observe), "view only");
+    rig.wait_log("tailnet: refused (viewer): view only");
+    rig.wait_log("connected as View through the tailnet (viewer)");
+    assert_no_identity_in(&rig);
+}
+
+#[test]
+fn an_input_entry_gets_a_welcome_as_control_and_as_view_and_a_bare_entry_is_input() {
+    let rig = rights_rig("ts-input-entry");
+    drop(rig.welcomed("127.0.0.14", Role::Control));
+    drop(rig.welcomed("127.0.0.14", Role::View));
+    let mut bare = Plan::new("ts-bare-entry");
+    bare.config = "tailnet-listen = on\ntailnet-allow = kramers\n".into();
+    let rig = start(bare);
+    rig.listening();
+    drop(rig.welcomed("127.0.0.3", Role::Control));
+    drop(rig.welcomed("127.0.0.3", Role::View));
+}
+
+#[test]
+fn a_view_entry_is_pinned_like_any_other_and_a_renamed_node_is_not_allowed() {
+    let rig = rights_rig("ts-view-pin");
+    assert_eq!(rig.refused_with("127.0.0.12", Role::View), "not allowed");
+    assert_eq!(rig.refused_with("127.0.0.11", Role::View), "not allowed");
+    drop(rig.welcomed("127.0.0.3", Role::View));
+}
+
+#[test]
+fn a_view_hello_on_the_local_socket_or_through_a_bridge_is_refused() {
+    let rig = start(Plan::new("ts-view-local"));
+    let _ = rig.local();
+    let hello =
+        || ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::View, name: "view".into(), via: Via::Direct };
+    let mut s = match haetty_proto::transport::dial(&rig.ep, Duration::from_secs(2)) {
+        haetty_proto::transport::Dial::Connected(s) => s,
+        _ => panic!("no daemon"),
+    };
+    write_msg(&mut s, &hello()).unwrap();
+    let DaemonMsg::Refused { reason } = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("not refused") };
+    assert_eq!(reason, "View is accepted only through the tailnet");
+    let (input, mut to_bridge) = std::io::pipe().unwrap();
+    let (from_bridge, output) = std::io::pipe().unwrap();
+    let ep = rig.ep.clone();
+    let bridge = std::thread::spawn(move || haetty_proto::bridge::serve(input, output, &ep, false, vec![], false));
+    write_msg(&mut to_bridge, &hello()).unwrap();
+    let mut from_bridge = from_bridge;
+    let DaemonMsg::Refused { reason } = read_msg::<DaemonMsg>(&mut from_bridge).unwrap() else { panic!("not refused") };
+    assert_eq!(reason, "View is accepted only through the tailnet");
+    assert!(matches!(bridge.join().unwrap().unwrap(), haetty_proto::bridge::End::Refused(_)));
+    assert!(matches!(
+        Client::connect(&rig.ep, Role::View, "view"),
+        Err(ConnectError::Refused(ref r)) if r == "View is accepted only through the tailnet"
+    ));
+}
+
+#[test]
+fn a_view_client_lists_every_session_attaches_and_gets_frames_but_its_input_reaches_nothing() {
+    let rig = rights_rig("ts-view-reads");
+    let local = rig.local();
+    let id = local.create(read_shell()).unwrap();
+    let hidden = local.create(ticking()).unwrap();
+    let mut s = rig.welcomed("127.0.0.13", Role::View);
+    write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
+    let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
+    assert_eq!(list.len(), 2);
+    assert!(list.iter().all(|i| !i.program.is_empty() && !i.observable), "every session in full: {list:?}");
+    write_msg(&mut s, &ClientMsg::Attach { session: hidden.clone() }).unwrap();
+    let (frames, other) = frames_within(&mut s, &hidden, Duration::from_secs(3));
+    assert!(frames >= 2, "a session that is not observable streams to a View client: {frames}");
+    assert!(!other.iter().any(|m| matches!(m, DaemonMsg::Denied { .. })), "{other:?}");
+    let before = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    let key = haetty_proto::wire::WireKey {
+        key: 0,
+        action: 1,
+        mods: 0,
+        consumed_mods: 0,
+        text: Some("x".into()),
+        unshifted: None,
+        composing: false,
+    };
+    let grid = haetty_proto::wire::Grid { cols: 30, rows: 5, cell_width: 9, cell_height: 18 };
+    let session = id.clone();
+    let inputs = vec![
+        ClientMsg::Key { session: session.clone(), origin: Origin::Human, key },
+        ClientMsg::Paste { session: session.clone(), origin: Origin::Human, text: Secret("hello\r".into()) },
+        ClientMsg::Write { session: session.clone(), origin: Origin::Human, bytes: Secret(b"hello\r".to_vec()) },
+        ClientMsg::Mouse { session: session.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) },
+        ClientMsg::Wheel { session: session.clone(), origin: Origin::Human, lines: 3, col: 1, row: 1, mods: 0 },
+        ClientMsg::Focus { session: session.clone(), focused: true },
+        ClientMsg::Resize { session: session.clone(), size: grid },
+        ClientMsg::Scroll { session: session.clone(), to: haetty_proto::wire::WireScroll::Top },
+        ClientMsg::SetColorScheme { session: session.clone(), scheme: 1 },
+        ClientMsg::SetObservable { session: session.clone(), on: true },
+        ClientMsg::Create { req: 1, spec: spec("sh", &["-c", "sleep 5"]) },
+        ClientMsg::Close { session: session.clone() },
+        ClientMsg::EndProcess { req: 2, session: session.clone(), origin: Origin::Human, pid: 1, start: 1 },
+        ClientMsg::ReadEvents { cursor: 0, follow: false },
+        ClientMsg::GetScreen { session: session.clone() },
+    ];
+    for m in inputs {
+        let name = format!("{m:?}");
+        assert!(
+            !taken_over(&mut s, m),
+            "{} was taken from a View client",
+            &name[..name.find(' ').unwrap_or(name.len())]
+        );
+    }
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!text_of(&local, &id).contains("GOT-"), "nothing a View client sent reached the shell");
+    let after = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!((after.cols, after.rows), (before.cols, before.rows), "a View client does not resize");
+    assert_eq!(local.list_sessions().unwrap().len(), 2, "no Create, no Close");
+    assert!(!local.list_sessions().unwrap().iter().any(|i| i.observable), "no SetObservable");
+    let log = rig.log();
+    for kind in
+        ["Key", "Paste", "Write", "Mouse", "Wheel", "Focus", "Resize", "Scroll", "SetObservable", "Create", "Close"]
+    {
+        assert!(log.contains(&format!("denied {kind} as View")), "no denial of {kind}:\n{log}");
+    }
+    let typed = local.attach(&id, None).unwrap();
+    typed.handle.write(Origin::Human, b"real\r".to_vec());
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end && !text_of(&local, &id).contains("GOT-real") {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(text_of(&local, &id).contains("GOT-real"), "the session itself takes input from a Control client");
+}
+
+#[test]
+fn a_view_client_made_by_the_library_sends_no_input_and_no_resize() {
+    let rig = rights_rig("ts-view-handle");
+    let local = rig.local();
+    let id = local.create(read_shell()).unwrap();
+    let before = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    let s = rig.dial("127.0.0.13");
+    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    let view = Client::over(Stream::tcp(s).unwrap(), Role::View, "view").unwrap();
+    assert_eq!(view.role, Role::View);
+    let remote = view.attach(&id, None).unwrap();
+    let h = &remote.handle;
+    h.write(Origin::Human, b"hello\r".to_vec());
+    h.paste(Origin::Human, "hello\r");
+    h.key(Origin::Human, haetty_core::KeyInput::press(haetty_core::Key::Unidentified).with_text("x"));
+    h.resize(haetty_core::GridSize { cols: 20, rows: 4, cell_width: 9, cell_height: 18 });
+    h.focus(true);
+    h.scroll(haetty_core::ScrollTo::Top);
+    h.wheel(Origin::Human, 3, 1, 1, haetty_core::Mods::empty());
+    h.set_color_scheme(haetty_core::ColorSchemePref::Light);
+    assert_eq!(view.list_sessions().unwrap().len(), 1, "a round trip after the calls");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!rig.log().contains("denied"), "the handle never sent what the daemon would deny:\n{}", rig.log());
+    let after = local.list_sessions().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    assert_eq!((after.cols, after.rows), (before.cols, before.rows));
+    assert!(!text_of(&local, &id).contains("GOT-"));
+    let snap = remote.handle.snapshot();
+    assert!(
+        snap.is_some_and(|sn| (sn.cols, sn.rows) == (before.cols, before.rows)),
+        "the snapshot is at the session's size"
+    );
+}
+
+#[test]
+fn a_permission_question_is_not_answerable_from_a_view_client() {
+    let rig = rights_rig("ts-view-permission");
+    let (local, id) = fake_claude(&rig);
+    hook(&rig, &id, "UserPromptSubmit", r#"{"session_id":"s"}"#);
+    hook(&rig, &id, "PermissionRequest", r#"{"session_id":"s","tool_name":"Bash"}"#);
+    let attention = || local.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap().attention;
+    assert_eq!(attention(), Attention::Ask);
+    let mut view = rig.welcomed("127.0.0.13", Role::View);
+    write_msg(&mut view, &ClientMsg::Attach { session: id.clone() }).unwrap();
+    let write = |origin| ClientMsg::Write { session: id.clone(), origin, bytes: Secret(b"y\r".to_vec()) };
+    assert!(!taken_over(&mut view, write(Origin::Human)), "the person's own typing from a View client is refused");
+    assert!(!taken_over(&mut view, write(Origin::Program)));
+    let paste = ClientMsg::Paste { session: id.clone(), origin: Origin::Human, text: Secret("y".into()) };
+    assert!(!taken_over(&mut view, paste));
+    let press = MouseInput::at_pixel(MouseAction::Press, Some(MouseButton::Left), 30.0, 40.0);
+    let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) };
+    assert!(!taken_over(&mut view, click));
+    assert!(!taken_over(&mut view, ClientMsg::ClearAttention { session: id.clone() }));
+    assert!(!taken_over(
+        &mut view,
+        ClientMsg::IdeAnswer { session: id.clone(), origin: Origin::Human, id: 1, accept: true }
+    ));
+    assert_eq!(attention(), Attention::Ask, "nothing a View client sent answered the question");
+    let mut window = rig.welcomed("127.0.0.14", Role::Control);
+    let click = ClientMsg::Mouse { session: id.clone(), origin: Origin::Human, mouse: WireMouse::from(&press) };
+    assert!(taken_over(&mut window, click), "a Control client of the person answers");
+    assert_eq!(attention(), Attention::None);
+}
+
+#[test]
+fn the_observe_mode_admits_a_view_client_which_sees_every_session_and_refuses_control_with_the_new_text() {
+    let mut plan = Plan::new("ts-observe-view");
+    plan.config = "tailnet-listen = observe\ntailnet-allow = writer=nwriterCNTRL, viewer=nviewerCNTRL/view\n".into();
+    let rig = start(plan);
+    rig.listening();
+    let local = rig.local();
+    local.create(ticking()).unwrap();
+    assert!(rig.refused_with("127.0.0.14", Role::Control).contains("Observe and View only"));
+    let mut s = rig.welcomed("127.0.0.14", Role::View);
+    write_msg(&mut s, &ClientMsg::ListSessions).unwrap();
+    let DaemonMsg::Sessions(list) = read_msg::<DaemonMsg>(&mut s).unwrap() else { panic!("no list") };
+    assert!(!list[0].program.is_empty() && !list[0].observable, "a View client gets the full row: {:?}", list[0]);
+    drop(rig.welcomed("127.0.0.14", Role::Observe));
+    assert_eq!(rig.refused_with("127.0.0.13", Role::Control), "view only");
+    assert_eq!(rig.refused_with("127.0.0.13", Role::Observe), "view only");
+    drop(rig.welcomed("127.0.0.13", Role::View));
 }

@@ -7,39 +7,40 @@ use haetty_proto::wire::*;
 
 use crate::{answers, held_target, messages, msg_name, starts_clock, ClientId, Daemon, Outgoing, Sub, MAX_ROWS};
 
+pub(crate) fn allowed(m: &ClientMsg, role: Role) -> bool {
+    match (m, role) {
+        (ClientMsg::Hello { .. }, _) => false,
+        (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => true,
+        (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
+        (ClientMsg::Sync, _) => true,
+        (_, Role::Report) => false,
+        (ClientMsg::CreateHeld { .. }, Role::Task) => true,
+        (_, Role::Task) => false,
+        (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
+        (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
+        (
+            ClientMsg::ListSessions
+            | ClientMsg::GetHealth
+            | ClientMsg::GetClaude { .. }
+            | ClientMsg::GetSessionLog { .. }
+            | ClientMsg::GetRows { .. }
+            | ClientMsg::GetPatches { .. }
+            | ClientMsg::Query { .. }
+            | ClientMsg::GetMessages { .. }
+            | ClientMsg::Attach { .. }
+            | ClientMsg::Detach { .. }
+            | ClientMsg::NextFrame { .. },
+            _,
+        ) => true,
+        (_, Role::Observe | Role::View) => false,
+        (_, Role::Control) => true,
+    }
+}
+
 impl Daemon {
     pub(crate) fn message(&mut self, c: ClientId, m: ClientMsg) {
         let Some(role) = self.clients.get(&c).map(|cl| cl.role) else { return };
-        let allowed = match (&m, role) {
-            (ClientMsg::Hello { .. }, _) => false,
-            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, Role::Report) => {
-                true
-            }
-            (ClientMsg::Hook { .. } | ClientMsg::StatusLine { .. } | ClientMsg::ClaudeArgs { .. }, _) => false,
-            (ClientMsg::Sync, _) => true,
-            (_, Role::Report) => false,
-            (ClientMsg::CreateHeld { .. }, Role::Task) => true,
-            (_, Role::Task) => false,
-            (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, Role::Observe) => true,
-            (ClientMsg::ReadEvents { .. } | ClientMsg::GetScreen { .. }, _) => false,
-            (
-                ClientMsg::ListSessions
-                | ClientMsg::GetHealth
-                | ClientMsg::GetClaude { .. }
-                | ClientMsg::GetSessionLog { .. }
-                | ClientMsg::GetRows { .. }
-                | ClientMsg::GetPatches { .. }
-                | ClientMsg::Query { .. }
-                | ClientMsg::GetMessages { .. }
-                | ClientMsg::Attach { .. }
-                | ClientMsg::Detach { .. }
-                | ClientMsg::NextFrame { .. },
-                _,
-            ) => true,
-            (_, Role::Observe) => false,
-            (_, Role::Control) => true,
-        };
-        if !allowed {
+        if !allowed(&m, role) {
             self.denied(c, &format!("{} as {role:?}", msg_name(&m)));
             return;
         }

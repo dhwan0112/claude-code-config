@@ -239,7 +239,7 @@ impl Win {
             self.tabs.iter().map(|t| grid_with(&g, f, self.pane_or_focus(t.uid), t.integrated)).collect();
         for (t, g) in self.tabs.iter_mut().zip(grids) {
             let Some(g) = g else { continue };
-            if t.size != g && t.exited.is_none() {
+            if t.size != g && t.exited.is_none() && !t.view_only() {
                 log::debug!("resize session {} to {}x{}", t.session.id, g.cols, g.rows);
                 t.session.handle.resize(g);
                 t.size = g;
