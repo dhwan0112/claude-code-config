@@ -126,3 +126,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      inside haetty.
    - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
      G2's scope.
+34. **MV1: the pane window test is not executable and not in `run-all.sh`** (2026-12-24, stage MV1, record
+   `history/2026-12-24-mv1.md`).
+   - Seen: `chmod +x scripts/e2e/panes.sh`, `bash -n` and `shellcheck` on it, and the edit that adds
+     `run bash "$here/panes.sh"` after the `dispatch.sh` line of `scripts/e2e/run-all.sh` were refused by Claude
+     Code's permission check ("Undermining Oversight"), first for the subagent that wrote the script, then once for
+     the session. Nothing tried another way. The script itself is written; it runs with `bash scripts/e2e/panes.sh`.
+   - Needed: you run these three in `haetty/` of the MV1 worktree, or allow them for the session:
+     `chmod +x scripts/e2e/panes.sh`, `shellcheck -S warning -x -P SCRIPTDIR scripts/e2e/panes.sh`, and the
+     `run-all.sh` line above.
+   - Follows: the pre-commit hook's mode and shellcheck checks pass for the script, and the full window run before the
+     main merge includes it. Until then MV1's commits leave the script out (it is not committed).

@@ -218,6 +218,9 @@ impl Painter {
                 let t = m.stroke.max(1);
                 cv.fill(Rect::new(rect.x, top + m.cell_h - t, rect.w, t), fg);
             }
+            if f.has(CellFlags::HOLLOW_CURSOR) {
+                cv.frame(rect, m.stroke.max(1), cursor_color);
+            }
         }
 
         if let Some(c) = cursor {
@@ -844,6 +847,8 @@ mod tests {
             link: None,
             settings: None,
             gear: Some(ui::Gear { col: cols as usize - 1, row: rows as usize - 1, text: ui::GEAR, hover: false }),
+            panes: vec![],
+            sep: None,
         }
         .build();
         p.set_look(Look { min_contrast: 4.5, ..Look::of(&t) });
@@ -950,6 +955,28 @@ mod tests {
             }
             assert_eq!(count(&cv, Rect::new(0, 0, m.cell_w, m.cell_h), |px| px == cc), 0);
         }
+    }
+
+    #[test]
+    fn hollow_cursor_flag_draws_a_frame_two_cells_wide_for_a_wide_cell() {
+        let Some(mut p) = painter() else { return };
+        let m = p.metrics();
+        let cc = crate::render::canvas::pack(FG);
+        let mut s = snap(5, 1);
+        set(&mut s, 1, 0, Cell { flags: CellFlags(CellFlags::HOLLOW_CURSOR), ..Default::default() });
+        set(
+            &mut s,
+            3,
+            0,
+            Cell { width: Width::Wide, flags: CellFlags(CellFlags::HOLLOW_CURSOR), ..Default::default() },
+        );
+        set(&mut s, 4, 0, Cell { width: Width::Spacer, ..Default::default() });
+        let cv = render(&mut p, &scene(&s, &[true], true, None));
+        let center = |x: i32, w: i32| cv.get(x * m.cell_w + w * m.cell_w / 2, m.cell_h / 2) == cc;
+        assert!(cv.get(m.cell_w, 0) == cc && cv.get(2 * m.cell_w - 1, m.cell_h - 1) == cc && !center(1, 1));
+        assert!(cv.get(3 * m.cell_w, 0) == cc && cv.get(5 * m.cell_w - 1, m.cell_h - 1) == cc && !center(3, 2));
+        assert_eq!(count(&cv, Rect::new(0, 0, m.cell_w, m.cell_h), |px| px == cc), 0);
+        assert_eq!(count(&cv, Rect::new(2 * m.cell_w, 0, m.cell_w, m.cell_h), |px| px == cc), 0);
     }
 
     #[test]

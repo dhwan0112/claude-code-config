@@ -178,11 +178,15 @@ fn plain_dir(p: &str) -> String {
 }
 
 pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
+    saved.iter().zip(matched(saved, live)).filter(|(_, m)| m.is_none()).map(|(t, _)| t.clone()).collect()
+}
+
+pub fn matched(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<Option<String>> {
     let mut free: Vec<&SessionInfo> = live.iter().filter(|s| s.state == SessionState::Running).collect();
     let mut out = vec![];
     for t in saved {
         if !t.host.is_empty() {
-            out.push(t.clone());
+            out.push(None);
             continue;
         }
         let hit = if !t.claude_session.is_empty() {
@@ -195,12 +199,7 @@ pub fn not_live(saved: &[SavedTab], live: &[SessionInfo]) -> Vec<SavedTab> {
                     && plain_dir(&s.cwd) == plain_dir(&t.cwd)
             })
         };
-        match hit {
-            Some(i) => {
-                free.remove(i);
-            }
-            None => out.push(t.clone()),
-        }
+        out.push(hit.map(|i| free.remove(i).id.clone()));
     }
     out
 }
@@ -380,6 +379,28 @@ mod tests {
             [("claude", "bbb"), ("bash", "")]
         );
         assert_eq!(not_live(&saved, &[]).len(), 4);
+    }
+
+    #[test]
+    fn each_saved_row_names_the_running_session_it_matched_once() {
+        let row = |prog: &str, sid: &str, pane: u8| SavedTab {
+            cwd: "/home".into(),
+            program: prog.into(),
+            claude_session: sid.into(),
+            pane,
+            ..SavedTab::default()
+        };
+        let saved = vec![row("bash", "", 0), row("claude", "aaa", 1), row("bash", "", 1), row("bash", "", 0)];
+        let with_id = |id: &str, s: SessionInfo| SessionInfo { id: id.into(), ..s };
+        let live = vec![
+            with_id("s1", live("bash", &[], "/home", "", true)),
+            with_id("s2", live("claude", &[], "/p", "aaa", true)),
+            with_id("s3", live("bash", &[], "/home", "", true)),
+            with_id("s4", live("bash", &[], "/home", "", false)),
+        ];
+        let m = matched(&saved, &live);
+        assert_eq!(m, [Some("s1".into()), Some("s2".into()), Some("s3".into()), None]);
+        assert_eq!(not_live(&saved, &live), [saved[3].clone()]);
     }
 
     #[test]

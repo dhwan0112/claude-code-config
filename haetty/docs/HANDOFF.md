@@ -31,7 +31,8 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next:** the person's order. G1, GF (fetch) and G2 (staging, commit, graph, branches, worktrees) done 2026-12-24
-  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. After G2 comes PV (TV0 → MV1 → TV1 → TV2 → MW1 → …, [STAGES](STAGES.md) "PV", decided 2026-12-24), then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
+  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. After G2 comes PV (TV0 → MV1 → TV1 → TV2 → MW1 → …, [STAGES](STAGES.md) "PV", decided 2026-12-24), then G3. MV1 (two panes) is built on branch `haetty/mv1`
+  ([record](history/2026-12-24-mv1.md)), merged after TV0; the next PV stage is TV1. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32, 34.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)); each has its record in [history/](history/).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
@@ -79,6 +80,11 @@ Stages:
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1, GF, G2: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`; a twin of `git.sh` (`git.exe` in a tab; staging, commit, CRLF, worktree paths).
+  - MV1: reference frames `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`,
+    `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`,
+    `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`
+    (new); a twin of `panes.sh`; whether Ctrl+Shift+arrows, Ctrl+Shift+Alt+arrows, Ctrl+Shift+\ and Ctrl+Shift+-
+    reach haetty on the person's keyboard with the Korean IME on.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`

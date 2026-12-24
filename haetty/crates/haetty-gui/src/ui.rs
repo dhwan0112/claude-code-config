@@ -195,6 +195,14 @@ pub fn tab_share(cols: usize, n: usize) -> usize {
 }
 
 pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(tabs, active, cols, g, true)
+}
+
+pub fn tab_bar_dim(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Cell> {
+    tab_bar_in(tabs, active, cols, g, false)
+}
+
+fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: bool) -> Vec<Cell> {
     let mut row = vec![blank(g.dim, g.bg); cols];
     if tabs.is_empty() || cols == 0 {
         return row;
@@ -208,7 +216,8 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         let end = (x + share).min(cols);
         let is_active = i == active;
         let bg = g.bg;
-        let fg = if is_active && !t.exited { g.strong } else { g.dim };
+        let fg = if focused && is_active && !t.exited { g.strong } else { g.dim };
+        let bold = focused && is_active;
         for c in &mut row[x..end] {
             *c = blank(fg, bg);
         }
@@ -218,7 +227,7 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
             _ => None,
         };
         let num = format!("{} ", i + 1);
-        let mut cx = put(&mut row[..end], x + 1, &num, fg, bg, is_active);
+        let mut cx = put(&mut row[..end], x + 1, &num, fg, bg, bold);
         if t.observed {
             cx = put(&mut row[..end], cx, "◦ ", g.dim, bg, false);
         }
@@ -235,7 +244,7 @@ pub fn tab_bar(tabs: &[TabView], active: usize, cols: usize, g: Greys) -> Vec<Ce
         let room = end.saturating_sub(cx + 1 + hint.len());
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
         let hw = host.chars().count().min(room.saturating_sub(4));
-        cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, is_active);
+        cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, bold);
         if hw > 0 {
             put(&mut row[..end], cx, &fit(&host, hw), g.dim, bg, false);
         }
@@ -886,6 +895,108 @@ pub struct Compose<'a> {
     pub link: Option<(&'a str, usize, Option<&'a str>)>,
     pub settings: Option<PanelGrid>,
     pub gear: Option<Gear<'a>>,
+    pub panes: Vec<PaneArea<'a>>,
+    pub sep: Option<crate::panes::Sep>,
+}
+
+pub struct PaneArea<'a> {
+    pub rect: crate::panes::Rect,
+    pub bar: Option<Vec<Cell>>,
+    pub more: Option<String>,
+    pub screen: Option<&'a Snapshot>,
+    pub status: Option<Vec<Cell>>,
+    pub focused: bool,
+}
+
+pub fn pane_body(rect: crate::panes::Rect, bar: bool, status: bool) -> crate::panes::Rect {
+    let top = u16::from(bar);
+    let rows = rect.rows.saturating_sub(top + u16::from(status && rect.rows > top));
+    crate::panes::Rect { x: rect.x, y: rect.y + top.min(rect.rows), cols: rect.cols, rows }
+}
+
+pub const EMPTY_PANE: &str = "empty · Ctrl+Shift+T new tab · Ctrl+Shift+X close pane";
+
+impl Compose<'_> {
+    fn draw_panes(&self, grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], g: Greys) -> Option<Cursor> {
+        let mut out = None;
+        let (cols, rows) = (self.cols as usize, self.rows as usize);
+        for p in &self.panes {
+            let (rx, ry) = (p.rect.x as usize, p.rect.y as usize);
+            let (rc, rr) = (p.rect.cols as usize, p.rect.rows as usize);
+            if rc == 0 || rr == 0 || ry >= rows || rx >= cols {
+                continue;
+            }
+            let w = rc.min(cols - rx);
+            let h = rr.min(rows - ry);
+            let top = usize::from(p.bar.is_some());
+            let bottom = usize::from(p.status.is_some() && h > top);
+            if let Some(bar) = &p.bar {
+                for (dst, c) in grid[ry][rx..rx + w].iter_mut().zip(bar) {
+                    *dst = c.clone();
+                }
+                if let Some(more) = &p.more {
+                    let n = width(more);
+                    if n <= w {
+                        put(&mut grid[ry][rx..rx + w], w - n, more, g.dim, g.bg, false);
+                    }
+                }
+            }
+            if let (Some(st), true) = (&p.status, bottom == 1) {
+                for (dst, c) in grid[ry + h - 1][rx..rx + w].iter_mut().zip(st) {
+                    *dst = c.clone();
+                }
+            }
+            let body = h.saturating_sub(top + bottom);
+            let Some(s) = p.screen else {
+                if body > 0 {
+                    let line = &mut grid[ry + top][rx..rx + w];
+                    for c in line.iter_mut() {
+                        *c = blank(g.dim, g.bg);
+                    }
+                    put(line, 0, &fit(EMPTY_PANE, w), g.dim, g.bg, false);
+                }
+                continue;
+            };
+            for y in 0..body.min(s.rows as usize) {
+                let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
+                let at = ry + top + y;
+                for ((dst, c), pg) in grid[at][rx..rx + w].iter_mut().zip(src).zip(program[at][rx..rx + w].iter_mut()) {
+                    *dst = c.clone();
+                    *pg = true;
+                }
+            }
+            let Some(c) = s.cursor else { continue };
+            let (cx, cy) = (c.x as usize, c.y as usize);
+            if cx >= w || cy >= body || cy >= s.rows as usize {
+                continue;
+            }
+            if p.focused {
+                out = Some(Cursor { x: (rx + cx) as u16, y: (ry + top + cy) as u16, ..c });
+            } else {
+                grid[ry + top + cy][rx + cx].flags.0 |= CellFlags::HOLLOW_CURSOR;
+            }
+        }
+        match self.sep {
+            Some(crate::panes::Sep::Col { x, y, rows: n }) => {
+                for yy in y as usize..(y as usize + n as usize).min(rows) {
+                    if let Some(c) = grid[yy].get_mut(x as usize) {
+                        *c = Cell { text: "│".into(), ..blank(g.dim, g.bg) };
+                        program[yy][x as usize] = false;
+                    }
+                }
+            }
+            Some(crate::panes::Sep::Row { x, y, cols: n }) => {
+                if let Some(row) = grid.get_mut(y as usize) {
+                    for xx in x as usize..(x as usize + n as usize).min(cols) {
+                        row[xx] = Cell { text: "─".into(), ..blank(g.dim, g.bg) };
+                        program[y as usize][xx] = false;
+                    }
+                }
+            }
+            None => {}
+        }
+        out
+    }
 }
 
 impl Compose<'_> {
@@ -907,7 +1018,10 @@ impl Compose<'_> {
                 *dst = c.clone();
             }
         }
-        for y in 0..rows.saturating_sub(top + bottom).min(s.rows as usize) {
+        let pane_cursor = if self.panes.is_empty() { None } else { self.draw_panes(&mut grid, &mut program, g) };
+        let rows_to_copy =
+            if self.panes.is_empty() { rows.saturating_sub(top + bottom).min(s.rows as usize) } else { 0 };
+        for y in 0..rows_to_copy {
             let src = &s.cells[y * s.cols as usize..(y + 1) * s.cols as usize];
             for ((dst, c), p) in grid[top + y].iter_mut().zip(src).zip(program[top + y].iter_mut()) {
                 *dst = c.clone();
@@ -924,19 +1038,28 @@ impl Compose<'_> {
                 }
             }
         }
-        let mut cursor = s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c });
+        let mut cursor =
+            if self.panes.is_empty() { s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c }) } else { pane_cursor };
         if let Some(d) = self.diff {
             let pw = self.panel.as_ref().and_then(|p| p.first()).map_or(0, |r| r.len()).min(cols);
             let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { 0 };
-            let mut area_grid: Vec<Vec<Cell>> =
-                grid[top..top + area].iter().map(|r| r[x0..cols - pw].to_vec()).collect();
-            let rect = crate::diffview::Rect { x: 0, y: 0, w: cols - pw - x0, h: area };
+            let (x0, x1, y0, h) = match self.panes.iter().find(|p| p.focused).filter(|_| self.dock == 0) {
+                Some(p) => {
+                    let b = pane_body(p.rect, p.bar.is_some(), p.status.is_some());
+                    let x = (b.x as usize).min(cols);
+                    let y = (b.y as usize).min(rows);
+                    (x, (x + b.cols as usize).min(cols), y, (b.rows as usize).min(rows - y))
+                }
+                None => (x0, cols - pw, top, area),
+            };
+            let mut area_grid: Vec<Vec<Cell>> = grid[y0..y0 + h].iter().map(|r| r[x0..x1].to_vec()).collect();
+            let rect = crate::diffview::Rect { x: 0, y: 0, w: x1 - x0, h };
             d.draw(&mut area_grid, rect, g, d.layout_pref(), d.split_cols());
             for (y, r) in area_grid.into_iter().enumerate() {
-                grid[top + y][x0..cols - pw].clone_from_slice(&r);
-                program[top + y][x0..cols - pw].fill(false);
+                grid[y0 + y][x0..x1].clone_from_slice(&r);
+                program[y0 + y][x0..x1].fill(false);
             }
-            if x0 == 0 {
+            if x0 == 0 || !self.panes.is_empty() {
                 cursor = None;
             }
         }
@@ -1296,6 +1419,8 @@ mod tests {
                 link: None,
                 settings: None,
                 gear: None,
+                panes: vec![],
+                sep: None,
             }
             .build()
         };
@@ -1343,6 +1468,8 @@ mod tests {
             link: None,
             settings: None,
             gear: None,
+            panes: vec![],
+            sep: None,
         }
         .build();
         assert_eq!(out.rows, 3);
@@ -1363,6 +1490,8 @@ mod tests {
             link: None,
             settings: None,
             gear: None,
+            panes: vec![],
+            sep: None,
         }
         .build();
         assert_eq!(plain.cursor.unwrap().y, 1);
@@ -1383,6 +1512,8 @@ mod tests {
             link: None,
             settings: None,
             gear: None,
+            panes: vec![],
+            sep: None,
         }
         .build();
         assert_eq!((with.cells[0].text.as_str(), with.cells[8].text.as_str()), ("x", "S"));
@@ -1390,6 +1521,217 @@ mod tests {
         assert!(!ui(&with.cells[0]) && ui(&with.cells[8]), "screen vs status row");
         assert!(out.cells[..4].iter().all(ui) && !out.cells[4..].iter().any(ui), "tab bar vs screen");
         assert!(plain.cells[5..].iter().filter(|c| ui(c)).count() >= 2 && !ui(&plain.cells[0]), "hint");
+    }
+
+    fn filled(cols: u16, rows: u16, ch: &str, cursor: Option<(u16, u16)>) -> Snapshot {
+        Snapshot {
+            cols,
+            rows,
+            cells: vec![Cell { text: ch.into(), ..Default::default() }; cols as usize * rows as usize],
+            cursor: cursor.map(|(x, y)| Cursor { x, y, shape: haetty_core::CursorShape::Block, blinking: false }),
+            default_fg: FG,
+            default_bg: BG,
+            ..Default::default()
+        }
+    }
+
+    fn pane_bar(label: &str, cols: u16, focused: bool) -> Vec<Cell> {
+        let g = Greys::from(FG, BG);
+        let tv = |name| TabView {
+            name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+        };
+        let tabs = [tv(label), tv("z")];
+        if focused {
+            tab_bar(&tabs, 0, cols as usize, g)
+        } else {
+            tab_bar_dim(&tabs, 0, cols as usize, g)
+        }
+    }
+
+    fn area<'a>(
+        rect: crate::panes::Rect,
+        screen: Option<&'a Snapshot>,
+        bar: Option<Vec<Cell>>,
+        focused: bool,
+    ) -> PaneArea<'a> {
+        PaneArea { rect, bar, more: None, screen, status: None, focused }
+    }
+
+    fn panes_compose<'a>(
+        main: &'a Snapshot,
+        cols: u16,
+        rows: u16,
+        panes: Vec<PaneArea<'a>>,
+        sep: Option<crate::panes::Sep>,
+    ) -> Snapshot {
+        Compose {
+            dock: 0,
+            screen: main,
+            accents: &haetty_core::theme::Theme::base().palette,
+            cols,
+            rows,
+            tab_bar: None,
+            status: None,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings: None,
+            gear: None,
+            panes,
+            sep,
+        }
+        .build()
+    }
+
+    fn at(s: &Snapshot, x: u16, y: u16) -> &Cell {
+        &s.cells[y as usize * s.cols as usize + x as usize]
+    }
+
+    #[test]
+    fn side_by_side_panes_sit_at_their_origins_with_a_separator_and_one_hollow_cursor() {
+        use crate::panes::{Rect, Sep};
+        let (l, r) = (filled(10, 5, "L", Some((2, 1))), filled(10, 5, "R", Some((3, 2))));
+        let panes = vec![
+            area(Rect { x: 0, y: 0, cols: 10, rows: 6 }, Some(&l), Some(pane_bar("a", 10, true)), true),
+            area(Rect { x: 11, y: 0, cols: 10, rows: 6 }, Some(&r), Some(pane_bar("b", 10, false)), false),
+        ];
+        let out = panes_compose(&l, 21, 6, panes, Some(Sep::Col { x: 10, y: 0, rows: 6 }));
+        assert_eq!((at(&out, 0, 1).text.as_str(), at(&out, 9, 5).text.as_str()), ("L", "L"));
+        assert_eq!((at(&out, 11, 1).text.as_str(), at(&out, 20, 5).text.as_str()), ("R", "R"));
+        for y in 0..6 {
+            let c = at(&out, 10, y);
+            assert_eq!((c.text.as_str(), c.fg), ("│", Some(Greys::from(FG, BG).dim)));
+            assert!(c.flags.has(CellFlags::HAETTY_UI));
+        }
+        assert!(!at(&out, 0, 1).flags.has(CellFlags::HAETTY_UI) && !at(&out, 11, 1).flags.has(CellFlags::HAETTY_UI));
+        let c = out.cursor.expect("focused cursor");
+        assert_eq!((c.x, c.y), (2, 2));
+        let hollow: Vec<(u16, u16)> = (0..6)
+            .flat_map(|y| (0..21).map(move |x| (x, y)))
+            .filter(|&(x, y)| at(&out, x, y).flags.has(CellFlags::HOLLOW_CURSOR))
+            .collect();
+        assert_eq!(hollow, vec![(14, 3)]);
+        assert!(text(&out.cells[..10]).starts_with(" 1 a"));
+        assert!(text(&out.cells[11..21]).starts_with(" 1 b"));
+    }
+
+    #[test]
+    fn a_focused_right_pane_translates_its_cursor_and_hollows_the_left_one() {
+        use crate::panes::{Rect, Sep};
+        let (l, r) = (filled(10, 5, "L", Some((0, 0))), filled(10, 5, "R", Some((3, 2))));
+        let panes = vec![
+            area(Rect { x: 0, y: 0, cols: 10, rows: 6 }, Some(&l), Some(pane_bar("a", 10, false)), false),
+            area(Rect { x: 11, y: 0, cols: 10, rows: 6 }, Some(&r), Some(pane_bar("b", 10, true)), true),
+        ];
+        let out = panes_compose(&r, 21, 6, panes, Some(Sep::Col { x: 10, y: 0, rows: 6 }));
+        let c = out.cursor.expect("focused cursor");
+        assert_eq!((c.x, c.y), (14, 3));
+        assert!(at(&out, 0, 1).flags.has(CellFlags::HOLLOW_CURSOR));
+        assert_eq!(
+            (at(&out, 14, 3).flags.0 & CellFlags::HOLLOW_CURSOR, at(&out, 0, 0).flags.0 & CellFlags::HOLLOW_CURSOR),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn stacked_panes_sit_at_their_origins_with_a_row_separator() {
+        use crate::panes::{Rect, Sep};
+        let (t, b) = (filled(8, 3, "T", Some((1, 1))), filled(8, 3, "B", Some((4, 0))));
+        let panes = vec![
+            area(Rect { x: 0, y: 0, cols: 8, rows: 4 }, Some(&t), Some(pane_bar("a", 8, true)), true),
+            area(Rect { x: 0, y: 5, cols: 8, rows: 4 }, Some(&b), Some(pane_bar("b", 8, false)), false),
+        ];
+        let out = panes_compose(&t, 8, 9, panes, Some(Sep::Row { x: 0, y: 4, cols: 8 }));
+        assert_eq!((at(&out, 0, 1).text.as_str(), at(&out, 7, 3).text.as_str()), ("T", "T"));
+        assert_eq!((at(&out, 0, 6).text.as_str(), at(&out, 7, 8).text.as_str()), ("B", "B"));
+        assert!(out.cells[4 * 8..5 * 8].iter().all(|c| c.text == "─" && c.flags.has(CellFlags::HAETTY_UI)));
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((1, 2)));
+        assert!(at(&out, 4, 6).flags.has(CellFlags::HOLLOW_CURSOR));
+        assert!(text(&out.cells[5 * 8..6 * 8]).starts_with(" 1 b"));
+    }
+
+    #[test]
+    fn a_pane_without_screen_shows_the_empty_text_in_dim_and_no_cursor() {
+        use crate::panes::{Rect, Sep};
+        let l = filled(30, 4, "L", Some((1, 1)));
+        let panes = vec![
+            area(Rect { x: 0, y: 0, cols: 30, rows: 4 }, Some(&l), None, false),
+            area(Rect { x: 31, y: 0, cols: 30, rows: 4 }, None, None, true),
+        ];
+        let out = panes_compose(&l, 61, 4, panes, Some(Sep::Col { x: 30, y: 0, rows: 4 }));
+        assert_eq!(text(&out.cells[31..61]), fit(EMPTY_PANE, 30) + &" ".repeat(30 - width(&fit(EMPTY_PANE, 30))));
+        assert!(fit(EMPTY_PANE, 30).ends_with('…'));
+        assert_eq!(at(&out, 31, 0).fg, Some(Greys::from(FG, BG).dim));
+        assert!(at(&out, 31, 0).flags.has(CellFlags::HAETTY_UI));
+        assert!(text(&out.cells[61 + 31..122]).trim().is_empty());
+        assert!(out.cursor.is_none(), "an empty focused pane has no cursor");
+        assert!(at(&out, 1, 1).flags.has(CellFlags::HOLLOW_CURSOR));
+        let wide = Snapshot { cols: 61, ..filled(61, 2, "x", None) };
+        let one =
+            panes_compose(&wide, 61, 2, vec![area(Rect { x: 0, y: 0, cols: 61, rows: 2 }, None, None, true)], None);
+        assert_eq!(text(&one.cells[..61]).trim_end(), EMPTY_PANE);
+    }
+
+    #[test]
+    fn the_folded_mark_sits_dim_at_the_right_end_of_the_bar() {
+        use crate::panes::Rect;
+        let s = filled(20, 3, "x", Some((0, 0)));
+        let mut a = area(Rect { x: 0, y: 0, cols: 20, rows: 4 }, Some(&s), Some(pane_bar("a", 20, true)), true);
+        a.more = Some("2/2".into());
+        let out = panes_compose(&s, 20, 4, vec![a], None);
+        assert_eq!(text(&out.cells[17..20]), "2/2");
+        assert_eq!(at(&out, 17, 0).fg, Some(Greys::from(FG, BG).dim));
+        assert!(text(&out.cells[..20]).starts_with(" 1 a"));
+        assert!(out.cells[..20].iter().all(|c| c.flags.has(CellFlags::HAETTY_UI)));
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((0, 1)));
+    }
+
+    #[test]
+    fn the_bar_of_the_unfocused_pane_has_only_dim_labels() {
+        let g = Greys::from(FG, BG);
+        let focused = pane_bar("one", 20, true);
+        let dim = pane_bar("one", 20, false);
+        assert_eq!(focused[2].fg, Some(g.strong));
+        assert!(dim.iter().filter(|c| !c.text.is_empty()).all(|c| c.fg == Some(g.dim)));
+        assert_eq!(text(&focused), text(&dim));
+    }
+
+    #[test]
+    fn panes_empty_keeps_the_single_screen_path_cells() {
+        let s = filled(4, 2, "x", Some((1, 1)));
+        let st = vec![Cell { text: "S".into(), ..Default::default() }; 4];
+        let out = Compose {
+            dock: 0,
+            screen: &s,
+            accents: &haetty_core::theme::Theme::base().palette,
+            cols: 4,
+            rows: 3,
+            tab_bar: None,
+            status: Some(st),
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings: None,
+            gear: None,
+            panes: vec![],
+            sep: Some(crate::panes::Sep::Col { x: 1, y: 0, rows: 3 }),
+        }
+        .build();
+        assert_eq!(text(&out.cells[..4]), "xxxx");
+        assert_eq!(text(&out.cells[8..]), "SSSS");
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((1, 1)));
+        assert!(out.cells.iter().all(|c| !c.flags.has(CellFlags::HOLLOW_CURSOR)));
     }
 
     fn text(row: &[Cell]) -> String {
