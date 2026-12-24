@@ -49,7 +49,8 @@ a real tailnet.
 
 ## 20.2 Findings made while reading (they change the design)
 
-- **F1. An Observe client can attach any session, observable or not** (read in the code, not run). `roles.rs:34` allows
+- **F1. An Observe client can attach any session, observable or not** (read in the code, not run; fixed for remote
+  observers by stage TV0, [record](../history/2026-12-24-tv0.md)). `roles.rs:34` allows
   `Attach`, `Detach`, `NextFrame` for every role, the `Attach` arm (`roles.rs:96-113`) has no `observable` check, and
   `push_frames` (`lib.rs:785-805`) sends to every subscriber. `GetClaude`, `GetSessionLog`, `GetRows`, `GetPatches`,
   `GetMessages` (`roles.rs:175-187`) and `GetScreen` (`lib.rs:644`) do check it, and `docs/code/haetty-daemon.md`

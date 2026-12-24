@@ -93,6 +93,13 @@ impl Daemon {
                 self.create_held(c, req, spec, by)
             }
             ClientMsg::StartHeld { session, origin } => self.start_held(c, session, origin),
+            ClientMsg::Attach { session }
+                if role == Role::Observe
+                    && self.clients.get(&c).is_some_and(|cl| cl.via.is_remote())
+                    && !self.sessions.get(&session).is_some_and(|s| s.info.observable) =>
+            {
+                self.denied(c, "not observable")
+            }
             ClientMsg::Attach { session } => {
                 let Some(s) = self.sessions.get_mut(&session) else {
                     self.reply(c, DaemonMsg::NoSession { session });
