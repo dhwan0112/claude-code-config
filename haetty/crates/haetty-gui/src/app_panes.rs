@@ -132,6 +132,7 @@ pub(super) fn on_current_tab(a: Action) -> bool {
             | Action::DiffView
             | Action::RenameTab
             | Action::DetachTab
+            | Action::EndSession
             | Action::MoveTabToNewWindow
             | Action::StopMessages
             | Action::ReceiveMessages
