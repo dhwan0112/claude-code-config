@@ -32,6 +32,14 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
+**New: your other devices' sessions over the tailnet** (stage TV1, design/20; off by default).
+- `tailnet-discover = on` (file only, default `off`): while Fleet or the session browser is open, your own online,
+  untagged Tailscale devices that run haetty are asked once each (at most 8 at a time) and shown as machines with their
+  sessions; Enter opens one as a tab with the `ts` mark. Nothing is asked in the background, nothing over ssh, no other
+  person's device. `haetty fleet --json` lists the devices that refused or did not answer, with the reason.
+- `haetty tailnet allow NAME`, `deny NAME`, `list` change this machine's `tailnet-allow` after Enter (applied by the
+  daemon within 30 s).
+
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
