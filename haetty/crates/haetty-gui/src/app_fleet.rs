@@ -148,9 +148,10 @@ impl Win {
             if wanted {
                 let configured: Vec<String> =
                     self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(h, _)| h.clone()).collect();
-                let peers = text.map(|t| tsfind::without_configured(tsfind::own_peers(&t), &configured));
+                let peers = text.as_deref().map(|t| tsfind::without_configured(tsfind::own_peers(t), &configured));
                 let peers = peers.unwrap_or_default();
                 log::info!("tailnet: {} own device(s) to ask", peers.len());
+                self.last.found.me = text.as_deref().map(tsfind::self_name).unwrap_or_default();
                 self.last.found.begin(peers);
             }
         }
@@ -216,6 +217,11 @@ impl Win {
             }
             let kept = self.fleet_last.entry(h.clone()).or_insert_with(|| Kept::load(h));
             out.push(kept.machine.clone().unwrap_or_else(|| Machine::new(Some(h.clone()), Link::Unknown, 0, vec![])));
+        }
+        if self.cfg.tailnet_discover {
+            let shown: Vec<String> = out.iter().filter_map(|m| m.host.clone()).collect();
+            let lines = self.last.found.unreached_lines();
+            out.extend(lines.into_iter().filter(|(n, _)| !shown.contains(n)).map(|(n, t)| Machine::unreached(&n, t)));
         }
         let mut tabs: BTreeMap<String, Vec<Row>> = BTreeMap::new();
         for t in self.tabs.iter().filter(|t| t.remote.is_none()) {
