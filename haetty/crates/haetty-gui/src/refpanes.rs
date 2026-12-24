@@ -66,7 +66,7 @@ fn bar(t: &Theme, spec: &Spec, cols: u16, focused: bool) -> Vec<Cell> {
     }
 }
 
-fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
+pub(super) fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
     let g = Greys::new(t.foreground, t.background, &t.palette);
     let info = claude_info();
     let m = crate::sidebar::Model {

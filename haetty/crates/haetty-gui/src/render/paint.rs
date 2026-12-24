@@ -849,6 +849,7 @@ mod tests {
             gear: Some(ui::Gear { col: cols as usize - 1, row: rows as usize - 1, text: ui::GEAR, hover: false }),
             panes: vec![],
             sep: None,
+            strip: None,
         }
         .build();
         p.set_look(Look { min_contrast: 4.5, ..Look::of(&t) });

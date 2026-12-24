@@ -29,6 +29,7 @@ mod gitops;
 mod gitpatch;
 mod gitrepos;
 mod gitscreen;
+mod gitstrip;
 mod gitview;
 mod help;
 mod hostrun;
@@ -51,7 +52,6 @@ mod migrate;
 mod mouse_route;
 mod msgcli;
 mod newtab;
-#[cfg(test)]
 mod outer_layout;
 #[cfg(test)]
 mod panelview;

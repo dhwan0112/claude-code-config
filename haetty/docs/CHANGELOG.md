@@ -5,6 +5,20 @@
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
 "MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
 
+**New: a git strip on the left of the window** (stage LY1, the person's approval of design/21 and DESIGN §2.1 of 2026-12-25;
+off by default). Record `docs/history/2026-12-25-ly.md`.
+- New setting **`git-strip`** (`off` / `auto`, default `off`; with `off` nothing changes). With `auto` a strip of the
+  git log's graph of the active tab's repository runs down the left edge: 12 columns of graph, or 20 to 60 with the short
+  id, subject and refs. Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide
+  one, a drag of its line sets the width (the outline moves, one resize on release); all are in the palette and
+  rebindable, and while `git-strip = off` they only say so. Your choice is kept in the `ui` state file.
+- It shows only while the chat keeps 80 columns (two panes side by side: 161) and the sidebar is docked or hidden by you,
+  never while a narrow window undocked the sidebar; the diff dock has the room first. A commit, a new branch or tab
+  output never resizes anything: the programs get one resize for each act of yours.
+- It reads `git log` (read only, no network) when it appears, on a tab switch or pane focus change, when the tab's folder
+  changes, when a Claude Code turn ends, on window focus, and at most once in 10 seconds; never while hidden, never on a
+  timer. A click on a commit row opens the Git screen on that repository (the commit is not selected there yet).
+
 **New: two panes in one window** (stage MV1, the person's Q6–Q8 and Q15 of 2026-12-24; design/20 §20.4; DESIGN §2
 change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
 - Ctrl+Shift+\ splits the window into two panes side by side, Ctrl+Shift+- one above the other; the new pane starts

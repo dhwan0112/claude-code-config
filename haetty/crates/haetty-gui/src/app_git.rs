@@ -78,6 +78,18 @@ impl Win {
         self.recompose();
     }
 
+    pub(super) fn open_git_at(&mut self, top: &Path) {
+        self.open_git();
+        let Some(v) = self.git_view.as_mut() else { return };
+        let Some(i) = v.repos.iter().position(|r| r.top == top) else { return };
+        v.selected = i;
+        if let Some(t) = v.needs_log() {
+            self.git_ask_log(t);
+        }
+        self.full = true;
+        self.recompose();
+    }
+
     fn git_read_all(&mut self) {
         let Some(v) = self.git_view.as_mut() else { return };
         v.gen += 1;
@@ -308,7 +320,7 @@ impl Win {
 
     pub(super) fn git_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let cols = (self.grid.cols as usize).saturating_sub(self.panel_cols() as usize);
+        let cols = (self.grid.cols as usize).saturating_sub((self.panel_cols() + self.strip_cols()) as usize);
         let Some(v) = self.git_view.as_mut() else { return false };
         if v.typing_open() && !matches!(chord.key.as_str(), "enter" | "escape" | "backspace") {
             if let Some(t) = text {

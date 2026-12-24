@@ -70,6 +70,8 @@ mod app_sessions;
 mod app_settings;
 #[path = "app_sidebar.rs"]
 mod app_sidebar;
+#[path = "app_strip.rs"]
+mod app_strip;
 
 const CONFIRM: Duration = Duration::from_secs(3);
 const PROFILE_WAIT: Duration = Duration::from_millis(1500);
@@ -105,6 +107,7 @@ pub enum UserEvent {
     Answer(Option<String>, Box<haetty_proto::query::Answer>),
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
+    Strip(crate::gitstrip::Read),
 }
 
 #[derive(Debug)]
@@ -444,6 +447,7 @@ struct Win {
     saving_mode: bool,
     context_window: u64,
     sidebar_shown: bool,
+    strip: crate::gitstrip::StripState,
     panel_width: u16,
     sidebar_overlay: bool,
     folded: Vec<crate::sidebar::Section>,
@@ -690,6 +694,7 @@ impl App {
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: ui_state.shown,
+            strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
             panel_width: ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80),
             sidebar_overlay: false,
             folded: ui_state.folded,
@@ -1502,6 +1507,7 @@ impl Win {
         } else {
             self.recompose();
         }
+        self.strip_follow();
         self.save_last();
     }
 
@@ -1544,6 +1550,7 @@ impl Win {
         self.ide_sync();
         self.update_title();
         self.relayout();
+        self.strip_follow();
         self.save_last();
     }
 
@@ -1760,7 +1767,7 @@ impl Win {
         if self.dock_open() {
             return self.dock_cols() as usize;
         }
-        (self.grid.cols - self.panel_cols().max(self.overlay_cols())) as usize
+        (self.grid.cols - self.panel_cols().max(self.overlay_cols()) - self.strip_cols()) as usize
     }
 
     fn diff_rows(&self) -> usize {
@@ -2155,6 +2162,7 @@ impl Win {
                     self.recompose();
                 }
             }
+            Action::GitStrip | Action::GitStripNarrow | Action::GitStripWide => self.strip_action(a),
             Action::StatusPanelWider | Action::StatusPanelNarrower => {
                 let d: i32 = if a == Action::StatusPanelWider { 2 } else { -2 };
                 self.panel_width = (self.panel_width as i32 + d).clamp(24, 80) as u16;
@@ -2371,7 +2379,12 @@ impl Win {
                 self.tabs[i].claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             );
             let arrived = edit_arrived(self.tabs[i].claude.as_deref(), claude.as_deref());
+            let turn_ended =
+                self.tabs[i].claude.as_ref().is_some_and(|c| c.busy) && !claude.as_ref().is_some_and(|c| c.busy);
             self.tabs[i].claude = claude;
+            if turn_ended && i == self.active {
+                self.strip_event();
+            }
             self.tabs[i].learn_claude_folder();
             self.tabs[i].log_at = None;
             self.attention_changed(i, before);
@@ -2389,6 +2402,7 @@ impl Win {
             }
         }
         if i == self.active {
+            self.strip_follow();
             self.select_follow();
             self.ide_sync();
             if title_changed {
@@ -2508,12 +2522,13 @@ impl Win {
         let tab = self.tab();
         let diff_key = self.keys.chord_for(Action::DiffView).map(|c| c.to_string()).unwrap_or_default();
         let docked = self.panel_cols() as usize;
+        let left = self.strip_cols() as usize;
         let status = (tab.integrated && docked == 0 && !self.panes.is_split()).then(|| {
             let gear = gear_at.is_some();
             let narrow = self.sidebar_narrow();
             ui::status_row_gear(
                 tab.claude.as_deref(),
-                self.grid.cols as usize,
+                (self.grid.cols as usize).saturating_sub(left),
                 g,
                 &diff_key,
                 self.saving_mode,
@@ -2533,32 +2548,32 @@ impl Win {
             _ if self.fleet_view.is_some() => self
                 .fleet_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.proc_view.is_some() => self
                 .proc_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.conn_view.is_some() => self
                 .conn_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.host_view.is_some() => self
                 .host_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             _ if self.session_view.is_some() => self
                 .session_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
-            (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
+            (Some(v), _) => Some((v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
             (None, Some(v)) => {
-                let w = (self.grid.cols as usize).saturating_sub(docked);
+                let w = (self.grid.cols as usize).saturating_sub(docked + left);
                 Some((v.draw(w, area, g, now_ms()), None))
             }
             (None, None) => self
                 .git_view
                 .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked), area, g), None)),
+                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
@@ -2590,6 +2605,7 @@ impl Win {
             }),
             panes: pane_areas,
             sep,
+            strip: self.strip_draw(g),
         }
         .build();
         self.inline_paint(&mut next);
@@ -3238,7 +3254,8 @@ impl Win {
         let hint = self.hint.as_ref().filter(|_| !self.daemon_lost).map(|(_, t)| *t + CONFIRM);
         let select = self.select_tick(now);
         let links = self.links_tick(now);
-        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links].into_iter().flatten().min()
+        let strip = if self.daemon_lost { None } else { self.strip_tick(now) };
+        [hint, relayout, update, sidebar, dock, procs, fleet, beat, select, links, strip].into_iter().flatten().min()
     }
 }
 
@@ -3309,11 +3326,23 @@ pub(crate) struct UiState {
     pub shown: bool,
     pub width: Option<u16>,
     pub folded: Vec<crate::sidebar::Section>,
+    pub strip_shown: bool,
+    pub strip: crate::outer_layout::StripWidths,
 }
 
 pub(crate) fn load_ui_state() -> UiState {
     let text = std::fs::read_to_string(haetty_proto::paths::state_dir().join("ui")).unwrap_or_default();
-    let mut st = UiState { shown: true, width: None, folded: vec![] };
+    parse_ui_state(&text)
+}
+
+fn parse_ui_state(text: &str) -> UiState {
+    let mut st = UiState {
+        shown: true,
+        width: None,
+        folded: vec![],
+        strip_shown: true,
+        strip: crate::outer_layout::StripWidths::default(),
+    };
     for line in text.lines() {
         match line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
             Some(("sidebar", v)) => st.shown = v != "hidden",
@@ -3321,6 +3350,18 @@ pub(crate) fn load_ui_state() -> UiState {
             Some(("sidebar-folded", v)) => {
                 st.folded = v.split(',').filter_map(crate::sidebar::Section::parse).collect()
             }
+            Some(("git-strip", v)) => st.strip_shown = v != "hidden",
+            Some(("git-strip-width", v)) => {
+                if let Ok(w) = v.parse::<u16>() {
+                    st.strip.narrow = crate::outer_layout::strip_narrow_width(w);
+                }
+            }
+            Some(("git-strip-wide-width", v)) => {
+                if let Ok(w) = v.parse::<u16>() {
+                    st.strip.wide = crate::outer_layout::strip_wide_width(w);
+                }
+            }
+            Some(("git-strip-select", v)) => st.strip.wide_on = v == "wide",
             _ => {}
         }
     }
@@ -3330,6 +3371,12 @@ pub(crate) fn load_ui_state() -> UiState {
 fn save_ui_state(st: &UiState) {
     let dir = haetty_proto::paths::state_dir();
     let _ = std::fs::create_dir_all(&dir);
+    if let Err(e) = std::fs::write(dir.join("ui"), ui_state_text(st)) {
+        log::warn!("ui state: {e}");
+    }
+}
+
+fn ui_state_text(st: &UiState) -> String {
     let folded: Vec<&str> = st.folded.iter().map(|s| s.name()).collect();
     let mut text = format!(
         "# haetty window state\nsidebar = {}\nsidebar-folded = {}\n",
@@ -3339,9 +3386,20 @@ fn save_ui_state(st: &UiState) {
     if let Some(w) = st.width {
         text.push_str(&format!("sidebar-width = {w}\n"));
     }
-    if let Err(e) = std::fs::write(dir.join("ui"), text) {
-        log::warn!("ui state: {e}");
+    let base = crate::outer_layout::StripWidths::default();
+    if !st.strip_shown {
+        text.push_str("git-strip = hidden\n");
     }
+    if st.strip.narrow != base.narrow {
+        text.push_str(&format!("git-strip-width = {}\n", st.strip.narrow));
+    }
+    if st.strip.wide != base.wide {
+        text.push_str(&format!("git-strip-wide-width = {}\n", st.strip.wide));
+    }
+    if st.strip.wide_on {
+        text.push_str("git-strip-select = wide\n");
+    }
+    text
 }
 
 pub(crate) use haetty_proto::paths::osc7_folder as osc7_path;
@@ -3430,6 +3488,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Git(ev) => {
                 win.git_event(ev);
+                return;
+            }
+            UserEvent::Strip(read) => {
+                win.strip_got(read);
                 return;
             }
         };
@@ -3555,7 +3617,7 @@ impl ApplicationHandler<UserEvent> for App {
                 win.title_hover();
                 win.update_link_hover();
                 win.gear_pointer();
-                if !win.select_motion() && win.mouse_tracking() {
+                if !win.strip_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
@@ -3569,6 +3631,9 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         if b == MouseButton::Left && win.gear_click() {
                             win.gear_press = true;
+                            return;
+                        }
+                        if win.strip_press(b) {
                             return;
                         }
                         if win.settings_panel.is_some() {
@@ -3613,7 +3678,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     ElementState::Released => {
                         use crate::mouse_route::{release, Armed, Release};
-                        if win.release_eaten(b) {
+                        if win.release_eaten(b) || win.strip_release() {
                             return;
                         }
                         let armed = Armed {
@@ -3663,7 +3728,8 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
-                    if win.pointer().1 < win.top() {
+                    let (wheel_col, wheel_row) = win.pointer();
+                    if wheel_row < win.top() || wheel_col < win.strip_cols() {
                         return;
                     }
                     if win.settings_panel.is_some() {
@@ -3698,6 +3764,7 @@ impl ApplicationHandler<UserEvent> for App {
                 if f {
                     win.seen();
                     win.reload_config(false);
+                    win.strip_event();
                 }
                 win.mark_cursor_row();
                 win.full = true;
@@ -3874,6 +3941,34 @@ fn diff_key(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_strip_state_is_kept_in_the_ui_file_and_a_file_without_it_stays_as_it_was() {
+        use super::{parse_ui_state, ui_state_text};
+        use crate::outer_layout::StripWidths;
+        let plain = parse_ui_state("sidebar = shown\nsidebar-folded = \n");
+        assert!(plain.strip_shown && plain.strip == StripWidths::default());
+        assert_eq!(
+            ui_state_text(&plain),
+            "# haetty window state\nsidebar = shown\nsidebar-folded = \n",
+            "nothing of the strip is written while it is as the defaults say"
+        );
+        let mut st = parse_ui_state("");
+        st.strip_shown = false;
+        st.strip.drag_to(26);
+        st.strip.drag_to(15);
+        st.strip.select_wide();
+        let text = ui_state_text(&st);
+        assert!(text.contains("git-strip = hidden\n"), "{text}");
+        assert!(text.contains("git-strip-width = 15\n") && text.contains("git-strip-wide-width = 26\n"), "{text}");
+        assert!(text.contains("git-strip-select = wide\n"), "{text}");
+        let back = parse_ui_state(&text);
+        assert_eq!((back.strip_shown, back.strip), (false, st.strip));
+        let wild = parse_ui_state("git-strip-width = 2\ngit-strip-wide-width = 900\ngit-strip-select = narrow\n");
+        assert_eq!(wild.strip, StripWidths { narrow: 8, wide: 60, wide_on: false });
+        let junk = parse_ui_state("git-strip-width = x\ngit-strip-wide-width = \n");
+        assert_eq!(junk.strip, StripWidths::default());
+    }
+
     #[test]
     fn close_hint_names_what_the_person_can_do_from_where_they_started() {
         use super::{close_hint, CloseVia};

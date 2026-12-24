@@ -222,6 +222,8 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
 | Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
+| Git strip: show or hide (`git-strip = auto`; a hint says so while it is `off`) | Ctrl+Shift+B | `git_strip` |
+| Git strip: narrow (graph only) / wide (graph and subjects) | Ctrl+Shift+[ , Ctrl+Shift+] | `git_strip_narrow` / `git_strip_wide` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
@@ -366,6 +368,7 @@ keybind = ctrl+shift+n=new_tab
 | `decorations` | `auto` / `native` / `integrated` / `none` — auto: the system's title bar where it takes the theme's colour (Windows 11, X11), haetty's own (integrated) on Wayland; integrated is Linux only (Windows: native) | `auto` |
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
+| `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
@@ -605,6 +608,18 @@ ctx  42%  5h  12%  7d  30%  $  1.23  3 files changed · Ctrl+Shift+D
 Context use, 5-hour and 7-day limits, cost and files changed, in greys;
 colour 3 (brown/amber) from 80 %, colour 9 (red) from 95 %. "esc to interrupt" appears at the right
 while Claude Code works.
+
+**The git strip (`git-strip = auto`, off by default).** A strip on the left of the window shows the git log's graph of
+the active tab's repository: 12 columns of graph (`●` a commit, `○` a merge, HEAD's in the normal grey, lanes past the
+width cut with `…`), or 20 to 60 columns with the short id, the subject and the refs. Ctrl+Shift+B shows or hides it,
+Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide one, a drag of its line sets the width (only an outline
+moves; one resize on release); your choice is kept. It shows only while the chat keeps 80 columns (two panes side by side:
+161) and the sidebar is docked or hidden by you, so from 134 window columns with the sidebar and 92 without; the diff
+dock has the room first. It never resizes a terminal by itself: a commit, a new branch or tab output changes what it
+shows, not its size. It reads `git log` (read only, no network) when it appears, on a tab or pane focus change, when
+the tab's folder changes, when a Claude Code turn ends, on window focus and at most once in 10 seconds, never while
+hidden. A click on a commit row opens the Git screen on that repository. Overlays (the diff, the Git screen, Fleet and
+the others) cover the chat area only: the strip stays beside them.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a

@@ -798,6 +798,7 @@ mod tests {
             ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
             ("links.rs", "open_default", "xdg-open, not on Windows"),
             ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),
+            ("refstrip.rs", "git", "a test fixture of the reference frames, never in a build"),
             ("remote.rs", "bridge_command", "remote::check hides it; the window starts it on a console of its own"),
             ("tailnet_setup.rs", "run_systemctl", "systemctl, Linux only: the command returns before it on Windows"),
             ("titlebar.rs", "run", "Linux only"),

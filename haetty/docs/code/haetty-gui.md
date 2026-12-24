@@ -119,6 +119,7 @@ The window's side of two panes (stage MV1; the model is `panes.rs`; record `docs
   `focused_empty()` is true, `self.active` keeps the last tab (the sidebar shows it) and no key, IME text, paste,
   mouse report or wheel reaches any program, and actions on the current tab (`on_current_tab`: close, paste, diff,
   rename, detach, move to a window, messages, observe, processes, note) do nothing.
+- The git strip (stage LY1): `Frame.strip` is `Win::strip_cols()`; `geo_with` starts the pane area at that x and takes it off the width, so one pane and both split panes are placed at their final x and every hit test that already subtracts a pane rect (`in_focused`, `pane_px`, `pane_wheel`, `term_area`, selection, the inline diff) works for one pane too; over the strip `pane_px` gives nothing (clamped to the pane while a button is held) and `pane_wheel` ignores the wheel. `overlay_span` starts at the strip.
 - Geometry: `geo` places the panes in the window minus the docked sidebar (and the integrated title row while split)
   with `Panes::place` and `pane-min-cols` (`Config::pane_min_cols`, read live); a pane has a tab row from two tabs,
   or always when folded; with one pane the old rule (`top()`) holds. `grid_for_tab`, `grid_for_new`, `focused_body`,
@@ -489,6 +490,73 @@ Pull, push, merge, rebase and conflicts (stage G3, design/19 §19.8). `p` and Sh
 
 The commit graph of the log column (std only). `graph(commits)` returns one string per commit, all of the same width (two columns per lane, at most `MAX_LANES` (8) lanes, longer graphs cut with an ellipsis): `●` for a commit, `○` for a merge, `│` for a lane that goes on, `─┐`/`─┘` for a branch or merge joining a lane. A parent outside the page keeps its lane open. Nine unit tests cover the shapes.
 
+### `crates/haetty-gui/src/gitstrip.rs`
+
+The git strip (stage LY1, `design/21` §21.4): the narrow graph on the left of the window, or the graph with the short
+id, subject and refs when the strip is 20 columns or wider. `git-strip = auto` turns it on (`off` by default: then
+nothing in the window changes); the person's state is in the `ui` state file next to `sidebar` (`git-strip = hidden`,
+`git-strip-width` = the narrow width 8..19, `git-strip-wide-width` = 20..60, `git-strip-select = wide`; only values that
+differ from the defaults are written, so a person who never touches it keeps the same file). Ctrl+Shift+B shows or
+hides it, Ctrl+Shift+[ selects the narrow width and Ctrl+Shift+] the wide one (both also show it); they are the
+actions `git_strip`, `git_strip_narrow` and `git_strip_wide`, rebindable, in the palette, and with `git-strip = off`
+they only show the hint "the git strip is off: git-strip = auto in the config turns it on". The width comes from
+`outer_layout::strip_place` (the chat keeps 80 columns, two columns of panes 161; only while the sidebar is docked or
+hidden by the person; after the diff dock), is the person's alone (a commit, a branch or tab output never changes it)
+and changes the tab grids once per act: Ctrl+Shift+B, [ and ], a drag release, a window resize or a setting change.
+
+- `Target` (the active tab's session, folder and whether it is remote), `Content` (`Commits { top, rows }`,
+  `NotRepo`, `Remote`, `Failed`), `Read` (the answer of one read, with its generation) and `read(&Target)`: no
+  repository is found by `gitview::find_top`, the log is `gitrepos::log(top)` (200 commits, read only, through the
+  runner of the Git screen; no network, no write), a remote tab is `Remote` without a command. `app_strip.rs` runs it
+  on a thread (`haetty-git-strip`) and receives `UserEvent::Strip`.
+- `Reader` decides when to read. `follow` (a tab switch, a pane focus change, the tab's folder changing: seen on the
+  active tab's snapshots) reads at once when the target differs from the last read one and never for the same one.
+  `event` (the strip becoming visible, the tab's turn ending, i.e. `ClaudeInfo.busy` going false, and window focus)
+  reads when the same target was read 10 s ago or more (`EVERY`); inside the 10 s it only remembers one read for the
+  end of the limit (`due`, which `Win::strip_tick` offers to the event loop as a wake-up; it is set only by an event
+  and cleared when the strip is hidden). Hidden strip: no read, no wait. A late answer of an older generation is
+  dropped; the content is drawn only for the tab it was read for. No timer ever reads an idle strip.
+- `draw(content, cols, rows, greys)` gives `rows` rows of `cols` cells, the last column the 1-cell `│` line in the
+  sidebar separator's glyph and grey (`Greys::bar`). Lanes are `gitgraph::graph`'s, dim; `●` and `○` as the Git screen
+  draws them, HEAD's (the first row) in the normal grey; lanes past the width are cut by `lane_cut` with a dim `…` in
+  the last lane column (a graph of 8 lanes at 11 columns: 5 lanes, then `…`). Wide: the lanes (at most 12 columns and
+  half the width), then the short id (dim), the subject (normal) and the refs as `[…]` (dim), cut with `…` at the line.
+  No accent colour, no scrolling, nothing below the commits. `NotRepo`, `Remote` and `Failed` are one dim line
+  (`not a repository`, `remote: not read here`, `git: could not read`) at the top.
+- `commit_at(content, row)` is the repository of a commit row. A click on a row calls `open_git_at(top)` (in
+  `app_git.rs`): the Git screen opens with that repository selected. The commit itself is not selected inside the
+  Git screen yet (stage G3 rewrites `gitscreen.rs`); the click only picks the repository.
+- The strip's line is the drag handle: a press on it starts a drag (`Win::strip_press`), the pointer moves only an
+  outline (`ui::StripDraw::outline`, a `┃` over the chat area), the release calls `StripWidths::drag_to` and one
+  `relayout`. A press, a motion or a release that belongs to the strip is never a selection and never reaches the
+  program; the wheel over it does nothing. Mouse reports to the program carry the program's own coordinates
+  (`pane_px` subtracts the strip like the split panes' offset).
+- Drawing: `ui::Compose.strip` puts the cells at `x = 0`; the single pane's screen, its cursor, the status row and
+  every overlay of the tab (diff, agent record, Git, Fleet, Processes, sessions, hosts, connections, lessons,
+  settings) are drawn from `x = strip width` and cover the chat area only, with the strip and the sidebar beside them;
+  the tab bar keeps the full width.
+- Tests: the reader (reads on a change only; events at most once in 10 s with the one waiting read; hiding cancels it;
+  a late answer; the same answer again), the drawing (the one dim lines; a narrow cut with `…` and HEAD's grey; the
+  wide row with id, subject and refs cut at the width; the smallest wide width), the click's repository, and `read` on a
+  real fixture repository, a plain folder, an empty repository and a remote target. The frames `layout-strip-narrow`
+  and `layout-strip-wide` (each also `-haetty-classic` and `-ibm-5153-cga-black`, `refstrip.rs`) draw the strip from a
+  fixture repository made in the test run's folder with a fixed identity and fixed dates; `scripts/e2e/strip.sh` checks
+  the resizes, the keys, the mouse coordinates and the drag.
+
+### `crates/haetty-gui/src/app_strip.rs`
+
+The window's side of the git strip (stage LY1; the model, reads and drawing are `gitstrip.rs`, the width rule
+`outer_layout::strip_place`). `Win.strip` is the `gitstrip::StripState` (shown, the person's `StripWidths`, the drag
+outline, whether a strip press is held, the `Reader`); `UiState` loads and saves it (`app.rs`). `strip_cols()` is 0
+unless `git-strip = auto`; `strip_action` handles the three actions (a hint while `off`, else it changes the state,
+saves the `ui` file and calls `relayout`); `strip_follow` (a tab switch, a pane focus change, the active tab's
+snapshots), `strip_event` (turn end in `refresh`, window focus) and `strip_visible` (at the end of `relayout`) ask the
+`Reader`; `strip_tick` is the one wake-up of a read held back by the 10 s limit; `strip_got` redraws only when the
+content changed; `strip_draw` builds the `ui::StripDraw` for `recompose`; `strip_press` / `strip_motion` /
+`strip_release` are the mouse (a press on a commit row opens `open_git_at`, a press on the line starts the drag, any
+button's press in the strip is swallowed together with its release). A change of `git-strip` in the settings calls
+`relayout` from `apply_config`.
+
 ### `crates/haetty-gui/src/gitpatch.rs`
 
 Staging one hunk (stage G2). `hunk_patch(path, before, after, k)` builds the patch of hunk `k` with `similar`'s unified diff (500 ms timeout, 3 lines of context, the same grouping as the `DiffView`'s hunks) over the LF-normalised texts, with the headers `diff --git a/P b/P`, `--- a/P`, `+++ b/P`. `texts` reads the two sides of a file: not staged is the index blob and the working file, staged is `HEAD` and the index blob (`haetty_cc::gitview::blob_text`, `worktree_text`; credential-like files are never read). `refusal` says why a hunk cannot be staged or unstaged and names the whole-file key: untracked, not in HEAD (for unstaging), deleted, a `\r` in the index or in the file, credential-like. Binary, unreadable and too large files come back from `texts` as errors with the same advice. `apply_hunk` runs `git apply --cached --whitespace=nowarn -` (stage) or `git apply --cached -R --whitespace=nowarn -` (unstage) with the patch on stdin (`haetty_cc::gitview::run_git_input`, 10 s). `collected` makes the one-file `Collected` the view is built from. The tests use real temporary repositories: one of two hunks is staged and unstaged, a file without a final newline, the refusals, whole-file staging also before the first commit, and commit and amend.
@@ -605,6 +673,7 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - `Chord`: `key` is the key without modifiers, lower case: a character (`t`, `1`, `-`) or a name (`tab`, `insert`, `enter`, `f5`). Display form `Ctrl+Shift+T`.
 - `Keymap::apply` takes `CHORD=ACTION` or `CHORD=unbind`; `chord_for` is the first chord bound to an action.
 - Notable bindings: `ctrl+,` opens the settings (Claude Code binds no Ctrl+comma; a program that wants it: `keybind = ctrl+,=unbind`, README "Settings"). `ctrl+shift+d` `DiffView`, `ctrl+shift+a` `AllAgents`, `ctrl+shift+o` `Sessions`, `ctrl+shift+e` `FocusSidebar`, `ctrl+shift+r` `RenameTab`, `ctrl+shift+n` `NoteCorrection`, `ctrl+shift+c` `Copy` (Claude Code binds the plain Ctrl letters: exit, stash, line start, transcript view, line end, history search, next history line, interrupt). A keyboard's Paste key is bound to `Paste`; on Windows Ctrl+V pastes (Windows Terminal convention), while on Linux plain Ctrl+V reaches the application (Claude Code pastes images with it).
+- Git strip actions (stage LY1): `GitStrip` `ctrl+shift+b`, `GitStripNarrow` `ctrl+shift+[`, `GitStripWide` `ctrl+shift+]`; names `git_strip`, `git_strip_narrow`, `git_strip_wide`; in `Action::all` after the sidebar's width actions. The three chords were free. `Win::run` calls `strip_action` for all three. `[` and `]` follow `chord_of`'s `key_without_modifiers` like `\`: on a layout whose unshifted key at that position differs (Korean on Windows: not verified) rebind with `keybind`; the palette always works.
 - Pane actions (stage MV1, DESIGN §2.1): `SplitRight` `ctrl+shift+\`, `SplitDown` `ctrl+shift+-`, `FocusPaneLeft/Right/Up/Down` `ctrl+shift+arrow`, `MoveTabToPaneLeft/Right/Up/Down` `ctrl+shift+alt+arrow`, `ClosePane` `ctrl+shift+x`; names `split_right`, `split_down`, `focus_pane_left`…, `move_tab_to_pane_left`…, `close_pane`; they sit after the tab actions in `Action::all`. All eleven are handled in `Win::run` by one arm calling `Win::pane_action` (`app_panes.rs`). `chord_of` reads `key_without_modifiers`, so a layout whose unshifted key at the `\` or `-` position differs (German: `\` needs AltGr, `-` sits at the `/` key) does not match the default chord; a `keybind` line rebinds.
 - Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
 
@@ -819,6 +888,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
+- `refstrip.rs` (a child module of `reftest`, stage LY1) builds the git strip scenes `layout-strip-narrow` (140 columns, strip 12, sidebar 42) and `layout-strip-wide` (170 columns, strip 40), each also in `haetty-classic` and `ibm-5153-cga-black`: the strip is `gitstrip::draw` of `gitstrip::read` on a fixture repository made in the run folder (`reftest-strip-N`) with `git` and a fixed identity and fixed commit dates, so the short ids repeat (two branches, a merge, a tag); the chat is `screen_in`, the sidebar `refpanes::sidebar_panel`. No scenes without `git`.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 
 Ignored tests that write look dumps (not compared); run with `HAETTY_LOOK_DIR=docs/look`:
@@ -1121,6 +1191,7 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `tab_share`: equal shares of 6-32 cells.
 - `tab_bar`: ` 1 name ` per tab, all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only. The `/clear` hint needs room for it and a name.
 - `tab_bar_dim` (stage MV1): the tab row of a pane without the focus: every label dim and not bold; the active tab keeps its underline (dim).
+- Strip (stage LY1): `Compose.strip: Option<StripDraw>` (`cols`, `rows` of cells, `outline`) is drawn at `x = 0` from the first row below the tab bar. With a strip the one-pane screen and its cursor start at `x = strip.cols`, the status row is `cols - strip.cols` wide and starts there, and the settings or agent-view grid, the diff overlay (not a docked diff) start there too, so the strip and the sidebar stay beside every overlay. `outline` is a `┃` in the normal grey over all rows at that column while the strip's line is dragged. Strip cells are never the program's (`HAETTY_UI`). `strip: None` is the old compose.
 - Panes (stage MV1): `Compose.panes: Vec<PaneArea>` and `Compose.sep`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other pane's cursor cell gets `CellFlags::HOLLOW_CURSOR`. `sep` is a `│` column or a `─` row in the dim grey (`HAETTY_UI`). The caller passes no window tab bar or status row then, except the integrated title row.
 - `Palette` modes:
   - `Rename`: the query is the active tab's new name.
@@ -1404,13 +1475,20 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
 
 ### `crates/haetty-gui/src/outer_layout.rs`
 
-The outer layout in cells for the planned layout (design 21 draft: a git strip on the left, the terminal panes, the
-sidebar on the right with the free panel, "sidebar 2", at its bottom). Pure: `plan(&Input) -> Regions`, no window,
-no I/O; the same input always gives the same output. Not wired into the window yet: the module is compiled for tests
-only (`#[cfg(test)]` in `main.rs`) until the app takes it over, so the binary has no unused code; the prototype scenes
-can use it.
+The outer layout in cells (design 21: a git strip on the left, the terminal panes, the sidebar on the right with the
+free panel, "sidebar 2", at its bottom). Pure: no window, no I/O; the same input always gives the same output. Since
+stage LY1 the module is a plain `mod` in `main.rs` and holds two parts. The part the window uses (compiled in the
+binary, nothing in it unused): `StripWidths` and `StripIn`, the clamps, `pane_need`, `strip_need`, `StripArgs` and
+`strip_place`. `Win::strip_cols` (`app_strip.rs`) builds a `StripArgs` from the window (`cols`, the docked sidebar's
+columns `side`, `by_width` = `sidebar_narrow()`, the docked diff's `dock_cols`, `dock_holds` = the diff is open to be
+docked with one pane, the strip's `StripIn` from the person's state, `need` = `strip_need(panes.split(), pane-min-cols)`)
+and takes the width from `strip_place(&args)`: `Ok((width, narrowed))` or `Err(StripHidden)`. The whole-window model
+(`Rect`, `Input`, `Regions`, `plan`, `panel_rows`, the sidebar, panel, dock and pane placement, `need_cols`) is
+`#[cfg(test)] mod model`, re-exported by `pub use`: the layout scenes (`layoutlook.rs`) and the unit tests use it, the
+binary does not, and `plan` calls `strip_place`, so its tests check the code the window runs. The window applies the
+strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it (`app_panes.rs`).
 
-- `Input` holds only what the window size, the settings and the person decide: window `cols`/`rows`, `tabs` and
+- (test model) `Input` holds only what the window size, the settings and the person decide: window `cols`/`rows`, `tabs` and
   `titlebar` (the tab bar row), `claude_tab` (the active tab is a Claude Code tab, for the status row), the sidebar
   (`auto`, `min_cols`, `width`, `shown` by Ctrl+Shift+S, `overlay` opened over a narrow window), the strip
   (`enabled`; `width`, the width the person selected, narrow or wide; `narrow`, the person's narrow width, the fallback
@@ -1449,7 +1527,7 @@ can use it.
   with two panes it also needs `pane_need` beside it (MV1's `sidebar_docks`), else it undocks; only `Cols` fold to the
   focused pane, below `pane_need`. The status row exists only for a Claude Code tab without the docked sidebar, from
   the strip's right to the window's edge; with two panes `status` is `None` and each pane's row is MV1's.
-- `strip_need(split, pane_min)`: the strip shows only while every pane keeps at least 80 columns (`CHAT_MIN_COLS`, the
+- `strip_need(split, pane_min)` (`Split` is `panes::Split`): the strip shows only while every pane keeps at least 80 columns (`CHAT_MIN_COLS`, the
   diff dock's `DOCK_MIN_PROGRAM`) and `pane-min-cols`: 80 for one pane, `max(80, pane_min)` for rows,
   `2 × max(80, pane_min) + 1` for columns (161 with the default). `need_cols(columns, pane_min)` is the same for one
   pane or two columns. The strip shows only while the sidebar is docked or hidden by the person or the setting, never
