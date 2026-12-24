@@ -773,7 +773,7 @@ impl App {
             explicit: self.opts.explicit_program,
             first_hint: self.opts.first_hint.take(),
         };
-        if ws == crate::config::WindowSystem::Wayland {
+        if ws.opens_tabs_after_first_frame() {
             win.pending_start = Some(start);
             win.blank_frame();
             win.redraw();

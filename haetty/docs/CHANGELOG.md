@@ -25,6 +25,10 @@ change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
   `1/2` or `2/2` at the end of its tab row, and the other pane's programs keep their size.
 - A program gets one resize for each act of yours that changes its area, never on an event. The layout is saved in
   tab sets (a twelfth column and a `#layout` line); a haetty before this opens such a set as one pane.
+- Windows: the first tabs open after the window's first frame, as on Wayland, so a restored tab starts at its final
+  size. Before, the window first reported another size and every tab opened at the start got two resizes
+  (`windows/2026-12-25-mv1`). Checked by `scripts/e2e/windows/panes.ps1`, the two-pane cases that need no key, on a
+  desktop of their own.
 
 **New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
 - The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
