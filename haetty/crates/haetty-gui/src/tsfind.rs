@@ -126,6 +126,11 @@ pub fn own_peers(status: &str) -> Vec<Peer> {
     out
 }
 
+pub fn self_name(status: &str) -> String {
+    let Ok(j) = Json::parse(status) else { return String::new() };
+    j.get("Self").map(label).unwrap_or_default()
+}
+
 pub fn without_configured(peers: Vec<Peer>, configured: &[String]) -> Vec<Peer> {
     let known: Vec<String> = configured
         .iter()
@@ -145,6 +150,21 @@ pub fn read_status() -> Option<String> {
     crate::hosts::output_within(c, STATUS_WITHIN)
 }
 
+pub fn screen_text(outcome: &Outcome, name: &str, me: &str) -> Option<String> {
+    match outcome {
+        Outcome::NotAllowed => {
+            Some(format!("not allowed · on {name}: haetty tailnet allow {me}").trim_end().to_string())
+        }
+        Outcome::Version(said) => {
+            let remote = said.strip_prefix("remote ").unwrap_or(said);
+            let remote = remote.split_once(", here ").map_or(remote, |(r, _)| r);
+            Some(format!("{remote} · update haetty on {name}"))
+        }
+        Outcome::NoAnswer(_) => Some("no haetty answered on the tailnet".into()),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub peer: Peer,
@@ -155,6 +175,7 @@ pub struct Device {
 #[derive(Default)]
 pub struct Found {
     pub devices: Vec<Device>,
+    pub me: String,
     reading: Option<Receiver<Option<String>>>,
 }
 
@@ -243,6 +264,13 @@ impl Found {
 
     pub fn addr_text(&self, host: &str) -> String {
         self.devices.iter().find(|d| d.peer.name == host).map(|d| d.peer.addr.to_string()).unwrap_or_default()
+    }
+
+    pub fn unreached_lines(&self) -> Vec<(String, String)> {
+        self.devices
+            .iter()
+            .filter_map(|d| screen_text(&d.outcome, &d.peer.name, &self.me).map(|t| (d.peer.name.clone(), t)))
+            .collect()
     }
 
     pub fn entries(&self, at: u64) -> Vec<Entry> {
@@ -369,6 +397,30 @@ mod tests {
         let got = own_peers(&text);
         assert_eq!(names(&got), ["kramers", "pauli"]);
         assert_eq!(got[0].addr, "100.64.0.2".parse::<Ipv4Addr>().unwrap());
+    }
+
+    #[test]
+    fn the_screen_says_one_text_for_each_kind_of_device_that_did_not_answer() {
+        let said = |t: &str| screen_text(&Outcome::from_said(t), "laptop", "winpc");
+        assert_eq!(
+            said("refused by laptop: not allowed").as_deref(),
+            Some("not allowed · on laptop: haetty tailnet allow winpc")
+        );
+        assert_eq!(
+            said("remote haetty 0.11.0 (protocol 31), here haetty 0.12.0 (protocol 32)").as_deref(),
+            Some("haetty 0.11.0 (protocol 31) · update haetty on laptop")
+        );
+        assert_eq!(said("no answer from laptop (timed out)").as_deref(), Some("no haetty answered on the tailnet"));
+        assert_eq!(said("refused by laptop: tagged"), None);
+        assert_eq!(screen_text(&Outcome::Answered, "laptop", "winpc"), None);
+        assert_eq!(screen_text(&Outcome::Dialing, "laptop", "winpc"), None);
+    }
+
+    #[test]
+    fn this_machines_short_name_comes_from_the_status() {
+        let text = r#"{"Self":{"UserID":7,"HostName":"WinPC","DNSName":"winpc.tail1.ts.net."}}"#;
+        assert_eq!(self_name(text), "winpc");
+        assert_eq!(self_name("not json"), "");
     }
 
     #[test]
