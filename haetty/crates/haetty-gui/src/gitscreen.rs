@@ -5,7 +5,8 @@ use haetty_core::Cell;
 use haetty_proto::query::Collected;
 
 use crate::diffview::{self, DiffLayoutPref, DiffView, Layout, Rect};
-use crate::gitrepos::{Commit, Repo, Status};
+use crate::gitgraph;
+use crate::gitrepos::{Change, Commit, Repo, Status};
 use crate::ui::{blank, fit, put, Greys};
 
 #[derive(Debug)]
@@ -14,7 +15,109 @@ pub enum Event {
     Log(u64, PathBuf, Result<Vec<Commit>, String>),
     Diff(u64, What, Result<Collected, String>),
     Done(u64),
+    Changes(u64, PathBuf, Result<Vec<Change>, String>),
+    FileDiff(u64, Target, Result<Collected, String>, bool),
+    Wrote(u64, Wrote, Result<(), String>),
+    Hunk(u64, bool, Result<(), String>),
+    Message(u64, Result<String, String>),
+    Saved(bool, Result<String, String>),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrote {
+    Staged,
+    Unstaged,
+    StagedAll,
+    UnstagedAll,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Target {
+    pub top: PathBuf,
+    pub path: String,
+    pub staged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Line {
+    Group(String),
+    File { path: String, staged: bool, letter: char },
+}
+
+pub fn lines(items: &[Change]) -> Vec<Line> {
+    let staged: Vec<&Change> = items.iter().filter(|c| c.staged()).collect();
+    let open: Vec<&Change> = items.iter().filter(|c| c.not_staged()).collect();
+    let mut out = vec![];
+    if !staged.is_empty() {
+        out.push(Line::Group(format!("Staged ({})", staged.len())));
+        for c in staged {
+            out.push(Line::File { path: c.path.clone(), staged: true, letter: c.index });
+        }
+    }
+    if !open.is_empty() {
+        out.push(Line::Group(format!("Not staged ({})", open.len())));
+        for c in open {
+            let letter = if c.unmerged() { 'U' } else { c.worktree };
+            out.push(Line::File { path: c.path.clone(), staged: false, letter });
+        }
+    }
+    out
+}
+
+fn file_rows(lines: &[Line]) -> Vec<usize> {
+    lines.iter().enumerate().filter(|(_, l)| matches!(l, Line::File { .. })).map(|(i, _)| i).collect()
+}
+
+pub struct ChangeList {
+    pub top: PathBuf,
+    pub items: Option<Result<Vec<Change>, String>>,
+    pub at: usize,
+    scroll: usize,
+}
+
+impl ChangeList {
+    fn lines(&self) -> Vec<Line> {
+        match &self.items {
+            Some(Ok(i)) => lines(i),
+            _ => vec![],
+        }
+    }
+
+    pub fn selected(&self) -> Option<(String, bool)> {
+        match self.lines().get(self.at) {
+            Some(Line::File { path, staged, .. }) => Some((path.clone(), *staged)),
+            _ => None,
+        }
+    }
+
+    pub fn counts(&self) -> (usize, usize) {
+        match &self.items {
+            Some(Ok(i)) => (i.iter().filter(|c| c.staged()).count(), i.iter().filter(|c| c.not_staged()).count()),
+            _ => (0, 0),
+        }
+    }
+
+    fn move_by(&mut self, to: isize) {
+        let rows = file_rows(&self.lines());
+        if rows.is_empty() {
+            return;
+        }
+        let pos = rows.iter().position(|r| *r == self.at).unwrap_or(0) as isize;
+        self.at = rows[(pos + to).clamp(0, rows.len() as isize - 1) as usize];
+    }
+}
+
+pub struct Typing {
+    pub amend: bool,
+    pub text: String,
+    pub orig: String,
+    pub busy: bool,
+}
+
+const MAX_MESSAGE: usize = 500;
+pub const FILE_KEYS_STAGE: &str = "s: stage this hunk · j/k · space/b · ]/[ hunk · v layout · esc: back to the changes";
+pub const FILE_KEYS_UNSTAGE: &str =
+    "u: unstage this hunk · j/k · space/b · ]/[ hunk · v layout · esc: back to the changes";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
@@ -32,12 +135,23 @@ pub enum Key {
     Tree(PathBuf),
     Tab(PathBuf),
     Fetch(PathBuf),
+    Changes(PathBuf),
+    Stage(PathBuf, String),
+    Unstage(PathBuf, String),
+    StageAll(PathBuf),
+    UnstageAll(PathBuf),
+    FileDiff(Target),
+    Hunk(Target, usize),
+    HeadMessage(PathBuf),
+    Save(PathBuf, String),
+    Amend(PathBuf, String, bool),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Focus {
     Repos,
     Log,
+    Changes,
 }
 
 pub struct Look {
@@ -50,6 +164,11 @@ pub struct GitScreen {
     pub repos: Vec<Repo>,
     pub status: HashMap<PathBuf, Result<Status, String>>,
     pub logs: HashMap<PathBuf, Result<Vec<Commit>, String>>,
+    pub graphs: HashMap<PathBuf, Vec<String>>,
+    pub changes: Option<ChangeList>,
+    pub typing: Option<Typing>,
+    pub file: Option<Target>,
+    size: (usize, usize),
     pub not_repos: Vec<PathBuf>,
     pub selected: usize,
     pub focus: Focus,
@@ -119,6 +238,11 @@ impl GitScreen {
             repos,
             status: HashMap::new(),
             logs: HashMap::new(),
+            graphs: HashMap::new(),
+            changes: None,
+            typing: None,
+            file: None,
+            size: (120, 30),
             not_repos,
             selected: 0,
             focus: Focus::Repos,
@@ -178,12 +302,19 @@ impl GitScreen {
     }
 
     pub fn keys_line(&self) -> &'static str {
-        if self.diff.is_some() {
+        if self.diff.is_some() || self.typing.is_some() {
             return "";
         }
         match self.focus {
-            Focus::Repos => "↑↓ repository · Enter: its log · d: working tree · f: fetch in a tab · t: new tab there · r: read again · Esc",
-            Focus::Log => "↑↓ commit · Enter: its diff · d: working tree · f: fetch in a tab · t: new tab there · ←: repositories · Esc",
+            Focus::Repos => {
+                "↑↓ repository · Enter: log · c: changes · d: working tree · f: fetch (tab) · t: tab there · r: read again · Esc"
+            }
+            Focus::Log => {
+                "↑↓ commit · Enter: diff · c: changes · d: working tree · f: fetch (tab) · t: tab there · ←: repositories · Esc"
+            }
+            Focus::Changes => {
+                "↑↓ file · Space: stage/unstage · +/-: all · Enter: diff · c: commit · a: amend · ←: repositories · Esc"
+            }
         }
     }
 
@@ -200,6 +331,7 @@ impl GitScreen {
             self.selected = at;
             self.commit = 0;
             self.log_scroll = 0;
+            self.changes = None;
         }
         self.needs_log().map_or(Key::Stay, Key::Log)
     }
@@ -212,15 +344,34 @@ impl GitScreen {
     }
 
     pub fn key(&mut self, key: &str, shift: bool, w: usize, h: usize) -> Key {
+        self.size = (w, h);
+        if self.typing.is_some() {
+            return self.typing_key(key);
+        }
         if let Some(d) = self.diff.as_mut() {
             let layout = d.layout(w, self.look.pref, self.look.split_cols);
+            d.set_flash(None);
+            if let Some(t) = self.file.clone() {
+                if matches!((key, shift, t.staged), ("s", false, false) | ("u", false, true)) {
+                    return match d.selected_hunk() {
+                        Some(k) => Key::Hunk(t, k),
+                        None => {
+                            d.set_flash(Some("no change in this view".into()));
+                            Key::Stay
+                        }
+                    };
+                }
+            }
             let key = match key {
                 "n" => "]",
                 "p" => "[",
                 k => k,
             };
             match d.key(key, shift, h, layout) {
-                diffview::Key::Close => self.diff = None,
+                diffview::Key::Close => {
+                    self.diff = None;
+                    self.file = None;
+                }
                 diffview::Key::ToggleLayout => {
                     let (next, pref) = match layout {
                         Layout::Split => (Layout::Stacked, DiffLayoutPref::Stacked),
@@ -233,6 +384,12 @@ impl GitScreen {
             }
             return Key::Stay;
         }
+        if self.focus == Focus::Changes {
+            if let Some(k) = self.changes_key(key, shift, h) {
+                self.keep_in_view(h);
+                return k;
+            }
+        }
         let page = Self::page(h) as isize;
         let top = self.current().map(|r| r.top.clone());
         let k = match (self.focus, key, shift) {
@@ -241,10 +398,18 @@ impl GitScreen {
                 self.focus = Focus::Repos;
                 Key::Stay
             }
-            (_, "tab", _) => {
-                self.focus = if self.focus == Focus::Repos { Focus::Log } else { Focus::Repos };
-                Key::Stay
-            }
+            (Focus::Repos | Focus::Log, "c", false) => self.open_changes(),
+            (_, "tab", _) => match self.focus {
+                Focus::Repos => {
+                    self.focus = Focus::Log;
+                    Key::Stay
+                }
+                Focus::Log => self.open_changes(),
+                Focus::Changes => {
+                    self.focus = Focus::Repos;
+                    Key::Stay
+                }
+            },
             (_, "r", false) => Key::Refresh,
             (_, "d", false) => top.map_or(Key::Stay, Key::Tree),
             (_, "t", false) => top.map_or(Key::Stay, Key::Tab),
@@ -295,7 +460,235 @@ impl GitScreen {
         k
     }
 
+    fn open_changes(&mut self) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        self.focus = Focus::Changes;
+        let keep = self.changes.take().filter(|c| c.top == top);
+        self.changes = Some(match keep {
+            Some(c) => c,
+            None => ChangeList { top: top.clone(), items: None, at: 0, scroll: 0 },
+        });
+        Key::Changes(top)
+    }
+
+    fn changes_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
+        let page = Self::page(h) as isize;
+        let top = self.current().map(|r| r.top.clone())?;
+        let sel = self.changes.as_ref().and_then(ChangeList::selected);
+        let go = |s: &mut GitScreen, by: isize| {
+            if let Some(c) = s.changes.as_mut() {
+                c.move_by(by);
+            }
+            Key::Stay
+        };
+        let k = match (key, shift) {
+            ("escape" | "left" | "h", _) => {
+                self.focus = Focus::Repos;
+                Key::Stay
+            }
+            ("down" | "j", _) => go(self, 1),
+            ("up" | "k", _) => go(self, -1),
+            ("pagedown", _) => go(self, page),
+            ("pageup", _) => go(self, -page),
+            ("home", _) => go(self, -1_000_000),
+            ("end", _) => go(self, 1_000_000),
+            ("space", false) => match sel {
+                Some((path, true)) => Key::Unstage(top, path),
+                Some((path, false)) => Key::Stage(top, path),
+                None => Key::Stay,
+            },
+            ("+" | "=", _) => Key::StageAll(top),
+            ("-", false) => Key::UnstageAll(top),
+            ("enter", _) => match sel {
+                Some((path, staged)) => Key::FileDiff(Target { top, path, staged }),
+                None => Key::Stay,
+            },
+            ("c", false) => {
+                self.start_commit();
+                Key::Stay
+            }
+            ("a", false) => self.start_amend(top),
+            _ => return None,
+        };
+        Some(k)
+    }
+
+    fn start_commit(&mut self) {
+        let staged = self.changes.as_ref().map_or(0, |c| c.counts().0);
+        if staged == 0 {
+            self.note = Some("nothing staged".into());
+            return;
+        }
+        self.typing = Some(Typing { amend: false, text: String::new(), orig: String::new(), busy: false });
+    }
+
+    fn start_amend(&mut self, top: PathBuf) -> Key {
+        if matches!(self.status.get(&top), Some(Ok(s)) if s.no_commit) {
+            self.note = Some("no commit to amend".into());
+            return Key::Stay;
+        }
+        Key::HeadMessage(top)
+    }
+
+    pub fn begin_amend(&mut self, r: Result<String, String>) {
+        match r {
+            Ok(m) => {
+                let first = m.lines().next().unwrap_or_default().to_string();
+                self.typing = Some(Typing { amend: true, text: first.clone(), orig: first, busy: false });
+            }
+            Err(e) => self.note = Some(format!("no amend: {e}")),
+        }
+    }
+
+    pub fn typing_open(&self) -> bool {
+        self.typing.is_some()
+    }
+
+    pub fn type_text(&mut self, t: &str) {
+        if let Some(ty) = self.typing.as_mut().filter(|t| !t.busy) {
+            for c in t.chars().filter(|c| !c.is_control()) {
+                if ty.text.chars().count() < MAX_MESSAGE {
+                    ty.text.push(c);
+                }
+            }
+        }
+    }
+
+    fn typing_key(&mut self, key: &str) -> Key {
+        let Some(ty) = self.typing.as_mut() else { return Key::Stay };
+        if ty.busy {
+            return Key::Stay;
+        }
+        match key {
+            "escape" => self.typing = None,
+            "backspace" => {
+                ty.text.pop();
+            }
+            "enter" => return self.send_message(),
+            _ => {}
+        }
+        Key::Stay
+    }
+
+    fn send_message(&mut self) -> Key {
+        let Some((amend, text, orig)) =
+            self.typing.as_ref().map(|t| (t.amend, t.text.trim().to_string(), t.orig.clone()))
+        else {
+            return Key::Stay;
+        };
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        if text.is_empty() {
+            return Key::Stay;
+        }
+        if !amend && self.changes.as_ref().is_none_or(|c| c.counts().0 == 0) {
+            self.typing = None;
+            self.note = Some("nothing staged".into());
+            return Key::Stay;
+        }
+        if let Some(t) = self.typing.as_mut() {
+            t.busy = true;
+        }
+        if amend {
+            let same = text == orig;
+            Key::Amend(top, text, same)
+        } else {
+            Key::Save(top, text)
+        }
+    }
+
+    pub fn saved(&mut self, amend: bool, r: Result<String, String>) {
+        self.typing = None;
+        self.note = Some(match r {
+            Ok(short) => format!("{} {short}", if amend { "amended" } else { "committed" }),
+            Err(e) => {
+                let e = e.strip_prefix("git commit: ").unwrap_or(&e).to_string();
+                format!("{} failed: {e}", if amend { "amend" } else { "commit" })
+            }
+        });
+    }
+
+    pub fn set_log(&mut self, top: PathBuf, r: Result<Vec<Commit>, String>) {
+        match &r {
+            Ok(c) => {
+                self.graphs.insert(top.clone(), gitgraph::graph(c));
+            }
+            Err(_) => {
+                self.graphs.remove(&top);
+            }
+        }
+        self.logs.insert(top, r);
+    }
+
+    pub fn clear_logs(&mut self) {
+        self.logs.clear();
+        self.graphs.clear();
+    }
+
+    pub fn set_changes(&mut self, top: &Path, r: Result<Vec<Change>, String>) {
+        let Some(c) = self.changes.as_mut().filter(|c| c.top == top) else { return };
+        let old = c.selected();
+        let old_at = c.at;
+        c.items = Some(r);
+        let lines = c.lines();
+        let find = |want: Option<(&str, bool)>| {
+            lines.iter().position(|l| match (l, want) {
+                (Line::File { path, staged, .. }, Some((p, s))) => path == p && *staged == s,
+                _ => false,
+            })
+        };
+        let same_path = |p: &str| lines.iter().position(|l| matches!(l, Line::File { path, .. } if path == p));
+        let nearest = file_rows(&lines).into_iter().min_by_key(|r| r.abs_diff(old_at));
+        c.at = old.as_ref().and_then(|(p, s)| find(Some((p, *s))).or_else(|| same_path(p))).or(nearest).unwrap_or(0);
+    }
+
+    pub fn open_file_diff(&mut self, t: Target, c: Result<Collected, String>, replace: bool) {
+        self.waiting_diff = None;
+        let (w, h) = self.size;
+        let label = if t.staged { "staged" } else { "not staged" };
+        let mut v = match c {
+            Ok(c) => DiffView::git(diffview::Mode::Head, Ok(c)),
+            Err(e) => {
+                self.note = Some(format!("no diff: {e}"));
+                return;
+            }
+        };
+        v.set_header(format!("[{label}] {}", t.path));
+        v.set_label(label.into());
+        v.set_syntax(self.look.syntax);
+        v.set_keys(if t.staged { FILE_KEYS_UNSTAGE } else { FILE_KEYS_STAGE });
+        v.set_stageable(true);
+        let layout = v.layout(w, self.look.pref, self.look.split_cols);
+        if replace {
+            if v.hunk_count(layout) == 0 {
+                self.diff = None;
+                self.file = None;
+                return;
+            }
+            if let Some(old) = self.diff.as_ref() {
+                v.keep_scroll(old, h, layout);
+                v.select_hunk(old.selected_hunk().unwrap_or(0));
+            }
+        }
+        self.diff = Some(v);
+        self.file = Some(t);
+    }
+
+    pub fn refuse(&mut self, why: String) {
+        if let Some(d) = self.diff.as_mut() {
+            d.set_flash(Some(why.clone()));
+        }
+        self.note = Some(why);
+    }
+
     fn keep_in_view(&mut self, h: usize) {
+        if let Some(c) = self.changes.as_mut() {
+            let room = h.saturating_sub(LIST_TOP + 1).max(1);
+            if c.at < c.scroll {
+                c.scroll = c.at;
+            } else if c.at >= c.scroll + room {
+                c.scroll = c.at + 1 - room;
+            }
+        }
         let room = h.saturating_sub(LIST_TOP).max(1);
         if self.selected < self.repo_scroll {
             self.repo_scroll = self.selected;
@@ -350,7 +743,7 @@ impl GitScreen {
         };
         text(&mut rows, 2, 0, &self.head(), inner, g.strong, true);
         text(&mut rows, 2, 1, self.keys_line(), inner, g.dim, false);
-        let note = self.waiting_diff.clone().or_else(|| self.note.clone());
+        let note = self.typing_line(inner).or_else(|| self.waiting_diff.clone()).or_else(|| self.note.clone());
         if let Some(n) = note {
             text(&mut rows, 2, 2, &n, inner, g.normal, false);
         }
@@ -362,7 +755,7 @@ impl GitScreen {
         let narrow = w < 72;
         let left = if narrow { w } else { (w * 2 / 5).clamp(30, 56) };
         let show_left = !narrow || self.focus == Focus::Repos;
-        let show_right = !narrow || self.focus == Focus::Log;
+        let show_right = !narrow || self.focus != Focus::Repos;
         if show_left {
             let room = h.saturating_sub(LIST_TOP);
             for (i, r) in self.repos.iter().enumerate().skip(self.repo_scroll).take(room) {
@@ -397,12 +790,21 @@ impl GitScreen {
                 text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
             }
             let y0 = LIST_TOP + 1;
+            if self.focus == Focus::Changes {
+                if let (Some(r), Some(c)) = (self.current(), self.changes.as_ref()) {
+                    let head = format!("{} · {} · changes", r.name, short(&r.top));
+                    text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
+                    self.draw_changes(&mut rows, c, (x, y0, width, h), g);
+                }
+                return rows;
+            }
             match self.log() {
                 None => text(&mut rows, x, y0, "reading the log…", width, g.dim, false),
                 Some(Err(e)) => text(&mut rows, x, y0, &format!("log not read: {e}"), width, g.dim, false),
                 Some(Ok(c)) if c.is_empty() => text(&mut rows, x, y0, "no commit yet", width, g.dim, false),
                 Some(Ok(c)) => {
                     let room = h.saturating_sub(y0);
+                    let graph = self.current().and_then(|r| self.graphs.get(&r.top));
                     for (i, cm) in c.iter().enumerate().skip(self.log_scroll).take(room) {
                         let y = y0 + i - self.log_scroll;
                         let sel = self.focus == Focus::Log && i == self.commit;
@@ -410,12 +812,63 @@ impl GitScreen {
                             text(&mut rows, x.saturating_sub(1), y, "›", 1, g.normal, false);
                         }
                         let fg = if sel { g.strong } else { g.normal };
-                        text(&mut rows, x + 1, y, &commit_line(cm), width.saturating_sub(1), fg, sel);
+                        let lane = graph.and_then(|gr| gr.get(i)).map_or("", String::as_str);
+                        let lane_w = lane.chars().count();
+                        text(&mut rows, x + 1, y, lane, width.saturating_sub(1), g.dim, false);
+                        let rest = width.saturating_sub(1 + lane_w);
+                        text(&mut rows, x + 1 + lane_w, y, &commit_line(cm), rest, fg, sel);
                     }
                 }
             }
         }
         rows
+    }
+
+    fn typing_line(&self, inner: usize) -> Option<String> {
+        let ty = self.typing.as_ref()?;
+        if ty.busy {
+            return Some(if ty.amend { "amending…" } else { "committing…" }.into());
+        }
+        let (what, enter) = if ty.amend { ("amend", "amend") } else { ("commit", "commit") };
+        let tail = format!("▏ · Enter: {enter} · Esc: cancel");
+        let head = format!("{what} message: ");
+        let room = inner.saturating_sub(head.chars().count() + tail.chars().count()).max(8);
+        let n = ty.text.chars().count();
+        let shown: String = ty.text.chars().skip(n.saturating_sub(room)).collect();
+        Some(format!("{head}{shown}{tail}"))
+    }
+
+    fn draw_changes(&self, rows: &mut [Vec<Cell>], c: &ChangeList, area: (usize, usize, usize, usize), g: Greys) {
+        let (x, y0, width, h) = area;
+        let mut put_text = |y: usize, x: usize, t: &str, w: usize, fg, bold| {
+            if let Some(row) = rows.get_mut(y) {
+                put(row, x, &fit(t, w), fg, g.bg, bold);
+            }
+        };
+        let items = match &c.items {
+            None => return put_text(y0, x, "reading the changes…", width, g.dim, false),
+            Some(Err(e)) => return put_text(y0, x, &format!("changes not read: {e}"), width, g.dim, false),
+            Some(Ok(i)) => i,
+        };
+        let lines = lines(items);
+        if lines.is_empty() {
+            return put_text(y0, x, "nothing to commit, the working tree is clean", width, g.dim, false);
+        }
+        let room = h.saturating_sub(y0);
+        for (i, l) in lines.iter().enumerate().skip(c.scroll).take(room) {
+            let y = y0 + i - c.scroll;
+            match l {
+                Line::Group(t) => put_text(y, x + 1, t, width.saturating_sub(1), g.dim, true),
+                Line::File { path, letter, .. } => {
+                    let sel = i == c.at;
+                    if sel {
+                        put_text(y, x.saturating_sub(1), "›", 1, g.normal, false);
+                    }
+                    let fg = if sel { g.strong } else { g.normal };
+                    put_text(y, x + 1, &format!("  {letter} {path}"), width.saturating_sub(1), fg, sel);
+                }
+            }
+        }
     }
 }
 
@@ -471,7 +924,7 @@ pub(crate) mod tests {
         v.status.insert("/home/p/src/api-wt/task-7".into(), Ok(st("task-7", false, 0, 0, 0, 0)));
         v.status.insert("/home/p/src/notes".into(), Err("time limit".into()));
         v.status.insert("/home/p/src/web".into(), Ok(st("dev", true, 0, 4, 0, 0)));
-        v.logs.insert(
+        v.set_log(
             "/home/p/src/api".into(),
             Ok(vec![
                 commit("a1", "2026-12-23", "HEAD -> main", "Parse the new header", &["b2"]),
@@ -481,6 +934,46 @@ pub(crate) mod tests {
                 commit("e5", "2026-12-20", "", "First commit", &[]),
             ]),
         );
+        v
+    }
+
+    pub fn changes_sample() -> GitScreen {
+        let mut v = sample();
+        v.key("c", false, 120, 14);
+        let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
+        v.set_changes(
+            Path::new("/home/p/src/api"),
+            Ok(vec![
+                ch("README.md", ' ', 'M'),
+                ch("notes.txt", '?', '?'),
+                ch("old.txt", ' ', 'D'),
+                ch("src/host.rs", 'A', ' '),
+                ch("src/retry.rs", 'M', ' '),
+            ]),
+        );
+        v.key("down", false, 120, 14);
+        v.key("down", false, 120, 14);
+        v
+    }
+
+    pub fn hunk_sample() -> GitScreen {
+        let mut v = changes_sample();
+        let before = "fn retries() -> u32 {\n    3\n}\n\nfn wait() -> u32 {\n    10\n}\n\nfn limit() -> u32 {\n    5\n}\n\nfn done() {}\n";
+        let after = before.replace("    3\n", "    4\n").replace("fn done() {}\n", "fn done() {\n    log();\n}\n");
+        let col = Collected {
+            top: "/home/p/src/api".into(),
+            files: vec![FileDiff {
+                path: "src/retry.rs".into(),
+                before: Some(before.into()),
+                after: Some(after),
+                why: None,
+            }],
+            changed: 1,
+            ..Collected::default()
+        };
+        let t = Target { top: "/home/p/src/api".into(), path: "src/retry.rs".into(), staged: false };
+        v.open_file_diff(t, Ok(col), false);
+        v.key("]", false, 120, 14);
         v
     }
 
@@ -504,6 +997,432 @@ pub(crate) mod tests {
         let col = Collected { top: "/home/p/src/api".into(), changed: 2, files, ..Collected::default() };
         v.set_diff(What::Commit("api".into(), c), Ok(col));
         v
+    }
+
+    fn changed() -> GitScreen {
+        let mut v = sample();
+        assert_eq!(v.key("c", false, 120, 30), Key::Changes("/home/p/src/api".into()));
+        let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
+        v.set_changes(
+            Path::new("/home/p/src/api"),
+            Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?'), ch("src/a.rs", 'M', 'M'), ch("z.rs", 'A', ' ')]),
+        );
+        v
+    }
+
+    fn text_of(rows: &[Vec<Cell>], y: usize) -> String {
+        rows[y].iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn the_merge_row_of_the_log_shows_the_hollow_dot_in_the_dim_grey() {
+        let g = greys();
+        let rows = sample().draw(120, 12, g);
+        assert!(text_of(&rows, 4).contains("●"), "{}", text_of(&rows, 4));
+        assert!(text_of(&rows, 5).contains("○"), "{}", text_of(&rows, 5));
+        assert!(text_of(&rows, 5).contains("Merge branch 'task-6'"));
+        let dot = rows[5].iter().find(|c| c.text == "○").unwrap();
+        assert_eq!(dot.fg, Some(g.dim));
+        let mut v = sample();
+        v.focus = Focus::Log;
+        v.commit = 1;
+        let rows = v.draw(120, 12, g);
+        let cell = rows[5].iter().skip(48).find(|c| c.text == "M").unwrap();
+        assert_eq!(cell.fg, Some(g.strong));
+        assert!(rows[5].iter().any(|c| c.text == "›"));
+        assert_eq!(v.graphs.get(Path::new("/home/p/src/api")).map(Vec::len), Some(5));
+    }
+
+    #[test]
+    fn the_keys_lines_fit_the_wide_test_frame_and_name_every_key() {
+        let mut v = sample();
+        for (focus, keys) in [
+            (
+                Focus::Repos,
+                [
+                    "↑↓",
+                    "Enter: log",
+                    "c: changes",
+                    "d: working tree",
+                    "f: fetch (tab)",
+                    "t: tab there",
+                    "r: read again",
+                    "Esc",
+                ]
+                .as_slice(),
+            ),
+            (
+                Focus::Log,
+                [
+                    "↑↓",
+                    "Enter: diff",
+                    "c: changes",
+                    "d: working tree",
+                    "f: fetch (tab)",
+                    "t: tab there",
+                    "←: repositories",
+                    "Esc",
+                ]
+                .as_slice(),
+            ),
+            (
+                Focus::Changes,
+                [
+                    "↑↓",
+                    "Space: stage/unstage",
+                    "+/-: all",
+                    "Enter: diff",
+                    "c: commit",
+                    "a: amend",
+                    "←: repositories",
+                    "Esc",
+                ]
+                .as_slice(),
+            ),
+        ] {
+            v.focus = focus;
+            let line = v.keys_line();
+            assert!(line.chars().count() <= 116, "{} {line}", line.chars().count());
+            for k in keys {
+                assert!(line.contains(k), "{k} in {line}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_changes_column_groups_staged_and_not_staged_and_the_arrows_skip_the_group_lines() {
+        let mut v = changed();
+        assert_eq!(v.focus, Focus::Changes);
+        let c = v.changes.as_ref().unwrap();
+        assert_eq!(c.counts(), (2, 3));
+        let l = lines(match c.items.as_ref().unwrap() {
+            Ok(i) => i,
+            Err(_) => panic!("read"),
+        });
+        assert_eq!(l.len(), 7);
+        assert_eq!(l[0], Line::Group("Staged (2)".into()));
+        assert_eq!(l[3], Line::Group("Not staged (3)".into()));
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), true)));
+        v.key("down", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("z.rs".into(), true)));
+        v.key("down", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("b.txt".into(), false)));
+        v.key("up", false, 120, 30);
+        v.key("up", false, 120, 30);
+        v.key("up", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), true)));
+        v.key("end", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), false)));
+        v.key("home", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), true)));
+        v.key("pagedown", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected().map(|s| s.1), Some(false));
+        v.key("pageup", false, 120, 30);
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), true)));
+    }
+
+    #[test]
+    fn space_plus_minus_and_enter_give_the_keys_for_the_staged_and_the_not_staged_group() {
+        let mut v = changed();
+        let top = PathBuf::from("/home/p/src/api");
+        assert_eq!(v.key("space", false, 120, 30), Key::Unstage(top.clone(), "src/a.rs".into()));
+        v.key("end", false, 120, 30);
+        let last = v.changes.as_ref().unwrap().selected().unwrap();
+        assert_eq!(last, ("src/a.rs".into(), false));
+        assert_eq!(v.key("space", false, 120, 30), Key::Stage(top.clone(), "src/a.rs".into()));
+        assert_eq!(v.key("+", false, 120, 30), Key::StageAll(top.clone()));
+        assert_eq!(v.key("=", true, 120, 30), Key::StageAll(top.clone()));
+        assert_eq!(v.key("-", false, 120, 30), Key::UnstageAll(top.clone()));
+        assert_eq!(
+            v.key("enter", false, 120, 30),
+            Key::FileDiff(Target { top: top.clone(), path: "src/a.rs".into(), staged: false })
+        );
+        assert_eq!(v.key("d", false, 120, 30), Key::Tree(top.clone()));
+        assert_eq!(v.key("r", false, 120, 30), Key::Refresh);
+        assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
+        assert_eq!(v.focus, Focus::Repos);
+        assert_eq!(v.key("tab", false, 120, 30), Key::Stay);
+        assert_eq!(v.focus, Focus::Log);
+        assert_eq!(v.key("tab", false, 120, 30), Key::Changes(top));
+        assert_eq!(v.focus, Focus::Changes);
+        v.key("tab", false, 120, 30);
+        assert_eq!(v.focus, Focus::Repos);
+    }
+
+    #[test]
+    fn reading_the_changes_again_keeps_the_selected_path_or_the_nearest_row() {
+        let mut v = changed();
+        v.key("end", false, 120, 30);
+        let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
+        let top = Path::new("/home/p/src/api");
+        v.set_changes(top, Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?'), ch("src/a.rs", ' ', 'M')]));
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), false)));
+        v.set_changes(top, Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?')]));
+        assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("new.txt".into(), false)));
+        v.set_changes(top, Ok(vec![]));
+        assert_eq!(v.changes.as_ref().unwrap().selected(), None);
+        let rows = v.draw(120, 12, greys());
+        assert!(text_of(&rows, 4).contains("nothing to commit, the working tree is clean"), "{}", text_of(&rows, 4));
+        assert_eq!(v.key("space", false, 120, 30), Key::Stay);
+    }
+
+    #[test]
+    fn the_changes_column_draws_groups_letters_and_stays_grey() {
+        let v = changed();
+        let g = greys();
+        let rows = v.draw(120, 14, g);
+        assert!(
+            text_of(&rows, 3).contains("api · ") && text_of(&rows, 3).contains("src/api · changes"),
+            "{}",
+            text_of(&rows, 3)
+        );
+        let all: Vec<String> = (4..11).map(|y| text_of(&rows, y)).collect();
+        assert!(all[0].contains("Staged (2)"), "{all:?}");
+        assert!(all[1].contains("›") && !all[2].contains("›"));
+        assert!(all[1].contains("  M src/a.rs"), "{all:?}");
+        assert!(all[2].contains("  A z.rs"), "{all:?}");
+        assert!(all[3].contains("Not staged (3)"), "{all:?}");
+        assert!(
+            all[4].contains("  M b.txt") && all[5].contains("  ? new.txt") && all[6].contains("  M src/a.rs"),
+            "{all:?}"
+        );
+        let greys = [g.bg, g.bar, g.dim, g.normal, g.strong];
+        for c in rows.iter().flatten() {
+            assert!(c.fg.is_none_or(|f| greys.contains(&f)) && c.bg.is_none_or(|b| greys.contains(&b)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn c_types_a_message_and_enter_sends_it_while_esc_cancels_and_an_empty_message_does_nothing() {
+        let mut v = changed();
+        let top = PathBuf::from("/home/p/src/api");
+        assert_eq!(v.key("c", false, 120, 30), Key::Stay);
+        assert!(v.typing_open());
+        assert_eq!(v.keys_line(), "");
+        assert_eq!(v.key("enter", false, 120, 30), Key::Stay);
+        assert!(v.typing_open() && !v.typing.as_ref().unwrap().busy);
+        assert_eq!(v.key("d", false, 120, 30), Key::Stay, "other keys do not act while typing");
+        v.type_text("Fix ");
+        v.type_text("the é\nbug");
+        v.key("backspace", false, 120, 30);
+        let line = text_of(&v.draw(120, 12, greys()), 2);
+        assert!(line.contains("commit message: Fix the ébu▏ · Enter: commit · Esc: cancel"), "{line}");
+        assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
+        assert!(!v.typing_open() && v.focus == Focus::Changes);
+        v.key("c", false, 120, 30);
+        v.type_text("msg");
+        assert_eq!(v.key("enter", false, 120, 30), Key::Save(top, "msg".into()));
+        assert!(v.typing.as_ref().unwrap().busy);
+        assert!(text_of(&v.draw(120, 12, greys()), 2).contains("committing…"));
+        assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
+        assert!(v.typing_open());
+        v.saved(false, Ok("abc1234".into()));
+        assert!(!v.typing_open());
+        assert_eq!(v.note.as_deref(), Some("committed abc1234"));
+        v.saved(false, Err("git commit: hook failed".into()));
+        assert_eq!(v.note.as_deref(), Some("commit failed: hook failed"));
+    }
+
+    #[test]
+    fn nothing_staged_refuses_a_commit_and_amend_prefills_the_subject() {
+        let mut v = changed();
+        let top = PathBuf::from("/home/p/src/api");
+        let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
+        v.set_changes(&top, Ok(vec![ch("b.txt", ' ', 'M')]));
+        v.key("c", false, 120, 30);
+        assert!(!v.typing_open());
+        assert_eq!(v.note.as_deref(), Some("nothing staged"));
+        assert_eq!(v.key("a", false, 120, 30), Key::HeadMessage(top.clone()));
+        v.begin_amend(Ok("Old subject\n\nBody\n".into()));
+        assert_eq!(v.typing.as_ref().unwrap().text, "Old subject");
+        assert!(text_of(&v.draw(120, 12, greys()), 2).contains("amend message: Old subject▏ · Enter: amend"));
+        assert_eq!(v.key("enter", false, 120, 30), Key::Amend(top.clone(), "Old subject".into(), true));
+        v.saved(true, Ok("def5678".into()));
+        v.begin_amend(Ok("Old subject\n".into()));
+        v.type_text("!");
+        assert_eq!(v.key("enter", false, 120, 30), Key::Amend(top.clone(), "Old subject!".into(), false));
+        v.saved(true, Ok("def5678".into()));
+        assert_eq!(v.note.as_deref(), Some("amended def5678"));
+        v.status.insert(top, Ok(Status { no_commit: true, ..Status::default() }));
+        v.key("a", false, 120, 30);
+        assert_eq!(v.note.as_deref(), Some("no commit to amend"));
+        assert!(!v.typing_open());
+    }
+
+    fn short_file() -> (String, String) {
+        let before: String = (1..=14).map(|i| format!("line {i}\n")).collect();
+        let after = before.replace("line 2\n", "two\n").replace("line 13\n", "thirteen\n");
+        (before, after)
+    }
+
+    #[test]
+    fn with_two_short_hunks_on_screen_the_bracket_picks_the_second_and_s_stages_only_it() {
+        use crate::gitview::tests::{repo, sh};
+        let Some(r) = repo("gs-pick-hunk") else { return };
+        let (before, after) = short_file();
+        std::fs::write(r.join("f.txt"), &before).unwrap();
+        assert!(sh(&r, &["add", "f.txt"]) && sh(&r, &["commit", "-qm", "base"]));
+        std::fs::write(r.join("f.txt"), &after).unwrap();
+        let mut v = sample();
+        let t = Target { top: r.clone(), path: "f.txt".into(), staged: false };
+        v.open_file_diff(t.clone(), crate::gitpatch::collected(&r, "f.txt", false), false);
+        let d = v.diff.as_ref().unwrap();
+        assert_eq!(d.selected_hunk(), Some(0));
+        let rows = v.draw(120, 30, greys());
+        assert!(text_of(&rows, 29).contains("hunk 1 of 2"), "{}", text_of(&rows, 29));
+        assert_eq!(v.key("]", false, 120, 30), Key::Stay);
+        assert_eq!(v.diff.as_ref().unwrap().scroll, 0, "both hunks are on screen: the view stays");
+        assert_eq!(v.diff.as_ref().unwrap().selected_hunk(), Some(1));
+        assert!(text_of(&v.draw(120, 30, greys()), 29).contains("hunk 2 of 2"));
+        let k = v.key("s", false, 120, 30);
+        assert_eq!(k, Key::Hunk(t.clone(), 1));
+        crate::gitpatch::apply_hunk(&r, "f.txt", false, 1).unwrap();
+        let out = haetty_cc::gitview::run_git(
+            &r,
+            &["diff", "--cached", "--no-color"],
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        let staged = String::from_utf8_lossy(&out).into_owned();
+        assert!(staged.contains("-line 13\n+thirteen\n") && !staged.contains("two"), "{staged}");
+        v.open_file_diff(t.clone(), crate::gitpatch::collected(&r, "f.txt", false), true);
+        assert_eq!(v.diff.as_ref().unwrap().selected_hunk(), Some(0), "the index is clamped to the one hunk left");
+        assert!(text_of(&v.draw(120, 30, greys()), 29).contains("hunk 1 of 1"));
+        assert_eq!(v.key("[", false, 120, 30), Key::Stay);
+        assert_eq!(v.key("s", false, 120, 30), Key::Hunk(t, 0));
+    }
+
+    #[test]
+    fn the_selected_hunk_is_marked_in_grey_and_the_bracket_moves_the_mark_back() {
+        let mut v = changed();
+        let (before, after) = short_file();
+        let top = PathBuf::from("/home/p/src/api");
+        let col = Collected {
+            top: top.clone(),
+            files: vec![FileDiff { path: "f.txt".into(), before: Some(before), after: Some(after), why: None }],
+            changed: 1,
+            ..Collected::default()
+        };
+        let t = Target { top, path: "f.txt".into(), staged: true };
+        v.open_file_diff(t, Ok(col), false);
+        let g = greys();
+        let marks = |rows: &[Vec<Cell>]| -> Vec<usize> { (1..29).filter(|y| rows[*y][0].text == "›").collect() };
+        let rows = v.draw(120, 30, g);
+        let first = marks(&rows);
+        assert_eq!(first.len(), 1);
+        assert_eq!(rows[first[0]][0].fg, Some(g.strong));
+        assert!(
+            text_of(&rows, first[0]).contains("line 1"),
+            "no @@ row before the first hunk: the first row is marked"
+        );
+        v.key("]", false, 120, 30);
+        let rows = v.draw(120, 30, g);
+        let second = marks(&rows);
+        assert_eq!(second.len(), 1);
+        assert!(second[0] > first[0]);
+        assert!(text_of(&rows, second[0]).contains("@@"), "{}", text_of(&rows, second[0]));
+        assert_eq!(rows[second[0]][2].fg, Some(g.strong));
+        v.key("[", false, 120, 30);
+        assert_eq!(marks(&v.draw(120, 30, g)), first);
+        let greys = [g.bg, g.bar, g.dim, g.normal, g.strong];
+        for c in v.draw(120, 30, g).iter().flatten() {
+            let ink =
+                |c: Option<haetty_core::Rgb>| c.is_none_or(|x| greys.contains(&x) || x == g.added || x == g.removed);
+            assert!(ink(c.fg), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn scrolling_moves_the_selection_only_when_the_selected_hunk_left_the_view() {
+        let mut v = changed();
+        let before: String = (1..=60).map(|i| format!("line {i}\n")).collect();
+        let after = before.replace("line 3\n", "three\n").replace("line 50\n", "fifty\n");
+        let top = PathBuf::from("/home/p/src/api");
+        let col = Collected {
+            top: top.clone(),
+            files: vec![FileDiff { path: "f.txt".into(), before: Some(before), after: Some(after), why: None }],
+            changed: 1,
+            ..Collected::default()
+        };
+        v.open_file_diff(Target { top, path: "f.txt".into(), staged: false }, Ok(col), false);
+        let sel = |v: &GitScreen| v.diff.as_ref().unwrap().selected_hunk();
+        v.key("j", false, 120, 6);
+        assert_eq!(sel(&v), Some(0), "the top hunk is still the first");
+        v.key("g", true, 120, 6);
+        assert_eq!(sel(&v), Some(1), "at the end the second hunk is at the top and the first left");
+        v.key("g", false, 120, 6);
+        assert_eq!(sel(&v), Some(0));
+    }
+
+    #[test]
+    fn a_plain_git_view_draws_as_before_without_marks_or_hunk_count() {
+        let (before, after) = short_file();
+        let col = || Collected {
+            top: "/home/p/src/api".into(),
+            files: vec![FileDiff {
+                path: "f.txt".into(),
+                before: Some(before.clone()),
+                after: Some(after.clone()),
+                why: None,
+            }],
+            changed: 1,
+            ..Collected::default()
+        };
+        let draw = |v: &DiffView| {
+            let mut rows = vec![vec![blank(greys().normal, greys().bg); 120]; 30];
+            v.draw(&mut rows, Rect { x: 0, y: 0, w: 120, h: 30 }, greys(), DiffLayoutPref::Auto, 120);
+            rows
+        };
+        let plain = DiffView::git(diffview::Mode::Tree, Ok(col()));
+        let mut off = DiffView::git(diffview::Mode::Tree, Ok(col()));
+        off.set_stageable(false);
+        off.select_hunk(1);
+        assert_eq!(draw(&plain), draw(&off));
+        assert!(plain.selected_hunk().is_none());
+        let rows = draw(&plain);
+        assert!(rows.iter().all(|r| r[0].text != "›"));
+        assert!(!text_of(&rows, 29).contains("hunk 1 of"));
+    }
+
+    #[test]
+    fn a_file_diff_offers_its_hunk_key_and_a_refusal_shows_on_the_footer_and_the_note() {
+        let mut v = changed();
+        let top = PathBuf::from("/home/p/src/api");
+        let before: String = (1..=30).map(|i| format!("line {i}\n")).collect();
+        let after = before.replace("line 3\n", "three\n").replace("line 27\n", "twenty-seven\n");
+        let col = |b: &str, a: &str| Collected {
+            top: top.clone(),
+            files: vec![FileDiff { path: "f.txt".into(), before: Some(b.into()), after: Some(a.into()), why: None }],
+            changed: 1,
+            ..Collected::default()
+        };
+        let t = Target { top: top.clone(), path: "f.txt".into(), staged: false };
+        v.open_file_diff(t.clone(), Ok(col(&before, &after)), false);
+        assert!(v.diff.is_some());
+        let rows = v.draw(120, 6, greys());
+        assert!(text_of(&rows, 5).contains("s: stage this hunk"), "{}", text_of(&rows, 5));
+        assert!(text_of(&rows, 0).contains("not staged"), "{}", text_of(&rows, 0));
+        assert_eq!(v.key("s", false, 120, 6), Key::Hunk(t.clone(), 0));
+        v.key("]", false, 120, 6);
+        assert_eq!(v.key("s", false, 120, 6), Key::Hunk(t.clone(), 1));
+        assert_eq!(v.key("u", false, 120, 6), Key::Stay);
+        v.refuse("untracked: stage the whole file: Space".into());
+        let rows = v.draw(120, 6, greys());
+        assert!(text_of(&rows, 5).contains("untracked: stage the whole file: Space"));
+        v.key("j", false, 120, 6);
+        assert!(text_of(&v.draw(120, 6, greys()), 5).contains("s: stage this hunk"));
+        let scroll = v.diff.as_ref().unwrap().scroll;
+        let one = before.replace("line 27\n", "twenty-seven\n");
+        v.open_file_diff(t.clone(), Ok(col(&before, &one)), true);
+        assert!(v.diff.is_some() && v.diff.as_ref().unwrap().scroll <= scroll);
+        v.open_file_diff(t.clone(), Ok(col(&before, &before)), true);
+        assert!(v.diff.is_none() && v.file.is_none());
+        let st = Target { staged: true, ..t };
+        v.open_file_diff(st.clone(), Ok(col(&before, &after)), false);
+        assert!(text_of(&v.draw(120, 6, greys()), 5).contains("u: unstage this hunk"));
+        assert_eq!(v.key("u", false, 120, 6), Key::Hunk(st, 0));
+        assert_eq!(v.key("escape", false, 120, 6), Key::Stay);
+        assert!(v.diff.is_none() && v.file.is_none() && v.focus == Focus::Changes);
     }
 
     #[test]
@@ -548,7 +1467,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("t", false, 120, 30), Key::Tab("/home/p/src/api".into()));
         assert_eq!(v.key("r", false, 120, 30), Key::Refresh);
         assert_eq!(v.key("f", false, 120, 30), Key::Fetch("/home/p/src/api".into()));
-        assert!(v.keys_line().contains("f: fetch in a tab"));
+        assert!(v.keys_line().contains("f: fetch (tab)"));
         assert_eq!(v.key("escape", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos);
         v.key("end", false, 120, 30);
@@ -557,7 +1476,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("enter", false, 120, 30), Key::Stay);
         assert_eq!(v.focus, Focus::Repos, "no log read yet: the focus stays on the repositories");
         assert_eq!(v.key("escape", false, 120, 30), Key::Close);
-        assert!(v.keys_line().contains("f: fetch in a tab"));
+        assert!(v.keys_line().contains("f: fetch (tab)"));
         let empty = GitScreen::new(vec![], vec![], Look { pref: DiffLayoutPref::Auto, split_cols: 120, syntax: false });
         let mut e = empty;
         assert_eq!(e.key("f", false, 120, 30), Key::Stay, "no repository: nothing to fetch");

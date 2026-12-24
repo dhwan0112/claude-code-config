@@ -289,6 +289,18 @@ away. Functions stay; what changes is when they are visible.
   runs no network command (fetch only in its tab), no write, no credential (design/19 §19.4). No accent colour, no sound, no pop-up; a window never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `git-list`, `git-log`, `git-commit`, `git-narrow`
   (GF changed the keys line of `git-list`, `git-log`, `git-narrow`).
+  G2 (stage G2, the person 2026-12-24, waiting item 31 (b): design/19 §19.8's G2 scope; DESIGN §2 change approved
+  for that scope): the log draws a commit graph left of each commit, one row per commit (`●` a commit, `○` a merge,
+  `│ ─ ┐ ┘ ├ ┤ ┼` its lanes, at most 8 lanes then `…`), dim grey. `c` opens a third right-hand column, the selected
+  repository's changes: `Staged (N)` and `Not staged (N)` with each file's letter (`M A D R U ?`); Space stages or
+  unstages the selected file, `+`/`-` all of them, Enter shows the file's diff (staged: HEAD to index; not staged:
+  index to working tree) in the diff view's drawing, where `]`/`[` select a hunk (its `@@` row strong grey with `›`,
+  the last line `hunk K of N`) and `s` stages or `u` unstages it. `c` there types a one-line commit message on the
+  reserved line (`commit message: …▏ · Enter: commit · Esc: cancel`), `a` an amend with the last subject; a refusal
+  or git's first error line goes on that line. Writes: the installed `git` (`add`, `restore --staged`, `rm --cached`,
+  `apply --cached`, `commit -F -`, `commit --amend`), each on its own thread with a deadline, never forced, nothing
+  discarded, the hooks run. Reference frames `git-changes`, `git-hunk` (new); `git-list`, `git-log`, `git-narrow`
+  changed (graph, keys line).
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

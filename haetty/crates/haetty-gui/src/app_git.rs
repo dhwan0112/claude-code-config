@@ -1,11 +1,12 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use haetty_cc::gitview::{self, Limits};
 use haetty_proto::query::Collected;
 
 use super::{TabSpec, UserEvent, Win};
+use crate::gitpatch;
 use crate::gitrepos::{self, Source};
-use crate::gitscreen::{Event, GitScreen, Key, Look, What, FETCH_ARGS};
+use crate::gitscreen::{Event, Focus, GitScreen, Key, Look, What, Wrote, FETCH_ARGS};
 use crate::keymap::Chord;
 
 impl Win {
@@ -55,7 +56,7 @@ impl Win {
         let Some(v) = self.git_view.as_mut() else { return };
         v.gen += 1;
         v.status.clear();
-        v.logs.clear();
+        v.clear_logs();
         v.reading = !v.repos.is_empty();
         let gen = v.gen;
         let tops: Vec<PathBuf> = v.repos.iter().map(|r| r.top.clone()).collect();
@@ -69,6 +70,12 @@ impl Win {
         if let Some(top) = self.git_view.as_ref().and_then(GitScreen::needs_log) {
             self.git_ask_log(top);
         }
+        let open = self.git_view.as_ref().filter(|v| v.focus == Focus::Changes).and_then(|v| v.current());
+        if let Some(top) = open.map(|r| r.top.clone()) {
+            self.git_run("changes", move |gen, send| {
+                send(Event::Changes(gen, top.clone(), gitrepos::changes(&top)));
+            });
+        }
     }
 
     fn git_ask_log(&mut self, top: PathBuf) {
@@ -78,6 +85,25 @@ impl Win {
             let r = gitrepos::log(&top);
             let _ = proxy.send_event(UserEvent::Git(Event::Log(gen, top, r)));
         });
+    }
+
+    fn git_run(&mut self, name: &str, work: impl FnOnce(u64, &dyn Fn(Event)) + Send + 'static) {
+        let Some(gen) = self.git_view.as_ref().map(|v| v.gen) else { return };
+        let proxy = self.proxy.clone();
+        let _ = std::thread::Builder::new().name(format!("haetty-git-{name}")).spawn(move || {
+            let send = |e: Event| {
+                let _ = proxy.send_event(UserEvent::Git(e));
+            };
+            work(gen, &send);
+        });
+    }
+
+    pub(super) fn git_text(&mut self, text: &str) -> bool {
+        let Some(v) = self.git_view.as_mut().filter(|v| v.typing_open()) else { return false };
+        v.type_text(text);
+        self.full = true;
+        self.recompose();
+        true
     }
 
     fn git_ask_diff(&mut self, what: What, read: impl FnOnce() -> Result<Collected, String> + Send + 'static) {
@@ -107,8 +133,49 @@ impl Win {
                     Ok(c) => log::info!("git screen: log of the selected repository, {} commit(s)", c.len()),
                     Err(_) => log::info!("git screen: log of the selected repository not read"),
                 }
-                v.logs.insert(top, r);
+                v.set_log(top, r);
             }
+            Event::Saved(amend, r) => {
+                let word = if amend { "amended" } else { "committed" };
+                match &r {
+                    Ok(_) => log::info!("git screen: {word}"),
+                    Err(_) => log::info!("git screen: commit failed"),
+                }
+                v.saved(amend, r);
+            }
+            Event::Changes(gen, top, r) if gen == v.gen => {
+                if let Ok(items) = &r {
+                    let staged = items.iter().filter(|c| c.staged()).count();
+                    let open = items.iter().filter(|c| c.not_staged()).count();
+                    log::info!("git screen: changes, {staged} staged, {open} not staged");
+                } else {
+                    log::info!("git screen: changes not read");
+                }
+                v.set_changes(&top, r);
+            }
+            Event::Wrote(gen, what, r) if gen == v.gen => {
+                match (&r, what) {
+                    (Ok(_), Wrote::Staged) => log::info!("git screen: staged 1 file"),
+                    (Ok(_), Wrote::Unstaged) => log::info!("git screen: unstaged 1 file"),
+                    (Ok(_), Wrote::StagedAll) => log::info!("git screen: staged all"),
+                    (Ok(_), Wrote::UnstagedAll) => log::info!("git screen: unstaged all"),
+                    (Err(_), _) => log::info!("git screen: staging failed"),
+                }
+                if let Err(e) = r {
+                    v.note = Some(e);
+                }
+            }
+            Event::Hunk(gen, staged, r) if gen == v.gen => match r {
+                Ok(()) => log::info!("git screen: hunk {}", if staged { "unstaged" } else { "staged" }),
+                Err(e) => {
+                    log::info!("git screen: hunk refused");
+                    v.refuse(e);
+                }
+            },
+            Event::FileDiff(gen, target, r, replace) if gen == v.gen => {
+                v.open_file_diff(target, r, replace);
+            }
+            Event::Message(gen, r) if gen == v.gen => v.begin_amend(r),
             Event::Diff(gen, what, r) if gen == v.gen => {
                 match &r {
                     Ok(c) => log::info!("git screen: diff, {} file(s) of {} changed", c.files.len(), c.changed),
@@ -122,10 +189,18 @@ impl Win {
         self.recompose();
     }
 
-    pub(super) fn git_key(&mut self, chord: &Chord) -> bool {
+    pub(super) fn git_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
         let cols = (self.grid.cols as usize).saturating_sub(self.panel_cols() as usize);
         let Some(v) = self.git_view.as_mut() else { return false };
+        if v.typing_open() && !matches!(chord.key.as_str(), "enter" | "escape" | "backspace") {
+            if let Some(t) = text {
+                v.type_text(t);
+            }
+            self.full = true;
+            self.recompose();
+            return true;
+        }
         v.note = None;
         match v.key(&chord.key, chord.shift, cols, area) {
             Key::Stay => {}
@@ -147,6 +222,56 @@ impl Win {
                     gitview::commit(&dir, &id, parent.as_deref(), &Limits::default())
                 });
             }
+            Key::Changes(top) => self.git_run("changes", move |gen, send| {
+                send(Event::Changes(gen, top.clone(), gitrepos::changes(&top)));
+            }),
+            Key::Stage(top, path) => self.git_run("stage", move |gen, send| {
+                send(Event::Wrote(gen, Wrote::Staged, gitrepos::stage_file(&top, &path)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Unstage(top, path) => self.git_run("unstage", move |gen, send| {
+                send(Event::Wrote(gen, Wrote::Unstaged, gitrepos::unstage_file(&top, &path)));
+                git_reload(&top, gen, send);
+            }),
+            Key::StageAll(top) => self.git_run("stage-all", move |gen, send| {
+                send(Event::Wrote(gen, Wrote::StagedAll, gitrepos::stage_all(&top)));
+                git_reload(&top, gen, send);
+            }),
+            Key::UnstageAll(top) => self.git_run("unstage-all", move |gen, send| {
+                send(Event::Wrote(gen, Wrote::UnstagedAll, gitrepos::unstage_all(&top)));
+                git_reload(&top, gen, send);
+            }),
+            Key::FileDiff(t) => {
+                if let Some(v) = self.git_view.as_mut() {
+                    v.waiting_diff = Some("reading the diff…".into());
+                }
+                self.git_run("file-diff", move |gen, send| {
+                    let c = gitpatch::collected(&t.top, &t.path, t.staged);
+                    send(Event::FileDiff(gen, t, c, false));
+                });
+            }
+            Key::Hunk(t, k) => self.git_run("hunk", move |gen, send| {
+                let r = gitpatch::apply_hunk(&t.top, &t.path, t.staged, k);
+                let ok = r.is_ok();
+                send(Event::Hunk(gen, t.staged, r));
+                if ok {
+                    let c = gitpatch::collected(&t.top, &t.path, t.staged);
+                    let top = t.top.clone();
+                    send(Event::FileDiff(gen, t, c, true));
+                    git_reload(&top, gen, send);
+                }
+            }),
+            Key::HeadMessage(top) => self.git_run("message", move |gen, send| {
+                send(Event::Message(gen, gitrepos::head_message(&top)));
+            }),
+            Key::Save(top, message) => self.git_run("commit", move |gen, send| {
+                send(Event::Saved(false, gitrepos::commit(&top, &message)));
+                git_reload(&top, gen, send);
+            }),
+            Key::Amend(top, subject, unchanged) => self.git_run("amend", move |gen, send| {
+                send(Event::Saved(true, gitrepos::amend(&top, &subject, unchanged)));
+                git_reload(&top, gen, send);
+            }),
             Key::Fetch(top) => {
                 let spec = TabSpec {
                     program: "git".into(),
@@ -188,4 +313,10 @@ impl Win {
         self.recompose();
         true
     }
+}
+
+fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
+    send(Event::Changes(gen, top.to_path_buf(), gitrepos::changes(top)));
+    send(Event::Status(gen, top.to_path_buf(), gitrepos::status(top)));
+    send(Event::Log(gen, top.to_path_buf(), gitrepos::log(top)));
 }

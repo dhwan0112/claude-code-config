@@ -148,6 +148,9 @@ pub struct DiffView {
     syntax: bool,
     label: Option<String>,
     keys: Option<&'static str>,
+    flash: Option<String>,
+    stageable: bool,
+    sel: usize,
     pub scroll: usize,
 }
 
@@ -202,6 +205,9 @@ impl DiffView {
             syntax: false,
             label: None,
             keys: None,
+            flash: None,
+            stageable: false,
+            sel: 0,
             scroll: 0,
         }
     }
@@ -229,6 +235,9 @@ impl DiffView {
             syntax: false,
             label: None,
             keys: None,
+            flash: None,
+            stageable: false,
+            sel: 0,
             scroll: 0,
         }
     }
@@ -256,6 +265,9 @@ impl DiffView {
             syntax: false,
             label: None,
             keys: None,
+            flash: None,
+            stageable: false,
+            sel: 0,
             scroll: 0,
         }
     }
@@ -357,6 +369,9 @@ impl DiffView {
             syntax: false,
             label: None,
             keys: None,
+            flash: None,
+            stageable: false,
+            sel: 0,
             scroll: 0,
         }
     }
@@ -470,6 +485,9 @@ impl DiffView {
             syntax: false,
             label: None,
             keys: None,
+            flash: None,
+            stageable: false,
+            sel: 0,
             scroll: 0,
         }
     }
@@ -550,6 +568,41 @@ impl DiffView {
 
     pub fn set_keys(&mut self, keys: &'static str) {
         self.keys = Some(keys);
+    }
+
+    pub fn set_flash(&mut self, flash: Option<String>) {
+        self.flash = flash;
+    }
+
+    pub fn hunk_count(&self, layout: Layout) -> usize {
+        self.hunks(layout).len()
+    }
+
+    pub fn set_stageable(&mut self, on: bool) {
+        self.stageable = on;
+    }
+
+    pub fn select_hunk(&mut self, k: usize) {
+        self.sel = k;
+    }
+
+    pub fn selected_hunk(&self) -> Option<usize> {
+        let n = self.hunks_u.len();
+        (self.stageable && n > 0).then(|| self.sel.min(n - 1))
+    }
+
+    fn hunk_at_top(&self, layout: Layout) -> Option<usize> {
+        let starts = self.hunks(layout);
+        if starts.is_empty() {
+            return None;
+        }
+        Some(starts.iter().rposition(|s| *s <= self.scroll).unwrap_or(0))
+    }
+
+    fn selected_in_view(&self, layout: Layout, page: usize) -> bool {
+        self.selected_hunk()
+            .and_then(|k| self.hunks(layout).get(k))
+            .is_none_or(|start| (self.scroll..self.scroll + page).contains(start))
     }
 
     pub fn set_root(&mut self, root: &str) {
@@ -717,6 +770,17 @@ impl DiffView {
             ("m" | "tab" | "r" | "n" | "p", false, true) => return Key::Stay,
             _ => {}
         }
+        if self.stageable && matches!(key, "]" | "[") {
+            if let Some(k) = self.selected_hunk() {
+                self.sel = if key == "]" { (k + 1).min(self.hunks_u.len() - 1) } else { k.saturating_sub(1) };
+                if !self.selected_in_view(layout, page) {
+                    self.scroll = self.hunks(layout).get(self.sel).copied().unwrap_or(self.scroll);
+                }
+            }
+            self.scroll = self.scroll.min(max);
+            return Key::Stay;
+        }
+        let before = self.scroll;
         match (key, shift) {
             ("escape", _) | ("q", false) => return Key::Close,
             ("m", false) | ("tab", false) => return Key::Next,
@@ -743,6 +807,11 @@ impl DiffView {
             _ => {}
         }
         self.scroll = self.scroll.min(max);
+        if self.stageable && self.scroll != before && !self.selected_in_view(layout, page) {
+            if let Some(top) = self.hunk_at_top(layout) {
+                self.sel = top;
+            }
+        }
         Key::Stay
     }
 
@@ -792,7 +861,16 @@ impl DiffView {
         put(hdr, 1, &fit(&title, cols - 2), g.strong, bar, true);
         let foot = &mut grid[area.y + height - 1][x..x + cols];
         foot.fill(Cell { fg: Some(g.dim), bg: Some(bar), ..Default::default() });
-        let keys = if let Some(k) = self.keys {
+        let marked = self.selected_hunk().map(|k| format!("hunk {} of {}", k + 1, self.hunks_u.len()));
+        let with_hunk = match (self.keys, &marked) {
+            (Some(k), Some(m)) => Some(format!("{m} · {k}")),
+            _ => None,
+        };
+        let keys = if let Some(f) = &self.flash {
+            f.as_str()
+        } else if let Some(k) = &with_hunk {
+            k.as_str()
+        } else if let Some(k) = self.keys {
             k
         } else if self.proposal.is_some() {
             "a accept · d reject · esc keep asking · j/k · space/b · ]/[ hunk · v layout"
@@ -809,11 +887,18 @@ impl DiffView {
         let rows = self.rows(layout);
         let split = layout == Layout::Split;
         let nw = 5;
+        let marked = self.selected_hunk().and_then(|k| self.hunks(layout).get(k).copied());
         for (y, r) in rows.iter().skip(self.scroll).take(height - 2).enumerate() {
             let line = &mut grid[area.y + 1 + y][x..x + cols];
+            let mark = marked == Some(self.scroll + y);
             if r.kind == Kind::Hunk {
                 let t = r.old.as_ref().map_or("", |(_, t)| t.as_str());
-                put(line, 1, &fit(t, cols - 2), g.dim, g.bg, false);
+                if mark {
+                    put(line, 0, "›", g.strong, g.bg, false);
+                    put(line, 1, &fit(t, cols - 2), g.strong, g.bg, true);
+                } else {
+                    put(line, 1, &fit(t, cols - 2), g.dim, g.bg, false);
+                }
                 continue;
             }
             if r.kind == Kind::File {
@@ -853,6 +938,10 @@ impl DiffView {
                 if let Some((lang, st)) = paint(st) {
                     tint(&mut line[x + 1..], text, &shown, lang, st, g);
                 }
+            }
+            if mark {
+                let bg = line[0].bg.unwrap_or(g.bg);
+                put(line, 0, "›", g.strong, bg, true);
             }
         }
     }

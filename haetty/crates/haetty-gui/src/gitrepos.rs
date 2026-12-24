@@ -2,11 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use haetty_cc::gitview::{find_top, run_git};
+use haetty_cc::gitview::{find_top, has_commit, run_git, run_git_input};
 
 pub const LOG_COUNT: usize = 200;
 pub const AT_ONCE: usize = 4;
 const TIME: Duration = Duration::from_secs(3);
+const WRITE: Duration = Duration::from_secs(10);
+const COMMIT: Duration = Duration::from_secs(120);
 const LOG_FORMAT: &str = "--format=%H%x1f%h%x1f%P%x1f%as%x1f%an%x1f%D%x1f%s%x1e";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -37,6 +39,27 @@ pub struct Commit {
     pub author: String,
     pub refs: String,
     pub subject: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub path: String,
+    pub index: char,
+    pub worktree: char,
+}
+
+impl Change {
+    pub fn unmerged(&self) -> bool {
+        matches!((self.index, self.worktree), ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D'))
+    }
+
+    pub fn staged(&self) -> bool {
+        !self.unmerged() && self.index != ' ' && self.index != '?'
+    }
+
+    pub fn not_staged(&self) -> bool {
+        self.unmerged() || self.worktree != ' '
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,6 +220,119 @@ pub fn log(top: &Path) -> Result<Vec<Commit>, String> {
     }
 }
 
+pub fn parse_changes(out: &[u8]) -> Vec<Change> {
+    let mut found = vec![];
+    let mut fields = out.split(|&b| b == 0).filter(|e| !e.is_empty());
+    let letter = |c: char| if c == '.' { ' ' } else { c };
+    while let Some(e) = fields.next() {
+        let t = String::from_utf8_lossy(e);
+        let (kind, rest) = (t.get(..2).unwrap_or(""), t.get(2..).unwrap_or(""));
+        let xy = |rest: &str| {
+            let mut c = rest.chars();
+            (letter(c.next().unwrap_or(' ')), letter(c.next().unwrap_or(' ')))
+        };
+        match kind {
+            "1 " => {
+                let (index, worktree) = xy(rest);
+                if let Some(path) = rest.splitn(8, ' ').nth(7) {
+                    found.push(Change { path: path.to_string(), index, worktree });
+                }
+            }
+            "2 " => {
+                let (index, worktree) = xy(rest);
+                if let Some(path) = rest.splitn(9, ' ').nth(8) {
+                    found.push(Change { path: path.to_string(), index, worktree });
+                }
+                fields.next();
+            }
+            "u " => {
+                let (index, worktree) = xy(rest);
+                if let Some(path) = rest.splitn(10, ' ').nth(9) {
+                    found.push(Change { path: path.to_string(), index, worktree });
+                }
+            }
+            "? " => found.push(Change { path: rest.to_string(), index: '?', worktree: '?' }),
+            _ => {}
+        }
+    }
+    found
+}
+
+pub fn changes(top: &Path) -> Result<Vec<Change>, String> {
+    let args = ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"];
+    run_git(top, &args, Instant::now() + TIME).map(|o| parse_changes(&o))
+}
+
+fn literal(path: &str) -> String {
+    format!(":(literal){path}")
+}
+
+pub fn stage_file(top: &Path, path: &str) -> Result<(), String> {
+    let p = literal(path);
+    run_git(top, &["add", "--", p.as_str()], Instant::now() + WRITE).map(|_| ())
+}
+
+pub fn unstage_file(top: &Path, path: &str) -> Result<(), String> {
+    let p = literal(path);
+    let deadline = Instant::now() + WRITE;
+    let args: Vec<&str> = if has_commit(top, deadline)? {
+        vec!["restore", "--staged", "--", p.as_str()]
+    } else {
+        vec!["rm", "--cached", "-q", "--", p.as_str()]
+    };
+    run_git(top, &args, deadline).map(|_| ())
+}
+
+pub fn stage_all(top: &Path) -> Result<(), String> {
+    run_git(top, &["add", "-A"], Instant::now() + WRITE).map(|_| ())
+}
+
+pub fn unstage_all(top: &Path) -> Result<(), String> {
+    let deadline = Instant::now() + WRITE;
+    if has_commit(top, deadline)? {
+        run_git(top, &["restore", "--staged", "--", "."], deadline).map(|_| ())
+    } else {
+        run_git(top, &["rm", "--cached", "-r", "-q", "--", "."], deadline).map(|_| ())
+    }
+}
+
+pub fn head_message(top: &Path) -> Result<String, String> {
+    let out = run_git(top, &["log", "-1", "--no-show-signature", "--format=%B"], Instant::now() + TIME)?;
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+pub fn amend_message(subject: &str, old: &str) -> String {
+    let body = old.split_once('\n').map_or("", |(_, rest)| rest).trim_end();
+    if body.is_empty() {
+        format!("{subject}\n")
+    } else {
+        format!("{subject}\n{body}\n")
+    }
+}
+
+fn short_head(top: &Path) -> String {
+    run_git(top, &["rev-parse", "--short", "HEAD"], Instant::now() + TIME)
+        .map(|o| String::from_utf8_lossy(&o).trim().to_string())
+        .unwrap_or_default()
+}
+
+pub fn commit(top: &Path, message: &str) -> Result<String, String> {
+    run_git_input(top, &["commit", "-q", "-F", "-"], format!("{message}\n").into_bytes(), Instant::now() + COMMIT)?;
+    Ok(short_head(top))
+}
+
+pub fn amend(top: &Path, subject: &str, unchanged: bool) -> Result<String, String> {
+    let deadline = Instant::now() + COMMIT;
+    if unchanged {
+        run_git(top, &["commit", "-q", "--amend", "--no-edit"], deadline)?;
+    } else {
+        let old = head_message(top)?;
+        let message = amend_message(subject, &old);
+        run_git_input(top, &["commit", "-q", "--amend", "-F", "-"], message.into_bytes(), deadline)?;
+    }
+    Ok(short_head(top))
+}
+
 pub fn read_each<T: Send>(tops: &[PathBuf], read: impl Fn(&Path) -> T + Sync, done: impl Fn(&Path, T) + Sync) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
@@ -239,6 +375,38 @@ u UU N... 100644 100644 100644 100644 a b c both.rs\0\
         let e = parse_status(b"# branch.oid (initial)\0# branch.head main\0? a\0");
         assert!(e.no_commit && e.upstream.is_none());
         assert_eq!(e.untracked, 1);
+    }
+
+    #[test]
+    fn porcelain_v2_gives_the_changes_list_with_both_letters_untracked_deleted_and_unmerged() {
+        let out = b"# branch.oid 0123\0# branch.head main\0\
+1 MM N... 100644 100644 100644 a b src/both.rs\0\
+1 .D N... 100644 100644 000000 a b gone.txt\0\
+1 D. N... 100644 000000 000000 a b staged gone.txt\0\
+1 A. N... 000000 100644 100644 0 b new.rs\0\
+u UU N... 100644 100644 100644 100644 a b c clash.rs\0\
+u AA N... 100644 100644 100644 100644 a b c twice.rs\0\
+? notes with space.txt\0! ignored.log\0";
+        let c = parse_changes(out);
+        let at = |p: &str| c.iter().find(|x| x.path == p).cloned().unwrap();
+        assert_eq!(c.len(), 7);
+        let both = at("src/both.rs");
+        assert_eq!((both.index, both.worktree), ('M', 'M'));
+        assert!(both.staged() && both.not_staged());
+        let gone = at("gone.txt");
+        assert_eq!((gone.index, gone.worktree), (' ', 'D'));
+        assert!(!gone.staged() && gone.not_staged());
+        let sgone = at("staged gone.txt");
+        assert!(sgone.staged() && !sgone.not_staged());
+        assert!(at("new.rs").staged());
+        let un = at("notes with space.txt");
+        assert_eq!((un.index, un.worktree), ('?', '?'));
+        assert!(!un.staged() && un.not_staged());
+        for p in ["clash.rs", "twice.rs"] {
+            let u = at(p);
+            assert!(u.unmerged() && !u.staged() && u.not_staged(), "{u:?}");
+        }
+        assert!(parse_changes(b"").is_empty());
     }
 
     #[test]

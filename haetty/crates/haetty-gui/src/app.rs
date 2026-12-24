@@ -2705,7 +2705,7 @@ impl Win {
                 } else if self.agent_view.is_some() {
                     self.agent_key(&chord)
                 } else if self.git_view.is_some() {
-                    self.git_key(&chord)
+                    self.git_key(&chord, input::palette_text(ev.text.as_deref()))
                 } else {
                     self.sidebar_key(&chord)
                 };
@@ -3077,7 +3077,7 @@ impl Win {
                     p.query.push_str(&text);
                     p.selected = 0;
                     self.recompose();
-                } else if self.diff_keys() || self.sidebar_keys() {
+                } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
                 } else if !text.is_empty() && self.tab().exited.is_none() {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }

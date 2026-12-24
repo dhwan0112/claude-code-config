@@ -17,6 +17,13 @@ SELF-HOSTING "Releases" the next candidate is **0.13.0**, not a 0.12.x. Records 
   (`f` below), no commit, no login; nothing asks git, `gh` or `glab` for a credential (RULES #178,
   checked by a test).
 
+**New: staging and committing on the Git screen** (stage G2, the person 2026-12-24, waiting item 31 (b)).
+- The log draws the commit graph (one row per commit, dim grey).
+- `c` shows the selected repository's changes in two groups, staged and not staged. Space stages or unstages a file,
+  `+`/`-` all files; Enter shows a file's diff, where `]`/`[` select a hunk and `s`/`u` stage or unstage it.
+- `c` there commits with a one-line message typed on the screen (`git commit -F -`, hooks run), `a` amends the last
+  commit (an unchanged subject keeps the whole message). Nothing is forced, reset or discarded.
+
 **New: fetch from the Git screen** (stage GF, the person 2026-12-24, waiting item 31 (a)).
 - `f` on the Git screen opens a new tab in the selected repository that runs `git fetch --all --prune` and closes the
   screen; a login, passphrase or 2FA prompt is git's own in that tab. Nothing is fetched in the background.

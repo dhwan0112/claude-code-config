@@ -149,6 +149,32 @@ pub fn run_git(top: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, 
     git(top, args, None, deadline, 1 << 20)
 }
 
+pub fn run_git_input(top: &Path, args: &[&str], input: Vec<u8>, deadline: Instant) -> Result<Vec<u8>, String> {
+    git(top, args, Some(input), deadline, 1 << 20)
+}
+
+pub fn has_commit(top: &Path, deadline: Instant) -> Result<bool, String> {
+    has_head(top, deadline)
+}
+
+pub fn blob_text(top: &Path, rev: &str, rel: &str, l: &Limits, deadline: Instant) -> Result<Option<String>, String> {
+    if rel.contains('\n') {
+        return Err("a file name with a line break".into());
+    }
+    match head_blobs(top, rev, &[rel], l, deadline)?.pop().flatten() {
+        None => Ok(None),
+        Some(Ok(t)) => Ok(Some(t)),
+        Some(Err(w)) => Err(w.to_string()),
+    }
+}
+
+pub fn worktree_text(top: &Path, rel: &str, l: &Limits) -> Result<Option<String>, String> {
+    if !top.join(rel).exists() {
+        return Ok(None);
+    }
+    read_worktree(top, rel, l).map(Some).map_err(str::to_string)
+}
+
 fn has_head(top: &Path, deadline: Instant) -> Result<bool, String> {
     match git(top, &["rev-parse", "--verify", "-q", "HEAD"], None, deadline, 4096) {
         Ok(_) => Ok(true),

@@ -23,6 +23,8 @@ mod fleetview;
 mod font;
 mod forward;
 mod geom;
+mod gitgraph;
+mod gitpatch;
 mod gitrepos;
 mod gitscreen;
 mod gitview;

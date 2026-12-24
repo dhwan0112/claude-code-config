@@ -91,6 +91,46 @@ key Escape
 waitlog "git screen: closed" 2 && ok "Esc closes it again" || bad "close 2" "$(grep "git screen:" $W/gui.log | tail -2)"
 grep "git screen:" $W/gui.log | grep -qE "alpha|beta|gamma|side|other|$R" && bad "log 2" "$(grep "git screen:" $W/gui.log | grep -E "alpha|beta|gamma|side|other" | head -2)" || ok "after the fetch too, the git lines name no repository, branch or folder"
 
+git -C $R/alpha config user.name t; git -C $R/alpha config user.email t@example.invalid; git -C $R/alpha config commit.gpgsign false
+for i in $(seq 1 20); do echo "l$i"; done > $R/alpha/h.txt; g $R/alpha add h.txt; g $R/alpha commit -qm "h file"
+sed -i '2s/.*/two/;18s/.*/eighteen/' $R/alpha/h.txt
+pal "Git repositories"
+waitlog "git screen: opened" 5 && waitlog "git screen: 4 read" 6 && ok "opened for the staging" || bad "reopen 4" "$(grep "git screen:" $W/gui.log | tail -3)"
+key c
+waitlog "git screen: changes, 0 staged, 3 not staged" && ok "c: the changes column of alpha, nothing staged, three files not staged" || bad "changes" "$(grep "git screen:" $W/gui.log | tail -3)"
+shot g2-e2e-1-changes
+key Down; key Return; sleep 1.5
+key bracketright
+shot g2-e2e-2-file-diff
+key s
+waitlog "git screen: hunk staged" && ok "]: the second hunk is the selected one, s stages it" || bad "hunk staged" "$(grep "git screen:" $W/gui.log | tail -3)"
+sleep 1
+g $R/alpha diff --cached | grep -q '^+eighteen$' && ! g $R/alpha diff --cached | grep -q '^+two$' && [ "$(g $R/alpha diff --cached --name-only)" = h.txt ] && ok "the index holds the line-18 change of h.txt and not the line-2 one" || bad "hunk index" "$(g $R/alpha diff --cached | head -20)"
+g $R/alpha diff | grep -q '^+two$' && ! g $R/alpha diff | grep -q '^+eighteen$' && ok "the working tree still differs from the index in the line-2 change only" || bad "hunk worktree" "$(g $R/alpha diff | head -20)"
+shot g2-e2e-3-hunk-staged
+key Escape
+waitlog "git screen: changes, 1 staged, 3 not staged" && ok "Esc: back to the changes, one file staged and three not staged" || bad "changes 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+key Up; key Up; key space
+waitlog "git screen: unstaged 1 file" && ok "Space on the staged h.txt: unstaged" || bad "unstaged" "$(grep "git screen:" $W/gui.log | tail -3)"
+waitlog "git screen: changes, 0 staged, 3 not staged" 2 && [ -z "$(g $R/alpha diff --cached --name-only)" ] && ok "the index is clean again" || bad "index clean" "$(g $R/alpha diff --cached --name-only)"
+key Up; key space
+waitlog "git screen: staged 1 file" && ok "Space on the not staged a.txt: staged" || bad "staged" "$(grep "git screen:" $W/gui.log | tail -3)"
+waitlog "git screen: changes, 1 staged, 2 not staged" && [ "$(g $R/alpha diff --cached --name-only)" = a.txt ] && ok "only a.txt is in the index" || bad "index a" "$(g $R/alpha diff --cached --name-only)"
+key c
+typ "staged from the screen"
+shot g2-e2e-4-commit-line
+key Return
+waitlog "git screen: committed" && ok "c, the message, Enter: committed" || bad "committed" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ "$(g $R/alpha log -1 --format=%s)" = "staged from the screen" ] && [ "$(g $R/alpha log -1 --format=%an)" = t ] && ok "the new commit has the typed subject and the repository's own identity" || bad "commit" "$(g $R/alpha log -1 --format='%s|%an')"
+PAR=$(g $R/alpha rev-parse HEAD~1); HD=$(g $R/alpha rev-parse HEAD)
+sleep 1.2
+key a; key Return
+waitlog "git screen: amended" && ok "a, Enter on the unchanged subject: amended" || bad "amended" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ "$(g $R/alpha log -1 --format=%s)" = "staged from the screen" ] && [ "$(g $R/alpha rev-parse HEAD~1)" = "$PAR" ] && [ "$(g $R/alpha rev-parse HEAD)" != "$HD" ] && ok "the amend kept the subject and the parent and made a new commit" || bad "amend" "$(g $R/alpha log -2 --format='%h %s')"
+key Escape; key Escape
+waitlog "git screen: closed" 3 && ok "Esc, Esc: the screen closed" || bad "close 3" "$(grep "git screen:" $W/gui.log | tail -2)"
+grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|staged from|h\.txt|a\.txt|new\.txt|'"$R" && bad "log 3" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|beta|gamma|side|other|staged from|h\.txt|a\.txt' | head -2)" || ok "the staging, commit and amend lines name no repository, branch, folder, file or message"
+
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"
 echo "TOTAL gitrun: $P passed, $F failed"
