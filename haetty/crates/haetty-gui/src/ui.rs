@@ -896,7 +896,8 @@ pub struct Compose<'a> {
     pub settings: Option<PanelGrid>,
     pub gear: Option<Gear<'a>>,
     pub panes: Vec<PaneArea<'a>>,
-    pub sep: Option<crate::panes::Sep>,
+    pub seps: Vec<crate::panes::Sep>,
+    pub outline: Option<Outline>,
 }
 
 pub struct PaneArea<'a> {
@@ -906,12 +907,115 @@ pub struct PaneArea<'a> {
     pub screen: Option<&'a Snapshot>,
     pub status: Option<Vec<Cell>>,
     pub focused: bool,
+    pub dock: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outline {
+    Lines(Vec<crate::panes::Sep>),
+    Box(crate::panes::Rect),
+}
+
+fn sep_cells(s: crate::panes::Sep, cols: usize, rows: usize) -> Vec<(usize, usize, &'static str)> {
+    match s {
+        crate::panes::Sep::Col { x, y, rows: n } if (x as usize) < cols => {
+            (y as usize..(y as usize + n as usize).min(rows)).map(|yy| (x as usize, yy, "│")).collect()
+        }
+        crate::panes::Sep::Row { x, y, cols: n } if (y as usize) < rows => {
+            (x as usize..(x as usize + n as usize).min(cols)).map(|xx| (xx, y as usize, "─")).collect()
+        }
+        _ => vec![],
+    }
+}
+
+fn joint(up: bool, down: bool, left: bool, right: bool) -> Option<&'static str> {
+    Some(match (up, down, left, right) {
+        (true, true, true, true) => "┼",
+        (true, true, false, true) => "├",
+        (true, true, true, false) => "┤",
+        (false, true, true, true) => "┬",
+        (true, false, true, true) => "┴",
+        (true, true, false, false) => "│",
+        (false, false, true, true) => "─",
+        _ => return None,
+    })
+}
+
+pub fn draw_seps(grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], seps: &[crate::panes::Sep], g: Greys) {
+    let rows = grid.len();
+    let cols = grid.first().map_or(0, Vec::len);
+    let mut on = vec![vec![false; cols]; rows];
+    let cells: Vec<(usize, usize, &str)> = seps.iter().flat_map(|s| sep_cells(*s, cols, rows)).collect();
+    for (x, y, _) in &cells {
+        on[*y][*x] = true;
+    }
+    let at = |x: usize, y: usize, dx: isize, dy: isize| {
+        let (Some(xx), Some(yy)) = (x.checked_add_signed(dx), y.checked_add_signed(dy)) else { return false };
+        on.get(yy).and_then(|r| r.get(xx)).copied().unwrap_or(false)
+    };
+    for (x, y, own) in cells {
+        let glyph = joint(at(x, y, 0, -1), at(x, y, 0, 1), at(x, y, -1, 0), at(x, y, 1, 0)).unwrap_or(own);
+        grid[y][x] = Cell { text: glyph.into(), ..blank(g.dim, g.bg) };
+        program[y][x] = false;
+    }
+}
+
+pub fn draw_outline(grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], o: &Outline, g: Greys) {
+    let rows = grid.len();
+    let cols = grid.first().map_or(0, Vec::len);
+    let mut put_at = |x: usize, y: usize, t: &str| {
+        if y < rows && x < cols {
+            grid[y][x] = Cell { text: t.into(), ..blank(g.normal, g.bg) };
+            program[y][x] = false;
+        }
+    };
+    match o {
+        Outline::Lines(seps) => {
+            for (x, y, t) in seps.iter().flat_map(|s| sep_cells(*s, cols, rows)) {
+                put_at(x, y, t);
+            }
+        }
+        Outline::Box(r) => {
+            let (x0, y0) = (r.x as usize, r.y as usize);
+            let (w, h) = (r.cols as usize, r.rows as usize);
+            if w == 0 || h == 0 {
+                return;
+            }
+            let (x1, y1) = (x0 + w - 1, y0 + h - 1);
+            for x in x0..=x1 {
+                let (top, bottom) = match (x == x0, x == x1) {
+                    _ if w == 1 => ("│", "│"),
+                    (true, _) => ("┌", "└"),
+                    (_, true) => ("┐", "┘"),
+                    _ => ("─", "─"),
+                };
+                if h == 1 {
+                    put_at(x, y0, if w == 1 { "│" } else { "─" });
+                    continue;
+                }
+                put_at(x, y0, top);
+                put_at(x, y1, bottom);
+            }
+            if h > 2 {
+                for y in y0 + 1..y1 {
+                    put_at(x0, y, "│");
+                    put_at(x1, y, "│");
+                }
+            }
+        }
+    }
 }
 
 pub fn pane_body(rect: crate::panes::Rect, bar: bool, status: bool) -> crate::panes::Rect {
     let top = u16::from(bar);
     let rows = rect.rows.saturating_sub(top + u16::from(status && rect.rows > top));
     crate::panes::Rect { x: rect.x, y: rect.y + top.min(rect.rows), cols: rect.cols, rows }
+}
+
+pub fn pane_dock_rect(p: &PaneArea) -> crate::panes::Rect {
+    let b = pane_body(p.rect, p.bar.is_some(), p.status.is_some());
+    let dock = p.dock.min(b.cols);
+    crate::panes::Rect { x: b.x + b.cols - dock, cols: dock, ..b }
 }
 
 pub const EMPTY_PANE: &str = "empty · Ctrl+Shift+T new tab · Ctrl+Shift+X close pane";
@@ -976,25 +1080,7 @@ impl Compose<'_> {
                 grid[ry + top + cy][rx + cx].flags.0 |= CellFlags::HOLLOW_CURSOR;
             }
         }
-        match self.sep {
-            Some(crate::panes::Sep::Col { x, y, rows: n }) => {
-                for yy in y as usize..(y as usize + n as usize).min(rows) {
-                    if let Some(c) = grid[yy].get_mut(x as usize) {
-                        *c = Cell { text: "│".into(), ..blank(g.dim, g.bg) };
-                        program[yy][x as usize] = false;
-                    }
-                }
-            }
-            Some(crate::panes::Sep::Row { x, y, cols: n }) => {
-                if let Some(row) = grid.get_mut(y as usize) {
-                    for xx in x as usize..(x as usize + n as usize).min(cols) {
-                        row[xx] = Cell { text: "─".into(), ..blank(g.dim, g.bg) };
-                        program[y as usize][xx] = false;
-                    }
-                }
-            }
-            None => {}
-        }
+        draw_seps(grid, program, &self.seps, g);
         out
     }
 }
@@ -1040,17 +1126,28 @@ impl Compose<'_> {
         }
         let mut cursor =
             if self.panes.is_empty() { s.cursor.map(|c| Cursor { y: c.y + top as u16, ..c }) } else { pane_cursor };
+        if let Some(o) = &self.outline {
+            draw_outline(&mut grid, &mut program, o, g);
+        }
         if let Some(d) = self.diff {
             let pw = self.panel.as_ref().and_then(|p| p.first()).map_or(0, |r| r.len()).min(cols);
             let x0 = if self.dock > 0 { (cols - pw).saturating_sub(self.dock) } else { 0 };
-            let (x0, x1, y0, h) = match self.panes.iter().find(|p| p.focused).filter(|_| self.dock == 0) {
-                Some(p) => {
+            let focused = self.panes.iter().find(|p| p.focused);
+            let docked = focused.filter(|p| p.dock > 0);
+            let (x0, x1, y0, h) = match (docked, focused.filter(|_| self.dock == 0)) {
+                (Some(p), _) => {
+                    let b = pane_dock_rect(p);
+                    let x = (b.x as usize).min(cols);
+                    let y = (b.y as usize).min(rows);
+                    (x, (x + b.cols as usize).min(cols), y, (b.rows as usize).min(rows - y))
+                }
+                (None, Some(p)) => {
                     let b = pane_body(p.rect, p.bar.is_some(), p.status.is_some());
                     let x = (b.x as usize).min(cols);
                     let y = (b.y as usize).min(rows);
                     (x, (x + b.cols as usize).min(cols), y, (b.rows as usize).min(rows - y))
                 }
-                None => (x0, cols - pw, top, area),
+                (None, None) => (x0, cols - pw, top, area),
             };
             let mut area_grid: Vec<Vec<Cell>> = grid[y0..y0 + h].iter().map(|r| r[x0..x1].to_vec()).collect();
             let rect = crate::diffview::Rect { x: 0, y: 0, w: x1 - x0, h };
@@ -1059,7 +1156,7 @@ impl Compose<'_> {
                 grid[y0 + y][x0..x1].clone_from_slice(&r);
                 program[y0 + y][x0..x1].fill(false);
             }
-            if x0 == 0 || !self.panes.is_empty() {
+            if x0 == 0 || (!self.panes.is_empty() && docked.is_none()) {
                 cursor = None;
             }
         }
@@ -1420,7 +1517,8 @@ mod tests {
                 settings: None,
                 gear: None,
                 panes: vec![],
-                sep: None,
+                seps: vec![],
+                outline: None,
             }
             .build()
         };
@@ -1469,7 +1567,8 @@ mod tests {
             settings: None,
             gear: None,
             panes: vec![],
-            sep: None,
+            seps: vec![],
+            outline: None,
         }
         .build();
         assert_eq!(out.rows, 3);
@@ -1491,7 +1590,8 @@ mod tests {
             settings: None,
             gear: None,
             panes: vec![],
-            sep: None,
+            seps: vec![],
+            outline: None,
         }
         .build();
         assert_eq!(plain.cursor.unwrap().y, 1);
@@ -1513,7 +1613,8 @@ mod tests {
             settings: None,
             gear: None,
             panes: vec![],
-            sep: None,
+            seps: vec![],
+            outline: None,
         }
         .build();
         assert_eq!((with.cells[0].text.as_str(), with.cells[8].text.as_str()), ("x", "S"));
@@ -1561,7 +1662,7 @@ mod tests {
         bar: Option<Vec<Cell>>,
         focused: bool,
     ) -> PaneArea<'a> {
-        PaneArea { rect, bar, more: None, screen, status: None, focused }
+        PaneArea { rect, bar, more: None, screen, status: None, focused, dock: 0 }
     }
 
     fn panes_compose<'a>(
@@ -1587,7 +1688,8 @@ mod tests {
             settings: None,
             gear: None,
             panes,
-            sep,
+            seps: sep.into_iter().collect(),
+            outline: None,
         }
         .build()
     }
@@ -1681,6 +1783,124 @@ mod tests {
         assert_eq!(text(&one.cells[..61]).trim_end(), EMPTY_PANE);
     }
 
+    fn seps_grid(cols: usize, rows: usize, seps: &[crate::panes::Sep]) -> (Vec<Vec<Cell>>, Vec<Vec<bool>>) {
+        let mut grid = vec![vec![Cell::default(); cols]; rows];
+        let mut program = vec![vec![true; cols]; rows];
+        draw_seps(&mut grid, &mut program, seps, Greys::from(FG, BG));
+        (grid, program)
+    }
+
+    #[test]
+    fn separators_join_in_a_cross_in_the_grid_and_in_a_tee() {
+        use crate::panes::Sep;
+        let (g, prog) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 0, rows: 7 }, Sep::Row { x: 0, y: 3, cols: 9 }]);
+        assert_eq!(g[3][4].text, "┼");
+        assert_eq!((g[2][4].text.as_str(), g[0][4].text.as_str(), g[6][4].text.as_str()), ("│", "│", "│"));
+        assert_eq!((g[3][3].text.as_str(), g[3][0].text.as_str(), g[3][8].text.as_str()), ("─", "─", "─"));
+        assert_eq!(g[3][4].fg, Some(Greys::from(FG, BG).dim));
+        assert!(!prog[3][4] && prog[0][0]);
+        let (t, _) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 0, rows: 7 }, Sep::Row { x: 5, y: 3, cols: 4 }]);
+        assert_eq!((t[3][4].text.as_str(), t[3][5].text.as_str(), t[3][3].text.as_str()), ("├", "─", ""));
+        let (l, _) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 0, rows: 7 }, Sep::Row { x: 0, y: 3, cols: 4 }]);
+        assert_eq!(l[3][4].text, "┤");
+        let (d, _) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 4, rows: 3 }, Sep::Row { x: 0, y: 3, cols: 9 }]);
+        assert_eq!(d[3][4].text, "┬");
+        let (u, _) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 0, rows: 3 }, Sep::Row { x: 0, y: 3, cols: 9 }]);
+        assert_eq!(u[3][4].text, "┴");
+        let (two, _) = seps_grid(9, 7, &[Sep::Col { x: 4, y: 0, rows: 7 }]);
+        assert!((0..7).all(|y| two[y][4].text == "│"));
+        let (rows, _) = seps_grid(9, 7, &[Sep::Row { x: 0, y: 3, cols: 9 }]);
+        assert!((0..9).all(|x| rows[3][x].text == "─"));
+    }
+
+    #[test]
+    fn an_outline_box_and_lines_are_drawn_in_the_normal_grey_and_are_not_program_cells() {
+        use crate::panes::{Rect, Sep};
+        let g = Greys::from(FG, BG);
+        let mut grid = vec![vec![Cell::default(); 10]; 6];
+        let mut program = vec![vec![true; 10]; 6];
+        draw_outline(&mut grid, &mut program, &Outline::Box(Rect { x: 2, y: 1, cols: 5, rows: 4 }), g);
+        let t = |x: usize, y: usize| grid[y][x].text.clone();
+        assert_eq!((t(2, 1), t(6, 1), t(2, 4), t(6, 4)), ("┌".into(), "┐".into(), "└".into(), "┘".into()));
+        assert_eq!((t(3, 1), t(4, 4), t(2, 2), t(6, 3)), ("─".into(), "─".into(), "│".into(), "│".into()));
+        assert_eq!(t(4, 2), "");
+        assert_eq!(grid[1][2].fg, Some(g.normal));
+        assert!(!program[1][2] && program[2][4]);
+        let mut grid = vec![vec![Cell::default(); 10]; 6];
+        let mut program = vec![vec![true; 10]; 6];
+        draw_outline(&mut grid, &mut program, &Outline::Lines(vec![Sep::Col { x: 7, y: 0, rows: 6 }]), g);
+        assert!((0..6).all(|y| grid[y][7].text == "│" && grid[y][7].fg == Some(g.normal) && !program[y][7]));
+        let s = filled(10, 6, "x", None);
+        let acc = haetty_core::theme::Theme::base().palette;
+        let out = Compose {
+            outline: Some(Outline::Box(Rect { x: 0, y: 0, cols: 10, rows: 6 })),
+            ..compose_of(&s, &acc, 10, 6, vec![area(Rect { x: 0, y: 0, cols: 10, rows: 6 }, Some(&s), None, true)])
+        }
+        .build();
+        assert_eq!(at(&out, 0, 0).text, "┌");
+        assert!(at(&out, 0, 0).flags.has(CellFlags::HAETTY_UI) && !at(&out, 4, 3).flags.has(CellFlags::HAETTY_UI));
+    }
+
+    fn compose_of<'a>(
+        main: &'a Snapshot,
+        accents: &'a [Rgb; 16],
+        cols: u16,
+        rows: u16,
+        panes: Vec<PaneArea<'a>>,
+    ) -> Compose<'a> {
+        Compose {
+            dock: 0,
+            screen: main,
+            accents,
+            cols,
+            rows,
+            tab_bar: None,
+            status: None,
+            panel: None,
+            diff: None,
+            palette: None,
+            hint: None,
+            link: None,
+            settings: None,
+            gear: None,
+            panes,
+            seps: vec![],
+            outline: None,
+        }
+    }
+
+    #[test]
+    fn the_diff_docks_in_the_right_columns_of_the_focused_pane_body() {
+        use crate::panes::{Rect, Sep};
+        let mut a = area(Rect { x: 0, y: 5, cols: 30, rows: 5 }, None, Some(pane_bar("a", 30, true)), true);
+        a.dock = 12;
+        assert_eq!(pane_dock_rect(&a), Rect { x: 18, y: 6, cols: 12, rows: 4 });
+        let top = filled(30, 4, "T", None);
+        let bottom = filled(18, 4, "B", Some((1, 1)));
+        let mut low = area(Rect { x: 0, y: 5, cols: 30, rows: 5 }, Some(&bottom), Some(pane_bar("b", 30, true)), true);
+        low.dock = 12;
+        let view = crate::diffview::DiffView::note_only(crate::diffview::Mode::Edit, "h".into(), "n".into());
+        let acc = haetty_core::theme::Theme::base().palette;
+        let out = Compose {
+            seps: vec![Sep::Row { x: 0, y: 4, cols: 30 }],
+            diff: Some(&view),
+            ..compose_of(
+                &top,
+                &acc,
+                30,
+                10,
+                vec![area(Rect { x: 0, y: 0, cols: 30, rows: 4 }, Some(&top), None, false), low],
+            )
+        }
+        .build();
+        assert_eq!(at(&out, 17, 6).text, "B");
+        assert!(!at(&out, 17, 6).flags.has(CellFlags::HAETTY_UI));
+        assert!((6..10).all(|y| at(&out, 18, y).flags.has(CellFlags::HAETTY_UI)));
+        assert!(at(&out, 29, 0).text == "T" && !at(&out, 29, 0).flags.has(CellFlags::HAETTY_UI));
+        assert_eq!(out.cursor.map(|c| (c.x, c.y)), Some((1, 7)), "the program keeps its cursor beside the dock");
+        assert!(text(&out.cells[5 * 30..6 * 30]).starts_with(" 1 b"), "the tab row keeps the full width");
+    }
+
     #[test]
     fn the_folded_mark_sits_dim_at_the_right_end_of_the_bar() {
         use crate::panes::Rect;
@@ -1725,7 +1945,8 @@ mod tests {
             settings: None,
             gear: None,
             panes: vec![],
-            sep: Some(crate::panes::Sep::Col { x: 1, y: 0, rows: 3 }),
+            seps: vec![crate::panes::Sep::Col { x: 1, y: 0, rows: 3 }],
+            outline: None,
         }
         .build();
         assert_eq!(text(&out.cells[..4]), "xxxx");

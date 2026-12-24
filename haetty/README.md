@@ -204,11 +204,18 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Paste | Ctrl+Shift+V, Shift+Insert, Paste key; Windows also Ctrl+V | `paste` |
 | Diff overlay (Claude Code tabs): last edit, `m` → vs HEAD → working tree | Ctrl+Shift+D | `diff_view` |
 | Rename tab | Ctrl+Shift+R | `rename_tab` |
-| Split pane right (one pane only: adds an empty pane after it and focuses it) | Ctrl+Shift+\ | `split_right` |
-| Split pane down | Ctrl+Shift+- | `split_down` |
+| Split the focused pane right (up to four panes; the new empty pane takes the focus) | Ctrl+Shift+\ | `split_right` |
+| Split the focused pane down (up to four panes) | Ctrl+Shift+- | `split_down` |
 | Focus pane left / right / above / below | Ctrl+Shift+←, →, ↑, ↓ | `focus_pane_left`, `focus_pane_right`, `focus_pane_up`, `focus_pane_down` |
 | Move the pane's active tab to the pane left / right / above / below (the focus follows) | Ctrl+Shift+Alt+←, →, ↑, ↓ | `move_tab_to_pane_left`, `move_tab_to_pane_right`, `move_tab_to_pane_up`, `move_tab_to_pane_down` |
-| Close pane (only while split; its tabs go to the other pane) | Ctrl+Shift+X | `close_pane` |
+| Close pane (only while split; its tabs go to a neighbouring pane) | Ctrl+Shift+X | `close_pane` |
+| Layout: one pane / two, three, four columns (panes beyond the layout join its last pane; nothing closes) | Alt+Shift+1 … Alt+Shift+4 | `layout_columns:N` (1–4) |
+| Layout: grid (2x2) | Alt+Shift+5 | `layout_grid` |
+| Layout: two rows / three rows | Alt+Shift+8 / Alt+Shift+9 | `layout_rows:2` / `layout_rows:3` |
+| Maximize the focused pane / show all panes (the other panes' programs keep their size) | Ctrl+Shift+M | `maximize_pane` |
+| Widen / narrow the focused pane by 5 % (never below `pane-min-cols` or five rows) | Ctrl+Shift+Alt+= / Ctrl+Shift+Alt+- | `widen_pane` / `narrow_pane` |
+| Equal pane sizes | Ctrl+Shift+Alt+0 | `equal_panes` |
+| Move the pane's active tab to pane N (the focus follows) | — (palette) | `move_tab_to_pane:N` (1–4) |
 | Settings panel ([Settings](#settings)) | Ctrl+, | `settings` |
 | Updates ([Updates](#updates)) | — (palette) | `updates` |
 | Reopen a closed tab (last 20) | — (palette) | `reopen_closed_tab` |
