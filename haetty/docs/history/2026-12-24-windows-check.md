@@ -80,3 +80,20 @@ The person, 2026-12-24 (to kramers' session, answering its question that named "
   `git-narrow` (`.ccrf`), byte for byte the candidates written above (`diff -rq` against the copy: no difference).
 - Checked: `reftest::reference_frames` without the update mode, all frames identical (the seven: 1220x292, the narrow
   one 620x252), 1 passed, 0 failed.
+
+## The first tabs opened before the window had its size (found 2026-12-25 with MV1)
+
+`scripts/e2e/windows/panes.ps1` on `windows/2026-12-25-mv1` found restored tabs resized twice at the start
+(`history/2026-12-25-windows-mv1.md`). The same on this branch, without MV1, with one tab (a scratch probe: a quiet
+start of `--cols 120 --rows 30 cmd.exe`, the GUI log read 5 s later):
+
+| Build | Lines after `window: 1100x522 px asked for a 120x30 grid at scale 1` |
+|---|---|
+| `0673752` | `tab 1 … grid 120x30`, `resize 1424x714 px -> grid 156x41`, `resize session … to 156x41`, `resize 1100x522 px -> grid 120x30`, `resize session … to 120x30` |
+| with the fix | `scale 1 known: opening tabs at a 120x30 grid`, `tab 1 … grid 120x30`, no resize |
+
+The fix is the change of `windows/2026-12-25-mv1` `aa46cca` (`WindowSystem::opens_tabs_after_first_frame`: Windows
+opens its first tabs after the first frame, as Wayland does since A7), applied here as well so it does not wait for
+MV1; the two branches carry the same lines of `app.rs` and `config.rs`. Checked with it: the config tests 25 passed,
+fmt and clippy clean; `daemon-crash.ps1` 4 passed, `daemon-kill-shells.ps1` 12 passed, `start-folder.ps1` 6 passed,
+`restore-cmd.ps1` (quiet) 15 passed, 0 failed each. Light gate on this tree: `GATE fail=0` (536 s).

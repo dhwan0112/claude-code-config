@@ -24,6 +24,12 @@ pub enum WindowSystem {
     Wayland,
 }
 
+impl WindowSystem {
+    pub fn opens_tabs_after_first_frame(self) -> bool {
+        matches!(self, WindowSystem::Wayland | WindowSystem::Windows)
+    }
+}
+
 impl Decorations {
     pub fn effective(self, ws: WindowSystem) -> Decorations {
         match (self, ws) {
@@ -2559,6 +2565,9 @@ mod tests {
             assert_eq!(D::Integrated.effective(W::X11), D::Integrated, "Linux: integrated on request");
             assert_eq!(D::Integrated.effective(W::Windows), D::Native, "not on Windows yet");
             assert_eq!((D::None.effective(W::Wayland), D::Native.effective(W::Wayland)), (D::None, D::Native));
+            assert!(W::Wayland.opens_tabs_after_first_frame(), "the scale is known only once shown");
+            assert!(W::Windows.opens_tabs_after_first_frame(), "the default-size Resized passes first");
+            assert!(!W::X11.opens_tabs_after_first_frame());
         }
         assert!(c.set("worker-command", " ").is_err());
         c.set("worker-command", "/opt/claude --model x").unwrap();

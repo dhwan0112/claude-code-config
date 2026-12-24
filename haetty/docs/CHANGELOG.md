@@ -42,6 +42,11 @@ its worktrees (a tab, a task or `git-repos` in the worktree): the main repositor
 gives a resolved folder, in its header and for `t`'s new tab. It is now written the usual way
 (`windows/2026-12-24-wincheck`).
 
+**Fixed on Windows: every tab opened at the start was resized twice.** Right after the window was made at the asked
+size, it first reported another size (1424x714 px on the Windows PC), so the first tab, or every restored tab, was
+resized to that grid and back before its program had drawn. The first tabs now open after the window's first frame,
+as on Wayland (`windows/2026-12-24-wincheck`; the same change is on `windows/2026-12-25-mv1`).
+
 **New: `start-folder` and `new-tab-folder`** (`479e28f`, `3f0b5e7`, merge `d60d57e`; the person, 2026-12-23).
 - `start-folder` (`auto` / `home` / `launch`, default **`auto`**): a window's first tab opens in your home folder
   (`$HOME`, `%USERPROFILE%` on Windows) when haetty was started from the Start menu, the taskbar, the desktop or a
