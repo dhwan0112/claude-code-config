@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`.
 
 ## Open
 
@@ -126,11 +126,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      inside haetty.
    - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
      G2's scope.
-33. **Other devices' sessions, panes, several windows** (2026-12-24, design only, `design/20-tailnet-sessions-panes-windows.md`,
-   record `history/2026-12-24-tnview-design.md`).
-   - Needed: the answers to §20.8 Q1–Q15. The large ones: Q1 pairing code (A) or the same-account rule with graded,
-     pinned allow entries (B, recommended: (A) would be haetty's first stored secret, item 23); Q2 a `View` role in the
-     daemon; Q3 asking the person's own devices while Fleet is open; Q5 closing another device's tab detaches instead
-     of ending the session; Q11 the protected fix TV0 (an Observe client can attach a non-observable session today);
-     Q13 the order of the PV stages; Q14 and Q15 to record the IBM Plex decision and MV1's approval in your words.
-   - Follows: each stage of §20.6 is written into STAGES only after its scope is approved; until then nothing changes.
