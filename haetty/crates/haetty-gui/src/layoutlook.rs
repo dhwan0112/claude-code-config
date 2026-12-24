@@ -241,7 +241,8 @@ fn draw(t: &Theme, sc: &Shot) -> (Regions, Snapshot) {
     let mut grid = Grid::new(t, sc.input.cols, sc.input.rows);
     let g = grid.g;
     if let Some(bar) = r.tab_bar {
-        let row = ui::tab_bar(&tabs(&["layout", "build"]), 0, bar.cols as usize, g);
+        let t = tabs(&["layout", "build"]);
+        let row = ui::tab_bar(&ui::Bar::auto(&t, 0, bar.cols as usize), bar.cols as usize, g);
         grid.paste(bar.x as usize, bar.y as usize, &[row]);
     }
     let two = r.panes.len() > 1;
@@ -254,7 +255,8 @@ fn draw(t: &Theme, sc: &Shot) -> (Regions, Snapshot) {
         let mut body = p.rect;
         if two {
             let names: &[&str] = if p.pane == 0 { &["notes", "logs"] } else { &["layout", "build"] };
-            let mut row = ui::tab_bar(&tabs(names), 0, p.rect.cols as usize, g);
+            let t = tabs(names);
+            let mut row = ui::tab_bar(&ui::Bar::auto(&t, 0, p.rect.cols as usize), p.rect.cols as usize, g);
             if !focused {
                 for c in row.iter_mut() {
                     c.fg = Some(g.dim);

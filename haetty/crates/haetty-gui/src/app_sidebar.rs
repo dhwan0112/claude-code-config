@@ -40,8 +40,13 @@ impl Win {
     }
 
     pub(super) fn save_ui(&self) {
-        let st =
-            super::UiState { shown: self.sidebar_shown, width: Some(self.panel_width), folded: self.folded.clone() };
+        let st = super::UiState {
+            shown: self.sidebar_shown,
+            width: Some(self.panel_width),
+            folded: self.folded.clone(),
+            strip_shown: self.strip.shown,
+            strip: self.strip.widths,
+        };
         super::save_ui_state(&st);
     }
 
@@ -468,7 +473,7 @@ impl Win {
 
     pub(super) fn agent_key(&mut self, chord: &Chord) -> bool {
         let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
-        let w = (self.grid.cols - self.panel_cols()) as usize;
+        let w = (self.grid.cols - self.panel_cols()).saturating_sub(self.strip_cols()) as usize;
         let Some(v) = self.agent_view.as_mut() else { return false };
         let total = v.lines(w.saturating_sub(4), now_ms()).len();
         match v.key(&chord.key, chord.shift, area, total) {

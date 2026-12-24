@@ -176,6 +176,7 @@ fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
         gear: None,
         panes: vec![],
         sep: None,
+        strip: None,
     }
 }
 
@@ -1129,11 +1130,14 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
     out.extend(refpanes::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
+    out.extend(refstrip::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out
 }
 
 #[path = "refpanes.rs"]
 mod refpanes;
+#[path = "refstrip.rs"]
+mod refstrip;
 
 #[path = "reftabs.rs"]
 mod reftabs;

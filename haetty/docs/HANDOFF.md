@@ -51,12 +51,10 @@ Stages:
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-06-pw5` are merged. PW6 (2026-12-17) pushed
-  `windows/2026-12-17-pw6` (the fourteen frames, the twins `processes`, `fleet`, `links`, `themes`, `remap`,
-  `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
+  `windows/2026-12-17-pw6` (fourteen frames, twins, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in); the next branch is `windows/<date>-pw7`. Record:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
-    under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
-    check of it either); a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
+    under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
     --json`'s.
   - R6: `bridge-measure.ps1` (PW6): the bridge adds 0.1 ms, the delay target holds at 20 to 80 ms; still to check: a
     real Linux remote from a Windows window, and `-Runs 3`
@@ -82,6 +80,7 @@ Stages:
   - TABW: grips, cursor, Hangul widths (history/2026-12-26-tabwidth.md).
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
+  - LY1 (new): `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`; a twin of `strip.sh`.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,

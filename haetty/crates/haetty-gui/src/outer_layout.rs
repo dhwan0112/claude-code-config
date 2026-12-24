@@ -1,45 +1,13 @@
-use crate::app::{dock_width, DOCK_MIN_PROGRAM};
-use crate::panelview::{DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, TOP_MIN_ROWS};
-use crate::sidebar::docked_cols;
+use crate::app::DOCK_MIN_PROGRAM;
+use crate::panes::Split;
 
-pub const SIDEBAR_MIN_COLS: u16 = 121;
-pub const SIDEBAR_WIDTH: u16 = 42;
-pub const SIDEBAR_WIDTH_MIN: u16 = 24;
-pub const SIDEBAR_WIDTH_MAX: u16 = 80;
-pub const OVERLAY_KEEP_COLS: u16 = 10;
 pub const CHAT_MIN_COLS: u16 = DOCK_MIN_PROGRAM;
-pub const PANE_MIN_COLS: u16 = 80;
-pub const PANE_MIN_COLS_LOW: u16 = 40;
-pub const PANE_MIN_COLS_HIGH: u16 = 400;
-pub const DIFF_SPLIT_COLS_LOW: u16 = 40;
-pub const DIFF_SPLIT_COLS_HIGH: u16 = 400;
 pub const STRIP_NARROW: u16 = 12;
 pub const STRIP_WIDE: u16 = 40;
 pub const STRIP_MIN: u16 = 8;
 pub const STRIP_MAX: u16 = 60;
 pub const STRIP_SUBJECTS_FROM: u16 = 20;
 pub const STRIP_NARROW_MAX: u16 = STRIP_SUBJECTS_FROM - 1;
-pub const PANEL_ROWS: u16 = DEFAULT_ROWS;
-pub const PANEL_MIN_ROWS: u16 = MIN_ROWS;
-pub const PANEL_MAX_ROWS: u16 = MAX_ROWS;
-pub const SIDE_TOP_MIN_ROWS: u16 = TOP_MIN_ROWS;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub struct Rect {
-    pub x: u16,
-    pub y: u16,
-    pub cols: u16,
-    pub rows: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SidebarIn {
-    pub auto: bool,
-    pub min_cols: u16,
-    pub width: u16,
-    pub shown: bool,
-    pub overlay: bool,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StripIn {
@@ -56,44 +24,22 @@ pub struct StripWidths {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PanelIn {
-    pub enabled: bool,
-    pub folded: bool,
-    pub rows: u16,
+pub enum StripHidden {
+    Off,
+    SidebarUndocked,
+    Dock,
+    Narrow,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Split {
-    Cols,
-    Rows,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PanesIn {
-    pub two: bool,
-    pub split: Split,
-    pub focus: usize,
-    pub min_cols: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Input {
+pub struct StripArgs {
     pub cols: u16,
-    pub rows: u16,
-    pub tabs: usize,
-    pub titlebar: bool,
-    pub claude_tab: bool,
-    pub sidebar: SidebarIn,
+    pub side: u16,
+    pub by_width: bool,
+    pub dock_cols: u16,
+    pub dock_holds: bool,
     pub strip: StripIn,
-    pub panel: PanelIn,
-    pub panes: PanesIn,
-    pub diff_dock: Option<u16>,
-}
-
-impl Default for SidebarIn {
-    fn default() -> Self {
-        SidebarIn { auto: true, min_cols: SIDEBAR_MIN_COLS, width: SIDEBAR_WIDTH, shown: true, overlay: false }
-    }
+    pub need: u16,
 }
 
 impl Default for StripIn {
@@ -134,119 +80,6 @@ impl StripWidths {
     }
 }
 
-impl Default for PanelIn {
-    fn default() -> Self {
-        PanelIn { enabled: false, folded: false, rows: PANEL_ROWS }
-    }
-}
-
-impl Default for PanesIn {
-    fn default() -> Self {
-        PanesIn { two: false, split: Split::Cols, focus: 0, min_cols: PANE_MIN_COLS }
-    }
-}
-
-impl PanesIn {
-    pub fn split(&self) -> Option<Split> {
-        self.two.then_some(self.split)
-    }
-
-    pub fn min_cols(&self) -> u16 {
-        self.min_cols.clamp(PANE_MIN_COLS_LOW, PANE_MIN_COLS_HIGH)
-    }
-}
-
-impl Input {
-    pub fn window(cols: u16, rows: u16) -> Input {
-        Input {
-            cols,
-            rows,
-            tabs: 1,
-            titlebar: false,
-            claude_tab: false,
-            sidebar: SidebarIn::default(),
-            strip: StripIn::default(),
-            panel: PanelIn::default(),
-            panes: PanesIn::default(),
-            diff_dock: None,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StripHidden {
-    Off,
-    SidebarUndocked,
-    Dock,
-    Narrow,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Strip {
-    pub graph: Rect,
-    pub line: Rect,
-    pub width: u16,
-    pub subjects: bool,
-    pub narrowed: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StripPlace {
-    Shown(Strip),
-    Hidden(StripHidden),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PaneRect {
-    pub pane: usize,
-    pub rect: Rect,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DockPlace {
-    Closed,
-    Docked(Rect),
-    Overlay,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Panel {
-    pub title: Rect,
-    pub body: Option<Rect>,
-    pub folded: bool,
-    pub squeezed: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Side {
-    pub rect: Rect,
-    pub line: Rect,
-    pub top: Rect,
-    pub panel: Option<Panel>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SidePlace {
-    Docked(Side),
-    Over(Rect),
-    Narrow,
-    Off,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Regions {
-    pub tab_bar: Option<Rect>,
-    pub strip: StripPlace,
-    pub terminal: Rect,
-    pub panes: Vec<PaneRect>,
-    pub pane_sep: Option<Rect>,
-    pub panes_folded: bool,
-    pub sides_follow: usize,
-    pub dock: DockPlace,
-    pub status: Option<Rect>,
-    pub sidebar: SidePlace,
-}
-
 pub fn strip_width(width: u16) -> u16 {
     width.clamp(STRIP_MIN, STRIP_MAX)
 }
@@ -275,163 +108,350 @@ pub fn strip_need(split: Option<Split>, pane_min: u16) -> u16 {
     }
 }
 
-pub fn need_cols(columns: bool, pane_min: u16) -> u16 {
-    strip_need(columns.then_some(Split::Cols), pane_min.clamp(PANE_MIN_COLS_LOW, PANE_MIN_COLS_HIGH))
-}
-
-pub fn panel_rows(sidebar_rows: u16, asked: u16, folded: bool) -> u16 {
-    if sidebar_rows <= SIDE_TOP_MIN_ROWS {
-        return 0;
-    }
-    let room = sidebar_rows - SIDE_TOP_MIN_ROWS;
-    if folded || room < PANEL_MIN_ROWS {
-        return 1;
-    }
-    asked.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS).min(room)
-}
-
-pub fn plan(i: &Input) -> Regions {
-    let cols = i.cols;
-    let split = i.panes.split();
-    let two = split.is_some();
-    let pane_min = i.panes.min_cols();
-    let focus = if two { i.panes.focus.min(1) } else { 0 };
-    let panes_need = pane_need(split, pane_min);
-    let need = strip_need(split, pane_min);
-    let top = u16::from(i.titlebar || (!two && i.tabs >= 2)).min(i.rows);
-    let body_rows = i.rows.saturating_sub(top);
-
-    let width = i.sidebar.width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
-    let mut side = docked_cols(cols, i.sidebar.auto, i.sidebar.min_cols, width, i.sidebar.shown);
-    if two && cols.saturating_sub(side) < panes_need {
-        side = 0;
-    }
-    let by_width = i.sidebar.auto && i.sidebar.shown && side == 0;
-    let status_rows = u16::from(!two && i.claude_tab && side == 0).min(body_rows);
-    let term_rows = body_rows.saturating_sub(status_rows);
-
-    let (dock, dock_cols) = match i.diff_dock {
-        None => (DockPlace::Closed, 0),
-        Some(_) if two => (DockPlace::Overlay, 0),
-        Some(split) => match dock_width(cols, side, split.clamp(DIFF_SPLIT_COLS_LOW, DIFF_SPLIT_COLS_HIGH)) {
-            Some(d) => (DockPlace::Docked(Rect { x: cols - side - d, y: top, cols: d, rows: term_rows }), d),
-            None => (DockPlace::Overlay, 0),
-        },
-    };
-    let dock_holds = !two && i.diff_dock.is_some();
-
-    let fits = |g: u16, d: u16| cols.saturating_sub(side).saturating_sub(d).saturating_sub(g) >= need;
-    let wanted = strip_width(i.strip.width);
-    let fallback = (wanted >= STRIP_SUBJECTS_FROM).then_some(strip_narrow_width(i.strip.narrow));
+pub fn strip_place(a: &StripArgs) -> Result<(u16, bool), StripHidden> {
+    let fits = |g: u16, d: u16| a.cols.saturating_sub(a.side).saturating_sub(d).saturating_sub(g) >= a.need;
+    let wanted = strip_width(a.strip.width);
+    let fallback = (wanted >= STRIP_SUBJECTS_FROM).then_some(strip_narrow_width(a.strip.narrow));
     let least = fallback.unwrap_or(wanted);
-    let docked = matches!(dock, DockPlace::Docked(_));
-    let strip_cols = if !i.strip.enabled {
+    let docked = a.dock_cols > 0;
+    if !a.strip.enabled {
         Err(StripHidden::Off)
-    } else if by_width {
+    } else if a.by_width {
         Err(StripHidden::SidebarUndocked)
-    } else if dock_holds && !docked {
+    } else if a.dock_holds && !docked {
         Err(if fits(least, 0) { StripHidden::Dock } else { StripHidden::Narrow })
-    } else if fits(wanted, dock_cols) {
+    } else if fits(wanted, a.dock_cols) {
         Ok((wanted, false))
-    } else if let Some(f) = fallback.filter(|&f| fits(f, dock_cols)) {
+    } else if let Some(f) = fallback.filter(|&f| fits(f, a.dock_cols)) {
         Ok((f, true))
-    } else if dock_holds && fits(least, 0) {
+    } else if a.dock_holds && fits(least, 0) {
         Err(StripHidden::Dock)
     } else {
         Err(StripHidden::Narrow)
-    };
-    let (strip, g) = match strip_cols {
-        Ok((w, narrowed)) => (
-            StripPlace::Shown(Strip {
-                graph: Rect { x: 0, y: top, cols: w - 1, rows: body_rows },
-                line: Rect { x: w - 1, y: top, cols: 1, rows: body_rows },
-                width: w,
-                subjects: w >= STRIP_SUBJECTS_FROM,
-                narrowed,
-            }),
-            w,
-        ),
-        Err(why) => (StripPlace::Hidden(why), 0),
-    };
-
-    let terminal = Rect { x: g, y: top, cols: cols - g - dock_cols - side, rows: term_rows };
-    let status = (status_rows > 0).then_some(Rect { x: g, y: top + term_rows, cols: cols - g, rows: 1 });
-
-    let (panes, pane_sep, panes_folded) = place_panes(terminal, split, focus, panes_need);
-
-    let over = if side == 0 && i.sidebar.overlay { width.min(cols.saturating_sub(OVERLAY_KEEP_COLS)) } else { 0 };
-    let sidebar = if side > 0 {
-        SidePlace::Docked(place_side(Rect { x: cols - side, y: top, cols: side, rows: body_rows }, i.panel))
-    } else if over > 0 {
-        SidePlace::Over(Rect { x: cols - over, y: top, cols: over, rows: term_rows })
-    } else if by_width {
-        SidePlace::Narrow
-    } else {
-        SidePlace::Off
-    };
-
-    Regions {
-        tab_bar: (top > 0).then_some(Rect { x: 0, y: 0, cols, rows: 1 }),
-        strip,
-        terminal,
-        panes,
-        pane_sep,
-        panes_folded,
-        sides_follow: focus,
-        dock,
-        status,
-        sidebar,
     }
 }
 
-fn place_panes(t: Rect, split: Option<Split>, focus: usize, need: u16) -> (Vec<PaneRect>, Option<Rect>, bool) {
-    match split {
-        None => (vec![PaneRect { pane: 0, rect: t }], None, false),
-        Some(Split::Cols) if t.cols < need => (vec![PaneRect { pane: focus, rect: t }], None, true),
-        Some(Split::Cols) => {
-            let left = (t.cols - 1) / 2;
-            let right = t.cols - 1 - left;
-            (
-                vec![
-                    PaneRect { pane: 0, rect: Rect { cols: left, ..t } },
-                    PaneRect { pane: 1, rect: Rect { x: t.x + left + 1, cols: right, ..t } },
-                ],
-                Some(Rect { x: t.x + left, cols: 1, ..t }),
-                false,
-            )
-        }
-        Some(Split::Rows) => {
-            let upper = t.rows.saturating_sub(1) / 2;
-            let sep = t.rows.min(1);
-            let lower = t.rows - upper - sep;
-            (
-                vec![
-                    PaneRect { pane: 0, rect: Rect { rows: upper, ..t } },
-                    PaneRect { pane: 1, rect: Rect { y: t.y + upper + sep, rows: lower, ..t } },
-                ],
-                Some(Rect { y: t.y + upper, rows: sep, ..t }),
-                false,
-            )
-        }
-    }
-}
+#[cfg(test)]
+pub use model::*;
 
-fn place_side(r: Rect, p: PanelIn) -> Side {
-    let line = Rect { cols: 1, ..r };
-    let inner = Rect { x: r.x + 1, cols: r.cols.saturating_sub(1), ..r };
-    let rows = if p.enabled { panel_rows(r.rows, p.rows, p.folded) } else { 0 };
-    if rows == 0 {
-        return Side { rect: r, line, top: inner, panel: None };
+#[cfg(test)]
+mod model {
+    use super::*;
+    use crate::app::dock_width;
+    use crate::panelview::{DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, TOP_MIN_ROWS};
+    use crate::sidebar::docked_cols;
+
+    pub const SIDEBAR_MIN_COLS: u16 = 121;
+    pub const SIDEBAR_WIDTH: u16 = 42;
+    pub const SIDEBAR_WIDTH_MIN: u16 = 24;
+    pub const SIDEBAR_WIDTH_MAX: u16 = 80;
+    pub const OVERLAY_KEEP_COLS: u16 = 10;
+    pub const PANE_MIN_COLS: u16 = 80;
+    pub const PANE_MIN_COLS_LOW: u16 = 40;
+    pub const PANE_MIN_COLS_HIGH: u16 = 400;
+    pub const DIFF_SPLIT_COLS_LOW: u16 = 40;
+    pub const DIFF_SPLIT_COLS_HIGH: u16 = 400;
+    pub const PANEL_ROWS: u16 = DEFAULT_ROWS;
+    pub const PANEL_MIN_ROWS: u16 = MIN_ROWS;
+    pub const PANEL_MAX_ROWS: u16 = MAX_ROWS;
+    pub const SIDE_TOP_MIN_ROWS: u16 = TOP_MIN_ROWS;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+    pub struct Rect {
+        pub x: u16,
+        pub y: u16,
+        pub cols: u16,
+        pub rows: u16,
     }
-    let asked = p.rows.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS);
-    let top_rows = r.rows - rows;
-    let title = Rect { y: r.y + top_rows, rows: 1, ..inner };
-    let body = (rows > 1).then_some(Rect { y: title.y + 1, rows: rows - 1, ..inner });
-    Side {
-        rect: r,
-        line,
-        top: Rect { rows: top_rows, ..inner },
-        panel: Some(Panel { title, body, folded: p.folded, squeezed: !p.folded && rows < asked }),
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct SidebarIn {
+        pub auto: bool,
+        pub min_cols: u16,
+        pub width: u16,
+        pub shown: bool,
+        pub overlay: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PanelIn {
+        pub enabled: bool,
+        pub folded: bool,
+        pub rows: u16,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PanesIn {
+        pub two: bool,
+        pub split: Split,
+        pub focus: usize,
+        pub min_cols: u16,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Input {
+        pub cols: u16,
+        pub rows: u16,
+        pub tabs: usize,
+        pub titlebar: bool,
+        pub claude_tab: bool,
+        pub sidebar: SidebarIn,
+        pub strip: StripIn,
+        pub panel: PanelIn,
+        pub panes: PanesIn,
+        pub diff_dock: Option<u16>,
+    }
+
+    impl Default for SidebarIn {
+        fn default() -> Self {
+            SidebarIn { auto: true, min_cols: SIDEBAR_MIN_COLS, width: SIDEBAR_WIDTH, shown: true, overlay: false }
+        }
+    }
+
+    impl Default for PanelIn {
+        fn default() -> Self {
+            PanelIn { enabled: false, folded: false, rows: PANEL_ROWS }
+        }
+    }
+
+    impl Default for PanesIn {
+        fn default() -> Self {
+            PanesIn { two: false, split: Split::Cols, focus: 0, min_cols: PANE_MIN_COLS }
+        }
+    }
+
+    impl PanesIn {
+        pub fn split(&self) -> Option<Split> {
+            self.two.then_some(self.split)
+        }
+
+        pub fn min_cols(&self) -> u16 {
+            self.min_cols.clamp(PANE_MIN_COLS_LOW, PANE_MIN_COLS_HIGH)
+        }
+    }
+
+    impl Input {
+        pub fn window(cols: u16, rows: u16) -> Input {
+            Input {
+                cols,
+                rows,
+                tabs: 1,
+                titlebar: false,
+                claude_tab: false,
+                sidebar: SidebarIn::default(),
+                strip: StripIn::default(),
+                panel: PanelIn::default(),
+                panes: PanesIn::default(),
+                diff_dock: None,
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Strip {
+        pub graph: Rect,
+        pub line: Rect,
+        pub width: u16,
+        pub subjects: bool,
+        pub narrowed: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StripPlace {
+        Shown(Strip),
+        Hidden(StripHidden),
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct PaneRect {
+        pub pane: usize,
+        pub rect: Rect,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum DockPlace {
+        Closed,
+        Docked(Rect),
+        Overlay,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Panel {
+        pub title: Rect,
+        pub body: Option<Rect>,
+        pub folded: bool,
+        pub squeezed: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Side {
+        pub rect: Rect,
+        pub line: Rect,
+        pub top: Rect,
+        pub panel: Option<Panel>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SidePlace {
+        Docked(Side),
+        Over(Rect),
+        Narrow,
+        Off,
+    }
+
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Regions {
+        pub tab_bar: Option<Rect>,
+        pub strip: StripPlace,
+        pub terminal: Rect,
+        pub panes: Vec<PaneRect>,
+        pub pane_sep: Option<Rect>,
+        pub panes_folded: bool,
+        pub sides_follow: usize,
+        pub dock: DockPlace,
+        pub status: Option<Rect>,
+        pub sidebar: SidePlace,
+    }
+
+    pub fn need_cols(columns: bool, pane_min: u16) -> u16 {
+        strip_need(columns.then_some(Split::Cols), pane_min.clamp(PANE_MIN_COLS_LOW, PANE_MIN_COLS_HIGH))
+    }
+
+    pub fn panel_rows(sidebar_rows: u16, asked: u16, folded: bool) -> u16 {
+        if sidebar_rows <= SIDE_TOP_MIN_ROWS {
+            return 0;
+        }
+        let room = sidebar_rows - SIDE_TOP_MIN_ROWS;
+        if folded || room < PANEL_MIN_ROWS {
+            return 1;
+        }
+        asked.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS).min(room)
+    }
+
+    pub fn plan(i: &Input) -> Regions {
+        let cols = i.cols;
+        let split = i.panes.split();
+        let two = split.is_some();
+        let pane_min = i.panes.min_cols();
+        let focus = if two { i.panes.focus.min(1) } else { 0 };
+        let panes_need = pane_need(split, pane_min);
+        let need = strip_need(split, pane_min);
+        let top = u16::from(i.titlebar || (!two && i.tabs >= 2)).min(i.rows);
+        let body_rows = i.rows.saturating_sub(top);
+
+        let width = i.sidebar.width.clamp(SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX);
+        let mut side = docked_cols(cols, i.sidebar.auto, i.sidebar.min_cols, width, i.sidebar.shown);
+        if two && cols.saturating_sub(side) < panes_need {
+            side = 0;
+        }
+        let by_width = i.sidebar.auto && i.sidebar.shown && side == 0;
+        let status_rows = u16::from(!two && i.claude_tab && side == 0).min(body_rows);
+        let term_rows = body_rows.saturating_sub(status_rows);
+
+        let (dock, dock_cols) = match i.diff_dock {
+            None => (DockPlace::Closed, 0),
+            Some(_) if two => (DockPlace::Overlay, 0),
+            Some(split) => match dock_width(cols, side, split.clamp(DIFF_SPLIT_COLS_LOW, DIFF_SPLIT_COLS_HIGH)) {
+                Some(d) => (DockPlace::Docked(Rect { x: cols - side - d, y: top, cols: d, rows: term_rows }), d),
+                None => (DockPlace::Overlay, 0),
+            },
+        };
+        let dock_holds = !two && i.diff_dock.is_some();
+
+        let strip_cols = strip_place(&StripArgs { cols, side, by_width, dock_cols, dock_holds, strip: i.strip, need });
+        let (strip, g) = match strip_cols {
+            Ok((w, narrowed)) => (
+                StripPlace::Shown(Strip {
+                    graph: Rect { x: 0, y: top, cols: w - 1, rows: body_rows },
+                    line: Rect { x: w - 1, y: top, cols: 1, rows: body_rows },
+                    width: w,
+                    subjects: w >= STRIP_SUBJECTS_FROM,
+                    narrowed,
+                }),
+                w,
+            ),
+            Err(why) => (StripPlace::Hidden(why), 0),
+        };
+
+        let terminal = Rect { x: g, y: top, cols: cols - g - dock_cols - side, rows: term_rows };
+        let status = (status_rows > 0).then_some(Rect { x: g, y: top + term_rows, cols: cols - g, rows: 1 });
+
+        let (panes, pane_sep, panes_folded) = place_panes(terminal, split, focus, panes_need);
+
+        let over = if side == 0 && i.sidebar.overlay { width.min(cols.saturating_sub(OVERLAY_KEEP_COLS)) } else { 0 };
+        let sidebar = if side > 0 {
+            SidePlace::Docked(place_side(Rect { x: cols - side, y: top, cols: side, rows: body_rows }, i.panel))
+        } else if over > 0 {
+            SidePlace::Over(Rect { x: cols - over, y: top, cols: over, rows: term_rows })
+        } else if by_width {
+            SidePlace::Narrow
+        } else {
+            SidePlace::Off
+        };
+
+        Regions {
+            tab_bar: (top > 0).then_some(Rect { x: 0, y: 0, cols, rows: 1 }),
+            strip,
+            terminal,
+            panes,
+            pane_sep,
+            panes_folded,
+            sides_follow: focus,
+            dock,
+            status,
+            sidebar,
+        }
+    }
+
+    fn place_panes(t: Rect, split: Option<Split>, focus: usize, need: u16) -> (Vec<PaneRect>, Option<Rect>, bool) {
+        match split {
+            None => (vec![PaneRect { pane: 0, rect: t }], None, false),
+            Some(Split::Cols) if t.cols < need => (vec![PaneRect { pane: focus, rect: t }], None, true),
+            Some(Split::Cols) => {
+                let left = (t.cols - 1) / 2;
+                let right = t.cols - 1 - left;
+                (
+                    vec![
+                        PaneRect { pane: 0, rect: Rect { cols: left, ..t } },
+                        PaneRect { pane: 1, rect: Rect { x: t.x + left + 1, cols: right, ..t } },
+                    ],
+                    Some(Rect { x: t.x + left, cols: 1, ..t }),
+                    false,
+                )
+            }
+            Some(Split::Rows) => {
+                let upper = t.rows.saturating_sub(1) / 2;
+                let sep = t.rows.min(1);
+                let lower = t.rows - upper - sep;
+                (
+                    vec![
+                        PaneRect { pane: 0, rect: Rect { rows: upper, ..t } },
+                        PaneRect { pane: 1, rect: Rect { y: t.y + upper + sep, rows: lower, ..t } },
+                    ],
+                    Some(Rect { y: t.y + upper, rows: sep, ..t }),
+                    false,
+                )
+            }
+        }
+    }
+
+    fn place_side(r: Rect, p: PanelIn) -> Side {
+        let line = Rect { cols: 1, ..r };
+        let inner = Rect { x: r.x + 1, cols: r.cols.saturating_sub(1), ..r };
+        let rows = if p.enabled { panel_rows(r.rows, p.rows, p.folded) } else { 0 };
+        if rows == 0 {
+            return Side { rect: r, line, top: inner, panel: None };
+        }
+        let asked = p.rows.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS);
+        let top_rows = r.rows - rows;
+        let title = Rect { y: r.y + top_rows, rows: 1, ..inner };
+        let body = (rows > 1).then_some(Rect { y: title.y + 1, rows: rows - 1, ..inner });
+        Side {
+            rect: r,
+            line,
+            top: Rect { rows: top_rows, ..inner },
+            panel: Some(Panel { title, body, folded: p.folded, squeezed: !p.folded && rows < asked }),
+        }
     }
 }
 

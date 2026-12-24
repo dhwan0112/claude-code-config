@@ -270,6 +270,14 @@ dispatch.sh
 
 Choosing a host (stage AD): no window. One isolated sshd and the aliases `test-a`, `test-b` (each picks its own remote state folder through `SetEnv HAETTY_FAKE_HOST` and `AcceptEnv`), `test-bad` (a key the sshd refuses) and `test-n` (no `daemon = yes`). The remote `haetty` is a wrapper that prints a canned `fleet --json --self` from a file and runs this build for everything else. Checks the rank (workers, load, memory under 1 GiB, priority, name, an unknown load last), `max-workers`, BatchMode failure with its reason, that no ssh is started for the `daemon = no` host or a marked host, `--dry-run` (nothing made, no state file written, the judging of the mark done in memory only), no fitting host (exit 1), a real start (the remote's answer on standard output, the line on standard error, the record on one host only, `dispatch.json` with the pending task and the choice for the tab), the "not now" mark after the file's clock is moved back 11 minutes and then written by a real choice (not a dry run), the built binary's own `fleet --json --self` on the remote side once the canned file is removed, `haetty hosts` and `--dispatch-again`, and `--host auto`. Everything it started (sshd, the remote dev daemons and their fake claude) is stopped by PID in one `trap` cleanup on every exit. Added to `run-all.sh`. Written in stage AD and not run there (a release check held the machine).
 
+### `scripts/e2e/strip.sh`
+
+```text
+strip.sh [PNG-DIR]
+```
+
+The git strip (stage LY1, `design/21` §21.4). A shell tab in a fixture repository of four commits (made in the run folder with a fixed identity), a 200-column window, `sidebar = hide`, `git-strip = auto`. Checks: the session's grid is 188 columns (12 for the strip) and the repository was read when the strip became visible; (a) Ctrl+Shift+B hides and shows the strip, each with exactly one `resize session` line and the grids 200 and 188; (b) a new commit and two new branches give zero resize lines, and no `git strip: reading` line follows however long the strip stays up (events only, never an idle timer); (c) Ctrl+Shift+] gives 160 columns and Ctrl+Shift+[ 188, one resize each; (d) with `select-prog.py` (mouse reports on) a click at window column 22, row 5 reaches the program as column 11, row 6, a click on a commit row of the strip reaches it as nothing and opens the Git screen (Esc closes it), a click on the strip's line sends nothing; (e) a drag of the line to column 25 changes nothing until the release, then one resize (26 columns, 174 for the session), nothing reaches the program, and `git-strip-wide-width = 26` and `git-strip-select = wide` are in the state file; with `git-strip = off` the key changes nothing and nothing is read. Frames `strip-narrow`, `strip-wide`, `strip-outline` (PNG-DIR). Run through `xvfb.sh` with a debug or release build (`HAETTY_BIN`). Added to `run-all.sh`.
+
 ### `scripts/e2e/real-claude-login.sh`
 
 ```text

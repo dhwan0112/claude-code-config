@@ -100,6 +100,7 @@ pub struct Config {
     pub sidebar_min_cols: u16,
     pub pane_min_cols: u16,
     pub tab_max_width: usize,
+    pub git_strip: bool,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -171,6 +172,7 @@ impl Default for Config {
             sidebar_min_cols: 121,
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -438,6 +440,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short",
         line: "The widest a tab grows to show its whole name, in columns.",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "git-strip",
+        kind: Kind::Choice(&["off", "auto"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes",
+        line: "A git graph strip on the left of the window (Ctrl+Shift+B shows or hides it).",
         group: Group::Window,
         when: When::Live,
         panel: true,
@@ -1630,6 +1644,7 @@ impl Config {
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
             "pane-min-cols" => self.pane_min_cols = int() as u16,
             "tab-max-width" => self.tab_max_width = int() as usize,
+            "git-strip" => self.git_strip = text() == "auto",
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1813,6 +1828,7 @@ impl Config {
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
             "pane-min-cols" => self.pane_min_cols.to_string(),
             "tab-max-width" => self.tab_max_width.to_string(),
+            "git-strip" => (if self.git_strip { "auto" } else { "off" }).into(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -2329,6 +2345,22 @@ mod tests {
     }
 
     #[test]
+    fn the_git_strip_is_off_until_the_person_says_auto() {
+        let mut c = Config::default();
+        assert!(!c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("off"));
+        c.set("git-strip", "auto").unwrap();
+        assert!(c.git_strip);
+        assert_eq!(c.value("git-strip").as_deref(), Some("auto"));
+        assert!(c.set("git-strip", "on").is_err());
+        assert!(c.git_strip, "a refused value changes nothing");
+        c.set("git-strip", "off").unwrap();
+        assert!(!c.git_strip);
+        let s = Setting::find("git-strip").unwrap();
+        assert_eq!((s.default, s.when, s.cli), ("off", When::Live, true));
+    }
+
+    #[test]
     fn settings_table_and_parser_agree() {
         let mut seen = std::collections::HashSet::new();
         let mut c = Config::default();
@@ -2476,6 +2508,7 @@ mod tests {
             sidebar_min_cols: 121,
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2559,6 +2592,7 @@ mod tests {
             sidebar_min_cols: 121,
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
+            git_strip: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,

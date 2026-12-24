@@ -21,6 +21,9 @@ pub enum Action {
     TabWider,
     TabNarrower,
     TabWidthAuto,
+    GitStrip,
+    GitStripNarrow,
+    GitStripWide,
     AttachDetached,
     ReloadConfig,
     RenameTab,
@@ -87,6 +90,9 @@ impl Action {
             Action::TabWider => "tab_wider".into(),
             Action::TabNarrower => "tab_narrower".into(),
             Action::TabWidthAuto => "tab_width_auto".into(),
+            Action::GitStrip => "git_strip".into(),
+            Action::GitStripNarrow => "git_strip_narrow".into(),
+            Action::GitStripWide => "git_strip_wide".into(),
             Action::AttachDetached => "attach_detached".into(),
             Action::ReloadConfig => "reload_config".into(),
             Action::RenameTab => "rename_tab".into(),
@@ -153,6 +159,9 @@ impl Action {
             Action::TabWider => "Tab wider".into(),
             Action::TabNarrower => "Tab narrower".into(),
             Action::TabWidthAuto => "Tab width: automatic".into(),
+            Action::GitStrip => "Git strip: show or hide".into(),
+            Action::GitStripNarrow => "Git strip: narrow (graph only)".into(),
+            Action::GitStripWide => "Git strip: wide (graph and subjects)".into(),
             Action::AttachDetached => "Attach detached sessions".into(),
             Action::ReloadConfig => "Reload config (theme and colours)".into(),
             Action::RenameTab => "Rename tab".into(),
@@ -217,6 +226,9 @@ impl Action {
             "tab_wider" => Action::TabWider,
             "tab_narrower" => Action::TabNarrower,
             "tab_width_auto" => Action::TabWidthAuto,
+            "git_strip" => Action::GitStrip,
+            "git_strip_narrow" => Action::GitStripNarrow,
+            "git_strip_wide" => Action::GitStripWide,
             "attach_detached" => Action::AttachDetached,
             "reload_config" => Action::ReloadConfig,
             "rename_tab" => Action::RenameTab,
@@ -316,6 +328,9 @@ impl Action {
             Action::FocusDiff,
             Action::StatusPanelWider,
             Action::StatusPanelNarrower,
+            Action::GitStrip,
+            Action::GitStripNarrow,
+            Action::GitStripWide,
             Action::AttachDetached,
             Action::NewTask,
             Action::NewTaskOnHost,
@@ -427,6 +442,9 @@ impl Default for Keymap {
         b("ctrl+,", Action::Settings);
         b("ctrl+shift+d", Action::DiffView);
         b("ctrl+shift+s", Action::StatusPanel);
+        b("ctrl+shift+b", Action::GitStrip);
+        b("ctrl+shift+[", Action::GitStripNarrow);
+        b("ctrl+shift+]", Action::GitStripWide);
         b("ctrl+shift+a", Action::AllAgents);
         b("ctrl+shift+o", Action::Sessions);
         b("ctrl+shift+k", Action::Processes);
@@ -535,6 +553,30 @@ mod tests {
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
         }
+    }
+
+    #[test]
+    fn git_strip_actions_have_their_own_default_chords_and_are_in_the_palette() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            ("ctrl+shift+b", Action::GitStrip, "git_strip", "Ctrl+Shift+B"),
+            ("ctrl+shift+[", Action::GitStripNarrow, "git_strip_narrow", "Ctrl+Shift+["),
+            ("ctrl+shift+]", Action::GitStripWide, "git_strip_wide", "Ctrl+Shift+]"),
+        ];
+        let all = Action::all();
+        for (chord, action, name, shown) in want {
+            assert_eq!(k.action(&ch(chord)), Some(action), "{chord}");
+            assert_eq!(k.binds.iter().filter(|(c, _)| *c == ch(chord)).count(), 1, "{chord} bound once");
+            assert_eq!((action.name(), Action::parse(name)), (name.to_string(), Some(action)));
+            assert!(all.contains(&action) && !action.label().is_empty(), "{name} is in the palette");
+            assert_eq!(k.chord_for(action).map(|c| c.to_string()), Some(shown.to_string()));
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+b=git_strip").unwrap();
+        k.apply("ctrl+shift+b=unbind").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+b")), Some(Action::GitStrip));
+        assert_eq!(k.action(&ch("ctrl+shift+b")), None);
     }
 
     #[test]
