@@ -56,6 +56,23 @@ away. Functions stay; what changes is when they are visible.
   resizes it, and an edit changes only what it shows. Keys stay with the program unless the person gives the panel the
   keyboard (`focus_diff`); while Claude Code asks a permission question the keyboard is the program's. The panel shows
   no editor proposal; a narrower window gets the overlay as before. The wheel over the panel scrolls it.
+  **Two panes** (stage MV1, 2026-12-24; the person's Q6–Q8 and Q15, design/20 §20.4): the person splits the window
+  into two panes side by side (Ctrl+Shift+\\) or one above the other (Ctrl+Shift+-). Each pane has its own tabs and its
+  own active tab, and its own tab row only from two tabs in it; the separator is the existing dim line, one cell wide,
+  no accent colour. One pane has the focus: its active tab's title drawn as the active tab is today and its cursor
+  solid, the other pane's title dim and its cursor hollow; nothing else marks it. Only the person moves the focus
+  (Ctrl+Shift+arrows, or a click, which only focuses and is not sent to that pane's program); the wheel scrolls
+  the pane under the pointer.
+  Ctrl+Shift+Alt+arrows moves the active tab to the other pane, Ctrl+Shift+X closes the focused pane and its tabs join
+  the other one (nothing closes). A pane whose last tab ends stays, showing `empty · Ctrl+Shift+T new tab ·
+  Ctrl+Shift+X close pane` in the dim grey. The sidebar shows the focused pane's tab. When the window cannot give both
+  panes `pane-min-cols` (80) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
+  over the panes, with the narrow mark of §2.4); below `2 × pane-min-cols + 1` columns only the focused pane is shown,
+  at full width, with its tab row and a dim `1/2` at the row's right end, and the other pane's programs keep their size
+  until it is shown again. While two panes are shown the diff key opens the overlay over the focused pane, not the
+  dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
+  resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
+  `panes-narrow`, `panes-empty` (each in the three themes).
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
