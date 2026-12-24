@@ -8,11 +8,13 @@ bash "$D/msg-check.sh" "$1" || exit 1
 [ ! -f "$D/../check-protected.sh" ] || bash "$D/../check-protected.sh" --message "$1" || exit 1
 git add -A . || exit 1
 index=$(git write-tree) || exit 1
-mapfile -t changed < <(git diff --cached --name-only --relative HEAD -- .)
+if git rev-parse -q --verify HEAD > /dev/null; then head=HEAD; else head=$(git hash-object -t tree /dev/null); fi
+mapfile -t changed < <(git diff --cached --name-only --relative "$head" -- .)
 mapfile -t docs < <(printf '%s\n' "${changed[@]}" | grep -E '^(docs/|.*\.md$)')
 branch=$(git symbolic-ref --short -q HEAD)
-if [ "$(gm_code "$index")" = "$(gm_code HEAD)" ]; then mode=documents
-elif [ "${HAETTY_COMMIT_MODE:-}" != gate ] && [[ $branch == haetty/* ]]; then mode=light
+if [ "${HAETTY_COMMIT_MODE:-}" = gate ] || [ "$head" != HEAD ]; then mode=gate
+elif [ "$(gm_code "$index")" = "$(gm_code HEAD)" ]; then mode=documents
+elif [[ $branch == haetty/* ]]; then mode=light
 else mode=gate
 fi
 echo "c.sh: $mode commit on ${branch:-a detached HEAD}"
@@ -40,5 +42,5 @@ case $mode in
 esac
 [ $ok = 1 ] || { echo "NOT COMMITTED"; exit 1; }
 git commit -q -F "$1" || { echo "NOT COMMITTED"; exit 1; }
-[ $mode != gate ] || gm_mark HEAD
+[ $mode != gate ] || gm_mark HEAD || echo "note: no gate pass recorded (no haetty/ tree here)"
 git log --format='%h %an <%ae> %s' -1

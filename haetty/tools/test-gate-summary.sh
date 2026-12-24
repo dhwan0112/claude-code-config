@@ -167,11 +167,11 @@ rm -rf "${G:?}"
 C=$HAETTY_TEST_TMP/cs-$$
 mkdir -p "$C/w" "$C/r/tools/stage" "$C/r/scripts"
 cp "$here/machine.sh" "$C/r/tools/"
-cp "$here/stage/c.sh" "$here/stage/e.sh" "$here/stage/msg-check.sh" "$C/r/tools/stage/"
+cp "$here/stage/c.sh" "$here/stage/e.sh" "$here/stage/gatemark.sh" "$here/stage/msg-check.sh" "$C/r/tools/stage/"
 git init -q "$C/r" && git -C "$C/r" config user.name t && git -C "$C/r" config user.email t@example.invalid
 printf 'Subject\n\nBody.\n' > "$C/msg.txt"
 fakegate() { printf '%s\n' "$1" > "$C/r/scripts/gate.sh"; }
-runc() { (cd "$C/r" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL HAETTY_REPO="$C/r" HAETTY_WORK="$C/w" HAETTY_PROJ="$C/r" HAETTY_TEST_TMP="$C/t" bash tools/stage/c.sh "$C/msg.txt") > "$C/out" 2>&1; }
+runc() { (cd "$C/r" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL HAETTY_REPO="$C/r" HAETTY_WORK="$C/w" HAETTY_PROJ="$C/r" HAETTY_TEST_TMP="$C/t" HAETTY_COMMIT_MODE=gate bash tools/stage/c.sh "$C/msg.txt") > "$C/out" 2>&1; }
 fakegate 'echo "gate: 12 steps, 0 failed; full output: /x/gate-last.log (112 lines, 8415 bytes)"; echo "GATE fail=0"'
 runc; rc=$?
 ok "$(t $rc = 0)" "c.sh: a passing summary commits"
