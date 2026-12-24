@@ -847,6 +847,118 @@ mod tests {
         assert!(l.due(Instant::now() + Duration::from_secs(2)));
     }
 
+    fn fake_client() -> Client {
+        let mut welcome = Vec::new();
+        haetty_proto::wire::write_msg(
+            &mut welcome,
+            &haetty_proto::DaemonMsg::Welcome { version: haetty_proto::wire::VERSION, daemon_pid: 1 },
+        )
+        .unwrap();
+        let stream = haetty_proto::transport::Stream::pipes(std::io::Cursor::new(welcome), std::io::sink());
+        Client::over(stream, Role::Control, "test").unwrap()
+    }
+
+    fn up_link(host: &str) -> Link {
+        let mut l = Link::new(host);
+        l.trying_ts = true;
+        l.connected(fake_client());
+        l
+    }
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn a_link_that_drops_waits_one_second_and_each_failed_try_doubles_the_wait_up_to_thirty() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        assert!(matches!(l.state, State::Up) && l.tries == 0 && l.was_up);
+        l.lost(t0);
+        assert!(l.client.is_none());
+        assert_eq!(l.next(), Some(t0 + secs(1)));
+        assert!(!l.due(t0) && !l.due(t0 + secs(1) - Duration::from_nanos(1)) && l.due(t0 + secs(1)));
+        assert_eq!(l.line().as_deref(), Some(LOST_LINE));
+        let mut clock = t0 + secs(1);
+        for wait in [2, 4, 8, 16, 30, 30, 30] {
+            l.failed("no answer from pauli on the tailnet (connection refused)", clock);
+            assert_eq!(l.next(), Some(clock + secs(wait)), "after {} failure(s)", l.tries);
+            assert!(!l.due(clock + secs(wait) - Duration::from_nanos(1)));
+            assert_eq!(l.line().as_deref(), Some(LOST_LINE), "a link that was up keeps saying it reconnects");
+            clock += secs(wait);
+            assert!(l.due(clock));
+        }
+    }
+
+    #[test]
+    fn a_host_that_keeps_refusing_with_a_retryable_reason_is_tried_on_the_back_off_and_not_in_a_storm() {
+        let mut l = Link::new("kim@pauli.tail1.ts.net");
+        let t0 = Instant::now();
+        l.trying_ts = true;
+        let mut tried = vec![];
+        for s in 0..=600u64 {
+            let now = t0 + secs(s);
+            if l.due(now) {
+                tried.push(s);
+                l.failed("refused by pauli: whois failed", now);
+            }
+        }
+        let mut want = vec![0, 2, 6, 14, 30];
+        want.extend((60..=600).step_by(30));
+        assert_eq!(tried, want);
+        assert_eq!(l.line().as_deref(), Some("refused by pauli: whois failed · retrying"));
+    }
+
+    #[test]
+    fn a_host_that_denies_after_the_drop_stops_the_tries_until_enter() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        l.lost(t0);
+        assert_eq!(l.line().as_deref(), Some(LOST_LINE));
+        l.failed("refused by pauli: not allowed", t0 + secs(1));
+        assert!(matches!(l.state, State::Stopped(_)));
+        assert_eq!(l.next(), None);
+        for s in [1, 2, 60, 3600, 86_400] {
+            assert!(!l.due(t0 + secs(s)), "{s} s after the refusal");
+        }
+        assert_eq!(l.line().as_deref(), Some("refused by pauli: not allowed · Enter to retry"));
+        l.lost(t0 + secs(5));
+        assert!(matches!(l.state, State::Stopped(_)), "a late drop report does not restart the tries");
+        l.retry_now();
+        assert!(l.due(Instant::now()) && l.tries == 0);
+    }
+
+    #[test]
+    fn a_link_that_comes_back_starts_the_back_off_over_and_no_longer_says_it_reconnects() {
+        let t0 = Instant::now();
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        l.lost(t0);
+        for _ in 0..4 {
+            l.failed("no answer from pauli on the tailnet (timed out)", t0);
+        }
+        assert_eq!(l.tries, 4);
+        l.connected(fake_client());
+        assert!(matches!(l.state, State::Up) && l.tries == 0 && l.line().is_none() && l.by_ts());
+        l.lost(t0 + secs(100));
+        assert_eq!(l.next(), Some(t0 + secs(101)));
+    }
+
+    #[test]
+    fn a_link_that_hears_nothing_is_lost_after_forty_five_seconds_and_is_pinged_every_fifteen() {
+        let mut l = up_link("kim@pauli.tail1.ts.net");
+        let heard = l.client.as_ref().unwrap().heard();
+        let pinged = l.pinged;
+        assert!(!l.tick(heard + secs(1)));
+        assert_eq!(l.pinged, pinged, "no ping before fifteen seconds");
+        assert!(!l.tick(pinged + PING_EVERY));
+        assert_eq!(l.pinged, pinged + PING_EVERY);
+        assert!(!l.tick(heard + SILENT));
+        assert!(l.tick(heard + SILENT + Duration::from_nanos(1)));
+        l.lost(heard + SILENT);
+        assert!(!l.tick(heard + secs(3600)), "a lost link is not reported again");
+        assert_eq!(l.next(), Some(heard + SILENT + secs(1)));
+    }
+
     #[cfg(windows)]
     mod on_a_console {
         use super::super::*;

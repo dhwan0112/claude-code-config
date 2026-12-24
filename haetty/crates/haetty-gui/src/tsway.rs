@@ -278,6 +278,100 @@ mod tests {
         h.join().unwrap();
     }
 
+    fn scripted(
+        l: std::net::TcpListener,
+        script: impl FnOnce(&mut std::net::TcpStream) + Send + 'static,
+    ) -> std::thread::JoinHandle<()> {
+        use haetty_proto::wire::{read_msg, write_msg};
+        std::thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let _: haetty_proto::ClientMsg = read_msg(&mut s).unwrap();
+            write_msg(&mut s, &welcome_msg()).unwrap();
+            script(&mut s);
+        })
+    }
+
+    fn welcome_msg() -> haetty_proto::DaemonMsg {
+        haetty_proto::DaemonMsg::Welcome { version: haetty_proto::wire::VERSION, daemon_pid: 5 }
+    }
+
+    fn a_spec() -> haetty_proto::wire::CreateSpec {
+        haetty_proto::wire::CreateSpec {
+            program: "sh".into(),
+            args: vec![],
+            cwd: None,
+            env: vec![],
+            size: haetty_proto::wire::Grid { cols: 80, rows: 24, cell_width: 9, cell_height: 18 },
+            scrollback_limit: 1000,
+            default_fg: [0, 0, 0],
+            default_bg: [0, 0, 0],
+            palette: vec![],
+            cursor_color: None,
+            claude_integration: false,
+            shell_integration: false,
+            ide_integration: false,
+            program_status: false,
+            engine: String::new(),
+        }
+    }
+
+    fn next_msg(s: &mut std::net::TcpStream) -> haetty_proto::ClientMsg {
+        haetty_proto::wire::read_msg(s).unwrap()
+    }
+
+    fn said(s: &mut std::net::TcpStream, m: haetty_proto::DaemonMsg) {
+        haetty_proto::wire::write_msg(s, &m).unwrap();
+    }
+
+    #[test]
+    fn a_link_that_ends_right_after_the_welcome_is_no_answer_at_once() {
+        let (l, t) = listening();
+        let h = scripted(l, |_| {});
+        let started = std::time::Instant::now();
+        let got = dial(&t);
+        assert!(matches!(got, Err(Failure::NoAnswer(_))), "{:?}", got.err());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn a_link_that_ends_during_create_fails_the_create_at_once_and_marks_the_client_and_its_tabs_lost() {
+        let (l, t) = listening();
+        let h = scripted(l, |s| {
+            assert!(matches!(next_msg(s), haetty_proto::ClientMsg::ListSessions));
+            said(s, haetty_proto::DaemonMsg::Sessions(vec![]));
+            assert!(matches!(next_msg(s), haetty_proto::ClientMsg::Attach { .. }));
+            assert!(matches!(next_msg(s), haetty_proto::ClientMsg::Create { .. }));
+        });
+        let (c, live) = dial(&t).expect("welcome");
+        assert!(live.is_empty() && !c.is_lost());
+        let tab = c.attach("s1", None).unwrap();
+        let started = std::time::Instant::now();
+        let made = c.create(a_spec());
+        assert!(made.is_err(), "{made:?}");
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        h.join().unwrap();
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        while !c.is_lost() && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(c.is_lost());
+        let mut events = vec![];
+        while let Ok(e) = tab.events.recv_timeout(Duration::from_secs(5)) {
+            let done = matches!(e, haetty_core::SessionEvent::Exited(_));
+            events.push(e);
+            if done {
+                break;
+            }
+        }
+        assert!(matches!(events.first(), Some(haetty_core::SessionEvent::Error(_))), "{events:?}");
+        assert!(matches!(events.last(), Some(haetty_core::SessionEvent::Exited(_))), "{events:?}");
+        let started = std::time::Instant::now();
+        assert!(c.list_sessions().is_err());
+        assert!(c.create(a_spec()).is_err());
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+    }
+
     #[test]
     fn the_tab_bar_marks_a_host_reached_through_the_tailnet() {
         assert_eq!(host_mark("pauli", true, false), "pauli ts");
