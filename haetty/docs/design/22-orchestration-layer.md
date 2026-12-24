@@ -1,0 +1,1025 @@
+# 22. The orchestration layer (design only)
+
+**Status: proposed 2026-12-25, not decided; nothing in the app or daemon is built. Pure modules and tests:
+`crates/haetty-orch` (stage OQ0). Questions: §22.15 and waiting items 43 to 54.** Written 2026-12-25 on kramers,
+branch `haetty/orch` from `main` `db67c44` (protocol 32). Lines of other files are cited from that commit, except
+design/02, cited from this branch (OQ0 adds one row to its crate table at line 89); design/21 and `workflow.rs` are
+cited from branch `haetty/layout`, where design/21 alone exists.
+
+The person's words (Korean, verbatim, with an English gloss):
+
+- "쓰는 동안에도 다른 개발은 할 수 있잖아 개발할게 한두개가 아니잖아?" (while one thing is being written, other
+  development can go on; there is more than one or two things to build).
+- "그게 오케스트레이션이야." / "그걸 haetty가 관리할 수 있어야 해" (that is orchestration / haetty must be able to
+  manage it).
+- "haetty가 매개가 되어서 쉬지않고 agent를 굴릴 수 있게 직접 오케스트레이션을 맡은 사용자나 llm이 haetty를 만질 수
+  있어야해 mcp보다 한급 위 그러나 하네스/플랫폼보다는 하나 아랫급 느낌이랄까" (haetty as the medium, so agents run
+  without pause; the user or the LLM in charge of orchestration must be able to drive haetty directly; one level above
+  MCP, one level below a harness or platform).
+- The example: "한 세션이 커밋 검사를 기다리는 동안 다음 기능을 시작" (one session waits for its commit check while
+  the next feature starts). §22.10 walks through it.
+
+This is a document plus pure modules. No screen, daemon code, protocol, setting, CLI command or reference frame
+changed. The layer contradicts design/16 §16.4 as written ("not a scheduler", "no queue", "nothing starts in the
+background"), so nothing beyond OQ0 is built before the person answers §22.15. The texts that would change are quoted
+in §22.11 and are not changed in this stage.
+
+## 22.1 The person's request and the interpretation checked
+
+The interpretation, point by point, with what the repository says.
+
+**(a) Judgement stays with a person or an LLM; haetty keeps execution going; no model inside haetty.** Confirmed.
+- design/06:101-102: "Scope: one task → one worker; no automatic decomposition, no automatic merging".
+- design/16:197: "Spreading several tasks is the coordinating session's job".
+- design/01:27-28 (principle 5) and CLAUDE.md: haetty runs the user's installed `claude` and observes it.
+- Correction: haetty keeps the *slots* full, not every *worker* moving. A worker at a trust or start-up dialog, or at
+  a permission question, waits for the person (design/06:225-226: "the folder-trust and other start-up questions stay
+  the person's"). STAGES.md:455-456: "Nobody answers permission questions: not the coordinator, not a worker, not
+  haetty." Such a worker frees its active slot (§22.6) and appears in the decisions list (§22.4.3).
+
+**(b) The same commands and the same state for a person and an LLM; MCP a thin adapter.** Partly.
+- The state model and the command names are shared.
+- MCP is a deliberately narrower surface. Plain `haetty mcp` reads only, over `ObserverClient` (CONNECT.md:3-5).
+  `--tasks NAME` adds only `task_new`, with the held start, 3 open tasks and `mcp-task-repos` (CONNECT.md:150-180,
+  `mcptask.rs:12`). A test forbids tool names with `send`, `create`, `task`, `answer`, `close` and others
+  (`crates/haetty-gui/src/mcp.rs:719-737`).
+- So: one state, one command set, and grades (§22.5). An MCP client is graded lower than the CLI in a tab.
+
+**(c) What exists.** Confirmed; the list is longer than the first draft had.
+- `task new` (coord.rs:221-258), `workers [--json]` (words at coord.rs:65), `wait worker ID|any [--until]`
+  (coord.rs:125-202), `send`, `ask`, `handoff [--summary] [--to]`, `--host H|any:|auto`, Fleet and `fleet --json`,
+  `haetty merge`, `hosts --dispatch-again`, `observe-workers`, `events --follow`, MCP `events` and `wait`.
+- The held start: `CreateHeld`, and `StartHeld` only with `Origin::Human` (daemon lib.rs:1707: "StartHeld from a
+  program" is denied).
+- `dispatch.json`: persisted host marks and pending starts under a lock (dispatchstate.rs). This is the precedent for
+  persisted orchestration state.
+- The daemon's message queue, memory only (design/16:80), already delivers the next instruction when a worker is
+  ready (design/06:245-251).
+
+**(d) What is missing.** Confirmed, with nuance.
+- No queue and no dependencies. `Task` has no state, dependency or priority field (haetty-proto `query.rs:181-199`).
+  `parse_task` drops a record with neither worktree nor session (query.rs:293), so an item that has not started
+  cannot be a `.task` file. It needs its own store (§22.7.3).
+- No local worker cap. The only caps are `ssh-host.NAME.max-workers`, MCP's 3 open tasks and the daemon's 8 held
+  sessions (lib.rs:84).
+- Heavy-check slots exist only as development tooling (`tools/heavy.sh`, 2 slots, flock). The product cannot call it:
+  "No Python, no shell scripts, no jq/flock/delta at run time" (design/01:19-20).
+- A list of the person's decisions exists in part: Fleet's "Waiting for you" counts `asks` and `needs_review`
+  (waiting item 3). It misses start-up dialogs, held starts, not-now marks and lost workers.
+- Recovery exists in part. Task files, the event `seq` and `dispatch.json` survive a daemon restart. Sessions, held
+  specs, messages and the observed ranges do not: "The daemon dies → its sessions' programs end with it"
+  (design/02:65).
+- No orchestrator events: no event kind carries a task or worker state, and `wait worker` polls once a second
+  (coord.rs:201).
+
+**(e) Conflicts.** Confirmed, and wider than first listed. §22.11 quotes each with the proposed wording.
+- design/16 §16.4: the title "(not a scheduler)" (16:165) and the four "Not done" lines (16:192-195).
+- The same rule in RULES #168 (RULES.md:242), CONNECT.md:36 and :63, help.rs:154.
+- design/02:32: "The daemon exits when it has had no session and no client for 10 s."
+- design/14:511-514 (reads only while a window is visible), 14:547-549 (who may start a job), 14:793-794 and
+  design/20:183, :519 (nothing in the background).
+- design/01:25, principle 4: "Event-driven: no polling loops, no timers while idle".
+- design/21:644: "There is no fourth source" for the Workflow view.
+
+## 22.2 Where the layer sits
+
+| | MCP (`haetty mcp`) | haetty's orchestration layer (this design) | The harness or platform (Claude Code, the Agent SDK, the Workflow tool) |
+|---|---|---|---|
+| What it is | a tool surface: one call does one thing (list, wait, `task_new`) | a durable plan and rules that run between the orchestrator's calls | the model loop, tools, permissions, sub-agents, context |
+| Memory between calls | none; the caller keeps the plan in its context | the queue on disk: items, dependencies, limits, leases, the brake | the conversation |
+| What runs between calls | nothing | a runner the person can see: it starts the next item when a slot, the dependencies and the brake allow | the model |
+| Who decides *what* and *in which order* | the caller | the orchestrator (a person or an LLM) writes items and `after` edges | the model, the person |
+| Who decides *when* | the caller | haetty, deterministically (§22.7.6) | the model |
+| Judgement about the work | none | none: no model, no prompts of its own | all of it |
+| haetty may change it | yes | yes | never: "Claude Code's behaviour is never changed behind the person's back" (NORTH-STAR.md:19) |
+
+An analogy: `make -j`, a CI runner, a job scheduler. Each item is a Claude Code session in its own worktree. The
+orchestrator writes the plan; haetty only keeps it moving. This is the gap NORTH-STAR.md:45 lists as not done ("a
+stage run entirely through a coordinator and workers").
+
+## 22.3 Concepts and states
+
+### 22.3.1 Items
+
+An **item** `qN` is one piece of work the orchestrator put on the queue. Its id is durable per machine and never
+reused: `next_id` only grows (`model.rs` `State::next_id`). When it starts it becomes an ordinary haetty task `tN`
+with a worktree, a branch and a worker session, made by the same code as `task new`.
+
+| Field (`model.rs` `Spec`) | Meaning | CLI flag |
+|---|---|---|
+| `title` | the task title; never in an event | `--title T` |
+| `brief` | the task description; never in an event | `--brief FILE` |
+| `repo` | the repository | `--repo R` (default: the current folder's top level, as `task new`) |
+| `base` | a branch (`main`) or `@qN`: the branch of a dependency, resolved when the item starts; `@qN` needs qN in `after` (`queue.rs` `check_spec`) | `--base B\|@qN` |
+| `host` | `local` or a named host | `--host H` |
+| `after` | dependencies: items that must be `done` first | `--after q1,q2` |
+| `needs` | resources held while the worker works (`heavy:1`) | `--needs heavy[:N]` |
+| `priority` | higher first; default 0 | `--priority N` |
+| `accept` | `auto`: a `verified` report with evidence is done; `review`: the person reviews | `--accept auto\|review` |
+| `start` | `run`, or `held`: only the person's click starts the worker | `--held` |
+
+Each item also records `by` (who added it), `by_grade`, `status`, `added_ms`, `since_ms`, `attempts`, the start
+`token`, once started its `task`, `branch` and `host_used`, and `why` (a refusal's reason, or the cancel note)
+(`model.rs` `Item`).
+
+### 22.3.2 Statuses and what each holds
+
+`holds_active` = Starting, Running. `holds_open` = Starting, Running, Background, Waiting. `holds_needs` = Starting,
+Running, Background, Waiting(asks) (`model.rs` `Status`).
+
+| Status | Word | Meaning | Active | Open | Needs | In the decisions list |
+|---|---|---|---|---|---|---|
+| Pending | `pending` | an `after` item is not done | – | – | – | only as `stuck_dep` when a dependency is cancelled or stopped |
+| Ready | `ready` | every dependency done; waits for a slot | – | – | – | no (it moves by itself), except through `open_full` |
+| Starting | `starting` | the runner journaled a start and is making the worker | yes | yes | yes | no |
+| Running | `running` | the worker's turn is busy | yes | yes | yes | no |
+| Background | `background` | the turn ended with background work in flight (a commit check); Claude Code wakes it | – | yes | yes | no |
+| Waiting(asks) | `asks` | a permission question or a `haetty ask` | – | yes | yes | yes: answer it in its tab |
+| Waiting(held) | `held` | a held start | – | yes | – | yes: start it |
+| Waiting(no_turn_yet) | `no_turn_yet` | alive, no turn finished `start_grace_ms` after the start (a start-up or trust dialog) | – | yes | – | yes: open its tab |
+| Waiting(blocked) | `blocked` | reported `STATUS: blocked` | – | yes | – | yes |
+| Waiting(needs_review) | `needs_review` | reported, or verified while `accept = review` | – | yes | – | yes |
+| Waiting(no_report) | `no_report` | a turn ended without a valid STATUS | – | yes | – | yes |
+| Stopped(start_refused) | `start_refused` | making the worker failed | – | – | – | yes |
+| Stopped(lost) | `lost` | the worker is gone without a final report | – | – | – | yes |
+| Done | `done` | final | – | – | – | no |
+| Cancelled | `cancelled` | final | – | – | – | no |
+
+A worker waiting for the person keeps an open slot (its worktree and its review are real costs) but frees its active
+slot. A permission question keeps its resources too: the command that asked may run once it is answered.
+
+### 22.3.3 The state diagram
+
+Edges are labelled with what moves them: runner operations (`Starting`, `StartRefused`), observed worker words (from
+`workers --json` plus `held`, `gone` and `no record`), and client operations (add, edit, cancel, accept, requeue).
+Pause and resume change no item: they gate the `Ready → Starting` edge.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: add, a dependency not done
+    [*] --> Ready: add, every dependency done
+    Pending --> Ready: the last dependency is done, or edit removes the unfinished ones
+    Ready --> Pending: edit adds an unfinished dependency
+    Ready --> Starting: runner Starting with a fresh token, no brake
+    Starting --> Ready: recovery, no task record carries the token
+    Starting --> Stopped: StartRefused, or gone once Started is journaled, or gone in recovery
+    Starting --> Running: running
+    Starting --> Background: background
+    Starting --> Waiting: asks, held, blocked, needs_review (verified, accept review), no_report, no_turn_yet past grace
+    Starting --> Done: verified with accept auto
+    Running --> Background: background
+    Background --> Running: running, Claude Code woke it
+    Running --> Waiting: asks, held, blocked, needs_review (or verified, accept review), no_report, no_turn_yet
+    Background --> Waiting: asks, held, blocked, needs_review (or verified, accept review), no_report, no_turn_yet
+    Waiting --> Running: running, the person answered, started or sent
+    Waiting --> Background: background
+    Running --> Done: verified with accept auto
+    Background --> Done: verified with accept auto
+    Waiting --> Done: verified with accept auto, or accept
+    Running --> Stopped: gone or no record
+    Background --> Stopped: gone or no record
+    Waiting --> Stopped: gone or no record
+    Stopped --> Running: the person reopened its conversation
+    Stopped --> Background: background, the person reopened its conversation
+    Stopped --> Waiting: the person reopened its conversation
+    Stopped --> Pending: requeue, a dependency not done
+    Stopped --> Ready: requeue
+    Stopped --> Done: accept, or verified after the person reopened it
+    Pending --> Cancelled: cancel
+    Ready --> Cancelled: cancel
+    Starting --> Cancelled: cancel
+    Running --> Cancelled: cancel, the worker goes on
+    Background --> Cancelled: cancel, the worker goes on
+    Waiting --> Cancelled: cancel, the worker goes on
+    Stopped --> Cancelled: cancel
+    Done --> [*]
+    Cancelled --> [*]
+    state Waiting {
+        asks
+        held
+        no_turn_yet
+        blocked
+        needs_review
+        no_report
+    }
+    state Stopped {
+        start_refused
+        lost
+    }
+```
+
+`accept` applies only from `blocked`, `needs_review`, `no_report` and `stopped` (spec, queue.rs rules). A `verified`
+report with `accept = review` becomes `needs_review`. A turn that ended without a report gives `no_report` at once,
+even inside the start grace (test `a_starting_item_with_a_turn_and_no_report_waits_as_no_report_before_the_grace_ends`).
+`lost` never becomes a start again without `requeue`.
+
+### 22.3.4 From worker words to statuses (`reconcile::status_for`)
+
+| What the runner reads | Item status |
+|---|---|
+| alive, `running` | Running |
+| alive, `background` | Background |
+| alive, `asks` / `held` / `blocked` / `needs_review` | Waiting(asks / held / blocked / needs_review) |
+| alive, `verified` | Done with `accept = auto`, else Waiting(needs_review) |
+| alive, `no_report`, turns 0 | Starting stays Starting until `since_ms + start_grace_ms`, then Waiting(no_turn_yet); a later status → Waiting(no_turn_yet) |
+| alive, `no_report`, turns > 0 | Waiting(no_report) |
+| a record, no live session (`gone`) | Stopped(lost); a Starting item only once `Started` is journaled; in `reconcile::recover` a Starting item becomes Stopped(lost) at once, with or without a task |
+| no record | Starting: no change (the start may be in flight); any other started item: Stopped(lost); in `recover` a Starting item becomes Ready; a Stopped item stays as it is in both |
+
+Pending, Ready and final items ignore observations. `verified` means what design/06:159-161 says: STATUS verified
+with EVIDENCE that is not empty or "none".
+
+## 22.4 Commands
+
+### 22.4.1 The CLI (phase 2: OQ1, OQ2)
+
+One command set, the same for the person and an LLM session in a tab. The grade a command runs with is §22.5's.
+
+| Command | What it does | Lowest grade |
+|---|---|---|
+| `haetty orch add --title T --brief FILE [--repo R] [--base B\|@qN] [--after q1,q2] [--needs heavy[:N]] [--host H] [--priority N] [--accept auto\|review] [--held] [--json]` | adds an item; prints `qN` (with `--json`: `{"id":"q1","status":"ready"}`) | propose (`queue::check` refuses a propose add unless start = held and accept = review; the MCP adapter sets both) |
+| `haetty orch list [--json]` | every item, the counts, the brake, the leases, what is held back and why | observe |
+| `haetty orch show qN` | one item with its brief | observe |
+| `haetty orch edit qN ...` | the same flags as `add`; only while pending or ready | plan (own items) |
+| `haetty orch cancel qN` | cancelled; a started worker goes on, the person closes it | propose (own unstarted items) |
+| `haetty orch accept qN` | done, from blocked, needs_review, no_report or stopped | plan (own `auto` items); person for `review` |
+| `haetty orch requeue qN` | from stopped only: pending or ready again. The only retry, and explicit | plan (own items) |
+| `haetty orch pause [--reason TEXT]` | the brake: no new start | propose |
+| `haetty orch resume` | releases the brake if the caller's grade is at least the brake's | propose (a brake set at propose); plan (a brake of grade ≤ plan) |
+| `haetty orch decisions [--json]` | only what the runner cannot move by itself (§22.4.3) | observe |
+| `haetty orch run` | the runner, in the foreground; one per machine (`orch/runner.lock`, proposed for OQ2, §22.7.3) | plan |
+| `haetty orch status [--json]` | limits, counts, the brake, the runner's pid | observe |
+| `haetty wait item qN\|any [--until WORDS] [--timeout S]` | returns when an item changes status after the call starts; with `--until`, only when an item enters a listed word after the call starts (unlike `wait worker`, which also returns at once for an item already in a listed word, coord.rs:159-178) | observe |
+| `haetty slot run NAME[:N] -- CMD` | inside a worker: waits for free units, holds a lease (pid, item from `HAETTY_ORCH_ITEM`), releases it when CMD exits | plan |
+| `haetty slot list` | the resources, their holders and waiters | observe |
+
+Limits are config values only (§22.6). No command changes them, and programs never write the config.
+
+### 22.4.2 `orch list --json`
+
+The shape, with the state of §22.10 at 10:00:41 (paths shortened with `~`). Status, grade, accept and start values
+are the words of `model.rs`.
+
+```json
+{
+  "format": 1,
+  "host": "kramers",
+  "at_ms": 1798160441000,
+  "runner": { "pid": 48210, "since_ms": 1798160280000 },
+  "brake": null,
+  "limits": { "active": 3, "open": 6, "per_hour": 12, "start_grace_ms": 120000,
+              "resources": { "heavy": 2 }, "hosts": {} },
+  "counts": { "active": 3, "open": 3, "starts_last_hour": 3, "resources": { "heavy": 0 } },
+  "items": [
+    { "id": "q1", "title": "git strip", "status": "starting", "since_ms": 1798160440000,
+      "repo": "~/projects/claude-code-config", "base": "main", "host": "local",
+      "after": [], "needs": [], "priority": 0, "accept": "auto", "start": "run",
+      "by": "coord", "by_grade": "plan", "attempts": 1, "task": "t12", "branch": "task/t12-git-strip" },
+    { "id": "q2", "title": "panel", "status": "starting", "since_ms": 1798160440000,
+      "base": "main", "after": [], "attempts": 1, "task": "t13", "branch": "task/t13-panel" },
+    { "id": "q3", "title": "panel keys", "status": "pending", "since_ms": 1798160415000,
+      "base": "@q2", "after": ["q2"], "attempts": 0, "task": null, "branch": null },
+    { "id": "q4", "title": "docs", "status": "starting", "since_ms": 1798160440000,
+      "base": "main", "after": [], "attempts": 1, "task": "t14", "branch": "task/t14-docs" },
+    { "id": "q5", "title": "soak", "status": "pending", "since_ms": 1798160425000,
+      "base": "@q1", "after": ["q1"], "needs": [{ "resource": "heavy", "units": 1 }], "attempts": 0 },
+    { "id": "q6", "title": "tokens", "status": "ready", "since_ms": 1798160430000,
+      "base": "main", "after": [], "attempts": 0 }
+  ],
+  "held_back": [ { "id": "q6", "why": "active slots full" } ],
+  "leases": []
+}
+```
+
+Items q2 to q6 are cut to their changing members here; the command prints every member for every item. `held_back`
+is `pick::next`'s `Choice::held_back` for the current state: Ready items only, each with the first failing reason
+(§22.6.5). Pending items are not candidates; their `after` says what they wait for. The list is a local CLI's output
+and may hold titles; events never do (§22.4.4).
+
+### 22.4.3 `orch decisions --json`
+
+Only what the runner cannot move by itself (`decide::list`). Each entry: `item` (null for `paused` and `open_full`),
+`what` (a status word, `stuck_dep`, `paused` or `open_full`), `since_ms`, `action`, `detail` (the item's title, or
+the text named below). The title appears because this is the local CLI's output; it never goes into an event.
+
+```json
+{
+  "format": 1,
+  "host": "kramers",
+  "at_ms": 1798161901000,
+  "decisions": [
+    { "item": "q2", "what": "asks", "since_ms": 1798161900000,
+      "action": "answer it in its tab", "detail": "panel" }
+  ]
+}
+```
+
+| `what` | `action` |
+|---|---|
+| `asks` | answer it in its tab |
+| `held` | start it (click or Enter) |
+| `no_turn_yet` | open its tab: a start-up question? |
+| `blocked` | read BLOCKERS; send, accept or cancel |
+| `needs_review` | review; accept or send |
+| `no_report` | read its last turn; send, accept or cancel |
+| `start_refused` | fix the cause, then requeue or cancel (`detail`: the refusal, not the title) |
+| `lost` | restore its tab, or requeue or cancel |
+| `stuck_dep` | edit its after list or cancel (`detail`: `after q3 (cancelled)`) |
+| `paused` | resume (only a brake the person set; `detail`: who and the reason) |
+| `open_full` | act on a waiting item to free a slot (`detail`: `6 of 6 open slots wait for you; 2 ready`) |
+
+Not listed: Running, Background, Starting, Ready items waiting for an active slot, a resource or the budget, Done,
+Cancelled. Order: by `since_ms`, then item id; entries without an item last. Some entries are the orchestrator's to
+move within its grade (`requeue`, `cancel`); `asks`, `held` and `no_turn_yet` are only ever the person's.
+
+The list complements Fleet's "Waiting for you"; it does not replace it. Proposal (Q8): Fleet's line counts the same
+list for orchestrated items.
+
+### 22.4.4 Events
+
+Kinds (`events::of`, one applied operation gives zero or more events):
+
+| Kind | Fields |
+|---|---|
+| `orch_added`, `orch_edited` | `after` (a count), `needs` (`heavy:1`), `priority`, `start`, `accept`; `orch_added` also `grade` (the adder's) |
+| `orch_status` | from, to (status words); for every item whose status changed, dependents included |
+| `orch_start` | `token`, `host`, `attempt` |
+| `orch_started` | `token`, `task` |
+| `orch_start_refused` | `token` |
+| `orch_paused`, `orch_resumed` | `grade` |
+| `orch_cancelled`, `orch_accepted`, `orch_requeued` | – |
+| `orch_lease` | `lease`, `resource`, `units`; the item column is the lease's item |
+| `orch_release` | `lease`; the item column is the lease's item |
+
+Stricter than the daemon log, whose derived fields include file paths and titles (design/03:74-76): ids, words,
+counts, numbers only. Never a title, a brief, a repository path, a base branch name or a reason a person wrote. The
+OQ0 tests feed a spec full of distinctive strings and check that none appears in any field. `events::line` writes
+`kind`, `item` (empty when none) and `k=v` fields, tab-separated, escaped like `events.log` (`\t`, `\n`, `\r`, `\\`).
+
+Where they are written is open (Q7):
+- **(a) `<state>/orch/events.log`** (recommended): the same line format as the daemon's `events.log`
+  (`LogFile::write`, log_file.rs:70-81), its own `seq`, written by the process that journals the operation. Read by
+  `haetty orch events [--follow]`. No protocol change.
+- **(b) The daemon's `events.log`.** A `LogEvent`'s kind is a String, but no client message lets a client append an
+  event: the `ClientMsg` list (wire.rs) has none. That needs a new message, so a protocol bump. And Observe readers
+  see only events of observable sessions (`visible()`, daemon lib.rs:606-608); orch events have no session.
+
+The designer's notes named a kind `orch_recovered`. `model.rs` has no recovery operation; recovery is ordinary
+`Observed` operations, so it shows as `orch_status` lines. A summary line (`orch_recovered` with counts) is proposed
+for OQ2's runner, outside `events::of`.
+
+### 22.4.5 The MCP mapping (OQ5, `haetty mcp --orch NAME`)
+
+| Tool | CLI equivalent | Grade |
+|---|---|---|
+| `orch_list` | `orch list --json` | observe |
+| `orch_decisions` | `orch decisions --json` | observe |
+| `orch_wait` | `wait item` (bounded by MCP's `MAX_WAIT` = 600 s, mcp.rs:17) | observe |
+| `orch_add` | `orch add`, with `start = held` and `accept = review` forced at grade propose | propose; plan only with the person's config `mcp-orch.NAME = plan` |
+| `orch_pause` | `orch pause` | propose |
+
+No tool for accept or resume at grade propose (the model would allow a propose resume of a propose brake; the
+adapter offers no tool for it). No tool ever answers a question. `orch_add` is not read-only, so
+`the_tools_only_read_and_their_schemas_parse` (mcp.rs:719-737, "task_new is the one named exception") needs a second
+named exception. The tool names contain none of the forbidden verbs.
+
+## 22.5 Authority grades
+
+`model::Grade`: observe < propose < plan < person. `Actor::Runner` is the runner itself; only it may journal
+`Starting`, `Started`, `StartRefused` and `Observed` (spec, queue.rs).
+
+| Grade | Default for | May | May not |
+|---|---|---|---|
+| observe | plain `haetty mcp`, remote observers | read the queue, the decisions, the events | anything that writes |
+| propose | `haetty mcp --orch NAME` | add items that start held and are reviewed; cancel its own unstarted items; pause; resume a brake set at grade propose | edit, requeue, accept, resume a brake set at plan or person, leases |
+| plan | the CLI in a haetty tab (a person or an LLM session) | add, edit, cancel, requeue its own items; accept its own `auto` items; pause; resume a brake of grade ≤ plan; take and give leases | accept a `review` item; resume the person's brake |
+| person | the person's own acts | everything a client may do | — |
+
+Why plan for the CLI in a tab: such a session already has the same rights through `task new`, which starts a worker
+at once. Why propose for MCP: it matches D1's held start (CONNECT.md:167) and the rule that an MCP client is "at most
+`Observe`" towards the daemon (design/02:281-285).
+
+How the person acts at grade person before the GUI action of OQ6 exists is part of Q6. Recommended: the CLI runs at
+grade person when its environment has no `CLAUDECODE` (Claude Code's child marker, which haetty already knows,
+haetty-core lib.rs:138), else at grade plan. This is a cooperative mark: a program can unset it.
+
+**Never, at any grade**: answer a permission question or a dialog; send `Origin::Human`; add permission flags; edit
+Claude Code's settings or trust records; lift a held start; close or interrupt a worker; push, tag, release, touch
+the stable instance. design/06 §8.4 stays unchanged (06:205-207: the orchestrator "never answers permission prompts
+or dialogs"). There is no "answer for the person" feature.
+
+Grades are the same kind of separation as roles: "a cooperative separation between processes of the same user, not
+a security boundary" (design/02:260-261). The real boundaries stay the socket permissions, SSH and tailnet admission.
+
+`by` is the adder's name. Proposed for OQ1: the Claude Code conversation id of the calling tab when it has one (it
+survives a resume; a restored tab is a new session with a new id, design/03:9), else `person`. §22.10 shows it as
+`coord`.
+
+## 22.6 Limits, resources and the brake
+
+### 22.6.1 Limits
+
+| Config key (OQ1) | Default | Counts | Why |
+|---|---|---|---|
+| `orch-active` | 3 | Starting, Running | turns in flight at once |
+| `orch-open` | 6 | Starting, Running, Background, Waiting | worktrees on disk and the person's review backlog |
+| `ssh-host.NAME.max-workers` | as today | Starting and Running items per host (`host_used`, else the spec's host); Background and Waiting workers on that host do not count | the existing per-host cap (config.rs:72, 895) |
+| `orch-resource.NAME` | `heavy` = 2 | the units items need and leases hold | the heavy-check rule (RULES #39) |
+| `orch-per-hour` | 12 | starts in any 60-minute window | the quota guard |
+| start grace | 120 s | — | when a silent new worker counts as `no_turn_yet` |
+
+The host cap counts differently from F3, which counts a host's running workers (16:183) and so also its
+Background and Waiting ones. Whether `pick` should count open items per host instead is for OQ4 (§22.8).
+
+**Limits gate starts only.** haetty never pauses, interrupts or closes a running worker to honour a limit. design/15:69
+already says no outside tool may "Stop a runaway session".
+
+### 22.6.2 Why Background frees the active slot
+
+This is the person's example. A worker that started its commit check as a Claude Code background task and ended its
+turn uses no turn. The next item starts. When the check ends, Claude Code wakes the worker, and `active` may exceed
+its limit for a while. That is counted and shown, never interrupted. §22.10 at 10:36 shows `active 4 of 3`.
+
+### 22.6.3 Resources and leases
+
+- An item's `needs` are held while `holds_needs` (Starting, Running, Background, Waiting(asks)).
+- A **lease** is held by a process: `haetty slot run heavy -- CMD` inside a worker waits for a free unit, journals
+  `Take` (pid, the item from `HAETTY_ORCH_ITEM`), runs CMD, journals `Give` when CMD exits. A lease whose pid no longer
+  runs is reclaimed (`slots::reclaim`).
+- A refused take names the holders: `heavy: 2 of 2 in use (q5, pid 51790 (q6))` (`slots::holders`).
+- Proposed for OQ2, not in OQ0: a `slot run` inside a worker whose item already holds that resource through `needs`
+  runs at once without a second unit, as `heavy.sh` runs a nested call at once when `HAETTY_HEAVY_SLOT` is set
+  (heavy.sh:45).
+
+**How it composes with `tools/heavy.sh`.** For haetty's own development `heavy.sh` stays the truth: its flocks also
+count the Windows PC's jobs and other sessions' (RULES #39: "at most two at a time, Linux and Windows together").
+haetty's counter does not replace it. A worker's check holds a haetty lease *and* goes through `heavy.sh`, which may
+still wait. Slots held outside haetty's view (another worktree's session, the Windows PC) are not modelled. In other
+repositories the counter is the only one.
+
+### 22.6.4 The quota guard and the brake
+
+- haetty reads no credentials (design/01:27), so it cannot see the real quota. The per-hour budget bounds how many
+  sessions it starts; the open limit bounds the review backlog. A start that never happened still counts in the
+  budget (`starts_ms` keeps it).
+- **The brake**: `orch pause` (CLI; MCP at grade propose; a GUI key in OQ6) stops every new start at once. Running
+  workers go on. It is durable (in the store), so a restart keeps it. Anyone writing may brake; releasing needs a grade
+  at least the brake's.
+- Stopping running workers stays the person's act: closing their tabs, or a later person-only GUI action "close all
+  orchestrated workers" (Q9, not built).
+
+### 22.6.5 The choice of what starts next (`pick::next`)
+
+- Candidates: Ready items, by `priority` descending, then `added_ms`, then id.
+- With a brake: no start; every candidate is held back with `paused`.
+- The walk keeps running counters (active, open, per host, per resource, starts this hour). A candidate that fits
+  starts, its token being `next_token + k`. One that does not is held back with the **first** failing reason in this
+  order, as `pick::Why::text` words them: `hourly start budget spent`, `active slots full`, `open slots full`,
+  `host H full`, `R full`, `base @qN has no branch yet`. The walk **continues**: a later, smaller item may start
+  (backfill).
+- `@qN` is resolved to q's branch when the item starts; a dependency without a branch holds it back
+  (`base @qN has no branch yet`).
+- Work conservation (tested on many generated states): after the starts, no remaining Ready item could start alone.
+
+## 22.7 The runner and recovery
+
+### 22.7.1 Where the runner runs
+
+| | A. Inside the daemon | **B. `haetty orch run`, a client process (recommended)** | C. A daemon feature later |
+|---|---|---|---|
+| Lifetime | the daemon must stay up while the queue has work, against design/02:32 | the daemon lives because a session lives: the runner's own | as A, behind a flag |
+| Worktrees | the daemon runs git, against decision 11 ("the daemon stays free of `git`", design/14:372) | the same code as `task new` (`tasks::create`, then a Control `create`) | as A |
+| Protocol | a message for every command: a version bump | none for local work | as A |
+| Visibility | starts with no window open, against design/14:511-514 and §16.4 | a session or tab the person sees in the sidebar; closing it stops all new starts | as A |
+
+With B, "nothing starts in the background" becomes "nothing starts unless a runner the person can see runs". The
+runner is usually its own detached session or tab named `orch`, started by the person or the coordinating session.
+Remote items use the existing `task new --host` path (§22.8).
+
+### 22.7.2 How the runner wakes
+
+design/01:25 forbids polling loops and timers while idle. The runner sleeps until one of:
+1. A daemon event on its Observe follow (`ObserverClient::follow`): attention, turn and session events. Then it reads
+   the worker words once (`ListSessions` over Control, `coord::rows`) and each session's turns (`SessionInfo.turns`,
+   wire.rs:186), which `no_turn_yet` needs and `coord::Row` does not carry.
+2. A poke from a CLI writer after it journaled an operation: one byte on a second local endpoint of the daemon's kind
+   (`haetty_proto::paths::Endpoint`), no protocol messages. Unverified: that the daemon-side listener and connect
+   code can serve a second `Endpoint` (the type itself is a path newtype, paths.rs:7).
+3. The earliest deadline: a Starting item's start grace, the budget window. With nothing Starting and no budget limit
+   reached it sets none, so an idle runner has no timer.
+
+A fact the designer's notes missed: an Observe follow sees only events of observable sessions (daemon
+lib.rs:606-608), and `observe-workers` is off by default (config.rs:166). So with B the runner's workers must start
+observable, or the runner wakes on nothing. That also makes them readable by plain `haetty mcp`. Q2 asks for both.
+
+Each wake runs one `step::step`: observe, reclaim leases, then `pick::next`. The runner journals and applies the
+operations one by one and performs each start only after its `Starting` is durable.
+
+### 22.7.3 The store
+
+- `<state>/orch/queue.json` (a snapshot with `"format": 1`) and `<state>/orch/journal` (append-only, one operation per
+  line with its `seq`, one `write_all` and `sync_data` per line), under a writer lock `<state>/orch/lock` (pid and ms,
+  broken after 60 s, modelled on `dispatchstate.rs:224-265`; that lock is judged by file age, this one also records
+  pid and ms).
+- Load: the snapshot, then the journal operations with `seq` above the snapshot's, replayed by `queue::replay`.
+- Compaction: the snapshot to `queue.json.tmp<pid>`, sync, rename, then truncate the journal. A crash between the two
+  steps is harmless: replay skips operations with `seq` ≤ the snapshot's.
+- Damage: a torn last line is dropped with a note; a damaged middle line stops the read, the journal is copied to
+  `journal.bad`; a damaged snapshot moves to `queue.json.bad` and the queue starts empty with a note.
+- Proposed for OQ2 (not in store.rs): one runner per machine, `<state>/orch/runner.lock` with its pid; a second
+  runner refuses ("runner running, pid N"); a lock whose pid no longer runs is taken over. The writer lock
+  `<state>/orch/lock` (`store::lock`) is broken by age only, and refuses with "busy (pid N)".
+- `load_tasks` reads only `*.task` (query.rs:305), so nothing in `<state>/orch/` or beside the records disturbs the
+  task list.
+
+### 22.7.4 The two-step start and the link to the task record
+
+1. Journal `Starting { id, token }` and sync.
+2. Make the task record and worktree (`tasks::create`), write the link `qN:token` into the task's files, then create
+   the worker session.
+3. Journal `Started { task, branch }`, or `StartRefused { why }`, before the next step: an observation applied first
+   would move the item out of Starting and `Started` would be refused ("is X, not starting", `queue.rs` validate),
+   leaving dependents' `@qN` unknown.
+
+Recovery finds "a record carrying the token" through the link. The link must be on disk **before** the session is
+created, or a crash between the session and step 3 would start a second worker. The designer proposed a key
+`orch=qN:token` in `tasks/tN.task`; `parse_task` ignores unknown keys (query.rs:267-293). But the writer drops them:
+`tasks::save` rewrites a record from `Task` (tasks.rs:101, `format_task` at query.rs:241), and `coord::make` calls it
+when the caller has a parent session (coord.rs:363-366), which a runner in a tab has. So Q10 offers (a) a side file
+`tasks/tN.orch` holding `qN token`, written after `tasks::create` and before the session (recommended: no wire type
+changes), or (b) an `orch` field in `Task`, which is a wire type (`Answer::Tasks`, query.rs:54): a protocol bump.
+
+| A crash after | On disk | Recovery reads | Outcome |
+|---|---|---|---|
+| `Starting` journaled | no record | no record carries the token | Ready again; `attempts` kept; it starts again (§22.10 at 10:47) |
+| the record and worktree, before the link | an unlinked record | no record carries the token | Ready again; the unlinked worktree stays for the person; no worker ever ran in it |
+| the link, before the session | a linked record, no session | gone | Lost (`reconcile::recover` maps a Starting item with a gone worker to Lost) |
+| the session, before `Started` | a linked record and a session | alive (if the daemon lives) | the runner journals `Started` from the record, then the normal rules |
+| `Started` | all of it | alive or gone | the normal rules, or Lost |
+
+The fourth row needs a step before `reconcile::recover` in OQ2: the item has no `task` or `branch` yet, so the
+runner journals `Started` from the linked record first. Without it a dependency's `@qN` base stays unknown. During
+normal running (`reconcile::observe`, not `recover`) a Starting item without a task and a gone worker stays Starting,
+because its start may still be in flight.
+
+### 22.7.5 No automatic retry
+
+- `requeue` is the only retry. It is explicit and allowed only from Stopped: a live worker is never started twice.
+- A Lost worker is never started again by itself: it may have done half the work, and a restored tab resumes its
+  conversation (design/06:126-128). The person or the plan requeues or cancels it.
+- A running item is never moved: that part of design/16 §16.4 is kept.
+
+### 22.7.6 Determinism
+
+`pick::next` is a pure function: the same state gives the same starts in the same order, whatever the order of the
+items in memory (tested by shuffling). This keeps §16.4's rule "the same input gives the same answer" (16:182).
+
+## 22.8 Several devices
+
+- Each machine's queue is its own, in the state folder of the machine whose runner runs it.
+- An item may target a host (`--host pauli`). The runner starts it with the existing `task new --host` path: "the
+  worktree, the record, the briefing and the session are all the remote's" (design/14:209-210). It observes it like
+  `wait worker --host`, "never reporting a state it did not read" (14:243); an unreachable host keeps the last status
+  with `as of`.
+- Per-host caps come from `ssh-host.NAME.max-workers`. Resources are per machine: pauli's `heavy` is pauli's.
+- Reading a remote worker means an ssh per read. That runs while no window looks, against design/14:793-794 and
+  design/20:183. OQ4 needs its own approval for this; it is not in OQ1 to OQ3.
+- No second runner for one queue across devices. A Windows window that views kramers over the tailnet (design/20)
+  reads kramers' queue as an observer. Writing from a remote window is a grade question that depends on TV2's View role
+  (built on `haetty/tv2`, protocol 33; item 35 answered as recommended; not on main yet).
+- Not proposed: moving items between machines' queues, a cluster-wide queue.
+
+## 22.9 Links to other designs
+
+| Design | What holds | What changes |
+|---|---|---|
+| design/16 §16.4 | the host choice (F3) and its rank; "a running task is never moved"; "no retry" for `task new` | the queue is a separate layer (§22.11). F3's fixed rank (16:182-186) is the model for `pick::next`. Side finding: the CONNECT.md draft at 16:204 uses `--until done,needs_answer`, which `coord.rs` rejects (no such words) |
+| design/06 §8 | one task → one worker (an item becomes one task with one worker); no automatic decomposition or merging; §8.4 unchanged | nothing in substance; a pointer to design/22 |
+| design/21 (`haetty/layout`) | the Workflow view keeps "no fourth source" (21:644); its steps come only from TaskCreate/TaskUpdate, TodoWrite and Workflow phases. A started item is a haetty task, so its tab's goal line already shows the title through `GoalSource::Task` (`workflow.rs:39` on `haetty/layout`; design/21:323); design/21:582 keeps haetty Tasks out of the Workflow view (haetty Tasks: "never (they are the Workers section)") | proposal: item states in the Workers section and Fleet; later a panel `Kind::Queue` (Q11) reusing `workflow::tree` for the dependency tree. Its states would need more than `workflow::Status` (needs the person, waits for a slot) |
+| design/21 §21.2 | "Events never change the layout" (21:91) | a start never opens a tab: workers start detached, as `task new` does (design/06:221-223) |
+| design/20 | tailnet windows read other machines' sessions | they read remote queues as observers; writing waits for TV2's View role |
+| design/14 | remote tasks are made by the remote's own CLI (14:206-211); "Who may start a job" (14:547-549) | the runner widens who starts workers: approval Q3 |
+| design/02 | the crate name is reserved: "The orchestrator (`haetty-orch`) is milestone 4." (02:93) | the crate table has its row (added in OQ0, 02:89) |
+
+## 22.10 The walk-through: one session waits for its commit check while the next feature starts
+
+### 22.10.1 The setup
+
+- Machine kramers, 2026-12-25, times in KST. `at_ms` 1798160400000 is 10:00:00.
+- Limits as default: active 3, open 6, heavy 2, 12 starts an hour, start grace 120 s.
+- The repository `~/projects/claude-code-config`, base `main`. Worktrees go to `~/projects/claude-code-config-tasks/`.
+  The next free task id is t12.
+- The coordinating LLM session `coord` runs in a haetty tab, at grade plan. Its plan has six features. q6 "tokens" is
+  added so that something is ready at the moment the point of the example comes.
+- Assumed: Claude Code shows no trust dialog for the new worktrees. Unverified whether trusting the parent folder
+  covers them. If not, each new worker sits silent and becomes `no_turn_yet` after 120 s, frees its active slot and
+  appears in the decisions list until the person answers in its tab.
+
+### 22.10.2 The commands
+
+The person starts the runner in a new tab at 09:58:00:
+
+```
+haetty orch run
+```
+
+`coord` writes the plan behind its own brake, so nothing starts while the dependencies are half written:
+
+```
+haetty orch pause --reason "writing the plan"
+haetty orch add --title "git strip" --brief briefs/git-strip.md --repo ~/projects/claude-code-config --base main --json
+haetty orch add --title "panel" --brief briefs/panel.md --repo ~/projects/claude-code-config --base main --json
+haetty orch add --title "panel keys" --brief briefs/panel-keys.md --repo ~/projects/claude-code-config --after q2 --base @q2 --json
+haetty orch add --title "docs" --brief briefs/docs.md --repo ~/projects/claude-code-config --base main --json
+haetty orch add --title "soak" --brief briefs/soak.md --repo ~/projects/claude-code-config --after q1 --base @q1 --needs heavy --json
+haetty orch add --title "tokens" --brief briefs/tokens.md --repo ~/projects/claude-code-config --base main --json
+haetty orch resume
+```
+
+Each `add --json` prints one line, for example `{"id":"q3","status":"pending"}`. Then `coord` waits in a loop and
+reads the state each time it returns. A timeout of 540 s stays under the Bash tool's 10-minute limit: `coord` passes a
+Bash timeout above it, or runs the wait as a background task. `wait item` returns only for an item that enters a
+listed word after the call starts (§22.4.1), so q1's `done` does not make the loop spin:
+
+```
+haetty wait item any --until done,asks,blocked,needs_review,no_report,lost,start_refused --timeout 540
+haetty orch decisions --json
+haetty orch list --json
+```
+
+Inside the q1 and q6 workers, Claude Code runs the commit check as a background Bash task:
+
+```
+haetty slot run heavy -- tools/stage/c.sh /tmp/q1-msg.txt
+```
+
+### 22.10.3 Minute by minute
+
+Columns: the item statuses q1 to q6; `act` = active of 3, `open` = open of 6, `heavy` = units in use of 2, `h` =
+starts in the last hour of 12.
+
+| Time | What happens | q1 | q2 | q3 | q4 | q5 | q6 | act | open | heavy | h | held_back | decisions |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 09:58:00 | the person: `haetty orch run`; the store is empty | | | | | | | 0 | 0 | 0 | 0 | | |
+| 10:00:00 | `coord`: `orch pause` (grade plan) | | | | | | | 0 | 0 | 0 | 0 | | |
+| 10:00:05–30 | six `orch add`; the runner wakes on each poke and starts nothing | ready | ready | pending | ready | pending | ready | 0 | 0 | 0 | 0 | q1, q2, q4, q6: `paused` | none (a plan's brake is not the person's) |
+| 10:00:40 | `coord`: `orch resume`. Starts q1 (token 1), q2 (2), q4 (3): tasks t12, t13, t14 | starting | starting | pending | starting | pending | ready | 3 | 3 | 0 | 3 | q6: `active slots full` | none |
+| 10:00:50 | the three workers submit their prompts | running | running | pending | running | pending | ready | 3 | 3 | 0 | 3 | q6: `active slots full` | none |
+| 10:22:00 | q1 commits, runs its check under `slot run` in the background (lease 1, pid 51234) and ends its turn. **q6 starts** (token 4, t15) | background | running | pending | running | pending | starting | 3 | 4 | 1 | 4 | none | none |
+| 10:22:10 | q6's prompt submitted | background | running | pending | running | pending | running | 3 | 4 | 1 | 4 | none | none |
+| 10:25:00 | q2 asks a permission question. Nothing is Ready, nothing starts | background | asks | pending | running | pending | running | 2 | 4 | 1 | 4 | none | q2 `asks` |
+| 10:27:00 | the person answers in q2's tab (haetty never does) | background | running | pending | running | pending | running | 3 | 4 | 1 | 4 | none | none |
+| 10:28:00 | q6 commits, its check runs under `slot run` (lease 2, pid 51790); turn ends | background | running | pending | running | pending | background | 2 | 4 | 2 | 4 | none | none |
+| 10:31:00 | q1's check ends: lease 1 given back. Claude Code wakes q1 | running | running | pending | running | pending | background | 3 | 4 | 1 | 4 | none | none |
+| 10:34:00 | q1 reports `STATUS: verified` with EVIDENCE: done. q5 becomes ready, needs heavy 1 (1 of 2 free): **starts** (token 5, base `task/t12-git-strip`, t16) | done | running | pending | running | starting | background | 3 | 4 | 2 | 5 | none | none |
+| 10:34:10 | q5's prompt submitted | done | running | pending | running | running | background | 3 | 4 | 2 | 5 | none | none |
+| 10:36:00 | q6's check ends: lease 2 given back. Claude Code wakes q6. **active 4 of 3**: counted, nothing interrupted, nothing starts | done | running | pending | running | running | running | 4 | 4 | 1 | 5 | none | none |
+| 10:40:00 | q4 verified: done | done | running | pending | done | running | running | 3 | 3 | 1 | 5 | none | none |
+| 10:44:00 | q2 verified: done. q3 ready; base `@q2` resolves to `task/t13-panel`; the runner journals `Starting` (token 6, seq 37) | done | done | starting | done | running | running | 3 | 3 | 1 | 6 | none | none |
+| 10:44:01 | **the daemon ends** before `tasks::create` ran for q3. Every session ends with it (design/02:65), the runner's and `coord`'s too | — | — | — | — | — | — | | | | | | |
+| 10:46:00 | the person opens haetty: a new daemon; the tab sets reopen the tabs, `coord` resumes its conversation; the `orch` tab is a new shell | | | | | | | | | | | | |
+| 10:47:00 | the person: `haetty orch run`. Recovery (§22.10.5). Then q3 starts again (token 7, attempt 2, t17) | done | done | starting | done | lost | lost | 1 | 1 | 0 | 7 | none | q5 `lost`, q6 `lost` |
+| 10:47:10 | q3's prompt submitted | done | done | running | done | lost | lost | 1 | 1 | 0 | 7 | none | q5 `lost`, q6 `lost` |
+| 10:50:00 | the person reopens q6's conversation: alive, no turn yet in the new session | done | done | running | done | lost | no_turn_yet | 1 | 2 | 0 | 7 | none | q5 `lost`, q6 `no_turn_yet` |
+| 10:51:00 | the person types "carry on" in q6's tab | done | done | running | done | lost | running | 2 | 2 | 0 | 7 | none | q5 `lost` |
+| 10:51:30 | the person types "carry on" in `coord`'s tab (a resumed conversation waits for input; the restart prompt is the person's); `coord` restarts its wait loop | done | done | running | done | lost | running | 2 | 2 | 0 | 7 | none | q5 `lost` |
+| 10:52:00 | `coord` reads the decisions and runs `haetty orch requeue q5`. q5 starts (token 8, attempt 2, t18, base `task/t12-git-strip`) | done | done | running | done | starting | running | 3 | 3 | 1 | 8 | none | none |
+| 10:52:10 | q5's prompt submitted | done | done | running | done | running | running | 3 | 3 | 1 | 8 | none | none |
+| 11:05:00 | q6 verified: done | done | done | running | done | running | done | 2 | 2 | 1 | 5 | none | none |
+| 11:20:00 | q3 verified: done | done | done | done | done | running | done | 1 | 1 | 1 | 5 | none | none |
+| 11:30:00 | q5 reports `STATUS: blocked` (the soak found a fault) | done | done | done | done | blocked | done | 0 | 1 | 0 | 4 | none | q5 `blocked` |
+
+Notes on the table:
+- At 10:22 the point of the example: q1 waits for its check without a turn, so its active slot goes to q6. Without
+  q6, nothing would start: q3 waits for q2 and q5 for q1, and Pending items are not candidates.
+- At 10:25 a question frees an active slot too. Nothing was Ready, so nothing started.
+- At 10:34, had both leases still been held, q5 would have been held back with `heavy full` and started when one was
+  given back.
+- At 10:36 the limit is exceeded by a wake-up, as §22.6.2 allows. `orch status` prints `active 4 of 3`.
+- The `h` column counts starts in the 60 minutes before each row; the token-6 start that never happened still counts.
+- The worktree of t16 stays after the requeue: cleanup is the person's (design/06:135-139).
+
+### 22.10.4 Snapshots
+
+`orch list --json` at 10:22:01, cut to the members that changed since 10:00:41 (§22.4.2):
+
+```json
+{
+  "format": 1, "host": "kramers", "at_ms": 1798161721000, "brake": null,
+  "counts": { "active": 3, "open": 4, "starts_last_hour": 4, "resources": { "heavy": 1 } },
+  "items": [
+    { "id": "q1", "status": "background", "since_ms": 1798161720000, "task": "t12", "branch": "task/t12-git-strip" },
+    { "id": "q2", "status": "running", "since_ms": 1798160450000, "task": "t13", "branch": "task/t13-panel" },
+    { "id": "q3", "status": "pending", "after": ["q2"], "base": "@q2" },
+    { "id": "q4", "status": "running", "since_ms": 1798160450000, "task": "t14", "branch": "task/t14-docs" },
+    { "id": "q5", "status": "pending", "after": ["q1"], "base": "@q1", "needs": [{ "resource": "heavy", "units": 1 }] },
+    { "id": "q6", "status": "starting", "since_ms": 1798161720000, "attempts": 1, "task": "t15", "branch": "task/t15-tokens" }
+  ],
+  "held_back": [],
+  "leases": [ { "lease": 1, "resource": "heavy", "units": 1, "item": "q1", "pid": 51234, "since_ms": 1798161720000 } ]
+}
+```
+
+`orch decisions --json` at 10:25:01 is the example of §22.4.3: one entry, q2 `asks`, "answer it in its tab".
+
+`orch decisions --json` at 10:47:01, after recovery:
+
+```json
+{
+  "format": 1, "host": "kramers", "at_ms": 1798163221000,
+  "decisions": [
+    { "item": "q5", "what": "lost", "since_ms": 1798163220000,
+      "action": "restore its tab, or requeue or cancel", "detail": "soak" },
+    { "item": "q6", "what": "lost", "since_ms": 1798163220000,
+      "action": "restore its tab, or requeue or cancel", "detail": "tokens" }
+  ]
+}
+```
+
+At the end, 11:30:01:
+
+```json
+{
+  "format": 1, "host": "kramers", "at_ms": 1798165801000,
+  "decisions": [
+    { "item": "q5", "what": "blocked", "since_ms": 1798165800000,
+      "action": "read BLOCKERS; send, accept or cancel", "detail": "soak" }
+  ]
+}
+```
+
+The final `orch list --json` items: q1 to q4 and q6 `done`; q5 `blocked`, `attempts` 2, task t18. q3 has `attempts`
+2 and task t17.
+
+### 22.10.5 The daemon restart and its recovery
+
+At 10:44:00 the journal's last line is seq 37, `Starting` for q3 with token 6, synced before anything else. At
+10:44:01 the daemon ends. The runner's PTY closes and the runner ends with it (design/02:65-68). So do the workers of
+q5 and q6 and the finished sessions of q1, q2 and q4. No worktree or record for q3 exists.
+
+At 10:47:00 the new runner:
+1. Finds `orch/runner.lock` naming pid 48210, which no longer runs, and takes the lock (the OQ2 rule proposed in
+   §22.7.3; OQ0 has only the writer lock).
+2. Loads `queue.json` and the journal; the last line is whole, so there is no note.
+3. Reads the task records and the new daemon's sessions, and runs `reconcile::recover`:
+
+| Item | Before | Read | After | Why |
+|---|---|---|---|---|
+| q3 | starting, token 6 | no record carries token 6 | ready, `attempts` 1 | the start never happened |
+| q5 | running, t16 | the record, no live session | lost | the worker may have done half the work |
+| q6 | running, t15 | the record, no live session | lost | the same |
+| q1, q2, q4 | done | — | done | final items never change |
+| leases | none | — | none | both were given back before the restart |
+
+4. Runs `pick::next`: q3 is the only Ready item, active 0 of 3, so it starts with token 7, attempt 2. The base
+   `@q2` resolves again to `task/t13-panel`; the new task is t17 (`task/t17-panel-keys`).
+
+No worker was started twice: q3 had none, and q5 and q6 wait for a decision. At 10:50 the person reopens q6's
+conversation (how a detached worker's conversation is best reopened after a restart, the session browser or a tab in
+its worktree, is not checked). The runner finds the new session as t15's worker because `coord::task_session`
+matches sessions through `Task::owns` (coord.rs:11-15, query.rs:209-215): by the task's worktree folder when the
+record holds no session id, as `task new` leaves it, else by that id (design/06:133-134: "the worker tab is the tab
+whose folder is the task's worktree"). It reads it alive with no turn yet in the new session, so q6 goes from `lost`
+to `no_turn_yet`, then to `running` when the person types. q5 is requeued by `coord`, which added it and is at grade
+plan. Its old worktree t16 stays.
+
+### 22.10.6 The event lines
+
+`events::line` output, tab-separated, as `events.rs` writes them: the operation's own event first, then one
+`orch_status` per changed item, the operation's item first. Seq and ms are added when written (§22.4.4). Fields are
+derived only: no title, brief, path, branch or reason appears.
+
+```
+orch_paused		grade=plan
+orch_added	q1	after=0	needs=	priority=0	start=run	accept=auto	grade=plan
+orch_added	q2	after=0	needs=	priority=0	start=run	accept=auto	grade=plan
+orch_added	q3	after=1	needs=	priority=0	start=run	accept=auto	grade=plan
+orch_added	q4	after=0	needs=	priority=0	start=run	accept=auto	grade=plan
+orch_added	q5	after=1	needs=heavy:1	priority=0	start=run	accept=auto	grade=plan
+orch_added	q6	after=0	needs=	priority=0	start=run	accept=auto	grade=plan
+orch_resumed		grade=plan
+orch_start	q1	token=1	host=local	attempt=1
+orch_status	q1	from=ready	to=starting
+orch_start	q2	token=2	host=local	attempt=1
+orch_status	q2	from=ready	to=starting
+orch_start	q4	token=3	host=local	attempt=1
+orch_status	q4	from=ready	to=starting
+orch_started	q1	token=1	task=t12
+orch_started	q2	token=2	task=t13
+orch_started	q4	token=3	task=t14
+orch_status	q1	from=starting	to=running
+orch_status	q2	from=starting	to=running
+orch_status	q4	from=starting	to=running
+orch_lease	q1	lease=1	resource=heavy	units=1
+orch_status	q1	from=running	to=background
+orch_start	q6	token=4	host=local	attempt=1
+orch_status	q6	from=ready	to=starting
+orch_started	q6	token=4	task=t15
+orch_status	q6	from=starting	to=running
+orch_status	q2	from=running	to=asks
+orch_status	q2	from=asks	to=running
+orch_lease	q6	lease=2	resource=heavy	units=1
+orch_status	q6	from=running	to=background
+orch_release	q1	lease=1
+orch_status	q1	from=background	to=running
+orch_status	q1	from=running	to=done
+orch_status	q5	from=pending	to=ready
+orch_start	q5	token=5	host=local	attempt=1
+orch_status	q5	from=ready	to=starting
+orch_started	q5	token=5	task=t16
+orch_status	q5	from=starting	to=running
+orch_release	q6	lease=2
+orch_status	q6	from=background	to=running
+orch_status	q4	from=running	to=done
+orch_status	q2	from=running	to=done
+orch_status	q3	from=pending	to=ready
+orch_start	q3	token=6	host=local	attempt=1
+orch_status	q3	from=ready	to=starting
+orch_status	q3	from=starting	to=ready
+orch_status	q5	from=running	to=lost
+orch_status	q6	from=running	to=lost
+orch_start	q3	token=7	host=local	attempt=2
+orch_status	q3	from=ready	to=starting
+orch_started	q3	token=7	task=t17
+orch_status	q3	from=starting	to=running
+orch_status	q6	from=lost	to=no_turn_yet
+orch_status	q6	from=no_turn_yet	to=running
+orch_requeued	q5
+orch_status	q5	from=lost	to=ready
+orch_start	q5	token=8	host=local	attempt=2
+orch_status	q5	from=ready	to=starting
+orch_started	q5	token=8	task=t18
+orch_status	q5	from=starting	to=running
+orch_status	q6	from=running	to=done
+orch_status	q3	from=running	to=done
+orch_status	q5	from=running	to=blocked
+```
+
+## 22.11 What changes in existing text (proposed; not changed in this stage)
+
+Every text below changes only after Q1. They change together, in one commit, because they say the same rule.
+
+| Where | Now (quoted) | Proposed |
+|---|---|---|
+| design/16:165 | "## 16.4 F3: choosing the machine to send to (not a scheduler)" | "## 16.4 F3: choosing the machine to send to (the queue is design/22)" |
+| design/16:192-195 | "no queue: with no fitting host the command is refused with the reasons;", "no retry;", "a failed task is not moved to another host, and a running task is never moved;", "nothing starts in the background." | "`task new` has no queue: with no fitting host it is refused with the reasons; no retry; a failed task is not moved, a running task is never moved. A queue exists as a separate layer the person turns on (design/22): still no automatic retry (requeue is explicit), a running task is never moved, nothing starts unless a runner the person can see runs." |
+| design/16:197 | "Spreading several tasks is the coordinating session's job" | add: "it calls `task new`, or puts items on the queue (design/22)" |
+| RULES.md:242 (#168) | "no queue, no retry, a task is never moved, nothing runs in the background" | "`task new --host` has no queue and no retry, a task is never moved; the queue of design/22 starts work only through a visible runner, never retries by itself and never moves a running task" |
+| CONNECT.md:36 | "no queue, no retry, never moved" | "no queue in `task new` (see `haetty orch`), no retry, never moved" |
+| CONNECT.md:63 | "Nothing is queued or retried, a task is never moved, nothing starts later." | "`task new` queues and retries nothing, and never moves a task; `haetty orch add` puts work on the queue, which starts it when a runner runs." |
+| help.rs:154 | "no queue, no retry, nothing moves later" | "no queue here (see `haetty orch`), no retry, nothing moves later" |
+| design/06:101-102 | "Scope: one task → one worker; no automatic decomposition, no automatic merging" | unchanged: an item becomes one task with one worker; haetty decomposes and merges nothing. Add a pointer to design/22 |
+
+The existing tests of #168 keep passing: the host choice itself does not change.
+
+## 22.12 Stages
+
+| Stage | What | Needs |
+|---|---|---|
+| **OQ0** (this branch) | this document; `crates/haetty-orch` pure modules and tests; the simulation. No app, no daemon, no protocol | done when the tests and clippy pass |
+| OQ1 | `haetty orch` over the store: add, list, show, edit, cancel, accept, requeue, pause, resume, decisions; local only; no runner | Q1 (scope), Q10 (the folder), the command names |
+| OQ2 | `haetty orch run` (option B), local, woken as §22.7.2; the start link; `slot run`; e2e with a fake `claude` (`scripts/e2e`) | Q2, Q3, Q4, Q5, Q10 |
+| OQ3 | events and who reads them; Fleet's "Waiting for you" from the decisions list | Q7, Q8 |
+| OQ4 | remote hosts (`--host`), per-host caps; tailnet observers | Q1, and its own approval of remote reads (§22.8) |
+| OQ5 | the MCP adapter (`--orch NAME`) with grades; the skill text (decision 30) | Q6 |
+| OQ6 (optional) | GUI: item state words in Workers, a brake key, later a panel `Kind::Queue` | Q9, Q11; a DESIGN §2 change |
+
+Tests never start the real `claude` (RULES #26). OQ2's e2e uses a fake that records every byte, as
+`tests/orchestrator.rs` does.
+
+## 22.13 What is built in OQ0
+
+`crates/haetty-orch`, depending only on `haetty-json`. Pure: no clock (time is an argument), no randomness, no
+threads, no network, no daemon, no protocol types. Only `store.rs` and the tests touch files, and the tests write only
+under `haetty_testkit::run_dir`.
+
+| Module | What |
+|---|---|
+| `model.rs` | the fixed contract: ids, grades, specs, statuses and what they hold, limits, operations, worker words |
+| `queue.rs` | `check` (authority and validity), `apply`, `replay`; refuses a cycle with its path (`q3 -> q5 -> q3`) |
+| `slots.rs` | `fits`, `take`, `give`, `reclaim`, `holders` |
+| `pick.rs` | `next`: the deterministic choice with backfill and held-back reasons |
+| `reconcile.rs` | `status_for`, `observe`, `recover` |
+| `decide.rs` | `list`: only what the runner cannot move by itself |
+| `events.rs` | `of`, `line`: derived fields only |
+| `store.rs` | snapshot, journal, compaction, damage handling, the lock |
+| `step.rs` | one runner step: observe, reclaim, pick |
+| `tests/sim.rs` | the crash and walk-through simulations, written under `haetty_testkit::run_dir` |
+
+What the tests show:
+- Every authority and validity rule, the cycle path message, and that replaying a journal gives the same state.
+- Work conservation and determinism (§22.6.5) over generated states.
+- After any crash point, at most one live worker per item, and `lost` never becomes a start without `requeue`.
+- Every decision listed is one the runner cannot change by itself, and nothing else is listed.
+- No free text in any event field.
+- The store's round trips, a torn last line, a damaged middle line, a damaged snapshot, a crash between compaction
+  steps, two writers serialised by the lock, a stale lock broken.
+- A shortened simulation of §22.10 (`tests/sim.rs`,
+  `a_worker_waiting_for_its_commit_check_lets_the_next_ready_feature_start_in_the_same_step`), in ticks: q1's
+  background check frees its active slot and q6 starts in the same step; q2's question frees one; q5 starts when q1 is
+  done; a crash before q3's worker exists makes q3 ready and it starts once; no event shows a title, brief, path or
+  branch. It differs from §22.10 (q6 needs `heavy:1` instead of a `slot run` lease, q5 has no `@q1` base, no brake, no
+  lost workers, everything ends done) and checks ticks 0, 2, 3, 5 and 7, not each row.
+
+Usage and contracts go to `docs/code/haetty-orch.md`, written with the code.
+
+**Choices made** (reversible; recorded here):
+- A crate of its own, not a module of `haetty-cc`: `haetty_cc::orch` already exists (the §8.4 send function), and
+  `haetty-cc` pulls proto, core, pty and vt into every build. The name is the one design/02:93 reserved.
+- The commit that adds the crate is made with a plain `git commit` with the hooks on (layer 1 by the hook, the crate's
+  tests run by hand first), not with `tools/stage/c.sh`. `c.sh` runs the whole workspace suite when `Cargo.toml`
+  changes (c.sh:27), against RULES #27's "the tests of what it changes". This departs from RULES #113, so it is put
+  to the person as Q12 (waiting item 54); it stands meanwhile.
+
+## 22.14 What is not proposed
+
+- A model, prompts or judgement inside haetty. haetty never decides what the work is.
+- Automatic retry. `requeue` is explicit, from Stopped only.
+- Moving a running task, or moving items between machines' queues. A cluster-wide queue.
+- Answering any permission question, start-up or trust dialog; lifting a held start; sending `Origin::Human`;
+  editing Claude Code's settings or trust records; adding permission flags.
+- Interrupting, pausing or closing a running worker to honour a limit.
+- A runner inside the daemon (option A) now; a daemon that stays up for the queue.
+- Starting work with no runner the person can see.
+- Opening a tab when an item starts.
+- Writing the config from a program; changing limits from the CLI or MCP.
+- Queue items as steps of design/21's Workflow view.
+- Pushing, tagging, releasing, merging by itself. `haetty merge` stays a separate command.
+- Reading the real quota or any credential.
+
+## 22.15 For the person to decide
+
+**Q1. The scope change of design/16 §16.4** (waiting item 43). The texts of §22.11 say there is no queue and nothing
+starts in the background.
+- Recommended: approve the wording "a queue exists, as a separate layer the person turns on; still no automatic
+  retry (requeue is explicit), a running task is never moved, nothing starts unless a runner the person can see runs".
+- Follows: yes, the §22.11 texts change in one commit and OQ1 starts. No: OQ0's crate stays unused, and the
+  coordinating session keeps spreading work with `task new`.
+
+**Q2. Where the runner runs, and how it wakes** (waiting item 44; §22.7.1, §22.7.2).
+- Recommended: (B) `haetty orch run` as a visible client process. Its workers start observable, so its Observe follow
+  wakes it; CLI writers poke it; it sets a deadline only for a start grace or the budget window.
+- Follows: B: OQ2 as described, no protocol change for local work; workers started by the runner are readable by
+  plain `haetty mcp`. B with workers not observable: the runner reads `ListSessions` once a second, as `wait worker`
+  does, which is a polling loop against design/01:25. A or C: a daemon that stays up, git in the daemon, a protocol
+  bump; design/22 is rewritten for it.
+
+**Q3. Starting workers without the person's command for each task** (waiting item 45; §22.5).
+- Recommended: yes for grade plan in a local tab, within the limits the person set in the config; grade propose
+  always starts held.
+- Follows: yes: the runner starts plan items at once (design/14:547-549 gains "and the queue's runner, for items a
+  program in a tab added"). Held for every grade: every item waits for the person's click, and "without pause" is
+  lost. No: OQ2 is not built.
+
+**Q4. The default limits** (waiting item 46; §22.6.1).
+- Recommended: active 3, open 6, heavy 2, 12 starts an hour, start grace 120 s; keys `orch-active`, `orch-open`,
+  `orch-per-hour`, `orch-resource.NAME`.
+- Follows: other numbers change only the defaults in `Limits::default` and the config table.
+
+**Q5. `accept = auto` by default for plan items** (waiting item 47; §22.3.1). Built as recommended in OQ0's model:
+  `Spec::new` defaults to auto; `queue::check` refuses a propose add without accept review.
+- Recommended: auto for plan (`verified` with evidence counts as done for dependencies; `haetty merge` stays a
+  separate command), review for propose.
+- Follows: review by default: every item stops at `needs_review` until the person accepts it, and dependents wait.
+
+**Q6. Grades of each client** (waiting item 48; §22.5, §22.4.5).
+- Recommended: `haetty mcp --orch NAME` at grade propose, plan only by the config `mcp-orch.NAME = plan`; the CLI in
+  a Claude Code session at grade plan; the CLI without `CLAUDECODE` in its environment at grade person.
+- Follows: yes: OQ5 adds the five tools and a second named exception to the read-only test (mcp.rs:719-737). No MCP
+  writing at all: only `orch_list`, `orch_decisions`, `orch_wait`. No person grade on the CLI: accepting a review item
+  and releasing the person's brake wait for OQ6's GUI.
+
+**Q7. Where orchestrator events are written and who reads them** (waiting item 49; §22.4.4).
+- Recommended: `<state>/orch/events.log` with the daemon log's line format, read by Control-level CLI readers;
+  Observe readers get only `orch list` (derived), not raw events.
+- Follows: yes: OQ3 adds `haetty orch events [--follow]`, no protocol change. The daemon's log instead: a new client
+  message and a protocol bump, and a rule for which Observe readers see sessionless events.
+
+**Q8. The decisions list feeding Fleet's "Waiting for you"** (waiting item 50; §22.4.3).
+- Recommended: yes; the line counts the same list for orchestrated items; waiting item 3's rule stays for other tabs.
+- Follows: yes: OQ3 changes Fleet's count and its test. No: the list stays a command of its own.
+
+**Q9. A person-only "close all orchestrated workers"** (waiting item 51; §22.6.4).
+- Recommended: later, GUI only, not in OQ1 to OQ5.
+- Follows: later: until then the person closes tabs one by one; the brake already stops new starts. Now: a GUI
+  action with its frame, a DESIGN §2 change.
+
+**Q10. The `<state>/orch/` folder and the link between an item and its task** (waiting item 52; §22.7.3, §22.7.4).
+- Recommended: the folder `<state>/orch/`; the link in a side file `tasks/tN.orch`, written after `tasks::create` and
+  before the worker session. The `orch=` key in `tasks/tN.task` that the design first proposed is dropped by
+  `tasks::save` (tasks.rs:101), which `coord::make` calls (coord.rs:363-366).
+- Follows: side file: no wire type changes. A field `orch` in `Task`: the key survives every rewrite, but `Task` is
+  a wire type, so a protocol bump.
+
+**Q11. design/21's queue panel or the Workers section** (waiting item 53; §22.9).
+- Recommended: item states in the Workers section and Fleet first; a panel `Kind::Queue` only after stage LY's panel
+  (`panelview::Kind` on `haetty/layout`) is on main.
+- Follows: Workers first: OQ6 changes the Workers lines only. A panel now: design/21's view list and its "no fourth
+  source" text change on that branch.
+
+**Q12. The commit method of stage OQ0** (waiting item 54; §22.13).
+- Recommended, and used meanwhile: a plain `git commit` with the hooks on, the crate's tests and clippy run by hand
+  first, instead of `tools/stage/c.sh`, whose whole-workspace test run on a `Cargo.toml` change (c.sh:27) goes beyond
+  RULES #27's "the tests of what it changes". This departs from RULES #113.
+- Follows: yes: later stages that only add a crate may do the same, and RULES #113 gains that exception. No: the
+  next commit goes through `c.sh` and pays the whole-workspace run; OQ0's commit stays as made.
