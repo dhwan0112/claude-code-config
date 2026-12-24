@@ -1456,7 +1456,7 @@ whose §20.6 holds each stage's scope, size, tests and risks. PQ's common rules 
 
 **Order** (HANDOFF "Next session"): after G2, before G3. TV0 → MV1 → TV1 → TV2 → MW1 → MV2 → TV3 → MW2. Beside them:
 FP (the font, any time, not before MV1) and TS-W (the Windows listener branch, on the Windows PC). MV2, TV3 and MW2
-start on the person's word after using the stage before.
+start on the person's word after using the stage before. Later: TV4 (Linux works the Windows PC's sessions), after TS-W.
 
 **Approved for every PV stage:** the choices of design/20 §20.8 (Q1–Q15). **Not approved by them:** a stage's DESIGN §2
 sentences and new reference frames (except MV1's, within Q15's scope), any change of an existing reference frame (shown
@@ -1495,6 +1495,13 @@ Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2
 or with TV2's; G5 took 34 on 2026-12-25, so MW2 takes the next free number) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
 for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
 every Linux reference frame changes: the before and after frames go to the person first.
+
+### TV4 (later, not started): Linux works the Windows PC's sessions
+
+The person, 2026-12-25: "나중에는 내가 반대로도 할 수 있게" (the reverse of TV1–TV2). After TS-W is merged (waiting item
+11: the Windows PC's run of its list) and TV2 is on `main`: a Linux window finds the Windows PC, opens, types in and
+answers its sessions under the same allow entries and rights. What is missing, the checks and the order:
+[history/2026-12-25-tv4-plan.md](history/2026-12-25-tv4-plan.md). Not started until the person says so.
 
 ## PW. Windows catch-up (last)
 
