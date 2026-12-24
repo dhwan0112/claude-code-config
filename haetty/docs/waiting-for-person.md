@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; 35 in `history/2026-12-24-mv1.md`; 36 to 42 (stage LY, numbered 35 to 41 before 2026-12-25, when TV2's branch held 35) in `history/2026-12-25-ly.md`.
 
 ## Open
 
@@ -158,86 +158,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
-35. **The window layout as a DESIGN §2 change: strip, split sidebar, panel** (2026-12-24, stage LY,
-   `design/21-layout-git-strip-panel.md` §21.1–§21.3, §21.5.8, §21.11 Q1–Q5).
-   - Started meanwhile by parallel sessions (screen-independent, stage LY0): the pure layout function, the workflow
-     model, the panel view registry and the prototype scenes `lo-*.png` in `/home/kim/m4/layout-look/` (not reference
-     frames). Nothing on screen changes.
-   - Needed: (a) the strip, the split sidebar and the panel as a DESIGN §2 change with frames from the scenes of §21.8
-     and the §2 text of §21.5.8 (recommended: yes, after looking at the PNGs). (b) defaults: `git-strip = off` and
-     `sidebar-panel = off`, turned on in your config (recommended: no existing frame changes), or on by default (every
-     sidebar frame changes, shown before and after). (c) keep `sidebar-min-cols` 121 and `sidebar-width` 42, so the
-     strip shows from 134 columns (recommended), or 122 so the chat never has 79 (today's frames change). (d) the diff
-     dock outranks the strip and keeps its threshold of 222 (recommended), or the strip counts first (dock from 234).
-     (e) without the docked sidebar the status row comes back under the chat as §2.1 says (recommended), or no status
-     row while the strip shows.
-   - Follows: (a) yes: one commit of yours with the approval phrase adds the §2 text and the frames, then LY1 starts
-     after MV1 and G3 merge; no: LY stays screen-independent. (b)–(e): each answer changes only that rule and the
-     scenes are redrawn.
-36. **The free panel: one view per window, and when it folds** (2026-12-24, stage LY,
-   `design/21-layout-git-strip-panel.md` §21.5.1, §21.11 Q6–Q7).
-   - Needed: (a) one active view per window, the built-in views showing the focused tab's data (recommended), or a view
-     per tab (a tab switch would start and stop program views). (b) the fold: your fold and unfold apply to the whole
-     window (`sidebar-panel-fold = folded` or `open`, Ctrl+Shift+H); in `auto` (the default) a built-in view folds at
-     a tab's first frame when it has nothing to show, that tab keeps the decision, so a tab switch or pane focus
-     change shows that tab's fold, and a program view is never folded by it (so a tab switch never starts or stops a
-     program); no event folds or unfolds (recommended); or one `auto` decision per window at its first frame (the
-     split never moves on a tab switch); or a panel that never folds by itself.
-   - Follows: (a) sets where the view is kept (the ui state file either way). (b) the recommended rule means a resumed
-     tab whose workflow appears after its first frame starts folded and says so on its title row, and that the split
-     can move when you switch to a tab decided otherwise (scenes `lo-6-multiview` and `lo-6b-multiview-right`); the
-     started `panelview.rs` holds it (`auto`, `open`, `folded`); the other answers change only `panelview.rs`'s fold
-     state and the scenes `lo-5`, `lo-6` and `lo-6b`.
-37. **Workflow and to-do data: a recorded run, local tabs first, the To-do source** (2026-12-24, stage LY,
-   `design/21-layout-git-strip-panel.md` §21.6, §21.11 Q8–Q10).
-   - Nothing of Claude Code changes: no hook, no setting; the data is read from hooks already injected and from the
-     tab's transcript.
-   - Needed: (a) one real Claude Code run in a dev instance that uses TodoWrite, TaskCreate/TaskUpdate and a Workflow,
-     recorded with its text removed as a fixture in `crates/haetty-cc/tests/data` (recommended: the shapes of these
-     tools are unverified, no fixture has them; a real run needs your approval), or build on the documented shapes and
-     correct them later. (b) the GUI reads the active tab's transcript for local tabs and remote tabs show `remote: not
-     shown` (recommended); remote data later through `Query::GetPlan`, a protocol bump with a number you give. (c) the
-     To-do view shows Claude Code's list of the tab, and your own checklist file when a view names one (recommended),
-     or only one of them.
-   - Follows: (a) yes: the run is made once in a stage that names it, then LY2 is built on the fixture; no: LY2 is
-     built on the documented shapes and marked unverified. (b) and (c) set only the readers.
-38. **The program view and the exception to "no animations"** (2026-12-24, stage LY5,
-   `design/21-layout-git-strip-panel.md` §21.5.5–§21.5.7, §21.11 Q11–Q12).
-   - Needed: (a) the §2.2 wording of §21.5.8: no animations in haetty's own cells; only a program view's cells, named
-     in your own config file and started by your Enter, may move, at most `panel-view.NAME.fps` (10, at most 30) times
-     a second and not at all while hidden (recommended), or no program view at all; on Wayland, which reports neither
-     minimising nor occlusion to winit, a minimised window keeps the capped rate (accept, recommended; or no program
-     view on Wayland). (b) the program runs in a PTY owned by the window, invisible to the daemon, Fleet and MCP
-     (recommended), not as a daemon session (that needs a protocol bump and `roles.rs`). (c) display only in v1: no
-     keys, mouse or wheel reach it (recommended); a keys mode later would read attention like the diff dock and is
-     yours to decide. (d) a new or changed command runs only
-     after your Enter on a line that shows it (recommended), or every command in the config file runs at once. (e) the
-     lifecycle of §21.5.5: it ends on view switch, fold, sidebar hide, window close and quit, keeps running without
-     drawing while covered or minimised, and never restarts by itself (recommended).
-   - Follows: (a) yes: LY5 is built after LY3 and LY4 with the latency case of §21.5.6 (not measured yet: the
-     key-to-present sample is new; the baseline is LY5's own no-panel run; pass: key-to-present p95 at most 1 ms more,
-     no sample above 16 ms, a folded panel equal to none) and the Windows check on a `windows/*` branch; no: the
-     program view is left out and the panel has built-in views only. (b)–(e): each answer sets that part of LY5.
-39. **The Diagram view's scope** (2026-12-24, stage LY4, `design/21-layout-git-strip-panel.md` §21.5.4, §21.11 Q13).
-   - Needed: plain text and box-drawing art from a file your config names, drawn verbatim in greys, read on view
-     switch, window focus or Enter, at most 1 MiB (recommended); later a small flowchart subset (`A[label] --> B`), or
-     never; full mermaid, DOT, PlantUML and images stay out (layout engines, new dependencies, pixels).
-   - Follows: the recommended answer is LY4 as written; the subset, if yes, is a stage of its own after LY3, sharing
-     the big graph's layout code.
-40. **Stage order, keys and your words for the record** (2026-12-24, stage LY, `design/21-layout-git-strip-panel.md`
-   §21.9, §21.10, §21.11 Q14).
-   - Needed: (a) the order: LY0 (screen-independent) at once, then LY1 after MV1 and G3 merge, then LY2 to LY5, LY6
-     only after TV2 and G5 took their protocol numbers (recommended). (b) the keys: Ctrl+Shift+B strip on/off,
-     Ctrl+Shift+[ and ] narrow and wide, Ctrl+Shift+J next panel view, Ctrl+Shift+H fold or unfold the panel in every
-     tab, `+`/`-` with the sidebar focused for the panel's height (recommended; all rebindable, all in the palette;
-     the bracket chords on a Korean Windows layout are unverified). Your Korean words are quoted in design/21 §21.12.
-   - Follows: (a) the order goes into STAGES as bundle LY; (b) the keymap defaults.
-41. **A sidebar top too short for its sections** (2026-12-25, stage LY, `design/21-layout-git-strip-panel.md` §21.11
-   Q15; scenes `lo-2-121.png`, `lo-1-wide.png`).
-   - Needed: with the panel open, the top part can be too short. At 121×36 Files shows its title with no rows and
-     Workers and Log disappear; at 170×44 Workers shows its title with no task rows. Choose (a) the panel gives up rows
-     first (shrinks toward 5, then folds) when the top would cut a section, still only inside a resize you made; (b) a
-     section that cannot show a row shows its title with a dim count only, never an empty title; or (c) both
-     (recommended).
-   - Follows: (a) changes `outer_layout::panel_rows` and the scenes `lo-2`, `lo-1` and `lo-4` to `lo-10`; (b) is a
-     `sidebar.rs` change in LY2 and changes today's frames only where a section is cut.
