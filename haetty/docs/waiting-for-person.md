@@ -84,7 +84,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Measured: a candidate check takes 70 to 75 min (run-all 30 to 35, soaks 20, install 5, release 4 to 6,
      check-range 7 to 10), each gated commit 8 to 12 min; the tip is built three times and run-all repeats on
      unchanged code.
-   - Needed: yes or no to each of T1 (a documents-only commit skips the build steps of the gate), T2 (the commit's own
+   - T1 (a documents-only commit skips the build steps of the gate) is answered by the person's rule 3 of 2026-12-24
+     (`history/2026-12-24-check-rules.md`; `c.sh` changed the same day). Needed: yes or no to each of T2 (the commit's own
      gate pass counts for the candidate check's tip), T3 (run-all and the soaks reuse a same-day pass of the same code),
      T4 (a merge that leaves the Linux binaries unchanged skips run-all), T5 (the install self-test installs the dry
      run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).

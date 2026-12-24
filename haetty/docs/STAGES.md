@@ -9,7 +9,8 @@ session". Approved protected-area scopes are quoted here exactly as given; anyth
 - When a stage is finished and recorded, go on to the next stage in the same session; stop at 40 % of the context (the
   person, 2026-12-20; `docs/OPERATING.md`), with the next stage written into HANDOFF; after `/clear` the person says
   "next stage". A long stage is split into sessions (research / implementation / test) with the remaining work in HANDOFF.
-- `tools/stage/`, the heavy slots, the gate and check-range, then push and the Dropbox mirror. Commits carry the
+- `tools/stage/`, the heavy slots; each commit its related tests, the gate, check-range and run-all once before the
+  merge into main (2026-12-24); then push and the Dropbox mirror. Commits carry the
   person's git identity, no AI mark. A new dependency: report the dist size change.
 - Never touch the stable haetty on this machine, its daemon or `~/.local/opt/haetty`. Tests only in dev instances and
   test run directories. Installing or replacing stable is the person's job. The person's config files: show the change,
@@ -652,8 +653,9 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
   usage headers). Why it changed goes into the commit body and `docs/history/`, the body without a per-file list. A
   mistake made the second time is blocked by a check, not by text; a tool that would grow bigger than the work itself
   is not built but written as a proposal. (After PK, the three skills are the basis of this line.)
-- Commits: the user's git identity, no AI mark and no Co-authored-by. Each commit passes the gate on its own. Before
-  a push `tools/check-range.sh origin/main..HEAD` 0 failing. No lines added to known-gate-failures (propose if
+- Commits: the user's git identity, no AI mark and no Co-authored-by. Each commit passes layer 1 and the tests of what
+  it changes (documents only: layer 1); the gate, `tools/check-range.sh --tip-only origin/main..HEAD` 0 failing and
+  run-all once before the merge into main; nobody waits for a running check (the person, 2026-12-24). No lines added to known-gate-failures (propose if
   needed). Past history is not rewritten. At most two heavy jobs at a time.
 - No new dependency by default. If one is really needed, measure the dist size before and after; over +1 MB for the
   two targets together, do not add it and report. The dist budget is 12 MB Linux, 10 MB Windows.

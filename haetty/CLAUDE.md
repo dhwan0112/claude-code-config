@@ -55,8 +55,8 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
 
 ## Autonomous work
 
-- A stage finished and recorded: go on to the next in HANDOFF's order in the same session, without asking; stop at
-  40 % of the context.
+- A stage finished and recorded: go on to the next in HANDOFF's order without asking, not waiting for running
+  checks; stop at 40 % of the context.
 - A reversible choice takes the recommended option; the record's "Choices made" says why.
 - Questions for the person go into `docs/waiting-for-person.md`; other work goes on.
 - Never unasked: stable, tags, signing, publishing a release, credentials.

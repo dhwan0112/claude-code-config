@@ -347,8 +347,8 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 |---|---|---|---|
 | 1, pre-commit | a commit that stages files under `haetty/` | `tools/check-comments.sh`; shellcheck (`-S warning -x`) on the staged `*.sh`; with a staged Rust or Cargo file, `cargo fmt --all -- --check` and `cargo clippy --all-targets` on this platform, where any warning fails | `tools/hooks/pre-commit.sh`, `tools/hooks/cargo-checks.sh` |
 | 1, commit-msg | every commit | `tools/stage/msg-check.sh`: no Co-Authored-By, Claude-Session or generator line; author and committer are the configured user | `tools/hooks/commit-msg` |
-| 2, pre-push | a push whose commits change `haetty/` | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
-| 3 | `c.sh`, `push.sh`, before a tag | the gate, check-range and the candidate check, as before | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
+| 2, pre-push | a push whose commits change `haetty/` outside documents (the hook still runs for a documents-only push: `history/2026-12-24-check-rules.md`) | `cargo build --workspace --all-targets`, then the unit tests: `cargo test --workspace --lib --bins` | `tools/hooks/pre-push.sh`, `tools/hooks/cargo-checks.sh` |
+| 3 | once before the merge into `main` (`stage.sh gate`, which `finish` requires); before a tag | the gate, check-range `--tip-only` and run-all; the candidate check | `scripts/gate.sh`, `tools/check-range.sh`, `tools/candidate-check.sh` |
 
 - Turn them on once per clone with `tools/install-hooks.sh`, which sets `core.hooksPath` to `haetty/tools/hooks` for
   every worktree of the clone. `--off` undoes it. It refuses when the clone already has hooks of its own or another
@@ -382,18 +382,16 @@ reads the known list from that commit. Contract: `docs/code/tools.md`, RULES #17
 ## Commits and reference frames (full rules)
 
 - Commits and reference frames:
-  - Every commit passes the full gate on its own (both targets, clippy 0
-    on both, all tests including the reference frames) — no commit relies
-    on a later one to become green.
-  - Before every push, check each new commit on its own:
-    `HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD`
-    (Windows: `tools/check-range.ps1 origin/main..HEAD`) must end with
-    "0 failing". It builds each commit that changes `haetty/` in a
-    temporary worktree and runs fmt, clippy on both targets (sources
-    touched, one run per target) and `cargo test`. A failing commit is
-    fixed before the push (the branch is not pushed yet, so it may be
-    rewritten); pushed history is never rewritten — a commit found failing
-    later is recorded in HANDOFF.md instead.
+  - Each commit passes layer 1 and the tests of what it changes; a
+    documents-only commit (`docs/`, `*.md`) layer 1 alone (the person,
+    2026-12-24).
+  - Once, right before the merge into `main`: the gate,
+    `HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh --tip-only origin/main..HEAD`
+    (Windows: `tools/check-range.ps1 origin/main..HEAD`) ending in
+    "0 failing", and `scripts/e2e/run-all.sh` when code changed. A failing
+    commit is fixed before the merge (the branch may still be rewritten);
+    pushed history is never rewritten — a commit found failing later is
+    recorded in HANDOFF.md instead.
   - `tools/known-gate-failures` lists the pushed commits known to fail on
     their own (stage T1); check-range reports them as KNOWN — only for the
     steps listed — and everything else as FAIL. **Adding, changing or

@@ -114,11 +114,11 @@ pwsh -File \\wsl.localhost\Ubuntu\home\<you>\projects\claude-code-config\haetty\
 
 ### `tools/check-range.sh`
 
-Checks every commit of a range on its own (`CLAUDE.md`: every commit passes the gate alone).
+Checks the commits of a range, once before the merge into `main` with `--tip-only` (RULES #28).
 
 ```text
 HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh haetty-v0.1.1..HEAD
-HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh origin/main..HEAD     # before a push
+HAETTY_TEST_TMP=/tmp/haetty-test tools/check-range.sh --tip-only origin/main..HEAD     # once, before the merge into main
 ```
 
 For each commit of the range (oldest first) that changes `haetty/`, a temporary detached worktree in the test run directory runs the quick gate:
@@ -584,7 +584,8 @@ tools/release.sh COMMIT --out DIR                                  a dry run: as
 c.sh MSGFILE
 ```
 
-- Gate, then commit only the `haetty/` tree (no push). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
+- Commits only the `haetty/` tree (no push) after the checks its kind needs (RULES #27, 2026-12-24): the staged tree's code (`haetty/` without `docs/` and `*.md`, as check-range's `code_of`) equal to `HEAD`'s: the document checks (`check-docs.py`, `check-exec.sh`, `check-comments.sh`) and the tests that read those files (`tools/stage/doc-tests.tsv`: path prefix, tab, `cargo test` arguments); otherwise on a `haetty/*` branch the pre-commit checks (unless the hooks are on), `cargo test -p` for each changed crate (`--workspace` when `Cargo.toml`, `Cargo.lock` or `.cargo/` changed) and `tools/test-NAME.sh` of each changed tool; otherwise (main, `HAETTY_COMMIT_MODE=gate`) the gate, whose pass is recorded (`tools/stage/gatemark.sh`, `$HAETTY_GATE_MARKS` or `$HAETTY_WORK/gate-pass/`).
+- `stage.sh gate` runs the gate on the clean tip of the stage worktree and records its pass; `stage.sh finish` refuses a tip without one, except that documents after a pass get the document checks; `stage.sh start` makes the worktree first, then commits the in-progress line on main (documents: no gate), fast-forwards the new branch to it and pushes. Self-test: `tools/test-stage.sh` (in the gate). The gate's whole output is kept in `$HAETTY_TEST_TMP/gate-last.log` (by `scripts/gate.sh` itself; `c.sh` writes that file only when the gate printed no `gate: …; full output:` line, i.e. the fallback `g.sh` or an older `gate.sh`).
 - It shows the last 40 lines of what the gate printed (the gate's own summary is shorter: 7 lines when it passes) and, only when the gate printed more than 40 lines, the first 12 failure lines.
 - The gate is the repository's `scripts/gate.sh` when the checkout has it (stage T2 on), else the session's `g.sh`.
 - `msg-check.sh` and `check-protected.sh --message MSGFILE` run before the gate: a commit that touches a path of `tools/protected-paths` without the approval phrase is refused before any long step.
@@ -611,7 +612,7 @@ msg-check.sh MSGFILE
 
 ### `tools/stage/push.sh`
 
-- Every new commit passes the quick gate on its own before a push (`CLAUDE.md`): `tools/check-range.sh origin/main..HEAD`.
+- Runs `tools/check-range.sh origin/main..HEAD` (without `--tip-only`) at every push; RULES #28 wants it once, with `--tip-only`, before the merge into `main` (change proposed: `history/2026-12-24-check-rules.md`).
 - Refuses a push whose unpushed commits name an AI co-author or generator (RULES #43).
 - The Dropbox mirror copies the working tree: only what is committed goes (a file changed outside `haetty/` would go too). With `HAETTY_DROPBOX` empty it prints `no Dropbox mirror on this machine`.
 

@@ -53,9 +53,10 @@ path.
 5. **Heavy jobs:** at most two at a time, Linux and Windows together. The
    build, gate, check-range, e2e and soak scripts take a slot themselves
    (`tools/heavy.sh --status` shows who holds them).
-6. **Before a push:** the gate on each commit (`scripts/gate.sh`) and
-   `tools/check-range.sh origin/main..HEAD` ending in "0 failing"
-   (`CLAUDE.md`, Commits).
+6. **Before the merge into main, once:** the gate (`scripts/gate.sh`),
+   `tools/check-range.sh --tip-only origin/main..HEAD` ending in "0 failing"
+   and `scripts/e2e/run-all.sh` (RULES #27, #28; a commit before that runs
+   only the tests of what it changes, a documents-only commit layer 1 alone).
 
 ## Coordinating workers
 
@@ -79,7 +80,7 @@ use taught (its record: `docs/history/2026-11-19-pm.md`, M2):
    - say "no window and no command for the stable haetty; a dev window only through `scripts/e2e/xvfb.sh`", not "no
      haetty windows" (a classifier then refuses the e2e scripts);
    - processes by PID only: a deny rule in the person's own Claude Code settings holds it better than a brief.
-5. **Merge one worker at a time:** rebase its branch on the stage branch, fast-forward, and gate the result; the
+5. **Merge one worker at a time:** rebase its branch on the stage branch, fast-forward, and run the tests of what it changed (the gate comes once, before main); the
    merged branch's worktree is removed with palette "Remove a task's worktree" (never `--force`).
 6. **In a dev instance** a shell tab's `haetty` is the dev build (the proxy folder holds it), so `haetty task new`
    and `haetty workers` reach the dev daemon. `observe-workers = true` in the dev config lets the coordinator read the

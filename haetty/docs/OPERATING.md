@@ -11,7 +11,7 @@ All in `tools/stage/`:
 | script | what it does |
 |---|---|
 | `stage.sh start NAME "remaining work"` | on main: the in-progress line in HANDOFF (gated, pushed), then the worktree `$HAETTY_WTROOT/NAME` (`~/projects/claude-code-config-wt/NAME`) on the branch `haetty/NAME`; stops if that gate fails |
-| `c.sh MSGFILE` | the gate (`scripts/gate.sh`), then the commit of the haetty tree with that message; no commit if the gate fails |
+| `c.sh MSGFILE` | the commit of the haetty tree after its checks: light on `haetty/*`, documents, else the gate |
 | `push.sh` | check-range (`tools/check-range.sh`), the push of main, the Dropbox mirror (of a clean copy of `HEAD`, with a line, while the main checkout has uncommitted files; those stay as they are) |
 | `stage.sh finish` | fast-forward main to the stage branch, `push.sh`, remove the worktree and the branch |
 | `e.sh`, `g.sh` | sourced helpers: the toolchain and the cargo target directory; the gate fallback |
@@ -40,10 +40,11 @@ a time. A commit message file lives outside the repository (the session folder o
    `haetty/` other than HANDOFF and `.gitignore`.
 2. Change files in the stage worktree (`~/projects/claude-code-config-wt/NAME/haetty`) only. Keep the changes small; the commit message says
    what was checked.
-3. Check the changed crates on the worktree: fmt, clippy with warnings denied, the tests that cover the change.
-4. `tools/stage/c.sh MSGFILE` (through `tools/heavy.sh`): the gate, then the commit.
-5. `tools/stage/stage.sh finish` (through `tools/heavy.sh`): fast-forward main, check-range, push, Dropbox mirror, the
-   worktree removed.
+3. Commit with `tools/stage/c.sh MSGFILE`: on `haetty/*` the hooks and the changed crates' tests; documents only:
+   their checks and the tests that read them (the person, 2026-12-24).
+4. Once on the tip: `stage.sh gate` (`finish` refuses without it), `tools/check-range.sh --tip-only
+   origin/main..HEAD`, `scripts/e2e/run-all.sh` if code changed; then `stage.sh finish`.
+5. Nobody waits for a running check: the next stage starts in its own worktree.
 6. HANDOFF: the in-progress line goes; "Next session" says what is done and what is next; `tools/check-docs.py` (the gate) keeps it under 400 lines.
 7. Helpers: one worktree each, claimed per start (`tools/worktree-claim.sh claim NAME`, the name only in the start
    prompt; heavy jobs carry `HAETTY_CLAIM=NAME`), released at the end. Never message a running helper: stop it; the
@@ -66,8 +67,8 @@ A GitHub issue is handled as one stage of its own (`stage.sh start issue-N …`)
 
 The Windows PC fixes and checks on `windows/<date>-<stage>` branches and pushes them; it never pushes to `main`
 (no WSL there, so no Linux gate). kramers merges such a branch into `main` (a merge, not a rebase: the branch's
-history stays as it is): the Linux gate on the merge, `tools/check-range.sh origin/main..<merge>`, `scripts/e2e/run-all.sh`
-and both engines' short soaks; a commit of the branch that fails on Linux is reported, not listed in
+history stays as it is): once on the merge, the Linux gate, `tools/check-range.sh --tip-only origin/main..<merge>` and `scripts/e2e/run-all.sh`;
+a commit of the branch that fails on Linux is reported, not listed in
 `tools/known-gate-failures`, and fixed by a commit after the merge. Protected-area commits on the branch need the
 person's approval like any other. A Linux stage keeps the gate's `x86_64-pc-windows-gnu` build and clippy green, does
 no Windows-only work itself (no `.ps1` changes, no Windows reference frames, no `#[cfg(windows)]` defect fixes), and
