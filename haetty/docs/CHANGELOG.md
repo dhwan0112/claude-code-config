@@ -20,6 +20,20 @@ by its id but could still attach that id and receive its screen. Now that attach
 turning observing off for a session stops its frames to remote observers at once. Local observers (`haetty status
 --screen`) are unchanged. No protocol change.
 
+**New: two panes in one window** (stage MV1, the person's Q6–Q8 and Q15 of 2026-12-24; design/20 §20.4; DESIGN §2
+change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
+- Ctrl+Shift+\ splits the window into two panes side by side, Ctrl+Shift+- one above the other; the new pane starts
+  empty and has the focus (Ctrl+Shift+T opens a tab in it). Each pane has its own tabs and its own tab row from two
+  tabs. Ctrl+Shift+arrows moves the focus, Ctrl+Shift+Alt+arrows moves the active tab to the other pane, Ctrl+Shift+X
+  closes the focused pane and its tabs join the other one (no tab closes). All are in the palette and rebindable.
+- Keys, paste and mouse reports go to the focused pane only; a click into the other pane only focuses it. The wheel
+  scrolls the pane under the pointer. The unfocused pane's tab row is dim and its cursor hollow.
+- Narrow windows: the docked sidebar undocks first (Ctrl+Shift+S shows it over the panes); below
+  `2 × pane-min-cols + 1` columns (new setting **`pane-min-cols`**, default 80) only the focused pane shows, with
+  `1/2` or `2/2` at the end of its tab row, and the other pane's programs keep their size.
+- A program gets one resize for each act of yours that changes its area, never on an event. The layout is saved in
+  tab sets (a twelfth column and a `#layout` line); a haetty before this opens such a set as one pane.
+
 **New: the Git screen** (stage G1, the person 2026-12-24; design/19; DESIGN §2 change approved for G1).
 - The palette's **Git** (action `git`, no default key) lists the git repositories of your open tabs, of tasks and
   their worktrees, of `mcp-task-repos` and of the new file-only setting **`git-repos`** (folders, separated by

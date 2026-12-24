@@ -248,9 +248,9 @@ impl Win {
             self.show_hint(format!("not reconnected: {e}"));
             return;
         }
-        let Some(new) = self.tabs.pop() else { return };
-        drop(std::mem::replace(&mut self.tabs[i], new));
-        self.active = i;
+        if !self.adopt_last(i) {
+            return;
+        }
         if let Err(e) = self.client.close(&old) {
             log::warn!("closing the dropped session {old}: {e}");
         }

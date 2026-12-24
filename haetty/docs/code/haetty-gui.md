@@ -37,7 +37,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - Wayland scale (A7): the scale arrives only after the surface is shown on an output, and a session's PTY size (cells and pixels) must not be set from a guess. The window draws a blank frame of the requested grid (`PendingStart`, `blank_frame`) and opens its tabs when the scale is known, or after `SCALE_WAIT` (300 ms; 1.0 when no event comes). On a scale change the grid stays and the window gets the pixels it needs; keeping the pixels instead gave a 64x19 grid for `--cols 80 --rows 24` at 125 %. The test checks that a requested grid comes back at 100, 125, 150 and 200 %.
 - The integrated title row (`titlebar.rs`) is one more row than the requested rows; the program keeps the requested rows. It is always shown, with the window buttons in it. The title row has no menu.
 - `Win::asked_redraw`: a `RedrawRequested` that haetty did not ask for is the system's (X11 `Expose`); the window lost its contents, so the frame is drawn in full. X11 also sends it on every map, also after un-minimizing.
-- Grid size: `term_grid_for` is the window minus the tab bar, the status row of a Claude Code tab and the status panel. `panel_cols` is the docked sidebar: `sidebar = auto`, not hidden by the person, window at least `sidebar-min-cols` wide (DESIGN.md §13.3); it is the same for every tab, so switching tabs never resizes. In a narrow window the sidebar is shown over the terminal (Ctrl+Shift+S), which keeps its size. Ctrl+Shift+E gives the docked sidebar the keyboard (stage PI): nothing typed reaches the program.
+- Grid size: `grid_for_tab(i)` (`app_panes.rs`; `grid_for_new` for a tab about to open) is the tab's pane area minus the tab bar, the status row of a Claude Code tab and the status panel; with one pane the pane area is the window minus the docked sidebar and the docked diff. `panel_cols` is the docked sidebar: `sidebar = auto`, not hidden by the person, window at least `sidebar-min-cols` wide (DESIGN.md §13.3); it is the same for every tab, so switching tabs never resizes. In a narrow window the sidebar is shown over the terminal (Ctrl+Shift+S), which keeps its size. Ctrl+Shift+E gives the docked sidebar the keyboard (stage PI): nothing typed reaches the program.
 - Start (DESIGN.md §3.8): `start_tabs` takes back sessions of a gone window (crashed or killed) still in the daemon, then restores only saved tabs the daemon does not have, then the requested program. A tab without a folder of its own gets one from `config::tab_folder`: a window's first tab the window's starting folder; a later one the active tab's (`new-tab-folder = active`, the default; else the starting folder) or the home folder (`new-tab-folder = home`; `config::home_folder`, else the starting folder). A tab with a folder of its own (restored, a worker, a remote tab, whose session `create_remote` makes from its own spec) keeps it. The starting folder (`App::start_cwd`, read when a tab opens, so a changed `start-folder` applies to the next one): with `start-folder = home` (or `auto`, the default, when haetty was not started from a terminal: `StartFolder::at_home` with `Options.from_terminal`, read once in `main` by `started_from_terminal`: on Windows the parent's console (`AttachConsole(ATTACH_PARENT_PROCESS)`, then `FreeConsole`; a console build counts a console shared with another process), on Linux a terminal on stdin, stdout or stderr) the home folder (`%USERPROFILE%` on Windows, `$HOME` elsewhere; when it is unset or empty, as with `launch`); with `launch` the working folder the window was started in, except `%SystemRoot%`, its `System32` or `SysWOW64` (what a window started by the shell rather than a shortcut inherits), which become `%USERPROFILE%` (`config::start_folder`). A window started for one session (`HAETTY_ATTACH`, `secondary`) never writes the "last" tab set. "last" becomes "previous" before the first tab rewrites "last". Exited sessions no window shows are closed.
 - `open_saved`: tabs whose folder is gone are skipped; a conversation already running in the daemon (any window) is never resumed twice, and the daemon is asked at once, not taken from the tabs' Claude Code state, which arrives later. A shell tab saved while a proxied `claude` ran in it reopens as the shell, with `claude --resume` typed ahead into it, in claude's folder (`tabsets::shell_resume`, `haetty_cc::resume::folder_in`): a tab set saved before 2026-12-20 may name where the shell started instead. With `restore-claude` on, such a tab saves claude's folder (`Tab::learn_claude_folder`, read from the hook-reported transcript until found, at most while it is under 1 MiB), not the shell's. `without_resume` strips an earlier `--resume` from saved arguments; the session id says which.
 - New sessions: the folder is the active tab's (what its program reported by OSC 7, else where the tab started; Claude Code reports none, so a tab next to a worker opens in the worker's worktree). The environment is haetty's own, without `config::CHILD_MARKERS`, plus `config::SAVING_ENV` in saving mode; it is never stored (DESIGN.md §3.6), since the daemon may run in an older environment.
@@ -54,7 +54,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - A slow frame (over 16 ms) is logged at most every 10 s. `padding_style`: `HAETTY_DEBUG_PADDING=1` paints the padding red. `HAETTY_LOG=info` logs sizes of the GUI's heap structures (`log_memory`).
 - The window sets the Wayland `app_id` and X11 `WM_CLASS` to the desktop file's name; on Windows the small and big icons come from the executable's icon resource.
 - Diff overlay: opens for a file of the sidebar, an edit (`diff-after-edit`; never over the palette or the settings panel, never while the tab awaits permission) or an editor proposal (DESIGN.md §13.9; a new one opens the overlay unless the palette, settings panel or agent view is open, then at the next update after it closed). File lists use shape-based path helpers (`windows_shaped`, `absolute_anywhere`, `parent_anywhere`) because a remote tab's files are named by the machine that holds them.
-- Docked diff (stage DF2): with `diff-dock = auto` the diff key docks the view when `dock_width(window, sidebar, diff-split-cols)` fits: at least `DOCK_MIN_PROGRAM` (80) program columns and `diff-split-cols` panel columns; the panel takes half of what the sidebar leaves, kept between those. `dock_cols` is its width while a docked diff is open (0 otherwise, also when the window got too narrow: then the view draws as the overlay); `side_cols` = sidebar + dock is what `term_grid_for`, the pointer's program area and link hover subtract. `drop_diff` closes any diff and relayouts only if a dock was open (the diff key, a tab switch, the settings panel). Unfocused, keys, IME text and clicks go to the program; the wheel over the panel scrolls it. `focus_diff` (Ctrl+Shift+G) gives it the keyboard; `diff_keys` reads `dock_keys(focus, asking, attention)` before every key (protected area: only a read) and drops the focus when Claude Code asks; `attention_changed` drops it the moment a question arrives on the active tab; Esc in a focused dock gives the keyboard back without closing. Editor proposals wait while a dock is open. Live (stage DF3): `dock_tick` refreshes a docked panel when the tab's `patch_gen` or file count changed and every 3 s (`DOCK_EVERY`); last edit and this turn are read again only on a change, the git views are asked without waiting (`ask_tab`, answered in `dock_answer`) and replace the view only when its content changed, keeping the shown file and the scroll. Nothing is asked while no panel is docked.
+- Docked diff (stage DF2): with `diff-dock = auto` the diff key docks the view when `dock_width(window, sidebar, diff-split-cols)` fits: at least `DOCK_MIN_PROGRAM` (80) program columns and `diff-split-cols` panel columns; the panel takes half of what the sidebar leaves, kept between those. `dock_cols` is its width while a docked diff is open (0 otherwise, also when the window got too narrow: then the view draws as the overlay); `side_cols` = sidebar + dock is what the one-pane grid (`grid_for_tab`), the pointer's program area and link hover subtract; while split `dock_cols` is 0 and the diff key opens the overlay over the focused pane. `drop_diff` closes any diff and relayouts only if a dock was open (the diff key, a tab switch, the settings panel). Unfocused, keys, IME text and clicks go to the program; the wheel over the panel scrolls it. `focus_diff` (Ctrl+Shift+G) gives it the keyboard; `diff_keys` reads `dock_keys(focus, asking, attention)` before every key (protected area: only a read) and drops the focus when Claude Code asks; `attention_changed` drops it the moment a question arrives on the active tab; Esc in a focused dock gives the keyboard back without closing. Editor proposals wait while a dock is open. Live (stage DF3): `dock_tick` refreshes a docked panel when the tab's `patch_gen` or file count changed and every 3 s (`DOCK_EVERY`); last edit and this turn are read again only on a change, the git views are asked without waiting (`ask_tab`, answered in `dock_answer`) and replace the view only when its content changed, keeping the shown file and the scroll. Nothing is asked while no panel is docked.
 - `UiState`: the sidebar's window state in the `ui` file of the state directory, `key = value` (stage PH). The status panel's old keys `status-panel` and `status-panel-width` are not read; the sidebar shows by default.
 - Observe-only readers (DESIGN.md §6.1): the daemon keeps the `observable` flag; the window keeps a copy for the tab bar. `observe-new-tabs` makes new tabs observable.
 
@@ -110,6 +110,44 @@ The Fleet overlay (stage FL, design/16 §16.3): opened by the palette's "Fleet" 
 - Held keys: a key that an overlay took and closed it is not forwarded as an auto-repeat press to the program (`swallowed`, `app.rs`); this covers every overlay.
 - Enter (`fleet_go`): the open tab of the row; else this machine's detached session is attached; else a host's running session is attached through `open_saved_remote`; else the host's tab is opened (`open_remote`, an R2 tab, its login questions waiting on the tab's line). It answers and ends nothing.
 - The log has `fleet: opened`, `fleet: R row(s), W waiting` when the counts change and `fleet: closed after N read(s)`; no title, question or path.
+
+### `crates/haetty-gui/src/app_panes.rs`
+
+The window's side of two panes (stage MV1; the model is `panes.rs`; record `docs/history/2026-12-24-mv1.md`).
+- Every `Tab` has a `uid` (`new_uid`, per window); `Win.panes` holds the uids. `self.active` is the `tabs` index of
+  the focused pane's active tab (`sync_active` after every change of the panes); while the focused pane is empty
+  `focused_empty()` is true, `self.active` keeps the last tab (the sidebar shows it) and no key, IME text, paste,
+  mouse report or wheel reaches any program, and actions on the current tab (`on_current_tab`: close, paste, diff,
+  rename, detach, move to a window, messages, observe, processes, note) do nothing.
+- Geometry: `geo` places the panes in the window minus the docked sidebar (and the integrated title row while split)
+  with `Panes::place` and `pane-min-cols` (`Config::pane_min_cols`, read live); a pane has a tab row from two tabs,
+  or always when folded; with one pane the old rule (`top()`) holds. `grid_for_tab`, `grid_for_new`, `focused_body`,
+  `in_focused` (pointer cell to the focused pane's program cell) and `pane_px` (pixel offset for mouse reports; while split bounded to the focused pane on both axes, clamped to its edge while a button is held) read it.
+  `split_docks` / `split_undocked`: the sidebar undocks first (`panes::sidebar_docks`).
+- `relayout` resizes only tabs whose grid changed (`resize session … to C×R` in the debug log, one line each); tabs of
+  a folded-away pane and exited tabs keep their size. Its callers are acts of the person, a window resize, the start,
+  and a remote link coming up (only the tabs it reattaches).
+- `pane_areas` builds `ui::PaneArea`s for `recompose` (the focused pane's bar `ui::tab_bar`, the other `tab_bar_dim`,
+  `1/2` or `2/2` while folded, the pane's status row).
+- `pane_action` runs the eleven pane actions, then `focus_moved` (clears the selection, closes the diff, moves the
+  window focus report and the IDE link to the new tab), `relayout`, `save_last`. Close pane reorders `tabs` to the
+  merged pane's order. `cycle_tab` and `goto_tab` (next/previous, Ctrl+Shift+digit, Alt+digit) act in the focused pane.
+- Mouse: `pane_press` (a press in the other pane, or on a pane's tab row, only focuses or selects; the press and its
+  release (`release_eaten`) reach no program), `pane_wheel` (the pane under the pointer, its active tab, no focus
+  change; nothing while the focused pane is empty).
+- Tab sets: `pane_column` fills `SavedTab.pane`, `pane_active` marks each pane's own active tab (a split writes two
+  active rows, one pane one as before), `save_set` writes the `#layout` line. Restoring a set (`plan_start` at the
+  window's start, `plan_set` for Open saved/previous tabs into a window that is not split) installs the saved layout
+  with placeholder ids before any tab is created (`planned`); `slot_session`/`slot_row` tie the tab being created to
+  its placeholder, so `grid_for_new` gives it its pane's final size (a tab of a folded-away pane the size it gets when
+  shown), `place_tab` swaps the placeholder for the tab, and `finish_plan` drops unused placeholders (a pane left
+  empty: one pane) and relayouts, which then resizes nothing (log `panes: restoring a … split`). A tab not in the set
+  (the requested start tab, a detached session) joins the focused pane. Into a split window a set's tabs join the
+  focused pane. `adopt_last` keeps a reconnected tab's uid.
+- `request_close`, `ide_sync` and the diff's accept/reject keys do nothing while the focused pane is empty;
+  `drop_stale_selection` (app_select.rs) clears a terminal selection whose tab left the focused pane. `overlay_span`
+  is the diff overlay's columns (the focused pane while split, `ui::pane_body`), and overlay selections stay inside
+  it; `wheel_to_diff` sends the wheel to the overlay only over the focused pane while split.
 
 ### `crates/haetty-gui/src/app_procs.rs`
 
@@ -721,6 +759,30 @@ The Fleet overlay's model (stage FL, DESIGN.md §2.1, design/16 §16.3). Pure: n
 - `Row::id` is `task:ID` for a task row, else the session id, so a selection survives a task getting its session. `set_machines` drops process counts of rows that ended, are gone or sit on a machine that is not live.
 - `json`, `file_text`, `from_file` (`HEARTBEAT_MS` 30000, `FRESH_MS` 75000): `{"hosts":[{"name","host","state","as_of","protocol","workers":[{"session","task","title","state","why","cwd"}],"more"}],"waiting":[{"host","session","task","title","state"}]}`; the file form is one machine with its `as_of` in ms.
 
+### `crates/haetty-gui/src/panes.rs`
+
+The pane layout of a window (stage MV1, DESIGN §2.1 "Two panes", design/20 §20.4; record
+`docs/history/2026-12-24-mv1.md`). Pure data and functions, no window code; `app_panes.rs` holds the window's side.
+- `Panes { split: Option<Split>, panes: Vec<Pane>, focus }`: one pane (`split` None) or two (`Split::Cols` side by
+  side, `Split::Rows` one above the other). `Pane { tabs: Vec<TabId>, active }` holds the pane's tabs in order by the
+  window's own tab ids (`TabId = u64`), not by index. `Default` is one empty pane.
+- Tabs: `add` appends to the focused pane and makes it active; `add_to(pane, id)` appends without changing the active
+  tab (a restore); `remove` takes a tab out and clamps the active index the way the window's `after_removal` does (a
+  pane may become empty and stays); `select(id)` makes a tab active and focuses its pane; `select_index(pane, i)`;
+  `cycle(step)` within the focused pane.
+- Layout acts: `split_focused(split)` adds an empty pane after the one pane and focuses it (false while split);
+  `focus_dir(dir)` and `neighbour(pane, dir)` (Cols: Left → 0, Right → 1; Rows: Up → 0, Down → 1; any other
+  direction: none); `move_active(dir)` moves the focused pane's active tab to the end of the neighbour's tabs and
+  the focus follows it; `close_focused` appends the focused pane's tabs to the other pane, whose active tab stays.
+- `place(area, min_cols) -> Shown { panes: Vec<Placed { pane, rect }>, sep, folded }`: Cols gives the left pane
+  `(cols-1)/2` columns, the separator column, the rest to the right; Rows the same on rows. `fold` (Cols only, an area
+  narrower than `need_cols = 2 × min + 1`) shows only the focused pane over the whole area, `folded` true; Rows never
+  folds (`need_cols` = `min`). `sidebar_docks(window, sidebar, split, min)`: the sidebar stays docked only while the
+  window minus the sidebar still gives `need_cols`, so the sidebar undocks before the panes fold.
+- Tab sets: `layout_line()` is the `#layout` line's text (`cols=… rows=… cells=… focus=N`; None while not split);
+  `from_saved(line, &[(id, pane column)])` rebuilds it; an unknown or damaged line, or one that would leave a pane
+  empty, gives one pane with every tab in order. Restored panes have their first tab active.
+
 ### `crates/haetty-gui/src/procview.rs`
 
 The Processes overlay (stage TM, DESIGN.md §2.1, design/16 §16.5): the processes of the active tab's session, read by the daemon of its machine only while this screen is open (once a second), and one key that ends the selected one for the person. Greys only. The model holds no clock and sends nothing: the window passes the time in and does the asking.
@@ -747,6 +809,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
+- `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 
 Ignored tests that write look dumps (not compared); run with `HAETTY_LOOK_DIR=docs/look`:
 
@@ -944,7 +1007,7 @@ A tab's own name (Ctrl+Shift+R), kept per session in the state directory (`tab-n
 Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in the state directory, `tabs/<NAME>.tsv`. One line per tab in order, tab-separated:
 
 ```text
-name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts
+name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts  pane
 ```
 
 - `custom` 1: the name was given by the person. `claude_args`: the arguments a `claude` typed in a shell tab was started with, kept for resuming it (`haetty_cc::launch::kept`). `host` and `remote_session` (`remote_id`): a tab of another machine's daemon and its session there (stage R2). `ts`: the device's Tailscale address when that host was reached through the tailnet (stage TS); a reopen tries that way first. Older files lack the columns after `active`.
@@ -952,6 +1015,7 @@ name  cwd  program  args  claude_session_id  active  custom  claude_args  host  
 - Args are joined with U+001F; tabs, newlines and backslashes in fields are escaped. A `#` header line says what the file is.
 - `last` follows the open tabs; when a window starts, `rotate_last` makes `last` into `previous` and its tabs are reopened after the requested one (config `restore-tabs = false` or `--restore-tabs false` turns that off).
 - Environment variables are never stored (DESIGN.md §3.6).
+- `pane` (stage MV1): the tab's pane, 0 or 1; a split window marks the active tab of each pane, so its file has two `active` rows; a missing or bad value reads as 0. A window split in two writes a `#layout` line after the header (`panes::Panes::layout_line`): `save_with` / `load_with` / `layout_of` carry it, `rotate_last` keeps it in `previous`. Readers before MV1 skip `#` lines and read columns by index, so they open such a file as one pane with every tab.
 - `CLOSED` (`closed`) holds closed tabs for "Reopen a closed tab", newest first, at most `CLOSED_MAX`; `push_closed` replaces an older entry for the same conversation, `remove_closed` drops a reopened one.
 - `save` writes atomically (temporary file and rename); an unchanged body is not rewritten.
 - `not_live` (DESIGN.md §3.8): the saved tabs not running in the daemon. A Claude Code tab is live when a live session has its conversation id; any other tab when a live session runs the same program with the same arguments (resume requests aside) in the same folder. Each live session counts for one saved tab.
@@ -1046,6 +1110,8 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the share once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
 - `tab_share`: equal shares of 6-32 cells.
 - `tab_bar`: ` 1 name ` per tab, all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only. The `/clear` hint needs room for it and a name.
+- `tab_bar_dim` (stage MV1): the tab row of a pane without the focus: every label dim and not bold; the active tab keeps its underline (dim).
+- Panes (stage MV1): `Compose.panes: Vec<PaneArea>` and `Compose.sep`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other pane's cursor cell gets `CellFlags::HOLLOW_CURSOR`. `sep` is a `│` column or a `─` row in the dim grey (`HAETTY_UI`). The caller passes no window tab bar or status row then, except the integrated title row.
 - `Palette` modes:
   - `Rename`: the query is the active tab's new name.
   - `Closed`: closed tabs, (name, details) each.

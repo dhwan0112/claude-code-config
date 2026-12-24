@@ -1,6 +1,6 @@
 # 20. Other devices' sessions over the tailnet, panes in a window, several windows (design only)
 
-**Status: decided 2026-12-24 14:15 KST, "전부 권고대로" (all as recommended): §20.8, record [history/2026-12-24-design20-decisions.md](../history/2026-12-24-design20-decisions.md); stages in STAGES "PV". Nothing built yet.** Written 2026-12-24. The person's words, 2026-12-24 13:04 KST, relayed from another
+**Status: decided 2026-12-24 14:15 KST, "전부 권고대로" (all as recommended): §20.8, record [history/2026-12-24-design20-decisions.md](../history/2026-12-24-design20-decisions.md); stages in STAGES "PV". Built: MV1 (two panes, [record](../history/2026-12-24-mv1.md)).** Written 2026-12-24. The person's words, 2026-12-24 13:04 KST, relayed from another
 session: "내가 haetty를 윈도우에서 띄우고 같은 테일스케일 내의 다른 해티 세션들도 볼 수 있게 (인증코드로 연동? 같은 네트워크면
 바로?) 멀티세션뷰는 서브라임 텍스트 멀티뷰같이" (I start haetty on Windows and can also see the other haetty sessions on
 the same Tailscale; pairing by a code, or at once when it is the same network?; the multi-session view like Sublime

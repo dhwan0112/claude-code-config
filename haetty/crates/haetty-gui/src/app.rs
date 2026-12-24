@@ -137,6 +137,7 @@ struct TabSpec {
 }
 
 struct Tab {
+    uid: crate::panes::TabId,
     session: RemoteSession,
     snap: Option<Snapshot>,
     spec: TabSpec,
@@ -181,6 +182,7 @@ impl Tab {
         let program = spec.program.clone();
         let custom_name = spec.name.clone().filter(|_| spec.custom);
         Tab {
+            uid: 0,
             session,
             snap: None,
             spec,
@@ -352,6 +354,7 @@ impl Tab {
 
 struct PendingStart {
     previous: Vec<tabsets::SavedTab>,
+    layout: Option<String>,
     explicit: bool,
     first_hint: Option<String>,
 }
@@ -372,6 +375,8 @@ struct Win {
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
     active: usize,
+    panes: crate::panes::Panes,
+    pane_state: app_panes::PaneState,
     composed: Option<Snapshot>,
     dirty: Vec<bool>,
     full: bool,
@@ -623,6 +628,8 @@ impl App {
             saving_mode: self.opts.config.saving_mode,
             context_window: self.opts.config.context_window,
             active: 0,
+            panes: Default::default(),
+            pane_state: Default::default(),
             composed: None,
             dirty: vec![],
             full: true,
@@ -755,13 +762,17 @@ impl App {
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
         let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
-        let previous = if self.opts.config.restore_tabs && !one_session {
-            tabsets::rotate_last(&tabsets::dir()).0
+        let (previous, layout) = if self.opts.config.restore_tabs && !one_session {
+            tabsets::rotate_last(&tabsets::dir())
         } else {
-            vec![]
+            (vec![], None)
         };
-        let start =
-            PendingStart { previous, explicit: self.opts.explicit_program, first_hint: self.opts.first_hint.take() };
+        let start = PendingStart {
+            previous,
+            layout,
+            explicit: self.opts.explicit_program,
+            first_hint: self.opts.first_hint.take(),
+        };
         if ws == crate::config::WindowSystem::Wayland {
             win.pending_start = Some(start);
             win.blank_frame();
@@ -792,6 +803,7 @@ impl Win {
         let detached: Vec<SessionInfo> =
             live.iter().filter(|s| s.attached == 0 && s.state == SessionState::Running).cloned().collect();
         let missing = tabsets::not_live(&p.previous, &live);
+        self.plan_start(&p.previous, p.layout.as_deref(), &live, &detached);
         if p.explicit || (detached.is_empty() && missing.is_empty()) {
             self.open_tab(None)?;
         }
@@ -807,7 +819,9 @@ impl Win {
             self.open_tab(None)?;
         }
         if back + reopened > 0 {
-            self.select(0);
+            if !self.planned_now() {
+                self.select(0);
+            }
             let mut parts = vec![];
             if back > 0 {
                 parts.push(format!("reattached {back} running session(s)"));
@@ -817,6 +831,7 @@ impl Win {
             }
             self.show_hint(parts.join(", "));
         }
+        self.finish_plan();
         if let Some(h) = p.first_hint.take() {
             self.show_hint(h);
         }
@@ -874,27 +889,30 @@ impl Win {
     }
 
     fn top(&self) -> u16 {
+        if self.panes.is_split() {
+            return u16::from(self.integrated);
+        }
         u16::from(self.integrated || self.tabs.len() >= 2)
     }
 
     fn panel_cols(&self) -> u16 {
-        crate::sidebar::docked_cols(
+        self.split_docks(crate::sidebar::docked_cols(
             self.grid.cols,
             self.cfg.sidebar_auto,
             self.cfg.sidebar_min_cols,
             self.panel_width,
             self.sidebar_shown,
-        )
+        ))
     }
 
     fn sidebar_wide(&self) -> bool {
-        crate::sidebar::docked_cols(
+        self.split_docks(crate::sidebar::docked_cols(
             self.grid.cols,
             self.cfg.sidebar_auto,
             self.cfg.sidebar_min_cols,
             self.panel_width,
             true,
-        ) > 0
+        )) > 0
     }
 
     fn sidebar_narrow(&self) -> bool {
@@ -904,7 +922,7 @@ impl Win {
             self.cfg.sidebar_min_cols,
             self.panel_width,
             self.sidebar_shown,
-        )
+        ) || self.split_undocked()
     }
 
     pub(super) fn dock_tick(&mut self, now: Instant) -> Option<Instant> {
@@ -989,7 +1007,7 @@ impl Win {
     }
 
     pub(super) fn dock_cols(&self) -> u16 {
-        if self.diff.is_none() || !self.diff_docked {
+        if self.diff.is_none() || !self.diff_docked || self.panes.is_split() {
             return 0;
         }
         dock_width(self.grid.cols, self.panel_cols(), self.cfg.diff_split_cols as u16).unwrap_or(0)
@@ -1056,16 +1074,11 @@ impl Win {
     }
 
     fn status_rows(&self) -> u16 {
-        u16::from(self.tabs.get(self.active).is_some_and(|t| t.integrated) && self.panel_cols() == 0)
-    }
-
-    fn term_grid_for(&self, integrated: bool, tabs: usize) -> GridSize {
-        let mut g = self.grid;
-        let top = u16::from(self.integrated || tabs >= 2);
-        let status = u16::from(integrated && self.panel_cols() == 0);
-        g.rows = g.rows.saturating_sub(top + status).max(1);
-        g.cols = g.cols.saturating_sub(self.side_cols()).max(1);
-        g
+        u16::from(
+            !self.panes.is_split()
+                && self.tabs.get(self.active).is_some_and(|t| t.integrated)
+                && self.panel_cols() == 0,
+        )
     }
 
     fn tab(&self) -> &Tab {
@@ -1160,6 +1173,7 @@ impl Win {
 
     fn reattach(&mut self, s: &SessionInfo) -> Result<(), String> {
         let own = crate::tabnames::load().remove(&s.id);
+        self.slot_session(&s.id);
         let spec = TabSpec {
             program: s.program.clone(),
             args: s.args.iter().filter(|a| !tasks::is_prompt_arg(a)).cloned().collect(),
@@ -1170,9 +1184,11 @@ impl Win {
             plain: false,
         };
         let integrated = self.is_integrated(&s.program);
-        let size = self.term_grid_for(integrated, self.tabs.len() + 1);
+        let size = self.grid_for_new(integrated);
         log::info!("reattaching session {} ({})", s.id, s.program);
-        self.add_tab(s.id.clone(), spec, size, integrated)?;
+        let added = self.add_tab(s.id.clone(), spec, size, integrated);
+        self.clear_slot();
+        added?;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == s.id) {
             t.observable = s.observable;
             t.console_host = s.system_console_host();
@@ -1230,7 +1246,8 @@ impl Win {
     fn open_saved(&mut self, set: &[SavedTab]) -> usize {
         let live = self.client.list_sessions().unwrap_or_default();
         let mut n = 0;
-        for t in set {
+        for (j, t) in set.iter().enumerate() {
+            self.slot_row(j);
             if !t.host.is_empty() {
                 n += usize::from(self.open_saved_remote(t));
                 continue;
@@ -1303,6 +1320,7 @@ impl Win {
                 Err(e) => log::warn!("tab set: {:?}: {e}", t.name),
             }
         }
+        self.clear_slot();
         n
     }
 
@@ -1328,7 +1346,7 @@ impl Win {
             program: t.spec.program.clone(),
             args: haetty_cc::resume::without_resume(&t.spec.args),
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
-            active: i == self.active,
+            active: self.pane_active(i),
             custom: t.custom_name.is_some(),
             claude_args: t.claude.as_ref().filter(|c| c.via_proxy).map(|c| c.launch_args.0.clone()).unwrap_or_default(),
             host: t.remote.as_ref().map(|r| r.host.clone()).unwrap_or_default(),
@@ -1341,7 +1359,7 @@ impl Win {
                 .and_then(|l| l.ts.as_ref())
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
-            pane: 0,
+            pane: self.pane_column(i),
         }
     }
 
@@ -1349,7 +1367,7 @@ impl Win {
         if self.shutting_down || self.daemon_lost || self.secondary {
             return;
         }
-        if let Err(e) = tabsets::save(&tabsets::dir(), "last", &self.saved_tabs()) {
+        if let Err(e) = self.save_set("last", &self.saved_tabs()) {
             log::warn!("tab set last: {e}");
         }
     }
@@ -1380,7 +1398,7 @@ impl Win {
         )
         .map(|p| osc7_path(&p));
         let integrated = !spec.plain && self.is_integrated(&spec.program);
-        let size = self.term_grid_for(integrated, self.tabs.len() + 1);
+        let size = self.grid_for_new(integrated);
         let create = CreateSpec {
             program: spec.program.clone(),
             args: spec.args.iter().chain(&spec.once).cloned().collect(),
@@ -1447,8 +1465,10 @@ impl Win {
             t.session.handle.focus(false);
         }
         let mut tab = Tab::new(session, spec, size, integrated, remote);
+        tab.uid = self.new_uid();
         tab.task = tab.task_in(&self.tasks);
         tab.refresh_git();
+        self.place_tab(tab.uid);
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         if self.focused {
@@ -1459,26 +1479,12 @@ impl Win {
         Ok(())
     }
 
-    fn relayout(&mut self) {
-        let n = self.tabs.len();
-        let grids: Vec<GridSize> = self.tabs.iter().map(|t| self.term_grid_for(t.integrated, n)).collect();
-        for (t, g) in self.tabs.iter_mut().zip(grids) {
-            if t.size != g && t.exited.is_none() {
-                log::debug!("resize session {} to {}x{}", t.session.id, g.cols, g.rows);
-                t.session.handle.resize(g);
-                t.size = g;
-            }
-        }
-        self.full = true;
-        self.ime_at = None;
-        self.recompose();
-    }
-
     fn select(&mut self, i: usize) {
-        if i >= self.tabs.len() || i == self.active {
+        if i >= self.tabs.len() || (i == self.active && !self.focused_empty()) {
             return;
         }
         self.tab().session.handle.focus(false);
+        self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
         if self.focused {
@@ -1491,7 +1497,11 @@ impl Win {
         self.full = true;
         self.ime_at = None;
         self.update_title();
-        self.recompose();
+        if self.panes.is_split() {
+            self.relayout();
+        } else {
+            self.recompose();
+        }
         self.save_last();
     }
 
@@ -1512,6 +1522,7 @@ impl Win {
             None => log::warn!("tab {}: its host is not connected; the remote session keeps running there", i + 1),
         }
         let t = self.tabs.remove(i);
+        self.panes.remove(t.uid);
         if self.tabs.is_empty() {
             self.quit = Some(t.exited.flatten().map_or(0, |c| c as i32));
             self.save_last();
@@ -1524,7 +1535,9 @@ impl Win {
         if self.active >= self.tabs.len() || self.active > i {
             self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
         }
-        if self.focused {
+        self.sync_active();
+        self.drop_stale_selection();
+        if self.focused && !self.focused_empty() {
             self.handle().focus(true);
         }
         self.drop_diff();
@@ -1677,6 +1690,7 @@ impl Win {
         }
         let sid = self.tabs[i].session.id.clone();
         let t = self.tabs.remove(i);
+        self.panes.remove(t.uid);
         if let Err(e) = self.client.detach(&t.session.id) {
             log::warn!("detach session {}: {e}", t.session.id);
         }
@@ -1704,6 +1718,7 @@ impl Win {
             return;
         }
         let t = self.tabs.remove(i);
+        self.panes.remove(t.uid);
         if let Err(e) = self.client.detach(&t.session.id) {
             log::warn!("detach session {}: {e}", t.session.id);
         }
@@ -1739,6 +1754,9 @@ impl Win {
     }
 
     fn diff_cols(&self) -> usize {
+        if let Some(b) = self.split_body() {
+            return b.cols as usize;
+        }
         if self.dock_open() {
             return self.dock_cols() as usize;
         }
@@ -1746,6 +1764,9 @@ impl Win {
     }
 
     fn diff_rows(&self) -> usize {
+        if let Some(b) = self.split_body() {
+            return b.rows as usize;
+        }
         self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize
     }
 
@@ -1789,6 +1810,9 @@ impl Win {
     }
 
     fn ide_sync(&mut self) {
+        if self.focused_empty() {
+            return;
+        }
         let p = self.tab().session.handle.ide();
         let shown = self.diff.as_ref().and_then(diffview::DiffView::proposal_id);
         if shown.is_some() && shown != p.as_ref().map(|p| p.id) {
@@ -1938,6 +1962,9 @@ impl Win {
     }
 
     fn request_close(&mut self, via: CloseVia) {
+        if self.focused_empty() {
+            return;
+        }
         let id = self.tab().session.id.clone();
         let running = self.tab().exited.is_none();
         let confirmed = close_confirmed(self.pending_close.as_ref(), &id, Instant::now());
@@ -1959,6 +1986,9 @@ impl Win {
 
     fn run(&mut self, a: Action, origin: Origin) {
         log::debug!("action {}", a.name());
+        if self.focused_empty() && app_panes::on_current_tab(a) {
+            return;
+        }
         match a {
             Action::NewTab => {
                 if let Err(e) = self.open_tab(None) {
@@ -1967,9 +1997,9 @@ impl Win {
                 }
             }
             Action::CloseTab => self.request_close(CloseVia::Key),
-            Action::NextTab => self.select((self.active + 1) % self.tabs.len()),
-            Action::PreviousTab => self.select((self.active + self.tabs.len() - 1) % self.tabs.len()),
-            Action::GotoTab(n) => self.select(n as usize - 1),
+            Action::NextTab => self.cycle_tab(1),
+            Action::PreviousTab => self.cycle_tab(-1),
+            Action::GotoTab(n) => self.goto_tab(n),
             Action::OpenProfile(n) => self.open_profile(n),
             Action::CommandPalette => {
                 self.palette = Some(Palette::default());
@@ -2158,15 +2188,17 @@ impl Win {
             }
             Action::SaveTabs => {
                 let tabs = self.saved_tabs();
-                match tabsets::save(&tabsets::dir(), "saved", &tabs) {
+                match self.save_set("saved", &tabs) {
                     Ok(()) => self.show_hint(format!("{} tab(s) saved as \"saved\"", tabs.len())),
                     Err(e) => self.show_hint(format!("saving tabs failed: {e}")),
                 }
             }
             Action::OpenSavedTabs | Action::OpenPreviousTabs => {
                 let name = if a == Action::OpenSavedTabs { "saved" } else { "previous" };
-                let set = tabsets::load(&tabsets::dir(), name).unwrap_or_default();
+                let (set, layout) = tabsets::load_with(&tabsets::dir(), name);
+                self.plan_set(&set, layout.as_deref());
                 let n = self.open_saved(&set);
+                self.finish_plan();
                 self.show_hint(format!("{n} tab(s) of \"{name}\" opened"));
             }
         }
@@ -2216,7 +2248,7 @@ impl Win {
             self.window.set_cursor(edge.map_or(winit::window::CursorIcon::Default, |d| d.into()));
         }
         let hover = match self.title_col().filter(|_| edge.is_none()) {
-            Some(c) => match titlebar::hit(&self.title_layout(), c, self.tabs.len()) {
+            Some(c) => match titlebar::hit(&self.title_layout(), c, self.title_tabs()) {
                 titlebar::Hit::Button(b) => Some(b),
                 _ => None,
             },
@@ -2237,7 +2269,7 @@ impl Win {
             }
         }
         let Some(col) = self.title_col() else { return false };
-        match titlebar::hit(&self.title_layout(), col, self.tabs.len()) {
+        match titlebar::hit(&self.title_layout(), col, self.title_tabs()) {
             titlebar::Hit::Tab(i) => self.select(i),
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
@@ -2281,7 +2313,7 @@ impl Win {
 
     fn title_release(&mut self) -> bool {
         let Some(b) = self.pressed_button.take() else { return false };
-        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.tabs.len()));
+        let still = self.title_col().map(|c| titlebar::hit(&self.title_layout(), c, self.title_tabs()));
         if still != Some(titlebar::Hit::Button(b)) {
             return false;
         }
@@ -2364,7 +2396,7 @@ impl Win {
             }
             self.update_link_hover();
             self.recompose();
-        } else if title_changed && self.tabs.len() >= 2 {
+        } else if (title_changed && self.tabs.len() >= 2) || self.pane_shows(i) {
             self.recompose();
         }
         if title_changed {
@@ -2453,6 +2485,7 @@ impl Win {
             let views: Vec<TabView> = names
                 .iter()
                 .zip(&self.tabs)
+                .filter(|_| !self.panes.is_split())
                 .map(|(n, t)| TabView {
                     name: n,
                     exited: t.exited.is_some(),
@@ -2475,7 +2508,7 @@ impl Win {
         let tab = self.tab();
         let diff_key = self.keys.chord_for(Action::DiffView).map(|c| c.to_string()).unwrap_or_default();
         let docked = self.panel_cols() as usize;
-        let status = (tab.integrated && docked == 0).then(|| {
+        let status = (tab.integrated && docked == 0 && !self.panes.is_split()).then(|| {
             let gear = gear_at.is_some();
             let narrow = self.sidebar_narrow();
             ui::status_row_gear(
@@ -2529,6 +2562,7 @@ impl Win {
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
+        let (pane_areas, sep) = self.pane_areas(g, &names, &empty, gear_at, &diff_key);
         let mut next = Compose {
             dock: self.dock_cols() as usize,
             screen,
@@ -2554,6 +2588,8 @@ impl Win {
                 text: self.gear,
                 hover: self.gear_hover || self.update_pending(),
             }),
+            panes: pane_areas,
+            sep,
         }
         .build();
         self.inline_paint(&mut next);
@@ -2586,11 +2622,11 @@ impl Win {
             return None;
         }
         let snap = self.tab().snap.as_ref()?;
-        let (col, row) = self.layout.cell_at(self.origin(), self.mouse.x, self.mouse.y, self.grid);
-        let row = row.checked_sub(self.top())?;
+        let (col, row) = self.pointer();
         if col >= self.grid.cols.saturating_sub(self.side_cols().max(self.overlay_cols())) || self.over_terminal() {
             return None;
         }
+        let (col, row) = self.in_focused(col, row)?;
         snap.cell(col, row)?.link.clone()
     }
 
@@ -2641,16 +2677,11 @@ impl Win {
         self.tab().snap.as_ref().is_some_and(|s| s.modes.mouse_tracking)
             && self.palette.is_none()
             && self.settings_panel.is_none()
-    }
-
-    fn tab_px(&self) -> Option<(f32, f32)> {
-        let (x, y) = self.layout.grid_px(self.origin(), self.mouse.x, self.mouse.y);
-        let y = y - (self.top() as u32 * self.layout.cell.height) as f32;
-        (y >= 0.0).then_some((x, y))
+            && !self.focused_empty()
     }
 
     fn mouse_event(&self, action: MouseAction, button: Option<MouseButton>) {
-        let Some((x, y)) = self.tab_px() else { return };
+        let Some((x, y)) = self.pane_px() else { return };
         let mut m = MouseInput::at_pixel(action, button, x, y);
         m.mods = input::mods(self.mods);
         m.any_pressed = !self.held.is_empty();
@@ -2742,6 +2773,7 @@ impl Win {
             }
             if !chord.alt
                 && !chord.sup
+                && !self.focused_empty()
                 && !self.over_terminal()
                 && !self.sidebar_keys()
                 && self.remote_key(&chord.key, ev.text.as_deref(), chord.ctrl)
@@ -2752,7 +2784,13 @@ impl Win {
                 return;
             }
             let plain = !(chord.ctrl || chord.alt || chord.shift || chord.sup);
-            if plain && chord.key == "enter" && self.tab().dropped() && !self.over_terminal() && !self.sidebar_keys() {
+            if plain
+                && chord.key == "enter"
+                && !self.focused_empty()
+                && self.tab().dropped()
+                && !self.over_terminal()
+                && !self.sidebar_keys()
+            {
                 if let Some(c) = code {
                     self.swallowed.insert(c);
                 }
@@ -2798,7 +2836,7 @@ impl Win {
                             self.drop_diff();
                             self.full = true;
                         }
-                        Some(k @ (diffview::Key::Accept | diffview::Key::Reject)) => {
+                        Some(k @ (diffview::Key::Accept | diffview::Key::Reject)) if !self.focused_empty() => {
                             if let Some(id) = self.diff.take().and_then(|d| d.proposal_id()) {
                                 self.tab().session.handle.ide_answer(Origin::Human, id, k == diffview::Key::Accept);
                             }
@@ -2841,7 +2879,7 @@ impl Win {
             }
             return;
         }
-        if self.palette.is_some() || self.tab().exited.is_some() || self.over_terminal() {
+        if self.palette.is_some() || self.tab().exited.is_some() || self.over_terminal() || self.focused_empty() {
             return;
         }
         let unshifted = match ev.key_without_modifiers() {
@@ -3095,7 +3133,7 @@ impl Win {
                     p.selected = 0;
                     self.recompose();
                 } else if self.git_text(&text) || self.diff_keys() || self.sidebar_keys() {
-                } else if !text.is_empty() && self.tab().exited.is_none() {
+                } else if !text.is_empty() && self.tab().exited.is_none() && !self.focused_empty() {
                     self.handle().key(Origin::Human, KeyInput::press(Key::Unidentified).with_text(text));
                 }
             }
@@ -3525,6 +3563,7 @@ impl ApplicationHandler<UserEvent> for App {
                 let Some(b) = input::mouse_button(button) else { return };
                 let action = match state {
                     ElementState::Pressed => {
+                        win.forget_eaten();
                         if b == MouseButton::Left && win.title_press() {
                             return;
                         }
@@ -3551,6 +3590,9 @@ impl ApplicationHandler<UserEvent> for App {
                             win.full = true;
                             win.recompose();
                         }
+                        if win.pane_press(b) {
+                            return;
+                        }
                         if b == MouseButton::Left && win.mods.control_key() && win.link_click() {
                             win.link_press = true;
                             return;
@@ -3571,6 +3613,9 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     ElementState::Released => {
                         use crate::mouse_route::{release, Armed, Release};
+                        if win.release_eaten(b) {
+                            return;
+                        }
                         let armed = Armed {
                             title_button: win.pressed_button.is_some(),
                             link: win.link_press,
@@ -3618,13 +3663,14 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::MouseWheel { delta, .. } => {
                 let n = win.wheel.notches(delta, win.layout.cell.height);
                 if n != 0 {
-                    let (col, row) = win.layout.cell_at(win.origin(), win.mouse.x, win.mouse.y, win.grid);
-                    let Some(row) = row.checked_sub(win.top()) else { return };
+                    if win.pointer().1 < win.top() {
+                        return;
+                    }
                     if win.settings_panel.is_some() {
                         win.settings_wheel(n);
                         return;
                     }
-                    if win.diff.is_some() && (!win.dock_open() || win.dock_hit()) {
+                    if win.wheel_to_diff() {
                         let page = win.diff_rows();
                         let (cols, pref, split) = (win.diff_cols(), win.diff_pref(), win.cfg.diff_split_cols);
                         if let Some(d) = win.diff.as_mut() {
@@ -3637,15 +3683,18 @@ impl ApplicationHandler<UserEvent> for App {
                         win.recompose();
                         return;
                     }
-                    let lines = input::wheel_lines(n, win.mouse_tracking());
-                    log::debug!("wheel {delta:?} -> {n} notches, {lines} lines at {col},{row}");
-                    win.handle().wheel(Origin::Human, lines, col, row, input::mods(win.mods));
+                    win.pane_wheel(n, delta);
                 }
             }
             WindowEvent::Focused(f) => {
                 log::debug!("focused {f}");
                 win.focused = f;
-                win.handle().focus(f);
+                if !f {
+                    win.forget_eaten();
+                }
+                if !win.focused_empty() {
+                    win.handle().focus(f);
+                }
                 if f {
                     win.seen();
                     win.reload_config(false);
