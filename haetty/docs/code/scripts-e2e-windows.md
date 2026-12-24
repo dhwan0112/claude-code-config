@@ -706,3 +706,26 @@ Quiet mode (`lib.ps1`): with `HAETTY_E2E_QUIET=1`, `Start-Gui` and `kit.ps1`'s `
 desktop `haetty-e2e-quiet-PID` (`QuietDesk`, `Start-Quiet`), `Require-Idle` does not wait for an idle desktop, and
 `Keys`, `Move-To` (so `Click-At`, `Palette`) stop the script as aborted: only scripts that send no input run that
 way. A window on another desktop has no `MainWindowHandle` for this process, so the quiet path waits 3 s instead.
+
+### `scripts/e2e/windows/panes.ps1`
+
+Two panes on Windows without any input (Linux `panes.sh`; stage MV1; record `docs/history/2026-12-25-windows-mv1.md`).
+Every window opens on the desktop `haetty-e2e-quiet-PID` (`HAETTY_E2E_QUIET=1`, `lib.ps1`), so it runs while the PC is
+in use. No key or pointer input is sent, so the cases of `panes.sh` that need keys (split, move, close, focus by key or
+click, typing) are not here; the layout comes from a written tab set (`#layout` line, the twelfth column) instead.
+
+```text
+$env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File panes.ps1 -Exe C:\...\haetty.exe
+```
+
+- Each tab is `cmd.exe /d /k rem & rem MARK` in a folder of its own named MARK; a tab is found in `status --json` by
+  that folder (the status has no arguments).
+- Cases: one pane's grid at `--cols 200 --rows 30`; (A) a side-by-side set of three tabs and one restores at the
+  panes' grids (columns split with one separator, the left pane's tab row), with no `resize session` line from the
+  start, the log `panes: restoring a Some(Cols) split, focus 2` and the set written again with its layout line and
+  pane column; (B) a tab whose program exits: no resize line; (C) a permission question reported (`haetty hook`) for
+  the unfocused pane's tab is `Ask` and changes no layout; (D) GUI idle CPU with two panes under 3 % over 10 s;
+  (E) a set one above the other; (F) the side-by-side set in a window of 140 columns restores folded, both tabs at the
+  full-width size, no resize line.
+- On a failed resize count it prints `DIAG` with the start-up lines (window size asked, `resize … px`, `panes:`, the
+  tabs' grids), the run folder written as `<run>`.
