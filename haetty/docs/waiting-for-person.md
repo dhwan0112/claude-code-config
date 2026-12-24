@@ -164,3 +164,96 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
+43. **The orchestration layer: change design/16 §16.4's "no queue"** (2026-12-25, stage OQ0,
+   `design/22-orchestration-layer.md` §22.11).
+   - Needed: approval of the scope change. design/16:165 ("not a scheduler"), 16:192-195 ("no queue", "no retry",
+     "nothing starts in the background"), RULES #168, CONNECT.md:36 and :63 and help.rs:154 say there is no queue.
+     Recommended: "a queue exists, as a separate layer the person turns on; still no automatic retry (requeue is
+     explicit), a running task is never moved, nothing starts unless a runner the person can see runs". design/06
+     §8's "one task → one worker" stays true (an item becomes one task with one worker).
+   - Follows: (a) yes: the texts of §22.11 change together in one commit and OQ1 (`haetty orch` over the store)
+     starts. (b) no: `crates/haetty-orch` stays unused and the coordinating session keeps spreading work with
+     `task new`.
+44. **Where the queue's runner runs, and how it wakes** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
+   §22.7.1, §22.7.2).
+   - Needed: the runner's placement. Recommended: (B) `haetty orch run`, a client process in a tab the person sees;
+     the workers it starts are observable, so its Observe follow wakes it (an Observe reader sees only observable
+     sessions' events, daemon lib.rs:606-608; `observe-workers` is off by default); CLI writers poke it; it sets a
+     timer only for a start grace or the per-hour window. Other options: (A) inside the daemon, (C) a daemon feature
+     later.
+   - Follows: (a) B: OQ2 as in §22.7, no protocol change for local work; the runner's workers are readable by plain
+     `haetty mcp`. (b) B with workers not observable: the runner reads the session list once a second, a polling
+     loop against design/01:25. (c) A or C: a daemon that stays up, git in the daemon, a protocol bump; design/22 is
+     rewritten for it.
+45. **Starting workers without the person's command for each task** (2026-12-25, stage OQ0,
+   `design/22-orchestration-layer.md` §22.5).
+   - Needed: whether the runner may start an item's worker at once. Recommended: yes for items added at grade plan
+     (the CLI in a local haetty tab), within the limits the person set in the config; items added at grade propose
+     (MCP) always start held. The pure rule that propose adds only held items is built as recommended.
+   - Follows: (a) yes: OQ2's runner starts plan items at once, and design/14:547-549 gains the queue's runner. (b)
+     held for every grade: each item waits for the person's click. (c) no: OQ2 is not built.
+46. **The queue's default limits** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.6.1).
+   - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
+     2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
+     `orch-resource.NAME` (OQ1).
+   - Follows: (a) yes: nothing changes. (b) other numbers: only the defaults and the config table change.
+47. **`accept = auto` by default for items a plan adds** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
+   §22.3.1).
+   - Needed: whether a `verified` report with evidence counts as done for dependencies. Recommended: auto for plan
+     items, review for propose items; `haetty merge` stays a separate command. Built as recommended in OQ0's model:
+     `Spec::new` defaults to auto; `queue::check` refuses a propose add without accept review.
+   - Follows: (a) yes: nothing changes. (b) review by default: every item stops at `needs_review` until the person
+     accepts it, and its dependents wait.
+48. **The grade of each client** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.5, §22.4.5).
+   - Needed: who acts at which grade. Recommended: `haetty mcp --orch NAME` at grade propose, plan only with the
+     config `mcp-orch.NAME = plan`; the CLI inside a Claude Code session (`CLAUDECODE` set) at grade plan; the CLI
+     without it at grade person (a cooperative mark, like the roles). The grade rules themselves are built as
+     recommended in OQ0's `queue::check`: propose may add held, reviewed items, cancel its own unstarted items, pause,
+     and resume a brake set at grade propose (the MCP adapter offers no resume tool); plan may also resume a brake of
+     grade plan or lower.
+   - Follows: (a) yes: OQ5 adds `orch_list`, `orch_decisions`, `orch_wait`, `orch_add`, `orch_pause` and a second named
+     exception to the read-only test (mcp.rs:719-737). (b) no MCP writing: only the three reading tools. (c) no person
+     grade on the CLI: accepting a review item and releasing the person's brake wait for OQ6's GUI.
+49. **Where orchestrator events are written and who reads them** (2026-12-25, stage OQ0,
+   `design/22-orchestration-layer.md` §22.4.4).
+   - Needed: the place and the readers. Recommended: `<state>/orch/events.log`, the daemon log's line format with its
+     own `seq`, read by `haetty orch events [--follow]` at Control level; Observe readers get only `orch list`
+     (derived), not raw events. The fields are derived only (built as recommended in OQ0's `events.rs`).
+   - Follows: (a) yes: OQ3 needs no protocol change. (b) the daemon's `events.log`: a new client message (no
+     `ClientMsg` appends an event today), a protocol bump, and a rule for sessionless events and Observe readers.
+50. **The decisions list feeding Fleet's "Waiting for you"** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
+   §22.4.3).
+   - Needed: whether Fleet's line counts the queue's decisions. Recommended: yes, for orchestrated items; waiting item
+     3's rule stays for other tabs.
+   - Follows: (a) yes: OQ3 changes Fleet's count and its test. (b) no: `haetty orch decisions` stays a command of its
+     own.
+51. **A person-only "close all orchestrated workers"** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
+   §22.6.4).
+   - Needed: whether and when. Recommended: later, as a GUI action only, not in OQ1 to OQ5; the brake already stops
+     every new start.
+   - Follows: (a) later: the person closes tabs one by one meanwhile. (b) now: a GUI action with its frame, a DESIGN §2
+     change.
+52. **The `<state>/orch/` folder and the link between an item and its task** (2026-12-25, stage OQ0,
+   `design/22-orchestration-layer.md` §22.7.3, §22.7.4).
+   - Needed: where the queue lives and how a start is linked to its task record. Recommended: `<state>/orch/`
+     (`queue.json`, `journal`, `lock`, `runner.lock`), and the link in a side file `tasks/tN.orch` written after
+     `tasks::create` and before the worker session. The first proposal, a key `orch=` in `tasks/tN.task`, is dropped
+     when `tasks::save` rewrites the record (tasks.rs:101), which `coord::make` does for a caller with a parent
+     session (coord.rs:363-366).
+   - Follows: (a) the side file: no wire type changes; OQ2 writes it. (b) a field `orch` in `Task`: it survives every
+     rewrite, but `Task` is a wire type (`Answer::Tasks`), so a protocol bump.
+53. **The queue on screen: the Workers section, or a panel of design/21** (2026-12-25, stage OQ0,
+   `design/22-orchestration-layer.md` §22.9).
+   - Needed: where item states are shown. Recommended: the Workers section and Fleet first; a panel `Kind::Queue`
+     (reusing `workflow::tree`) only after stage LY's panel (`panelview::Kind` on `haetty/layout`) is on main.
+     design/21's Workflow view keeps "no fourth source".
+   - Follows: (a) Workers first: OQ6 changes the Workers lines only. (b) a panel now: design/21's view list and its "no
+     fourth source" text change on that branch.
+54. **The commit method of stage OQ0** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.13, §22.15
+   Q12).
+   - Needed: whether OQ0's crate may be committed with a plain `git commit` with the hooks on (the crate's tests and
+     clippy run by hand first) instead of `tools/stage/c.sh`, a departure from RULES #113. `c.sh` runs the whole
+     workspace suite when `Cargo.toml` changes (c.sh:27), beyond RULES #27's "the tests of what it changes".
+     Recommended, and used meanwhile: the plain commit.
+   - Follows: (a) yes: later stages that only add a crate may do the same, and RULES #113 gains that exception. (b)
+     no: the next commit goes through `c.sh` and pays the whole-workspace run; OQ0's commit stays as made.
