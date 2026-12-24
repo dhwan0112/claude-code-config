@@ -75,6 +75,7 @@ mod tailnetcli;
 mod tasks;
 mod titlebar;
 mod tokens;
+mod tsfind;
 mod tsway;
 mod ui;
 mod updatecli;

@@ -100,7 +100,7 @@ impl Win {
 
     pub(super) fn resume_remote(&mut self, host: &str, cwd: &str, id: &str, fork: bool) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
-        if !set.daemon {
+        if !set.daemon && !self.fleet_shown(host) {
             return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
         }
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
@@ -399,7 +399,9 @@ impl Win {
             log::warn!("remote {}: no answer for {} s", crate::hosts::short(&h), bridges::SILENT.as_secs());
             self.link_lost(&h);
         }
-        let used: Vec<String> = self.tabs.iter().filter_map(|t| t.remote.as_ref()).map(|r| r.host.clone()).collect();
+        let mut used: Vec<String> =
+            self.tabs.iter().filter_map(|t| t.remote.as_ref()).map(|r| r.host.clone()).collect();
+        used.extend(self.found_keeps());
         let before = self.links.len();
         self.links.retain(|l| used.contains(&l.host));
         if self.links.len() != before {

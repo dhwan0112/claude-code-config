@@ -335,6 +335,10 @@ pub fn waiting(machines: &[Machine]) -> Vec<(usize, usize)> {
 }
 
 pub fn json(machines: &[Machine]) -> String {
+    json_with(machines, None)
+}
+
+pub fn json_with(machines: &[Machine], unreached: Option<&str>) -> String {
     let hosts: Vec<String> = machines
         .iter()
         .map(|m| {
@@ -369,7 +373,8 @@ pub fn json(machines: &[Machine]) -> String {
             )
         })
         .collect();
-    format!(r#"{{"hosts":[{}],"waiting":[{}]}}"#, hosts.join(","), waits.join(","))
+    let extra = unreached.map(|u| format!(r#","tailnet_unreached":{u}"#)).unwrap_or_default();
+    format!(r#"{{"hosts":[{}],"waiting":[{}]{extra}}}"#, hosts.join(","), waits.join(","))
 }
 
 pub fn file_text(m: &Machine, at: u64, connected: bool) -> String {
