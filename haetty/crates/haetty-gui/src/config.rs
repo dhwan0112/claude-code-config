@@ -140,6 +140,7 @@ pub struct Config {
     pub inline_split: bool,
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
+    pub tailnet_discover: bool,
 }
 
 impl Default for Config {
@@ -209,6 +210,7 @@ impl Default for Config {
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
+            tailnet_discover: false,
         }
     }
 }
@@ -992,6 +994,18 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "tailnet-discover",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on: while the Fleet screen or the session browser is open (and again on `r` in Fleet, `R` in the browser), this window asks the devices of your own Tailscale user that are online and carry no tag, one connection each (at most 8 at a time, never ssh, never another user's device), whether they run haetty, and shows the ones that answer as machines with their sessions. Nothing is asked in the background or while neither screen is open. A device that refuses or does not answer is remembered with its reason and shown only by `haetty fleet --json` (file only)",
+        line: "Whether Fleet and the session browser look for your own devices that run haetty.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "mcp-task-repos",
         kind: Kind::Text { empty_ok: true },
         default: "",
@@ -1636,6 +1650,7 @@ impl Config {
                 }
             }
             "tailnet-port" => self.tailnet.port = int() as u16,
+            "tailnet-discover" => self.tailnet_discover = text() == "on",
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
             "notifications" => self.notifications = flag(),
             "window-padding-balance" => self.padding_balance = flag(),
@@ -1802,6 +1817,7 @@ impl Config {
             }
             .into(),
             "tailnet-port" => self.tailnet.port.to_string(),
+            "tailnet-discover" => (if self.tailnet_discover { "on" } else { "off" }).into(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
             "notifications" => b(self.notifications),
             "observe-new-tabs" => b(self.observe_new_tabs),
@@ -2468,6 +2484,7 @@ mod tests {
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
+            tailnet_discover: false,
         };
         assert_eq!(Config::default(), defaults);
         let read = |text: &str| {
@@ -2779,6 +2796,23 @@ mod tests {
             assert_eq!(c.tailnet, haetty_daemon::tailnet::Settings::default(), "{bad}");
         }
         assert!(!is_cli_key("tailnet-listen") && !is_cli_key("tailnet-allow"), "file only");
+    }
+
+    #[test]
+    fn tailnet_discover_is_off_by_default_file_only_and_reads_back_as_written() {
+        assert!(!Config::default().tailnet_discover);
+        assert_eq!(Config::default().value("tailnet-discover").unwrap(), "off");
+        let mut c = Config::default();
+        let bad = c.apply_file("tailnet-discover = on\n", &mut crate::keymap::Keymap::default());
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(c.tailnet_discover);
+        assert_eq!(c.value("tailnet-discover").unwrap(), "on");
+        let mut c = Config::default();
+        let msgs = c.apply_file("tailnet-discover = yes", &mut crate::keymap::Keymap::default());
+        assert_eq!(msgs.len(), 1);
+        assert!(!c.tailnet_discover);
+        assert!(!is_cli_key("tailnet-discover"), "file only");
+        assert_eq!(Setting::find("tailnet-discover").map(|s| (s.panel, s.cli)), Some((false, false)));
     }
 
     #[test]
