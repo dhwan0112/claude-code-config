@@ -1,7 +1,9 @@
-# 21. The window layout: a git strip, the chat, and a split sidebar with a free panel (design only)
+# 21. The window layout: a git strip, the chat, and a split sidebar with a free panel
 
-**Status: proposed 2026-12-24, not decided; the questions are §21.11 and waiting items 35 to 41. Nothing on screen is
-built.** The person's layout in English (their Korean words are quoted in §21.12):
+**Status: proposed 2026-12-24; decided 2026-12-25: the person approved the fifteen scenes, the DESIGN §2 text of
+§21.5.8 and every question of §21.11 (waiting items 36 to 42) with its recommended answer, with the strip and the
+panel `off` by default (record `history/2026-12-25-ly.md`). Built stage by stage as §21.9 orders.**
+The person's layout in English (their Korean words are quoted in §21.12):
 
 - Top: the tab bar, exactly as today's rule.
 - Left: a tall, narrow git graph strip running down the window; it can be widened left and right.
@@ -738,7 +740,7 @@ TV2, TV2S, G3, G4 and G5 worktrees):
 | `docs/code/haetty-gui.md` | MV1, TV1, MW1, TV2, TV2S, G3 | every LY stage |
 | `docs/design/01-principles-and-outer.md` (protected) | MV1, TV1, TV2, G3 | the approval commit only |
 | `docs/DESIGN.md` | TV1 | this design (one index row) |
-| `docs/waiting-for-person.md` | MV1, TV1, G3 | this design (items 35–41) |
+| `docs/waiting-for-person.md` | MV1, TV1, G3 | this design (items 36–42) |
 | `docs/HANDOFF.md`, `docs/CHANGELOG.md`, `docs/STAGES.md` | many | not touched by this design |
 
 Not on the list (LY only): `sidebar.rs`, `app_sidebar.rs`, `geom.rs`, `mouse_route.rs`, `app_lessons.rs`,
@@ -756,43 +758,43 @@ takes its protocol number only after TV2 and G5 have taken theirs.
 
 ## 21.11 For the person to decide
 
-The same questions are waiting items 35 to 41.
+The same questions are waiting items 36 to 42.
 
-1. **Q1 The layout as a DESIGN §2 change** (item 35 (a)): approve the strip, the split sidebar and the panel with the
+1. **Q1 The layout as a DESIGN §2 change** (item 36 (a)): approve the strip, the split sidebar and the panel with the
    frames of the scenes of §21.8 and the §2 text of §21.5.8 (recommended, after looking at the `lo-*.png`), or change
    them first.
-2. **Q2 Defaults** (item 35 (b)): `git-strip = off` and `sidebar-panel = off` by default, turned on in your config
+2. **Q2 Defaults** (item 36 (b)): `git-strip = off` and `sidebar-panel = off` by default, turned on in your config
    (recommended: no existing frame changes), or on by default (every sidebar frame changes, before/after approval).
-3. **Q3 The 121 rule** (item 35 (c)): keep 121 and 42 (the strip shows from 134; recommended) or raise
+3. **Q3 The 121 rule** (item 36 (c)): keep 121 and 42 (the strip shows from 134; recommended) or raise
    `sidebar-min-cols` to 122 so the chat never has 79 (changes today's frames).
-4. **Q4 The diff dock and the strip** (item 35 (d)): the dock outranks the strip, threshold 222 unchanged
+4. **Q4 The diff dock and the strip** (item 36 (d)): the dock outranks the strip, threshold 222 unchanged
    (recommended) or the strip counts first (dock from 234).
-5. **Q5 The status row without the docked sidebar** (item 35 (e)): back under the chat as §2.1 says (recommended) or
+5. **Q5 The status row without the docked sidebar** (item 36 (e)): back under the chat as §2.1 says (recommended) or
    none while the strip shows (context use visible nowhere).
-6. **Q6 One panel view per window** (item 36 (a), recommended) or per tab.
-7. **Q7 The fold rule** (item 36 (b)): your fold and unfold for the whole window (`folded`, `open`), and `auto`
+6. **Q6 One panel view per window** (item 37 (a), recommended) or per tab.
+7. **Q7 The fold rule** (item 37 (b)): your fold and unfold for the whole window (`folded`, `open`), and `auto`
    decided once at each tab's first frame for a built-in view, so that a tab switch or pane focus change shows that
    tab's fold and a program view is never folded by it; your act wins (recommended); or one `auto` decision per
    window at its first frame (the split never moves on a tab switch); or the panel always reserved (never folds by
    itself).
-8. **Q8 A recorded run for the data shapes** (item 37 (a)): one real Claude Code run in a dev instance that uses
+8. **Q8 A recorded run for the data shapes** (item 38 (a)): one real Claude Code run in a dev instance that uses
    TodoWrite, TaskCreate/TaskUpdate and a Workflow, recorded with its text removed as a fixture (recommended; it is a
    real run, so it needs your approval as CLAUDE.md says), or build on the documented shapes and fix them later.
-9. **Q9 Local data first** (item 37 (b)): the GUI reads the active tab's transcript for local tabs, remote tabs say
+9. **Q9 Local data first** (item 38 (b)): the GUI reads the active tab's transcript for local tabs, remote tabs say
    `remote: not shown` (recommended); remote data later with `Query::GetPlan` and a protocol number you give.
-10. **Q10 The To-do view's source** (item 37 (c)): Claude Code's list of the tab, and your own file when a view names
+10. **Q10 The To-do view's source** (item 38 (c)): Claude Code's list of the tab, and your own file when a view names
     one (recommended), or only one of them.
-11. **Q11 The animation exception** (item 38 (a)): approve the §2.2 wording of §21.5.8 (recommended) or keep "no
+11. **Q11 The animation exception** (item 39 (a)): approve the §2.2 wording of §21.5.8 (recommended) or keep "no
     animations" without exception (no program view); and accept the Wayland gap (a minimised window on Wayland keeps
     the program view's capped rate, §21.5.6; recommended: accept, the rate is capped and nothing else moves), or no
     program view on Wayland.
-12. **Q12 The program view** (item 38 (b)–(d)): a PTY owned by the window (recommended), display only in v1
+12. **Q12 The program view** (item 39 (b)–(d)): a PTY owned by the window (recommended), display only in v1
     (recommended), Enter before a new or changed command runs (recommended), and the lifecycle of §21.5.5.
-13. **Q13 The Diagram view's scope** (item 39): plain text and box drawing (recommended), the flowchart subset later or
+13. **Q13 The Diagram view's scope** (item 40): plain text and box drawing (recommended), the flowchart subset later or
     never.
-14. **Q14 Stage order and keys** (item 40): LY after MV1 and G3 with LY0 at once (recommended); the keys
+14. **Q14 Stage order and keys** (item 41): LY after MV1 and G3 with LY0 at once (recommended); the keys
     Ctrl+Shift+B (strip), [ and ] (narrow, wide), J (view), H (fold) (recommended).
-15. **Q15 A short sidebar top** (item 41): with the panel open the top part can be too short for its sections. In
+15. **Q15 A short sidebar top** (item 42): with the panel open the top part can be too short for its sections. In
     `lo-2-121.png` (121×36, 21 top rows) Files shows its title and no rows and Workers and Log are gone; in the
     170×44 scenes Workers shows its title and no task rows. `sidebar::draw` clips at the bottom today. Choices: (a)
     the panel gives up rows first: below a top of N rows (proposed: the Lead block, Agents title and 3 rows, and one
