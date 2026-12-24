@@ -126,7 +126,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      inside haetty.
    - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
      G2's scope.
-35. **MV1's Windows reference frames** (2026-12-25, record `history/2026-12-25-windows-mv1.md`).
+36. **MV1's Windows reference frames** (2026-12-25, record `history/2026-12-25-windows-mv1.md`).
    - MV1 adds twelve pane frames (`panes-two`, `panes-rows`, `panes-narrow`, `panes-empty`, each also
      `-haetty-classic` and `-ibm-5153-cga-black`) for Linux only; the Windows reftest fails on them on `haetty/mv1`.
      Candidates were written on the Windows PC outside the repository; the 78 existing Windows frames came out
