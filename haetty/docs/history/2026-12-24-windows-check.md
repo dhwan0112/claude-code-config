@@ -14,7 +14,7 @@ design/21) and a read-only check of items 26, 27 and 29 (below).
 |---|---|---|
 | `gitrepos.rs` `main_of` | the main repository found through a worktree's `commondir` was `std::fs::canonicalize`d, which gives `\\?\C:\...` on Windows; that path became the repository's `top` (its header, `t`'s new tab). `gitrepos::tests::real_repositories_their_worktree_and_a_folder_that_is_not_one` failed on it | the canonical path goes through `haetty_cc::winpath::plain_path` (the helper `mcp.rs` already uses); no change on Linux |
 | `gitscreen.rs` test `a_worktree_is_added_at_the_computed_path_and_removed_after_a_confirmation` | the reserved line shows `/home/p/src\api-wt\g2-w` (`Path::join` writes `\`), the test looked for `api-wt/g2-w` | the test looks for the platform's separator; the path value compared after it was already right (paths compare by components) |
-| `reftest::reference_frames` | the seven Git frames exist for Linux only | not fixed: frames are a protected area. Candidates written outside the repository; waiting item 34 |
+| `reftest::reference_frames` | the seven Git frames exist for Linux only | candidates written outside the repository, then committed on the person's approval (below) |
 
 ## Quiet daemon scripts
 
@@ -67,3 +67,16 @@ person on these items is missing from the documents; nothing was decided here.
 - The daemon scripts are always quiet, not only under `HAETTY_E2E_QUIET=1`: they send no input, so the desktop in use
   gives them nothing, and a window there could only take the person's focus.
 - The Windows Git frames are not committed: frames need the person's approval (CLAUDE.md, protected areas).
+
+## The seven Windows Git frames: approved
+
+Listed on this branch as waiting item 34 in `0fdaeb9`; `main` used 33 and 34 for G4 and G5 the same evening, and the
+item was answered before this branch merged, so it is gone from the list again and its answer is here.
+
+The person, 2026-12-24 (to kramers' session, answering its question that named "Windows Git 화면 7장: 기준 화면으로
+넣습니다" as the second of three): "셋 다 승인". The approval covers these seven frames and no other protected area.
+
+- Committed: `tests/reference/windows/git-list`, `git-log`, `git-commit`, `git-changes`, `git-hunk`, `git-branches`,
+  `git-narrow` (`.ccrf`), byte for byte the candidates written above (`diff -rq` against the copy: no difference).
+- Checked: `reftest::reference_frames` without the update mode, all frames identical (the seven: 1220x292, the narrow
+  one 620x252), 1 passed, 0 failed.
