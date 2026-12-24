@@ -753,8 +753,11 @@ impl App {
         app_query::answers_to(&win.client, &self.proxy, None);
         win.tasks = win.local_tasks();
         let one_session = std::env::var_os(crate::msgcli::ATTACH_ENV).is_some_and(|v| !v.is_empty());
-        let previous =
-            if self.opts.config.restore_tabs && !one_session { tabsets::rotate_last(&tabsets::dir()) } else { vec![] };
+        let previous = if self.opts.config.restore_tabs && !one_session {
+            tabsets::rotate_last(&tabsets::dir()).0
+        } else {
+            vec![]
+        };
         let start =
             PendingStart { previous, explicit: self.opts.explicit_program, first_hint: self.opts.first_hint.take() };
         if ws == crate::config::WindowSystem::Wayland {
@@ -1336,6 +1339,7 @@ impl Win {
                 .and_then(|l| l.ts.as_ref())
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
+            pane: 0,
         }
     }
 
