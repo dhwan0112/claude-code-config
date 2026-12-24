@@ -112,20 +112,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      record after G2.
    - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
      2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
-33. **TV1's screen texts and the two boundary changes** (2026-12-24, stage TV1, `history/2026-12-24-tv1.md`).
-   - Built without approval: devices found over the tailnet show in Fleet and the session browser with the existing
-     elements only; refused ones are only in `haetty fleet --json`.
-   - Needed (a), DESIGN §2: three row texts for refused devices, `not allowed · on NAME: haetty tailnet allow THIS`,
-     `haetty X (protocol N) · update haetty on NAME`, `no haetty answered on the tailnet`, with frames `fleet-tailnet`
-     in three themes. Recommended: yes. Follows: a small commit "DESIGN §2 change, approved".
-   - Needed (b), the listener's admission (`crates/haetty-daemon/src/tailnet/admit.rs` step 6, the boundary of TS-3):
-     match an allow entry by the node's `StableID` stored at the first `haetty tailnet allow` (whois `Node.StableID`),
-     so a removed device's name taken by a new one is refused. Recommended: yes. Follows: a commit "protected area,
-     approved" with a fixture test of a renamed node.
-   - Needed (c), the IPC role checks (`roles.rs`, protected), protocol 33: the `View` role and `view`/`input` entries
-     (Q2). That is TV2; recommended to start it after TV1 is merged. Follows: TV2's own scope.
-   - Needed (d), small: a remote tab still asks for the second Ctrl+Shift+W like a running local one, although its close
-     now only detaches. Recommended: no confirmation for a remote tab. Follows: a one-line change in `request_close`.
 36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
    - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
      repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds
