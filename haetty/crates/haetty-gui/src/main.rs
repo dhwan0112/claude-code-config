@@ -47,6 +47,7 @@ mod migrate;
 mod mouse_route;
 mod msgcli;
 mod newtab;
+mod panes;
 mod procview;
 mod profiles;
 mod ps;

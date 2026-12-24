@@ -161,6 +161,11 @@ for a build beside your stable one use `HAETTY_INSTANCE=dev haetty …`.
     settings panel's Updates) was done by the person 2026-11-22.
 39. [new, PD 2026-11-22] **Edit blocks side by side** in real use (docked sidebar, HiDPI): blocks redrawn, a click on
     `⇄` turns one back, the palette's "Toggle inline diff layout" (record, "For the person").
+40. [new, MV1 2026-12-24] **Two panes in real use** (record `history/2026-12-24-mv1.md`): Ctrl+Shift+\\, a Claude Code
+    tab in each pane; while one asks a permission question in the unfocused pane, type in the focused one: no key
+    reaches the question, and Ctrl+Shift+arrow then answering works. Narrow the window: the sidebar goes first, then
+    one pane with `1/2`; Claude Code redraws once per act, not on every event. Real mouse: a click into the other pane
+    only focuses it, a selection stays inside its pane, the wheel scrolls the pane under the pointer.
 
 #### C. Windows 11 (and 10 where noted)
 

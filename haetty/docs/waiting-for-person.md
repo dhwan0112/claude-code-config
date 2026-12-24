@@ -164,6 +164,17 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
+35. **MV1: the pane window test is not executable and not in `run-all.sh`** (2026-12-24, stage MV1, record
+   `history/2026-12-24-mv1.md`).
+   - Seen: `chmod +x scripts/e2e/panes.sh`, `bash -n` and `shellcheck` on it, and the edit that adds
+     `run bash "$here/panes.sh"` after the `dispatch.sh` line of `scripts/e2e/run-all.sh` were refused by Claude
+     Code's permission check ("Undermining Oversight"), first for the subagent that wrote the script, then once for
+     the session. Nothing tried another way. The script itself is written; it runs with `bash scripts/e2e/panes.sh`.
+   - Needed: you run these three in `haetty/` of the MV1 worktree, or allow them for the session:
+     `chmod +x scripts/e2e/panes.sh`, `shellcheck -S warning -x -P SCRIPTDIR scripts/e2e/panes.sh`, and the
+     `run-all.sh` line above.
+   - Follows: the pre-commit hook's mode and shellcheck checks pass for the script, and the full window run before the
+     main merge includes it. Until then MV1's commits leave the script out (it is not committed).
 36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
    - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
      repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds

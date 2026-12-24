@@ -173,6 +173,8 @@ fn compose<'a>(screen: &'a Snapshot, accents: &'a [Rgb; 16]) -> Compose<'a> {
         link: None,
         settings: None,
         gear: None,
+        panes: vec![],
+        sep: None,
     }
 }
 

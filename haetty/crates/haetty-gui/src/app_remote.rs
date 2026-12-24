@@ -124,7 +124,7 @@ impl Win {
         self.remote_seq += 1;
         let known = id.is_some();
         let id = id.unwrap_or_else(|| format!("pending-{}", self.remote_seq));
-        let size = self.term_grid_for(false, self.tabs.len() + 1);
+        let size = self.grid_for_new(false);
         let remote = Remote { host: host.to_string(), live: false, known, ts: false };
         self.push_tab(RemoteSession::unreachable(&id), spec, size, false, Some(remote))
     }
@@ -343,7 +343,7 @@ impl Win {
 
     fn create_remote(&mut self, i: usize) -> Result<String, String> {
         let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
-        let size = self.term_grid_for(false, self.tabs.len());
+        let size = self.grid_for_tab(i);
         let spec = &self.tabs[i].spec;
         let create = CreateSpec {
             program: spec.program.clone(),
