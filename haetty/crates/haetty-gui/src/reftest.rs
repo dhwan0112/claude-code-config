@@ -946,6 +946,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
     out.push(("fleet-as-of", fleet(&fleet_sample(false, true, false)), None, None));
     out.push(("fleet-folded", fleet(&fleet_sample(false, false, true)), None, None));
     out.push(("fleet-not-now", fleet(&fleet_not_now_sample()), None, None));
+    out.push(("fleet-tailnet", fleet(&fleet_tailnet_sample()), None, None));
 
     let chose = [
         haetty_proto::wire::LogEvent {
@@ -2047,6 +2048,30 @@ fn fleet_not_now_sample() -> crate::fleetview::FleetView {
         Machine::new(Some("pauli".into()), Link::Connected, 28, there)
             .with_not_now(Some("a worker did not start: t7".into())),
         Machine::new(Some("beta".into()), Link::Unknown, 0, vec![]),
+    ])
+}
+
+fn fleet_tailnet_sample() -> crate::fleetview::FleetView {
+    use crate::fleetview::{FleetView, Link, Machine, Row, State};
+    use crate::tsfind::{screen_text, Outcome};
+    let here = vec![Row::tab("s1", "fix the parser", State::Running, "~/src/app")];
+    let there = vec![
+        Row::tab("t1", "build the release", State::Running, "~/work/rel"),
+        Row::tab("t2", "scan the logs", State::Background, "~/work/logs"),
+    ];
+    let refused = |name: &str, o: Outcome| {
+        let text = screen_text(&o, name, "winpc").unwrap_or_default();
+        Machine::unreached(name, text)
+    };
+    FleetView::new(vec![
+        Machine::new(None, Link::Local, 33, here),
+        Machine::new(Some("kramers".into()), Link::Connected, 33, there),
+        refused(
+            "dirac",
+            Outcome::Version("remote haetty 0.11.0 (protocol 31), here haetty 0.12.0 (protocol 33)".into()),
+        ),
+        refused("laptop", Outcome::NotAllowed),
+        refused("planck", Outcome::NoAnswer("timed out".into())),
     ])
 }
 

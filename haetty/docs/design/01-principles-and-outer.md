@@ -242,7 +242,10 @@ away. Functions stay; what changes is when they are visible.
   closes. The window reads only while the screen is open: every 2 s, one question at a time for each machine, and
   never opens a connection or a login. No accent colour, no sound, no pop-up; a tab never shown the screen is
   unchanged, so existing frames are unchanged. Reference frames `fleet-list`, `fleet-waiting`, `fleet-as-of`,
-  `fleet-folded`.
+  `fleet-folded`. With `tailnet-discover = on`, a device of the person that refused or did not answer is one more
+  heading line, grey, with no rows, ending in `not allowed · on NAME: haetty tailnet allow THIS`, `haetty X (protocol
+  N) · update haetty on NAME` or `no haetty answered on the tailnet` (stage TV1, the person 2026-12-24, item 33 (a);
+  frame `fleet-tailnet`).
 - Choosing a machine (stage AD, DESIGN §2 change, approved AD-1 by the person 2026-12-14; design/16 §16.4): three small
   additions and nothing else. (1) The sidebar's Log section gets one line when `haetty task new` or `haetty handoff`
   with `--host any:A,B` started something from that tab: `chose pauli: 1 worker, load 0.2`, grey like the other Log

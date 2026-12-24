@@ -263,6 +263,7 @@ pub struct Machine {
     pub rows: Vec<Row>,
     pub more: usize,
     pub not_now: Option<String>,
+    pub unreached: Option<String>,
 }
 
 impl Machine {
@@ -273,7 +274,13 @@ impl Machine {
             None => "this machine".to_string(),
             Some(h) => crate::hosts::short(h).to_string(),
         };
-        Machine { host, name, link, protocol, rows, more, not_now: None }
+        Machine { host, name, link, protocol, rows, more, not_now: None, unreached: None }
+    }
+
+    pub fn unreached(name: &str, text: String) -> Machine {
+        let mut m = Machine::new(Some(name.to_string()), Link::Unknown, 0, vec![]);
+        m.unreached = Some(text);
+        m
     }
 
     pub fn with_not_now(mut self, reason: Option<String>) -> Machine {
@@ -286,6 +293,9 @@ impl Machine {
     }
 
     fn heading(&self) -> String {
+        if let Some(t) = &self.unreached {
+            return format!("{} · {t}", self.name);
+        }
         let state = match self.link {
             Link::Local => String::new(),
             Link::Connected => " · connected".into(),
@@ -559,6 +569,9 @@ impl FleetView {
             if self.folded.contains(&m.host) {
                 continue;
             }
+            if m.unreached.is_some() {
+                continue;
+            }
             if m.rows.is_empty() {
                 v.push(Line::Empty(mi));
             }
@@ -827,7 +840,7 @@ impl FleetView {
     }
 
     fn head(&self) -> String {
-        let n = self.machines.len();
+        let n = self.machines.iter().filter(|m| m.unreached.is_none()).count();
         format!("Fleet · {n} machine{} · {} rows", if n == 1 { "" } else { "s" }, self.count())
     }
 
@@ -982,6 +995,21 @@ mod tests {
             .unwrap()
             .ends_with("pauli: not now (a worker did not start: t7)"));
         assert!(!FleetView::plain(&[pauli(Link::Connected, vec![])]).contains("not now"));
+    }
+
+    #[test]
+    fn a_device_that_did_not_answer_is_one_heading_line_with_no_rows_and_no_machine_count() {
+        let v = FleetView::new(vec![
+            local(vec![]),
+            Machine::unreached("laptop", "not allowed · on laptop: haetty tailnet allow winpc".into()),
+            Machine::unreached("planck", "no haetty answered on the tailnet".into()),
+        ]);
+        let list = v.list();
+        assert!(list.iter().any(|l| l == "▾ laptop · not allowed · on laptop: haetty tailnet allow winpc"));
+        assert!(list.iter().any(|l| l == "▾ planck · no haetty answered on the tailnet"));
+        assert_eq!(list.len(), 8);
+        assert!(v.head().starts_with("Fleet · 1 machine ·"));
+        assert!(!FleetView::plain(&[local(vec![])]).contains("tailnet"));
     }
 
     #[test]
