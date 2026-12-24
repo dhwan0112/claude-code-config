@@ -137,3 +137,15 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `history/2026-12-25-windows-controls-linux.md`); it would need DESIGN §2 text. Recommended: one line in Fleet's
      hint row with `n`, proposed with its frame when you say yes.
    - Follows: "권고대로" sets (1)–(6) as recommended; TV4 still waits for TS-W (item 11) and for TV2 on `main`.
+37. **Tailnet links: four small behaviours found overnight** (2026-12-25, records `history/2026-12-25-tailnet-drop-tests.md`
+   and `history/2026-12-24-tv2.md` "deny closes live connections"). Nothing was changed; each is a small change with
+   its test.
+   - (a) A daemon that welcomes and then closes at once is tried again every 1 s, because a welcome resets the back
+     off (`bridges.rs` `Link::connected`). Recommended: reset only after the link stayed up 10 s.
+   - (b) A client that keeps its socket open and never reads is never dropped by the daemon (no write or idle
+     timeout). Recommended: end a tailnet client whose writer has been blocked for 60 s; local clients as now.
+   - (c) Changing `tailnet-listen` from `on` to `observe` or `off` leaves open tailnet connections until they end.
+     Recommended: the re-read closes them by the same rule as `deny`.
+   - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
+     (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
+   - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
