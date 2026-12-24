@@ -110,7 +110,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: (c) where G4's GitLab part is checked (`glab` is not installed on the Windows PC). A later message of
      2026-12-24 answers it (pauli where possible, stopping at any login; not G4's start): it goes into the decision
      record after G2.
-   - Follows: (c) waits for G4.
+   - Follows: (c) G4's GitLab part is checked on pauli, where glab 1.141.0 was installed on the person's request of
+     2026-12-24 (item 33 (c)).
 32. **G3 of the git screen: what it needs decided** (2026-12-24, stage G2, `design/19-git-screen.md` §19.8, record
    `history/2026-12-24-g2.md`; G3 not started: the person's instruction of 16:16 KST put the scope at G2).
    - G3 in design/19: pull and push in a tab, merge and rebase with `haetty merge`'s pattern, the conflict view.
@@ -126,3 +127,40 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      inside haetty.
    - Follows: with (a) G3 starts as a stage of its own; each other answer sets that part; until then the screen keeps
      G2's scope.
+33. **G4 of the git screen (hubs): the approval of its frames and its open choices** (2026-12-24, the person's
+   instruction of 2026-12-24 to build G4 and G5 now, `design/19-git-screen.md` §19.8; branch `haetty/G4` on top of
+   `haetty/G3`).
+   - Built meanwhile on the branch, with the recommendations below: `H` in the repository list opens a Hubs column (pull
+     or merge requests and issues of the repository's GitHub and GitLab remotes through `gh` and `glab` `--json`, never
+     an API from haetty, never an `auth` command); Enter opens the item in the browser, `C` checks out after `y`, `n`
+     opens `gh pr create` / `glab mr create` in a tab.
+   - Needed: (a) G4 as a DESIGN §2 change with its frames: `git-hub` new; `git-list` and `git-narrow` change (the
+     repository keys line names `H: hubs`, shortened to `w: trees`, `d: diff`). The message of 2026-12-24 limits
+     protected areas to what is already approved, so the branch keeps the keys line and the frames as they are and the
+     DESIGN §2 entry unwritten until this is answered (recommended: yes, §19.8's G4 scope).
+     (b) Open choices, built as recommended: open items only, the newest 30, drafts marked; issues in the same column
+     (`i`); hosts other than github.com and gitlab.com named in two file-only settings `git-github-hosts` and
+     `git-gitlab-hosts` (gh's and glab's own host files are never read); checkout on a thread after `y`; the list read
+     on `H`, `i`, `s`, `r` only, never on a timer; no detail pane (no `view`); create only pull and merge requests.
+     (c) A GitLab login: glab 1.141.0 is installed on pauli (`~/.local/bin/glab`, the release's checksum matched, no
+     sudo; 2026-12-24). Public projects need no login: `glab mr list` and `glab issue list` with `--output json` were
+     read from gitlab.com there. A private project answers `404 Not Found` without a login. No test needs a login; if
+     you want a private project checked, run on pauli yourself `glab auth login --hostname gitlab.com` with a token of
+     scope `read_api` (`read_repository` too for checkout); haetty and Claude never see it.
+   - Follows: (a) yes: one commit with the approval phrase adds the keys line, the frames and the DESIGN §2 entry, then
+     G4 merges after G3. No: G4 stays on its branch. (b) each answer changes only that part.
+34. **G5 of the git screen (remote repositories): the approval of its protocol, frames and choices** (2026-12-24, the
+   same instruction, `design/19-git-screen.md` §19.6, §19.8; branch `haetty/G5` on top of `haetty/G3`).
+   - Built meanwhile on the branch: `Query::GetGit { dir, op }` answered by the remote machine's daemon for the
+     repositories listed on that machine (its `git-repos`, `mcp-task-repos`, task repositories and live session
+     folders; anything else one fixed refusal), six read-only git subcommands with the runner's limits and
+     `-c core.fsmonitor=false`; the remote rows under a host header on the Git screen.
+   - Needed: (a) G5 as a DESIGN §2 change with new frames `git-remote` and `git-remote-down` (existing Git frames stay
+     unchanged), and the protocol bump (recommended: yes). (b) The protocol number and release: G5 takes the next free
+     number when it merges (TV2 and MW2 may take 33 and 34 first); one minor release may carry them together
+     (recommended); the tag and release stay yours. (c) Open choices, built as recommended: remote Git read only (writes
+     run hooks on the other machine from a network message); fetch and pull in a tab on that machine, push not offered;
+     hosts shown only while already connected (the screen never connects); with the link down the rows stay dimmed with
+     `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
+   - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
+     on its branch. (b), (c): each answer changes only that part.
