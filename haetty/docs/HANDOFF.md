@@ -30,9 +30,9 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
-- **Next:** the person's order. G1, GF, G2 done 2026-12-24 (records: [history/](history/)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0, MV1 done, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
+- **Next:** the person's order. G1, GF, G2 done 2026-12-24; G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0, MV1 done, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
-  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)); each has its record in [history/](history/).
+  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -47,14 +47,12 @@ Stages:
      install's junction a running haetty names the junction path for itself (a new window, the hook commands and
      `haetty.path` are then the new version against the old daemon): a second function for the running file.
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
-  Versions: each candidate takes the next number (PQ's 0.5.0–0.7.0 for P4–P6 predate PD and PT).
+  Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` to `-06-pw5` are merged (pw5 `fb0cdd4` on 2026-12-12). PW6 (2026-12-17) pushed
+  `windows/2026-12-02-pw` to `-06-pw5` are merged. PW6 (2026-12-17) pushed
   `windows/2026-12-17-pw6` (the fourteen frames, the twins `processes`, `fleet`, `links`, `themes`, `remap`,
-  `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in;
-  GATE fail=0, 715 tests at `6085e05`); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
+  `leftovers`, `bridge-measure`, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in); the next branch is `windows/<date>-pw7`. Details, results and the gap list:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
-  - Ran in a window on 2026-12-17 (build of `4b6872b`): the list and what did not run are in the PW6 record.
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window (Linux has no window
     check of it either); a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
@@ -78,7 +76,7 @@ Stages:
     console (and the bridges tests' 1 of 20 loaded) waits for a decision.
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1, GF, G2: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`; a twin of `git.sh` (`git.exe` in a tab; staging, commit, CRLF, worktree paths).
-  - MV1: frames `panes-*` (12, new); a twin of `panes.sh`; pane chords with Korean IME.
+  - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); `windows/2026-12-20-shell` never (profiles merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
