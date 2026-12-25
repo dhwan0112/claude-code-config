@@ -93,6 +93,10 @@ fn close_asks_again(running: bool, remote: bool) -> bool {
     running && !remote
 }
 
+fn ends_on_host(remote: bool, view: bool) -> bool {
+    remote && !view
+}
+
 fn detached_hint(host: &str) -> String {
     format!("detached · still runs on {host}")
 }
@@ -1568,8 +1572,13 @@ impl Win {
     }
 
     fn end_remote_session(&mut self) {
-        if self.tab().remote.is_none() {
-            self.show_hint("this tab is on this machine; Close tab ends it".to_string());
+        let remote = self.tab().remote.is_some();
+        if !ends_on_host(remote, self.tab().view_only()) {
+            if remote {
+                self.view_blocks(true);
+            } else {
+                self.show_hint("this tab is on this machine; Close tab ends it".to_string());
+            }
             return;
         }
         let i = self.active;
@@ -3952,6 +3961,14 @@ mod tests {
         assert!(close_ends_session(false));
         assert!(!close_ends_session(true));
         assert_eq!(detached_hint("pauli"), "detached · still runs on pauli");
+    }
+
+    #[test]
+    fn end_session_on_host_leaves_a_view_tab_and_its_session_alone() {
+        use super::ends_on_host;
+        assert!(ends_on_host(true, false));
+        assert!(!ends_on_host(true, true));
+        assert!(!ends_on_host(false, false));
     }
 
     #[test]
