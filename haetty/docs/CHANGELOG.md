@@ -1,5 +1,29 @@
 # Changelog
 
+## After 0.12.2, for 0.13.0 (unreleased): IBM Plex is the default font
+
+Protocol 32, the same as 0.12.2. Not in the 0.12.2 candidate below, which was made without it. A changed default that
+you see, so under SELF-HOSTING "Releases" (a minor) its candidate is **0.13.0**, not a 0.12.x (record
+`docs/history/2026-12-25-fp.md`). The 0.12.2 section below records the person's exception, 0.12.x until G1 to G5 of
+the Git screen are in; whether that exception also covers this change is waiting item 37.
+
+**Changed: IBM Plex Mono is the default font** (stage FP, the person's Q14 of 2026-12-24: "폰트는 항상 ibm plex계열로").
+- With no `font-family` written, haetty uses IBM Plex Mono when it is installed, on Linux and Windows; without it, the
+  defaults of before (Linux DejaVu Sans Mono, Noto Sans Mono, …; Windows Cascadia Mono, Consolas, …).
+- Characters the main font lacks come first from IBM Plex Sans KR when it is installed: Hangul, and also symbols such
+  as ● ○ ≡ ★ ※ ①, CJK punctuation and fullwidth forms. The fallback list of before follows it.
+- A written `font-family` is used as written and tried first, as before. Its Hangul and missing symbols now also come
+  from IBM Plex Sans KR when that is installed.
+- Plex Mono's line is taller than DejaVu Sans Mono's, so the same rows and columns make a taller window (the measured
+  cell sizes are in the record).
+- Nothing is bundled: Plex comes from your system (Debian/Ubuntu `fonts-ibm-plex` has Plex Mono but not Plex Sans KR).
+  A machine with neither face looks exactly as before.
+- Linux reference frames re-recorded in Plex (the person approved, 2026-12-25, a re-record where only the font changes
+  a frame). Windows: unchanged where Plex is not installed (the Windows PC is not yet checked).
+
+**Fixed: bold Hangul from a fallback font stays inside its row.** Synthetic bold could draw it one pixel above the
+cell; such glyphs are now drawn slightly smaller where needed.
+
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
 **Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has

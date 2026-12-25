@@ -1064,6 +1064,44 @@ mod tests {
     }
 
     #[test]
+    fn fallback_hangul_stays_inside_its_span() {
+        let Ok(fonts) = Fonts::load(None) else { return };
+        let mut p = Painter::new(fonts, 16.0);
+        let primary = p.fonts.primary().name.clone();
+        let hangul =
+            p.fonts.resolve('한', Style::default(), Presentation::Text).map(|r| p.fonts.face(r.face).name.clone());
+        if primary != "IBM Plex Mono" || hangul.as_deref() != Some("IBM Plex Sans KR") {
+            eprintln!("primary {primary}, 한 from {hangul:?}: not IBM Plex Mono + IBM Plex Sans KR; skipped");
+            return;
+        }
+        let mut checked = 0;
+        for pt in [11.0f32, 13.0, 14.0] {
+            for scale in [1.0f32, 1.25, 1.5, 2.0] {
+                p.set_px(pt * 96.0 / 72.0 * scale);
+                let m = p.metrics();
+                for bold in [false, true] {
+                    let style = Style { bold, italic: false };
+                    for c in "가한글똠뷁쀍읽ㄱㅎㅏㅢ".chars() {
+                        let (key, x, y) = p.place(c, 2, style, Presentation::Text).expect("placed");
+                        let g = p.glyphs.get(&key).and_then(|g| g.as_ref()).expect("raster");
+                        let (w, h) = (g.width, g.height);
+                        assert!(
+                            x >= 0 && x + w <= 2 * m.cell_w && y >= 0 && y + h <= m.cell_h,
+                            "{c} {pt} pt x{scale} bold {bold}: ink {x}..{} x {y}..{} outside {}x{}",
+                            x + w,
+                            y + h,
+                            2 * m.cell_w,
+                            m.cell_h
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        eprintln!("{checked} Hangul glyphs inside their spans");
+    }
+
+    #[test]
     fn primary_wide_hangul_is_not_rescaled() {
         let name = "Noto Sans Mono CJK KR";
         let Ok(fonts) = Fonts::load(Some(name)) else { return };

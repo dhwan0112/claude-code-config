@@ -102,10 +102,14 @@ haetty statusline        (run by Claude Code)
   scrollback.
 - IME: composition is drawn underlined at the cursor; the candidate window
   follows the cursor.
-- Fonts: `--font FAMILY` (default Cascadia Mono / Consolas on Windows,
-  DejaVu Sans Mono / Noto Sans Mono on Linux), fallback for Hangul/CJK
+- Fonts: IBM Plex Mono by default, with IBM Plex Sans KR first among the
+  fallback fonts (Hangul, and the symbols Plex Mono lacks). Where Plex is not
+  installed, the earlier defaults apply: Cascadia Mono / Consolas on Windows,
+  DejaVu Sans Mono / Noto Sans Mono on Linux, with fallback for Hangul/CJK
   (Malgun Gothic, Noto Sans CJK, Nanum) and symbols, then any installed
-  font. Box drawing and block characters are drawn, not taken from fonts.
+  font. A family written with `--font FAMILY` or `font-family` is used as
+  written (exact name). Box drawing and block characters are drawn, not
+  taken from fonts.
 - Window chrome: on Windows 11 the title bar and border take the terminal
   background and the title text its foreground; Windows 10 and Linux get
   the dark theme request (light if the background is light).
@@ -424,7 +428,7 @@ keybind = ctrl+shift+n=new_tab
 | `palette` | `N=COLOR`, N 0–15 (may repeat) — on top of the theme | the theme's |
 | `minimum-contrast` | 1–21, as in Ghostty: text whose WCAG contrast with its background is lower turns white (dark background) or black (light) | `1` (off) |
 | `background`, `foreground`, `cursor-color`, `cursor-text`, `selection-background`, `selection-foreground` | a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme | the theme's |
-| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
+| `font-family` | a font family installed on the system (`--font` on the command line); a missing one falls back to the default | IBM Plex Mono when installed, else a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …) |
 | `font-size` | points, 4–96 | `11` |
 | `update-check` | `true` / `false` — ask the release server for a newer version 30 s after the window opens and then once a day; nothing else is sent ([Updates](#updates)) | `true` |
 | `update-channel` | `stable` (the only channel for now) | `stable` |

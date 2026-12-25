@@ -7,16 +7,24 @@ use swash::{CacheKey, FontRef};
 pub use crate::emoji::Presentation;
 
 #[cfg(windows)]
-const PRIMARY_DEFAULTS: &[&str] = &["Cascadia Mono", "Consolas", "Lucida Console", "Courier New"];
+const PRIMARY_DEFAULTS: &[&str] = &["IBM Plex Mono", "Cascadia Mono", "Consolas", "Lucida Console", "Courier New"];
 #[cfg(not(windows))]
 const PRIMARY_DEFAULTS: &[&str] =
-    &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono", "Hack", "Fira Mono"];
+    &["IBM Plex Mono", "DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono", "Ubuntu Mono", "Hack", "Fira Mono"];
 
 #[cfg(windows)]
-const FALLBACK_DEFAULTS: &[&str] =
-    &["Malgun Gothic", "Segoe UI Symbol", "Segoe UI", "Cambria Math", "MS Gothic", "Segoe UI Emoji"];
+const FALLBACK_DEFAULTS: &[&str] = &[
+    "IBM Plex Sans KR",
+    "Malgun Gothic",
+    "Segoe UI Symbol",
+    "Segoe UI",
+    "Cambria Math",
+    "MS Gothic",
+    "Segoe UI Emoji",
+];
 #[cfg(not(windows))]
 const FALLBACK_DEFAULTS: &[&str] = &[
+    "IBM Plex Sans KR",
     "Noto Sans Mono CJK KR",
     "Noto Sans CJK KR",
     "NanumGothicCoding",
@@ -86,6 +94,10 @@ impl Fonts {
     }
 
     pub fn from_db(db: Database, family: Option<&str>) -> Result<Fonts, String> {
+        Self::from_lists(db, family, PRIMARY_DEFAULTS, FALLBACK_DEFAULTS)
+    }
+
+    fn from_lists(db: Database, family: Option<&str>, primary: &[&str], fallback: &[&str]) -> Result<Fonts, String> {
         let mut f = Fonts {
             db,
             faces: vec![],
@@ -96,7 +108,7 @@ impl Fonts {
             unscanned: None,
         };
         let mut names: Vec<&str> = family.into_iter().collect();
-        names.extend_from_slice(PRIMARY_DEFAULTS);
+        names.extend_from_slice(primary);
         let mut chosen = None;
         for name in &names {
             if let Some(id) = f.query(name, Weight::NORMAL, FdStyle::Normal) {
@@ -144,7 +156,7 @@ impl Fonts {
                 }
             }
         }
-        for name in FALLBACK_DEFAULTS {
+        for name in fallback {
             if let Some(id) = f.query(name, Weight::NORMAL, FdStyle::Normal) {
                 if let Some(idx) = f.open(id) {
                     if !f.fallback.contains(&idx) && Some(idx) != f.primary[0] {
@@ -344,5 +356,124 @@ mod tests {
         assert_eq!(run(Emoji, &[("symbols2", false, true), ("x", false, false)]).0, Some("symbols2"));
         assert_eq!(run(Text, &[("a", false, false), ("b", true, false)]).0, None);
         assert_eq!(run(Text, &[("primary", false, true), ("emoji", true, true)]), (Some("primary"), 1));
+    }
+
+    const PLEX: &[&str] = &["IBM Plex Mono", "IBM Plex Sans KR"];
+
+    fn system() -> Database {
+        let mut db = Database::new();
+        db.load_system_fonts();
+        db
+    }
+
+    fn has(db: &Database, name: &str) -> bool {
+        db.faces().any(|fi| fi.families.iter().any(|(n, _)| n == name))
+    }
+
+    fn without(mut db: Database, names: &[&str]) -> Database {
+        let ids: Vec<_> = db
+            .faces()
+            .filter(|fi| fi.families.iter().any(|(n, _)| names.contains(&n.as_str())))
+            .map(|fi| fi.id)
+            .collect();
+        for id in ids {
+            db.remove_face(id);
+        }
+        db
+    }
+
+    fn info(f: &Fonts, idx: usize) -> &fontdb::FaceInfo {
+        let id = f.by_id.iter().find(|(_, &i)| i == idx).map(|(id, _)| *id).expect("opened face");
+        f.db.face(id).expect("face info")
+    }
+
+    #[test]
+    fn plex_heads_both_default_lists() {
+        assert_eq!(PRIMARY_DEFAULTS[0], "IBM Plex Mono");
+        assert_eq!(FALLBACK_DEFAULTS[0], "IBM Plex Sans KR");
+        assert!(!PRIMARY_DEFAULTS[1..].iter().chain(&FALLBACK_DEFAULTS[1..]).any(|n| n.contains("Plex")));
+    }
+
+    #[test]
+    fn plex_mono_is_the_default_when_installed() {
+        let db = system();
+        if !has(&db, "IBM Plex Mono") {
+            eprintln!("IBM Plex Mono not installed; skipped");
+            return;
+        }
+        let mut f = Fonts::from_db(db, None).expect("fonts");
+        assert_eq!(f.primary().name, "IBM Plex Mono");
+        let regular = info(&f, f.primary[0].expect("regular"));
+        assert_eq!(
+            (regular.weight, regular.style, regular.post_script_name.as_str()),
+            (Weight::NORMAL, FdStyle::Normal, "IBMPlexMono")
+        );
+        let bold = info(&f, f.primary[1].expect("bold face"));
+        assert!(bold.weight.0 >= 600, "bold weight {}", bold.weight.0);
+        let italic = info(&f, f.primary[2].expect("italic face"));
+        assert_ne!(italic.style, FdStyle::Normal);
+        assert!(
+            f.fingerprint().starts_with("primary \"IBM Plex Mono\" (bold true, italic true)"),
+            "{}",
+            f.fingerprint()
+        );
+        assert!(f.text_glyph('⚙'), "the gear must stay a text glyph");
+    }
+
+    #[test]
+    fn without_plex_the_old_lists_apply() {
+        let new = Fonts::from_db(without(system(), PLEX), None).expect("fonts").fingerprint();
+        let old = Fonts::from_lists(without(system(), PLEX), None, &PRIMARY_DEFAULTS[1..], &FALLBACK_DEFAULTS[1..])
+            .expect("fonts")
+            .fingerprint();
+        assert_eq!(new, old);
+        assert!(!new.contains("Plex"), "{new}");
+    }
+
+    #[test]
+    fn a_written_family_wins_over_plex() {
+        let db = system();
+        let Some(other) = PRIMARY_DEFAULTS[1..].iter().copied().find(|n| has(&db, n)) else {
+            eprintln!("no other default monospaced family installed; skipped");
+            return;
+        };
+        if !has(&db, "IBM Plex Mono") {
+            eprintln!("IBM Plex Mono not installed; skipped");
+            return;
+        }
+        assert_eq!(Fonts::from_db(db, Some(other)).expect("fonts").primary().name, other);
+        assert_eq!(Fonts::from_db(system(), Some("No Such Family 0")).expect("fonts").primary().name, "IBM Plex Mono");
+    }
+
+    #[test]
+    fn hangul_comes_from_plex_sans_kr() {
+        let db = system();
+        if !has(&db, "IBM Plex Sans KR") {
+            eprintln!("IBM Plex Sans KR not installed; skipped");
+            return;
+        }
+        let mut f = Fonts::from_db(db, None).expect("fonts");
+        if f.glyph_in(f.primary[0].expect("regular"), '한') != 0 {
+            eprintln!("{} has Hangul; skipped", f.primary().name);
+            return;
+        }
+        let r = f.resolve('한', Style::default(), Presentation::Text).expect("hangul");
+        assert_eq!(f.face(r.face).name, "IBM Plex Sans KR");
+        assert!(!r.synth_bold);
+        let b = f.resolve('한', Style { bold: true, italic: false }, Presentation::Text).expect("bold hangul");
+        assert_eq!((b.face, b.glyph, b.synth_bold), (r.face, r.glyph, true));
+
+        let mut g = Fonts::from_db(without(system(), &["IBM Plex Sans KR"]), None).expect("fonts");
+        let want = FALLBACK_DEFAULTS[1..].iter().find_map(|n| {
+            let id = g.query(n, Weight::NORMAL, FdStyle::Normal)?;
+            let i = g.open(id)?;
+            (g.glyph_in(i, '한') != 0).then(|| g.face(i).name.clone())
+        });
+        let Some(want) = want else {
+            eprintln!("no other default fallback has Hangul; second half skipped");
+            return;
+        };
+        let r = g.resolve('한', Style::default(), Presentation::Text).expect("hangul");
+        assert_eq!(g.face(r.face).name, want);
     }
 }

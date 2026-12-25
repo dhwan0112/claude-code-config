@@ -31,9 +31,11 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next:** the person's order. G1, GF and G2 done 2026-12-24
-  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
-- **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
-  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)); each has its record in [history/](history/).
+  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32, 33, 34, 36, 37–42.
+- **FP** (Plex font; `haetty/fp`, local): ready; merges after MV1, 0.12.2's candidate, TV1, G3, for 0.13.0. Then
+  branches re-record their frames [font-only](history/2026-12-25-fp.md#re-recording-on-other-branches).
+- **Done:** every stage up to TS, then D29, B29, TM (protocol 29), REL10 (0.10.0), NC (no comments in code), D1, FC
+  (C open), F (timing tests); each has its record in [history/](history/).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -86,6 +88,7 @@ Stages:
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
     `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
   - AR4: the Hosts screen's `f` with `ssh.exe`; frames `hosts-overlay`, `hosts-ts-row` changed (keys line).
+  - FP: Plex installed? Then [re-record](history/2026-12-25-fp.md#re-recording-on-other-branches).
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.

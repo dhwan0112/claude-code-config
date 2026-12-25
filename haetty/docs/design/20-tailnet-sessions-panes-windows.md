@@ -44,7 +44,7 @@ a real tailnet.
 | One composed cell grid per window: tab bar row 0, the active tab's screen at column 0, the sidebar at the right (docked from `max(121, width + 40)` columns, 42 wide), the diff dock (DF2) left of the sidebar, full-screen views over it | `ui.rs:874-1012`, `app.rs:2413-2554`, `sidebar.rs:110-120`, `app.rs:3759-3768` | Part 2: the diff dock is the nearest thing to a pane (a second area beside the program, the program's grid narrowed once by the person's act) |
 | Keys: an `Action` enum, defaults, `keybind = CHORD=ACTION` in the config file; Ctrl+Shift T W P D S A O K F E G R N C V, Tab and 1–9 are taken; Alt+1–9 = go to tab | `crates/haetty-gui/src/keymap.rs:4-50, 336-386`, `config.rs:1097-1107` | §20.4.3 |
 | Mouse: one hit-test for the whole window; the program is assumed at column 0; selection is tied to one session's area | `app.rs:2214-2245, 2629-2641, 3507-3626`, `app_select.rs:26-89`, `mouse_route.rs` | §20.4.8 needs a per-pane origin |
-| Fonts: system fonts through fontdb; `font-family`, `font-size` (11); Linux defaults DejaVu Sans Mono, Noto Sans Mono; Windows Cascadia Mono, Consolas; a CJK fallback list; nothing bundled | `crates/haetty-gui/src/font.rs:9-85`, `config.rs:1151-1173` | F8 |
+| Fonts: system fonts through fontdb; `font-family`, `font-size` (11); Linux defaults DejaVu Sans Mono, Noto Sans Mono; Windows Cascadia Mono, Consolas; a CJK fallback list; nothing bundled. FP (2026-12-25, branch `haetty/fp`): both platforms' defaults start with IBM Plex Mono and the fallback list with IBM Plex Sans KR, the lists above after them; a written `font-family` is still tried first; nothing bundled | `crates/haetty-gui/src/font.rs:9-85`, `config.rs:1151-1173` | F8 |
 | Window position, size and monitor: **not saved** (size from `--cols/--rows`, 120x36) | `main.rs:447-472`; the `ui` state file holds only the sidebar's state | §20.5.7 |
 
 ## 20.2 Findings made while reading (they change the design)
@@ -85,6 +85,10 @@ a real tailnet.
   The mockups below are cell grids, drawn by haetty in whatever `font-family` names; for the person's screen that is
   IBM Plex Mono (Latin) with a Hangul fallback of the Plex family (IBM Plex Sans KR is proportional; in haetty's grid a
   Hangul character takes two cells either way). Whether haetty names Plex as its default or bundles it is §20.8 Q14.
+  State (stage FP, 2026-12-25, branch `haetty/fp`, not yet on `main`): Q14's recommended option is built: `font.rs`
+  names IBM Plex Mono first among the primary defaults and IBM Plex Sans KR first in the fallback list, on Linux and
+  Windows, with the lists of before after them; nothing is bundled. Record:
+  [history/2026-12-25-fp.md](../history/2026-12-25-fp.md).
 - **F9. Versions today.** kramers' stable is 0.11.0 (protocol 31), the Windows PC's 0.12.0 (protocol 32)
   (HANDOFF §1). With the exact-match rule they refuse each other: the person's first try from Windows to kramers'
   stable daemon would show `remote haetty 0.11.0 (protocol 31), here 0.12.0 (protocol 32)`.

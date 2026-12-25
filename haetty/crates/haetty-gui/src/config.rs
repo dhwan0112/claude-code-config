@@ -1151,7 +1151,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "font-family",
         kind: Kind::Font,
         default: "",
-        default_note: Some("a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …)"),
+        default_note: Some("IBM Plex Mono when installed, else a monospaced font of the system (Linux: DejaVu Sans Mono, Noto Sans Mono, …; Windows: Cascadia Mono, Consolas, …)"),
         doc: "a font family installed on the system (`--font` on the command line); a missing one falls back to the default",
         line: "The font family (empty: the platform's monospaced default).",
         group: Group::Font,

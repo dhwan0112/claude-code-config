@@ -1493,7 +1493,11 @@ the DESIGN §2 sentences are written first and shown with the frames in the appr
 Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2 (protocol 33) and MW2 (protocol 34, or
 with TV2's) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
 for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
-every Linux reference frame changes: the before and after frames go to the person first.
+every Linux reference frame changes: the before and after frames go to the person first. As built (2026-12-25, branch
+`haetty/fp`, [record](history/2026-12-25-fp.md)): IBM Plex Mono first in the primary defaults and IBM Plex Sans KR first
+in the fallback list (for Hangul and every other glyph Plex Mono lacks), on Linux and Windows; a written `font-family`
+is used as written, still tried first; the person approved re-recording the frames when only the font changes them
+(2026-12-25).
 
 ## PW. Windows catch-up (last)
 
