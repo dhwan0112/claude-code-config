@@ -45,7 +45,7 @@ pub fn plan_text(unit: &Path, name: &str, text: &str, existing: Option<&str>) ->
     };
     let body: String = text.lines().map(|l| format!("    {l}\n")).collect();
     format!(
-        "haetty remote tailnet-setup\n  writes:  {}\n{replaces}{body}  runs:    systemctl --user daemon-reload\n           systemctl --user enable --now {name}\n  No sudo; nothing in your haetty config is changed.\n",
+        "haetty remote tailnet-setup\n  writes:  {}\n{replaces}{body}  runs:    systemctl --user daemon-reload\n           systemctl --user enable --now {name}\n  No sudo; your haetty config changes only in the device step after this, on its own Enter.\n",
         unit.display()
     )
 }
