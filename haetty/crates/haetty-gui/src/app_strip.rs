@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use haetty_core::MouseButton;
@@ -145,10 +145,11 @@ impl Win {
             return true;
         }
         let y = (row - self.top()) as usize;
-        let top: Option<PathBuf> = gitstrip::commit_at(self.strip_content(), y).map(Path::to_path_buf);
-        if let Some(top) = top {
-            log::info!("git strip: a commit row opens the Git screen");
-            self.open_git_at(&top);
+        let hit: Option<(PathBuf, String)> =
+            gitstrip::commit_at(self.strip_content(), y).map(|(top, id)| (top.to_path_buf(), id.to_string()));
+        if let Some((top, id)) = hit {
+            log::info!("git strip: a commit row opens the Git screen at its commit");
+            self.open_git_at(&top, &id);
         }
         true
     }

@@ -78,11 +78,12 @@ impl Win {
         self.recompose();
     }
 
-    pub(super) fn open_git_at(&mut self, top: &Path) {
+    pub(super) fn open_git_at(&mut self, top: &Path, commit: &str) {
         self.open_git();
         let Some(v) = self.git_view.as_mut() else { return };
         let Some(i) = v.repos.iter().position(|r| r.top == top) else { return };
         v.selected = i;
+        v.select_commit(commit);
         if let Some(t) = v.needs_log() {
             self.git_ask_log(t);
         }

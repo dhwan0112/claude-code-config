@@ -285,6 +285,7 @@ pub struct GitScreen {
     pub selected: usize,
     pub focus: Focus,
     pub commit: usize,
+    want: Option<String>,
     repo_scroll: usize,
     log_scroll: usize,
     pub note: Option<String>,
@@ -412,6 +413,7 @@ impl GitScreen {
             selected: 0,
             focus: Focus::Repos,
             commit: 0,
+            want: None,
             repo_scroll: 0,
             log_scroll: 0,
             note: None,
@@ -504,6 +506,7 @@ impl GitScreen {
         if at != self.selected {
             self.selected = at;
             self.commit = 0;
+            self.want = None;
             self.log_scroll = 0;
             self.changes = None;
             self.branches = None;
@@ -1426,6 +1429,25 @@ impl GitScreen {
             }
         }
         self.logs.insert(top, r);
+        self.take_want();
+    }
+
+    pub fn select_commit(&mut self, id: &str) {
+        self.want = Some(id.to_string());
+        self.take_want();
+    }
+
+    fn take_want(&mut self) {
+        let at = match (self.want.as_deref(), self.log()) {
+            (Some(id), Some(Ok(c))) => c.iter().position(|cm| cm.id == id),
+            (Some(_), Some(Err(_))) => None,
+            _ => return,
+        };
+        self.want = None;
+        if let Some(i) = at {
+            self.commit = i;
+            self.focus = Focus::Log;
+        }
     }
 
     pub fn clear_logs(&mut self) {
@@ -1976,6 +1998,39 @@ pub(crate) mod tests {
 
     fn text_of(rows: &[Vec<Cell>], y: usize) -> String {
         rows[y].iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn a_commit_asked_for_is_selected_now_or_when_its_log_arrives() {
+        let mut v = sample();
+        v.select_commit(&"c3".repeat(8));
+        assert_eq!((v.commit, v.focus), (2, Focus::Log));
+
+        let mut v = sample();
+        v.selected = 3;
+        v.select_commit(&"f6".repeat(8));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos), "no log yet: the request waits");
+        v.set_log("/home/p/src/notes".into(), Ok(vec![commit("f6", "2026-12-24", "", "x", &[])]));
+        assert_eq!(v.focus, Focus::Repos, "another repository's log does not answer it");
+        v.set_log(
+            "/home/p/src/web".into(),
+            Ok(vec![commit("g7", "2026-12-24", "", "y", &["f6"]), commit("f6", "2026-12-23", "", "x", &[])]),
+        );
+        assert_eq!((v.commit, v.focus), (1, Focus::Log));
+    }
+
+    #[test]
+    fn a_commit_missing_from_the_log_or_a_moved_selection_drops_the_request() {
+        let mut v = sample();
+        v.select_commit(&"zz".repeat(8));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos));
+
+        let mut v = sample();
+        v.selected = 3;
+        v.select_commit(&"g7".repeat(8));
+        let _ = v.key("up", false, 120, 30);
+        v.set_log("/home/p/src/notes".into(), Ok(vec![commit("g7", "2026-12-24", "", "y", &[])]));
+        assert_eq!((v.commit, v.focus), (0, Focus::Repos), "the person moved: the request is gone");
     }
 
     #[test]
