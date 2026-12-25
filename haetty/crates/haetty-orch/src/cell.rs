@@ -46,16 +46,16 @@ impl Cell {
         Err(format!("the queue is locked: {last}"))
     }
 
-    fn load(&self) -> Result<(State, usize, Vec<String>), String> {
-        let (mut state, ops, mut notes) = store::load(&self.dir)?;
+    fn load(&self) -> Result<(State, usize, Vec<String>, bool), String> {
+        let store::Loaded { mut state, ops, mut notes, current } = store::read(&self.dir)?;
         let pending = ops.len();
         notes.extend(queue::replay(&mut state, &ops));
-        Ok((state, pending, notes))
+        Ok((state, pending, notes, current))
     }
 
     pub fn read(&self, now: Ms) -> Result<Snapshot, String> {
         let _lock = self.lock(now)?;
-        let (state, _, notes) = self.load()?;
+        let (state, _, notes, _) = self.load()?;
         Ok(Snapshot { state, notes })
     }
 
@@ -66,11 +66,12 @@ impl Cell {
         make: impl FnOnce(&State) -> Result<Vec<Op>, String>,
     ) -> Result<State, String> {
         let _lock = self.lock(now)?;
-        let (state, mut pending, notes) = self.load()?;
+        let (state, mut pending, notes, current) = self.load()?;
         if let Some(note) = notes.iter().find(|n| n.contains(store::READ_STOPPED)) {
             return Err(format!("{note}; nothing is written to the queue until that line is repaired or removed"));
         }
         let ops = make(&state)?;
+        let upgrade = (!current && !ops.is_empty()).then(|| state.clone());
         let mut after = state;
         let mut checked = Vec::with_capacity(ops.len());
         for op in &ops {
@@ -79,6 +80,10 @@ impl Cell {
             queue::apply(&mut after, op)?;
             let lines: Vec<String> = events::of(&before, op, &after).iter().map(events::line).collect();
             checked.push((after.seq, lines));
+        }
+        if let Some(before) = &upgrade {
+            store::compact(&self.dir, before)?;
+            pending = 0;
         }
         let mut lines = Vec::new();
         for (op, (seq, events)) in ops.iter().zip(checked) {
@@ -253,7 +258,7 @@ mod tests {
                 let next = ItemId(s.next_id + 1);
                 Ok(vec![
                     Op::Add { id: next, spec: Spec::new("two"), by: "person".into(), grade: Grade::Person, at_ms: 11 },
-                    Op::Approve { id: ItemId(1), at_ms: 11 },
+                    Op::Approve { id: ItemId(1), seen: Some(1), at_ms: 11 },
                 ])
             })
             .unwrap_err();
@@ -291,6 +296,73 @@ mod tests {
         assert_eq!(c.runner(), Some(Some(std::process::id())));
         drop(l);
         assert_eq!(c.runner(), None);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    fn snapshot_format(dir: &Path) -> Option<f64> {
+        let text = fs::read_to_string(dir.join(store::SNAPSHOT)).ok()?;
+        haetty_json::Json::parse(&text).ok()?.get("format").and_then(haetty_json::Json::num)
+    }
+
+    #[test]
+    fn the_first_write_leaves_a_snapshot_in_this_builds_format_and_journals_its_ops() {
+        let d = haetty_testkit::run_dir("orch-cell-first-snapshot");
+        let dir = d.join("orch");
+        let c = Cell::open(&dir).unwrap();
+        assert!(c.write(&Actor::Runner, 9, |_| Ok(Vec::new())).is_ok());
+        assert_eq!(snapshot_format(&dir), None, "a write of nothing writes no snapshot");
+        c.write(&Actor::person(), 10, add("one")).unwrap();
+        assert_eq!(snapshot_format(&dir), Some(store::FORMAT as f64));
+        assert_eq!(fs::read_to_string(dir.join(store::JOURNAL)).unwrap().lines().count(), 1);
+        c.write(&Actor::person(), 11, add("two")).unwrap();
+        assert_eq!(fs::read_to_string(dir.join(store::JOURNAL)).unwrap().lines().count(), 2);
+        assert_eq!(c.read(12).unwrap().state.items.len(), 2);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_snapshot_an_older_build_wrote_is_rewritten_before_a_write_so_that_build_cannot_drop_the_versions() {
+        let d = haetty_testkit::run_dir("orch-cell-old-snapshot");
+        let dir = d.join("orch");
+        let c = Cell::open(&dir).unwrap();
+        let mut old = State::default();
+        let first = add("one")(&old).unwrap();
+        for op in &first {
+            queue::apply(&mut old, op).unwrap();
+        }
+        let mut j = store::encode_state(&old);
+        j.set("format", haetty_json::Json::Num(1.0));
+        if let Some(haetty_json::Json::Arr(items)) = j.get("items").cloned() {
+            let stripped = items
+                .into_iter()
+                .map(|mut i| {
+                    if let haetty_json::Json::Obj(m) = &mut i {
+                        m.retain(|(k, _)| k != "version");
+                    }
+                    i
+                })
+                .collect();
+            j.set("items", haetty_json::Json::Arr(stripped));
+        }
+        let written = j.to_string();
+        assert!(!written.contains("version"));
+        fs::write(dir.join(store::SNAPSHOT), &written).unwrap();
+        let observer = Actor::Client { grade: Grade::Observe, name: "x".to_string() };
+        assert!(c.write(&observer, 10, add("two")).is_err());
+        assert_eq!(fs::read_to_string(dir.join(store::SNAPSHOT)).unwrap(), written, "a refused write rewrites nothing");
+        let edit = |s: &State| {
+            let mut spec = s.items[0].spec.clone();
+            spec.priority = 3;
+            Ok(vec![Op::Edit { id: ItemId(1), spec, at_ms: 11 }])
+        };
+        c.write(&Actor::person(), 11, edit).unwrap();
+        assert_eq!(snapshot_format(&dir), Some(store::FORMAT as f64));
+        let snapshot = fs::read_to_string(dir.join(store::SNAPSHOT)).unwrap();
+        assert!(snapshot.contains("\"version\":1"), "{snapshot}");
+        assert_eq!(fs::read_to_string(dir.join(store::JOURNAL)).unwrap().lines().count(), 1);
+        let r = c.read(12).unwrap();
+        assert_eq!(r.state.items[0].version, 2);
+        assert_eq!(r.state.items[0].spec.priority, 3);
         haetty_testkit::remove_dir_all(&d);
     }
 

@@ -319,6 +319,7 @@ pub struct Item {
     pub why: String,
     pub approved: bool,
     pub held: Option<Grade>,
+    pub version: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -451,7 +452,7 @@ pub enum Op {
     Cancel { id: ItemId, at_ms: Ms },
     Accept { id: ItemId, at_ms: Ms },
     Requeue { id: ItemId, max_attempts: u32, at_ms: Ms },
-    Approve { id: ItemId, at_ms: Ms },
+    Approve { id: ItemId, seen: Option<u64>, at_ms: Ms },
     Hold { id: ItemId, grade: Grade, at_ms: Ms },
     Unhold { id: ItemId, grade: Grade, at_ms: Ms },
     Skip { id: ItemId, at_ms: Ms },

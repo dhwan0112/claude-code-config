@@ -515,7 +515,8 @@ Help texts and shell completions, from one table of subcommands and the settings
 - `RESERVED` names end with an error (see `main.rs`). `sub_help("gui")` gives the main help.
 - `orch` (stage OQ1): its usage line is `orchcli::USAGE_LINE`; its actions (`add`, `list`, ...) are option rows,
   as `mcp`'s `install` is, so completions offer them. Its `--brief FILE` row says the brief is read at add or edit
-  and stored with the item, as `orchcli.rs` does.
+  and stored with the item, as `orchcli.rs` does. `approve qN --seen V` and the `--seen V` row say that the
+  approval holds for the version `show` printed (waiting item 56).
 - Completion words: `top_words` (no subcommand given: subcommands, the window's options, every setting as `--KEY`), `gui_words`, `sub_words`; `words` takes the option words of a list (`--since CURSOR` gives `--since`; `--follow, -f` gives both).
 
 ### `crates/haetty-gui/src/hostrun.rs`
@@ -788,7 +789,8 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   (`sanitize_name`: letters, digits, `.`, `_`, `-`, at most 64; other characters become `-`; the spec's
   `llm:SESSION` would not pass `queue::check_name`). Any non-empty `CLAUDECODE` counts, not only `1`: the safe side.
   Otherwise it is `Actor::person()`. A cooperative separation like the daemon's roles (design/02: not a security
-  boundary). The plan's items wait for `approve` (person only) and stand in `decisions` as `approve` until then.
+  boundary). The plan's items wait for `approve --seen V` (person only) and stand in `decisions` as `approve` until
+  then.
 - `Ctx`: the store folder, the actor, the limits (`config::limits_from_config`), `orch` on or off, the current
   folder, the tasks folder and two functions, `sessions` (the daemon's list, as `haetty workers` reads it) and
   `close` (Control `Close` of session ids, followed by `sync`). `run` makes the real one; `exec(ctx, cmd)` does the
@@ -800,17 +802,25 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   absolute path (`Spec.brief`, shown only). The worker is given the stored text, so a change to the file after the
   add or the approval changes nothing until an `edit --brief`. `--host` other than `local` is refused with
   `NOT_LOCAL`, `only local items in this stage`. `--held` is the worker's start mode (`start = held`: only the
-  person's click starts claude), not a hold of the item. Prints `qN`, and `(waits for the person: haetty orch approve
-  qN)` when the plan added it; `--json` prints the item.
+  person's click starts claude), not a hold of the item. Prints `qN`, and `(waits for the person: haetty orch show qN,
+  then haetty orch approve qN --seen VERSION)` (`queue::approve_hint`, the word `VERSION` as it is, so the person
+  reads `show` first) when the plan added it; `--json` prints the item.
 - `edit qN`: the flags of add over the item's spec; `--after ''` and `--needs none` clear, `--run` undoes `--held`.
   Paths, the brief's text and the repository are worked out first (`resolve`); the fields are then put on the item
   as the write finds it under the store lock (`edit_ops`, `put_fields`), so a change made in between stays. The
   queue takes the approval back when an item added below grade person is edited; when the person edits such an item
-  that was approved, `Approve` is written with the `Edit`, so the person's own edit does not cost the approval.
-- `approve qN` (the person's) prints `approved qN: STATUS` and then what was approved (`approved_text`): title,
-  repo, base, the brief's path and size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`). It binds
-  to no version: an edit by the plan between `show` and `approve` is approved too; a later edit by the plan takes the
-  approval back.
+  that was approved, `Approve` is written with the `Edit`, carrying the version after the edit (the item's version
+  plus one): `Cell::write` checks and applies the batch in order on a copy, so the `Approve` meets the edited item,
+  and the person's own edit does not cost the approval. An edit that leaves the item unapproved prints the same hint
+  as add.
+- `approve qN --seen V` (the person's; `--seen V` before or after the id; no `--seen=V` form, as no other flag has
+  one) writes `Op::Approve { seen: Some(V) }`. Without `--seen`: a usage error, exit 2, `SEEN_MISSING` (`approve
+  needs --seen V, the version haetty orch show qN prints`); V must be a whole number from 1, else a usage error too.
+  A V that is not the item's version (the plan edited it after the person's `show`) is refused by the queue, exit 1:
+  `qN changed after version V: read it again with haetty orch show qN`, and nothing is written. It prints `approved
+  qN: STATUS` and then what was approved (`approved_text`): the version, title, repo, base, the brief's path and
+  size, and its stored text between `--- brief ---` lines (`BRIEF_RULE`). A later edit by the plan takes the approval
+  back, and the runner does not start the item until the person approves the new version.
 - `cancel`, `skip`, `accept`, `requeue` write one op each; `requeue` carries `limits.max_attempts`
   (`Op::Requeue { max_attempts }`), so at the limit the item gives up (`gave_up`) instead of starting again. Output:
   `VERB qN: STATUS` with ` (WHY)` when the item has a why.
@@ -828,14 +838,14 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   written) and closes those sessions as closing their tabs does: worktree, branch, task record and conversation
   stay. A close that fails prints the live workers and exits 1.
 - `list` (`list_text`: one line per item, `id  status  title` and its marks `after`, `needs`, `(not approved)`,
-  `(held by G)`, `task tN`, `- why`; then the brake), `show qN` (`show_text`: one row per field, then the stored
-  brief text between `--- brief ---` lines), `decisions` (`decide::list`; `action_text` puts the item's id in place
+  `(held by G)`, `task tN`, `- why`; then the brake), `show qN` (`show_text`: one row per field, `version` after
+  `approved`, then the stored brief text between `--- brief ---` lines), `decisions` (`decide::list`; `action_text` puts the item's id in place
   of `qN`; `nothing waits for the person` when empty) and `status` (`status_text`: on or off, the limits, counts by
   status word in `Status::ALL` order, the brake, the runner from `runner_pid`: `Cell::runner`, a probe of the OS lock
   on `<store>/runner/lock` with the pid from `<store>/runner/lock.pid`; `runs (pid unknown)` when the lock is held
   and the pid file cannot be read; `none` otherwise).
 - JSON (`item_json`, `list_json`, `decisions_json`, `status_json`; one line each):
-  - an item, keys in this order: `id`, `title`, `status`, `approved`, `held` (`null`, `"plan"`, `"person"`), `after`
+  - an item, keys in this order: `id`, `title`, `status`, `approved`, `version`, `held` (`null`, `"plan"`, `"person"`), `after`
     (`["q1"]`), `needs` (`[{"resource","units"}]`), `priority`, `accept`, `start`, `attempts`, `task`, `branch`
     (`null` until started), `why`, `since_ms`, `by`, `grade`, `repo`, `base` (`main` or `@q1`), `brief`,
     `brief_text`, `host`, `added_ms`. `list --json` is an array of them in id order;
@@ -862,6 +872,11 @@ help of `help::sub_help("orch")`, exit 0. `USAGE_LINE` is the usage line, shared
   standard streams; then the lease is given back (a lease already reclaimed is no error; a failed give is said on
   standard error and left to a reclaim) and the exit code is COMMAND's (128 + the signal on Unix).
 - `pid_alive(pid)` is `wait::pid_ended` is not `Ok(true)`: an OS where it errs counts the pid as alive.
+- Tests of `approve --seen` (waiting item 56): the parser takes `approve q4 --seen 3` and `approve --seen 3 q4`, and
+  refuses a missing `--seen` (naming `show`), `--seen 0`, `--seen x`, `--seen -1` and `--seen=2` with exit 2;
+  `the_persons_edit_of_an_approved_llm_item_approves_the_version_the_edit_makes` checks `edit_ops` and the batch in
+  order; the round trip shows the version in `show`, `approved_text` and the item JSON, and a stale approve exits 1
+  and leaves the item unapproved until the approve with the version `show` printed.
 
 ### `crates/haetty-gui/src/orchrun.rs`
 
@@ -1469,7 +1484,10 @@ The tests (each waits at most 180 s for a condition):
 - `ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answered`: ten items, `orch-active = 2`,
   with dependencies, a held item resumed later, a skipped item whose dependent still runs, an item added under
   `CLAUDECODE=1` that its own `orch approve` cannot approve (exit 1), that starts only after the person's
-  `orch approve` and sits in the decisions as `approve` until then. Checked
+  `orch approve --seen V` and sits in the decisions as `approve` until then. The LLM edits that item after the
+  person's `show --json` read version 1; the person's `approve q7 --seen 1` exits 1 with the stale-version text; the
+  item stays ready with no attempt through the whole run (no `orch_start` before the one `orch_approved`, which
+  carries `version=2` and comes after `orch_edited`), and starts after `approve q7 --seen 2`. Checked
   from `events.log`: every started item started once, no start before its dependencies were done or skipped, at
   most two items starting or running at any start. The asking item stays `asks` in the decisions until the answer
   file exists; at the end the decisions hold only the blocked item; `orch stop` ends the runner with 0; no worker
@@ -1497,7 +1515,7 @@ The environment of the daemon and of every command drops `CLAUDECODE`, `CLAUDE_C
 `HAETTY_SESSION_ID`, `HAETTY_COORDINATOR`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR`, `HAETTY_CLAUDE_SETTINGS`,
 `HAETTY_IDE_PORT`, `HAETTY_ORCH_ITEM` and `SSH_*`, sets HOME, ZDOTDIR, SHELL, the XDG folders, `CLAUDE_CONFIG_DIR`,
 `HAETTY_CONFIG_DIR` and git's global config to the run's own, and puts the run's `bin` (the fake `claude`) first on
-`PATH`. Only the LLM's add and approve set `CLAUDECODE=1`, on purpose.
+`PATH`. Only the LLM's add, edit and approve set `CLAUDECODE=1`, on purpose.
 
 Unix only (`#![cfg(unix)]`: the fake is a `sh` script). Its PW line is in `docs/HANDOFF.md` (waiting item 57): the
 same scenarios on Windows with a `haetty_testkit::fake::named` claude.exe, and the runner lock's pid as `orch status`

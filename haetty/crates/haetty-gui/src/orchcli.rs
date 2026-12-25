@@ -17,8 +17,8 @@ use crate::tasks::{self, Task};
 
 pub const USAGE_LINE: &str = "haetty orch add --title TEXT [--brief FILE] [--repo DIR] [--base BRANCH|@qN] \
      [--after qN,qN] [--needs NAME[:N]]... [--priority N] [--accept auto|review] [--held] [--json] | list [--json] \
-     | show qN [--json] | edit qN [the flags of add] | cancel qN | skip qN | approve qN | accept qN | requeue qN \
-     | pause [qN] [--reason TEXT] | resume [qN] | stop [--close] | decisions [--json] | status [--json] \
+     | show qN [--json] | edit qN [the flags of add] | cancel qN | skip qN | approve qN --seen V | accept qN \
+     | requeue qN | pause [qN] [--reason TEXT] | resume [qN] | stop [--close] | decisions [--json] | status [--json] \
      | run [--once] | wait qN|any [--until WORDS] [--timeout S] | log [--follow] \
      | slot run NAME[:N] [--timeout S] -- COMMAND [ARGS...]";
 
@@ -53,7 +53,7 @@ pub enum Cmd {
     Edit { id: ItemId, fields: Fields, json: bool },
     Cancel(ItemId),
     Skip(ItemId),
-    Approve(ItemId),
+    Approve { id: ItemId, seen: u64 },
     Accept(ItemId),
     Requeue(ItemId),
     Pause { id: Option<ItemId>, reason: Option<String> },
@@ -191,7 +191,7 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         },
         "cancel" => one_item("cancel", rest).map(Cmd::Cancel),
         "skip" => one_item("skip", rest).map(Cmd::Skip),
-        "approve" => one_item("approve", rest).map(Cmd::Approve),
+        "approve" => parse_approve(rest),
         "accept" => one_item("accept", rest).map(Cmd::Accept),
         "requeue" => one_item("requeue", rest).map(Cmd::Requeue),
         "pause" => {
@@ -237,6 +237,23 @@ pub fn parse(args: &[String]) -> Result<Cmd, String> {
         "slot" => parse_slot(rest),
         other => Err(bad(&format!("unknown action {other:?}"))),
     }
+}
+
+pub const SEEN_MISSING: &str = "approve needs --seen V, the version haetty orch show qN prints";
+
+fn parse_approve(rest: &[String]) -> Result<Cmd, String> {
+    let (id, v) = match rest {
+        [id, flag, v] | [flag, v, id] if flag == "--seen" => (id, v),
+        [id] if !id.starts_with('-') => return Err(bad(SEEN_MISSING)),
+        _ => return Err(bad("approve takes one item (qN) and --seen V")),
+    };
+    let id = item_arg(id)?;
+    let seen = v
+        .parse::<u64>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| bad(&format!("--seen {v:?}: the version, a whole number from 1, that show prints")))?;
+    Ok(Cmd::Approve { id, seen })
 }
 
 fn parse_wait(rest: &[String]) -> Result<Cmd, String> {
@@ -410,7 +427,7 @@ pub fn exec(ctx: &Ctx, cmd: &Cmd) -> (String, i32) {
         }),
         Cmd::Cancel(id) => simple(ctx, *id, "cancelled", |at_ms| Op::Cancel { id: *id, at_ms }),
         Cmd::Skip(id) => simple(ctx, *id, "skipped", |at_ms| Op::Skip { id: *id, at_ms }),
-        Cmd::Approve(id) => approve(ctx, *id),
+        Cmd::Approve { id, seen } => approve(ctx, *id, *seen),
         Cmd::Accept(id) => simple(ctx, *id, "accepted", |at_ms| Op::Accept { id: *id, at_ms }),
         Cmd::Requeue(id) => {
             let max_attempts = ctx.limits.max_attempts;
@@ -470,8 +487,8 @@ fn simple(ctx: &Ctx, id: ItemId, verb: &str, op: impl FnOnce(Ms) -> Op) -> Resul
     Ok(format!("{verb} {id}: {}", state_word(&s, id)))
 }
 
-fn approve(ctx: &Ctx, id: ItemId) -> Result<String, String> {
-    let s = write(ctx, |_, at_ms| Ok(vec![Op::Approve { id, at_ms }]))?;
+fn approve(ctx: &Ctx, id: ItemId, seen: u64) -> Result<String, String> {
+    let s = write(ctx, |_, at_ms| Ok(vec![Op::Approve { id, seen: Some(seen), at_ms }]))?;
     let item = s.item(id).ok_or_else(|| format!("{id}: no such item"))?;
     Ok(format!("approved {id}: {}\n{}", state_word(&s, id), approved_text(item)))
 }
@@ -479,7 +496,8 @@ fn approve(ctx: &Ctx, id: ItemId) -> Result<String, String> {
 pub fn approved_text(i: &Item) -> String {
     let brief = if i.spec.brief.is_empty() { "-".to_string() } else { i.spec.brief.clone() };
     let mut text = format!(
-        "title    {}\nrepo     {}\nbase     {}\nbrief    {brief} ({} bytes, as read at add or edit)",
+        "version  {}\ntitle    {}\nrepo     {}\nbase     {}\nbrief    {brief} ({} bytes, as read at add or edit)",
+        i.version,
         i.spec.title,
         i.spec.repo,
         i.spec.base.text(),
@@ -618,7 +636,7 @@ fn add(ctx: &Ctx, f: &Fields, json: bool) -> Result<String, String> {
     }
     let mut text = format!("{id}");
     if !item.approved {
-        text.push_str(&format!(" (waits for the person: haetty orch approve {id})"));
+        text.push_str(&format!(" (waits for the person: {})", queue::approve_hint(id)));
     }
     Ok(text)
 }
@@ -630,7 +648,7 @@ pub fn edit_ops(s: &State, id: ItemId, f: &Fields, r: &Resolved, person: bool, a
     let again = person && was.approved && was.by_grade < Grade::Person;
     let mut ops = vec![Op::Edit { id, spec, at_ms }];
     if again {
-        ops.push(Op::Approve { id, at_ms });
+        ops.push(Op::Approve { id, seen: Some(was.version.saturating_add(1)), at_ms });
     }
     Ok(ops)
 }
@@ -645,7 +663,7 @@ fn edit(ctx: &Ctx, id: ItemId, f: &Fields, json: bool) -> Result<String, String>
     }
     let mut text = format!("edited {id}: {}", state_word(&s, id));
     if !item.approved {
-        text.push_str(&format!(" (waits for the person: haetty orch approve {id})"));
+        text.push_str(&format!(" (waits for the person: {})", queue::approve_hint(id)));
     }
     Ok(text)
 }
@@ -769,7 +787,8 @@ fn needs_json(needs: &[Need]) -> String {
 pub fn item_json(i: &Item) -> String {
     format!(
         concat!(
-            r#"{{"id":{},"title":{},"status":{},"approved":{},"held":{},"after":{},"needs":{},"priority":{},"#,
+            r#"{{"id":{},"title":{},"status":{},"approved":{},"version":{},"held":{},"after":{},"needs":{},"#,
+            r#""priority":{},"#,
             r#""accept":{},"start":{},"attempts":{},"task":{},"branch":{},"why":{},"since_ms":{},"#,
             r#""by":{},"grade":{},"repo":{},"base":{},"brief":{},"brief_text":{},"host":{},"added_ms":{}}}"#
         ),
@@ -777,6 +796,7 @@ pub fn item_json(i: &Item) -> String {
         json_str(&i.spec.title),
         json_str(i.status.word()),
         i.approved,
+        i.version,
         opt_str(i.held.map(Grade::word)),
         ids_json(&i.spec.after),
         needs_json(&i.spec.needs),
@@ -863,6 +883,7 @@ pub fn show_text(i: &Item) -> String {
         ("title", i.spec.title.clone()),
         ("status", i.status.word().to_string()),
         ("approved", i.approved.to_string()),
+        ("version", i.version.to_string()),
         ("held", i.held.map_or("no".to_string(), |g| format!("by {}", g.word()))),
         ("by", format!("{} ({})", i.by, i.by_grade.word())),
         ("repo", i.spec.repo.clone()),
@@ -1320,11 +1341,21 @@ mod tests {
         for (word, want) in [
             ("cancel", Cmd::Cancel(ItemId(4))),
             ("skip", Cmd::Skip(ItemId(4))),
-            ("approve", Cmd::Approve(ItemId(4))),
             ("accept", Cmd::Accept(ItemId(4))),
             ("requeue", Cmd::Requeue(ItemId(4))),
         ] {
             assert_eq!(p(&[word, "q4"]), Ok(want), "{word}");
+        }
+        assert_eq!(p(&["approve", "q4", "--seen", "3"]), Ok(Cmd::Approve { id: ItemId(4), seen: 3 }));
+        assert_eq!(p(&["approve", "--seen", "3", "q4"]), Ok(Cmd::Approve { id: ItemId(4), seen: 3 }));
+        let missing = p(&["approve", "q4"]).unwrap_err();
+        assert!(missing.contains(SEEN_MISSING) && missing.contains("haetty orch show"), "{missing}");
+        for bad in [
+            &["approve", "q4", "--seen", "0"][..],
+            &["approve", "q4", "--seen", "x"],
+            &["approve", "--seen", "-1", "q4"],
+        ] {
+            assert!(p(bad).unwrap_err().contains("--seen"), "{bad:?}");
         }
         assert_eq!(p(&["pause"]), Ok(Cmd::Pause { id: None, reason: None }));
         assert_eq!(
@@ -1387,6 +1418,13 @@ mod tests {
             &["orch", "cancel"],
             &["orch", "cancel", "q1", "q2"],
             &["orch", "approve", "1"],
+            &["orch", "approve", "q1"],
+            &["orch", "approve", "q1", "--seen"],
+            &["orch", "approve", "--seen", "2"],
+            &["orch", "approve", "q1", "--seen", "0"],
+            &["orch", "approve", "q1", "--seen", "x"],
+            &["orch", "approve", "q1", "--seen=2"],
+            &["orch", "approve", "q1", "--seen", "2", "q2"],
             &["orch", "list", "--xml"],
             &["orch", "pause", "q1", "q2"],
             &["orch", "pause", "--reason", "stop"],
@@ -1449,25 +1487,28 @@ mod tests {
                 .unwrap();
         let (out, code) = exec(&plan, &add2);
         assert_eq!(code, 0, "{out}");
-        assert!(out.starts_with("q2 (waits for the person: haetty orch approve q2)"), "{out}");
+        assert_eq!(out, "q2 (waits for the person: haetty orch show q2, then haetty orch approve q2 --seen VERSION)");
         let (list, code) = exec(&person, &Cmd::List { json: true });
         assert_eq!(code, 0);
         let repo = repo(&d).to_string_lossy().into_owned();
-        assert!(list.starts_with(r#"[{"id":"q1","title":"first","status":"ready","approved":true,"held":null,"after":[],"needs":[],"priority":0,"accept":"auto","start":"run","attempts":0,"task":null,"branch":null,"why":"","since_ms":"#), "{list}");
+        assert!(list.starts_with(r#"[{"id":"q1","title":"first","status":"ready","approved":true,"version":1,"held":null,"after":[],"needs":[],"priority":0,"accept":"auto","start":"run","attempts":0,"task":null,"branch":null,"why":"","since_ms":"#), "{list}");
         assert!(list.contains(&format!(r#""brief":{}"#, json_str(&brief.to_string_lossy()))), "{list}");
         assert!(list.contains(&format!(r#""repo":{},"base":"main""#, json_str(&repo))), "{list}");
-        assert!(list.contains(r#"{"id":"q2","title":"second","status":"pending","approved":false,"held":null,"after":["q1"],"needs":[{"resource":"heavy","units":1}]"#), "{list}");
+        assert!(list.contains(r#"{"id":"q2","title":"second","status":"pending","approved":false,"version":1,"held":null,"after":["q1"],"needs":[{"resource":"heavy","units":1}]"#), "{list}");
         assert!(list.contains(r#""by":"llm","grade":"plan""#), "{list}");
         let (dec, _) = exec(&person, &Cmd::Decisions { json: true });
         assert!(dec.starts_with(r#"[{"item":"q2","what":"approve","since_ms":"#), "{dec}");
-        assert!(dec.contains(r#""action":"approve it: haetty orch approve q2","detail":"second"}]"#), "{dec}");
-        let (refused, code) = exec(&plan, &Cmd::Approve(ItemId(2)));
+        assert!(
+            dec.contains(r#""action":"approve it: haetty orch show q2, then haetty orch approve q2 --seen VERSION","#),
+            "{dec}"
+        );
+        let (refused, code) = exec(&plan, &Cmd::Approve { id: ItemId(2), seen: 1 });
         assert_eq!(code, 1, "{refused}");
         assert!(refused.contains("grade plan may not approve"), "{refused}");
         std::fs::write(&brief, "changed after the add").unwrap();
-        let (ok, code) = exec(&person, &Cmd::Approve(ItemId(2)));
+        let (ok, code) = exec(&person, &Cmd::Approve { id: ItemId(2), seen: 1 });
         assert_eq!(code, 0, "{ok}");
-        assert!(ok.starts_with("approved q2: pending\ntitle    second\n"), "{ok}");
+        assert!(ok.starts_with("approved q2: pending\nversion  1\ntitle    second\n"), "{ok}");
         assert!(ok.ends_with("(5 bytes, as read at add or edit)\n--- brief ---\ndo it\n--- brief ---"), "{ok}");
         let (json, _) = exec(&person, &Cmd::Show { id: ItemId(2), json: true });
         assert!(json.contains(r#""brief_text":"do it""#), "the text read at add is what starts: {json}");
@@ -1485,7 +1526,18 @@ mod tests {
         );
         let (show, _) = exec(&person, &Cmd::Show { id: ItemId(2), json: false });
         assert!(show.contains("priority  6") && show.contains("by        llm (plan)"), "{show}");
+        assert!(show.contains("\nversion   3\n"), "the add, the person's edit and the plan's edit: {show}");
         assert!(show.ends_with("--- brief ---\ndo it\n--- brief ---"), "{show}");
+        let (stale, code) = exec(&person, &p(&["approve", "q2", "--seen", "2"]).unwrap());
+        assert_eq!(
+            (stale.as_str(), code),
+            ("haetty orch: q2 changed after version 2: read it again with haetty orch show q2", 1)
+        );
+        let (json, _) = exec(&person, &Cmd::Show { id: ItemId(2), json: true });
+        assert!(json.contains(r#""approved":false,"version":3,"#), "a stale approve leaves it unapproved: {json}");
+        let (ok, code) = exec(&person, &p(&["approve", "--seen", "3", "q2"]).unwrap());
+        assert_eq!(code, 0, "{ok}");
+        assert!(ok.starts_with("approved q2: pending\nversion  3\n"), "{ok}");
         let (gone, code) = exec(&person, &Cmd::Show { id: ItemId(9), json: true });
         assert_eq!(code, 1, "{gone}");
         let (log, code) = exec(&person, &Cmd::Log { follow: false });
@@ -1574,6 +1626,26 @@ mod tests {
         let Op::Edit { spec, .. } = &ops[0] else { panic!("{ops:?}") };
         assert_eq!((spec.title.as_str(), spec.priority), ("new", 9));
         assert_eq!(ops.len(), 1, "the person's own item needs no new approval");
+    }
+
+    #[test]
+    fn the_persons_edit_of_an_approved_llm_item_approves_the_version_the_edit_makes() {
+        let mut st = State::default();
+        let add = Op::Add { id: ItemId(1), spec: Spec::new("llm"), by: "llm".into(), grade: Grade::Plan, at_ms: 1 };
+        queue::apply(&mut st, &add).unwrap();
+        queue::apply(&mut st, &Op::Approve { id: ItemId(1), seen: Some(1), at_ms: 2 }).unwrap();
+        let f = Fields { priority: Some(4), ..Default::default() };
+        let ops = edit_ops(&st, ItemId(1), &f, &Resolved::default(), true, 3).unwrap();
+        assert!(matches!(ops[..], [Op::Edit { .. }, Op::Approve { seen: Some(2), .. }]), "{ops:?}");
+        let mut after = st.clone();
+        for op in &ops {
+            queue::check(&Actor::person(), &after, op).unwrap();
+            queue::apply(&mut after, op).unwrap();
+        }
+        let item = after.item(ItemId(1)).unwrap();
+        assert_eq!((item.approved, item.version, item.spec.priority), (true, 2, 4));
+        let by_llm = edit_ops(&st, ItemId(1), &f, &Resolved::default(), false, 3).unwrap();
+        assert_eq!(by_llm.len(), 1, "the llm's edit carries no approve");
     }
 
     #[test]
@@ -1724,10 +1796,11 @@ mod tests {
             why: String::new(),
             approved: true,
             held: Some(Grade::Plan),
+            version: 3,
         });
         assert_eq!(
             item_json(&st.items[0]),
-            r#"{"id":"q2","title":"t \"q\"","status":"running","approved":true,"held":"plan","after":["q1"],"needs":[{"resource":"heavy","units":2}],"priority":0,"accept":"auto","start":"run","attempts":1,"task":"t4","branch":"task/t4-x","why":"","since_ms":9,"by":"person","grade":"person","repo":"","base":"main","brief":"","brief_text":"","host":"local","added_ms":5}"#
+            r#"{"id":"q2","title":"t \"q\"","status":"running","approved":true,"version":3,"held":"plan","after":["q1"],"needs":[{"resource":"heavy","units":2}],"priority":0,"accept":"auto","start":"run","attempts":1,"task":"t4","branch":"task/t4-x","why":"","since_ms":9,"by":"person","grade":"person","repo":"","base":"main","brief":"","brief_text":"","host":"local","added_ms":5}"#
         );
         let dec = Decision {
             item: Some(ItemId(2)),
@@ -1738,7 +1811,7 @@ mod tests {
         };
         assert_eq!(
             decisions_json(&[dec]),
-            r#"[{"item":"q2","what":"approve","since_ms":5,"action":"approve it: haetty orch approve q2","detail":"x"}]"#
+            r#"[{"item":"q2","what":"approve","since_ms":5,"action":"approve it: haetty orch show q2, then haetty orch approve q2 --seen VERSION","detail":"x"}]"#
         );
     }
 }

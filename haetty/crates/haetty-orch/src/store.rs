@@ -8,7 +8,8 @@ use crate::model::{
     Accept, Base, Brake, Grade, Host, Item, ItemId, Lease, Ms, Need, Op, Spec, StartMode, State, Status,
 };
 
-pub const FORMAT: u64 = 1;
+pub const FORMAT: u64 = 2;
+pub const FIRST_FORMAT: u64 = 1;
 pub const SNAPSHOT: &str = "queue.json";
 pub const JOURNAL: &str = "journal";
 pub const LOCK: &str = "lock";
@@ -78,6 +79,7 @@ fn encode_item(i: &Item) -> Json {
         ("why", s(i.why.as_str())),
         ("approved", Json::Bool(i.approved)),
         ("held", opt_json(&i.held, |g| s(g.word()))),
+        ("version", num(i.version)),
     ])
 }
 
@@ -131,8 +133,15 @@ pub fn encode_op(seq: u64, op: &Op) -> Json {
             put("spec", encode_spec(spec));
             put("at_ms", num(*at_ms));
         }
-        Op::Cancel { id, at_ms } | Op::Accept { id, at_ms } | Op::Approve { id, at_ms } | Op::Skip { id, at_ms } => {
+        Op::Cancel { id, at_ms } | Op::Accept { id, at_ms } | Op::Skip { id, at_ms } => {
             put("id", id_json(id));
+            put("at_ms", num(*at_ms));
+        }
+        Op::Approve { id, seen, at_ms } => {
+            put("id", id_json(id));
+            if let Some(v) = seen {
+                put("seen", num(*v));
+            }
             put("at_ms", num(*at_ms));
         }
         Op::Requeue { id, max_attempts, at_ms } => {
@@ -325,7 +334,19 @@ fn spec(j: &Json) -> Result<Spec, String> {
     within("spec", decode_spec(member(j, "spec")?))
 }
 
-fn decode_item(j: &Json) -> Result<Item, String> {
+fn reads(format: u64) -> bool {
+    (FIRST_FORMAT..=FORMAT).contains(&format)
+}
+
+fn decode_version(j: &Json, format: u64) -> Result<u64, String> {
+    if format >= 2 {
+        uint(j, "version")
+    } else {
+        Ok(opt_uint(j, "version")?.unwrap_or(1))
+    }
+}
+
+fn decode_item(j: &Json, format: u64) -> Result<Item, String> {
     Ok(Item {
         id: id(j, "id")?,
         spec: spec(j)?,
@@ -342,6 +363,7 @@ fn decode_item(j: &Json) -> Result<Item, String> {
         why: text(j, "why")?,
         approved: opt_bool(j, "approved")?.unwrap_or(true),
         held: opt_word(j, "held", Grade::parse)?,
+        version: decode_version(j, format)?,
     })
 }
 
@@ -367,13 +389,13 @@ fn decode_lease(j: &Json) -> Result<Lease, String> {
 
 pub fn decode_state(j: &Json) -> Result<State, String> {
     let format = uint(j, "format")?;
-    if format != FORMAT {
-        return Err(format!("format {format} is not known (this build reads format {FORMAT})"));
+    if !reads(format) {
+        return Err(format!("format {format} is not known (this build reads formats {FIRST_FORMAT} to {FORMAT})"));
     }
     let items = list(j, "items")?
         .iter()
         .enumerate()
-        .map(|(n, v)| within(&format!("items[{n}]"), decode_item(v)))
+        .map(|(n, v)| within(&format!("items[{n}]"), decode_item(v, format)))
         .collect::<Result<Vec<_>, _>>()?;
     let leases = list(j, "leases")?
         .iter()
@@ -416,7 +438,7 @@ pub fn decode_op(j: &Json) -> Result<(u64, Op), String> {
         "requeue" => {
             Op::Requeue { id: id(j, "id")?, max_attempts: opt_uint32(j, "max_attempts")?.unwrap_or(u32::MAX), at_ms }
         }
-        "approve" => Op::Approve { id: id(j, "id")?, at_ms },
+        "approve" => Op::Approve { id: id(j, "id")?, seen: opt_uint(j, "seen")?, at_ms },
         "hold" => Op::Hold { id: id(j, "id")?, grade: word(j, "grade", Grade::parse)?, at_ms },
         "unhold" => Op::Unhold { id: id(j, "id")?, grade: word(j, "grade", Grade::parse)?, at_ms },
         "skip" => Op::Skip { id: id(j, "id")?, at_ms },
@@ -452,14 +474,15 @@ fn io_err(path: &Path, e: std::io::Error) -> String {
     format!("{}: {e}", path.display())
 }
 
-fn parse_snapshot(bytes: &[u8]) -> Result<State, String> {
+fn parse_snapshot(bytes: &[u8]) -> Result<(State, u64), String> {
     let text = std::str::from_utf8(bytes).map_err(|e| format!("not UTF-8: {e}"))?;
-    decode_state(&Json::parse(text)?)
+    let j = Json::parse(text)?;
+    Ok((decode_state(&j)?, uint(&j, "format")?))
 }
 
 fn known_format(bytes: &[u8]) -> Option<u64> {
     let j = Json::parse(std::str::from_utf8(bytes).ok()?).ok()?;
-    u64_of(j.get("format")?, "format").ok().filter(|&f| f != FORMAT)
+    u64_of(j.get("format")?, "format").ok().filter(|&f| !reads(f))
 }
 
 fn aside(dir: &Path, base: &str, bytes: &[u8]) -> PathBuf {
@@ -475,19 +498,19 @@ fn aside(dir: &Path, base: &str, bytes: &[u8]) -> PathBuf {
     last
 }
 
-fn load_snapshot(dir: &Path, notes: &mut Vec<String>) -> Result<State, String> {
+fn load_snapshot(dir: &Path, notes: &mut Vec<String>) -> Result<(State, bool), String> {
     let path = dir.join(SNAPSHOT);
     let bytes = match fs::read(&path) {
         Ok(b) => b,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(State::default()),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok((State::default(), false)),
         Err(e) => return Err(format!("{} could not be read ({e}); it is left as it is", path.display())),
     };
     match parse_snapshot(&bytes) {
-        Ok(st) => Ok(st),
+        Ok((st, format)) => Ok((st, format == FORMAT)),
         Err(e) => {
             if let Some(format) = known_format(&bytes) {
                 return Err(format!(
-                    "{} is in format {format}, which this build does not read (it reads format {FORMAT}); it is left as it is",
+                    "{} is in format {format}, which this build does not read (it reads formats {FIRST_FORMAT} to {FORMAT}); it is left as it is",
                     path.display()
                 ));
             }
@@ -497,7 +520,7 @@ fn load_snapshot(dir: &Path, notes: &mut Vec<String>) -> Result<State, String> {
                 Err(re) => format!("could not be moved aside ({re})"),
             };
             notes.push(format!("{} is damaged ({e}); {kept}; starting from an empty queue", path.display()));
-            Ok(State::default())
+            Ok((State::default(), false))
         }
     }
 }
@@ -560,11 +583,22 @@ fn load_journal(dir: &Path, after_seq: u64, notes: &mut Vec<String>) -> Result<V
     Ok(ops)
 }
 
-pub fn load(dir: &Path) -> Result<(State, Vec<Op>, Vec<String>), String> {
+pub struct Loaded {
+    pub state: State,
+    pub ops: Vec<Op>,
+    pub notes: Vec<String>,
+    pub current: bool,
+}
+
+pub fn read(dir: &Path) -> Result<Loaded, String> {
     let mut notes = Vec::new();
-    let state = load_snapshot(dir, &mut notes)?;
+    let (state, current) = load_snapshot(dir, &mut notes)?;
     let ops = load_journal(dir, state.seq, &mut notes)?;
-    Ok((state, ops, notes))
+    Ok(Loaded { state, ops, notes, current })
+}
+
+pub fn load(dir: &Path) -> Result<(State, Vec<Op>, Vec<String>), String> {
+    read(dir).map(|l| (l.state, l.ops, l.notes))
 }
 
 fn line_start(f: &mut File, end: u64) -> std::io::Result<u64> {
@@ -806,6 +840,7 @@ mod tests {
                     why: if n.is_multiple_of(5) { format!("reason {n}: it broke") } else { String::new() },
                     approved: !n.is_multiple_of(3),
                     held: n.is_multiple_of(4).then_some(if n.is_multiple_of(8) { Grade::Person } else { Grade::Plan }),
+                    version: u64::from(n) * 7 + 1,
                 }
             })
             .collect();
@@ -854,7 +889,7 @@ mod tests {
             Op::Take { lease: 5, resource: "heavy".into(), units: 1, item: Some(ItemId(7)), pid: 4242, at_ms },
             Op::Take { lease: 6, resource: "heavy".into(), units: 2, item: None, pid: 77, at_ms },
             Op::Give { lease: 5, at_ms },
-            Op::Approve { id: ItemId(3), at_ms },
+            Op::Approve { id: ItemId(3), seen: Some(4), at_ms },
             Op::Hold { id: ItemId(4), grade: Grade::Plan, at_ms },
             Op::Unhold { id: ItemId(4), grade: Grade::Person, at_ms },
             Op::Skip { id: ItemId(5), at_ms },
@@ -905,7 +940,7 @@ mod tests {
     #[test]
     fn the_snapshot_says_its_format_and_uses_words_and_ids() {
         let j = encode_state(&rich_state());
-        assert_eq!(j.get("format").and_then(Json::num), Some(1.0));
+        assert_eq!(j.get("format").and_then(Json::num), Some(2.0));
         let item = &j.get("items").and_then(Json::arr).unwrap()[5];
         assert_eq!(item.get("id").and_then(Json::str), Some("q6"));
         assert_eq!(item.get("status").and_then(Json::str), Some("asks"));
@@ -968,8 +1003,10 @@ mod tests {
     #[test]
     fn an_unknown_format_word_or_number_is_refused() {
         let mut j = encode_state(&State::default());
-        j.set("format", num(2));
-        assert!(decode_state(&j).unwrap_err().contains("format 2"));
+        j.set("format", num(3));
+        assert!(decode_state(&j).unwrap_err().contains("format 3"));
+        j.set("format", num(0));
+        assert!(decode_state(&j).unwrap_err().contains("format 0"));
         let text = encode_state(&rich_state()).to_string().replacen("\"pending\"", "\"paused\"", 1);
         assert!(decode_state(&Json::parse(&text).unwrap()).unwrap_err().contains("paused"));
         let mut op = encode_op(1, &every_op()[2]);
@@ -1347,12 +1384,12 @@ mod tests {
     fn a_snapshot_in_a_format_this_build_does_not_read_is_left_alone_and_refused() {
         let d = dir("snapshot-newer");
         let mut j = encode_state(&rich_state());
-        j.set("format", num(2));
+        j.set("format", num(3));
         j.set("items", s("a shape this build does not know"));
         fs::write(d.join(SNAPSHOT), j.to_string()).unwrap();
         append(&d, 1235, &give(1)).unwrap();
         let e = load(&d).unwrap_err();
-        assert!(e.contains("format 2") && e.contains("left as it is"), "{e}");
+        assert!(e.contains("format 3") && e.contains("left as it is"), "{e}");
         assert_eq!(fs::read_to_string(d.join(SNAPSHOT)).unwrap(), j.to_string());
         assert!(!d.join(SNAPSHOT_BAD).exists());
         haetty_testkit::remove_dir_all(&d);
@@ -1461,11 +1498,81 @@ mod tests {
         assert_eq!(items[13].get("status").and_then(Json::str), Some("gave_up"));
         let mut bad = items[0].clone();
         bad.set("held", s("boss"));
-        assert_eq!(decode_item(&bad).unwrap_err(), "held \"boss\" is not known");
+        assert_eq!(decode_item(&bad, FORMAT).unwrap_err(), "held \"boss\" is not known");
         let mut bad = items[0].clone();
         bad.set("approved", s("yes"));
-        assert_eq!(decode_item(&bad).unwrap_err(), "approved is not true or false");
+        assert_eq!(decode_item(&bad, FORMAT).unwrap_err(), "approved is not true or false");
         let hold = encode_op(1, &Op::Hold { id: ItemId(1), grade: Grade::Person, at_ms: 2 });
         assert_eq!(hold.to_string(), r#"{"seq":1,"op":"hold","id":"q1","grade":"person","at_ms":2}"#);
+    }
+
+    #[test]
+    fn an_approve_line_round_trips_with_and_without_seen_and_an_old_line_reads_as_seen_none() {
+        let seen = Op::Approve { id: ItemId(2), seen: Some(3), at_ms: 9 };
+        let text = encode_op(5, &seen).to_string();
+        assert_eq!(text, r#"{"seq":5,"op":"approve","id":"q2","seen":3,"at_ms":9}"#);
+        assert_eq!(decode_op(&Json::parse(&text).unwrap()).unwrap(), (5, seen));
+        let unseen = Op::Approve { id: ItemId(2), seen: None, at_ms: 9 };
+        let text = encode_op(6, &unseen).to_string();
+        assert_eq!(text, r#"{"seq":6,"op":"approve","id":"q2","at_ms":9}"#);
+        assert_eq!(decode_op(&Json::parse(&text).unwrap()).unwrap(), (6, unseen.clone()));
+        let old = Json::parse(r#"{"seq":7,"op":"approve","id":"q2","at_ms":9}"#).unwrap();
+        assert_eq!(decode_op(&old).unwrap(), (7, unseen));
+    }
+
+    #[test]
+    fn a_snapshot_keeps_the_version_and_one_in_format_1_reads_as_version_one() {
+        let mut st = rich_state();
+        let j = encode_state(&st);
+        let items = j.get("items").and_then(Json::arr).unwrap();
+        assert_eq!(items[2].get("version").and_then(Json::num), Some(22.0));
+        assert_eq!(decode_state(&j).unwrap(), st);
+        let mut unversioned = j.clone();
+        if let Some(Json::Arr(items)) = j.get("items").cloned() {
+            unversioned.set("items", Json::Arr(items.into_iter().map(|i| without(i, &["version"])).collect()));
+        }
+        assert_eq!(decode_state(&unversioned).unwrap_err(), "items[0]: missing version");
+        let mut old = unversioned.clone();
+        old.set("format", num(1));
+        for item in &mut st.items {
+            item.version = 1;
+        }
+        assert_eq!(decode_state(&old).unwrap(), st);
+    }
+
+    #[test]
+    fn a_format_1_snapshot_loads_and_counts_as_not_current_while_this_format_does() {
+        let d = dir("snapshot-format-1");
+        assert!(!read(&d).unwrap().current, "no snapshot is not current");
+        let st = rich_state();
+        let mut j = encode_state(&st);
+        j.set("format", num(1));
+        fs::write(d.join(SNAPSHOT), j.to_string()).unwrap();
+        let loaded = read(&d).unwrap();
+        assert!(!loaded.current);
+        assert_eq!(loaded.state, st);
+        assert!(loaded.notes.is_empty(), "{:?}", loaded.notes);
+        compact(&d, &st).unwrap();
+        let loaded = read(&d).unwrap();
+        assert!(loaded.current);
+        assert_eq!(loaded.state, st);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_bad_version_or_seen_is_refused_with_its_name() {
+        let j = encode_state(&rich_state());
+        let item = &j.get("items").and_then(Json::arr).unwrap()[0];
+        let mut bad = item.clone();
+        bad.set("version", s("2"));
+        assert_eq!(decode_item(&bad, FORMAT).unwrap_err(), "version is not a number");
+        assert_eq!(decode_item(&bad, 1).unwrap_err(), "version is not a number");
+        bad.set("version", Json::Num(1.5));
+        assert_eq!(decode_item(&bad, FORMAT).unwrap_err(), "version is not a whole number from 0 to 2^53");
+        let mut op = encode_op(1, &Op::Approve { id: ItemId(1), seen: Some(1), at_ms: 2 });
+        op.set("seen", s("1"));
+        assert_eq!(decode_op(&op).unwrap_err(), "seen is not a number");
+        op.set("seen", Json::Num(-1.0));
+        assert_eq!(decode_op(&op).unwrap_err(), "seen is not a whole number from 0 to 2^53");
     }
 }

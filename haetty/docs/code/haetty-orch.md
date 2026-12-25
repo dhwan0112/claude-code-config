@@ -17,6 +17,12 @@ What OQ1 added, module by module below:
   recovery), `events.rs` (the new kinds and fields), `store.rs` (the new members, `lock.pid`, `held`).
 - `cell.rs`, new: the locked read and write, `events.log`, the runner lock.
 
+What `approve --seen` added (waiting item 56): `Item.version` (1 at add, +1 per applied edit, saturating),
+`Op::Approve.seen` (`Option<u64>`), the stale-version refusal in `queue.rs`, the `seen` and `version` members in
+`store.rs`, the snapshot format 2 (format 1 still read, its versions as 1) with `store::read` and `Loaded::current`,
+the compaction of an older snapshot before `cell::Cell::write` journals anything, `version=` on `orch_edited` and
+`orch_approved`, and `queue::approve_hint`.
+
 ### `crates/haetty-orch/src/lib.rs`
 
 Declares the public modules `cell`, `decide`, `events`, `model`, `pick`, `queue`, `reconcile`, `slots`, `step` and
@@ -35,7 +41,8 @@ The file-access layer over `store.rs`: one queue folder, read and written under 
 - `Cell::open(dir)` creates the folder. `dir()` returns it.
 - `read(now)` takes the lock, loads and replays, and returns `Snapshot { state, notes }`: the load and replay notes, for
   the caller to show (the CLI prints them on stderr).
-- `write(actor, now, make)`:
+- `write(actor, now, make)` (tests: `the_first_write_leaves_a_snapshot_in_this_builds_format_and_journals_its_ops`,
+  `a_snapshot_an_older_build_wrote_is_rewritten_before_a_write_so_that_build_cannot_drop_the_versions`):
   - takes the lock, loads and replays;
   - refuses with the load note when the journal read stopped at a damaged line before its end (`store::READ_STOPPED`):
     the lines after it are not in the state, so a write would hand out ids and tokens a second time. The text ends in
@@ -43,6 +50,12 @@ The file-access layer over `store.rs`: one queue folder, read and written under 
   - calls `make(&state)` for the ops, so they are worked out from the state under the lock;
   - checks and applies the whole batch on a copy first (`queue::check` with `actor`, then `queue::apply`); one refused
     op refuses the batch and nothing is written;
+  - when the batch is not empty and the snapshot is missing or older than `store::FORMAT` (`store::Loaded::current`
+    false), compacts the state as it was before the batch, so the queue holds a format-2 snapshot before any op of
+    this build is journaled. An earlier build reads only format 1 and refuses that snapshot, so it cannot compact the
+    queue into a snapshot without `version` (which would read back as version 1 and let an old `--seen` match
+    again); a runner of an earlier build stops writing there. A failed compaction returns `Err` with nothing
+    appended;
   - then appends each op to the journal and its event lines to `events.log`; if an append fails, the events of the ops
     already appended are still written and the error is returned;
   - compacts when the journal holds more than `COMPACT_AFTER` lines, and returns the new state.
@@ -79,7 +92,8 @@ The data types and the counting queries. No rules live here except what a status
   - `for_person`: every waiting and stopped status.
 - `Item` is the spec plus `by`, `by_grade`, `status`, `added_ms`, `since_ms` (set by every status change),
   `attempts`, `token`, `task`, `branch`, `host_used`, `why` (free text, empty when unused), `approved` (true for an
-  item the person added or approved) and `held` (`None`, or the grade that held it back).
+  item the person added or approved), `held` (`None`, or the grade that held it back) and `version` (1 at add, one
+  more for every applied edit, saturating at `u64::MAX`; no other op changes it).
 - `State` holds `items` (in id order), `next_id`, `next_token`, `next_lease`, `brake`, `leases`, `starts_ms` and `seq`
   (the number of ops applied). `State::default()` is the empty queue.
 - Queries on `State`:
@@ -94,7 +108,8 @@ The data types and the counting queries. No rules live here except what a status
   `hosts` empty, `start_grace_ms` 120 000. `capacity(resource)` and `host_cap(host)` look the names up. A host with no
   entry has no cap.
 - `Op` has 17 variants with the words `add`, `edit`, `cancel`, `accept`, `requeue` (it carries `max_attempts`),
-  `approve`, `hold`, `unhold` (both carry the sender's grade), `skip`, `pause`, `resume`, `starting`, `started`,
+  `approve` (it carries `seen`, the version the person read, `None` only in journal lines written before it), `hold`,
+  `unhold` (both carry the sender's grade), `skip`, `pause`, `resume`, `starting`, `started`,
   `start_refused`, `observed`, `take`, `give`. `Op::kind`, `Op::at_ms` and `Op::item` read them. `item` is `None` for
   pause, resume and give, and the lease's item (may be none) for take.
 - `Seen { id, worker }` is what the caller observed. `Worker` is `NoRecord` (the daemon has no record of the start
@@ -105,7 +120,9 @@ The data types and the counting queries. No rules live here except what a status
 
 The only code that changes a `State`: authority, validity and effects of every op.
 
-- API: `check(actor, state, op)`, `apply(state, op)`, `replay(state, ops)`, `check_name(what, name)`, `NAME_MAX` (64).
+- API: `check(actor, state, op)`, `apply(state, op)`, `replay(state, ops)`, `check_name(what, name)`, `NAME_MAX` (64),
+  `approve_hint(id)` (`haetty orch show qN, then haetty orch approve qN --seen VERSION`, with the literal word
+  `VERSION` so the person reads `show` first; the CLI's hints and the `starting` refusal use it).
 - `check` is authority and then validity. It changes nothing.
 - `apply` is validity and then effect, and then `seq += 1`. It never checks authority. A refused `apply` leaves the
   `State` untouched, `seq` included.
@@ -128,7 +145,9 @@ Authority.
   `grade propose may cancel only items that have not started; qN is W`.
 - Plan may also `edit`, `requeue`, `accept`, `skip`, `hold`, `unhold` and `cancel` its own items, `resume` a brake of
   grade plan or lower (never a stop), `take` and `give`. Text for a refused grade: `grade G may not <kind>`.
-- `approve` is the person's only.
+- `approve` is the person's only, and needs `seen`: without it, `approve needs the version you saw: haetty orch
+  approve qN --seen V, V from haetty orch show qN`. That is authority, so a replay of an older line without `seen`
+  still applies.
 - Below Person, `accept` of an item with accept `review` is refused (`qN waits for the person's review`), and an `edit`
   may not turn `review` into `auto` (`qN waits for the person's review; only the person may drop it`).
 - Person may do every client op.
@@ -151,7 +170,9 @@ Validity (the same for every sender).
 - `accept`: only from `blocked`, `needs_review`, `no_report` or any stopped status.
 - `requeue`: only from a stopped status. From `gave_up` while `attempts >= max_attempts`:
   `qN gave up after N attempts: raise orch-max-attempts above N to requeue it`.
-- `approve`: not on a final item, not on an approved one.
+- `approve`: not on a final item, not on an approved one; a `seen` that is not the item's version is refused with
+  `qN changed after version V: read it again with haetty orch show qN`, V being the stale `seen`. The current
+  version is not printed, so nobody approves again from the refusal without reading the item. `seen` `None` passes.
 - `hold`: only pending or ready (`qN is W: haetty does not interrupt a worker; open its tab`, `qN is W: it will not
   start`); a hold of an equal or higher grade is already there. `unhold`: the item is held, by a grade no higher than
   the sender's.
@@ -159,7 +180,8 @@ Validity (the same for every sender).
 - `pause`: refused while a brake of a higher grade is set, and below person over a stop. An equal or lower brake is
   replaced.
 - `resume`: needs a brake, and a grade at least the brake's; a stop only by the person.
-- `starting`: the item is ready, approved (`qN waits for the person's approval: haetty orch approve qN`) and not held
+- `starting`: the item is ready, approved (`qN waits for the person's approval: haetty orch show qN, then haetty
+  orch approve qN --seen VERSION`, the text of `approve_hint(qN)` after the colon) and not held
   (`qN is held with grade G: haetty orch resume qN`), no brake is set, the token is `next_token+1`, and the host
   passes `check_name`. These hold for a replay too, so no caller can start an unapproved or held item by going round
   `pick`.
@@ -177,9 +199,10 @@ Validity (the same for every sender).
 
 Effects.
 - A status change sets `since_ms` to the op's `at_ms`. An unchanged status keeps it.
-- `add`: ready or pending by deps; `next_id` moves up; `approved` is true only for grade person. `edit` replaces the
-  spec, and takes the approval back from an item added below grade person (whoever edits it; the CLI sends `approve`
-  again after the person's own edit of an approved item).
+- `add`: ready or pending by deps; `next_id` moves up; `approved` is true only for grade person; `version` 1. `edit`
+  replaces the spec, adds 1 to `version`, and takes the approval back from an item added below grade person (whoever
+  edits it; the CLI sends `approve` again, with the version after the edit, after the person's own edit of an
+  approved item; `cell::Cell::write` checks a batch in order on a copy, so that `approve` meets the edited item).
 - `approve` sets `approved`; `hold` and `unhold` set and clear `held`.
 - `skip`: skipped; dependents are released as for done. A started item keeps its worker
   (`skipped while <word>: the worker goes on; close it yourself`).
@@ -201,6 +224,15 @@ Effects.
 - `observed` to ready: start fields are cleared (`token`, `task`, `branch`, `host_used`), `attempts` stays, the status
   is recomputed. `next_token` is not rolled back.
 - `pause` and `resume` set and clear the brake. `take` and `give` add and remove a lease.
+
+Tests of the version (waiting item 56): the version is 1 at add, one more per edit and unchanged by every other op
+(saturating at the top); an approve with the shown version approves and a stale one is refused on write and on
+replay, and the item cannot be journaled as starting; an edit by the LLM between the person's show and approve
+refuses the old version and the refusal does not print the new one; a client approve without `seen` is refused while
+an old journal line without it replays; the person's edit with its approve, checked in order on a copy, keeps the
+item approved; an approved plan item edited by the LLM is not picked until approved with the new version. The
+generated journals of `replay_of_generated_journals_reproduces_the_state` add a third of their items at grade plan
+and send approves with the version, a stale one or none, and still replay to the same state.
 
 ### `crates/haetty-orch/src/slots.rs`
 
@@ -277,8 +309,8 @@ What waits for the person, as a list. Only what the person can move is listed.
 
 - API: `list(state, limits, now)` (`now` is unused), `action_for(status)`, `Decision`, and the constants `STUCK_DEP`,
   `PAUSED`, `OPEN_FULL`, `CANNOT_START`, `APPROVE` with `STUCK_DEP_ACTION`, `PAUSED_ACTION`, `OPEN_FULL_ACTION`,
-  `CANNOT_START_ACTION`, `APPROVE_ACTION` (`approve it: haetty orch approve qN`; the CLI puts the item id in place of
-  `qN`).
+  `CANNOT_START_ACTION`, `APPROVE_ACTION` (`approve it: haetty orch show qN, then haetty orch approve qN --seen VERSION`; the CLI puts the
+  item id in place of every `qN`; `VERSION` stays a word, so the person reads `show` first).
 - `Decision { item: Option<ItemId>, what, since_ms, action, detail }`. `what` is a status word or one of the constants.
 - Entries:
   - every waiting or stopped item: `what` = the status word, `action` = `action_for(status)`, `detail` = the title
@@ -310,8 +342,9 @@ daemon's own event log does not get them). It reads two states and the op.
   `orch_status`.
 - Kinds and fields:
   - `orch_added`: `after` (count), `needs` (`heavy:1,gpu:2`), `priority`, `start`, `accept`, `grade`;
-  - `orch_edited`: the same without `grade`;
-  - `orch_cancelled`, `orch_accepted`, `orch_approved`, `orch_skipped`: none;
+  - `orch_edited`: the same without `grade`, then `version` (the item's version after the edit);
+  - `orch_approved`: `version` (the op's `seen`; for an old line without it, the item's version);
+  - `orch_cancelled`, `orch_accepted`, `orch_skipped`: none;
   - `orch_requeued`: `max_attempts`, `attempts` (before the requeue);
   - `orch_held`, `orch_unheld`: `grade`;
   - `orch_paused`: `grade`, `stop` (`true` or `false`; the reason text is never written), no item;
@@ -333,19 +366,21 @@ daemon's own event log does not get them). It reads two states and the op.
 The queue directory: a snapshot, a journal of ops since the snapshot, and a lock. With `cell.rs`, the only file in the
 crate that touches the disk; callers use `cell.rs`, not these functions.
 
-- Constants: `FORMAT` 1, `SNAPSHOT` `queue.json`, `JOURNAL` `journal`, `LOCK` `lock`, `HOLDER` `lock.pid`,
+- Constants: `FORMAT` 2 (the format written; 2 since waiting item 56, for `version`), `FIRST_FORMAT` 1 (the oldest
+  format read), `SNAPSHOT` `queue.json`, `JOURNAL` `journal`, `LOCK` `lock`, `HOLDER` `lock.pid`,
   `READ_STOPPED` (the words of the note for a read that stopped at a damaged line), `SNAPSHOT_BAD` `queue.json.bad`,
   `JOURNAL_BAD` `journal.bad`, `BAD_KEPT` 100.
-- API: `encode_state`, `decode_state`, `encode_op`, `decode_op`, `load`, `append`, `compact`, `lock`, `held`, `Lock`
+- API: `encode_state`, `decode_state`, `encode_op`, `decode_op`, `read`, `Loaded`, `load`, `append`, `compact`, `lock`, `held`, `Lock`
   (`path()`; dropping it releases the lock).
 - Errors are plain text: `<path>: <io error>`.
 
 Snapshot `queue.json` (one JSON object on one line, written whole):
-- `format` (1), `seq`, `next_id`, `next_token`, `next_lease`, `brake` (null or `grade`, `by`, `reason`, `at_ms`),
+- `format` (2; 1 is read too), `seq`, `next_id`, `next_token`, `next_lease`, `brake` (null or `grade`, `by`, `reason`, `at_ms`),
   `leases` (`id`, `resource`, `units`, `item` or null, `pid`, `since_ms`), `starts_ms` (list), `items`.
 - Each item: `id` (`"q3"`), `spec`, `by`, `by_grade`, `status` (the word), `added_ms`, `since_ms`, `attempts`, `token`,
   `task`, `branch`, `host_used` (these four null when unset), `why`, `approved` (missing reads as true), `held` (null
-  or a grade word; missing reads as null).
+  or a grade word; missing reads as null), `version` (a whole number, required in format 2; in format 1 missing or
+  null reads as 1; anything that is not a number is refused like the other members).
 - `spec`: `title`, `brief`, `brief_text` (missing reads as empty), `repo`, `base` (branch or `@qN`), `host` (`local`
   or a name), `after` (list of `"qN"`), `needs` (list of `resource`, `units`), `priority`, `accept`, `start`.
 - Numbers are whole, from 0 to 2^53 (`priority` is a 32-bit signed whole number; ids, units and pid fit 32 bits).
@@ -355,19 +390,23 @@ Snapshot `queue.json` (one JSON object on one line, written whole):
 
 Journal `journal` (one JSON object per line, ending in a newline):
 - Every line has `seq` (the `seq` the state has after the op), `op` (the kind word) and `at_ms`.
-- Other members by kind: `add` `id`, `spec`, `by`, `grade`; `edit` `id`, `spec`; `cancel`, `accept`, `approve`, `skip`
-  `id`; `requeue` `id`, `max_attempts` (a line without it reads as no limit, which is what it did when written);
+- Other members by kind: `add` `id`, `spec`, `by`, `grade`; `edit` `id`, `spec`; `cancel`, `accept`, `skip` `id`;
+  `approve` `id` and `seen` (written only when present; a line without it, written before waiting item 56 was built,
+  reads as `seen` `None`, which a replay applies); `requeue` `id`, `max_attempts` (a line without it reads as no limit, which is what it did when written);
   `hold`, `unhold` `id`, `grade`;
   `pause` `grade`, `by`, `reason`; `resume` `grade`; `starting` `id`, `token`, `host`; `started` `id`, `token`, `task`,
   `branch`; `start_refused` `id`, `token`, `why`; `observed` `id`, `status`; `take` `lease`, `resource`, `units`, `item`
   (or null), `pid`; `give` `lease`.
 
-`load(dir)` returns `(state, ops, notes)`:
+`read(dir)` returns `Loaded { state, ops, notes, current }`; `current` is true when the snapshot was read and is in
+`FORMAT` (false when it is missing, in format 1, or moved aside as damaged); `cell::Cell::write` uses it (test:
+`a_format_1_snapshot_loads_and_counts_as_not_current_while_this_format_does`). `load(dir)` is `read` without
+`current` and returns `(state, ops, notes)`:
 - A missing snapshot is the empty state; a missing journal is no ops. It creates nothing.
 - Journal ops with `seq` at or below the snapshot's `seq` are skipped. The rest come back in file order. `load` does not
   apply them: the caller runs `queue::replay` on the state and adds its notes to the load notes.
 - `Err` leaves the files as they are: a snapshot or journal that cannot be read (an I/O error other than not found),
-  and a snapshot whose `format` is another number than 1 (`... is in format N, which this build does not read ...`).
+  and a snapshot whose `format` is a number outside 1 to 2 (`... is in format N, which this build does not read ...`).
   After an `Err` the caller must neither compact nor append.
 - A snapshot that is damaged otherwise (not UTF-8, not JSON, a member missing or wrong) is moved to `queue.json.bad`, or
   to the first free of `queue.json.bad.1` ... `.99`, or to the one that already holds the same bytes, or (when all 100
@@ -459,7 +498,7 @@ The caller's loop, once per tick:
 
 A simulation of a whole queue through the public API only: a fake world (workers with scripts), a fake person, the real
 journal on disk and the loop above. Fourteen tests; they print nothing. Items an LLM (grade plan) adds are approved by
-the fake person at tick 0 unless a plan says otherwise, so the first eight scenarios behave as in OQ0.
+the fake person (with the version it reads, `seen`) at tick 0 unless a plan says otherwise, so the first eight scenarios behave as in OQ0.
 
 - Run directories come from `haetty_testkit::run_dir` (so `HAETTY_TEST_TMP` applies). A test takes 0.7 to 30 s, mostly
   disk flushes. One tick is 1000 ms of logical time.

@@ -67,7 +67,15 @@ fn authorize(actor: &Actor, state: &State, op: &Op) -> Result<(), String> {
             at_least(grade, Grade::Plan, op)?;
             owned(grade, name, state, *id)
         }
-        Op::Approve { .. } => at_least(grade, Grade::Person, op),
+        Op::Approve { id, seen, .. } => {
+            at_least(grade, Grade::Person, op)?;
+            match seen {
+                Some(_) => Ok(()),
+                None => Err(format!(
+                    "approve needs the version you saw: haetty orch approve {id} --seen V, V from haetty orch show {id}"
+                )),
+            }
+        }
         Op::Hold { id, grade: carried, .. } | Op::Unhold { id, grade: carried, .. } => {
             at_least(grade, Grade::Plan, op)?;
             owned(grade, name, state, *id)?;
@@ -212,6 +220,10 @@ fn ended_while_starting(item: &Item) -> bool {
     matches!(item.status, Status::Cancelled | Status::Skipped) && item.token.is_some() && item.task.is_none()
 }
 
+pub fn approve_hint(id: ItemId) -> String {
+    format!("haetty orch show {id}, then haetty orch approve {id} --seen VERSION")
+}
+
 pub const MAX_ATTEMPTS_KEY: &str = "orch-max-attempts";
 
 fn holdable(item: &Item) -> Result<(), String> {
@@ -271,7 +283,7 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
             }
             Ok(())
         }
-        Op::Approve { id, .. } => {
+        Op::Approve { id, seen, .. } => {
             let item = find(state, *id)?;
             if item.status.is_final() {
                 return Err(format!("{id} is already {}", item.status.word()));
@@ -279,7 +291,12 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
             if item.approved {
                 return Err(format!("{id} is already approved"));
             }
-            Ok(())
+            match seen {
+                Some(v) if *v != item.version => {
+                    Err(format!("{id} changed after version {v}: read it again with haetty orch show {id}"))
+                }
+                _ => Ok(()),
+            }
         }
         Op::Hold { id, grade, .. } => {
             let item = find(state, *id)?;
@@ -333,7 +350,7 @@ pub(crate) fn validate(state: &State, op: &Op) -> Result<(), String> {
                 return Err(format!("{id} is {}: only a ready item can start", item.status.word()));
             }
             if !item.approved {
-                return Err(format!("{id} waits for the person's approval: haetty orch approve {id}"));
+                return Err(format!("{id} waits for the person's approval: {}", approve_hint(*id)));
             }
             if let Some(grade) = item.held {
                 return Err(format!("{id} is held with grade {}: haetty orch resume {id}", grade.word()));
@@ -553,6 +570,7 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
                 why: String::new(),
                 approved: *grade == Grade::Person,
                 held: None,
+                version: 1,
             });
             state.next_id = id.0;
         }
@@ -560,6 +578,7 @@ fn effect(state: &mut State, op: &Op) -> Result<(), String> {
             let status = waiting_status(state, &spec.after);
             let item = find_mut(state, *id)?;
             item.spec = spec.clone();
+            item.version = item.version.saturating_add(1);
             if item.by_grade < Grade::Person {
                 item.approved = false;
             }
@@ -1258,11 +1277,11 @@ mod tests {
         let one = add_as(&mut state, &plan, Spec::new("from the llm"));
         assert_eq!(
             check(&Actor::Runner, &state, &starting_op(&state, one, 5)).unwrap_err(),
-            "q1 waits for the person's approval: haetty orch approve q1"
+            "q1 waits for the person's approval: haetty orch show q1, then haetty orch approve q1 --seen VERSION"
         );
         let mut replayed = state.clone();
         assert!(apply(&mut replayed, &starting_op(&state, one, 5)).is_err(), "a replay refuses it too");
-        run(&mut state, &Actor::person(), &Op::Approve { id: one, at_ms: 6 }).unwrap();
+        approve(&mut state, one, 6).unwrap();
         run(&mut state, &Actor::person(), &Op::Hold { id: one, grade: Grade::Person, at_ms: 7 }).unwrap();
         assert_eq!(
             check(&Actor::Runner, &state, &starting_op(&state, one, 8)).unwrap_err(),
@@ -1508,7 +1527,7 @@ mod tests {
         send(&mut state, &proposer, op);
         let op = add_op(&state, &person, spec("solo", &[]), 130);
         send(&mut state, &person, op);
-        send(&mut state, &person, Op::Approve { id: q(1), at_ms: 190 });
+        send(&mut state, &person, Op::Approve { id: q(1), seen: Some(1), at_ms: 190 });
         let op = starting_op(&state, q(1), 200);
         send(&mut state, &Actor::Runner, op);
         send(
@@ -1540,7 +1559,7 @@ mod tests {
         send(&mut state, &person, Op::Requeue { id: q(4), max_attempts: u32::MAX, at_ms: 300 });
         send(&mut state, &proposer, Op::Cancel { id: q(3), at_ms: 310 });
         send(&mut state, &planner, Op::Edit { id: q(2), spec: spec("child edited", &[1]), at_ms: 320 });
-        send(&mut state, &person, Op::Approve { id: q(2), at_ms: 325 });
+        send(&mut state, &person, Op::Approve { id: q(2), seen: Some(2), at_ms: 325 });
         let op = starting_op(&state, q(2), 330);
         send(&mut state, &Actor::Runner, op);
         send(&mut state, &Actor::Runner, Op::Observed { id: q(2), status: Status::Waiting(Wait::Blocked), at_ms: 340 });
@@ -1602,7 +1621,9 @@ mod tests {
         match rng.below(46) {
             0..=5 => {
                 let s = generated_spec(rng, state);
-                (person.clone(), add_op(state, &person, s, at_ms))
+                let adder = if rng.below(3) == 0 { client(Grade::Plan, "c") } else { person };
+                let op = add_op(state, &adder, s, at_ms);
+                (adder, op)
             }
             6..=7 => {
                 let id = pick_id(rng, state, |s| matches!(s, Status::Pending | Status::Ready));
@@ -1643,7 +1664,17 @@ mod tests {
                 (Actor::Runner, op)
             }
             37..=39 => (Actor::Runner, Op::Give { lease: rng.below(state.next_lease + 2), at_ms }),
-            40 => (person, Op::Approve { id: pick_id(rng, state, |s| !s.is_final()), at_ms }),
+            40 => {
+                let id = pick_id(rng, state, |s| !s.is_final());
+                let version = state.item(id).map_or(1, |i| i.version);
+                let seen = match rng.below(6) {
+                    0 => None,
+                    1 => Some(version + 1),
+                    2 => Some(version.saturating_sub(1)),
+                    _ => Some(version),
+                };
+                (person, Op::Approve { id, seen, at_ms })
+            }
             41..=42 => {
                 let id = pick_id(rng, state, |s| matches!(s, Status::Pending | Status::Ready));
                 (client(grade, "c"), Op::Hold { id, grade, at_ms })
@@ -1841,6 +1872,15 @@ mod tests {
         state.item(id).unwrap().approved
     }
 
+    fn version(state: &State, id: ItemId) -> u64 {
+        state.item(id).unwrap().version
+    }
+
+    fn approve(state: &mut State, id: ItemId, at_ms: Ms) -> Result<(), String> {
+        let op = Op::Approve { id, seen: state.item(id).map(|i| i.version), at_ms };
+        run(state, &Actor::person(), &op)
+    }
+
     #[test]
     fn an_item_the_person_adds_is_approved_and_one_the_plan_adds_waits_for_approval() {
         let mut state = State::default();
@@ -1850,7 +1890,7 @@ mod tests {
         assert!(approved(&state, mine));
         assert!(!approved(&state, llm));
         assert!(!approved(&state, proposed));
-        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 7 }).unwrap();
+        approve(&mut state, llm, 7).unwrap();
         assert!(approved(&state, llm));
         assert_eq!(state.item(llm).unwrap().since_ms, 1000);
     }
@@ -1859,7 +1899,7 @@ mod tests {
     fn only_the_person_approves_and_only_an_item_that_is_not_final_or_approved_yet() {
         let mut state = State::default();
         let llm = add_as(&mut state, &planner(), Spec::new("llm"));
-        let approve = Op::Approve { id: llm, at_ms: 5 };
+        let approve = Op::Approve { id: llm, seen: Some(1), at_ms: 5 };
         for grade in [Grade::Observe, Grade::Propose, Grade::Plan] {
             assert!(check(&client(grade, "llm"), &state, &approve).is_err(), "{}", grade.word());
         }
@@ -1872,7 +1912,7 @@ mod tests {
         run(&mut state, &Actor::person(), &approve).unwrap();
         assert_eq!(check(&Actor::person(), &state, &approve).unwrap_err(), "q1 is already approved");
         assert_eq!(
-            check(&Actor::person(), &state, &Op::Approve { id: q(9), at_ms: 5 }).unwrap_err(),
+            check(&Actor::person(), &state, &Op::Approve { id: q(9), seen: Some(1), at_ms: 5 }).unwrap_err(),
             "q9: no such item"
         );
     }
@@ -1882,14 +1922,130 @@ mod tests {
         let mut state = State::default();
         let llm = add_as(&mut state, &planner(), Spec::new("llm"));
         let mine = add(&mut state, "mine", &[]);
-        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 5 }).unwrap();
+        approve(&mut state, llm, 5).unwrap();
         run(&mut state, &planner(), &Op::Edit { id: llm, spec: Spec::new("other work"), at_ms: 6 }).unwrap();
         assert!(!approved(&state, llm));
-        run(&mut state, &Actor::person(), &Op::Approve { id: llm, at_ms: 7 }).unwrap();
+        approve(&mut state, llm, 7).unwrap();
         run(&mut state, &Actor::person(), &Op::Edit { id: llm, spec: Spec::new("fixed"), at_ms: 8 }).unwrap();
         assert!(!approved(&state, llm));
         run(&mut state, &Actor::person(), &Op::Edit { id: mine, spec: Spec::new("mine again"), at_ms: 9 }).unwrap();
         assert!(approved(&state, mine));
+    }
+
+    #[test]
+    fn the_version_is_one_at_add_grows_by_one_per_edit_and_no_other_op_changes_it() {
+        let mut state = State::default();
+        let mine = add(&mut state, "mine", &[]);
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        assert_eq!((version(&state, mine), version(&state, llm)), (1, 1));
+        run(&mut state, &Actor::person(), &Op::Edit { id: mine, spec: Spec::new("a"), at_ms: 2 }).unwrap();
+        run(&mut state, &Actor::person(), &Op::Edit { id: mine, spec: Spec::new("b"), at_ms: 3 }).unwrap();
+        assert_eq!(version(&state, mine), 3);
+        let person = Actor::person();
+        run(&mut state, &person, &Op::Hold { id: mine, grade: Grade::Person, at_ms: 4 }).unwrap();
+        run(&mut state, &person, &Op::Unhold { id: mine, grade: Grade::Person, at_ms: 5 }).unwrap();
+        let pause = Op::Pause { grade: Grade::Person, by: "person".to_string(), reason: "r".to_string(), at_ms: 6 };
+        run(&mut state, &person, &pause).unwrap();
+        run(&mut state, &person, &Op::Resume { grade: Grade::Person, at_ms: 7 }).unwrap();
+        approve(&mut state, llm, 8).unwrap();
+        started(&mut state, mine, 9);
+        observe(&mut state, mine, Status::Waiting(Wait::Blocked), 10).unwrap();
+        run(&mut state, &person, &Op::Accept { id: mine, at_ms: 11 }).unwrap();
+        run(&mut state, &person, &Op::Skip { id: llm, at_ms: 12 }).unwrap();
+        assert_eq!((version(&state, mine), version(&state, llm)), (3, 1));
+        let last = add(&mut state, "last", &[]);
+        state.item_mut(last).unwrap().version = u64::MAX;
+        run(&mut state, &person, &Op::Edit { id: last, spec: Spec::new("again"), at_ms: 13 }).unwrap();
+        assert_eq!(version(&state, last), u64::MAX);
+    }
+
+    #[test]
+    fn an_approve_with_the_version_shown_approves_and_a_stale_one_is_refused_and_the_item_cannot_start() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let stale = Op::Approve { id: llm, seen: Some(2), at_ms: 5 };
+        let err = check(&Actor::person(), &state, &stale).unwrap_err();
+        assert_eq!(err, "q1 changed after version 2: read it again with haetty orch show q1");
+        assert!(apply(&mut state.clone(), &stale).is_err(), "a replay refuses it too");
+        assert!(!approved(&state, llm));
+        assert!(check(&Actor::Runner, &state, &starting_op(&state, llm, 6)).is_err());
+        assert!(apply(&mut state.clone(), &starting_op(&state, llm, 6)).is_err());
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, seen: Some(1), at_ms: 7 }).unwrap();
+        assert!(approved(&state, llm));
+        assert!(check(&Actor::Runner, &state, &starting_op(&state, llm, 8)).is_ok());
+    }
+
+    #[test]
+    fn an_edit_by_the_llm_between_the_persons_show_and_approve_refuses_the_old_version() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("what the person read"));
+        let shown = version(&state, llm);
+        run(&mut state, &planner(), &Op::Edit { id: llm, spec: Spec::new("something else"), at_ms: 5 }).unwrap();
+        let err = check(&Actor::person(), &state, &Op::Approve { id: llm, seen: Some(shown), at_ms: 6 }).unwrap_err();
+        assert_eq!(err, "q1 changed after version 1: read it again with haetty orch show q1");
+        assert!(!err.contains('2'), "the refusal does not print the current version: {err}");
+        assert!(!approved(&state, llm));
+        let now = version(&state, llm);
+        assert_eq!(now, 2);
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, seen: Some(now), at_ms: 7 }).unwrap();
+        assert!(approved(&state, llm));
+    }
+
+    #[test]
+    fn a_client_approve_without_a_version_is_refused_but_an_old_journal_line_without_one_replays() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        let old = Op::Approve { id: llm, seen: None, at_ms: 5 };
+        let err = check(&Actor::person(), &state, &old).unwrap_err();
+        assert_eq!(
+            err,
+            "approve needs the version you saw: haetty orch approve q1 --seen V, V from haetty orch show q1"
+        );
+        let mut replayed = State::default();
+        let journal = vec![
+            Op::Add { id: q(1), spec: Spec::new("llm"), by: "llm".to_string(), grade: Grade::Plan, at_ms: 1 },
+            old,
+        ];
+        assert!(replay(&mut replayed, &journal).is_empty());
+        assert!(approved(&replayed, llm));
+    }
+
+    #[test]
+    fn the_persons_edit_of_an_approved_item_with_its_approve_keeps_it_approved_checked_in_order() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        approve(&mut state, llm, 5).unwrap();
+        let person = Actor::person();
+        let edit = Op::Edit { id: llm, spec: Spec::new("fixed by the person"), at_ms: 6 };
+        let mut copy = state.clone();
+        check(&person, &copy, &edit).unwrap();
+        apply(&mut copy, &edit).unwrap();
+        let old = Op::Approve { id: llm, seen: Some(1), at_ms: 6 };
+        assert!(check(&person, &copy, &old).is_err(), "the version before the edit is stale after it");
+        let again = Op::Approve { id: llm, seen: Some(2), at_ms: 6 };
+        check(&person, &copy, &again).unwrap();
+        apply(&mut copy, &again).unwrap();
+        assert!(approved(&copy, llm));
+        assert_eq!(version(&copy, llm), 2);
+    }
+
+    #[test]
+    fn an_approved_plan_item_edited_by_the_llm_is_not_picked_until_approved_with_the_new_version() {
+        let mut state = State::default();
+        let llm = add_as(&mut state, &planner(), Spec::new("llm"));
+        approve(&mut state, llm, 5).unwrap();
+        let limits = Limits::default();
+        assert_eq!(crate::pick::next(&state, &limits, 6).starts.iter().map(|s| s.id).collect::<Vec<_>>(), vec![llm]);
+        run(&mut state, &planner(), &Op::Edit { id: llm, spec: Spec::new("changed"), at_ms: 7 }).unwrap();
+        assert!(crate::pick::next(&state, &limits, 8).starts.is_empty());
+        assert!(check(&Actor::person(), &state, &Op::Approve { id: llm, seen: Some(1), at_ms: 9 }).is_err());
+        assert!(crate::pick::next(&state, &limits, 10).starts.is_empty());
+        run(&mut state, &Actor::person(), &Op::Approve { id: llm, seen: Some(2), at_ms: 11 }).unwrap();
+        let picked = crate::pick::next(&state, &limits, 12).starts;
+        assert_eq!(picked.iter().map(|s| s.id).collect::<Vec<_>>(), vec![llm]);
+        let op = Op::Starting { id: llm, token: picked[0].token, host: picked[0].host.clone(), at_ms: 12 };
+        run(&mut state, &Actor::Runner, &op).unwrap();
+        assert_eq!(status(&state, llm), Status::Starting);
     }
 
     #[test]
