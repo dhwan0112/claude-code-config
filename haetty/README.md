@@ -213,6 +213,7 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Updates ([Updates](#updates)) | — (palette) | `updates` |
 | Reopen a closed tab (last 20) | — (palette) | `reopen_closed_tab` |
 | Detach tab (keeps running) | — (palette) | `detach_tab` |
+| End session on host (a tab of another device's session: ends that session there) | — (palette) | `end_session` |
 | Attach detached sessions | — (palette) | `attach_detached` |
 | New task (a worker in a git worktree) | — (palette) | `new_task` |
 | New task on host… | — (palette) | `new_task_on_host` |
@@ -236,6 +237,10 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
   again within 3 s closes the tab; the palette's "Close tab" does the same
   (its hint reads "Close tab again, or Ctrl+Shift+W, closes this tab"). There is
   no dialog. An exited tab closes on the first press.
+  A tab of another device's session closes on the first press and only
+  detaches it: the session keeps running on its host (hint `detached · still
+  runs on HOST`), the tab is not put on the reopen list, and the session list
+  attaches it again. The palette's "End session on host" ends it there.
 - Command palette (Ctrl+Shift+P): lists every action with its shortcut.
   Type to filter, arrow keys to move, Enter to run, Esc to close.
 - Alt+digit is also bash/readline's numeric argument; rebind it if you need
