@@ -56,6 +56,7 @@ mod msgcli;
 mod newtab;
 mod outer_layout;
 mod paneldraw;
+mod panelprog;
 mod paneltail;
 mod paneltext;
 mod panelview;

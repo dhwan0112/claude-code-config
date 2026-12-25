@@ -108,8 +108,21 @@ fn log() -> Vec<LogEvent> {
     vec![at(90_000, "claude_started"), at(40_000, "compact"), at(8_000, "turn_end")]
 }
 
+const PROGRAM_CONFIG: &[(&str, &str)] = &[
+    ("panel-view.video.kind", "program"),
+    ("panel-view.video.command", "testpicture 30"),
+    ("panel-view.video.fps", "30"),
+    ("panel-view.video.title", "Video"),
+];
+
 const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
 const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
+
+struct ProgShot {
+    step: Option<u32>,
+    notice: Option<&'static str>,
+    dimmed: bool,
+}
 
 struct Shot {
     rows: u16,
@@ -119,6 +132,7 @@ struct Shot {
     config: &'static [(&'static str, &'static str)],
     file: Option<&'static str>,
     selected: Option<usize>,
+    prog: Option<ProgShot>,
 }
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
@@ -163,6 +177,16 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let view = panel.current(&registry)?;
     let hint = if folded { "Ctrl+Shift+H" } else { "Ctrl+Shift+J" };
     let file = shot.file.map(|f| paneltext::from_bytes(f.as_bytes()));
+    let picture = shot.prog.as_ref().and_then(|p| p.step).map(|step| {
+        let lines = haetty_testkit::picture::frame(u32::from(SIDEBAR) - 3, u32::from(n as u16) - 1, step);
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        screen_in(t, SIDEBAR - 3, n as u16 - 1, &refs, None)
+    });
+    let prog = shot.prog.as_ref().map(|p| paneldraw::ProgDraw {
+        screen: picture.as_ref(),
+        notice: p.notice.map(str::to_string),
+        dimmed: p.dimmed,
+    });
     let spec = Spec {
         view,
         data: Some(&snap),
@@ -174,6 +198,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         mark: None,
         file: file.as_ref(),
         scroll: 0,
+        prog,
     };
     let rows = paneldraw::rows(&spec, w, n, g);
     Some(paneldraw::assemble(top, hits, Some(rows), w, g).0)
@@ -187,13 +212,19 @@ fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 6] = [
+const NAMES: [[&str; 3]; 8] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
     ["layout-panel-short", "layout-panel-short-haetty-classic", "layout-panel-short-ibm-5153-cga-black"],
     ["layout-panel-diagram", "layout-panel-diagram-haetty-classic", "layout-panel-diagram-ibm-5153-cga-black"],
     ["layout-panel-todo-file", "layout-panel-todo-file-haetty-classic", "layout-panel-todo-file-ibm-5153-cga-black"],
+    ["layout-panel-program", "layout-panel-program-haetty-classic", "layout-panel-program-ibm-5153-cga-black"],
+    [
+        "layout-panel-program-confirm",
+        "layout-panel-program-confirm-haetty-classic",
+        "layout-panel-program-confirm-ibm-5153-cga-black",
+    ],
 ];
 const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
 
@@ -223,7 +254,7 @@ fn graph(t: &Theme) -> Option<Snapshot> {
 }
 
 fn shot(rows: u16, view: &'static str, fold: PersonAction, transcript: String) -> Shot {
-    Shot { rows, view, fold, transcript, config: &[], file: None, selected: None }
+    Shot { rows, view, fold, transcript, config: &[], file: None, selected: None, prog: None }
 }
 
 pub fn scenes() -> Vec<(&'static str, Snapshot)> {
@@ -241,6 +272,16 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
             config: &[("panel-view.todo.file", "~/notes/plan.txt")],
             file: Some(TODO_FILE),
             ..shot(30, "todo", PersonAction::Unfold, String::new())
+        },
+        Shot {
+            config: PROGRAM_CONFIG,
+            prog: Some(ProgShot { step: Some(25), notice: None, dimmed: false }),
+            ..shot(30, "video", PersonAction::Unfold, String::new())
+        },
+        Shot {
+            config: PROGRAM_CONFIG,
+            prog: Some(ProgShot { step: None, notice: Some("run: testpicture 30 · Enter"), dimmed: false }),
+            ..shot(30, "video", PersonAction::Unfold, String::new())
         },
     ];
     let default = theme();
