@@ -32,16 +32,53 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
+**Protocol 33** (0.12.x speaks 32; TV2 adds the role `View`). A window or command of this section and a 0.12.x daemon
+refuse each other, both ways (decision 18: the versions match exactly), so update every machine whose daemon your
+windows reach together with the windows.
+
 **New: your other devices' sessions over the tailnet** (stage TV1, design/20; off by default).
 - `tailnet-discover = on` (file only, default `off`): while Fleet or the session browser is open, your own online,
   untagged Tailscale devices that run haetty are asked once each (at most 8 at a time) and shown as machines with their
   sessions; Enter opens one as a tab with the `ts` mark. Nothing is asked in the background, nothing over ssh, no other
   person's device. `haetty fleet --json` lists the devices that refused or did not answer, with the reason.
-- `haetty tailnet allow NAME`, `deny NAME`, `list` change this machine's `tailnet-allow` after Enter (applied by the
-  daemon within 30 s).
-- `haetty tailnet deny NAME` now also ends that device's open connections within 30 s (the daemon re-reads the list
-  every 30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose
-  entry became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
+- `haetty tailnet allow NAME [--view | --input]`, `deny NAME`, `list` change this machine's `tailnet-allow` after Enter
+  (applied by the daemon within 30 s).
+
+**New: a device that may only watch** (stage TV2, design/20; waiting item 35, the person 2026-12-25). Record
+`docs/history/2026-12-24-tv2.md`.
+- Each `tailnet-allow` entry carries a right: the suffix **`/view`** (`NAME/view`, `NAME=STABLEID/view`) lets the
+  device only watch; no suffix or `/input` also lets it type, so every entry written before keeps its meaning. An
+  entry with any other suffix is dropped. When two entries match one device, the lesser right wins.
+- The new role **`View`** is accepted only through the tailnet (on the local socket or through a bridge it is refused
+  with `View is accepted only through the tailnet`). A View client lists every session in full, observable or not,
+  attaches any of them and gets its frames, rows, patches, Claude state, messages and session log, and `Query` answers
+  without command lines. It never types, pastes, clicks, scrolls, resizes, creates, closes or ends a session, never
+  answers a permission question, never changes observing or sends messages, and never reads the event log or a
+  screen (`ReadEvents`, `GetScreen`). It is not counted in a session's `attached` and gets no IDE proposal.
+- A `/view` entry admits only `View`: a Control or Observe connection of that device is refused with `view only`. An
+  input entry admits Control, Observe and View. `tailnet-listen = observe` now admits Observe and View and refuses
+  Control with `this daemon carries Observe and View only on the tailnet (tailnet-listen = observe)`.
+- The window asks as Control first and, after `view only` or that observe-mode text, once more as View (never a third
+  time). Such a tab shows **`HOST ts view`** (dim), sends no keys, IME text, pastes, mouse reports, focus, resize or
+  scroll, and draws the session at its own size, clipped at the right and bottom or padded with blank cells. A typed
+  key, a paste or **End session on host** shows `view only · on HOST: haetty tailnet allow THIS --input`, with this
+  device's Tailscale name for THIS when the window has read it; the tab and its session stay.
+- `haetty tailnet allow NAME` takes **`--view`** or **`--input`**, before or after the name; none means `--input`. A
+  name already in the list gets the new right and keeps its pin (an unpinned one is pinned when `tailscale status`
+  lists the device). `haetty tailnet list` shows each entry's right (`view` or `input`). `deny` and `list` take no
+  flag, and a NAME with `/`, `=` or `,` is refused.
+- `haetty remote tailnet-setup`, after the unit steps, asks **which device may connect** (one node name as Tailscale
+  shows it; empty skips the step) and then **what it may do**: a bare Enter, `input` or `i` gives input, `view` or `v`
+  view, any other answer writes nothing and exits 1. It then goes on as `haetty tailnet allow NAME --input` or
+  `--view` would: it shows the `tailnet-allow` line it would write (pinned to the device's StableID when `tailscale
+  status` lists it, keeping an existing pin when it does not, otherwise with the unpinned warning) and writes it only
+  after Enter at that prompt. A device already allowed with that right is left as it is and nothing is asked; a name
+  that is ambiguous or pinned to another StableID exits 1. The command itself takes no `--view` or `--input`. Writing
+  the config here departs from RULES #154 (decision 33d) and waits for the person's answer before 0.13.0 (waiting
+  item 38).
+- `haetty tailnet deny NAME` also ends that device's open connections within 30 s (the daemon re-reads the list every
+  30 s and closes what the new list no longer admits, also a Control or Observe connection of a device whose entry
+  became `/view`); a View connection of such a device stays. Local and bridge connections are never touched.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
