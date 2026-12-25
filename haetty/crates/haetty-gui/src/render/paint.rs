@@ -1065,7 +1065,13 @@ mod tests {
 
     #[test]
     fn fallback_hangul_stays_inside_its_span() {
-        let Ok(fonts) = Fonts::load(None) else { return };
+        let fonts = match Fonts::load(None) {
+            Ok(f) => f,
+            Err(e) => {
+                eprintln!("no fonts ({e}); skipped");
+                return;
+            }
+        };
         let mut p = Painter::new(fonts, 16.0);
         let primary = p.fonts.primary().name.clone();
         let hangul =

@@ -216,7 +216,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      without it (a test `HOME`, another machine, a rebuilt home) gets another font fingerprint and passes the Linux
      reftest without comparing a frame. If Sans KR is upgraded, pixels change under the same fingerprint and the
      reftest fails instead.
-   - Recommended: keep it as it is; FP's own runs fail on `reftest: skipped`, and a later check could make a skip
-     fail where Plex is expected.
+   - Recommended: keep it as it is. A skip is not a failure: the reftest prints `reftest: skipped, …` and passes,
+     so FP's own runs grep their output for it by hand, and a later check could make a skip fail where Plex is
+     expected.
    - Follows: keep: nothing changes. A system-wide install (yours to do; sessions do not install fonts): the same
      fingerprint for every run on kramers. A required-fonts switch for the reftest: a small later stage.
