@@ -281,8 +281,10 @@
   the value typed.
 - **The button's glyph.** `⚙` (U+2699) is text presentation by default (not `Emoji_Presentation`), and the cell asks
   for it with VS15; the font lookup passes over colour faces for text. Linux: DejaVu Sans Mono (the first primary
-  default) has it. Windows: Segoe UI Symbol (single colour) comes before Segoe UI Emoji in the fallback list
-  (unverified on Windows). When the fonts give no face for U+2699, or only a colour one, the button is `≡` (U+2261).
+  default before stage FP) has it. Since FP (2026-12-25) the first primary default is IBM Plex Mono, which lacks
+  U+2699, and so does IBM Plex Sans KR: ⚙ comes from a later fallback (DejaVu Sans on kramers, `fc-list
+  ':charset=2699'`); the test `plex_mono_is_the_default_when_installed` checks that a text face still draws it.
+  Windows: Segoe UI Symbol (single colour) comes before Segoe UI Emoji in the fallback list (unverified on Windows). When the fonts give no face for U+2699, or only a colour one, the button is `≡` (U+2261).
 
 ### 3.17 Updates and releases
 (Stage PU, 2026-11-16; the measurements and choices: [history](../history/2026-11-16-pu-update.md).)
