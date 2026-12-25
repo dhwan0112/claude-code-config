@@ -45,14 +45,14 @@ pub fn plan_text(unit: &Path, name: &str, text: &str, existing: Option<&str>) ->
     };
     let body: String = text.lines().map(|l| format!("    {l}\n")).collect();
     format!(
-        "haetty remote tailnet-setup\n  writes:  {}\n{replaces}{body}  runs:    systemctl --user daemon-reload\n           systemctl --user enable --now {name}\n  No sudo; your haetty config changes only in the device step after this, on its own Enter.\n",
+        "haetty remote tailnet-setup\n  writes:  {}\n{replaces}{body}  runs:    systemctl --user daemon-reload\n           systemctl --user enable --now {name}\n  No sudo; your haetty config changes only if you answer the device question after this, on its own Enter.\n",
         unit.display()
     )
 }
 
 pub fn machine_steps(config: &Path) -> String {
     format!(
-        "Steps that are yours (haetty runs none of them):\n  1. Add to {}:\n       tailnet-listen = on\n       tailnet-allow = NODE-NAME ...   (the nodes that may connect; empty accepts nobody)\n  2. So the daemon starts at boot without a login session: loginctl enable-linger $USER\n  3. `haetty status` shows whether it listens and why not.\n",
+        "Steps that are yours (haetty runs none of them):\n  1. Add to {}:\n       tailnet-listen = on\n       tailnet-allow: the device question below writes it, or `haetty tailnet allow NAME` later (empty accepts nobody)\n  2. So the daemon starts at boot without a login session: loginctl enable-linger $USER\n  3. `haetty status` shows whether it listens and why not.\n",
         config.display()
     )
 }
@@ -208,6 +208,8 @@ mod tests {
         );
         assert!(!plan.contains("loginctl"), "the machine steps are separate");
         assert!(machine_steps(Path::new("/h/c")).contains("loginctl enable-linger $USER"));
+        assert!(plan.contains("config changes only if you answer the device question"), "{plan}");
+        assert!(!machine_steps(Path::new("/h/c")).contains("NODE-NAME"), "the device question writes the allow line");
         assert!(plan_text(Path::new("/h/u"), "n", &text, Some("old")).contains(".bak"));
     }
 
@@ -276,6 +278,10 @@ mod tests {
     fn a_word_that_is_not_one_node_name_is_refused_before_anything_is_written() {
         let p = config("bad", None);
         let (code, shown) = step("a,b\n\n", &p, None);
+        assert_eq!(code, 1, "{shown}");
+        assert!(shown.contains("give one node name"), "{shown}");
+        assert!(!p.exists());
+        let (code, shown) = step("pauli/view\n\n\n", &p, Some(STATUS));
         assert_eq!(code, 1, "{shown}");
         assert!(shown.contains("give one node name"), "{shown}");
         assert!(!p.exists());
