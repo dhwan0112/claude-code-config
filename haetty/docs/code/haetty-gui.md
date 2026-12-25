@@ -1499,9 +1499,9 @@ The environment of the daemon and of every command drops `CLAUDECODE`, `CLAUDE_C
 `HAETTY_CONFIG_DIR` and git's global config to the run's own, and puts the run's `bin` (the fake `claude`) first on
 `PATH`. Only the LLM's add and approve set `CLAUDECODE=1`, on purpose.
 
-Unix only (`#![cfg(unix)]`: the fake is a `sh` script). PW candidate, not yet in `docs/HANDOFF.md` (its always-read
-budget of 24 000 bytes has no room left; waiting item 57): the same scenarios on Windows with a
-`haetty_testkit::fake::named` claude.exe, and the runner lock's pid as `orch status` shows it.
+Unix only (`#![cfg(unix)]`: the fake is a `sh` script). Its PW line is in `docs/HANDOFF.md` (waiting item 57): the
+same scenarios on Windows with a `haetty_testkit::fake::named` claude.exe, and the runner lock's pid as `orch status`
+shows it.
 
 ### `crates/haetty-gui/tests/orchestrator.rs`
 

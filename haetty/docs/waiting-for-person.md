@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`; 43 and 45 in `history/2026-12-25-orch.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`; 43 and 45 in `history/2026-12-25-orch.md`; 44 and 54 to 57 in the same record, "Waiting items 44 and 54 to 57, answered".
 
 ## Open
 
@@ -164,21 +164,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
    - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
      on its branch. (b), (c): each answer changes only that part.
-44. **Where the queue's runner runs, and how it wakes** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md`
-   §22.7.1, §22.7.2).
-   - Needed: the runner's placement. Recommended: (B) `haetty orch run`, a client process in a tab the person sees;
-     the workers it starts are observable, so its Observe follow wakes it (an Observe reader sees only observable
-     sessions' events, daemon lib.rs:606-608; `observe-workers` is off by default); CLI writers poke it; it sets a
-     timer only for a start grace or the per-hour window. Other options: (A) inside the daemon, (C) a daemon feature
-     later.
-   - Follows: (a) B: OQ2 as in §22.7, no protocol change for local work; the runner's workers are readable by plain
-     `haetty mcp`. (b) B with workers not observable: the runner reads the session list once a second, a polling
-     loop against design/01:25. (c) A or C: a daemon that stays up, git in the daemon, a protocol bump; design/22 is
-     rewritten for it.
-   - OQ1 (2026-12-25): B is built, with (b)'s poll: `haetty orch run` runs in the foreground and reads the session
-     list as an Observe client every 2 s, so its workers need not be observable (design/22 §22.7.2). Still needed:
-     whether this departure from design/01:25 stands until the event-driven wake (a candidate, design/22 §22.13.3).
-     Recommended: yes, until the wake is built after the merge. Follows: no: the wake comes before OQ1 is used.
 46. **The queue's default limits** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.6.1).
    - Needed: the defaults. Recommended and built as recommended in OQ0's `Limits::default`: active 3, open 6, `heavy`
      2, 12 starts an hour, a start grace of 120 s; config keys `orch-active`, `orch-open`, `orch-per-hour`,
@@ -255,39 +240,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      fourth source" text change on that branch.
    - OQ1: unchanged; no screen. The task title `qN: <title>` already shows the item in the sidebar. design/22
      §22.13.3 lists the screen candidates (the Workers words, a brake key) with recommendations.
-54. **The commit method of stage OQ0** (2026-12-25, stage OQ0, `design/22-orchestration-layer.md` §22.13, §22.15
-   Q12).
-   - Needed: whether OQ0's crate may be committed with a plain `git commit` with the hooks on (the crate's tests and
-     clippy run by hand first) instead of `tools/stage/c.sh`, a departure from RULES #113. `c.sh` runs the whole
-     workspace suite when `Cargo.toml` changes (c.sh:27), beyond RULES #27's "the tests of what it changes".
-     Recommended, and used meanwhile: the plain commit.
-   - Follows: (a) yes: later stages that only add a crate may do the same, and RULES #113 gains that exception. (b)
-     no: the next commit goes through `c.sh` and pays the whole-workspace run; OQ0's commit stays as made.
-   - OQ1: committed the same way (hooks on; its tests run by hand on pauli, `docs/history/2026-12-25-orch.md`, "OQ1:
-     the queue that runs"). It changes app code too, so (b) would mean one `c.sh` run on the branch before a merge.
-55. **`haetty orch run` under `CLAUDECODE`** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md` §22.4.1,
-   §22.15 Q13).
-   - Built: a command line run by Claude Code may start the runner. The runner starts only items the person added or
-     approved, answers no question and never starts a held worker.
-   - Needed: whether an LLM may run the runner. Recommended: yes, so the coordinating session can start it in a tab
-     the person sees.
-   - Follows: (a) yes: nothing changes. (b) no: `orch run` refuses under `CLAUDECODE`, like `orch stop --close`, and
-     only the person starts a runner.
-56. **What `haetty orch approve` approves** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md` §22.4.1,
-   §22.15 Q14).
-   - Built: `approve qN` prints what it approved (title, repository, base, the brief's path, size and stored text) and
-     binds to no version. An edit by the LLM after the approval takes it back, but an edit between the person's
-     `show` and `approve` is approved too.
-   - Needed: whether to bind the approval to what the person saw. Recommended: yes, `approve qN --seen V` with a
-     version that `show` prints; a model change, no protocol change.
-   - Follows: (a) yes: a stage changes `Op::Approve` and `show`, and the queue refuses a stale approval. (b) no: as
-     built.
-57. **Room in `docs/HANDOFF.md` for OQ1's Windows line** (2026-12-25, stage OQ1, `design/22-orchestration-layer.md`
-   §22.12, §22.15 Q15).
-   - Built: the end-to-end test is Unix only (its fake agent is a `sh` script). The PW line for a Windows run does
-     not fit: with it the always-read files are 24,305 bytes, over the 24,000 that `tools/check-docs.py` allows. The
-     line is kept in `docs/code/haetty-gui.md`, in the section of `crates/haetty-gui/tests/orch_queue.rs`.
-   - Needed: where the room comes from. Recommended: move a finished stage's lines out of HANDOFF into its record and
-     keep the limit.
-   - Follows: (a) that: the line goes into HANDOFF with OQ1's commit. (b) a higher limit in `tools/check-docs.py`. (c)
-     the line stays out of HANDOFF until the merge.
