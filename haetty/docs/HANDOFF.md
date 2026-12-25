@@ -36,7 +36,7 @@ Stages:
   checked there), D1's MCP fix (`acd11a9`); 0.13.0's candidate `efac9f6` passed
   ([record](history/2026-12-27-rel130.md)). Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 37, 38.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
-  check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
+  check), B29 (Linux builds for glibc 2.35), TM (protocol 29), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off), D1 ([record](history/2026-12-16-d1.md)), FC (store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
@@ -51,7 +51,7 @@ Stages:
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-06-pw5` are merged. PW6 (2026-12-17) pushed
-  `windows/2026-12-17-pw6` (fourteen frames, twins, script fixes) and `windows/2026-12-17-wc` (the Rust catch-up, with pw6 merged in); the next branch is `windows/<date>-pw7`. Record:
+  `windows/2026-12-17-pw6` and `windows/2026-12-17-wc` (Rust catch-up, with pw6); the next branch is `windows/<date>-pw7`. Record:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
@@ -81,6 +81,7 @@ Stages:
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - LY1 (new): `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`; a twin of `strip.sh`.
+  - LY2: `layout-panel-workflow`, `layout-panel-workflow-haetty-classic`, `layout-panel-workflow-ibm-5153-cga-black`, `layout-panel-todo`, `layout-panel-todo-haetty-classic`, `layout-panel-todo-ibm-5153-cga-black`, `layout-panel-folded`, `layout-panel-folded-haetty-classic`, `layout-panel-folded-ibm-5153-cga-black`, `layout-panel-short`, `layout-panel-short-haetty-classic`, `layout-panel-short-ibm-5153-cga-black`; a twin of `panel.sh`.
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`
     (new); `diff.ps1` with a coloured file.
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
@@ -95,7 +96,7 @@ since PH (2026-11-17) the terminal itself — engine, soaks, look polish, releas
 ## Open defects
 
 - **A7 (kramers 2026-11-06): on Wayland at a fractional scale the first window was about 1/scale of the requested
-  grid** (`--cols 80 --rows 24` gave 64x19 at 125 %). Fix in V7 (DESIGN §3.10), passing on X11 (`scale.sh`).
-  **Open risk:** the Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; [person-checks.md](person-checks.md) item 32).
+  grid** (80x24 gave 64x19 at 125 %). Fixed in V7 (DESIGN §3.10), passing on X11 (`scale.sh`). **Open risk:** the
+  Wayland waiting path has not run on a compositor yet (WSLg needs an idle desktop; [person-checks.md](person-checks.md) item 32).
 - winit#4746 workaround to remove once winit has the fix ([pitfalls.md](pitfalls.md)).
 

@@ -1,0 +1,213 @@
+use std::path::PathBuf;
+
+use super::*;
+use crate::outer_layout::panel_rows;
+use crate::paneldraw::{self, Spec};
+use crate::paneltail::{Tail, READ_CAP};
+use crate::panelview::{PersonAction, Registry, TabFold};
+use haetty_proto::wire::LogEvent;
+
+const SIDEBAR: u16 = 42;
+const WINDOW: u16 = 140;
+const LINES: [&str; 5] = ["$ cargo test", "   Compiling haetty v0.1.0", "    Finished test profile", "", "$ "];
+
+const THEMES: [&str; 3] = ["", "haetty classic", "IBM 5153 CGA (Black)"];
+
+fn json(parts: &[&str]) -> String {
+    format!("{}\n", parts.join(""))
+}
+
+fn tool(id: &str, name: &str, input: &str) -> String {
+    json(&[
+        r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":""#,
+        id,
+        r#"","name":""#,
+        name,
+        r#"","input":"#,
+        input,
+        "}]}}",
+    ])
+}
+
+fn result(id: &str, text: &str) -> String {
+    json(&[
+        r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":""#,
+        id,
+        r#"","content":""#,
+        text,
+        r#""}]}}"#,
+    ])
+}
+
+fn create(n: u32, subject: &str) -> String {
+    let id = format!("c{n}");
+    let input = format!(r#"{{"subject":"{subject}","description":"","activeForm":"{subject}"}}"#);
+    tool(&id, "TaskCreate", &input) + &result(&id, &format!("Task #{n} created successfully: {subject}"))
+}
+
+fn update(n: u32, id: u32, fields: &str) -> String {
+    let key = format!("u{n}");
+    tool(&key, "TaskUpdate", &format!(r#"{{"taskId":"{id}",{fields}}}"#)) + &result(&key, "Updated")
+}
+
+fn workflow_transcript() -> String {
+    let mut t = json(&[r#"{"type":"user","message":{"role":"user","content":"Ship the layout design"}}"#]);
+    t += &json(&[r#"{"type":"ai-title","aiTitle":"Ship the layout design"}"#]);
+    for (n, subject) in [
+        (1, "Read the layout code"),
+        (2, "Write design/21"),
+        (3, "Check the docs"),
+        (4, "Answer the questions"),
+        (5, "Build LY1"),
+    ] {
+        t += &create(n, subject);
+    }
+    t += &update(1, 1, r#""status":"completed""#);
+    t += &update(2, 2, r#""status":"in_progress""#);
+    t += &update(3, 3, r#""addBlockedBy":["2"]"#);
+    t += &update(4, 4, r#""addBlockedBy":["1"]"#);
+    t += &update(5, 5, r#""addBlockedBy":["3","4"]"#);
+    t
+}
+
+fn todo_transcript() -> String {
+    let items = [
+        ("Read outer_layout.rs and sidebar.rs", "completed"),
+        ("List the scenes and their sizes", "completed"),
+        ("Render the git strip", "in_progress"),
+        ("Render the panel views", "pending"),
+        ("Look at every PNG", "pending"),
+        ("Run fmt and clippy for the crate", "pending"),
+    ];
+    let list: Vec<String> =
+        items.iter().map(|(c, s)| format!(r#"{{"content":"{c}","status":"{s}","activeForm":"{c}"}}"#)).collect();
+    tool("t1", "TodoWrite", &format!(r#"{{"todos":[{}]}}"#, list.join(",")))
+}
+
+fn read(name: &str, text: &str) -> Option<crate::paneltail::Snap> {
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = haetty_testkit::run_dir(&format!("reftest-panel-{n}-{name}")).join("proj");
+    std::fs::create_dir_all(&dir).ok()?;
+    let path: PathBuf = dir.join("s1.jsonl");
+    std::fs::write(&path, text).ok()?;
+    let mut tail = Tail::new(path);
+    Some(tail.step(READ_CAP, false).0)
+}
+
+fn log() -> Vec<LogEvent> {
+    let at = |ms: u64, kind: &str| LogEvent {
+        seq: 0,
+        ms: NOW_MS - ms,
+        kind: kind.into(),
+        session: Default::default(),
+        fields: vec![],
+    };
+    vec![at(90_000, "claude_started"), at(40_000, "compact"), at(8_000, "turn_end")]
+}
+
+struct Shot {
+    rows: u16,
+    view: &'static str,
+    fold: PersonAction,
+    transcript: String,
+}
+
+fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let registry = Registry::default();
+    let mut panel = crate::panelview::Panel::new(&registry);
+    let tab = TabFold::default();
+    panel.act(&tab, &registry, PersonAction::Select(shot.view.into())).ok()?;
+    panel.act(&tab, &registry, PersonAction::Unfold).ok()?;
+    panel.act(&tab, &registry, shot.fold.clone()).ok()?;
+    let snap = read(shot.view, &shot.transcript)?;
+    let folded = panel.folded(&tab, &registry) != Some(false);
+    let n = panel_rows(shot.rows, panel.rows(), folded) as usize;
+    let top_h = (shot.rows as usize).saturating_sub(n + 1);
+    let log = log();
+    let m = crate::sidebar::Model {
+        claude: Some(info),
+        folder: "~/work".into(),
+        root: "/work".into(),
+        branch: Some("main".into()),
+        git: None,
+        workers: &[],
+        log: &log,
+        unintegrated: false,
+        proxy_missing: false,
+        folded: &[],
+        hidden: &[],
+        tokens: None,
+        lessons: None,
+        tools: None,
+        mark: false,
+        now_ms: NOW_MS,
+        selected: None,
+        keys: false,
+        host: None,
+        bridged: false,
+        status_only: false,
+        processes: None,
+    };
+    let w = SIDEBAR as usize;
+    let (top, hits) = crate::sidebar::draw(&m, w, top_h, g);
+    let view = panel.current(&registry)?;
+    let hint = if folded { "Ctrl+Shift+H" } else { "Ctrl+Shift+J" };
+    let spec = Spec {
+        view,
+        data: Some(&snap),
+        goal: snap.workflow.goal.as_ref().map(|x| x.text.as_str()),
+        remote: false,
+        folded,
+        hint,
+        selected: None,
+        mark: None,
+    };
+    let rows = paneldraw::rows(&spec, w, n, g);
+    Some(paneldraw::assemble(top, hits, Some(rows), w, g).0)
+}
+
+fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
+    let info = claude_info();
+    let rows = side(t, shot, &info)?;
+    let chat = WINDOW - SIDEBAR;
+    let screen = screen_in(t, chat, shot.rows, &LINES, Some((2, 4)));
+    Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
+}
+
+const NAMES: [[&str; 3]; 4] = [
+    ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
+    ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
+    ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
+    ["layout-panel-short", "layout-panel-short-haetty-classic", "layout-panel-short-ibm-5153-cga-black"],
+];
+
+pub fn scenes() -> Vec<(&'static str, Snapshot)> {
+    let shots = [
+        Shot { rows: 30, view: "workflow", fold: PersonAction::Unfold, transcript: workflow_transcript() },
+        Shot { rows: 30, view: "todo", fold: PersonAction::Unfold, transcript: todo_transcript() },
+        Shot { rows: 30, view: "workflow", fold: PersonAction::Fold, transcript: workflow_transcript() },
+        Shot { rows: 16, view: "workflow", fold: PersonAction::Unfold, transcript: workflow_transcript() },
+    ];
+    let default = theme();
+    let mut out = vec![];
+    for (k, theme_name) in THEMES.iter().enumerate() {
+        let named;
+        let th = if k == 0 {
+            &default
+        } else {
+            named = Theme::builtin(theme_name).expect("built in");
+            if named == default {
+                continue;
+            }
+            &named
+        };
+        for (names, shot) in NAMES.iter().zip(&shots) {
+            if let Some(snap) = build(th, shot) {
+                out.push((names[k], snap));
+            }
+        }
+    }
+    out
+}

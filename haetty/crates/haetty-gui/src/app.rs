@@ -54,6 +54,8 @@ mod app_inline;
 mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_panel.rs"]
+mod app_panel;
 #[path = "app_panes.rs"]
 mod app_panes;
 #[path = "app_procs.rs"]
@@ -128,6 +130,7 @@ pub enum UserEvent {
     HostSessions(String, Option<Vec<SessionInfo>>),
     Git(crate::gitscreen::Event),
     Strip(crate::gitstrip::Read),
+    Panel(app_panel::PanelRead),
 }
 
 #[derive(Debug)]
@@ -475,6 +478,7 @@ struct Win {
     context_window: u64,
     sidebar_shown: bool,
     strip: crate::gitstrip::StripState,
+    panel: app_panel::PanelState,
     panel_width: u16,
     sidebar_overlay: bool,
     folded: Vec<crate::sidebar::Section>,
@@ -753,6 +757,7 @@ impl App {
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: ui_state.shown,
             strip: crate::gitstrip::StripState::new(ui_state.strip_shown, ui_state.strip),
+            panel: app_panel::PanelState::new(&ui_state.panel),
             panel_width: ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80),
             sidebar_overlay: false,
             folded: ui_state.folded,
@@ -1590,6 +1595,7 @@ impl Win {
             self.recompose();
         }
         self.strip_follow();
+        self.panel_follow(true);
         self.save_last();
     }
 
@@ -1673,6 +1679,7 @@ impl Win {
         self.update_title();
         self.relayout();
         self.strip_follow();
+        self.panel_follow(true);
         self.save_last();
     }
 
@@ -2258,6 +2265,11 @@ impl Win {
             }
             Action::TabWider | Action::TabNarrower | Action::TabWidthAuto => self.step_tab_width(a),
             Action::GitStrip | Action::GitStripNarrow | Action::GitStripWide => self.strip_action(a),
+            Action::PanelView
+            | Action::PanelViewBack
+            | Action::PanelViews
+            | Action::PanelFold
+            | Action::PanelFoldWhenEmpty => self.panel_action(a),
             Action::StatusPanelWider | Action::StatusPanelNarrower => {
                 let d: i32 = if a == Action::StatusPanelWider { 2 } else { -2 };
                 self.panel_width = (self.panel_width as i32 + d).clamp(24, 80) as u16;
@@ -2480,6 +2492,7 @@ impl Win {
         }
         if i == self.active {
             self.strip_follow();
+            self.panel_follow(false);
             self.select_follow();
             self.ide_sync();
             if title_changed {
@@ -2555,6 +2568,7 @@ impl Win {
             return;
         }
         self.measure_tabs();
+        self.panel_decide();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -3026,6 +3040,7 @@ impl Win {
                         }
                         self.recompose();
                     }
+                    Some(Pick::View(i)) => self.panel_pick(i),
                     Some(Pick::Agent(i)) => {
                         if let Some(&t) = self.agent_pick.get(i) {
                             if t < self.tabs.len() {
@@ -3412,6 +3427,7 @@ pub(crate) struct UiState {
     pub folded: Vec<crate::sidebar::Section>,
     pub strip_shown: bool,
     pub strip: crate::outer_layout::StripWidths,
+    pub panel: Vec<(String, String)>,
 }
 
 pub(crate) fn load_ui_state() -> UiState {
@@ -3426,6 +3442,7 @@ fn parse_ui_state(text: &str) -> UiState {
         folded: vec![],
         strip_shown: true,
         strip: crate::outer_layout::StripWidths::default(),
+        panel: vec![],
     };
     for line in text.lines() {
         match line.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
@@ -3446,6 +3463,10 @@ fn parse_ui_state(text: &str) -> UiState {
                 }
             }
             Some(("git-strip-select", v)) => st.strip.wide_on = v == "wide",
+            Some((
+                k @ (crate::panelview::UI_VIEW_KEY | crate::panelview::UI_ROWS_KEY | crate::panelview::UI_FOLD_KEY),
+                v,
+            )) => st.panel.push((k.to_string(), v.to_string())),
             _ => {}
         }
     }
@@ -3482,6 +3503,9 @@ fn ui_state_text(st: &UiState) -> String {
     }
     if st.strip.wide_on {
         text.push_str("git-strip-select = wide\n");
+    }
+    for (k, v) in &st.panel {
+        text.push_str(&format!("{k} = {v}\n"));
     }
     text
 }
@@ -3577,6 +3601,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::Strip(read) => {
                 win.strip_got(read);
+                return;
+            }
+            UserEvent::Panel(read) => {
+                win.panel_got(read);
                 return;
             }
         };
@@ -3713,7 +3741,7 @@ impl ApplicationHandler<UserEvent> for App {
                 }
                 win.update_link_hover();
                 win.gear_pointer();
-                if !win.strip_motion() && !win.select_motion() && win.mouse_tracking() {
+                if !win.strip_motion() && !win.panel_motion() && !win.select_motion() && win.mouse_tracking() {
                     win.mouse_event(MouseAction::Motion, win.held.first().copied());
                 }
             }
@@ -3733,6 +3761,9 @@ impl ApplicationHandler<UserEvent> for App {
                             return;
                         }
                         if win.strip_press(b) {
+                            return;
+                        }
+                        if win.panel_press(b) {
                             return;
                         }
                         if win.settings_panel.is_some() {
@@ -3777,7 +3808,7 @@ impl ApplicationHandler<UserEvent> for App {
                     }
                     ElementState::Released => {
                         use crate::mouse_route::{release, Armed, Release};
-                        if win.release_eaten(b) || win.strip_release() {
+                        if win.release_eaten(b) || win.strip_release() || win.panel_release() {
                             return;
                         }
                         let armed = Armed {
@@ -3874,6 +3905,7 @@ impl ApplicationHandler<UserEvent> for App {
                     win.seen();
                     win.reload_config(false);
                     win.strip_event();
+                    win.panel_follow(true);
                 }
                 win.mark_cursor_row();
                 win.full = true;

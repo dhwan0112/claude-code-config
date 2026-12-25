@@ -1,4 +1,5 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 
 use haetty_proto::wire::Worker;
 
@@ -12,6 +13,8 @@ const MAX_CALLS: usize = 256;
 const BIG_LINE: usize = 4 << 20;
 const MAX_SCRIPT: usize = 1 << 20;
 const MAX_DEPTH: u32 = 32;
+const MAX_JOURNAL: usize = 4096;
+const MAX_ENDED: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Status {
@@ -262,6 +265,15 @@ struct Phases {
     name: String,
     description: String,
     list: Vec<(String, String)>,
+    dir: Option<PathBuf>,
+    journal: Journal,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Journal {
+    seen: bool,
+    started: Vec<(String, String)>,
+    done: HashSet<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -270,7 +282,7 @@ struct List {
     items: Vec<Todo>,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Reader {
     custom_title: String,
     ai_title: String,
@@ -280,6 +292,8 @@ pub struct Reader {
     lists: BTreeMap<String, List>,
     seq: u64,
     phases: Option<Phases>,
+    root: Option<PathBuf>,
+    ended: Vec<(String, bool)>,
     agents: Vec<Launch>,
     bad_lines: u64,
     big_lines: u64,
@@ -321,6 +335,13 @@ fn file_stem(path: &str) -> String {
     let name = path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("");
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     one_line(stem, TITLE_CHARS)
+}
+
+fn tag<'t>(text: &'t str, name: &str) -> Option<&'t str> {
+    let open = format!("<{name}>");
+    let from = text.find(&open)? + open.len();
+    let len = text[from..].find(&format!("</{name}>"))?;
+    Some(text[from..from + len].trim())
 }
 
 fn created_id(text: &str) -> Option<String> {
@@ -385,6 +406,7 @@ impl Reader {
             }
             Some("assistant") => self.assistant(&j),
             Some("user") => self.user(&j),
+            Some("queue-operation") => self.notice(&j),
             _ => {}
         }
     }
@@ -392,6 +414,7 @@ impl Reader {
     fn wanted(&self, line: &str) -> bool {
         line.contains("\"tool_use\"")
             || line.contains("-title\"")
+            || line.contains("task-notification")
             || (self.prompt.is_empty() && line.contains("\"user\""))
             || (line.contains("\"tool_result\"") && self.waits_for(line))
     }
@@ -461,7 +484,9 @@ impl Reader {
                 }
             }
             "SessionStart" if matches!(text_at(j, &["source"]).as_str(), "clear" | "resume" | "startup") => {
+                let root = self.root.take();
                 *self = Reader::default();
+                self.root = root;
             }
             _ => {}
         }
@@ -572,15 +597,111 @@ impl Reader {
                     .filter(|n| !n.is_empty())
                     .or_else(|| call.input.str().filter(|n| !n.is_empty()).map(String::from))
                     .unwrap_or_default();
+                let dir = self.run_dir(extra);
                 match &mut self.phases {
                     Some(p) if p.call == key => {
                         if p.name.is_empty() {
                             p.name = name;
                         }
+                        p.dir = dir;
                     }
-                    _ => self.phases = Some(Phases { call: key.to_string(), name, ..Phases::default() }),
+                    _ => {
+                        self.phases = Some(Phases { call: key.to_string(), name, dir, ..Phases::default() });
+                    }
                 }
             }
+        }
+    }
+
+    pub fn set_root(&mut self, transcript: &Path) {
+        self.root = transcript.parent().filter(|p| p.is_absolute()).map(Path::to_path_buf);
+    }
+
+    fn run_dir(&self, extra: Option<&Json>) -> Option<PathBuf> {
+        let extra = extra?;
+        let dir = Path::new(extra.get("transcriptDir").and_then(Json::str)?);
+        let run = extra.get("runId").and_then(Json::str)?;
+        let root = self.root.as_deref()?;
+        let plain = |c: &Component| matches!(c, Component::Normal(_) | Component::RootDir | Component::Prefix(_));
+        let named = !run.is_empty() && !run.contains(['/', '\\']) && run != "." && run != "..";
+        let ends = dir.ends_with(Path::new("subagents").join("workflows").join(run));
+        (named && ends && dir.is_absolute() && dir.components().all(|c| plain(&c)) && dir.starts_with(root))
+            .then(|| dir.to_path_buf())
+    }
+
+    fn notice(&mut self, j: &Json) {
+        let text = text_at(j, &["content"]);
+        let (Some(id), Some(status)) = (tag(&text, "tool-use-id"), tag(&text, "status")) else { return };
+        let completed = match status {
+            "completed" => true,
+            "failed" => false,
+            _ => return,
+        };
+        if self.ended.len() >= MAX_ENDED {
+            self.ended.remove(0);
+        }
+        self.ended.retain(|(i, _)| i != id);
+        self.ended.push((id.to_string(), completed));
+    }
+
+    pub fn journal_dir(&self) -> Option<&Path> {
+        self.phases.as_ref()?.dir.as_deref()
+    }
+
+    pub fn run_finished(&self) -> bool {
+        self.phases.as_ref().is_some_and(|p| self.outcome(p).is_some())
+    }
+
+    fn outcome(&self, p: &Phases) -> Option<bool> {
+        self.ended.iter().find(|(id, _)| *id == p.call).map(|(_, completed)| *completed)
+    }
+
+    pub fn journal_line(&mut self, line: &str) {
+        if line.trim().is_empty() || line.len() > BIG_LINE {
+            return;
+        }
+        let Some(p) = self.phases.as_mut().filter(|p| p.dir.is_some()) else { return };
+        let Ok(j) = Json::parse(line) else {
+            self.bad_lines += 1;
+            return;
+        };
+        match j.get("type").and_then(Json::str) {
+            Some("launched") => p.journal.seen = true,
+            Some("started") => {
+                let key = text_at(&j, &["key"]);
+                if key.is_empty() {
+                    return;
+                }
+                p.journal.seen = true;
+                if p.journal.started.len() < MAX_JOURNAL && !p.journal.started.iter().any(|(k, _)| *k == key) {
+                    p.journal.started.push((key, one_line(&text_at(&j, &["phase"]), TITLE_CHARS)));
+                }
+            }
+            Some("result") => {
+                let key = text_at(&j, &["key"]);
+                if !key.is_empty() && p.journal.done.len() < MAX_JOURNAL {
+                    p.journal.seen = true;
+                    p.journal.done.insert(key);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn phase_status(&self, p: &Phases, title: &str) -> Status {
+        let outcome = self.outcome(p);
+        if !p.journal.seen {
+            return Status::Unknown;
+        }
+        let mut ran = p.journal.started.iter().filter(|(_, phase)| phase == title).peekable();
+        if ran.peek().is_none() {
+            return Status::Pending;
+        }
+        let open = ran.any(|(key, _)| !p.journal.done.contains(key));
+        match (open, outcome) {
+            (false, _) | (true, Some(true)) => Status::Done,
+            (true, None) => Status::Active,
+            (true, Some(false)) => Status::Failed,
         }
     }
 
@@ -703,7 +824,7 @@ impl Reader {
                     title: title.clone(),
                     detail: detail.clone(),
                     active_form: String::new(),
-                    status: Status::Unknown,
+                    status: self.phase_status(p, title),
                     depends_on: vec![],
                     agent: None,
                     inferred: false,
@@ -759,6 +880,8 @@ fn phases_of(meta: &Json) -> Phases {
         name: one_line(&text_at(meta, &["name"]), TITLE_CHARS),
         description: one_line(&text_at(meta, &["description"]), TITLE_CHARS),
         list,
+        dir: None,
+        journal: Journal::default(),
     }
 }
 
@@ -1576,5 +1699,159 @@ mod tests {
         assert!(w.steps.is_empty());
         r.hook(&Json::parse(r#"{"hook_event_name":"SessionStart","source":"clear"}"#).unwrap());
         assert_eq!(r.workflow(), Workflow::default());
+    }
+
+    const ROOT: &str = "/home/u/.claude/projects/p";
+
+    fn real_transcript(dir: &str) -> Vec<String> {
+        let path = format!("{}/tests/data/workflow-real-transcript.jsonl", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(path).unwrap();
+        text.replace("JOURNAL_DIR", dir).replace("SCRIPT_FILE", "/x/flow.js").lines().map(String::from).collect()
+    }
+
+    fn real_journal() -> Vec<String> {
+        let path = format!("{}/tests/data/workflow-real-journal-mid.jsonl", env!("CARGO_MANIFEST_DIR"));
+        std::fs::read_to_string(path).unwrap().lines().map(String::from).collect()
+    }
+
+    fn run_dir() -> String {
+        format!("{ROOT}/s1/subagents/workflows/wf_fixture-001")
+    }
+
+    fn with_run(dir: &str) -> Reader {
+        let mut r = Reader::default();
+        r.set_root(Path::new(&format!("{ROOT}/s1.jsonl")));
+        for l in &real_transcript(dir)[..3] {
+            r.push(l);
+        }
+        r
+    }
+
+    fn phase_states(r: &Reader) -> Vec<(String, Status)> {
+        r.workflow().steps.into_iter().map(|s| (s.title, s.status)).collect()
+    }
+
+    fn states(list: &[(&str, Status)]) -> Vec<(String, Status)> {
+        list.iter().map(|(t, s)| (t.to_string(), *s)).collect()
+    }
+
+    #[test]
+    fn a_real_workflow_run_gives_phase_status_from_its_journal() {
+        let dir = run_dir();
+        let mut r = with_run(&dir);
+        assert_eq!(r.journal_dir(), Some(Path::new(&dir)));
+        assert!(!r.run_finished());
+        let unknown = states(&[("Research", Status::Unknown), ("Build", Status::Unknown), ("Review", Status::Unknown)]);
+        assert_eq!(phase_states(&r), unknown);
+        let journal = real_journal();
+        r.journal_line(&journal[0]);
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Pending), ("Build", Status::Pending), ("Review", Status::Pending)])
+        );
+        for l in &journal[1..3] {
+            r.journal_line(l);
+        }
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Active), ("Build", Status::Pending), ("Review", Status::Pending)])
+        );
+        for l in &journal[3..] {
+            r.journal_line(l);
+        }
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Done), ("Build", Status::Active), ("Review", Status::Pending)])
+        );
+        assert!(r.workflow().steps.iter().all(|s| s.agent.is_none()));
+        r.push(&real_transcript(&dir)[3]);
+        assert!(r.run_finished());
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Done), ("Build", Status::Done), ("Review", Status::Pending)])
+        );
+    }
+
+    #[test]
+    fn a_failed_run_marks_its_running_phases_failed() {
+        let dir = run_dir();
+        let mut r = with_run(&dir);
+        for l in real_journal() {
+            r.journal_line(&l);
+        }
+        let end = real_transcript(&dir)[3].replace("<status>completed</status>", "<status>failed</status>");
+        r.push(&end);
+        assert!(r.run_finished());
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Done), ("Build", Status::Failed), ("Review", Status::Pending)])
+        );
+    }
+
+    #[test]
+    fn a_notification_of_another_call_or_status_does_not_end_the_run() {
+        let dir = run_dir();
+        let mut r = with_run(&dir);
+        let end = &real_transcript(&dir)[3];
+        r.push(&end.replace("toolu_fixture_wf_1", "toolu_other"));
+        r.push(&end.replace("<status>completed</status>", "<status>running</status>"));
+        assert!(!r.run_finished());
+    }
+
+    #[test]
+    fn only_a_run_folder_under_the_transcripts_folder_is_followed() {
+        let bad = [
+            "subagents/workflows/wf_fixture-001".to_string(),
+            format!("{ROOT}/s1/subagents/workflows/other"),
+            format!("{ROOT}/s1/subagents/workflows/wf_fixture-001/.."),
+            format!("{ROOT}/s1/subagents/../subagents/workflows/wf_fixture-001"),
+            "/elsewhere/s1/subagents/workflows/wf_fixture-001".to_string(),
+            format!("{ROOT}/s1/subagents/wf_fixture-001"),
+            format!("{ROOT}-x/s1/subagents/workflows/wf_fixture-001"),
+        ];
+        for dir in bad {
+            let r = with_run(&dir);
+            assert_eq!(r.journal_dir(), None, "{dir}");
+        }
+        let mut no_root = Reader::default();
+        for l in &real_transcript(&run_dir())[..3] {
+            no_root.push(l);
+        }
+        assert_eq!(no_root.journal_dir(), None);
+        no_root.journal_line(&real_journal()[1]);
+        assert_eq!(no_root.workflow().steps[0].status, Status::Unknown);
+    }
+
+    #[test]
+    fn journal_lines_of_results_and_unknown_types_change_nothing_but_the_keys() {
+        let dir = run_dir();
+        let mut r = with_run(&dir);
+        r.journal_line(r#"{"type":"started","key":"k1","agentId":"a1","label":"x","phase":"Build"}"#);
+        r.journal_line(r#"{"type":"started","key":"k1","agentId":"a1","label":"x","phase":"Review"}"#);
+        r.journal_line(r#"{"type":"started","key":"k2","phase":"Not a phase"}"#);
+        r.journal_line(r#"{"type":"other","key":"k1"}"#);
+        r.journal_line("not json");
+        r.journal_line(r#"{"type":"result","key":"k1","result":{"key":"k9","type":"started"}}"#);
+        assert_eq!(
+            phase_states(&r),
+            states(&[("Research", Status::Pending), ("Build", Status::Done), ("Review", Status::Pending)])
+        );
+        assert_eq!(r.bad_lines(), 1);
+    }
+
+    #[test]
+    fn a_new_start_of_the_session_keeps_the_root_and_a_new_run_forgets_the_old_journal() {
+        let dir = run_dir();
+        let mut r = with_run(&dir);
+        for l in real_journal() {
+            r.journal_line(&l);
+        }
+        r.hook(&Json::parse(r#"{"hook_event_name":"SessionStart","source":"clear"}"#).unwrap());
+        assert_eq!(r.workflow(), Workflow::default());
+        for l in &real_transcript(&dir)[..3] {
+            r.push(l);
+        }
+        assert_eq!(r.journal_dir(), Some(Path::new(&dir)));
+        assert_eq!(phase_states(&r)[0].1, Status::Unknown);
     }
 }

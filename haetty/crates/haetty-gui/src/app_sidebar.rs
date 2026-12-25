@@ -46,6 +46,7 @@ impl Win {
             folded: self.folded.clone(),
             strip_shown: self.strip.shown,
             strip: self.strip.widths,
+            panel: self.panel.saved(),
         };
         super::save_ui_state(&st);
     }
@@ -115,7 +116,7 @@ impl Win {
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
-        let (mut rows, hits) = sidebar::draw(&m, w, h, g);
+        let (mut rows, hits) = self.sidebar_with_panel(m, w, h, g);
         if let Some(shown) = self.diff_shown() {
             for (y, hit) in &hits {
                 let sidebar::Hit::File(p) = hit else { continue };
@@ -386,6 +387,8 @@ impl Win {
                 self.sidebar_focus = false;
                 self.open_file_diff(&full);
             }
+            Hit::Panel => self.panel_toggle(),
+            Hit::Step(_) => self.panel_step(),
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
@@ -411,6 +414,8 @@ impl Win {
                 }
                 self.full = true;
             }
+            "+" | "=" => self.panel_resize(1),
+            "-" | "_" => self.panel_resize(-1),
             "down" | "j" => self.sidebar_sel = Some((sel + 1).min(n.saturating_sub(1))),
             "up" | "k" => self.sidebar_sel = Some(sel.saturating_sub(1)),
             "enter" => {

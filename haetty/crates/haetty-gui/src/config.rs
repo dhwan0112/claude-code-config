@@ -101,6 +101,7 @@ pub struct Config {
     pub pane_min_cols: u16,
     pub tab_max_width: usize,
     pub git_strip: bool,
+    pub sidebar_panel: bool,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -173,6 +174,7 @@ impl Default for Config {
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -452,6 +454,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes",
         line: "A git graph strip on the left of the window (Ctrl+Shift+B shows or hides it).",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sidebar-panel",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes",
+        line: "A Workflow and To-do panel at the bottom of the sidebar (Ctrl+Shift+J, Ctrl+Shift+H).",
         group: Group::Window,
         when: When::Live,
         panel: true,
@@ -1604,6 +1618,9 @@ impl Config {
         if let Some(rest) = key.strip_prefix("profile.") {
             return self.set_profile(rest, value);
         }
+        if let Some(e) = crate::panelview::not_from_file(key) {
+            return Err(e.to_string());
+        }
         let Some(s) = Setting::find(key) else { return Err(format!("unknown setting {key:?}")) };
         if s.kind == Kind::Repeat && key == "keybind" {
             return Err(format!("unknown setting {key:?}"));
@@ -1645,6 +1662,7 @@ impl Config {
             "pane-min-cols" => self.pane_min_cols = int() as u16,
             "tab-max-width" => self.tab_max_width = int() as usize,
             "git-strip" => self.git_strip = text() == "auto",
+            "sidebar-panel" => self.sidebar_panel = text() == "on",
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1829,6 +1847,7 @@ impl Config {
             "pane-min-cols" => self.pane_min_cols.to_string(),
             "tab-max-width" => self.tab_max_width.to_string(),
             "git-strip" => (if self.git_strip { "auto" } else { "off" }).into(),
+            "sidebar-panel" => (if self.sidebar_panel { "on" } else { "off" }).into(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -2063,6 +2082,7 @@ impl Config {
                 k if k.starts_with("profile.") && k.ends_with(".command") => {
                     self.set(k, words_as_written(text, n).unwrap_or(v))
                 }
+                k if crate::panelview::is_panel_key(k) => Ok(()),
                 _ => self.set(k, v),
             });
             if let Err(e) = r {
@@ -2345,6 +2365,23 @@ mod tests {
     }
 
     #[test]
+    fn the_sidebar_panel_is_off_until_the_person_says_on_and_its_views_come_from_the_file_only() {
+        let mut c = Config::default();
+        assert!(!c.sidebar_panel);
+        assert_eq!(c.value("sidebar-panel").as_deref(), Some("off"));
+        c.set("sidebar-panel", "on").unwrap();
+        assert!(c.sidebar_panel);
+        assert!(c.set("sidebar-panel", "auto").is_err());
+        assert!(c.sidebar_panel, "a refused value changes nothing");
+        assert!(c.set("panel-view.x.kind", "workflow").unwrap_err().contains("own config file"));
+        assert!(c.set("panel-view-order", "todo").is_err());
+        let mut keys = crate::keymap::Keymap::default();
+        let bad = c.apply_file("panel-view.x.kind = todo\npanel-view-order = x\nsidebar-panel = off\n", &mut keys);
+        assert!(bad.is_empty(), "{bad:?}");
+        assert!(!c.sidebar_panel);
+    }
+
+    #[test]
     fn the_git_strip_is_off_until_the_person_says_auto() {
         let mut c = Config::default();
         assert!(!c.git_strip);
@@ -2509,6 +2546,7 @@ mod tests {
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2593,6 +2631,7 @@ mod tests {
             pane_min_cols: 80,
             tab_max_width: tabwidth::DEFAULT_MAX,
             git_strip: false,
+            sidebar_panel: false,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
