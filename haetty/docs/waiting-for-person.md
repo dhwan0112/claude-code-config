@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 37 in `history/2026-12-26-release-from-candidate.md`.
 
 ## Open
 
@@ -173,16 +173,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
-37. **A candidate and its release with the same bytes** (2026-12-25, branch `haetty/WINREPRO`, record
-   `history/2026-12-25-winrepro.md`).
-   - 0.12.2's candidate and release had different Windows zips. One cause is fixed on the branch (the import order
-     followed the target folder's path). The other is Zig 0.15.2: the same `zig build` of libghostty gave different
-     objects from run to run, even on one CPU, so a fresh target folder may give other bytes on Linux or Windows. The
-     published 0.12.2 is a correct build; only the candidate's bytes were not the release's.
-   - Needed: (a) the release signs and uploads the zip and tarball the candidate check built, after checking their
-     commit and version (recommended: the bytes the checks ran on are the ones shipped, whatever Zig does); (b) one
-     libghostty build per ghostty commit kept outside the target folders and reused by every build on kramers (the
-     same bytes on kramers only, and libghostty-vt-sys has no switch for it yet); (c) leave it: the docs now say the
-     bytes repeat only while a target folder keeps its ghostty `zig-cache`.
-   - Follows: (a) a stage that changes `release.sh` and `candidate-check.sh` (about half a day, the next release uses
-     it); (b) a stage that first looks at libghostty-vt-sys's link options; (c) nothing more.

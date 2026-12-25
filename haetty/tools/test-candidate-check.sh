@@ -37,6 +37,7 @@ cat > "$G2" <<EOF
 #!/usr/bin/env bash
 echo "\$1 \$PWD" >> "$HAETTY_RUN/seen2"
 [ "\$1" = check-range ] && echo "\$*" >> "$HAETTY_RUN/cr-args"
+if [ "\$1" = release ]; then o=\${*: -1}; mkdir -p "\$o"; echo lin > "\$o/haetty-1.2.3-x86_64-linux.tar.gz"; echo win > "\$o/haetty-1.2.3-x86_64-windows.zip"; fi
 exit 0
 EOF
 chmod 755 "$G2"
@@ -50,6 +51,7 @@ cat > "$F.src" <<EOF
 echo "\$1 \$?" >> "$HAETTY_RUN/seen"
 [ "\$1" = run-all ] && sleep 4
 [ "\$1" = soak-native ] && [ -e "$HAETTY_RUN/fail-native" ] && exit 1
+if [ "\$1" = release ] && [ ! -e "$HAETTY_RUN/no-assets" ]; then o=\${*: -1}; mkdir -p "\$o"; echo lin > "\$o/haetty-1.2.3-x86_64-linux.tar.gz"; echo win > "\$o/haetty-1.2.3-x86_64-windows.zip"; fi
 exit 0
 EOF
 install -m 755 "$F.src" "$F"
@@ -67,12 +69,22 @@ ok "$(t "$(cut -d' ' -f2 "$HAETTY_RUN/seen" | sort -u | paste -sd' ')" = 2)" "ev
 ok "$(t "$beside" -ge 3)" "a job started during run-all waited for the check to end (${beside} s)"
 ok "$(t $rc = 0 -a "$(tail -1 "$HAETTY_RUN/c1/steps.txt")" = "CANDIDATE HEAD: PASS")" "exit 0 and PASS: $(tail -1 "$HAETTY_RUN/c1/steps.txt")"
 "$here/heavy.sh" --status > /dev/null; ok "$(t $? = 0)" "both slots free afterwards"
+rec=$HAETTY_RUN/c1/release/candidate-pass.txt
+want_rec=$(printf 'candidate %s\n' "$c2"; cd "$HAETTY_RUN/c1/release" && sha256sum haetty-1.2.3-x86_64-linux.tar.gz haetty-1.2.3-x86_64-windows.zip)
+ok "$(t "$(sed '1s/ passed .*//' "$rec" 2>/dev/null)" = "$want_rec")" "a pass writes release/candidate-pass.txt: the full commit and the sha256 of both assets"
 
 rm -f "$HAETTY_RUN/seen"; : > "$HAETTY_RUN/fail-native"
 CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c2" > "$HAETTY_RUN/c2.out" 2>&1
 rc=$?
 ok "$(t $rc = 1 -a "$(tail -1 "$HAETTY_RUN/c2/steps.txt")" = "CANDIDATE HEAD: FAIL: soak-native")" "a failing step: exit $rc, $(tail -1 "$HAETTY_RUN/c2/steps.txt")"
 ok "$(t "$(wc -l < "$HAETTY_RUN/seen")" = 7)" "the steps after a failure still run (their logs are evidence)"
+ok "$(t -f "$HAETTY_RUN/c2/release/haetty-1.2.3-x86_64-windows.zip" -a ! -e "$HAETTY_RUN/c2/release/candidate-pass.txt")" "a failing check writes no pass record although its assets were built"
+rm -f "$HAETTY_RUN/fail-native"; : > "$HAETTY_RUN/no-assets"
+mkdir -p "$HAETTY_RUN/c2b/release"; echo stale > "$HAETTY_RUN/c2b/release/candidate-pass.txt"
+CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c2b" > "$HAETTY_RUN/c2b.out" 2>&1
+rc=$?
+ok "$(t $rc = 1 -a "$(tail -1 "$HAETTY_RUN/c2b/steps.txt")" = "CANDIDATE HEAD: FAIL: release-assets" -a ! -e "$HAETTY_RUN/c2b/release/candidate-pass.txt")" "a release step that left no assets: FAIL: release-assets, and an older pass record in the folder is removed (rc $rc)"
+rm -f "$HAETTY_RUN/no-assets"
 mkdir -p "$HAETTY_RUN/work/elsewhere"; echo "$HAETTY_RUN/work/elsewhere" > "$HAETTY_RUN/work/current-wt"
 
 git -C "$rp" checkout -q "$c1"

@@ -78,6 +78,7 @@ gives what only Windows can show one line in PW's list in HANDOFF "Next session"
 
 A candidate once one or two stages or a fix are on `main`; a protocol change makes `0.(n+1).0`, not `0.n.m`:
 `docs/SELF-HOSTING.md`, "Releases".
+The release signs the candidate check's own files, never a new build (RULES #179).
 
 ## Limits
 

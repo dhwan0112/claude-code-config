@@ -287,8 +287,9 @@
 ### 3.17 Updates and releases
 (Stage PU, 2026-11-16; the measurements and choices: [history](../history/2026-11-16-pu-update.md).)
 
-- **Releases** (`tools/release.sh`, the person runs it): the tag's commit built in a clean worktree with the dist
-  profile for both targets; `haetty-<ver>-x86_64-linux.tar.gz` (ustar, owner 0, the commit's time, `gzip -n`) and
+- **Releases** (`tools/release.sh`, the person runs it): the candidate check's dry run builds the commit in a clean
+  worktree with the dist profile for both targets, and the tag's release signs those very files after checking their
+  commit and sha256 (from 2026-12-26: [history](../history/2026-12-26-release-from-candidate.md)); `haetty-<ver>-x86_64-linux.tar.gz` (ustar, owner 0, the commit's time, `gzip -n`) and
   `haetty-<ver>-x86_64-windows.zip` (fixed times), each with `haetty[.exe]`, `haetty-headless[.exe]`, `LICENSE`,
   `THIRD-PARTY-NOTICES.md`; `manifest.json` (format 1: version, commit, build date, protocol, `min_update_from`, each
   asset's file, size, sha256 and file list, the CHANGELOG section, `next_keys`) written by `haetty release-manifest`;

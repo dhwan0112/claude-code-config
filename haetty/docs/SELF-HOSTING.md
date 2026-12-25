@@ -130,8 +130,9 @@ sha256, tests, soak) and your short confirmation for that replacement (changed 2
    and bisects if it fails: `--every-commit` builds each commit, 8 hours for
    0.11.0's 128; what the default does not see is in `docs/code/tools.md`,
    RULES #175); `OUTDIR/steps.txt` ends with
-   `CANDIDATE <commit>: PASS`. Run it from a checkout of `<commit>` itself: it
-   refuses when `tools/known-gate-failures`, `known-gate-judge.sh` or
+   `CANDIDATE <commit>: PASS`, and `OUTDIR/release/` holds the zip and
+   tarball the release will sign, with `candidate-pass.txt` (their sha256).
+   Run it from a checkout of `<commit>` itself: it refuses when `tools/known-gate-failures`, `known-gate-judge.sh` or
    `check-range.sh` beside it differ from the commit's (RULES #173), and it
    gives check-range the commit's own list. check-range reuses a commit's
    stored pass (`$HAETTY_WORK/check-store`, written by every check-range run,
@@ -216,18 +217,22 @@ candidate and run its check ("Dev → stable" above).
 **Each release.** After the candidate check passed (below, "Dev → stable"):
 
 1. Tag: `git tag -a haetty-vX.Y.Z -m "haetty X.Y.Z" <commit>` and `git push origin haetty-vX.Y.Z`.
-2. `HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-vX.Y.Z` — builds both targets in a clean
-   worktree (about 15 min), writes the assets and `manifest.json` into `release-X.Y.Z/`, runs minisign (it asks for
-   your password), and makes a **draft** release with `gh release create … --draft`. Add `--min-update-from V` when
-   versions older than V must not update in-app (a change of the install layout, say).
+2. `HAETTY_MINISIGN_KEY=~/.minisign/haetty.key tools/release.sh haetty-vX.Y.Z --candidate OUTDIR` — `OUTDIR` is the
+   candidate check's output folder. Nothing is built again (the person, 2026-12-26): the script checks that the check
+   passed the tag's own commit and that `OUTDIR/release/`'s zip and tarball still have the sha256 it recorded, copies
+   them into `release-X.Y.Z/`, writes `manifest.json`, checks once more, runs minisign (it asks for your password),
+   and makes a **draft** release with `gh release create … --draft`. Any difference stops it before signing ("nothing
+   is signed"). Add `--min-update-from V` when versions older than V must not update in-app (a change of the install
+   layout, say). Keep `OUTDIR` until the release is published.
 3. Look at the draft on GitHub (the four assets, the notes); then publish it there. Installed haetty finds it within
    a day (or at once with Check now).
 
-A dry run without a tag (`tools/release.sh <commit> --out DIR`) builds and packs only: no signature, no upload.
-The same commit gives the same archive bytes (`gzip -n`, fixed owners and times; checked in PU's record), from any
-checkout or target folder, while that target folder keeps its libghostty `zig-cache`: Zig does not always compile
-libghostty to the same objects, so a candidate checked in a fresh worktree can differ from the release
-(`history/2026-12-25-winrepro.md`; waiting item 37).
+A dry run without a tag (`tools/release.sh <commit> --out DIR`) builds and packs only: no signature, no upload; the
+candidate check runs it. With `--candidate OUTDIR` it makes the release's checks and manifest without signing.
+A build of the same commit gives the same archive bytes (`gzip -n`, fixed owners and times; checked in PU's record)
+from any checkout or target folder only while that target folder keeps its libghostty `zig-cache`: Zig does not
+always compile libghostty to the same objects (`history/2026-12-25-winrepro.md`). That is why the release signs the
+candidate check's own files instead of building them again (`history/2026-12-26-release-from-candidate.md`).
 
 ## Rollback
 

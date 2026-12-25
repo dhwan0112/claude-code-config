@@ -93,5 +93,94 @@ c=$((c + 1)); rm -f "$G/build.log"
   bash haetty/tools/release.sh HEAD --out "$HAETTY_RUN/out$c") > "$HAETTY_RUN/out.txt" 2>&1
 rc=$?
 ok "$([ $rc = 1 ] && grep -q 'names no libkernel32.a' "$HAETTY_RUN/out.txt" && ! grep -q -- '--target x86_64-pc-windows-gnu' "$G/build.log" && echo 1 || echo 0)" "no MinGW libraries: refused before the Windows build"
+
+mkdir -p "$R/haetty/crates/haetty-proto/src"; echo 'pub const VERSION: u32 = 7;' > "$R/haetty/crates/haetty-proto/src/wire.rs"
+commit $'# Changelog\n\n## 1.2.3 (2026-01-01)\n\n- A change.\n\n**Windows: verified:** the gate.\n' c13
+git -C "$R" tag -f haetty-v1.2.3 > /dev/null
+C13=$(git -C "$R" rev-parse HEAD); C12=$(git -C "$R" rev-parse HEAD~1)
+K=$HAETTY_RUN/sign; mkdir -p "$K"
+printf '#!/bin/sh\necho "minisign $*" >> "%s/sign.log"\nfor a; do :; done\n: > "$a.minisig"\n' "$HAETTY_RUN" > "$K/minisign"
+printf '#!/bin/sh\necho "gh $*" >> "%s/sign.log"\n' "$HAETTY_RUN" > "$K/gh"
+chmod +x "$K/minisign" "$K/gh"
+P=$HAETTY_RUN/payload; mkdir -p "$P"
+cat > "$P/haetty" <<'EOF'
+#!/bin/sh
+case "$1" in --help) echo "commands: release-manifest"; exit 0 ;; release-manifest) shift ;; *) exit 2 ;; esac
+v= c= a=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --version) v=$2 ;;
+    --commit) c=$2 ;;
+    --asset) p=${2#*=}; p=${p%%:*}; s=$(sha256sum < "$p" | cut -d' ' -f1); [ -n "$FAKE_BAD_MANIFEST" ] && s=0000
+      [ -n "$FAKE_TOUCH" ] && case "$p" in *.zip) echo x >> "$p" ;; esac
+      a="$a${a:+,}{\"file\":\"${p##*/}\",\"sha256\":\"$s\"}" ;;
+  esac
+  shift 2
+done
+printf '{"version":"%s","commit":"%s","assets":[%s]}\n' "$v" "$c" "$a"
+EOF
+chmod 0755 "$P/haetty"; cp "$P/haetty" "$P/haetty-headless"
+mkcand() {
+  local d=$1 full=$2 last=${3:-PASS} r=$1/release
+  rm -rf "$d"; mkdir -p "$r"
+  printf '== release 10:00\n== release exit 0 10:05\nCANDIDATE %s: %s\n' "${full:0:7}" "$last" > "$d/steps.txt"
+  ( cd "$P" && tar -czf "$r/haetty-1.2.3-x86_64-linux.tar.gz" haetty haetty-headless )
+  python3 -I -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    z.writestr("haetty.exe", b"MZ an exe"); z.writestr("haetty-headless.exe", b"MZ another")' "$r/haetty-1.2.3-x86_64-windows.zip"
+  { echo "candidate $full passed 2026-01-01T00:00:00Z"; (cd "$r" && sha256sum haetty-1.2.3-x86_64-linux.tar.gz haetty-1.2.3-x86_64-windows.zip); } > "$r/candidate-pass.txt"
+}
+from_cand() {
+  local ref=$1 cand=$2 claude=$3; shift 3
+  c=$((c + 1)); rm -f "$HAETTY_RUN/cargo.log" "$HAETTY_RUN/sign.log"; rm -rf "$HAETTY_RUN/out$c"
+  (cd "$R" && env -i PATH="$K:$F:/usr/bin:/bin" HOME="$HAETTY_RUN" TMPDIR="$HAETTY_RUN/tmp" ${claude:+CLAUDECODE=1} "$@" \
+    bash haetty/tools/release.sh "$ref" --candidate "$cand" --out "$HAETTY_RUN/out$c") > "$HAETTY_RUN/out.txt" 2>&1
+  frc=$?; fo=$HAETTY_RUN/out$c
+}
+nothing_made() { [ ! -e "$HAETTY_RUN/cargo.log" ] && [ ! -e "$HAETTY_RUN/sign.log" ] && [ ! -e "$fo" ] && echo 1 || echo 0; }
+same_files() { cmp -s "$1/release/haetty-1.2.3-x86_64-linux.tar.gz" "$fo/haetty-1.2.3-x86_64-linux.tar.gz" && cmp -s "$1/release/haetty-1.2.3-x86_64-windows.zip" "$fo/haetty-1.2.3-x86_64-windows.zip"; }
+Q=$HAETTY_RUN/cand
+
+c=$((c + 1)); rm -f "$HAETTY_RUN/cargo.log"
+(cd "$R" && env -i PATH="$K:$F:/usr/bin:/bin" HOME="$HAETTY_RUN" TMPDIR="$HAETTY_RUN/tmp" CLAUDECODE=1 \
+  bash haetty/tools/release.sh haetty-v1.2.3 --out "$HAETTY_RUN/out$c") > "$HAETTY_RUN/out.txt" 2>&1
+rc=$?; fo=$HAETTY_RUN/out$c
+ok "$([ $rc = 1 ] && grep -q 'give --candidate OUTDIR' "$HAETTY_RUN/out.txt" && [ "$(nothing_made)" = 1 ] && echo 1 || echo 0)" "a tag without --candidate: refused, nothing built or made"
+
+mkcand "$Q" "$C13"
+from_cand haetty-v1.2.3 "$Q" 1
+ok "$([ $frc = 0 ] && grep -q 'stopped before signing' "$HAETTY_RUN/out.txt" && same_files "$Q" && [ ! -e "$HAETTY_RUN/cargo.log" ] && [ ! -e "$HAETTY_RUN/sign.log" ] && echo 1 || echo 0)" "a tag with its candidate, in a Claude session: the candidate's own files, no build, stops before signing"
+ok "$( (cd "$fo" && sha256sum -c --quiet candidate.sha256) > /dev/null 2>&1 && grep -q 'sha256sum -c candidate.sha256' "$HAETTY_RUN/out.txt" && grep -q "\"commit\":\"$C13\"" "$fo/manifest.json" && grep -q "$(sha256sum < "$Q/release/haetty-1.2.3-x86_64-windows.zip" | cut -d' ' -f1)" "$fo/manifest.json" && echo 1 || echo 0)" "the manifest names the candidate's files, and the commands to run yourself check them first (sha256sum -c candidate.sha256)"
+
+from_cand haetty-v1.2.3 "$Q" ''
+up=$(grep '^gh release create' "$HAETTY_RUN/sign.log" 2> /dev/null)
+ok "$([ $frc = 0 ] && grep -q '^minisign .*manifest.json' "$HAETTY_RUN/sign.log" && grep -qF "$fo/haetty-1.2.3-x86_64-windows.zip" <<< "$up" && grep -qF "$fo/haetty-1.2.3-x86_64-linux.tar.gz" <<< "$up" && same_files "$Q" && [ ! -e "$HAETTY_RUN/cargo.log" ] && echo 1 || echo 0)" "outside a Claude session: signs and makes the draft of the candidate's own files, no build"
+
+mkcand "$Q" "$C12"
+from_cand haetty-v1.2.3 "$Q" ''
+ok "$([ $frc = 1 ] && grep -q "passed $C12, not $C13" "$HAETTY_RUN/out.txt" && [ "$(nothing_made)" = 1 ] && echo 1 || echo 0)" "a candidate check of another commit: refused before anything is made"
+
+mkcand "$Q" "$C13"; echo changed >> "$Q/release/haetty-1.2.3-x86_64-windows.zip"
+from_cand haetty-v1.2.3 "$Q" ''
+ok "$([ $frc = 1 ] && grep -q 'windows.zip is not the file the candidate check passed' "$HAETTY_RUN/out.txt" && [ "$(nothing_made)" = 1 ] && echo 1 || echo 0)" "a zip changed after the check: refused before anything is made"
+
+mkcand "$Q" "$C13" 'FAIL: run-all'
+from_cand haetty-v1.2.3 "$Q" ''
+ok "$([ $frc = 1 ] && grep -q 'does not end in' "$HAETTY_RUN/out.txt" && [ "$(nothing_made)" = 1 ] && echo 1 || echo 0)" "steps.txt ends in FAIL: refused although a pass record is there"
+
+mkcand "$Q" "$C13"; rm "$Q/release/candidate-pass.txt"
+from_cand haetty-v1.2.3 "$Q" ''
+ok "$([ $frc = 1 ] && grep -q 'no .*candidate-pass.txt' "$HAETTY_RUN/out.txt" && [ "$(nothing_made)" = 1 ] && echo 1 || echo 0)" "no pass record: refused"
+
+mkcand "$Q" "$C13"
+from_cand haetty-v1.2.3 "$Q" '' FAKE_BAD_MANIFEST=1
+ok "$([ $frc = 1 ] && grep -q 'manifest.json does not name' "$HAETTY_RUN/out.txt" && [ ! -e "$HAETTY_RUN/sign.log" ] && echo 1 || echo 0)" "a manifest that names other bytes: refused before signing"
+
+from_cand haetty-v1.2.3 "$Q" '' FAKE_TOUCH=1
+ok "$([ $frc = 1 ] && grep -q 'windows.zip is not the file the candidate check passed' "$HAETTY_RUN/out.txt" && [ ! -e "$HAETTY_RUN/sign.log" ] && echo 1 || echo 0)" "a file changed after the copy: refused before signing"
+
+from_cand "$C13" "$Q" ''
+ok "$([ $frc = 0 ] && grep -q 'dry run (not a tag)' "$HAETTY_RUN/out.txt" && same_files "$Q" && [ ! -e "$HAETTY_RUN/cargo.log" ] && [ ! -e "$HAETTY_RUN/sign.log" ] && echo 1 || echo 0)" "a commit with --candidate: the checks and the manifest only, no build, no signature"
+[ "$fail" = 0 ] || cat "$HAETTY_RUN/out.txt"
 echo "TOTAL release: $pass passed, $fail failed"
 [ "$fail" = 0 ]

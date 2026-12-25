@@ -31,7 +31,7 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next:** the person's order. G1, GF and G2 done 2026-12-24
-  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32, 37.
+  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)); each has its record in [history/](history/).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and

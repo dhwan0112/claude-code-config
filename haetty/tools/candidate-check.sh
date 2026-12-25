@@ -90,4 +90,17 @@ if cmp -s "$O/stable-before.txt" "$O/stable-after.txt"; then
 else
   say "stable: CHANGED"; failed="$failed stable"
 fi
+one_asset() {
+  local n
+  n=$(find "$O/release" -maxdepth 1 -type f -name "$1" 2>/dev/null | wc -l)
+  [ "$n" = 1 ] && find "$O/release" -maxdepth 1 -type f -name "$1" -printf '%f\n'
+}
+rm -f "$O/release/candidate-pass.txt"
+if [ -z "$failed" ]; then
+  lt=$(one_asset 'haetty-*-x86_64-linux.tar.gz') && wz=$(one_asset 'haetty-*-x86_64-windows.zip') || failed="$failed release-assets"
+fi
+if [ -z "$failed" ]; then
+  { echo "candidate $cfull passed $(date -u +%Y-%m-%dT%H:%M:%SZ)"; (cd "$O/release" && sha256sum "$lt" "$wz"); } > "$O/release/candidate-pass.txt.new" \
+    && mv "$O/release/candidate-pass.txt.new" "$O/release/candidate-pass.txt" || failed="$failed pass-record"
+fi
 if [ -z "$failed" ]; then say "CANDIDATE $commit: PASS"; else say "CANDIDATE $commit: FAIL:$failed"; exit 1; fi
