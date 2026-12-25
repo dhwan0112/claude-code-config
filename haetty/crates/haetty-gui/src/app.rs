@@ -46,6 +46,8 @@ mod app_conn;
 mod app_fleet;
 #[path = "app_git.rs"]
 mod app_git;
+#[path = "app_graph.rs"]
+mod app_graph;
 #[path = "app_hosts.rs"]
 mod app_hosts;
 #[path = "app_inline.rs"]
@@ -111,6 +113,7 @@ pub enum UserEvent {
     Git(crate::gitscreen::Event),
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
+    PanelFile(app_panel::PanelFile),
 }
 
 #[derive(Debug)]
@@ -471,6 +474,7 @@ struct Win {
     conn_view: Option<crate::connview::ConnView>,
     proc_view: Option<crate::procview::ProcView>,
     git_view: Option<crate::gitscreen::GitScreen>,
+    graph_view: Option<crate::workflowgraph::GraphView>,
     procs_last: std::collections::HashMap<String, (usize, u64)>,
     fleet_view: Option<crate::fleetview::FleetView>,
     fleet_local: Vec<SessionInfo>,
@@ -719,6 +723,7 @@ impl App {
             conn_view: None,
             proc_view: None,
             git_view: None,
+            graph_view: None,
             procs_last: std::collections::HashMap::new(),
             fleet_view: None,
             fleet_local: Vec::new(),
@@ -2197,6 +2202,7 @@ impl Win {
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
+            Action::WorkflowGraph => self.open_graph(None),
             Action::AllAgents => self.open_all_agents(),
             Action::NoteCorrection => self.open_note(),
             Action::Lessons => self.open_lessons(),
@@ -2327,6 +2333,7 @@ impl Win {
             _ if self.lesson_view.is_some() => Overlay::Lessons,
             _ if self.agent_view.is_some() => Overlay::Agents,
             _ if self.git_view.is_some() => Overlay::Git,
+            _ if self.graph_view.is_some() => Overlay::Graph,
             _ => Overlay::None,
         }
     }
@@ -2584,10 +2591,14 @@ impl Win {
                 let w = (self.grid.cols as usize).saturating_sub(docked + left);
                 Some((v.draw(w, area, g, now_ms()), None))
             }
-            (None, None) => self
-                .git_view
-                .as_ref()
-                .map(|v| (v.draw((self.grid.cols as usize).saturating_sub(docked + left), area, g), None)),
+            (None, None) => {
+                let w = (self.grid.cols as usize).saturating_sub(docked + left);
+                match (&self.git_view, &self.graph_view) {
+                    (Some(v), _) => Some((v.draw(w, area, g), None)),
+                    (None, Some(v)) => Some((self.graph_rows(v, w, area, g), None)),
+                    (None, None) => None,
+                }
+            }
         };
         let settings = settings.or(agent_rows);
         let remote_line = self.remote_line();
@@ -2784,6 +2795,8 @@ impl Win {
                     self.agent_key(&chord)
                 } else if self.git_view.is_some() {
                     self.git_key(&chord, input::palette_text(ev.text.as_deref()))
+                } else if self.graph_view.is_some() {
+                    self.graph_key(&chord)
                 } else {
                     self.sidebar_key(&chord)
                 };
@@ -3522,6 +3535,10 @@ impl ApplicationHandler<UserEvent> for App {
                 win.panel_got(read);
                 return;
             }
+            UserEvent::PanelFile(read) => {
+                win.panel_file_got(read);
+                return;
+            }
         };
         let Some(i) = win.tabs.iter().position(|t| t.key() == sid) else { return };
         match ev {
@@ -3767,6 +3784,9 @@ impl ApplicationHandler<UserEvent> for App {
                         win.settings_wheel(n);
                         return;
                     }
+                    if win.graph_wheel(n) || win.panel_wheel(n) {
+                        return;
+                    }
                     if win.wheel_to_diff() {
                         let page = win.diff_rows();
                         let (cols, pref, split) = (win.diff_cols(), win.diff_pref(), win.cfg.diff_split_cols);
@@ -3797,6 +3817,7 @@ impl ApplicationHandler<UserEvent> for App {
                     win.reload_config(false);
                     win.strip_event();
                     win.panel_follow(true);
+                    win.panel_text_trigger(crate::paneltext::Trigger::Focus);
                 }
                 win.mark_cursor_row();
                 win.full = true;

@@ -92,10 +92,41 @@ sleep 2
 shot todo
 n0=$(reads); touch $W/step3; sleep 2
 [ "$(reads)" -gt "$n0" ] && [ "$(rz)" = "$r0" ] && ok "a second list: read again, zero resize lines" || bad "second list" "$n0 -> $(reads), $(( $(rz) - r0 )) lines"
+r0=$(rz); g1=$(grid "$S1")
+key ctrl+shift+p
+typ "Workflow graph"
+sleep 1
+grep -q "workflow graph: opened" $W/gui.log && ok "the palette's Workflow graph opens the overlay" || bad "graph open" "$(tail -3 $W/gui.log)"
+shot graph
+key Down
+key Up
+key Escape
+grep -q "workflow graph: closed" $W/gui.log && ok "Esc closes the graph" || bad "graph close" "$(tail -3 $W/gui.log)"
+[ "$(rz)" = "$r0" ] && [ "$(grid "$S1")" = "$g1" ] && ok "opening, moving in and closing the graph: zero resize lines, the grid is unchanged" || bad "graph resize" "$(( $(rz) - r0 )) lines, $(grid "$S1")"
 n0=$(reads)
 sleep 8
-[ "$(reads)" = "$n0" ] && ok "no read without an event, however long the panel stays up (idle: $(( $(reads) - n0 )) reads)" || bad "idle reads" "$n0 -> $(reads)"
+[ "$(reads)" = "$n0" ] && ok "no read without an event, however long the panel stays up or the graph was opened (idle: $(( $(reads) - n0 )) reads)" || bad "idle reads" "$n0 -> $(reads)"
 echo > $W/quit
+stop
+
+printf 'a ┌──┐\n\tb └──┘\n' > $W/diagram.txt
+printf 'restore-tabs = false\nobserve-new-tabs = true\nsidebar-panel = on\npanel-view.diagram.file = %s\n' "$W/diagram.txt" > $W/cfg/config
+start --cols 130 --rows 36 --restore-tabs false --start-folder launch
+for _i in 1 2 3 4 5 6 7 8 9 10; do S1=$(sid 1); [ -n "$S1" ] && break; sleep 0.5; done
+files() { grep -c "panel: view file read started" $W/gui.log; }
+f0=$(files); r0=$(rz); g0=$(grid "$S1")
+key ctrl+shift+j
+key ctrl+shift+j
+sleep 1
+[ "$(( $(files) - f0 ))" = 1 ] && ok "switching to the Diagram view read its file once" || bad "file read" "$(( $(files) - f0 ))"
+shot diagram
+sleep 5
+[ "$(( $(files) - f0 ))" = 1 ] && ok "no read of the file without a trigger (idle 5 s)" || bad "file idle" "$(( $(files) - f0 ))"
+key ctrl+shift+h
+key ctrl+shift+h
+sleep 1
+[ "$(( $(files) - f0 ))" = 2 ] && ok "folding and unfolding again read it once more" || bad "file unfold" "$(( $(files) - f0 ))"
+[ "$(rz)" = "$r0" ] && [ "$(grid "$S1")" = "$g0" ] && ok "file reads: zero resize lines, the grid is unchanged" || bad "file resize" "$(( $(rz) - r0 )) lines, $(grid "$S1")"
 stop
 
 printf 'restore-tabs = false\nobserve-new-tabs = true\nsidebar-panel = off\n' > $W/cfg/config

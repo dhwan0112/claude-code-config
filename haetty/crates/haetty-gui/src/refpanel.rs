@@ -4,7 +4,9 @@ use super::*;
 use crate::outer_layout::panel_rows;
 use crate::paneldraw::{self, Spec};
 use crate::paneltail::{Tail, READ_CAP};
-use crate::panelview::{PersonAction, Registry, TabFold};
+use crate::paneltext;
+use crate::panelview::{PersonAction, TabFold, UserFile};
+use crate::workflowgraph;
 use haetty_proto::wire::LogEvent;
 
 const SIDEBAR: u16 = 42;
@@ -106,16 +108,22 @@ fn log() -> Vec<LogEvent> {
     vec![at(90_000, "claude_started"), at(40_000, "compact"), at(8_000, "turn_end")]
 }
 
+const DIAGRAM_FILE: &str = "┌──────────┐   ┌──────────┐\n│  parse   ├───┤  layout  │\n└────┬─────┘   └────┬─────┘\n     │              │\n┌────┴─────┐   ┌────┴─────┐\n│  strip   │   │  panel   │\n└──────────┘   └──────────┘\n\nwide lines are cut at the panel's edge, never wrapped\n";
+const TODO_FILE: &str = "# Plan for the week\n- [x] Read the design\n- [x] Write the reader\n- [ ] Check the frames\n- [ ] Ask about the colours\n\nNotes stay as they are\n- [x] Run fmt\n- [ ] Run clippy\n";
+
 struct Shot {
     rows: u16,
     view: &'static str,
     fold: PersonAction,
     transcript: String,
+    config: &'static [(&'static str, &'static str)],
+    file: Option<&'static str>,
+    selected: Option<usize>,
 }
 
 fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let g = Greys::new(t.foreground, t.background, &t.palette);
-    let registry = Registry::default();
+    let registry = crate::panelview::parse(&UserFile::of(shot.config)).0;
     let mut panel = crate::panelview::Panel::new(&registry);
     let tab = TabFold::default();
     panel.act(&tab, &registry, PersonAction::Select(shot.view.into())).ok()?;
@@ -154,6 +162,7 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
     let (top, hits) = crate::sidebar::draw(&m, w, top_h, g);
     let view = panel.current(&registry)?;
     let hint = if folded { "Ctrl+Shift+H" } else { "Ctrl+Shift+J" };
+    let file = shot.file.map(|f| paneltext::from_bytes(f.as_bytes()));
     let spec = Spec {
         view,
         data: Some(&snap),
@@ -161,8 +170,10 @@ fn side(t: &Theme, shot: &Shot, info: &ClaudeInfo) -> Option<Vec<Vec<Cell>>> {
         remote: false,
         folded,
         hint,
-        selected: None,
+        selected: shot.selected,
         mark: None,
+        file: file.as_ref(),
+        scroll: 0,
     };
     let rows = paneldraw::rows(&spec, w, n, g);
     Some(paneldraw::assemble(top, hits, Some(rows), w, g).0)
@@ -176,19 +187,61 @@ fn build(t: &Theme, shot: &Shot) -> Option<Snapshot> {
     Some(Compose { cols: WINDOW, rows: shot.rows, panel: Some(rows), ..compose(&screen, &t.palette) }.build())
 }
 
-const NAMES: [[&str; 3]; 4] = [
+const NAMES: [[&str; 3]; 6] = [
     ["layout-panel-workflow", "layout-panel-workflow-haetty-classic", "layout-panel-workflow-ibm-5153-cga-black"],
     ["layout-panel-todo", "layout-panel-todo-haetty-classic", "layout-panel-todo-ibm-5153-cga-black"],
     ["layout-panel-folded", "layout-panel-folded-haetty-classic", "layout-panel-folded-ibm-5153-cga-black"],
     ["layout-panel-short", "layout-panel-short-haetty-classic", "layout-panel-short-ibm-5153-cga-black"],
+    ["layout-panel-diagram", "layout-panel-diagram-haetty-classic", "layout-panel-diagram-ibm-5153-cga-black"],
+    ["layout-panel-todo-file", "layout-panel-todo-file-haetty-classic", "layout-panel-todo-file-ibm-5153-cga-black"],
 ];
+const GRAPH_NAMES: [&str; 3] = ["layout-graph", "layout-graph-haetty-classic", "layout-graph-ibm-5153-cga-black"];
+
+fn graph(t: &Theme) -> Option<Snapshot> {
+    let info = claude_info();
+    let shot = Shot { selected: Some(3), ..shot(30, "workflow", PersonAction::Unfold, workflow_transcript()) };
+    let rows = side(t, &shot, &info)?;
+    let mut snap = read("graph", &shot.transcript)?;
+    let step = snap.workflow.steps.get_mut(1)?;
+    step.agent = Some("agent1".into());
+    step.inferred = true;
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let chat = WINDOW - SIDEBAR;
+    let goal = snap.workflow.goal.as_ref().map(|x| x.text.as_str());
+    let drawn = workflowgraph::draw(&snap.workflow, goal, Some(1), 0, chat as usize, shot.rows as usize, g);
+    let screen = screen_in(t, chat, shot.rows, &LINES, Some((2, 4)));
+    Some(
+        Compose {
+            cols: WINDOW,
+            rows: shot.rows,
+            panel: Some(rows),
+            settings: Some((drawn, None)),
+            ..compose(&screen, &t.palette)
+        }
+        .build(),
+    )
+}
+
+fn shot(rows: u16, view: &'static str, fold: PersonAction, transcript: String) -> Shot {
+    Shot { rows, view, fold, transcript, config: &[], file: None, selected: None }
+}
 
 pub fn scenes() -> Vec<(&'static str, Snapshot)> {
     let shots = [
-        Shot { rows: 30, view: "workflow", fold: PersonAction::Unfold, transcript: workflow_transcript() },
-        Shot { rows: 30, view: "todo", fold: PersonAction::Unfold, transcript: todo_transcript() },
-        Shot { rows: 30, view: "workflow", fold: PersonAction::Fold, transcript: workflow_transcript() },
-        Shot { rows: 16, view: "workflow", fold: PersonAction::Unfold, transcript: workflow_transcript() },
+        shot(30, "workflow", PersonAction::Unfold, workflow_transcript()),
+        shot(30, "todo", PersonAction::Unfold, todo_transcript()),
+        shot(30, "workflow", PersonAction::Fold, workflow_transcript()),
+        shot(16, "workflow", PersonAction::Unfold, workflow_transcript()),
+        Shot {
+            config: &[("panel-view.diagram.file", "~/notes/flow.txt")],
+            file: Some(DIAGRAM_FILE),
+            ..shot(30, "diagram", PersonAction::Unfold, String::new())
+        },
+        Shot {
+            config: &[("panel-view.todo.file", "~/notes/plan.txt")],
+            file: Some(TODO_FILE),
+            ..shot(30, "todo", PersonAction::Unfold, String::new())
+        },
     ];
     let default = theme();
     let mut out = vec![];
@@ -207,6 +260,9 @@ pub fn scenes() -> Vec<(&'static str, Snapshot)> {
             if let Some(snap) = build(th, shot) {
                 out.push((names[k], snap));
             }
+        }
+        if let Some(snap) = graph(th) {
+            out.push((GRAPH_NAMES[k], snap));
         }
     }
     out

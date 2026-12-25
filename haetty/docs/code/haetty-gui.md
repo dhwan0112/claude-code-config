@@ -583,10 +583,23 @@ file had more or a trigger came meanwhile, and redraws. Remote tabs never read. 
 save, redraw and read), `panel_resize` (`+`/`-` with the sidebar focused), `panel_toggle` (a click or Enter on the
 title), `panel_pick` (the palette's view list) and `panel_press` / `panel_motion` / `panel_release` (a press on the split
 row starts the drag, an outline moves, one `Resize` on release; a click without a move changes nothing). Enter on a step
-shows a hint until the big graph (LY3) exists. `goal_of` gives the goal line: the task title of a task worker's tab,
+of the Workflow view opens the big graph (`open_graph`, `app_graph.rs`), on a step of another view it shows a hint. `goal_of` gives the goal line: the task title of a task worker's tab,
 else the transcript's custom title or the Workflow's description, else the status line's `session_name`, else the AI
 title, else the first prompt. The tests walk the first-frame fold, the waiting tab, a tab switch under each
 `sidebar-panel-fold` value, that data arriving later never moves a fold, the saved state and the goal order.
+
+Since stage LY4 the file views (`panel-view.NAME.file` of a Diagram or To-do view) read their file through
+`paneltext::read` on a thread (`haetty-panel-file`, result `UserEvent::PanelFile`). `panel_text_trigger(Trigger)` is the
+only way a read starts, and `paneltext::wants_read` is its pure rule: a trigger, a view that names a file and an unfolded
+panel. The triggers are `Switch` (the view is switched to or unfolded, or the config's views changed; also the first time
+a window shows a file view that has nothing yet), `Focus` (window focus, next to the config reload) and `Enter` (Enter
+with the sidebar's selection on the panel's title row, `panel_reread`: it rereads instead of folding while the panel is
+open). A read asked for while one runs sets a flag and runs once more when the first ends. There is no watcher and no
+timer; `panel.sh` counts the log's `panel: view file read started` lines. The result sits in `PanelState.files` by view
+name; the scroll position is `PanelState.scroll` in memory only (never saved; reset when the view is switched to).
+`panel_wheel` scrolls three lines a notch with the pointer over the panel (the split row and below) of a file view, and
+`panel_scrolls_at` lets Up/Down (and `k`/`j`) with the sidebar focused and the selection on the title scroll the text
+(Up at the top moves the selection up as before). A click on the title still folds. The file's text is never logged.
 
 ### `crates/haetty-gui/src/paneltail.rs`
 
@@ -606,12 +619,63 @@ in the strong grey, a dim count, a rule, the key hint) and the body, and returns
 `Hit::Step(id)` for a line). The Workflow body is the goal line and the steps in `Workflow::tree` order with their number,
 `└`/`├` for a step that depends on the one above, `✓ ● ✗ ○ –`, a dim `after N` or `blocked by N, M` note, and a dim
 `+ N more` when the rows run out; the To-do body is the flat list (`[x]` dim, `●` in progress, `[ ]`); a view with no data
-says so in one dim line; a remote tab shows `remote: not shown`; the Diagram and Program views and views with a file of the
-person's name their state in one dim line (their stages are LY4 and LY5). `count` is the title's count (`2 of 6`, `5 steps`
+says so in one dim line; a remote tab shows `remote: not shown`; the Program view names its state in one dim line (its stage is LY5). A Diagram view with a file draws the file's lines
+verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without an ellipsis, never wrapped, so box-drawing
+art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
+(count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
+problem (`paneltext::Problem::line`) or `the file is empty` in one dim line. A Diagram view without a file says
+`panel-view.diagram.file = PATH names a file`. `count` is the title's count (`2 of 6`, `5 steps`
 while folded, `none`, `remote`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
 step's agent: an exact link always, an inferred one (equal titles) only while no step of the workflow has an exact one. A
 selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
 in the sidebar's bar grey) and the panel's rows to the top's rows and moves the panel's hits down.
+
+### `crates/haetty-gui/src/paneltext.rs`
+
+The reader of a view's own file (stage LY4), no window. `read(path)` takes only a regular file, at most `CAP` (1 MiB, the
+`open_text_file` cap) plus one byte, and gives `FileText::Lines` or one `Problem` (`Unreadable`, `TooBig`, `NotUtf8`),
+each with its dim line (`Problem::line`). `lines` is the sanitiser: a leading byte order mark goes, lines split on `\n`
+(a `\r\n` loses its `\r`), tabs expand to the next multiple of `TAB` (4) counting wide characters, and every control
+character, every Unicode format character (`tasks::is_format`, the one list the task titles use) and U+2028/2029 becomes
+U+FFFD; escape sequences are therefore shown as text and never interpreted, and nothing is a link. `wants_read` is the pure
+trigger rule, `Trigger` the three triggers (`Switch`, `Focus`, `Enter`). `mark_of` / `count` read `- [ ]` and `- [x]`
+lines for the To-do view (leading spaces allowed, `- [X]` too); `max_scroll` / `scrolled` keep a scroll between the top
+and the last full page. The tests cover control and format characters, the byte order mark, tabs, the cap at exactly
+1 MiB, a non-UTF-8 file, files on disk (also a folder and a missing file), the trigger rule, the checkbox lines and
+scrolling.
+
+### `crates/haetty-gui/src/workflowgraph.rs`
+
+The big workflow graph (stage LY3, design 21 §21.5.2), pure. `plan(&Workflow, width)` puts every step in the column of its
+dependency depth (a dependency that is not a step of the workflow is ignored; a cycle or a self-dependency never loops:
+depths are capped and an edge that does not go forward is not drawn), gives every column the rows its items need (a step
+sits next to its topmost parent, otherwise below the previous item; an edge that skips columns gets one dummy item per
+column it crosses, drawn as a plain `─` row), cuts the titles to the column's text width and builds the edges: the first
+gutter cell after a node's text is a stub of `─`, the vertical lane is one cell per gutter and its glyph comes from the
+directions that meet there (`─ │ ┌ ┐ └ ┘ ┬ ┴ ├ ┤ ┼`). Nodes are plain text, `GLYPH TITLE` with a `›` in the cell before
+it for the selection, no boxes. `draw` writes a title row (the goal, else `Workflow`), a dim key line, a blank row and the
+graph from the scroll row on: edges in the dim grey, the running or failed steps in the normal grey, the other steps dim,
+the selected step in the strong grey and bold. A step with an agent link gets a dim mark after its title: ` »` for an
+exact link and ` ┄»` (dotted) for an inferred one, by the same rule as the sidebar's `paneldraw::link_of` (an inferred link
+is shown only while no step has an exact one); the graph never draws an inferred link as fact. `step_move` gives the arrows
+(up and down along the column, left to a step it waits for, right to a step that waits for it, else the nearest row of the
+next column), `keep_visible` the scroll that keeps the selection on the screen, `start` the first running step. The tests
+cover the depth columns, the exact text of the 1→2, 1→3, 2,3→4 shape and of a long edge, cut titles, scrolling, colours,
+the link marks, the arrows, cycles and unknown dependencies.
+
+### `crates/haetty-gui/src/app_graph.rs`
+
+The graph overlay's window side (stage LY3). `Win.graph_view` is an `Option<GraphView>` (the selected step's id and the
+scroll), registered in `over_terminal`, `overlay()` (`Overlay::Graph`, below the Git screen and the agent record), the
+overlay match of `recompose` (it covers the chat area only: the same width as the other overlays, from the strip's
+right edge to the sidebar) and the key chain. It is opened by `open_graph` from Enter (or a click) on a step of the Workflow
+view with the sidebar focused and from the palette's `Workflow graph` (`workflow_graph`), and says why in a hint while
+`sidebar-panel` is off or the sidebar is not docked. It reads nothing, ever: `graph_rows` draws from the `Snap` the panel
+already holds (`panel_data`), every time. Keys: arrows and `hjkl` move the selection (the sidebar's selection follows it,
+so the panel line gets the `›` mark and the linked agent row the strong grey: `graph_follow`), Enter opens the selected
+step's agent record (`open_agent`; the record lies over the graph, and Esc on the record comes back to the graph; a step
+without an agent gives a hint), Esc or `q` closes the graph, every other key is swallowed, and the wheel scrolls it
+(`graph_wheel`). Selection with the mouse is the generic overlay selection of `app_select.rs`.
 
 ### `crates/haetty-gui/src/gitpatch.rs`
 
@@ -944,7 +1008,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
-- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does.
+- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does. Stage LY4 added `layout-panel-diagram` (a box-drawing flow in a file, one over-wide line cut at the edge) and `layout-panel-todo-file` (checkbox lines, a heading and a note line as they are), stage LY3 `layout-graph` (the graph over the chat area with the Workflow panel beside it, the second step selected and mirrored in the panel, an inferred agent link drawn as the dotted mark); the file views' text goes through `paneltext::from_bytes` and a config built with `UserFile::of`. All three exist also in `haetty-classic` and `ibm-5153-cga-black`; no existing frame changed.
 - `refstrip.rs` (a child module of `reftest`, stage LY1) builds the git strip scenes `layout-strip-narrow` (140 columns, strip 12, sidebar 42) and `layout-strip-wide` (170 columns, strip 40), each also in `haetty-classic` and `ibm-5153-cga-black`: the strip is `gitstrip::draw` of `gitstrip::read` on a fixture repository made in the run folder (`reftest-strip-N`) with `git` and a fixed identity and fixed commit dates, so the short ids repeat (two branches, a merge, a tag); the chat is `screen_in`, the sidebar `refpanes::sidebar_panel`. No scenes without `git`.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 

@@ -232,6 +232,7 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
+| Workflow graph: this tab's steps in columns by what each waits for (`sidebar-panel = on`; Enter on a step in the panel's Workflow view opens it too) | — (palette) | `workflow_graph` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |

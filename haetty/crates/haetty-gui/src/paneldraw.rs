@@ -2,6 +2,7 @@ use haetty_cc::workflow::{Status, Step, Todo, Workflow};
 use haetty_core::{Cell, Rgb};
 
 use crate::paneltail::Snap;
+use crate::paneltext::{self, FileText, Mark};
 use crate::panelview::{Content, View};
 use crate::sidebar::Hit;
 use crate::ui::{blank, fit, put, width, Greys};
@@ -9,9 +10,10 @@ use crate::ui::{blank, fit, put, width, Greys};
 pub const REMOTE_LINE: &str = "remote: not shown";
 const NO_WORKFLOW: &str = "no workflow in this tab";
 const NO_TODO: &str = "no to-do list in this tab";
-const NO_DIAGRAM: &str = "no file named for this view";
+const NO_DIAGRAM: &str = "panel-view.diagram.file = PATH names a file";
 const NO_PROGRAM: &str = "program views are not built yet";
-const NO_FILE: &str = "files are not shown yet";
+const READING: &str = "reading the file";
+const EMPTY_FILE: &str = "the file is empty";
 
 pub type Drawn = (Vec<Vec<Cell>>, Vec<(usize, Hit)>);
 
@@ -24,13 +26,15 @@ pub struct Spec<'a> {
     pub hint: &'a str,
     pub selected: Option<usize>,
     pub mark: Option<&'a str>,
+    pub file: Option<&'a FileText>,
+    pub scroll: usize,
 }
 
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
     match (&view.content, data) {
         (Content::Workflow, Some(d)) => d.workflow.steps.is_empty(),
         (Content::Todo { file: None }, Some(d)) => d.todos.is_empty(),
-        (Content::Program { .. }, _) => false,
+        (Content::Program { .. } | Content::Todo { file: Some(_) } | Content::Diagram { file: Some(_) }, _) => false,
         _ => true,
     }
 }
@@ -52,6 +56,13 @@ pub fn count(s: &Spec) -> String {
             let (done, all) = done_of(d.todos.iter().map(|x| x.status));
             (done, all, "items")
         }
+        (Content::Todo { file: Some(_) }, _) => match s.file {
+            Some(FileText::Lines(l)) => {
+                let (done, all) = paneltext::count(l);
+                (done, all, "items")
+            }
+            _ => (0, 0, ""),
+        },
         (Content::Diagram { file }, _) => return file.as_ref().map_or("no file".into(), |f| f.written().to_string()),
         (Content::Program { fps, .. }, _) => return format!("{fps} fps"),
         _ => (0, 0, ""),
@@ -120,6 +131,16 @@ impl Lines {
         if let Some(h) = hit {
             self.hits.push((self.y, h));
         }
+        self.y += 1;
+    }
+
+    fn verbatim(&mut self, text: &str) {
+        if self.room() == 0 {
+            return;
+        }
+        let end = self.w.saturating_sub(1);
+        let (fg, bg) = (self.g.normal, self.g.bg);
+        put(&mut self.rows[self.y][..end], 2, text, fg, bg, false);
         self.y += 1;
     }
 
@@ -287,6 +308,36 @@ fn todo(l: &mut Lines, s: &Spec, d: &Snap) {
     }
 }
 
+fn shown<'f>(l: &mut Lines, s: &Spec<'f>) -> Option<&'f [String]> {
+    match s.file {
+        None => l.dim(READING),
+        Some(FileText::Problem(p)) => l.dim(p.line()),
+        Some(FileText::Lines(t)) if t.is_empty() => l.dim(EMPTY_FILE),
+        Some(FileText::Lines(t)) => {
+            let from = s.scroll.min(paneltext::max_scroll(t.len(), l.room()));
+            return Some(&t[from..]);
+        }
+    }
+    None
+}
+
+fn diagram(l: &mut Lines, s: &Spec) {
+    for text in shown(l, s).unwrap_or_default() {
+        l.verbatim(text);
+    }
+}
+
+fn todo_file(l: &mut Lines, s: &Spec) {
+    let g = l.g;
+    for text in shown(l, s).unwrap_or_default() {
+        let c = match paneltext::mark_of(text) {
+            Mark::Done => g.dim,
+            Mark::Open | Mark::Plain => g.normal,
+        };
+        l.line(&[(text.as_str(), c, false)], None, None);
+    }
+}
+
 fn select(l: &mut Lines, at: usize) {
     let g = l.g;
     let Some((y, _)) = l.hits.get(at) else { return };
@@ -314,9 +365,8 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
             (Content::Workflow, None, _) => l.dim(NO_WORKFLOW),
             (Content::Todo { file: None }, Some(d), _) => todo(&mut l, s, d),
             (Content::Todo { file: None }, None, _) => l.dim(NO_TODO),
-            (Content::Todo { file: Some(f) } | Content::Diagram { file: Some(f) }, _, _) => {
-                l.dim(&format!("{}: {NO_FILE}", f.written()))
-            }
+            (Content::Todo { file: Some(_) }, _, _) => todo_file(&mut l, s),
+            (Content::Diagram { file: Some(_) }, _, _) => diagram(&mut l, s),
             (Content::Diagram { file: None }, _, _) => l.dim(NO_DIAGRAM),
             (Content::Program { command, .. }, _, _) => l.dim(&format!("{}: {NO_PROGRAM}", command.shown())),
         }
@@ -411,6 +461,8 @@ mod tests {
             hint: "Ctrl+Shift+J",
             selected: None,
             mark: None,
+            file: None,
+            scroll: 0,
         }
     }
 

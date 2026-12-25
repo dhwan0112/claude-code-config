@@ -65,6 +65,7 @@ pub enum Action {
     Processes,
     Fleet,
     Git,
+    WorkflowGraph,
     FocusSidebar,
     FocusDiff,
 }
@@ -135,6 +136,7 @@ impl Action {
             Action::Processes => "processes".into(),
             Action::Fleet => "fleet".into(),
             Action::Git => "git".into(),
+            Action::WorkflowGraph => "workflow_graph".into(),
             Action::FocusSidebar => "focus_sidebar".into(),
             Action::FocusDiff => "focus_diff".into(),
         }
@@ -205,6 +207,7 @@ impl Action {
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
             Action::Git => "Git (repositories, their log and diffs; read only)".into(),
+            Action::WorkflowGraph => "Workflow graph (this tab's steps and what each waits for)".into(),
             Action::FocusSidebar => "Sidebar: keyboard (↑/↓, Enter, Esc)".into(),
             Action::FocusDiff => "Docked diff: keyboard (j/k, n/p, ]/[, Esc)".into(),
         }
@@ -273,6 +276,7 @@ impl Action {
             "processes" => Action::Processes,
             "fleet" => Action::Fleet,
             "git" => Action::Git,
+            "workflow_graph" => Action::WorkflowGraph,
             "focus_sidebar" => Action::FocusSidebar,
             "focus_diff" => Action::FocusDiff,
             _ => {
@@ -362,6 +366,7 @@ impl Action {
             Action::Processes,
             Action::Fleet,
             Action::Git,
+            Action::WorkflowGraph,
         ]);
         v
     }
@@ -586,6 +591,15 @@ mod tests {
         let mut k = Keymap::default();
         k.apply("ctrl+alt+j=panel_view").unwrap();
         assert_eq!(k.action(&ch("ctrl+alt+j")), Some(Action::PanelView));
+    }
+
+    #[test]
+    fn the_workflow_graph_is_a_palette_action_without_a_default_chord() {
+        let k = Keymap::default();
+        let a = Action::WorkflowGraph;
+        assert_eq!((a.name(), Action::parse("workflow_graph")), ("workflow_graph".to_string(), Some(a)));
+        assert!(Action::all().contains(&a) && a.label().starts_with("Workflow graph"));
+        assert_eq!(k.chord_for(a), None);
     }
 
     #[test]

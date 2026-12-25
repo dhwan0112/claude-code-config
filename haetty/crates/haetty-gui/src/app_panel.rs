@@ -9,8 +9,9 @@ use crate::keymap::Action;
 use crate::outer_layout::{panel_rows, PANEL_MAX_ROWS, PANEL_MIN_ROWS, SIDE_TOP_MIN_ROWS};
 use crate::paneldraw::{self, Spec};
 use crate::paneltail::{Snap, Tail, READ_CAP};
+use crate::paneltext::{self, FileText, Problem, Trigger};
 use crate::panelview::{
-    self, Change, Content, Panel, PersonAction, ReadProblem, Refused, Registry, TabFold, UserFile, View,
+    self, Change, Content, Panel, PersonAction, ReadProblem, Refused, Registry, TabFold, UserFile, View, ViewFile,
 };
 use crate::panes::TabId;
 use crate::sidebar::{self, Hit};
@@ -18,7 +19,8 @@ use crate::ui::{blank, Greys, Palette};
 
 const OFF_HINT: &str = "the panel is off: sidebar-panel = on in the config turns it on";
 const DOCKED_HINT: &str = "the panel is part of the docked sidebar: Ctrl+Shift+S shows it";
-const GRAPH_HINT: &str = "the big workflow graph is not built yet";
+const GRAPH_HINT: &str = "the big workflow graph opens from the Workflow view";
+const WHEEL_LINES: isize = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Sig {
@@ -47,10 +49,19 @@ pub struct PanelRead {
     pub more: bool,
 }
 
+#[derive(Debug)]
+pub struct PanelFile {
+    pub name: String,
+    pub text: FileText,
+}
+
 pub struct PanelState {
     pub registry: Registry,
     pub view: Panel,
     tabs: HashMap<TabId, TabPanel>,
+    files: HashMap<String, FileText>,
+    reading: HashMap<String, bool>,
+    scroll: usize,
     drag: Option<u16>,
     drag_from: u16,
     armed: bool,
@@ -93,7 +104,18 @@ impl PanelState {
 
     fn with(registry: Registry, saved: &[(String, String)]) -> PanelState {
         let view = Panel::from_saved(&registry, saved.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-        PanelState { registry, view, tabs: HashMap::new(), drag: None, drag_from: 0, armed: false, pick: vec![] }
+        PanelState {
+            registry,
+            view,
+            tabs: HashMap::new(),
+            files: HashMap::new(),
+            reading: HashMap::new(),
+            scroll: 0,
+            drag: None,
+            drag_from: 0,
+            armed: false,
+            pick: vec![],
+        }
     }
 
     pub fn saved(&self) -> Vec<(String, String)> {
@@ -123,6 +145,23 @@ impl PanelState {
     fn current(&self) -> Option<&View> {
         self.view.current(&self.registry)
     }
+
+    pub fn file_view(&self) -> Option<(String, ViewFile)> {
+        let v = self.current()?;
+        match &v.content {
+            Content::Todo { file: Some(f) } | Content::Diagram { file: Some(f) } => Some((v.name.clone(), f.clone())),
+            _ => None,
+        }
+    }
+
+    fn current_file(&self) -> Option<&FileText> {
+        let (name, _) = self.file_view()?;
+        self.files.get(&name)
+    }
+}
+
+fn home_dir() -> PathBuf {
+    PathBuf::from(std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default())
 }
 
 fn describe(c: &Change) -> String {
@@ -184,6 +223,13 @@ impl Win {
         if waiting {
             self.panel_follow(false);
         }
+        let unread = self
+            .panel
+            .file_view()
+            .is_some_and(|(n, _)| !self.panel.files.contains_key(&n) && !self.panel.reading.contains_key(&n));
+        if unread {
+            self.panel_text_trigger(Trigger::Switch);
+        }
     }
 
     pub(super) fn panel_split(&self, h: usize) -> Option<(usize, usize)> {
@@ -222,7 +268,18 @@ impl Win {
         let task = tab.task.as_ref().map(|(_, title)| title.as_str());
         let goal = goal_of(task, name, found);
         let hint = self.panel_key_text(if folded { Action::PanelFold } else { Action::PanelView });
-        let plain = Spec { view, data, goal: goal.as_deref(), remote, folded, hint: &hint, selected: None, mark: None };
+        let plain = Spec {
+            view,
+            data,
+            goal: goal.as_deref(),
+            remote,
+            folded,
+            hint: &hint,
+            selected: None,
+            mark: None,
+            file: self.panel.current_file(),
+            scroll: self.panel.scroll,
+        };
         let (keys, raw) = (m.keys, m.selected);
         m.keys = false;
         m.selected = None;
@@ -315,6 +372,11 @@ impl Win {
             Ok(Change::Nothing) => {}
             Ok(change) => {
                 log::info!("panel: {}", describe(&change));
+                let shown = matches!(change, Change::View { .. } | Change::Unfolded);
+                if shown {
+                    self.panel.scroll = 0;
+                    self.panel_text_trigger(Trigger::Switch);
+                }
                 self.save_ui();
                 self.full = true;
                 self.recompose();
@@ -335,8 +397,109 @@ impl Win {
         self.panel_act(PersonAction::Resize(n as u16));
     }
 
-    pub(super) fn panel_step(&mut self) {
-        self.show_hint(GRAPH_HINT.into());
+    pub(super) fn panel_step(&mut self, id: String) {
+        if self.panel.current().is_some_and(|v| matches!(v.content, Content::Workflow)) {
+            self.open_graph(Some(id));
+        } else {
+            self.show_hint(GRAPH_HINT.into());
+        }
+    }
+
+    pub(super) fn panel_text_trigger(&mut self, trigger: Trigger) {
+        if !self.panel_on() {
+            return;
+        }
+        let Some((name, file)) = self.panel.file_view() else { return };
+        let folded = self.panel.folded_in(self.tab().uid);
+        if !paneltext::wants_read(Some(trigger), true, folded) {
+            return;
+        }
+        if let Some(again) = self.panel.reading.get_mut(&name) {
+            *again = true;
+            return;
+        }
+        self.panel_text_spawn(name, &file);
+    }
+
+    fn panel_text_spawn(&mut self, name: String, file: &ViewFile) {
+        let path = file.resolve(&home_dir());
+        self.panel.reading.insert(name.clone(), false);
+        log::debug!("panel: view file read started");
+        let proxy = self.proxy.clone();
+        let sent = name.clone();
+        let spawned = std::thread::Builder::new().name("haetty-panel-file".into()).spawn(move || {
+            let text = paneltext::read(&path);
+            let _ = proxy.send_event(UserEvent::PanelFile(PanelFile { name: sent, text }));
+        });
+        if spawned.is_err() {
+            self.panel.reading.remove(&name);
+            self.panel.files.insert(name, FileText::Problem(Problem::Unreadable));
+        }
+    }
+
+    pub(super) fn panel_file_got(&mut self, read: PanelFile) {
+        let again = self.panel.reading.remove(&read.name).unwrap_or(false);
+        self.panel.files.insert(read.name.clone(), read.text);
+        let current = self.panel.file_view();
+        if again && current.as_ref().is_some_and(|(n, _)| *n == read.name) {
+            if let Some((name, file)) = current {
+                if !self.panel.folded_in(self.tab().uid) {
+                    self.panel_text_spawn(name, &file);
+                }
+            }
+        }
+        self.recompose();
+    }
+
+    pub(super) fn panel_reread(&mut self) -> bool {
+        let open = self.panel_on() && self.panel.file_view().is_some() && !self.panel.folded_in(self.tab().uid);
+        if open {
+            self.panel_text_trigger(Trigger::Enter);
+        }
+        open
+    }
+
+    fn panel_text_room(&self) -> Option<(usize, usize)> {
+        let FileText::Lines(l) = self.panel.current_file()? else { return None };
+        let (_, n) = self.panel_split(self.panel_area())?;
+        Some((l.len(), n.saturating_sub(1)))
+    }
+
+    pub(super) fn panel_scroll(&mut self, delta: isize) -> bool {
+        let Some((total, room)) = self.panel_text_room() else { return false };
+        let to = paneltext::scrolled(self.panel.scroll, delta, total, room);
+        let moved = to != self.panel.scroll;
+        self.panel.scroll = to;
+        if moved {
+            self.recompose();
+        }
+        moved
+    }
+
+    pub(super) fn panel_scrolls_at(&mut self, hit: Option<&Hit>, delta: isize) -> bool {
+        matches!(hit, Some(Hit::Panel)) && !self.panel.folded_in(self.tab().uid) && self.panel_scroll(delta)
+    }
+
+    pub(super) fn panel_wheel(&mut self, n: i32) -> bool {
+        if !self.panel_on() || self.panel.file_view().is_none() || self.panel_text_room().is_none() {
+            return false;
+        }
+        let Some((top_h, _)) = self.panel_split(self.panel_area()) else { return false };
+        let (col, row) = self.pointer();
+        let inside = row >= self.top() + top_h as u16 && col + self.panel_cols() >= self.grid.cols;
+        if inside {
+            self.panel_scroll(-(n as isize) * WHEEL_LINES);
+        }
+        inside
+    }
+
+    pub(super) fn panel_data(&self) -> Option<(&Snap, Option<String>)> {
+        let uid = self.tab().uid;
+        let snap = self.panel.tabs.get(&uid)?.snap.as_ref()?;
+        let t = self.tab();
+        let name = t.claude.as_deref().map(|c| c.name.as_str()).unwrap_or_default();
+        let task = t.task.as_ref().map(|(_, title)| title.as_str());
+        Some((snap, goal_of(task, name, snap.workflow.goal.as_ref())))
     }
 
     pub(super) fn panel_toggle(&mut self) {
@@ -348,11 +511,17 @@ impl Win {
         let saved: Vec<(String, String)> =
             self.panel.view.saved().into_iter().map(|(k, v)| (k.to_string(), v)).collect();
         let registry = load_registry();
-        if registry != self.panel.registry {
+        let changed = registry != self.panel.registry;
+        if changed {
             self.panel.view = Panel::from_saved(&registry, saved.iter().map(|(k, v)| (k.as_str(), v.as_str())));
             self.panel.registry = registry;
+            self.panel.files.clear();
+            self.panel.scroll = 0;
         }
         self.panel_follow(true);
+        if changed {
+            self.panel_text_trigger(Trigger::Switch);
+        }
     }
 
     fn panel_wants_journal(&self) -> bool {

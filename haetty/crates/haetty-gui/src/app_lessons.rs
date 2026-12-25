@@ -47,6 +47,7 @@ impl Win {
             || self.fleet_view.is_some()
             || self.host_view.is_some()
             || self.git_view.is_some()
+            || self.graph_view.is_some()
     }
 
     pub(super) fn refresh_lessons(&mut self) -> bool {
