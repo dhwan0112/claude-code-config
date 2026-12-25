@@ -158,3 +158,27 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+54. **design/22: more views for the free panel, how they are configured, latency and memory work** (2026-12-26, stage
+   LY, `design/22-panel-views-latency-memory.md`, proposed; nothing built).
+   - Needed: the answers to §22.5's Q1 to Q11. In short, recommended: (Q1) add the kinds `usage`, `notes` and `tail`,
+     reject Git status, Processes, MCP servers and Agent tree; (Q2) `usage` draws block glyphs in the normal grey and
+     the existing 80 % / 95 % accent only where a value reaches it; (Q3) one key table per kind, a key of another kind
+     refused, file only; (Q4) an error is one dim line in the panel plus a palette list; (Q5) the usage history is
+     kept in memory only; (Q6) the 8-hour memory soak on a lab machine you name; (Q7) after measuring, pause the
+     sidebar's repeating timers while the window is unfocused or occluded (LY5 found they keep running); (Q8) LY7
+     (measure) and LY8 (the key table) first; (Q9) any absolute or `~/` path, regular files only; (Q10) the tail view
+     shows only the last lines; (Q11) a small markdown subset, links as plain text.
+   - Follows: each answer changes only its part; an approval of Q1 and Q2 is also the DESIGN §2 change for the new
+     kinds' frames (candidates named in §22.4: `panel-view-error`, `panel-notes`, `panel-notes-wrapped`,
+     `panel-tail`, `panel-tail-empty`, `panel-file-missing`, `panel-usage`, `panel-usage-80`, `panel-usage-none`),
+     none of which exists yet; they would be drawn as candidates first. Until answered, LY7 (measurement only, no
+     behaviour or screen change) may be built on the branch.
+55. **LY5's latency rule needs a quiet machine** (2026-12-26, `history/2026-12-25-ly.md`, "LY5 latency").
+   - Needed: a time when kramers is quiet (no other session building; load under 2), or another machine. The panel
+     at 30 fps passed design/21's rule on five-round medians (key-to-present p95 26.95 ms against 28.83 ms without a
+     panel), but the runs were made at load 3 to 8, where two runs that are equal by construction differ by more than
+     1 ms. The command waits for the load by itself: `HAETTY_MEASURE_LOAD=2 scripts/e2e/xvfb.sh bash
+     scripts/e2e/measure-panel.sh 300 60 5` (about 15 minutes, light: one GUI under Xvfb).
+   - Follows: "run it when quiet", and a session runs it then and records the numbers; a failure means column-span
+     damage (§21.5.6's optional step, design/22 C4) before the branch merges. "Accept the medians": the record stays
+     as it is.
