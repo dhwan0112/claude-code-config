@@ -158,3 +158,12 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+37. **G6A: a slow status on the Git screen refreshes the index once** (2026-12-26, self-chosen after G3–G5, branch
+   `haetty/G6A` on `main` `15a2736`, record `history/2026-12-26-g6a.md`).
+   - Built on the branch: when a local repository's `git status` takes 1 s or more, the screen runs `git update-index -q
+     --refresh` once. On a repository of 100 000 files whose times changed (content unchanged), every status took
+     1.9–2.4 s and never got faster, near the 3 s limit; after one refresh (0.14 s) it took 0.29 s. Nothing visible changes.
+   - Needed: whether the Git screen may write the index this way (the same write a plain `git status` in a tab does; the
+     screen's reads run with `GIT_OPTIONAL_LOCKS=0` so they never do it today). Recommended: yes, local repositories only.
+   - Follows: yes: the branch merges like any stage (gate, `check-range --tip-only`, run-all), after the 0.13.0 work or
+     with it. No: the branch is dropped and the slowness is documented (a `git status` in a tab heals it).

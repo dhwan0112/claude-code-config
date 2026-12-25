@@ -29,6 +29,11 @@ change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
   resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
   is never overwritten.
 
+**Faster Git screen on large repositories after files' times change** (candidate G6A, waiting item 37). When a local
+repository's status takes a second or more, the screen refreshes git's index once (`git update-index -q --refresh`, the
+write a plain `git status` does), so the next reads stop re-hashing files whose content did not change. Nothing visible
+changes; remote repositories are never written.
+
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
 **Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has
