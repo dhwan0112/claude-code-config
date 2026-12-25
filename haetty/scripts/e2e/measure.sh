@@ -13,6 +13,7 @@ EARG=${ENGINE:+--engine $ENGINE}
 cargo build -q $flag -p haetty-gui -p haetty-headless 2>&1 | tail -3
 cargo build -q $flag -p haetty-daemon --example latency 2>&1 | tail -3
 cargo build -q $flag -p haetty-core --example mem 2>&1 | tail -3
+cargo build -q $flag -p haetty-testkit --example picture 2>&1 | tail -3
 BIN=$T/$dir/haetty HL=$T/$dir/haetty-headless
 echo "== build: $($BIN --version), profile $PROF, engine ${ENGINE:-ghostty}${NOGHOSTTY:+ (no libghostty)}"
 W=$HAETTY_RUN/measure; haetty_guard $W; mkdir -p $W/rt $W/data; chmod 700 $W/rt
@@ -74,3 +75,6 @@ v = sorted(int(m.group(1)) for m in re.finditer(r"frame drawn in (\d+) us \(full
 if v: print(f"  n={len(v)} median {v[len(v)//2]/1000:.2f} ms p95 {v[len(v)*95//100]/1000:.2f} ms max {v[-1]/1000:.2f} ms")
 PY
 kill $P 2>/dev/null; haetty_reap 20 $P; haetty_stop_daemon "$BIN"
+
+echo "== chat input beside the program view of the panel (measure-panel.sh)"
+HAETTY_BIN=$BIN HAETTY_PICTURE=$T/$dir/examples/picture HAETTY_LATENCY=$T/$dir/examples/latency HAETTY_HEAVY_SLOT=${HAETTY_HEAVY_SLOT:-1} bash "$E2E/measure-panel.sh"

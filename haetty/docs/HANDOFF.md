@@ -43,16 +43,14 @@ Stages:
      22–28, TM-1·2, item 29's build decided 2026-12-13; 30–32 design only). Content, tests, size: design/14 §14.9–§14.11,
      design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in the order: D2, J1–J5.
   9. **P9:** its pieces are built and in 0.11.0 (`haetty merge`, `selection-esc`, the narrow-sidebar mark, the Code Mode
-     check). Open: the Windows
-     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. The junction case (2026-12-04): [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md).
+     check). Open: the Windows night-run items go to PW;
+     the junction case: [record](history/2026-12-04-pw4-merge.md).
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
-  `windows/2026-12-02-pw` to `-06-pw5` are merged. PW6 (2026-12-17) pushed
-  `windows/2026-12-17-pw6` and `windows/2026-12-17-wc` (Rust catch-up); the next is `windows/<date>-pw7`. Record:
-  [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
-  - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, refuses to start under Claude
-    Code); a display scale other than 100 %; `handoff --to new-window` in a window; a night of `tools/overnight-soak.ps1`
+  PW6 (2026-12-17) pushed `windows/2026-12-17-pw6` and `windows/2026-12-17-wc` (Rust catch-up); the next is `windows/<date>-pw7`
+  ([record](history/2026-12-17-pw6.md)).
+  - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, not under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a night of `tools/overnight-soak.ps1`
     (a major candidate only); a soak's `band:` grid against `status --json`'s.
   - R6: `bridge-measure.ps1` (PW6): the bridge adds 0.1 ms, the delay target holds at 20 to 80 ms; to check: a real Linux
     remote from a Windows window, `-Runs 3`
@@ -60,10 +58,10 @@ Stages:
     remote install`, R7's `task new --host`, `handoff --host`, `wait worker --host`, "New task on host…" (`ssh.exe` and
     a POSIX shell on the remote only), TS's tailnet way with `tailnet-listen = on`. The remote side's listener,
     LocalAPI pipe, Wintun address, firewall prompt and Task Scheduler entry are kramers' items
-    ([history/2026-12-13-ts.md](history/2026-12-13-ts.md)).
+    ([record](history/2026-12-13-ts.md)).
   - TM: checked by `processes.ps1` (PW6); rows carry command lines since `windows/2026-12-17-wc`. By hand: cmd tab, `x` on a child, the `top` row, Esc.
   - R8, AD, P9: frames, Windows load and memory, `dispatch.ps1`, R8's tests on Windows: `windows/2026-12-18-parity`
-    ([history/2026-12-18-parity.md](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
+    ([record](history/2026-12-18-parity.md)). Left: `remote-messages.ps1`'s first window run, the gate on the tip (`tests/relay.rs` needs `windows/2026-12-17-install`).
   - D1: frame `workers-held`; unverified: `tests/mcp.rs` task tests (unix only), `held.sh`, `Role::Task` on pipes.
   - Real devices: a Linux remote from a Windows window (R6), Windows' own OpenSSH server, a host that asks a password
     or OTP, the real Tailscale, a real Claude Code with `HOME` ≠ `USERPROFILE`.
@@ -72,9 +70,7 @@ Stages:
   - Home (`d60d57e`): a Windows twin of `start-folder.sh`; the nine `.ps1` edits only parsed.
   - G1–G3: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`; `git.sh`'s twin (`git.exe`: staging, CRLF, worktrees, push/pull tabs, a CRLF conflict).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
-  - LY1: `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`; a twin of `strip.sh`.
-  - LY2: `layout-panel-workflow`, `layout-panel-workflow-haetty-classic`, `layout-panel-workflow-ibm-5153-cga-black`, `layout-panel-todo`, `layout-panel-todo-haetty-classic`, `layout-panel-todo-ibm-5153-cga-black`, `layout-panel-folded`, `layout-panel-folded-haetty-classic`, `layout-panel-folded-ibm-5153-cga-black`, `layout-panel-short`, `layout-panel-short-haetty-classic`, `layout-panel-short-ibm-5153-cga-black`; a twin of `panel.sh`.
-  - LY3, LY4 (also `panel.sh`): `layout-panel-diagram`, `layout-panel-diagram-haetty-classic`, `layout-panel-diagram-ibm-5153-cga-black`, `layout-panel-todo-file`, `layout-panel-todo-file-haetty-classic`, `layout-panel-todo-file-ibm-5153-cga-black`, `layout-graph`, `layout-graph-haetty-classic`, `layout-graph-ibm-5153-cga-black`.
+  - LY1–LY5 (twins of `strip.sh`, `panel.sh`, `panel-prog.sh`): `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`, `layout-panel-workflow`, `layout-panel-workflow-haetty-classic`, `layout-panel-workflow-ibm-5153-cga-black`, `layout-panel-todo`, `layout-panel-todo-haetty-classic`, `layout-panel-todo-ibm-5153-cga-black`, `layout-panel-folded`, `layout-panel-folded-haetty-classic`, `layout-panel-folded-ibm-5153-cga-black`, `layout-panel-short`, `layout-panel-short-haetty-classic`, `layout-panel-short-ibm-5153-cga-black`, `layout-panel-diagram`, `layout-panel-diagram-haetty-classic`, `layout-panel-diagram-ibm-5153-cga-black`, `layout-panel-todo-file`, `layout-panel-todo-file-haetty-classic`, `layout-panel-todo-file-ibm-5153-cga-black`, `layout-graph`, `layout-graph-haetty-classic`, `layout-graph-ibm-5153-cga-black`, `layout-panel-program`, `layout-panel-program-haetty-classic`, `layout-panel-program-ibm-5153-cga-black`, `layout-panel-program-confirm`, `layout-panel-program-confirm-haetty-classic`, `layout-panel-program-confirm-ibm-5153-cga-black`.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): restore, check, DF4, profiles, updrestart merged; gate `-Light`; 0.12.0's check: [record](history/2026-12-23-windows-check.md).
   - DF1: reference frames `diff-syntax-haetty-classic`, `diff-syntax-ibm-5153-cga`, `diff-syntax-ibm-5153-cga-black`

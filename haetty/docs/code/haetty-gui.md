@@ -601,6 +601,26 @@ name; the scroll position is `PanelState.scroll` in memory only (never saved; re
 `panel_scrolls_at` lets Up/Down (and `k`/`j`) with the sidebar focused and the selection on the title scroll the text
 (Up at the top moves the selection up as before). A click on the title still folds. The file's text is never logged.
 
+Since stage LY5 `app_panel.rs` also holds the program's window side (`ProgState` in `PanelState.prog`): `panel_prog_sync`
+(in `recompose`, after `panel_decide`) reads the `Facts` (`panel_prog_facts`: the running view against the registry and
+the chosen view, `open` from `folded_in`, `placed` from `panel_prog_size`: the panel's rows minus the title row and its
+columns minus three, at least `MIN_COLS`), applies the step (`panel_prog_start`, `panel_prog_stop`, the held command),
+resizes the program's PTY to the panel body and sets its visibility. Visibility is also refreshed by `panel_prog_window`
+on `Occluded`, `Resized` and `Focused` (it reads `is_minimized()` there, not per frame: a window `Occluded` event
+reaches X11 and macOS, a minimise on Windows is a 0x0 resize, Wayland tells nothing). `panel_prog_got` stores a frame and, when nothing else on screen changed (no overlay, no drag, no ended or held
+notice, the frame as large as the panel body), patches its cells straight into the composed snapshot
+(`panel_prog_patch`: the same `paneldraw::program_cells` as the compose, rows marked dirty, one redraw; 0.1 to 0.3 ms
+median against 1.2 ms for a whole `recompose`, measured); in every other case it calls `recompose`, which copies the frame into the
+panel (`paneldraw::program`). The trace log has `panel event handled in N us (patched|composed)` for each. It also
+stores the exit code (`ended`, the last screen dimmed); `panel_prog_enter` is Enter on the panel's title (`panel_reread` asks it first): it confirms the
+view's command (the hash into `ProgState.confirmed`, saved in the `ui` file as `sidebar-panel-confirmed`), ends the old
+run if there is one and starts a new one, for an unconfirmed command, an ended program, a held new command or a failed
+start; with a running program the Enter folds as before. A failed start (`could not start · Enter to try again`) is not
+retried by itself. `panel_prog_end(Situation)` is the window close (`WindowClosed`, the blocking end) and the quit
+(`Quit`). The wheel over a program view's panel is taken in `panel_wheel` (before the chat's handling) and does
+nothing. The log says `panel program started, view NAME, pid N` and `panel program ended, view NAME, pid N` (once per
+run) and, at debug level, `panel program: N snapshots taken`; never the command line, never the program's output.
+
 ### `crates/haetty-gui/src/paneltail.rs`
 
 The panel's transcript reader (stage LY2), no window. `Cursor` reads a file from a byte position, at most `cap` bytes per
@@ -619,7 +639,7 @@ in the strong grey, a dim count, a rule, the key hint) and the body, and returns
 `Hit::Step(id)` for a line). The Workflow body is the goal line and the steps in `Workflow::tree` order with their number,
 `└`/`├` for a step that depends on the one above, `✓ ● ✗ ○ –`, a dim `after N` or `blocked by N, M` note, and a dim
 `+ N more` when the rows run out; the To-do body is the flat list (`[x]` dim, `●` in progress, `[ ]`); a view with no data
-says so in one dim line; a remote tab shows `remote: not shown`; the Program view names its state in one dim line (its stage is LY5). A Diagram view with a file draws the file's lines
+says so in one dim line; a remote tab shows `remote: not shown`; the Program view (drawn also in a remote tab: it runs on this machine) copies the program's last frame (`Spec.prog`, `ProgDraw`: the snapshot, a notice and whether the screen is dimmed) into the body rows from column 2, each cell with the theme's colours where the program set none, the last row replaced by the notice (`run: CMD · Enter`, `config changed · Enter runs: CMD`, `ended (code N) · Enter to run again`, `could not start · Enter to try again`) in the dim grey, and with no frame yet the notice alone on the first body row. A Diagram view with a file draws the file's lines
 verbatim in the normal grey (`Lines::verbatim`: cut at the panel's edge without an ellipsis, never wrapped, so box-drawing
 art stays whole), a To-do view with a file draws `- [ ] text` normal, `- [x] text` dim and every other line as it is
 (count `2 of 6` from the checkbox lines); both start at `Spec.scroll` (clamped), and say `reading the file`, the file's
@@ -1008,7 +1028,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
-- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does. Stage LY4 added `layout-panel-diagram` (a box-drawing flow in a file, one over-wide line cut at the edge) and `layout-panel-todo-file` (checkbox lines, a heading and a note line as they are), stage LY3 `layout-graph` (the graph over the chat area with the Workflow panel beside it, the second step selected and mirrored in the panel, an inferred agent link drawn as the dotted mark); the file views' text goes through `paneltext::from_bytes` and a config built with `UserFile::of`. All three exist also in `haetty-classic` and `ibm-5153-cga-black`; no existing frame changed.
+- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does. Stage LY4 added `layout-panel-diagram` (a box-drawing flow in a file, one over-wide line cut at the edge) and `layout-panel-todo-file` (checkbox lines, a heading and a note line as they are), stage LY3 `layout-graph` (the graph over the chat area with the Workflow panel beside it, the second step selected and mirrored in the panel, an inferred agent link drawn as the dotted mark); the file views' text goes through `paneltext::from_bytes` and a config built with `UserFile::of`. Stage LY5 added `layout-panel-program` (a program view named `video` at 30 fps whose last frame is the testkit's picture at step 25, drawn through `ProgDraw` into the 13 body rows) and `layout-panel-program-confirm` (the same view before the person's Enter: the dim line `run: testpicture 30 · Enter`). All exist also in `haetty-classic` and `ibm-5153-cga-black`; no existing frame changed.
 - `refstrip.rs` (a child module of `reftest`, stage LY1) builds the git strip scenes `layout-strip-narrow` (140 columns, strip 12, sidebar 42) and `layout-strip-wide` (170 columns, strip 40), each also in `haetty-classic` and `ibm-5153-cga-black`: the strip is `gitstrip::draw` of `gitstrip::read` on a fixture repository made in the run folder (`reftest-strip-N`) with `git` and a fixed identity and fixed commit dates, so the short ids repeat (two branches, a merge, a tag); the chat is `screen_in`, the sidebar `refpanes::sidebar_panel`. No scenes without `git`.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 
@@ -1681,11 +1701,10 @@ strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it
 The free panel ("sidebar 2", design 21 draft) without a screen or a process: its views from the settings, its
 state, its redraw gate and what happens to a program view's program. No PTY; its only I/O is `UserFile::read`
 (one read of the config file). Since stage LY2 a plain `mod` in `main.rs`, used by `app_panel.rs`, `paneldraw.rs`, `config.rs` and `outer_layout.rs`. What the
-window does not use yet (the redraw `Gate`, `Visibility`, the program lifecycle `Situation` / `program_step` /
-`EndStep`, `Confirmed`, `PanelEvent` / `Repaint`, `Panel::event`, `placed_rows` and `program`, `ViewFile::resolve`,
-`Registry::views`, `Panel::standing`, `Content::fps`, `ProgramCommand::words` and its digest) lives in the
-`#[cfg(test)] mod later` at the end of the file, which the tests import; stage LY5 (the program view) moves the lifecycle
-part back out, stage LY4 `resolve`.
+window does not use (`Registry::views`, `Panel::standing`, `Panel::placed_rows`, `Panel::program`, `UserFile::of`,
+`Visibility::shown`, `Gate::interval`) is an `impl` inside the test module. Stage LY5 (the program view) took the redraw
+`Gate`, `Visibility`, the lifecycle `Situation` / `program_step` / `EndStep` / `END_STEPS`, `Confirmed` and
+`ProgramCommand::words` back out of the tests, each with its caller in `panelprog.rs` and `app_panel.rs`.
 
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
   `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word
@@ -1736,12 +1755,9 @@ part back out, stage LY4 `resolve`.
 - `Panel::folded(&TabFold, &Registry)`: `Folded` → folded, `Open` → open, `Auto` → open for a program view (it never
   folds for being empty), else the tab's first-frame answer (`None` before it). A program view's fold is therefore
   the same in every tab under every standing, so a tab switch never folds or unfolds it and never starts or stops
-  its program; `Panel::program(&TabFold, &Registry)` names the command that should be running (a program view,
-  unfolded), equal for every tab.
-- `Panel::event(&self, &TabFold, …)` takes both by shared reference, so an event cannot change the view, the fold or
-  the height; it only says what to repaint: `TitleRow(items)` while folded on a built-in view (the folded title shows
-  the count), `Body` while open, `Nothing` before the first frame, for program output while a built-in view shows and
-  for built-in content while a program view shows.
+  its program (the test `the_persons_fold_holds_in_every_tab_and_a_tab_switch_never_starts_or_stops_a_program` walks
+  the standings with a test-only `Panel::program(&TabFold, &Registry)`, the command that should be running, equal for
+  every tab).
 - Fold rule: `TabFold::first_frame(&Panel, &Registry, empty)` records once per tab whether the current built-in view
   had nothing to show then, and returns the panel's fold in that tab. Later calls return the same answer whatever the
   content. The person's action beats the first-frame rule (any standing other than `Auto` ignores it), and the rule
@@ -1754,11 +1770,12 @@ part back out, stage LY4 `resolve`.
   unknown keys and values; a saved view not in the registry falls back to the default. The `sidebar-panel-*` names
   keep them apart from the config's `panel-view.*` family.
 - Redraw gate: `Gate::new(fps)` (clamped 1..`MAX_FPS`, 30; the interval is 1 s / fps rounded up to the nanosecond, so
-  no second, sliding or not, holds more than fps draws), `Gate::for_view` (a program view's `fps`, built-in views
-  `BUILT_IN_FPS`, 4). `decide(now, Visibility)` / `ask` (records the draw; the only way to record one, and a record
-  never moves the last draw back) answer `Now`, `At(instant)` (schedule a tick then; no polling) or `Stopped`
+  no second, sliding or not, holds more than fps draws). `ask(now, Visibility)` (records the draw; a record never moves
+  the last draw back) answers `Now`, `At(instant)` (the forwarding thread waits until then; no polling) or `Stopped`
   whenever `Visibility::hidden()`: not placed by the last compose, folded, covered by an overlay, sidebar hidden or
-  undocked, window minimised or occluded. Shown again, it draws at once if its interval passed.
+  undocked, window minimised or occluded. Shown again, it draws at once if its interval passed. `Visibility::bits` /
+  `from_bits` pack the six flags into the byte the window shares with the forwarding thread. Built-in views have no
+  gate in this stage (they redraw on their own events only).
 - Lifecycle: `program_step(Situation, running, confirmed)` → `ProgramStep`, every situation about the current view's
   program. Not running: `Shown` (the person chose the view, unfolded it or showed the sidebar) gives `Start` only
   when `confirmed`, else `AskFirst`; `CommandChanged` gives `AskFirst` (never a start by a reload); everything else
@@ -1767,8 +1784,8 @@ part back out, stage LY4 `resolve`.
   `PanelOff` (`sidebar-panel` turned off), `ViewRemoved` (a reload removed or hid it), `KindChanged`, `WindowClosed`
   and `Quit` give `End` (`END_STEPS`: hangup, 2 s, terminate, 2 s, kill; by PID and start time);
   `SidebarUndockedByWidth`, `Squeezed` (a short window cut it to its title row), `Covered`, `Minimised` and
-  `Occluded` give `StopDrawing`; `TabClosed` and `PaneClosed` give `KeepRunning` (it belongs to the window);
-  `ProgramExited` gives `ShowExited` (never restarted by itself); `CommandChanged` gives `HoldNewCommand` (the old one
+  `Occluded` give `StopDrawing`; a tab or pane closing is no situation (the program belongs to the window; no
+  step exists for it); `ProgramExited` gives `ShowExited` (never restarted by itself); `CommandChanged` gives `HoldNewCommand` (the old one
   keeps running until the person's Enter). Not situations here: a GUI crash (the OS ends the program when the PTY
   master closes, or the job object on Windows) and a daemon restart (the program is not the daemon's); a tab switch
   (no step, above).
@@ -1782,8 +1799,38 @@ part back out, stage LY4 `resolve`.
   order and a refused kind change, the fallback default down to every view hidden, refused sources, `UserFile::read`
   refusing other paths without reading, Claude Code refused also behind `env` and assignments, file paths, every
   person action, a fold or unfold holding in every tab and a tab switch giving the same program, an unfold staying
-  open in new empty tabs, events leave view, fold and height unchanged for every view, standing and tab answer,
-  repaint answers, the first-frame rule, saved state round trip for every standing, placed rows, the gate with a fake
+  open in new empty tabs, the first-frame rule, saved state round trip for every standing, placed rows, the gate with a fake
   clock (hidden: 0 draws; 1, 3, 4, 7, 10, 24 and 30 fps stepped at each named moment and per millisecond: exactly fps
   in the first second and never more in any sliding second; the next moment; a late record), the lifecycle for every
   situation running and not, and confirmations across a restart.
+
+### `crates/haetty-gui/src/panelprog.rs`
+
+The program view's process (stage LY5; design 21 §21.5.5 and §21.5.6). The program is a PTY owned by this window with
+its own engine: `session_config` makes the `haetty_core::SessionConfig` (`terminal_env = true`, so `Session::spawn`
+removes `CHILD_MARKERS`; `HAETTY_SESSION`, `HAETTY_SESSION_ID` and the proxy variables `HAETTY_PROXY_DIR`,
+`HAETTY_CLAUDE_SETTINGS`, `HAETTY_PROXIED`, `HAETTY_PROXY_DIR_POSIX` removed in the command's own list; the home folder
+as working folder; scrollback 0; the window's theme; on Windows `pty.conpty_dir` = `<state dir>/conpty`, where the job
+object of `haetty-pty` kills the program with the GUI; not verified on Windows). It touches no daemon, no protocol and
+no session list: Fleet, MCP and `haetty ls` never see it. `Program::start` spawns it and a forwarding thread
+(`haetty-panel-program`) that owns the `Session`: on `SessionEvent::Wakeup` it marks a frame pending and asks the
+`panelview::Gate` (`Now`: one synchronous `snapshot()` on the thread, sent as `UserEvent::PanelProg(run,
+Event::Frame(snapshot))`; `At(t)`: wait until `t`; `Stopped`: wait for a visibility change), on `Exited` it sends
+`Event::Ended(code)` and marks one last frame pending. Bell, titles, folders, OSC 9/777/99, progress, OSC 52 and every
+other event are dropped. Visibility is one atomic byte (`Visibility::bits`) that `Program::show` sets from the window
+and wakes the thread with; the engine keeps reading the PTY while hidden, so the program never blocks.
+
+`Facts` is what the window knows (panel on, sidebar shown, the running view against the chosen one, unfolded, docked,
+placed, covered, minimised, occluded); `Facts::situation` is the pure map to `panelview::Situation` in the order
+of the §21.5.5 table (the person's choices first, then the stop-drawing ones), `Facts::visibility` the byte for the
+thread, `Facts::wanted` when a stopped program may start (shown, docked and given room), and `step` the one decision
+(`program_step`). The ending is `Drop` of the `Program` (blocking, joins the thread) or `Program::end` (detaches the
+thread): the thread drops the `Session` (closing the master hangs the program up), waits up to 2 s for it, sends
+SIGTERM, waits up to 2 s, sends SIGKILL (`END_STEPS`); each signal goes to the program's process group when it leads
+one, else to its pid, and only after the `Target` (pid and start time from `/proc/PID/stat`, field 22; none on other
+Unix and on Windows: there the end is the hang-up alone, no signal is sent, and on Windows the job object ends it) is still the program
+(`alive()`), never by name. A start time lets a reused pid go unsignalled. Tests (Linux): the spawn spec (folder,
+environment list, `terminal_env`, scrollback), a `claude` command never reaching a spec, the stat parser, the lifecycle
+for every `Facts` case, what ends and what only stops drawing, the confirm hold with its exact lines, a program that
+ignores HUP and TERM killed with its group (short steps), one that obeys hang-up ended at once with a wrong start time
+refused, and frames arriving, none while hidden (not even for the exit), the last screen once when shown again.

@@ -114,6 +114,7 @@ pub enum UserEvent {
     Strip(crate::gitstrip::Read),
     Panel(app_panel::PanelRead),
     PanelFile(app_panel::PanelFile),
+    PanelProg(u64, crate::panelprog::Event),
 }
 
 #[derive(Debug)]
@@ -390,6 +391,8 @@ struct Win {
     dirty: Vec<bool>,
     full: bool,
     asked_redraw: bool,
+    occluded: bool,
+    key_at: Option<(Instant, u64)>,
     focused: bool,
     preedit: Option<Preedit>,
     mods: ModifiersState,
@@ -646,6 +649,8 @@ impl App {
             dirty: vec![],
             full: true,
             asked_redraw: false,
+            occluded: false,
+            key_at: None,
             focused: true,
             preedit: None,
             mods: ModifiersState::empty(),
@@ -2498,6 +2503,7 @@ impl Win {
             return;
         }
         self.panel_decide();
+        self.panel_prog_sync();
         let (pref, split, syntax) = (self.diff_pref(), self.cfg.diff_split_cols, self.cfg.diff_syntax);
         if let Some(d) = self.diff.as_mut() {
             d.set_layout(pref, split);
@@ -3222,6 +3228,13 @@ impl Win {
         }
         let took = t0.elapsed();
         log::trace!("frame drawn in {} us (full {})", took.as_micros(), self.full);
+        if let Some((at, _)) = self.key_at.filter(|(_, seq)| snap.seq > *seq) {
+            self.key_at = None;
+            let us = at.elapsed().as_micros();
+            if us < 1_000_000 {
+                log::trace!("key to present {us} us");
+            }
+        }
         if took > Duration::from_millis(16)
             && self.last_slow_draw.is_none_or(|t| t.elapsed() >= Duration::from_secs(10))
         {
@@ -3244,6 +3257,7 @@ impl Win {
         self.size = size;
         self.full = true;
         self.ime_at = None;
+        self.panel_prog_window();
         if size.width == 0 || size.height == 0 {
             return;
         }
@@ -3393,7 +3407,10 @@ fn parse_ui_state(text: &str) -> UiState {
             }
             Some(("git-strip-select", v)) => st.strip.wide_on = v == "wide",
             Some((
-                k @ (crate::panelview::UI_VIEW_KEY | crate::panelview::UI_ROWS_KEY | crate::panelview::UI_FOLD_KEY),
+                k @ (crate::panelview::UI_VIEW_KEY
+                | crate::panelview::UI_ROWS_KEY
+                | crate::panelview::UI_FOLD_KEY
+                | crate::panelview::UI_CONFIRMED_KEY),
                 v,
             )) => st.panel.push((k.to_string(), v.to_string())),
             _ => {}
@@ -3480,6 +3497,7 @@ impl ApplicationHandler<UserEvent> for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(win) = self.win.as_mut() else { return };
         if let Some(code) = win.quit.take() {
+            win.panel_prog_end(crate::panelview::Situation::Quit);
             self.exit_code = code;
             el.exit();
             return;
@@ -3537,6 +3555,10 @@ impl ApplicationHandler<UserEvent> for App {
             }
             UserEvent::PanelFile(read) => {
                 win.panel_file_got(read);
+                return;
+            }
+            UserEvent::PanelProg(run, ev) => {
+                win.panel_prog_got(run, ev);
                 return;
             }
         };
@@ -3655,7 +3677,12 @@ impl ApplicationHandler<UserEvent> for App {
                 }
             }
             WindowEvent::ModifiersChanged(m) => win.mods = m.state(),
-            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => win.keyboard(&event),
+            WindowEvent::KeyboardInput { event, is_synthetic: false, .. } => {
+                if event.state == ElementState::Pressed && event.text.is_some() {
+                    win.key_at = win.composed.as_ref().map(|s| (Instant::now(), s.seq));
+                }
+                win.keyboard(&event)
+            }
             WindowEvent::Ime(ime) => win.ime(ime),
             WindowEvent::CursorMoved { position, .. } => {
                 win.mouse = position;
@@ -3806,6 +3833,7 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::Focused(f) => {
                 log::debug!("focused {f}");
                 win.focused = f;
+                win.panel_prog_window();
                 if !f {
                     win.forget_eaten();
                 }
@@ -3823,9 +3851,14 @@ impl ApplicationHandler<UserEvent> for App {
                 win.full = true;
                 win.redraw();
             }
-            WindowEvent::Occluded(false) => {
-                win.full = true;
-                win.redraw();
+            WindowEvent::Occluded(hidden) => {
+                log::debug!("occluded {hidden}");
+                win.occluded = hidden;
+                win.panel_prog_window();
+                if !hidden {
+                    win.full = true;
+                    win.redraw();
+                }
             }
             _ => {}
         }
@@ -3864,6 +3897,7 @@ fn close_window(win: &mut Win, el: &ActiveEventLoop) {
     win.log_memory();
     win.save_last();
     win.fleet_exit();
+    win.panel_prog_end(crate::panelview::Situation::WindowClosed);
     win.shutting_down = true;
     while !win.tabs.is_empty() {
         win.close_tab(win.tabs.len() - 1);
@@ -4020,6 +4054,17 @@ mod tests {
         assert_eq!(wild.strip, StripWidths { narrow: 8, wide: 60, wide_on: false });
         let junk = parse_ui_state("git-strip-width = x\ngit-strip-wide-width = \n");
         assert_eq!(junk.strip, StripWidths::default());
+    }
+
+    #[test]
+    fn the_confirmed_commands_are_kept_in_the_ui_file_as_hashes_and_read_back() {
+        use super::{parse_ui_state, ui_state_text};
+        let hash = "a".repeat(64);
+        let st = parse_ui_state(&format!("sidebar-panel-confirmed = {hash}\nsidebar-panel-view = video\n"));
+        assert_eq!(st.panel.len(), 2, "{:?}", st.panel);
+        let text = ui_state_text(&st);
+        assert!(text.contains(&format!("sidebar-panel-confirmed = {hash}\n")), "{text}");
+        assert_eq!(parse_ui_state(&text).panel, st.panel);
     }
 
     #[test]

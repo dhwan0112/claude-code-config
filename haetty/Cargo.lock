@@ -773,6 +773,7 @@ name = "haetty-gui"
 version = "0.12.2"
 dependencies = [
  "copypasta",
+ "crossbeam-channel",
  "fontdb",
  "haetty-cc",
  "haetty-core",

@@ -69,6 +69,7 @@ run bash "$here/dispatch.sh"
 run bash "$here/panes.sh"
 run bash "$here/strip.sh"
 run bash "$here/panel.sh"
+run bash "$here/panel-prog.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"
 echo "E2E scripts with a failure: $bad"

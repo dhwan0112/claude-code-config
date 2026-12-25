@@ -1,5 +1,5 @@
 use haetty_cc::workflow::{Status, Step, Todo, Workflow};
-use haetty_core::{Cell, Rgb};
+use haetty_core::{Cell, Rgb, Snapshot, Width};
 
 use crate::paneltail::Snap;
 use crate::paneltext::{self, FileText, Mark};
@@ -11,11 +11,16 @@ pub const REMOTE_LINE: &str = "remote: not shown";
 const NO_WORKFLOW: &str = "no workflow in this tab";
 const NO_TODO: &str = "no to-do list in this tab";
 const NO_DIAGRAM: &str = "panel-view.diagram.file = PATH names a file";
-const NO_PROGRAM: &str = "program views are not built yet";
 const READING: &str = "reading the file";
 const EMPTY_FILE: &str = "the file is empty";
 
 pub type Drawn = (Vec<Vec<Cell>>, Vec<(usize, Hit)>);
+
+pub struct ProgDraw<'a> {
+    pub screen: Option<&'a Snapshot>,
+    pub notice: Option<String>,
+    pub dimmed: bool,
+}
 
 pub struct Spec<'a> {
     pub view: &'a View,
@@ -28,6 +33,7 @@ pub struct Spec<'a> {
     pub mark: Option<&'a str>,
     pub file: Option<&'a FileText>,
     pub scroll: usize,
+    pub prog: Option<ProgDraw<'a>>,
 }
 
 pub fn is_empty(view: &View, data: Option<&Snap>) -> bool {
@@ -338,6 +344,51 @@ fn todo_file(l: &mut Lines, s: &Spec) {
     }
 }
 
+fn program_cell(c: &Cell, g: Greys, dimmed: bool) -> Cell {
+    let fg = if dimmed && !c.text.trim().is_empty() { g.dim } else { c.fg.unwrap_or(g.normal) };
+    Cell { fg: Some(fg), bg: Some(c.bg.unwrap_or(g.bg)), ..c.clone() }
+}
+
+pub fn program_cells(snap: &Snapshot, y: u16, w: usize, g: Greys, dimmed: bool) -> Vec<(usize, Cell)> {
+    let end = w.saturating_sub(1);
+    (0..snap.cols)
+        .map(|x| (2 + usize::from(x), snap.cell(x, y)))
+        .take_while(|(at, c)| *at < end && c.is_some())
+        .filter_map(|(at, c)| {
+            let c = c?;
+            let cut = c.width == Width::Wide && at + 1 >= end;
+            Some((at, if cut { blank(g.normal, g.bg) } else { program_cell(c, g, dimmed) }))
+        })
+        .collect()
+}
+
+fn program(l: &mut Lines, s: &Spec) {
+    let Some(p) = &s.prog else { return };
+    let g = l.g;
+    let end = l.w.saturating_sub(1);
+    if let Some(snap) = p.screen {
+        for y in 0..snap.rows {
+            let Some(row) = l.rows.get_mut(l.y + usize::from(y)) else { break };
+            for (at, c) in program_cells(snap, y, l.w, g, p.dimmed) {
+                row[at] = c;
+            }
+        }
+    }
+    let Some(text) = p.notice.as_deref() else { return };
+    if p.screen.is_none() {
+        l.dim(text);
+        return;
+    }
+    let room = l.y < l.rows.len();
+    if let Some(row) = l.rows.last_mut().filter(|_| room) {
+        for c in row.iter_mut().skip(1) {
+            *c = blank(g.dim, g.bg);
+        }
+        let shown = fit(text, end.saturating_sub(2));
+        put(row, 2, &shown, g.dim, g.bg, false);
+    }
+}
+
 fn select(l: &mut Lines, at: usize) {
     let g = l.g;
     let Some((y, _)) = l.hits.get(at) else { return };
@@ -360,6 +411,7 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
     title(&mut l, s);
     if !s.folded {
         match (&s.view.content, s.data, s.remote) {
+            (Content::Program { .. }, _, _) => program(&mut l, s),
             (_, _, true) => l.dim(REMOTE_LINE),
             (Content::Workflow, Some(d), _) => workflow(&mut l, s, d),
             (Content::Workflow, None, _) => l.dim(NO_WORKFLOW),
@@ -368,7 +420,6 @@ pub fn rows(s: &Spec, w: usize, n: usize, g: Greys) -> Drawn {
             (Content::Todo { file: Some(_) }, _, _) => todo_file(&mut l, s),
             (Content::Diagram { file: Some(_) }, _, _) => diagram(&mut l, s),
             (Content::Diagram { file: None }, _, _) => l.dim(NO_DIAGRAM),
-            (Content::Program { command, .. }, _, _) => l.dim(&format!("{}: {NO_PROGRAM}", command.shown())),
         }
     }
     if let Some(at) = s.selected {
@@ -463,6 +514,7 @@ mod tests {
             mark: None,
             file: None,
             scroll: 0,
+            prog: None,
         }
     }
 
@@ -588,5 +640,104 @@ mod tests {
         assert_eq!(t.len(), 5);
         assert_eq!(t[3], format!("├{}", "─".repeat(19)));
         assert_eq!(hits, [(1, Hit::Sessions), (4, Hit::Panel)]);
+    }
+
+    fn program_view() -> View {
+        let file = crate::panelview::UserFile::of(&[
+            ("panel-view.video.kind", "program"),
+            ("panel-view.video.command", "testpicture 30"),
+            ("panel-view.video.fps", "30"),
+        ]);
+        crate::panelview::parse(&file).0.get("video").cloned().unwrap()
+    }
+
+    fn screen(lines: &[&str]) -> Snapshot {
+        let cols = lines.iter().map(|l| l.chars().count()).max().unwrap_or(0) as u16;
+        let mut cells = vec![];
+        for l in lines {
+            let mut chars = l.chars();
+            for _ in 0..cols {
+                let ch = chars.next().map_or(String::new(), |c| c.to_string());
+                cells.push(Cell { text: ch, ..Cell::default() });
+            }
+        }
+        Snapshot { cols, rows: lines.len() as u16, cells, ..Snapshot::default() }
+    }
+
+    fn program_spec<'a>(v: &'a View, prog: ProgDraw<'a>) -> Spec<'a> {
+        Spec { prog: Some(prog), ..spec(v, None, false) }
+    }
+
+    #[test]
+    fn a_program_view_copies_the_last_frame_into_the_body_from_column_two() {
+        let g = greys();
+        let v = program_view();
+        let snap = screen(&["ab  O", "|   |"]);
+        let draw = ProgDraw { screen: Some(&snap), notice: None, dimmed: false };
+        let (rows, hits) = rows_of(&program_spec(&v, draw), 40, 5);
+        let t = text(&rows);
+        assert!(t[0].starts_with("│ video  30 fps"), "{}", t[0]);
+        assert_eq!(&t[1..3], ["│ ab  O", "│ |   |"]);
+        assert_eq!(t[3], "│");
+        assert_eq!(hits, [(0, Hit::Panel)]);
+        assert_eq!(rows[1][2].fg, Some(g.normal), "a cell the program left uncoloured takes the normal grey");
+        assert_eq!(rows[1][2].bg, Some(g.bg));
+    }
+
+    #[test]
+    fn a_frame_wider_than_the_panel_is_cut_at_its_edge_and_a_wide_cell_never_straddles_it() {
+        let v = program_view();
+        let mut snap = screen(&["0123456789ab"]);
+        let (rows, _) =
+            rows_of(&program_spec(&v, ProgDraw { screen: Some(&snap), notice: None, dimmed: false }), 12, 3);
+        assert_eq!(text(&rows)[1], "│ 012345678", "columns 2 to 10 of a panel 12 wide");
+        snap.cells[8].width = haetty_core::Width::Wide;
+        let (rows, _) =
+            rows_of(&program_spec(&v, ProgDraw { screen: Some(&snap), notice: None, dimmed: false }), 12, 3);
+        assert_eq!(text(&rows)[1], "│ 01234567");
+    }
+
+    #[test]
+    fn an_ended_program_is_dimmed_and_says_so_on_the_last_row() {
+        let g = greys();
+        let v = program_view();
+        let snap = screen(&["hello", "world"]);
+        let notice = "ended (code 3) · Enter to run again".to_string();
+        let draw = ProgDraw { screen: Some(&snap), notice: Some(notice.clone()), dimmed: true };
+        let (rows, _) = rows_of(&program_spec(&v, draw), 40, 4);
+        let t = text(&rows);
+        assert_eq!(&t[1..3], ["│ hello", "│ world"]);
+        assert_eq!(t[3], format!("│ {notice}"));
+        assert_eq!(rows[1][2].fg, Some(g.dim));
+        assert_eq!(rows[3][2].fg, Some(g.dim));
+    }
+
+    #[test]
+    fn a_program_view_without_a_frame_shows_its_notice_on_the_first_body_row() {
+        let v = program_view();
+        let draw = ProgDraw { screen: None, notice: Some("run: testpicture 30 · Enter".into()), dimmed: false };
+        let (rows, _) = rows_of(&program_spec(&v, draw), 40, 4);
+        let t = text(&rows);
+        assert_eq!(t[1], "│ run: testpicture 30 · Enter");
+        assert_eq!(t[2], "│");
+        let mut remote = program_spec(&v, ProgDraw { screen: None, notice: Some("x".into()), dimmed: false });
+        remote.remote = true;
+        assert_eq!(text(&rows_of(&remote, 40, 3).0)[1], "│ x", "the program runs on this machine whatever the tab is");
+    }
+
+    #[test]
+    fn the_cells_of_a_frame_are_the_same_whether_the_panel_or_the_patch_places_them() {
+        let g = greys();
+        let snap = screen(&["abc", "de"]);
+        let (rows, _) = rows_of(
+            &program_spec(&program_view(), ProgDraw { screen: Some(&snap), notice: None, dimmed: false }),
+            12,
+            4,
+        );
+        for y in 0..2u16 {
+            for (at, c) in program_cells(&snap, y, 12, g, false) {
+                assert_eq!(rows[1 + usize::from(y)][at], c);
+            }
+        }
     }
 }

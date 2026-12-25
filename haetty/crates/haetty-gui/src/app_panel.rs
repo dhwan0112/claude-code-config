@@ -8,10 +8,12 @@ use super::{UserEvent, Win};
 use crate::keymap::Action;
 use crate::outer_layout::{panel_rows, PANEL_MAX_ROWS, PANEL_MIN_ROWS, SIDE_TOP_MIN_ROWS};
 use crate::paneldraw::{self, Spec};
+use crate::panelprog::{self, Chosen, Event, Facts, ProgState, Program, Start};
 use crate::paneltail::{Snap, Tail, READ_CAP};
 use crate::paneltext::{self, FileText, Problem, Trigger};
 use crate::panelview::{
-    self, Change, Content, Panel, PersonAction, ReadProblem, Refused, Registry, TabFold, UserFile, View, ViewFile,
+    self, program_step, Change, Confirmed, Content, Panel, PersonAction, ProgramCommand, ProgramStep, ReadProblem,
+    Refused, Registry, Situation, TabFold, UserFile, View, ViewFile, UI_CONFIRMED_KEY,
 };
 use crate::panes::TabId;
 use crate::sidebar::{self, Hit};
@@ -66,6 +68,8 @@ pub struct PanelState {
     drag_from: u16,
     armed: bool,
     pick: Vec<String>,
+    pub prog: ProgState,
+    minimised: bool,
 }
 
 pub fn load_registry() -> Registry {
@@ -104,6 +108,10 @@ impl PanelState {
 
     fn with(registry: Registry, saved: &[(String, String)]) -> PanelState {
         let view = Panel::from_saved(&registry, saved.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+        let confirmed = saved
+            .iter()
+            .find(|(k, _)| k == UI_CONFIRMED_KEY)
+            .map_or_else(Confirmed::default, |(_, v)| Confirmed::from_saved(v));
         PanelState {
             registry,
             view,
@@ -115,17 +123,21 @@ impl PanelState {
             drag_from: 0,
             armed: false,
             pick: vec![],
+            prog: ProgState::new(confirmed),
+            minimised: false,
         }
     }
 
     pub fn saved(&self) -> Vec<(String, String)> {
         let base = Panel::new(&self.registry);
+        let (key, hashes) = self.prog.confirmed.saved();
         self.view
             .saved()
             .into_iter()
             .zip(base.saved())
             .filter(|(now, was)| now.1 != was.1)
             .map(|(now, _)| (now.0.to_string(), now.1))
+            .chain((!hashes.is_empty()).then(|| (key.to_string(), hashes)))
             .collect()
     }
 
@@ -279,6 +291,7 @@ impl Win {
             mark: None,
             file: self.panel.current_file(),
             scroll: self.panel.scroll,
+            prog: self.panel_prog_draw(view),
         };
         let (keys, raw) = (m.keys, m.selected);
         m.keys = false;
@@ -452,6 +465,9 @@ impl Win {
     }
 
     pub(super) fn panel_reread(&mut self) -> bool {
+        if self.panel_prog_enter() {
+            return true;
+        }
         let open = self.panel_on() && self.panel.file_view().is_some() && !self.panel.folded_in(self.tab().uid);
         if open {
             self.panel_text_trigger(Trigger::Enter);
@@ -481,13 +497,15 @@ impl Win {
     }
 
     pub(super) fn panel_wheel(&mut self, n: i32) -> bool {
-        if !self.panel_on() || self.panel.file_view().is_none() || self.panel_text_room().is_none() {
+        let program = self.panel.current().is_some_and(|v| matches!(v.content, Content::Program { .. }));
+        let text = self.panel.file_view().is_some() && self.panel_text_room().is_some();
+        if !self.panel_on() || !(program || text) {
             return false;
         }
         let Some((top_h, _)) = self.panel_split(self.panel_area()) else { return false };
         let (col, row) = self.pointer();
         let inside = row >= self.top() + top_h as u16 && col + self.panel_cols() >= self.grid.cols;
-        if inside {
+        if inside && text {
             self.panel_scroll(-(n as isize) * WHEEL_LINES);
         }
         inside
@@ -518,6 +536,7 @@ impl Win {
             self.panel.files.clear();
             self.panel.scroll = 0;
         }
+        self.panel_prog_sync();
         self.panel_follow(true);
         if changed {
             self.panel_text_trigger(Trigger::Switch);
@@ -637,6 +656,237 @@ impl Win {
             _ => self.recompose(),
         }
         true
+    }
+}
+
+impl Win {
+    fn panel_prog_wanted(&self) -> Option<(String, u32, ProgramCommand)> {
+        let v = self.panel.current()?;
+        match &v.content {
+            Content::Program { command, fps } => Some((v.name.clone(), *fps, command.clone())),
+            _ => None,
+        }
+    }
+
+    fn panel_prog_size(&self) -> Option<(u16, u16)> {
+        let (_, n) = self.panel_split(self.panel_area())?;
+        let rows = u16::try_from(n.checked_sub(1)?).ok().filter(|r| *r > 0)?;
+        let cols = self.panel_cols().saturating_sub(3);
+        (cols >= panelprog::MIN_COLS).then_some((cols, rows))
+    }
+
+    fn panel_prog_facts(&self) -> Facts {
+        let chosen = match &self.panel.prog.run {
+            None => Chosen::Same,
+            Some(r) => match (self.panel.registry.get(&r.view), self.panel.current()) {
+                (None, _) => Chosen::Removed,
+                (Some(v), _) if !matches!(v.content, Content::Program { .. }) => Chosen::NotAProgram,
+                (Some(_), cur) if cur.is_none_or(|c| c.name != r.view) => Chosen::OtherView,
+                (Some(v), _) => match &v.content {
+                    Content::Program { command, .. } if *command != r.command => Chosen::NewCommand,
+                    _ => Chosen::Same,
+                },
+            },
+        };
+        let size = self.size;
+        Facts {
+            panel_on: self.cfg.sidebar_panel,
+            sidebar_shown: self.sidebar_shown,
+            chosen,
+            open: !self.panel.folded_in(self.tab().uid),
+            docked: self.panel_cols() > 0,
+            placed: self.panel_prog_size().is_some(),
+            covered: self.overlay() != crate::mouse_route::Overlay::None,
+            minimised: self.panel.minimised || size.width == 0 || size.height == 0,
+            occluded: self.occluded,
+        }
+    }
+
+    pub(super) fn panel_prog_window(&mut self) {
+        self.panel.minimised = self.window.is_minimized() == Some(true);
+        self.panel_prog_visibility();
+    }
+
+    fn panel_prog_visibility(&self) {
+        if let Some(p) = &self.panel.prog.run {
+            p.show(self.panel_prog_facts().visibility());
+        }
+    }
+
+    pub(super) fn panel_prog_sync(&mut self) {
+        for _ in 0..2 {
+            let wanted = self.panel_prog_wanted();
+            if wanted.is_none() {
+                self.panel.prog.failed = false;
+            }
+            let running = self.panel.prog.run.is_some();
+            if !running && wanted.is_none() {
+                return;
+            }
+            let facts = self.panel_prog_facts();
+            let confirmed = wanted.as_ref().is_some_and(|(_, _, c)| self.panel.prog.confirmed.has(c));
+            let step = match (running, self.panel.prog.failed) {
+                (false, true) => ProgramStep::Nothing,
+                _ => panelprog::step(&facts, running, confirmed),
+            };
+            match step {
+                ProgramStep::Start => self.panel_prog_start(),
+                ProgramStep::End => {
+                    self.panel_prog_stop();
+                    continue;
+                }
+                ProgramStep::HoldNewCommand => self.panel.prog.held = true,
+                ProgramStep::StopDrawing | ProgramStep::ResumeDrawing => self.panel.prog.held = false,
+                ProgramStep::AskFirst | ProgramStep::ShowExited | ProgramStep::Nothing => {}
+            }
+            break;
+        }
+        self.panel_prog_resize();
+        self.panel_prog_visibility();
+    }
+
+    fn panel_prog_resize(&mut self) {
+        let size = self.panel_prog_size();
+        if let (Some((cols, rows)), Some(p)) = (size, self.panel.prog.run.as_mut()) {
+            p.resize(cols, rows);
+        }
+    }
+
+    fn panel_prog_start(&mut self) {
+        let Some((view, fps, command)) = self.panel_prog_wanted() else { return };
+        let Some((cols, rows)) = self.panel_prog_size() else { return };
+        let Some(config) = panelprog::session_config(&command, &home_dir(), &self.theme, cols, rows) else { return };
+        let run = self.panel.prog.next_run();
+        let visibility = self.panel_prog_facts().visibility();
+        let proxy = self.proxy.clone();
+        let start = Start { run, view: &view, command: &command, fps, config, visibility };
+        self.panel.prog.clear();
+        match Program::start(start, move |run, event| {
+            let _ = proxy.send_event(UserEvent::PanelProg(run, event));
+        }) {
+            Ok(p) => {
+                log::info!("panel program started, view {view}, pid {}", p.pid());
+                self.panel.prog.run = Some(p);
+            }
+            Err(e) => {
+                log::warn!("panel program not started, view {view}: {:?}", e.kind());
+                self.panel.prog.failed = true;
+            }
+        }
+    }
+
+    fn panel_prog_stop(&mut self) {
+        let Some(p) = self.panel.prog.run.take() else { return };
+        if self.panel.prog.ended.is_none() {
+            log::info!("panel program ended, view {}, pid {}", p.view, p.pid());
+        }
+        log::debug!("panel program: {} snapshots taken", p.frames());
+        p.end();
+        self.panel.prog.clear();
+    }
+
+    pub(super) fn panel_prog_end(&mut self, why: Situation) {
+        let running = self.panel.prog.run.is_some();
+        if program_step(why, running, true) == ProgramStep::End {
+            if let Some(p) = self.panel.prog.run.take() {
+                if self.panel.prog.ended.is_none() {
+                    log::info!("panel program ended, view {}, pid {}", p.view, p.pid());
+                }
+                log::debug!("panel program: {} snapshots taken", p.frames());
+                drop(p);
+            }
+        }
+    }
+
+    pub(super) fn panel_prog_got(&mut self, run: u64, event: Event) {
+        let started = std::time::Instant::now();
+        let Some(p) = self.panel.prog.run.as_ref().filter(|p| p.run == run) else { return };
+        match event {
+            Event::Frame(snap) => {
+                let patched = self.panel_prog_patch(&snap);
+                self.panel.prog.screen = Some(snap);
+                if patched {
+                    log::trace!("panel event handled in {} us (patched)", started.elapsed().as_micros());
+                    return;
+                }
+            }
+            Event::Ended(code) => {
+                if program_step(Situation::ProgramExited, true, true) == ProgramStep::ShowExited {
+                    log::info!("panel program ended, view {}, pid {}", p.view, p.pid());
+                    self.panel.prog.ended = Some(code);
+                }
+            }
+        }
+        self.recompose();
+        log::trace!("panel event handled in {} us (composed)", started.elapsed().as_micros());
+    }
+
+    fn panel_prog_patch(&mut self, snap: &haetty_core::Snapshot) -> bool {
+        let st = &self.panel.prog;
+        let plain = st.ended.is_none() && !st.held && self.panel.drag.is_none();
+        if !plain || self.overlay() != crate::mouse_route::Overlay::None || self.over_terminal() {
+            return false;
+        }
+        let Some((cols, rows)) = self.panel_prog_size() else { return false };
+        let Some((top_h, _)) = self.panel_split(self.panel_area()) else { return false };
+        if (snap.cols, snap.rows) != (cols, rows) {
+            return false;
+        }
+        let (width, grid_cols, grid_rows) =
+            (usize::from(self.panel_cols()), self.grid.cols as usize, self.grid.rows as usize);
+        let (x0, y0) = (grid_cols.saturating_sub(width), usize::from(self.top()) + top_h + 2);
+        let Some(comp) = self.composed.as_mut() else { return false };
+        if (comp.cols as usize, comp.rows as usize) != (grid_cols, grid_rows) || y0 + usize::from(rows) > grid_rows {
+            return false;
+        }
+        let g = Greys::new(comp.default_fg, comp.default_bg, &self.theme.palette);
+        if self.dirty.len() != grid_rows {
+            return false;
+        }
+        for y in 0..rows {
+            let at = (y0 + usize::from(y)) * grid_cols + x0;
+            for (x, c) in paneldraw::program_cells(snap, y, width, g, false) {
+                comp.cells[at + x] = c;
+            }
+            self.dirty[y0 + usize::from(y)] = true;
+        }
+        self.redraw();
+        true
+    }
+
+    fn panel_prog_enter(&mut self) -> bool {
+        let Some((_, _, command)) = self.panel_prog_wanted() else { return false };
+        if !self.panel_on() || self.panel.folded_in(self.tab().uid) {
+            return false;
+        }
+        let st = &self.panel.prog;
+        let waiting = st.run.is_none() || st.ended.is_some() || st.held;
+        if !waiting {
+            return false;
+        }
+        self.panel.prog.confirmed.person_confirmed(&command);
+        self.panel_prog_stop();
+        self.panel_prog_start();
+        self.save_ui();
+        self.recompose();
+        true
+    }
+
+    fn panel_prog_draw<'a>(&'a self, view: &'a View) -> Option<paneldraw::ProgDraw<'a>> {
+        let Content::Program { command, .. } = &view.content else { return None };
+        let st = &self.panel.prog;
+        let notice = match (&st.run, st.ended, st.held, st.failed) {
+            (None, _, _, true) => panelprog::FAILED_LINE.to_string(),
+            (None, ..) => panelprog::ask_text(command),
+            (Some(_), _, true, _) => panelprog::held_text(command),
+            (Some(_), Some(code), ..) => panelprog::ended_text(code),
+            _ => String::new(),
+        };
+        Some(paneldraw::ProgDraw {
+            screen: st.screen.as_deref(),
+            notice: Some(notice).filter(|n| !n.is_empty()),
+            dimmed: st.ended.is_some(),
+        })
     }
 }
 
