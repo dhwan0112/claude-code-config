@@ -1,5 +1,5 @@
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub const ORDER_KEY: &str = "panel-view-order";
 pub const VIEW_PREFIX: &str = "panel-view.";
@@ -110,6 +110,13 @@ impl ViewFile {
 
     pub fn written(&self) -> &str {
         &self.written
+    }
+
+    pub fn resolve(&self, home: &Path) -> PathBuf {
+        match self.written.get(2..).filter(|_| self.written.starts_with('~')) {
+            Some(rest) => home.join(rest),
+            None => PathBuf::from(&self.written),
+        }
     }
 }
 
@@ -688,7 +695,6 @@ impl TabFold {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
 
     impl Registry {
         fn views(&self) -> &[View] {
@@ -699,15 +705,6 @@ mod tests {
     impl ProgramCommand {
         fn words(&self) -> &[String] {
             &self.words
-        }
-    }
-
-    impl ViewFile {
-        fn resolve(&self, home: &Path) -> PathBuf {
-            match self.written.get(2..).filter(|_| self.written.starts_with('~')) {
-                Some(rest) => home.join(rest),
-                None => PathBuf::from(&self.written),
-            }
         }
     }
 
@@ -728,8 +725,14 @@ mod tests {
         }
     }
 
+    impl UserFile {
+        pub(crate) fn of(lines: &[(&str, &str)]) -> UserFile {
+            UserFile { text: lines.iter().map(|(k, v)| format!("{k} = {v}\n")).collect() }
+        }
+    }
+
     fn file(lines: &[(&str, &str)]) -> UserFile {
-        UserFile { text: lines.iter().map(|(k, v)| format!("{k} = {v}\n")).collect() }
+        UserFile::of(lines)
     }
 
     fn reg(lines: &[(&str, &str)]) -> (Registry, Vec<PanelViewError>) {

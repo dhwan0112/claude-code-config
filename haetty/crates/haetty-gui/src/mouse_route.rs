@@ -17,12 +17,13 @@ pub enum Overlay {
     Processes,
     Fleet,
     Git,
+    Graph,
     Palette,
 }
 
 #[cfg(test)]
 impl Overlay {
-    pub const ALL: [Overlay; 12] = [
+    pub const ALL: [Overlay; 13] = [
         Overlay::None,
         Overlay::Settings,
         Overlay::Diff,
@@ -34,6 +35,7 @@ impl Overlay {
         Overlay::Processes,
         Overlay::Fleet,
         Overlay::Git,
+        Overlay::Graph,
         Overlay::Palette,
     ];
 }

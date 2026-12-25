@@ -57,6 +57,7 @@ mod newtab;
 mod outer_layout;
 mod paneldraw;
 mod paneltail;
+mod paneltext;
 mod panelview;
 mod panes;
 mod procview;
@@ -92,6 +93,7 @@ mod updatecli;
 mod updater;
 mod wait;
 mod winplace;
+mod workflowgraph;
 
 use std::io::Write;
 use std::sync::Mutex;

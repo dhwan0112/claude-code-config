@@ -13,18 +13,18 @@ else to read and when).
   PASS 2026-12-26; tag, release, stable are the person's ([history/2026-12-26-rel123.md](history/2026-12-26-rel123.md)).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
-  `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
+  `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 run on.
 - **Pushed commits that fail the gate:** PW5's 34 Linux commits ([record](history/2026-12-12-pw5-merge.md)); P5's
   `149fe21`..`4ccbd00` (fixed `84572a0`; RULES #143).
 - **Development machine: kramers** (ThinkPad T480, Ubuntu 26.04, 8 threads, 29 GB; from 2026-11-10). Per-machine
-  values: `tools/machine.sh`. The stable haetty installed here is the person's: no command goes to it.
+  values: `tools/machine.sh`. The stable haetty here is the person's: no command goes to it.
 
 ## Next session
 
 Each stage report names the point(s) of [NORTH-STAR.md](NORTH-STAR.md) it moves; the person's text is in
 [STAGES.md](STAGES.md) (the stage at hand only). Roles: kramers (Linux) develops and alone merges into `main`; the Windows PC develops and checks on `windows/<date>-<stage>` branches it pushes (no WSL there), and kramers
-runs the Linux gate, check-range and `run-all` on such a branch and merges it, never rewriting its history (the
-person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work, adds a PW line). After
+runs the Linux gate, check-range and `run-all` on such a branch and merges it, never rewriting history (the
+person, 2026-12-02; OPERATING "Windows"). After
 `/clear` the person says "next stage".
 
 Stages:
@@ -44,14 +44,12 @@ Stages:
      [history/handoff-sections.md](history/handoff-sections.md). Not in the order: D2, J1–J5.
   9. **P9:** its pieces are built and in 0.11.0 (`haetty merge`, `selection-esc`, the narrow-sidebar mark, the Code Mode
      check). Open: the Windows
-     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
-     install's junction a running haetty names the junction path for itself (a new window, the hook commands and
-     `haetty.path` are then the new version against the old daemon): a second function for the running file.
+     night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. The junction case (2026-12-04): [history/2026-12-04-pw4-merge.md](history/2026-12-04-pw4-merge.md).
   10. **PW** below: moved to now by the person (2026-12-02), on the Windows PC; kramers merges its branches.
   Versions: each candidate takes the next number.
 - **PW: what is left on Windows** (the Windows PC; branches `windows/<date>-<stage>`, merged by kramers).
   `windows/2026-12-02-pw` to `-06-pw5` are merged. PW6 (2026-12-17) pushed
-  `windows/2026-12-17-pw6` and `windows/2026-12-17-wc` (Rust catch-up, with pw6); the next branch is `windows/<date>-pw7`. Record:
+  `windows/2026-12-17-pw6` and `windows/2026-12-17-wc` (Rust catch-up); the next is `windows/<date>-pw7`. Record:
   [history/2026-12-17-pw6.md](history/2026-12-17-pw6.md).
   - Left: the catch-up on a build of the final tip by the person (`windows-catchup.ps1`, which refuses to start
     under Claude Code); a display scale other than 100 %; `handoff --to new-window` in a window; a real night of `tools/overnight-soak.ps1` (a major candidate only); a soak's `band:` grid against `status
@@ -78,6 +76,7 @@ Stages:
   - G1–G5: frames `git-list`, `git-log`, `git-commit`, `git-narrow`, `git-changes`, `git-hunk`, `git-branches`, `git-conflicts`, `git-conflict`, `git-hub`, `git-remote`, `git-remote-down`; `git-remote.sh`'s twin (`git.sh`'s is `git.ps1`, [record](history/2026-12-27-windows-git-e2e.md)).
   - MV1 (new): `panes-two`, `panes-two-haetty-classic`, `panes-two-ibm-5153-cga-black`, `panes-rows`, `panes-rows-haetty-classic`, `panes-rows-ibm-5153-cga-black`, `panes-narrow`, `panes-narrow-haetty-classic`, `panes-narrow-ibm-5153-cga-black`, `panes-empty`, `panes-empty-haetty-classic`, `panes-empty-ibm-5153-cga-black`; a twin of `panes.sh`; pane chords with Korean IME.
   - TABW: grips, cursor, Hangul widths (history/2026-12-26-tabwidth.md).
+  - LY3, LY4 (also `panel.sh`): `layout-panel-diagram`, `layout-panel-diagram-haetty-classic`, `layout-panel-diagram-ibm-5153-cga-black`, `layout-panel-todo-file`, `layout-panel-todo-file-haetty-classic`, `layout-panel-todo-file-ibm-5153-cga-black`, `layout-graph`, `layout-graph-haetty-classic`, `layout-graph-ibm-5153-cga-black`.
   - Open: `integration off` on Windows (branch `windows/2026-12-19-intoff`, pushed, not merged); R7 to a Windows remote; J1–J3 by `ssh.exe`.
   - 2026-12-22 ([record](history/2026-12-22-windows-check.md)): Windows gate `-Light` (dev-commands); 0.12.0's Windows check: [record](history/2026-12-23-windows-check.md).
   - LY1 (new): `layout-strip-narrow`, `layout-strip-narrow-haetty-classic`, `layout-strip-narrow-ibm-5153-cga-black`, `layout-strip-wide`, `layout-strip-wide-haetty-classic`, `layout-strip-wide-ibm-5153-cga-black`; a twin of `strip.sh`.

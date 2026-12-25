@@ -109,8 +109,8 @@ impl Win {
             tools: tab.tools.as_deref(),
             mark: self.open_candidate().is_some(),
             now_ms: now_ms(),
-            selected: self.sidebar_sel.filter(|_| self.sidebar_keys()),
-            keys: self.sidebar_keys(),
+            selected: self.sidebar_sel.filter(|_| self.sidebar_keys() || self.graph_beside()),
+            keys: self.sidebar_keys() || self.graph_beside(),
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
@@ -388,7 +388,7 @@ impl Win {
                 self.open_file_diff(&full);
             }
             Hit::Panel => self.panel_toggle(),
-            Hit::Step(_) => self.panel_step(),
+            Hit::Step(id) => self.panel_step(id),
             Hit::Note => self.open_note(),
             Hit::Lessons => self.open_lessons(),
             Hit::Summary(path) => self.open_text_file(&path),
@@ -404,6 +404,7 @@ impl Win {
         let n = self.sidebar_hits.len();
         let sel = self.sidebar_sel.unwrap_or_else(|| sidebar::start(&self.sidebar_hits)).min(n.saturating_sub(1));
         let plain = !(chord.ctrl || chord.alt || chord.sup);
+        let at = self.sidebar_hits.get(sel).map(|(_, h)| h.clone());
         match chord.key.as_str() {
             _ if !plain => {}
             "escape" => {
@@ -416,11 +417,15 @@ impl Win {
             }
             "+" | "=" => self.panel_resize(1),
             "-" | "_" => self.panel_resize(-1),
+            "down" | "j" if self.panel_scrolls_at(at.as_ref(), 1) => {}
+            "up" | "k" if self.panel_scrolls_at(at.as_ref(), -1) => {}
             "down" | "j" => self.sidebar_sel = Some((sel + 1).min(n.saturating_sub(1))),
             "up" | "k" => self.sidebar_sel = Some(sel.saturating_sub(1)),
             "enter" => {
                 if let Some((_, h)) = self.sidebar_hits.get(sel).cloned() {
-                    self.sidebar_act(h);
+                    if !(matches!(h, Hit::Panel) && self.panel_reread()) {
+                        self.sidebar_act(h);
+                    }
                 }
             }
             "left" | "right" => {
