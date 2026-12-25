@@ -4,7 +4,7 @@
 scope change was approved by the person 2026-12-25 (waiting items 43 and 45; §22.15 Q1 and Q3). Built: the pure
 modules of `crates/haetty-orch` (stage OQ0, extended in OQ1) and the `haetty orch` commands with the runner `haetty
 orch run` (stage OQ1; §22.13.2). No screen and no protocol change: the candidates are in §22.13.3. Open questions:
-§22.15 and waiting items 44 to 57.** Written 2026-12-25 on kramers,
+§22.15 and waiting items 46 to 53 (44 and 54 to 57 answered 2026-12-25).** Written 2026-12-25 on kramers,
 branch `haetty/orch` from `main` `db67c44` (protocol 32). Lines of other files are cited from that commit, except
 design/02, cited from this branch (OQ0 adds one row to its crate table at line 89); design/21 and `workflow.rs` are
 cited from branch `haetty/layout`, where design/21 alone exists. Other orchestration tools (Claude Code's own
@@ -290,7 +290,7 @@ which refuses: `orch is off (config: orch = on)`, exit 2; `orch status` shows `o
 | `haetty orch stop [--close]` | stop-all: a brake with the reason `stop` at the caller's grade; only the person lifts or replaces a stop, whoever set it. The runner exits at its next look (`stopped by orch stop`, exit 0). It prints the items whose start is under way (`starting: q1`; the runner's gate puts them back to ready) and the live workers. Nothing starts again until the person runs `orch resume` and a runner. `--close` also closes the worker session of every started, not-final item (Control `Close`, the same as closing its tab: the worktree, branch, task record and conversation stay, a restore resumes it) and prints what it closed; exit 1 if closing failed | plan; `--close` person (refused under `CLAUDECODE`: `orch stop --close is the person's`) |
 | `haetty orch decisions [--json]` | only what the runner cannot move by itself (§22.4.3) | observe |
 | `haetty orch status [--json]` | on or off, limits, counts by status, the brake, the runner's pid (`runs (pid unknown)` when its lock is held and the pid cannot be read) or none | observe |
-| `haetty orch run [--once]` | the runner, in the foreground (§22.7); one per machine (an OS lock on `orch/runner/lock`, its pid in `orch/runner/lock.pid`); refused while off, also allowed under `CLAUDECODE` (waiting item 55) | plan |
+| `haetty orch run [--once]` | the runner, in the foreground (§22.7); one per machine (an OS lock on `orch/runner/lock`, its pid in `orch/runner/lock.pid`); refused while off, also allowed under `CLAUDECODE` (the person, 2026-12-25: waiting item 55) | plan |
 | `haetty orch wait qN\|any [--until WORDS] [--timeout S]` | a look each second, default 110 s. For one item: returns when it is in a listed word (at once if it already is), or, without `--until`, when its status changes. For `any`: when an item enters a listed word after the first look (one already there is no news), or, without `--until`, when an item changes or a new one appears. Prints `qN is WORD` or `qN: A -> B`; 124 at the limit | observe |
 | `haetty orch log [--follow]` | the queue's own event log (§22.4.4) | observe |
 | `haetty orch slot run NAME[:N] [--timeout S] -- CMD...` | gives back the leases of ended pids first (no runner needed), waits for free units, holds a lease (its own pid, the item from `HAETTY_ORCH_ITEM` if set), runs CMD, gives the lease back, exits with CMD's code. Inside a worker whose started item holds N of NAME through its own `needs`, CMD runs at once with no lease (§22.6.3). An unknown resource or more units than exist is refused at once; 124 at `--timeout` (default none) | plan |
@@ -584,8 +584,8 @@ started, not-final item maps to `Worker::{NoRecord, Gone, Alive{word, turns}}` w
 from `SessionState::Held`). An exited session that reported `verified`, `blocked` or `needs_review` keeps that word,
 so a worker that reports and exits is done, not lost; any other exited session is `Gone`. After a `start_refused`
 the freed slot waits for the next look; `step` is not called again in the same look. The poll departs from
-design/01:25 (principle 4) while a runner the person started runs (waiting item 44); the event-driven wake below is
-the later improvement (a candidate, §22.13.3).
+design/01:25 (principle 4) while a runner the person started runs; the person allowed that on 2026-12-25 until the
+event-driven wake below is built (waiting item 44, §22.15 Q2), the later improvement (a candidate, §22.13.3).
 
 The event-driven wake (later). design/01:25 forbids polling loops and timers while idle. The runner would sleep until
 one of:
@@ -1017,8 +1017,8 @@ The existing tests of #168 keep passing: the host choice itself does not change.
 Tests never start the real `claude` (RULES #26). OQ1's end-to-end test is `crates/haetty-gui/tests/orch_queue.rs`
 (as `crates/haetty-gui/tests/orchestrator.rs` and `crates/haetty-gui/tests/mcp.rs`: an isolated home, a dev
 daemon, the built `haetty`), with `worker-command` set to a fake agent script that drives itself through haetty's
-hooks. Unix only, because the fake is a `sh` script; Windows still builds (clippy for `x86_64-pc-windows-gnu`). Its Windows line (PW) waits for room
-in `docs/HANDOFF.md` (waiting item 57).
+hooks. Unix only, because the fake is a `sh` script; Windows still builds (clippy for `x86_64-pc-windows-gnu`). Its Windows line (PW) is in
+`docs/HANDOFF.md` (waiting item 57: room made by moving a finished stage's lines into its record).
 
 ## 22.13 What is built
 
@@ -1063,8 +1063,8 @@ Usage and contracts go to `docs/code/haetty-orch.md`, written with the code.
   `haetty-cc` pulls proto, core, pty and vt into every build. The name is the one design/02:93 reserved.
 - The commit that adds the crate is made with a plain `git commit` with the hooks on (layer 1 by the hook, the crate's
   tests run by hand first), not with `tools/stage/c.sh`. `c.sh` runs the whole workspace suite when `Cargo.toml`
-  changes (c.sh:27), against RULES #27's "the tests of what it changes". This departs from RULES #113, so it is put
-  to the person as Q12 (waiting item 54); it stands meanwhile.
+  changes (c.sh:27), against RULES #27's "the tests of what it changes". This departs from RULES #113; the person kept it
+  on 2026-12-25 (Q12, waiting item 54), and RULES #113 names the exception.
 
 ### 22.13.2 OQ1
 
@@ -1139,17 +1139,17 @@ DESIGN §2 change with its frames.
 What the approval of 2026-12-25 settles: Q1 and Q3 (answered below). In part: Q6's command-line grades ("a person and
 an LLM both from the command line"; the MCP part stays open) and Q9's stop-all (`orch stop --close` on the command
 line, the person only; the GUI action stays later). Built in OQ1 as recommended or chosen, reversible, not answered by
-the person: Q2 (B, but a 2 s poll instead of the event-driven wake), Q4 (plus `orch-max-attempts` 3), Q5, Q7 (as
-`orch log`), Q10 (the folder; the link through the task title instead of a side file). Open: Q8, Q11, Q12, and the
-three OQ1 left to the person: Q13 to Q15 (waiting items 55 to 57).
+the person: Q4 (plus `orch-max-attempts` 3), Q5, Q7 (as `orch log`), Q10 (the folder; the link through the task title
+instead of a side file). Answered 2026-12-25 as recommended ("권고대로 반영해 주세요", apply them as recommended):
+Q2, Q12 to Q15 (waiting items 44, 54 to 57). Open: Q8, Q11.
 
 **Q1. The scope change of design/16 §16.4** (waiting item 43). **Answered 2026-12-25: approved**, on branch
 `haetty/orch` only and off by default (the person's words: the status line). The §22.11 texts changed in one commit;
 OQ1 starts.
 
 **Q2. Where the runner runs, and how it wakes** (waiting item 44; §22.7.1, §22.7.2). OQ1 builds B with a 2 s poll
-of the session list as an Observe client (§22.7.2); still the person's: whether that departure from design/01:25
-stands until the event-driven wake.
+of the session list as an Observe client (§22.7.2). **Answered 2026-12-25: the poll stands until the event-driven
+wake** (a candidate, §22.13.3) is built after the merge.
 - Recommended: (B) `haetty orch run` as a visible client process. Its workers start observable, so its Observe follow
   wakes it; CLI writers poke it; it sets a deadline only for a start grace or the budget window.
 - Follows: B: OQ1's runner as described, no protocol change for local work; workers started by the runner are
@@ -1219,26 +1219,30 @@ side file and no wire type change; reversible.
 - Follows: Workers first: OQ6 changes the Workers lines only. A panel now: design/21's view list and its "no fourth
   source" text change on that branch.
 
-**Q12. The commit method of stage OQ0** (waiting item 54; §22.13).
+**Q12. The commit method of stage OQ0** (waiting item 54; §22.13). **Answered 2026-12-25: keep it** for OQ0 and
+OQ1; RULES #113 gains the exception.
 - Recommended, and used meanwhile: a plain `git commit` with the hooks on, the crate's tests and clippy run by hand
   first, instead of `tools/stage/c.sh`, whose whole-workspace test run on a `Cargo.toml` change (c.sh:27) goes beyond
   RULES #27's "the tests of what it changes". This departs from RULES #113.
 - Follows: yes: later stages that only add a crate may do the same, and RULES #113 gains that exception. No: the
   next commit goes through `c.sh` and pays the whole-workspace run; OQ0's commit stays as made.
 
-**Q13. `orch run` under `CLAUDECODE`** (waiting item 55; §22.4.1, §22.5). Built: an LLM's command line may run the
-runner. It starts only items the person added or approved, never answers a question and never sends `StartHeld`.
+**Q13. `orch run` under `CLAUDECODE`** (waiting item 55; §22.4.1, §22.5). **Answered 2026-12-25: yes**, an LLM may
+start the runner; the runner still starts only items the person added or approved. Built: an LLM's command line may
+run the runner. It starts only items the person added or approved, never answers a question and never sends `StartHeld`.
 - Recommended: keep it: the coordinating session can start the runner in its own tab, which the person sees.
 - Follows: no: `orch run` refuses under `CLAUDECODE` like `stop --close`, and only the person starts runners.
 
-**Q14. What `approve` approves** (waiting item 56; §22.4.1). Built: `approve` is bound to no version. The person
+**Q14. What `approve` approves** (waiting item 56; §22.4.1). **Answered 2026-12-25: bind it** (`--seen V`). Built: `approve` is bound to no version. The person
 sees what is approved (title, repo, base, the stored brief), and a later edit by the LLM takes the approval back; an
 edit between the person's `show` and `approve` is approved too.
 - Recommended: bind it, `haetty orch approve qN --seen V`, where V is a version `show` prints; a model operation
   change, no protocol change.
 - Follows: yes: `Op::Approve` carries the version and the queue refuses a stale one. No: as built.
 
-**Q15. Room for OQ1's Windows line in `docs/HANDOFF.md`** (waiting item 57; §22.12). The PW line for the Windows
+**Q15. Room for OQ1's Windows line in `docs/HANDOFF.md`** (waiting item 57; §22.12). **Answered 2026-12-25: make
+room** by moving a finished stage's lines into its record; the limit stays. Done: P7's and P8's order lines moved to
+`docs/history/2026-12-16-d1.md`, and the PW line is in HANDOFF. The PW line for the Windows
 run of `crates/haetty-gui/tests/orch_queue.rs` does not fit: the always-read files would be 24,305 bytes, over the
 24,000 of `tools/check-docs.py`. The candidate line is in `docs/code/haetty-gui.md`, in that test's section.
 - Recommended: move a finished stage's lines from HANDOFF to its record to make room, keep the limit.
