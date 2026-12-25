@@ -154,8 +154,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Built on the branch: after the unit steps the setup asks for a device and what it may do, then writes the
      `tailnet-allow` line through the code of `haetty tailnet allow`, shown first and written only on a bare Enter.
      RULES #154 (decision 33d, 2026-12-13) says the command "writes nothing into the config file"; design/20 cites
-     #154 for "run on Enter", the row was never changed, and your answer to item 35 approved the question's words, not
-     a change of #154. Not on `main`: TV2 waits for 0.13.0.
+     #154 for "run on Enter", the row was never changed, and your answer to TV2's item 35 (`history/2026-12-24-tv2.md`)
+     approved building the question, not a change of #154. Not on `main`: TV2 waits for 0.13.0.
    - Needed: (a) keep the step and change row 154 to "writes the unit file, and the `tailnet-allow` line only in the
      device step on its own bare Enter" (recommended: it is the line `haetty tailnet allow` writes after Enter, and the
      plan text says so); or (b) the step prints `haetty tailnet allow NAME --view|--input` as one of your steps and
