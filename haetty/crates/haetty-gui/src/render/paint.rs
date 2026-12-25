@@ -77,7 +77,7 @@ pub struct Painter {
     fonts: Fonts,
     ctx: ScaleContext,
     glyphs: HashMap<GlyphKey, Option<Raster>>,
-    fits: HashMap<(usize, u16, u8), Fit>,
+    fits: HashMap<(usize, u16, u8, bool), Fit>,
     face_scales: HashMap<usize, Option<f32>>,
     m: Metrics,
 }
@@ -344,7 +344,7 @@ impl Painter {
 
     fn place(&mut self, c: char, span: u8, style: Style, pres: Presentation) -> Option<(GlyphKey, i32, i32)> {
         let res = self.fonts.resolve(c, style, pres)?;
-        let fit = self.fit(res.face, res.glyph, span, c);
+        let fit = self.fit(res.face, res.glyph, span, c, res.synth_bold);
         let key = GlyphKey {
             face: res.face,
             glyph: res.glyph,
@@ -365,24 +365,24 @@ impl Painter {
         self.glyphs.get(&key).and_then(|g| g.as_ref())
     }
 
-    fn ink(&mut self, face: usize, glyph: u16, px: f32) -> Option<Ink> {
-        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold: false, italic: false };
+    fn ink(&mut self, face: usize, glyph: u16, px: f32, bold: bool) -> Option<Ink> {
+        let key = GlyphKey { face, glyph, px_bits: px.to_bits(), bold, italic: false };
         self.raster(key).map(|g| Ink { left: g.left, top: g.top, w: g.width, h: g.height })
     }
 
-    fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Fit {
-        if let Some(f) = self.fits.get(&(face, glyph, span)) {
+    fn fit(&mut self, face: usize, glyph: u16, span: u8, c: char, bold: bool) -> Fit {
+        if let Some(f) = self.fits.get(&(face, glyph, span, bold)) {
             return *f;
         }
-        let f = match self.wide_fallback_fit(face, glyph, span, c) {
+        let f = match self.wide_fallback_fit(face, glyph, span, c, bold) {
             Some(f) => f,
             None => self.plain_fit(face, glyph, span),
         };
-        self.fits.insert((face, glyph, span), f);
+        self.fits.insert((face, glyph, span, bold), f);
         f
     }
 
-    fn wide_fallback_fit(&mut self, face: usize, glyph: u16, span: u8, c: char) -> Option<Fit> {
+    fn wide_fallback_fit(&mut self, face: usize, glyph: u16, span: u8, c: char, bold: bool) -> Option<Fit> {
         if span != 2 || self.fonts.is_primary(face) || self.fonts.face(face).color {
             return None;
         }
@@ -391,13 +391,13 @@ impl Painter {
         let span_w = (m.cell_w * 2) as f32;
         let mut px = m.px * scale;
         for _ in 0..3 {
-            let f = self.ink(face, glyph, px).map_or(1.0, |ink| overflow_factor(ink, span_w, m));
+            let f = self.ink(face, glyph, px, bold).map_or(1.0, |ink| overflow_factor(ink, span_w, m));
             if f >= 1.0 {
                 break;
             }
             px *= f * 0.995;
         }
-        let ink = if centre_on_ink(c) { self.ink(face, glyph, px) } else { None };
+        let ink = if centre_on_ink(c) { self.ink(face, glyph, px, bold) } else { None };
         let dx = match ink {
             Some(ink) => ((span_w - ink.w as f32) / 2.0).round() as i32 - ink.left,
             None => {
@@ -424,7 +424,7 @@ impl Painter {
         let adv = reference.map(|g| font.glyph_metrics(&[]).scale(m.px).advance_width(g)).filter(|&a| a > 0.0);
         let fits_at = |p: &mut Self, s: f32| {
             tall.iter()
-                .filter_map(|&g| p.ink(face, g, m.px * s))
+                .filter_map(|&g| p.ink(face, g, m.px * s, false))
                 .map(|ink| overflow_factor(ink, span_w, m))
                 .fold(1.0f32, f32::min)
         };
@@ -1043,8 +1043,9 @@ mod tests {
                 let (left, right) = (b.x, span_w - (b.x + b.w));
                 let ratio = b.w as f32 / span_w as f32;
                 let glyph = p.fonts.resolve(c, Style::default(), Presentation::Text).expect("glyph").glyph;
-                let unscaled = p.ink(face, glyph, m.px).map(|i| (i.w, m.baseline - i.top, m.baseline - i.top + i.h));
-                let fit = p.fit(face, glyph, 2, c);
+                let unscaled =
+                    p.ink(face, glyph, m.px, false).map(|i| (i.w, m.baseline - i.top, m.baseline - i.top + i.h));
+                let fit = p.fit(face, glyph, 2, c, false);
                 eprintln!(
                     "{primary} + {name} px {px:.2}→{:.2} cell {}x{} base {} {c}: ink {} of {span_w} ({ratio:.2}; unscaled {unscaled:?}), margins {left}/{right}, rows {}..{}",
                     fit.px, m.cell_w, m.cell_h, m.baseline, b.w, b.y, b.y + b.h
@@ -1073,11 +1074,11 @@ mod tests {
         let mut p = Painter::new(fonts, 16.0);
         let res = p.fonts.resolve('한', Style::default(), Presentation::Text).expect("한");
         assert!(p.fonts.is_primary(res.face));
-        let fit = p.fit(res.face, res.glyph, 2, '한');
+        let fit = p.fit(res.face, res.glyph, 2, '한', false);
         let plain = p.plain_fit(res.face, res.glyph, 2);
         assert_eq!((fit.px, fit.dx), (plain.px, plain.dx));
         assert_eq!(fit.px, p.metrics().px);
-        assert!(p.wide_fallback_fit(res.face, res.glyph, 2, '한').is_none());
+        assert!(p.wide_fallback_fit(res.face, res.glyph, 2, '한', false).is_none());
     }
 
     #[test]
