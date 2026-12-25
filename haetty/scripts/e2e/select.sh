@@ -39,6 +39,8 @@ chmod +x $W/bin/claude
 J() { HAETTY_LOG=warn $BIN status --json; }
 sess() { J | python3 -Ic "import json,sys; s=json.load(sys.stdin)['sessions']; print(s[-1]['$1'] if s else '')"; }
 grid() { echo "$(sess cols)x$(sess rows)"; }
+shows() { local i; for i in $(seq 75); do HAETTY_LOG=warn $BIN status --screen "$(sess id)" 2>/dev/null | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
+tops() { local i; for i in $(seq 75); do HAETTY_LOG=warn $BIN status --screen "$(sess id)" 2>/dev/null | head -1 | grep -q -- "$1" && return 0; sleep 0.2; done; return 1; }
 key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 typ() { xdotool type --delay 15 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/px-real-$1.png" 2> /dev/null; }
@@ -66,7 +68,7 @@ stop() { kill $GP 2>/dev/null; sleep 0.5; haetty_stop_daemon "$BIN"; sleep 0.6; 
 cd $W/work || exit 2
 
 start --cols 100 --rows 24 --restore-tabs false --start-folder launch; cells 100 24
-typ "clear; cat lines.txt"; sleep 0.8
+typ "clear; cat lines.txt"; tops '^alpha beta'; sleep 0.3
 g0=$(grid); r0=$(resizes)
 setclip clipboard sentinel; setclip primary sentinel
 drag 0 0 4 0; copy
@@ -89,7 +91,7 @@ shot rect
 typ "(sleep 1.5; seq 1 30) &"; sleep 0.3
 drag 0 0 4 0; sleep 2.5; setclip clipboard sentinel; copy
 [ "$(clip)" = alpha ] && ok "output pushed the selected row up into the scrollback: it still copies \"alpha\"" || bad "follow" "$(clip)"
-typ "clear; cat lines.txt"; sleep 0.8
+typ "clear; cat lines.txt"; tops '^alpha beta'; sleep 0.3
 drag 0 0 4 0; key Escape; setclip clipboard sentinel; copy
 [ "$(clip)" = sentinel ] && ok "Esc clears the selection: Ctrl+Shift+C copies nothing" || bad "esc" "$(clip)"
 drag 0 0 4 0; xdotool type q; sleep 0.3; key BackSpace; setclip clipboard sentinel; copy
@@ -105,16 +107,16 @@ typ "printf '\\033]52;c;%s\\a' \$(printf osc52-ok | base64)"; sleep 0.5
 grep -qE "alpha|beta-gamma|rect11|osc52-ok" $W/gui.log && bad "log" "selected text in the GUI log" || ok "no selected text in the GUI log"
 
 key ctrl+shift+t; sleep 1.5
-typ "clear; seq 1 400"; sleep 0.8
+typ "clear; seq 1 400"; shows '^400 *$'; sleep 0.3
 setclip primary sentinel
-to 0 3; xdotool mousedown 1; sleep 0.2; to 0 2; to 1 0; sleep 2; to 2 0; sleep 0.3; xdotool mouseup 1; sleep 0.6
+to 0 3; xdotool mousedown 1; sleep 0.2; to 0 2; to 1 0; sleep 5; to 2 0; sleep 0.3; xdotool mouseup 1; sleep 0.6
 n=$(clip primary | wc -l); second=$(clip primary | sed -n 2p); penult=$(clip primary | sed -n "${n}p")
 [ "$n" -gt 30 ] && [ "${second:-999}" -lt 370 ] && [ "$((penult - second))" = "$((n - 2))" ] \
   && ok "a drag onto the tab bar scrolls into the scrollback: whole lines $second to $penult in order" \
   || bad "autoscroll" "$n lines, '$second' to '$penult'"
 key ctrl+shift+w; sleep 0.5; key ctrl+shift+w; sleep 1
 
-typ "python3 -I $E2E/select-prog.py $W"; sleep 1.2
+typ "python3 -I $E2E/select-prog.py $W"; shows 'MOUSE READY'; sleep 0.3
 setclip primary sentinel
 drag 0 0 2 0
 [ -s $W/mouse.bin ] && grep -q $'\e\\[<' $W/mouse.bin && ok "mouse reporting on: a plain drag goes to the program" || bad "to the program" "$(od -c $W/mouse.bin | head -2)"
@@ -142,7 +144,7 @@ key Escape; key Escape
 stop
 rm -f $W/quit $W/rewrite $W/esc.bin $W/mouse.bin
 start --cols 100 --rows 24 --restore-tabs false --start-folder launch --selection-esc clear-and-send; cells 100 24
-typ "python3 -I $E2E/select-prog.py $W"; sleep 1.2
+typ "python3 -I $E2E/select-prog.py $W"; shows 'MOUSE READY'; sleep 0.3
 drag 0 0 6 0 shift; key Escape; setclip clipboard sentinel; copy
 [ "$(clip)" = sentinel ] && ok "selection-esc = clear-and-send: the Esc cleared the selection" || bad "esc clear" "$(clip)"
 [ "$(stat -c %s $W/esc.bin 2>/dev/null)" = 1 ] && ok "...and reached the program as one Esc byte" || bad "esc send" "$(od -c $W/esc.bin 2>&1 | head -2)"

@@ -262,17 +262,22 @@ fn osc_events_title_notification_progress_bell() {
 fn synchronized_output_holds_wakeups() {
     let script = r#"sleep 0.3; printf '\033[?2026hhalf'; sleep 0.4; printf ' done\033[?2026l'; sleep 0.5"#;
     let windows = r#"Start-Sleep -Milliseconds 300; w "${e}[?2026hhalf"; Start-Sleep -Milliseconds 400; w " done${e}[?2026l"; Start-Sleep -Milliseconds 500"#;
-    let s = spawn(&sh(script, windows), 40, 5);
+    let mut cfg = config(command(&sh(script, windows)));
+    cfg.size = GridSize::new(40, 5);
+    cfg.sync_timeout = Duration::from_secs(30);
+    let s = Session::spawn(cfg).expect("spawn");
     let t0 = Instant::now();
     let mut wakeups = vec![];
-    while t0.elapsed() < Duration::from_millis(if cfg!(windows) { 4000 } else { 1100 }) {
+    let mut whole = false;
+    while !whole && t0.elapsed() < Duration::from_secs(if cfg!(windows) { 20 } else { 10 }) {
         if let Ok(SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(20)) {
             wakeups.push(t0.elapsed());
             let snap = s.handle.snapshot().unwrap();
             assert!(!(snap.contains("half") && !snap.contains("done")), "half frame exposed at {:?}", t0.elapsed());
+            whole = snap.contains("half done");
         }
     }
-    assert!(s.handle.snapshot().unwrap().contains("half done"));
+    assert!(whole || s.handle.snapshot().unwrap().contains("half done"), "no \"half done\" in {:?}", t0.elapsed());
     assert!(!wakeups.is_empty());
 }
 

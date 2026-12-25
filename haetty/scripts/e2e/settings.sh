@@ -102,6 +102,7 @@ key Escape; c2=$(bgcol)
 cmp -s $W/cfg/config $W/config.orig && ok "a preview writes nothing" || bad "preview wrote" "$(cat $W/cfg/config)"
 cols0=$(field "$(sid_of python3)" cols)
 key Tab; key Down; xdotool key --delay 40 Right Right Right; sleep 1
+for _ in $(seq 70); do grep -q '^font-size = 14$' $W/cfg/config && [ "$(field "$(sid_of python3)" cols)" != "$cols0" ] && break; sleep 0.2; done; sleep 0.5
 cols1=$(field "$(sid_of python3)" cols)
 r1=$(grep -c 'resize session' $W/gui.log)
 [ "$cols1" -lt "$cols0" ] && ok "font size 11 -> 14: the grid $cols0 -> $cols1 columns" || bad "grid" "$cols0 -> $cols1"

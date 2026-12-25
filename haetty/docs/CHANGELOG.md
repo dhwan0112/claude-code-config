@@ -68,6 +68,10 @@ turning observing off for a session stops its frames to remote observers at once
   no keys or pointer input that way.
 - The one-hour soak and the Windows night run now run only on a major release's candidate (`0.n.0`, `X.0.0`), once,
   after its candidate check; not for a patch or a stage (`02e9c5a`, merge `9f03755`; the person, 2026-12-23).
+- The soak's window starts in its repository again (`--start-folder launch`; under `auto` its first tab opened in
+  `$HOME` and no task was made), and the checks that failed under load on kramers wait for the state they read instead
+  of a fixed sleep (`synchronized_output_holds_wakeups`, `select.sh`'s drags, `sidebar.sh`'s zsh case, `sessions.sh`'s
+  warm budget as the best of three reads, `settings.sh`'s font size; record `docs/history/2026-12-25-rel122.md`).
 
 **Not in this version.** Two panes in one window (MV1: not yet on `main` when this candidate was made; the person,
 2026-12-25: without it); `windows/2026-12-24-wincheck` (the Windows fix under "Known problems", the quiet daemon

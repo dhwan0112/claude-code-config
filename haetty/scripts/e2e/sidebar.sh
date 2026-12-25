@@ -57,6 +57,7 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.5; }
 typ() { xdotool type --delay 20 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/ph-$1.png" 2> /dev/null; }
 waitfor() { for i in $(seq 1 50); do grep -q "$1" "$2" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
+until_true() { local i; for i in $(seq 75); do eval "$1" && return 0; sleep 0.2; done; return 1; }
 cd $W/work || exit 2
 start() {
   setsid $BIN "$@" > /dev/null 2>&1 < /dev/null & GP=$!
@@ -154,9 +155,11 @@ ZSH=$(command -v zsh) || bad "zsh" "not installed (the shell integration needs i
 mkdir -p $W/zhome/.local/bin; cp $W/bin/claude $W/zhome/.local/bin/claude
 printf 'PATH=$HOME/.opencode/bin:$HOME/.local/bin:$PATH\nPS1="%%%% "\n' > $W/zhome/.zshrc
 HOME=$W/zhome SHELL=$ZSH start --cols 130 --rows 30 --restore-tabs false --start-folder launch
-typ "claude"; sleep 1.5
+until_true 'HAETTY_LOG=warn $BIN status --screen "$(sess id)" 2>/dev/null | grep -q "^% "'
+typ "claude"; until_true 'grep -qx -- "--settings" $W/claude-args 2>/dev/null'; sleep 0.3
 grep -qx -- "--settings" $W/claude-args && ok "zsh with ~/.local/bin first: claude went through the proxy" || bad "zsh proxy" "$(tr '\n' ' ' < $W/claude-args 2>/dev/null)"
-touch $W/step2; sleep 1.5
+touch $W/step2; until_true '[ "$(sess claude_session)" = "$SID" ]'
+until_true '[ "$(HAETTY_LOG=warn $BIN agents --json | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)[\"sessions\"][0][\"agents\"]))" 2>/dev/null)" = 5 ]'
 [ "$(sess claude_session)" = "$SID" ] && ok "zsh: the sidebar's Lead (a Claude Code tab)" || bad "zsh lead" "$(sess claude_session)"
 N=$(HAETTY_LOG=warn $BIN agents --json | python3 -Ic "import json,sys; print(len(json.load(sys.stdin)['sessions'][0]['agents']))" 2>/dev/null)
 [ "$N" = 5 ] && ok "zsh: the sidebar's Agents (5)" || bad "zsh agents" "$N"

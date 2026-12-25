@@ -4,7 +4,7 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL122 (branch `haetty/REL122`, worktree `~/projects/claude-code-config-wt/REL122`). Remaining: candidate check, record, commands
+> **In progress:** stage REL122 (branch `haetty/REL122`, worktree `~/projects/claude-code-config-wt/REL122`). Remaining: flaky tests fixed, new candidate, its check, commands
 
 ## 1. Current state
 
@@ -12,8 +12,8 @@ else to read and when).
   glibc 2.35 at most): tag and GitHub release published by the person (2026-12-23 09:22 UTC, "Latest"; read 2026-12-25).
   Record: [history/2026-12-23-rel121.md](history/2026-12-23-rel121.md).
 - **Candidate 0.12.2** (protocol 32; G1, GF, G2, `start-folder`, TV0; MV1 not in it): a 0.12.x by the person's
-  decision (0.13.0 when G1–G5 are on `main`); tag, release, stable are the person's, commands in
-  [history/2026-12-25-rel122.md](history/2026-12-25-rel122.md).
+  decision (0.13.0 when G1–G5 are on `main`); `a1e570b`, `304cfd9` failed their checks on load-flaky tests, the
+  person: fix them first, then a new candidate; [history/2026-12-25-rel122.md](history/2026-12-25-rel122.md).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
   `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
