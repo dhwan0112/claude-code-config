@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.12.2, on `main`, not released: two panes in one window and the Git screen's G3
+## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3, detached remote tabs
 
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
 "MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
@@ -28,6 +28,13 @@ change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
   conflicts with ours and theirs side by side, `o`/`t` take a side, `b` shows the common base, `a` marks the file
   resolved, `e` opens your editor in a tab; `C` continues, `A` aborts after `y`. A file changed since the view read it
   is never overwritten.
+
+**Changed: closing another device's tab detaches it** (stage TV1's closing part, design/20 Q5 and waiting item 33
+(d), the person 2026-12-24). Ctrl+Shift+W, a tab's close and the window's close send only a detach for a remote tab,
+with the hint `detached · still runs on HOST`, and ask nothing first; the session keeps running there and the session
+list attaches it again. The palette action **End session on host** (no default key) ends it. A detached remote tab is
+not put on the reopen list. Local tabs close as before. No protocol, setting or state-file change. Record
+`docs/history/2026-12-25-tv1-close.md`.
 
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
