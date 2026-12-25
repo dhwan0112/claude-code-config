@@ -23,7 +23,7 @@ pub fn node_name(word: &str) -> Result<String, String> {
     }
     let names = haetty_daemon::tailnet::parse_allow(word);
     match names.as_slice() {
-        [one] if !word.contains(|c: char| c == ',' || c == '=' || c.is_whitespace()) => Ok(one.clone()),
+        [one] if !word.contains(|c: char| c == ',' || c == '=' || c == '/' || c.is_whitespace()) => Ok(one.clone()),
         _ => Err(format!("{word:?}: give one node name, as Tailscale shows it")),
     }
 }
@@ -465,6 +465,10 @@ mod tests {
             &["allow", "pauli", "--view", "--input"],
             &["deny", "pauli", "--view"],
             &["list", "--view"],
+            &["allow", "pauli/view"],
+            &["allow", "pauli/view", "--input"],
+            &["allow", "--view", "pauli/input"],
+            &["deny", "pauli/view"],
         ] {
             assert!(parse(&args(bad)).is_err(), "{bad:?}");
         }
