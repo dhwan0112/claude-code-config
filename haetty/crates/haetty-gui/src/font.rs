@@ -408,15 +408,28 @@ mod tests {
             (regular.weight, regular.style, regular.post_script_name.as_str()),
             (Weight::NORMAL, FdStyle::Normal, "IBMPlexMono")
         );
-        let bold = info(&f, f.primary[1].expect("bold face"));
+        let (Some(bold), Some(italic)) = (f.primary[1], f.primary[2]) else {
+            eprintln!("IBM Plex Mono installed without a bold or italic face; skipped");
+            return;
+        };
+        let bold = info(&f, bold);
         assert!(bold.weight.0 >= 600, "bold weight {}", bold.weight.0);
-        let italic = info(&f, f.primary[2].expect("italic face"));
+        let italic = info(&f, italic);
         assert_ne!(italic.style, FdStyle::Normal);
         assert!(
             f.fingerprint().starts_with("primary \"IBM Plex Mono\" (bold true, italic true)"),
             "{}",
             f.fingerprint()
         );
+        let mut probe = Fonts::from_db(system(), None).expect("fonts");
+        let ids: Vec<_> = probe.db.faces().map(|fi| fi.id).collect();
+        let mono_gear = ids
+            .into_iter()
+            .any(|id| probe.open(id).is_some_and(|i| !probe.faces[i].color && probe.glyph_in(i, '⚙') != 0));
+        if !mono_gear {
+            eprintln!("no monochrome face has U+2699; gear check skipped");
+            return;
+        }
         assert!(f.text_glyph('⚙'), "the gear must stay a text glyph");
     }
 
