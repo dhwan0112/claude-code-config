@@ -11,7 +11,7 @@ pub const STUCK_DEP_ACTION: &str = "edit its after list or cancel";
 pub const PAUSED_ACTION: &str = "resume";
 pub const OPEN_FULL_ACTION: &str = "act on a waiting item to free a slot";
 pub const CANNOT_START_ACTION: &str = "edit its needs or base, or cancel";
-pub const APPROVE_ACTION: &str = "approve it: haetty orch approve qN";
+pub const APPROVE_ACTION: &str = "approve it: haetty orch show qN, then haetty orch approve qN --seen VERSION";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Decision {
@@ -155,6 +155,7 @@ mod tests {
             why: format!("why of q{n}"),
             approved: true,
             held: None,
+            version: 1,
         }
     }
 
@@ -556,8 +557,8 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                (Some(ItemId(2)), APPROVE, "approve it: haetty orch approve qN", "title of q2"),
-                (Some(ItemId(1)), APPROVE, "approve it: haetty orch approve qN", "title of q1"),
+                (Some(ItemId(2)), APPROVE, APPROVE_ACTION, "title of q2"),
+                (Some(ItemId(1)), APPROVE, APPROVE_ACTION, "title of q1"),
             ]
         );
     }

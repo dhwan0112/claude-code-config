@@ -264,6 +264,12 @@ fn items(r: &Rig) -> BTreeMap<String, Row> {
         .collect()
 }
 
+fn version(r: &Rig, id: &str) -> u64 {
+    let text = orch_ok(r, &["show", id, "--json"]);
+    let j = Json::parse(&text).unwrap_or_else(|e| panic!("orch show {id} --json: {e}: {text}"));
+    j.get("version").and_then(Json::num).unwrap_or_else(|| panic!("no version: {text}")) as u64
+}
+
 fn decisions(r: &Rig) -> Vec<(String, String)> {
     let text = orch_ok(r, &["decisions", "--json"]);
     let j = Json::parse(&text).unwrap_or_else(|e| panic!("orch decisions --json: {e}: {text}"));
@@ -452,13 +458,22 @@ fn ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answ
         args.extend_from_slice(flags);
         if id == "q7" {
             let (code, out, err) = llm(&r, &args);
-            assert_eq!((code, out.as_str()), (Some(0), "q7 (waits for the person: haetty orch approve q7)"), "{err}");
+            let hint = "q7 (waits for the person: haetty orch show q7, then haetty orch approve q7 --seen VERSION)";
+            assert_eq!((code, out.as_str()), (Some(0), hint), "{err}");
         } else {
             assert_eq!(orch_ok(&r, &args), id);
         }
     }
-    let (code, _, err) = llm(&r, &["approve", "q7"]);
+    let (code, _, err) = llm(&r, &["approve", "q7", "--seen", "1"]);
     assert_eq!(code, Some(1), "an LLM cannot approve its own item: {err}");
+    assert!(err.contains("grade plan may not approve"), "{err}");
+    let shown = version(&r, "q7");
+    assert_eq!(shown, 1);
+    let (code, out, err) = llm(&r, &["edit", "q7", "--priority", "-1"]);
+    assert_eq!(code, Some(0), "the LLM edits q7 after the person read it: {out}{err}");
+    let (code, out, err) = orch(&r, &["approve", "q7", "--seen", &shown.to_string()]);
+    assert_eq!((code, out.as_str()), (Some(1), ""), "{err}");
+    assert_eq!(err, "haetty orch: q7 changed after version 1: read it again with haetty orch show q7");
     assert!(orch_ok(&r, &["pause", "q8"]).starts_with("held q8"));
     assert_eq!(orch_ok(&r, &["skip", "q9"]), "skipped q9: skipped");
     let before = items(&r);
@@ -496,8 +511,10 @@ fn ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answ
         (done_but_g.iter().all(|i| rows[*i].status == "done") && rows["q4"].status == "blocked").then_some(())
     });
     assert!(decisions(&r).contains(&pair("q7", "approve")));
-    let approved = orch_ok(&r, &["approve", "q7"]);
-    assert!(approved.starts_with("approved q7: ready\ntitle    act-verified-g\n"), "{approved}");
+    let now = version(&r, "q7");
+    assert_eq!(now, 2);
+    let approved = orch_ok(&r, &["approve", "q7", "--seen", &now.to_string()]);
+    assert!(approved.starts_with("approved q7: ready\nversion  2\ntitle    act-verified-g\n"), "{approved}");
     waited("q7 to end after the approval", || (items(&r)["q7"].status == "done").then_some(()));
 
     let rows = items(&r);
@@ -525,6 +542,10 @@ fn ten_items_run_to_the_end_two_at_a_time_in_their_order_and_no_question_is_answ
     assert_eq!(count(&evs, "orch_start", "q9"), 0, "a skipped item never starts");
     check_starts(&evs, &[("q2", &["q1"]), ("q6", &["q2", "q5"]), ("q10", &["q9"])], 2);
     assert!(first(&evs, "orch_approved", "q7") < first(&evs, "orch_start", "q7"));
+    assert_eq!(count(&evs, "orch_approved", "q7"), 1, "the stale approve wrote nothing");
+    let ok = &evs[first(&evs, "orch_approved", "q7").unwrap()];
+    assert_eq!(ok.fields.get("version").map(String::as_str), Some("2"));
+    assert!(first(&evs, "orch_edited", "q7") < first(&evs, "orch_approved", "q7"));
     assert!(first(&evs, "orch_unheld", "q8") < first(&evs, "orch_start", "q8"));
     assert!(first(&evs, "orch_approved", "q7").is_some() && first(&evs, "orch_unheld", "q8").is_some());
     assert!(went_through(&evs, "q3", "asks") && went_through(&evs, "q5", "background"));

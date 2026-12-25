@@ -141,7 +141,8 @@ with a worktree, a branch and a worker session, made by the same code as `task n
 Each item also records `by` (who added it), `by_grade`, `status`, `added_ms`, `since_ms`, `attempts`, the start
 `token`, once started its `task`, `branch` and `host_used`, and `why` (a refusal's reason, or the cancel note)
 (`model.rs` `Item`). OQ1 adds `approved` (true when the person added it; false for an add below grade person until
-the person's `orch approve`) and `held` (the per-item pause of `orch pause qN`).
+the person's `orch approve`) and `held` (the per-item pause of `orch pause qN`). Waiting item 56 adds `version` (1
+at add, one more for every edit; `orch approve qN --seen V` approves version V only).
 
 ### 22.3.2 Statuses and what each holds
 
@@ -276,13 +277,13 @@ which refuses: `orch is off (config: orch = on)`, exit 2; `orch status` shows `o
 
 | Command | What it does (as built in OQ1) | Lowest grade |
 |---|---|---|
-| `haetty orch add --title T [--brief FILE] [--repo DIR] [--base B\|@qN] [--after q1,q2] [--needs NAME[:N]]... [--priority N] [--accept auto\|review] [--held] [--json]` | adds an item; prints `qN`, and for an item added below grade person `(waits for the person: haetty orch approve qN)`; with `--json` the whole item (§22.4.2). Repo default: the current folder's git top level, as `task new`; base default: the repository's current branch; `@qN` adds qN to `after`; brief default: empty, else the file's text is read at once and stored. A named `--host` is refused: `only local items in this stage`. `--held` is the worker's start mode, not a hold. An item added below grade person waits for `approve` | propose (`queue::check` refuses a propose add unless start = held and accept = review; the MCP adapter sets both) |
+| `haetty orch add --title T [--brief FILE] [--repo DIR] [--base B\|@qN] [--after q1,q2] [--needs NAME[:N]]... [--priority N] [--accept auto\|review] [--held] [--json]` | adds an item; prints `qN`, and for an item added below grade person `(waits for the person: haetty orch show qN, then haetty orch approve qN --seen VERSION)`; with `--json` the whole item (§22.4.2). Repo default: the current folder's git top level, as `task new`; base default: the repository's current branch; `@qN` adds qN to `after`; brief default: empty, else the file's text is read at once and stored. A named `--host` is refused: `only local items in this stage`. `--held` is the worker's start mode, not a hold. An item added below grade person waits for `approve` | propose (`queue::check` refuses a propose add unless start = held and accept = review; the MCP adapter sets both) |
 | `haetty orch list [--json]` | every item, one line each: id, status, title, `after`, `needs`, `(not approved)`, `(held by G)`, task, why; then the brake. No counts, leases or held-back reasons: `orch status` has the counts | observe |
-| `haetty orch show qN [--json]` | one item in full, with its stored brief text between `--- brief ---` lines | observe |
-| `haetty orch edit qN [the add flags]` | only while pending or ready; `--after ''` and `--needs none` clear, `--run` undoes `--held`. An edit takes back the approval of an item added below grade person; the person's own edit of such an approved item writes `approve` with it | plan (own items) |
+| `haetty orch show qN [--json]` | one item in full, with its `version` and its stored brief text between `--- brief ---` lines | observe |
+| `haetty orch edit qN [the add flags]` | only while pending or ready; `--after ''` and `--needs none` clear, `--run` undoes `--held`. An edit takes back the approval of an item added below grade person; the person's own edit of such an approved item writes `approve` with it, for the version the edit makes. Every edit adds 1 to the item's `version` | plan (own items) |
 | `haetty orch cancel qN` | cancelled; a started worker goes on, the person closes it | propose (own unstarted items) |
 | `haetty orch skip qN` | skipped (final): it will not run, or the queue stops waiting for its started worker, which goes on; dependents count it as done | plan (own items); person (any) |
-| `haetty orch approve qN` | lets an item added below grade person start; prints what was approved: title, repo, base, the brief's path, its size and its stored text. Bound to no version (waiting item 56) | person |
+| `haetty orch approve qN --seen V` | lets an item added below grade person start, as of version V, the one `show` printed; prints what was approved: the version, title, repo, base, the brief's path, its size and its stored text. Without `--seen`: exit 2. A V that is not the item's version (it was edited since): exit 1, `qN changed after version V: read it again with haetty orch show qN`, nothing written (waiting item 56) | person |
 | `haetty orch accept qN` | done, from blocked, needs_review, no_report or stopped | plan (own `auto` items); person for `review` |
 | `haetty orch requeue qN` | from stopped only: pending or ready again; `gave_up` instead once `attempts` reached `orch-max-attempts`. The only retry, and explicit | plan (own items) |
 | `haetty orch pause [qN] [--reason T]` | without an item the brake (default reason `paused`; the reason `stop` is refused here): no new start, running workers go on. With an item a per-item hold of a pending or ready item; for a started item it refuses: `q3 is running: haetty does not interrupt a worker; open its tab` | propose (the brake); plan (own items) |
@@ -311,13 +312,14 @@ Built in OQ1 (`orchcli::item_json`, `list_json`, `status_json`). `orch list --js
 at 10:00:41, as the person would have added it (paths shortened with `~`):
 
 ```json
-[{"id":"q1","title":"git strip","status":"starting","approved":true,"held":null,"after":[],"needs":[],
+[{"id":"q1","title":"git strip","status":"starting","approved":true,"version":1,"held":null,"after":[],"needs":[],
   "priority":0,"accept":"auto","start":"run","attempts":1,"task":"t12","branch":"task/t12-git-strip","why":"",
   "since_ms":1798160440000,"by":"person","grade":"person","repo":"~/projects/claude-code-config","base":"main",
   "brief":"~/briefs/git-strip.md","brief_text":"Strip the git screen to ...","host":"local","added_ms":1798160410000}]
 ```
 
-- The keys always come in this order. `held` is `null`, `"plan"` or `"person"`; `task` and `branch` are `null`
+- The keys always come in this order. `version` is 1 at add and one more for every edit; `held` is `null`, `"plan"`
+  or `"person"`; `task` and `branch` are `null`
   until started; `why` is empty when unused; `base` is a branch or `@qN`; `grade` is the adder's grade.
 - The list is a local CLI's output and holds titles and the brief text; events never do (§22.4.4).
 
@@ -345,8 +347,8 @@ event.
 
 ```json
 [{"item":"q2","what":"asks","since_ms":1798161900000,"action":"answer it in its tab","detail":"panel"},
- {"item":"q7","what":"approve","since_ms":1798161950000,"action":"approve it: haetty orch approve q7",
-  "detail":"tokens"}]
+ {"item":"q7","what":"approve","since_ms":1798161950000,
+  "action":"approve it: haetty orch show q7, then haetty orch approve q7 --seen VERSION","detail":"tokens"}]
 ```
 
 | `what` | `action` |
@@ -362,7 +364,7 @@ event.
 | `gave_up` | cancel, skip, or raise orch-max-attempts and requeue (OQ1; `detail`: the `why`) |
 | `stuck_dep` | edit its after list or cancel (`detail`: `after q3 (cancelled)`) |
 | `cannot_start` | edit its needs or base, or cancel (`detail`: an unknown resource, a need above capacity, or a base item that ended without a branch) |
-| `approve` | approve it: `haetty orch approve qN` (OQ1; an item added below grade person) |
+| `approve` | approve it: `haetty orch show qN, then haetty orch approve qN --seen VERSION` (OQ1; an item added below grade person; `VERSION` is a word to fill from `show`) |
 | `paused` | resume (a brake the person set, or any stop; `detail`: `by: reason`, the reason `stop` after `orch stop`) |
 | `open_full` | act on a waiting item to free a slot (`detail`: `6 of 6 open slots wait for you; 2 ready`) |
 
@@ -380,7 +382,7 @@ Kinds (`events::of`, one applied operation gives zero or more events):
 
 | Kind | Fields |
 |---|---|
-| `orch_added`, `orch_edited` | `after` (a count), `needs` (`heavy:1`), `priority`, `start`, `accept`; `orch_added` also `grade` (the adder's) |
+| `orch_added`, `orch_edited` | `after` (a count), `needs` (`heavy:1`), `priority`, `start`, `accept`; `orch_added` also `grade` (the adder's), `orch_edited` also `version` (after the edit; waiting item 56) |
 | `orch_status` | from, to (status words); for every item whose status changed, dependents included |
 | `orch_start` | `token`, `host`, `attempt` |
 | `orch_started` | `token`, `task` |
@@ -389,7 +391,8 @@ Kinds (`events::of`, one applied operation gives zero or more events):
 | `orch_resumed` | `grade` |
 | `orch_requeued` | `max_attempts`, `attempts` (before the requeue) (OQ1) |
 | `orch_held`, `orch_unheld` | `grade` (OQ1: `orch pause qN`, `orch resume qN`) |
-| `orch_cancelled`, `orch_accepted`, `orch_approved`, `orch_skipped` | – (`orch_approved` and `orch_skipped`: OQ1) |
+| `orch_approved` | `version` (the version approved; waiting item 56) (OQ1) |
+| `orch_cancelled`, `orch_accepted`, `orch_skipped` | – (`orch_skipped`: OQ1) |
 | `orch_lease` | `lease`, `resource`, `units`; the item column is the lease's item |
 | `orch_release` | `lease`; the item column is the lease's item |
 
@@ -441,7 +444,8 @@ named exception. The tool names contain none of the forbidden verbs.
 | person | any other command line (no `CLAUDECODE`), named `person` | everything a client may do; its items start by themselves, in order; approve; skip any item; `stop --close` | — |
 
 Why an LLM's items wait: the approval starts by themselves only the items the person registered ("제가 등록한 작업에
-한해", only for tasks I registered). `orch approve qN` (`Op::Approve`, the person only) sets the item's `approved`;
+한해", only for tasks I registered). `orch approve qN --seen V` (`Op::Approve`, the person only) sets the item's `approved` when V is still its
+`version`;
 `pick` holds a not-approved item back (`Why::NotApproved`) and `decide` lists it as `approve`. Why propose for MCP:
 it matches D1's held start (CONNECT.md:167) and the rule that an MCP client is "at most `Observe`" towards the daemon
 (design/02:281-285).
@@ -607,7 +611,8 @@ operations one by one and performs each start only after its `Starting` is durab
 
 ### 22.7.3 The store
 
-- `<state>/orch/queue.json` (a snapshot with `"format": 1`) and `<state>/orch/journal` (append-only, one operation per
+- `<state>/orch/queue.json` (a snapshot with `"format": 2`; format 1, before waiting item 56, is read with every
+  `version` 1) and `<state>/orch/journal` (append-only, one operation per
   line with its `seq`, one `write_all` and `sync_data` per line), under a writer lock `<state>/orch/lock`: an OS
   lock (`File::try_lock`), freed at once when its holder dies and never broken while it lives, with the holder's pid
   and ms in `lock.pid` (OQ0's review replaced the first design, a lock broken by age like `dispatchstate.rs`).
@@ -1000,6 +1005,9 @@ Not changed in that commit:
   goes with the merge.
 - design/14:547-549 ("Who may start a job"): Q3's follow-up, not in the approval's list.
 
+Changed after that commit: design/16:198, "items an LLM adds wait for the person's `haetty orch approve qN`", now
+names `haetty orch approve qN --seen V` (V from `haetty orch show qN`), with waiting item 56; the rule is the same.
+
 The existing tests of #168 keep passing: the host choice itself does not change.
 
 ## 22.12 Stages
@@ -1100,7 +1108,17 @@ binary, the 9 end-to-end tests three times in a row):
 
 Not built from §22.4 and §22.7: the `orch list` envelope with leases and held-back reasons (§22.4.2), the
 `orch_recovered` line (§22.4.4), the event-driven wake (§22.7.2), a second `step` after a refused start in the same
-look, binding `approve` to a version (waiting item 56), remote items (OQ4).
+look, remote items (OQ4).
+
+`approve --seen` (waiting item 56, built after the answer of 2026-12-25; the record: `docs/history/2026-12-25-orch.md`,
+"`approve --seen`"): `Item.version` is 1 at add and one more for every applied edit (a counter, which an LLM cannot
+make collide as it could a content hash); `Op::Approve` carries `seen`; the queue refuses a `seen` that is not the
+item's version, on write and on replay, without printing the current one; a client approve without `seen` is refused,
+while an older journal line without it still replays. `orch approve qN --seen V` (exit 2 without `--seen`, exit 1 when
+stale), the version in `show`, `approved_text`, the item JSON and the `orch_edited` and `orch_approved` lines; the
+hints name `show` first and say `VERSION` as a word. The snapshot is format 2 (format 1 is read with every version
+1), and a write compacts a missing or format-1 snapshot before it journals anything, so an earlier build, which
+reads only format 1, cannot write a snapshot without versions. A model operation change; no protocol change.
 
 ### 22.13.3 Candidates for a screen or a protocol change (not built)
 
@@ -1233,9 +1251,11 @@ run the runner. It starts only items the person added or approved, never answers
 - Recommended: keep it: the coordinating session can start the runner in its own tab, which the person sees.
 - Follows: no: `orch run` refuses under `CLAUDECODE` like `stop --close`, and only the person starts runners.
 
-**Q14. What `approve` approves** (waiting item 56; §22.4.1). **Answered 2026-12-25: bind it** (`--seen V`). Built: `approve` is bound to no version. The person
-sees what is approved (title, repo, base, the stored brief), and a later edit by the LLM takes the approval back; an
-edit between the person's `show` and `approve` is approved too.
+**Q14. What `approve` approves** (waiting item 56; §22.4.1). **Answered 2026-12-25: bind it** (`--seen V`). Built
+first (OQ1): `approve` bound to no version; the person saw what was approved (title, repo, base, the stored brief),
+a later edit by the LLM took the approval back, but an edit between the person's `show` and `approve` was approved
+too. **Built: `haetty orch approve qN --seen V`** (§22.13.2): V is the `version` `show` prints, 1 at add and one more
+per edit; a stale V is refused (exit 1) and the item does not start until the person approves its current version.
 - Recommended: bind it, `haetty orch approve qN --seen V`, where V is a version `show` prints; a model operation
   change, no protocol change.
 - Follows: yes: `Op::Approve` carries the version and the queue refuses a stale one. No: as built.

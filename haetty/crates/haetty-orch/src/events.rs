@@ -33,7 +33,13 @@ fn primary(before: &State, op: &Op, after: &State) -> Option<Event> {
         Op::Add { id, spec, grade, .. } => {
             spec_fields(Event::new("orch_added", Some(*id)), spec).with("grade", grade.word())
         }
-        Op::Edit { id, spec, .. } => spec_fields(Event::new("orch_edited", Some(*id)), spec),
+        Op::Edit { id, spec, .. } => {
+            let edited = spec_fields(Event::new("orch_edited", Some(*id)), spec);
+            match after.item(*id) {
+                Some(item) => edited.with("version", item.version),
+                None => edited,
+            }
+        }
         Op::Cancel { id, .. } => Event::new("orch_cancelled", Some(*id)),
         Op::Accept { id, .. } => Event::new("orch_accepted", Some(*id)),
         Op::Requeue { id, max_attempts, .. } => {
@@ -43,7 +49,13 @@ fn primary(before: &State, op: &Op, after: &State) -> Option<Event> {
                 None => requeued,
             }
         }
-        Op::Approve { id, .. } => Event::new("orch_approved", Some(*id)),
+        Op::Approve { id, seen, .. } => {
+            let approved = Event::new("orch_approved", Some(*id));
+            match seen.or_else(|| after.item(*id).map(|i| i.version)) {
+                Some(version) => approved.with("version", version),
+                None => approved,
+            }
+        }
         Op::Hold { id, grade, .. } => Event::new("orch_held", Some(*id)).with("grade", grade.word()),
         Op::Unhold { id, grade, .. } => Event::new("orch_unheld", Some(*id)).with("grade", grade.word()),
         Op::Skip { id, .. } => Event::new("orch_skipped", Some(*id)),
@@ -182,6 +194,7 @@ mod tests {
             why: "OKAPI_WHY".to_string(),
             approved: true,
             held: None,
+            version: 1,
         }
     }
 
@@ -303,13 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_reports_the_derived_spec_fields_only() {
+    fn an_edit_reports_the_derived_spec_fields_and_the_new_version_only() {
         let before = state(vec![item(1, Status::Done), item(2, Status::Ready)]);
         let mut edited = spec("edited");
         edited.after = vec![ItemId(1)];
         edited.priority = 4;
         let mut after = before.clone();
         after.item_mut(ItemId(2)).unwrap().spec = edited.clone();
+        after.item_mut(ItemId(2)).unwrap().version = 2;
         let op = Op::Edit { id: ItemId(2), spec: edited, at_ms: 9 };
         let events = of(&before, &op, &after);
         assert_eq!(kinds(&events), vec!["orch_edited"]);
@@ -317,6 +331,8 @@ mod tests {
         assert_eq!(events[0].field("after"), Some("1"));
         assert_eq!(events[0].field("priority"), Some("4"));
         assert_eq!(events[0].field("grade"), None);
+        assert_eq!(events[0].field("version"), Some("2"));
+        assert_eq!(line(&events[0]), "orch_edited\tq2\tafter=1\tneeds=\tpriority=4\tstart=run\taccept=auto\tversion=2");
     }
 
     #[test]
@@ -554,7 +570,7 @@ mod tests {
             Op::Observed { id: ItemId(1), status: Status::Done, at_ms: 2 },
             Op::Take { lease: 2, resource: "heavy".to_string(), units: 1, item: Some(ItemId(1)), pid: 9, at_ms: 2 },
             Op::Give { lease: 1, at_ms: 2 },
-            Op::Approve { id: ItemId(3), at_ms: 2 },
+            Op::Approve { id: ItemId(3), seen: Some(1), at_ms: 2 },
             Op::Hold { id: ItemId(3), grade: Grade::Plan, at_ms: 2 },
             Op::Unhold { id: ItemId(3), grade: Grade::Person, at_ms: 2 },
             Op::Skip { id: ItemId(6), at_ms: 2 },
@@ -595,12 +611,13 @@ mod tests {
     }
 
     #[test]
-    fn approve_hold_unhold_and_skip_report_ids_and_grades_only() {
+    fn approve_hold_unhold_and_skip_report_ids_grades_and_versions_only() {
         let before = state(vec![item(1, Status::Ready), item(2, Status::Pending)]);
         let mut held = before.clone();
         held.item_mut(ItemId(1)).unwrap().held = Some(Grade::Plan);
         let cases = [
-            (Op::Approve { id: ItemId(1), at_ms: 2 }, "orch_approved\tq1"),
+            (Op::Approve { id: ItemId(1), seen: Some(4), at_ms: 2 }, "orch_approved\tq1\tversion=4"),
+            (Op::Approve { id: ItemId(1), seen: None, at_ms: 2 }, "orch_approved\tq1\tversion=1"),
             (Op::Hold { id: ItemId(1), grade: Grade::Plan, at_ms: 2 }, "orch_held\tq1\tgrade=plan"),
             (Op::Unhold { id: ItemId(1), grade: Grade::Person, at_ms: 2 }, "orch_unheld\tq1\tgrade=person"),
         ];

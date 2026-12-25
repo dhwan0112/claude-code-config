@@ -79,7 +79,10 @@ command works while it is off (adding, listing, deciding), except `haetty orch r
 Any other command line acts as the person (grade person, named `person`). This is a cooperative separation like the
 daemon's roles, not a security boundary: a program that drops the variable is the person.
 - Items the person adds start by themselves, in order. Items an LLM adds wait for the person's `haetty orch approve
-  qN`, and stand in `orch decisions` as `approve` until then. An edit of such an item takes the approval back.
+  qN --seen V`, V the version `haetty orch show qN` printed, and stand in `orch decisions` as `approve` until then.
+  Every edit adds 1 to the version; an approve with an older version is refused (exit 1: `qN changed after version
+  V: read it again with haetty orch show qN`). An edit of an approved LLM item takes the approval back, and the
+  runner does not start it until the person approves the new version.
 - An LLM may add, edit, cancel, skip, requeue, pause and resume its own items, accept its own `auto` items, set the
   brake and lift one of grade plan or lower, `stop` without `--close`, hold leases and run the runner. Only the
   person approves, accepts a `review` item, lifts the person's brake or any stop, and uses `stop --close`.
@@ -88,8 +91,8 @@ daemon's roles, not a security boundary: a program that drops the variable is th
 |---|---|
 | `haetty orch add --title T [--brief FILE] [--repo DIR] [--base B\|@qN] [--after qN,qN] [--needs NAME[:N]]... [--priority N] [--accept auto\|review] [--held] [--json]` | adds an item, prints `qN`. Defaults: the repository is the current folder's git top level, the base its current branch, no brief. `@qN` is qN's task branch and puts qN in `--after`. The brief file (at most 64 KiB) is read now and its text stored: the worker gets that text, a later change to the file does nothing. `--held`: the worker starts held, only the person's click starts claude. `--host` other than `local` is refused (`only local items in this stage`) |
 | `haetty orch edit qN [the flags of add] [--run] [--json]` | changes a pending or ready item; `--after ''` and `--needs none` clear, `--run` undoes `--held` |
-| `haetty orch list [--json]`, `haetty orch show qN [--json]` | every item, one line each (status, title, after, needs, approval, hold, task, why) and the brake; one item in full with its stored brief |
-| `haetty orch approve qN` | the person's go for an LLM's item; prints what was approved: title, repo, base, the brief's path, size and text |
+| `haetty orch list [--json]`, `haetty orch show qN [--json]` | every item, one line each (status, title, after, needs, approval, hold, task, why) and the brake; one item in full with its version and stored brief |
+| `haetty orch approve qN --seen V` | the person's go for an LLM's item as of version V (from `show`); without `--seen`, exit 2; a stale V, exit 1 and nothing written. Prints what was approved: version, title, repo, base, the brief's path, size and text |
 | `haetty orch cancel qN`, `skip qN`, `accept qN`, `requeue qN` | cancelled; skipped (dependents go on as if it were done); done (from blocked, needs_review, no_report or a stopped status); ready again (from a stopped status only) |
 | `haetty orch pause [qN] [--reason T]`, `resume [qN]` | with an item: a hold of a pending or ready item, which does not start until resumed. Without: the brake, no new starts, running workers go on |
 | `haetty orch stop [--close]` | stop-all (below) |
@@ -133,12 +136,12 @@ again. A running item is never moved.
 
 **JSON** (one line each):
 - an item (`add`, `edit`, `show --json`; `list --json` is an array of them): `{"id","title","status","approved",
-  "held":null|"plan"|"person","after":["q1"],"needs":[{"resource","units"}],"priority","accept","start",
+  "version","held":null|"plan"|"person","after":["q1"],"needs":[{"resource","units"}],"priority","accept","start",
   "attempts","task":null|"t7","branch":null|"task/t7-…","why","since_ms","by","grade","repo","base","brief",
   "brief_text","host","added_ms"}`;
 - `decisions --json`: `[{"item":"q3"|null,"what","since_ms","action","detail"}]`; `what` is a status word, `approve`,
-  `stuck_dep`, `cannot_start`, `paused` or `open_full`; `action` says what to do (`approve it: haetty orch approve
-  q3`); `detail` is the title or the reason;
+  `stuck_dep`, `cannot_start`, `paused` or `open_full`; `action` says what to do (`approve it: haetty orch show
+  q3, then haetty orch approve q3 --seen VERSION`); `detail` is the title or the reason;
 - `status --json`: `{"orch":"on"|"off","limits":{"active","open","per_hour","max_attempts","start_grace_s",
   "resources":{"heavy":2}},"counts":{"ready":1,…},"brake":null|{"grade","by","reason","stop","at_ms"},
   "runner":PID|null,"runner_runs":true|false}`.

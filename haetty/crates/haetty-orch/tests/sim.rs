@@ -621,16 +621,16 @@ impl Sim {
             self.act(act);
         }
         let (now, me) = (self.now(), Actor::person());
-        let approvals: Vec<ItemId> = self
+        let approvals: Vec<(ItemId, u64)> = self
             .state
             .items
             .iter()
             .filter(|i| !i.approved && !i.status.is_final())
             .filter(|i| self.world.plan(i.id).approve_at.is_some_and(|t| t <= self.tick))
-            .map(|i| i.id)
+            .map(|i| (i.id, i.version))
             .collect();
-        for id in approvals {
-            self.client(&me, &Op::Approve { id, at_ms: now });
+        for (id, version) in approvals {
+            self.client(&me, &Op::Approve { id, seen: Some(version), at_ms: now });
         }
         if let Some((from, to)) = self.pause {
             if self.tick == from {
@@ -1202,7 +1202,7 @@ fn an_item_the_llm_added_waits_for_the_persons_approval_and_is_listed_until_then
     sim.run_out();
     sim.finish();
     assert!(sim.outcome().iter().all(|(_, s)| *s == Status::Done));
-    assert!(event_lines(&sim).iter().any(|l| l == "orch_approved\tq2"));
+    assert!(event_lines(&sim).iter().any(|l| l == "orch_approved\tq2\tversion=1"));
     sim.clean();
 }
 

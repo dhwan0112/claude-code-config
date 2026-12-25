@@ -99,6 +99,7 @@ mod tests {
             why: String::new(),
             approved: true,
             held: None,
+            version: 1,
         }
     }
 
