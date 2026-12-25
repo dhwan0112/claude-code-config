@@ -61,5 +61,37 @@ commit $'# Changelog\n\n## 1.2.3 (2026-01-01)\n\n- A change.\n' c11
 release "after the fixes, a section without the line is refused again" refuse hide
 commit "$(printf '# Changelog\n\n## 1.2.3 (2026-01-01)\n\n**Windows: verified:** the gate.\n\n## 1.2.2\n\n'; for i in $(seq 1 6000); do echo "- an older line $i of an older section, long enough to fill a pipe"; done)"$'\n' c12
 release "a section with 300 KiB of older sections after it" go hide
+G=$HAETTY_RUN/link
+mkdir -p "$G/bin" "$G/mingw/lib"
+: > "$G/mingw/lib/libkernel32.a"; : > "$G/mingw/lib/libmsvcrt.a"
+cat > "$G/bin/cargo" <<EOF
+#!/bin/sh
+printf '%s|%s|%s\n' "\$CARGO_TARGET_DIR" "\$RUSTFLAGS" "\$*" >> "$G/build.log"
+EOF
+cat > "$G/bin/x86_64-w64-mingw32-gcc" <<EOF
+#!/bin/sh
+[ -z "\$FAKE_NO_MINGW" ] && [ "\$1" = -print-file-name=libkernel32.a ] && echo "$G/mingw/lib/libkernel32.a"
+EOF
+chmod +x "$G/bin/cargo" "$G/bin/x86_64-w64-mingw32-gcc"
+linked() {
+  local desc=$1 t=${2:-$R/haetty/target/release-build} m win lin
+  c=$((c + 1)); m=$t/x86_64-pc-windows-gnu/mingw-lib
+  rm -f "$G/build.log"; mkdir -p "$m"; : > "$m/libstale.a"
+  (cd "$R" && env -u HAETTY_TEST_TMP -u HAETTY_RUN TMPDIR="$HAETTY_RUN/tmp" PATH="$G/bin:/usr/bin:/bin" HOME="$HAETTY_RUN" \
+    ${2:+HAETTY_RELEASE_TARGET=$2} bash haetty/tools/release.sh HEAD --out "$HAETTY_RUN/out$c") > "$HAETTY_RUN/out.txt" 2>&1
+  win=$(grep -- '--target x86_64-pc-windows-gnu' "$G/build.log" 2> /dev/null)
+  lin=$(grep -- '--target x86_64-unknown-linux-gnu' "$G/build.log" 2> /dev/null)
+  ok "$([ "${win%%|*}" = "$t" ] && grep -qF -- "-Clink-arg=-L$m" <<< "$win" && echo 1 || echo 0)" "the Windows link searches the MinGW libraries in the target folder first: $desc"
+  ok "$([ -n "$lin" ] && ! grep -q mingw-lib <<< "$lin" && echo 1 || echo 0)" "the Linux build has no MinGW folder: $desc"
+  ok "$([ "$(readlink "$m/libkernel32.a")" = "$G/mingw/lib/libkernel32.a" ] && [ -L "$m/libmsvcrt.a" ] && [ ! -e "$m/libstale.a" ] && echo 1 || echo 0)" "the folder links each MinGW library and nothing older: $desc"
+  ok "$(printf '%s\n%s\n' "$t/x86_64-pc-windows-gnu/dist/deps/rustcAAAAAA/a.dll_imports.lib" "$m/libkernel32.a" | LC_ALL=C sort -C && echo 1 || echo 0)" "rustc's import libraries sort before the MinGW ones whatever the target folder: $desc"
+}
+linked "the default target folder"
+linked "another target folder (HAETTY_RELEASE_TARGET)" "$HAETTY_RUN/zz/var/release-build"
+c=$((c + 1)); rm -f "$G/build.log"
+(cd "$R" && env -u HAETTY_TEST_TMP -u HAETTY_RUN FAKE_NO_MINGW=1 TMPDIR="$HAETTY_RUN/tmp" PATH="$G/bin:/usr/bin:/bin" HOME="$HAETTY_RUN" \
+  bash haetty/tools/release.sh HEAD --out "$HAETTY_RUN/out$c") > "$HAETTY_RUN/out.txt" 2>&1
+rc=$?
+ok "$([ $rc = 1 ] && grep -q 'names no libkernel32.a' "$HAETTY_RUN/out.txt" && ! grep -q -- '--target x86_64-pc-windows-gnu' "$G/build.log" && echo 1 || echo 0)" "no MinGW libraries: refused before the Windows build"
 echo "TOTAL release: $pass passed, $fail failed"
 [ "$fail" = 0 ]

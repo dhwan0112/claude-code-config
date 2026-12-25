@@ -37,10 +37,20 @@ trap 'git -C "$REPO" worktree remove --force "$WT/src" > /dev/null 2>&1 || true;
 git -C "$REPO" worktree add --detach --quiet "$WT/src" "$COMMIT"
 SRC=$WT/src/haetty
 TARGET_DIR=${HAETTY_RELEASE_TARGET:-$PROJECT/target/release-build}
+mingw_libs() {
+  local k
+  MINGW_LIBS=$TARGET_DIR/x86_64-pc-windows-gnu/mingw-lib
+  k=$(x86_64-w64-mingw32-gcc -print-file-name=libkernel32.a 2> /dev/null) || k=
+  case "$k" in /*) [ -f "$k" ] ;; *) false ;; esac || die "x86_64-w64-mingw32-gcc names no libkernel32.a: no MinGW import libraries to link"
+  rm -rf "$MINGW_LIBS"; mkdir -p "$MINGW_LIBS"
+  ln -s "$(dirname "$k")"/lib*.a "$MINGW_LIBS/"
+}
 for triple in x86_64-unknown-linux-gnu x86_64-pc-windows-gnu; do
   echo "building $triple"
+  flags="--remap-path-prefix=$WT/src=/src --remap-path-prefix=$HOME=/home"
+  if [ "$triple" = x86_64-pc-windows-gnu ]; then mingw_libs; flags="$flags -Clink-arg=-L$MINGW_LIBS"; fi
   ( cd "$SRC" && HAETTY_BUILD_COMMIT=$COMMIT SOURCE_DATE_EPOCH=$EPOCH CARGO_TARGET_DIR=$TARGET_DIR \
-      RUSTFLAGS="--remap-path-prefix=$WT/src=/src --remap-path-prefix=$HOME=/home" \
+      RUSTFLAGS="$flags" \
       nice -n 5 cargo build --locked --profile dist --target "$triple" -p haetty-gui -p haetty-headless --bin haetty --bin haetty-headless )
 done
 LIN=$TARGET_DIR/x86_64-unknown-linux-gnu/dist WIN=$TARGET_DIR/x86_64-pc-windows-gnu/dist

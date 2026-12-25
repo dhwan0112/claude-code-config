@@ -224,7 +224,10 @@ candidate and run its check ("Dev → stable" above).
    a day (or at once with Check now).
 
 A dry run without a tag (`tools/release.sh <commit> --out DIR`) builds and packs only: no signature, no upload.
-The same commit gives the same archive bytes (`gzip -n`, fixed owners and times; checked in PU's record).
+The same commit gives the same archive bytes (`gzip -n`, fixed owners and times; checked in PU's record), from any
+checkout or target folder, while that target folder keeps its libghostty `zig-cache`: Zig does not always compile
+libghostty to the same objects, so a candidate checked in a fresh worktree can differ from the release
+(`history/2026-12-25-winrepro.md`; waiting item 37).
 
 ## Rollback
 
