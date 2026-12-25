@@ -159,9 +159,9 @@ pub fn read(t: &Target) -> Content {
     }
 }
 
-pub fn commit_at(content: Option<&Content>, y: usize) -> Option<&Path> {
+pub fn commit_at(content: Option<&Content>, y: usize) -> Option<(&Path, &str)> {
     match content {
-        Some(Content::Commits { top, rows }) if y < rows.len() => Some(top.as_path()),
+        Some(Content::Commits { top, rows }) => rows.get(y).map(|c| (top.as_path(), c.id.as_str())),
         _ => None,
     }
 }
@@ -445,11 +445,11 @@ mod tests {
     }
 
     #[test]
-    fn a_click_finds_the_repository_only_on_a_commit_row() {
+    fn a_click_finds_the_repository_and_the_commit_only_on_a_commit_row() {
         let rows = vec![commit("a", &[], "x", ""), commit("b", &[], "y", "")];
         let c = Content::Commits { top: "/w".into(), rows };
-        assert_eq!(commit_at(Some(&c), 0), Some(Path::new("/w")));
-        assert_eq!(commit_at(Some(&c), 1), Some(Path::new("/w")));
+        assert_eq!(commit_at(Some(&c), 0), Some((Path::new("/w"), "a")));
+        assert_eq!(commit_at(Some(&c), 1), Some((Path::new("/w"), "b")));
         assert_eq!(commit_at(Some(&c), 2), None);
         assert_eq!(commit_at(Some(&Content::NotRepo), 0), None);
         assert_eq!(commit_at(None, 0), None);
