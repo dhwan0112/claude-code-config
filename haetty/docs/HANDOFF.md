@@ -31,9 +31,10 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next:** the person's order. G1, GF and G2 done 2026-12-24
-  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32, 33, 34, 36, 37–42.
-- **FP** (Plex font; `haetty/fp`, local): ready; merges after MV1, 0.12.2's candidate, TV1, G3, for 0.13.0. Then
-  branches re-record their frames [font-only](history/2026-12-25-fp.md#re-recording-on-other-branches).
+  ([G1](history/2026-12-24-g1.md), [GF](history/2026-12-24-gf.md), [G2](history/2026-12-24-g2.md)); G3–G5 wait for item 32. Now PV ([STAGES](STAGES.md) "PV"): TV0 done, MV1, TV1, TV2, MW1; then G3. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 32, 33, 34, 36, 37–43.
+- **FP** (Plex font; `haetty/fp`, local): ready, on `c8dbc43`, all 76 Linux frames re-recorded (`22c221b`); merges
+  after MV1, 0.12.2's candidate, TV1, G3, for 0.13.0. Then branches re-record their frames by its
+  [procedure](history/2026-12-25-fp.md#re-recording-on-other-branches) (font-only, the person's approval of 2026-12-25).
 - **Done:** every stage up to TS, then D29, B29, TM (protocol 29), REL10 (0.10.0), NC (no comments in code), D1, FC
   (C open), F (timing tests); each has its record in [history/](history/).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and

@@ -14,12 +14,15 @@ the Git screen are in; whether that exception also covers this change is waiting
   as ● ○ ≡ ★ ※ ①, CJK punctuation and fullwidth forms. The fallback list of before follows it.
 - A written `font-family` is used as written and tried first, as before. Its Hangul and missing symbols now also come
   from IBM Plex Sans KR when that is installed.
-- Plex Mono's line is taller than DejaVu Sans Mono's, so the same rows and columns make a taller window (the measured
-  cell sizes are in the record).
+- Plex Mono's line is taller than DejaVu Sans Mono's, so the same rows and columns make a taller window: at the 11 pt
+  default a cell is 9×19 px instead of 9×17, at 13 pt 10×23 instead of 10×20; the width is unchanged.
+- Some symbols look different. Those Plex Mono lacks come from other faces: ○ and □ are fainter, ▸ ▾ ● ⚙ smaller and
+  ◌ close to ○. ✓ is now Plex Mono's own, trimmed at its right edge. Whether any needs a fix is waiting item 43.
 - Nothing is bundled: Plex comes from your system (Debian/Ubuntu `fonts-ibm-plex` has Plex Mono but not Plex Sans KR).
   A machine with neither face looks exactly as before.
-- Linux reference frames re-recorded in Plex (the person approved, 2026-12-25, a re-record where only the font changes
-  a frame). Windows: unchanged where Plex is not installed (the Windows PC is not yet checked).
+- Linux reference frames re-recorded in Plex, all 76, none left out (the person approved, 2026-12-25, a re-record
+  where only the font changes a frame; no scene's text, layout or colours changed). Windows: unchanged where Plex is
+  not installed (the Windows PC is not yet checked).
 
 **Fixed: bold Hangul from a fallback font stays inside its row.** Synthetic bold could draw it one pixel above the
 cell; such glyphs are now drawn slightly smaller where needed.

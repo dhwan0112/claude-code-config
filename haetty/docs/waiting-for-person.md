@@ -174,8 +174,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
 37. **FP's version: 0.13.0 by the rule, or a 0.12.x** (2026-12-25, stage FP, record `history/2026-12-25-fp.md`;
-   numbers 37–42 are this branch's, 35–40 before its rebase onto `main` `c8dbc43`, whose highest is REL122's 36; they
-   may be renumbered on merge, as unmerged branches hold other items 35 to 41).
+   numbers 37–43 are this branch's, 37–42 were 35–40 before its rebase onto `main` `c8dbc43`, whose highest is
+   REL122's 36; they may be renumbered on merge, as unmerged branches hold other items 35 to 41).
    - Needed: which release carries IBM Plex as the default font. SELF-HOSTING's rule makes "a changed default that
      changes what the person sees" a minor, so 0.13.0 (applied: FP's CHANGELOG section is "After 0.12.2, for 0.13.0
      (unreleased)"). The 0.12.2 section of the CHANGELOG records your "그 전은 마이너로" as releasing finished work as
@@ -221,3 +221,26 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      expected.
    - Follows: keep: nothing changes. A system-wide install (yours to do; sessions do not install fonts): the same
      fingerprint for every run on kramers. A required-fonts switch for the reftest: a small later stage.
+43. **FP: font-caused details in the re-recorded frames** (2026-12-25, stage FP, record `history/2026-12-25-fp.md`).
+   - Needed: whether any of these is unacceptable. All 76 Linux frames were re-recorded in Plex (`22c221b`) under your
+     approval; none of these changes text, layout or colour, each comes from the font. Pictures, before (DejaVu Sans
+     Mono) on the left, after (IBM Plex) on the right:
+     - ✓ is Plex Mono's own, trimmed about 1 px at its right edge, and looks like a "V" (all 16 ✓ cells):
+       `docs/look/fp-claude-sidebar.png`.
+     - The git graph's ○ sits lower and no longer meets its connector line (git-list, git-log, git-narrow):
+       `docs/look/fp-git-list.png`.
+     - ◌ in fleet-folded looks almost like ○: `docs/look/fp-circles-zoom.png` (◌ before, ○ before, ◌ after, ○ after,
+       16 times enlarged).
+     - ○ is fainter: `docs/look/fp-git-list.png`, `docs/look/fp-circles-zoom.png`. □, the window button of the
+       integrated title bar, is fainter and narrower (integrated-tabs, integrated-title; not among the pictures).
+     - ● and ⚙ are smaller: `docs/look/fp-claude-sidebar.png`. ▸ and ▾ too (fleet-list, remote-tab-sidebar,
+       sessions-overlay; not among the pictures).
+     - Hangul is larger and neighbouring syllables nearly touch; none is clipped: `docs/look/fp-hangul-preedit.png`,
+       `docs/look/fp-hangul-preedit-zoom.png`, `docs/look/fp-inline-diff-hangul.png`, `docs/look/fp-selection.png`.
+     - Plain text in Plex, for the whole look: `docs/look/fp-settings.png`,
+       `docs/look/fp-diff-syntax-haetty-classic.png`.
+   - Recommended: accept them, as what the Plex family draws (Q14). The one that can change a meaning is ◌ next to ○
+     in fleet: if the two must stay apart there, fix that one.
+   - Follows: all acceptable: nothing changes. One is not: a later fix stage for it, for example drawing ○ ◌ □ ✓ by
+     code as box drawing is drawn, or item 38's (b) (the symbols from the fonts of before), then the frames it touches
+     are re-recorded again under the same font-only checks.
