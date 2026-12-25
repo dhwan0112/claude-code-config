@@ -544,8 +544,8 @@ The in-app update end to end (stage PU, `DESIGN.md §2.4`, `§3.17`), in an isol
 bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh
 ```
 
-Several windows that come back as they were (stage MW1, `design/20 §20.5`). Not executable and not in `run-all.sh`
-yet (waiting item 42). One GUI process per window; every process (the restorer's, a moved tab's, a joined one) is
+Several windows that come back as they were (stage MW1, `design/20 §20.5`); `run-all.sh` runs it after `panes.sh`.
+One GUI process per window; every process (the restorer's, a moved tab's, a joined one) is
 found through `xdotool search` / `getwindowpid` and the pid column of `tabs/last/windows.tsv`, kept only when
 `/proc/PID/exe` is this build and the process is not the daemon, and stopped by that PID (a zombie of a GUI parent
 counts as gone). Checks read files (`tabs/last.tsv`, `tabs/last/wN.tsv`, `tabs/last/windows.tsv`, `previous.tsv`,
