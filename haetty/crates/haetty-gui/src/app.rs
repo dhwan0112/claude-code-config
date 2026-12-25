@@ -93,6 +93,10 @@ fn close_asks_again(running: bool, remote: bool) -> bool {
     running && !remote
 }
 
+fn lays_out_after_close(shutting_down: bool) -> bool {
+    !shutting_down
+}
+
 fn detached_hint(host: &str) -> String {
     format!("detached · still runs on {host}")
 }
@@ -1544,8 +1548,11 @@ impl Win {
             self.save_last();
             return;
         }
+        if !lays_out_after_close(self.shutting_down) {
+            return;
+        }
         self.after_removal(i);
-        if let (Some(host), false) = (far, self.shutting_down) {
+        if let Some(host) = far {
             self.show_hint(detached_hint(crate::hosts::short(&host)));
         }
     }
@@ -3928,6 +3935,13 @@ mod tests {
         assert!(close_ends_session(false));
         assert!(!close_ends_session(true));
         assert_eq!(detached_hint("pauli"), "detached · still runs on pauli");
+    }
+
+    #[test]
+    fn a_window_close_lays_out_no_tab_between_the_detaches() {
+        use super::lays_out_after_close;
+        assert!(lays_out_after_close(false));
+        assert!(!lays_out_after_close(true));
     }
 
     #[test]

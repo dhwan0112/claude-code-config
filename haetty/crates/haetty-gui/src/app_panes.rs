@@ -682,6 +682,17 @@ mod tests {
     }
 
     #[test]
+    fn closing_the_second_tab_of_one_pane_gives_the_other_the_tab_row() {
+        let f = frame(120, 30);
+        let mut p = Panes::default();
+        p.add(1);
+        p.add(2);
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(29));
+        assert!(p.remove(2));
+        assert_eq!(grid_with(&geo_with(&p, f), f, 0, false).map(|g| g.rows), Some(30));
+    }
+
+    #[test]
     fn a_tab_of_the_folded_away_pane_starts_at_the_size_it_gets_when_shown() {
         let f = frame(150, 30);
         let rows = [(placeholder(0), 0, false), (placeholder(1), 1, true)];
