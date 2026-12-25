@@ -768,6 +768,12 @@ HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ign
 - `update_hosts_dumps`: `docs/look/p6-*.png` (stage P6), the Hosts screen wide and narrow, and an SSH tab whose connection dropped, in the three themes.
 - `update_lessons_dumps`: `docs/look/pl-*.png` (stage PL), the correction mark, the Lessons section and a summary line, the note line and the Lessons overlay, wide and narrow, in the three themes; with PT's message marks (the tab's `✉`, the sidebar's `messages` line).
 - Sample builders: `hosts_ts_sample` (a machine in both sources, one from the config, one offline device), `connections_sample` (servers in three scopes, counts, two hook events), `sessions_sample`, `sessions_hosts_sample` (stage R4, design/14 §14.7: a host with an open link and one whose last list is shown `as of` its time), and the tab builders `remote_tab_parts`, `remote_tab_marked`, `remote_sidebar_parts` (stage R3), `ssh_tab_parts`, `ssh_status_parts`.
+- `dump_scene_grids` (ignored, stage FP) writes each scene's inputs as text, without loading fonts, so two checkouts can show that re-recorded frames changed only through fonts: same grids, other frames. It writes `<name>.grid` for every entry of `scenes()`: line 1 `cols rows`, then each row's text (`Snapshot::row_text`: spacer cells left out, trailing blanks trimmed), then the scene's `Snapshot` (`{:#?}`, every cell with its colours, flags, width and link, the cursor and the modes), its `Preedit` and its hover link. `inputs.txt` beside them holds what every scene shares: the theme, `Look`, `padding()`, focus, `PX`, `NOW_MS` and `PANEL_COLS`. The directory is `HAETTY_GRID_DIR`, else `reftest-grids` in the test run's directory. Compare two dumps with `diff -r`:
+
+```text
+HAETTY_GRID_DIR=/tmp/grids-a cargo test -p haetty-gui dump_scene_grids -- --ignored
+```
+
 - The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
 
 ### `crates/haetty-gui/src/relay.rs`

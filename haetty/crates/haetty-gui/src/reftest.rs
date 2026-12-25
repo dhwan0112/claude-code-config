@@ -1382,8 +1382,12 @@ fn idle_screen_is_grey_and_diff_colours_show_only_while_the_overlay_is_open() {
     }
 }
 
+fn padding() -> PaddingStyle {
+    PaddingStyle { min: (10, 6), balance: false, ..Default::default() }
+}
+
 fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hover_link: Option<&str>) -> Canvas {
-    let pad = PaddingStyle { min: (10, 6), balance: false, ..Default::default() };
+    let pad = padding();
     let layout = Layout { cell: painter.cell_metrics(), padding: pad.min, balance: pad.balance };
     let (w, h) = layout.window_size(snap.cols, snap.rows);
     let mut cv = Canvas::new(w, h);
@@ -1499,6 +1503,39 @@ fn reference_frames() {
         }
     }
     assert!(failures.is_empty(), "reference frames differ:\n{}", failures.join("\n"));
+}
+
+fn grid(snap: &Snapshot, preedit: Option<&Preedit>, hover: Option<&str>) -> String {
+    let mut s = format!("{} {}\n", snap.cols, snap.rows);
+    for y in 0..snap.rows {
+        s.push_str(&snap.row_text(y));
+        s.push('\n');
+    }
+    s.push_str(&format!("{snap:#?}\n{preedit:?}\n{hover:?}\n"));
+    s
+}
+
+fn fixed_inputs() -> String {
+    let t = theme();
+    let (look, pad) = (Look::of(&t), padding());
+    format!("{t:#?}\n{look:?}\n{pad:?}\nfocused true\npx {PX}\nnow_ms {NOW_MS}\npanel_cols {PANEL_COLS}\n")
+}
+
+#[test]
+#[ignore]
+fn dump_scene_grids() {
+    let dir = match haetty_proto::product::env_os("GRID_DIR").filter(|v| !v.is_empty()) {
+        Some(d) => PathBuf::from(d),
+        None => haetty_testkit::run_dir("reftest-grids"),
+    };
+    std::fs::create_dir_all(&dir).expect("create grid dir");
+    write(&dir.join("inputs.txt"), fixed_inputs().as_bytes());
+    let mut n = 0;
+    for (name, snap, preedit, hover) in scenes() {
+        write(&dir.join(format!("{name}.grid")), grid(&snap, preedit.as_ref(), hover).as_bytes());
+        n += 1;
+    }
+    println!("reftest: {n} grids in {}", dir.display());
 }
 
 #[test]
