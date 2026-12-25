@@ -292,6 +292,7 @@ pub enum PaletteMode {
     },
     Tasks(Vec<(String, String)>),
     Agents(Vec<(String, String)>),
+    Views(Vec<(String, String)>),
     MessageHosts(Vec<(String, String)>, bool),
     Dispatch(Vec<(String, String)>),
     Note {
@@ -322,6 +323,7 @@ pub enum Pick {
     Answer(String, String),
     Task(usize),
     Agent(usize),
+    View(usize),
     MessageHost(usize, bool),
     Dispatch(usize),
     Note(String, String, bool),
@@ -391,6 +393,10 @@ impl Palette {
 
     pub fn answer(session: String, question: String) -> Palette {
         Palette { query: String::new(), selected: 0, mode: PaletteMode::Answer { session, question } }
+    }
+
+    pub fn views(items: Vec<(String, String)>) -> Palette {
+        Palette { query: String::new(), selected: 0, mode: PaletteMode::Views(items) }
     }
 
     pub fn agents(items: Vec<(String, String)>) -> Palette {
@@ -474,6 +480,7 @@ impl Palette {
         let (PaletteMode::Closed(items)
         | PaletteMode::Tasks(items)
         | PaletteMode::Agents(items)
+        | PaletteMode::Views(items)
         | PaletteMode::MessageHosts(items, _)
         | PaletteMode::Dispatch(items)) = &self.mode
         else {
@@ -490,6 +497,7 @@ impl Palette {
             PaletteMode::Closed(_) => self.closed_matches().get(self.selected).copied().map(Pick::Closed),
             PaletteMode::Tasks(_) => self.closed_matches().get(self.selected).copied().map(Pick::Task),
             PaletteMode::Agents(_) => self.closed_matches().get(self.selected).copied().map(Pick::Agent),
+            PaletteMode::Views(_) => self.closed_matches().get(self.selected).copied().map(Pick::View),
             PaletteMode::MessageHosts(_, stop) => {
                 self.closed_matches().get(self.selected).copied().map(|i| Pick::MessageHost(i, *stop))
             }
@@ -524,6 +532,7 @@ impl Palette {
             PaletteMode::Closed(_)
             | PaletteMode::Tasks(_)
             | PaletteMode::Agents(_)
+            | PaletteMode::Views(_)
             | PaletteMode::MessageHosts(..)
             | PaletteMode::Dispatch(_) => self.closed_matches().len(),
             PaletteMode::HostTask { host: None, .. } => self.host_matches().len(),
@@ -562,6 +571,7 @@ impl Palette {
             PaletteMode::Closed(list)
             | PaletteMode::Tasks(list)
             | PaletteMode::Agents(list)
+            | PaletteMode::Views(list)
             | PaletteMode::MessageHosts(list, _)
             | PaletteMode::Dispatch(list) => {
                 let m = self.closed_matches();
@@ -569,6 +579,7 @@ impl Palette {
                     let none = match self.mode {
                         PaletteMode::Closed(_) => "No closed tabs.",
                         PaletteMode::Agents(_) => "No agents in any tab.",
+                        PaletteMode::Views(_) => "No panel view is shown.",
                         PaletteMode::MessageHosts(..) => "No machine has messages switched on (ssh-host.NAME.messages).",
                         PaletteMode::Dispatch(_) => "No host has a \"not now\" mark.",
                         _ => "No tasks.",
@@ -634,6 +645,7 @@ impl Palette {
             PaletteMode::Closed(_) => "Reopen: ",
             PaletteMode::Tasks(_) => "Remove worktree: ",
             PaletteMode::Agents(_) => "Go to agent: ",
+            PaletteMode::Views(_) => "Panel view: ",
             PaletteMode::MessageHosts(_, true) => "Stop messages from: ",
             PaletteMode::MessageHosts(_, false) => "Receive messages from: ",
             PaletteMode::Dispatch(_) => "Dispatch again to: ",

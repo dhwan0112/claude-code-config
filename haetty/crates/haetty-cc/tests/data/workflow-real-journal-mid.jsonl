@@ -1,0 +1,6 @@
+{"type": "launched"}
+{"type": "started", "key": "v2:0000000000000000000000000000000000000000000000000000000000000001", "agentId": "a0000000000000001", "label": "research:one", "phase": "Research"}
+{"type": "started", "key": "v2:0000000000000000000000000000000000000000000000000000000000000002", "agentId": "a0000000000000002", "label": "research:two", "phase": "Research"}
+{"type": "result", "key": "v2:0000000000000000000000000000000000000000000000000000000000000001", "agentId": "a0000000000000001", "result": {"text": "removed"}, "remoteControlDeviceReport": false, "toolsUsed": ["Bash"], "sessionId": "00000000-0000-4000-8000-000000000001"}
+{"type": "result", "key": "v2:0000000000000000000000000000000000000000000000000000000000000002", "agentId": "a0000000000000002", "result": "removed", "remoteControlDeviceReport": false, "toolsUsed": ["Read"], "sessionId": "00000000-0000-4000-8000-000000000001"}
+{"type": "started", "key": "v2:0000000000000000000000000000000000000000000000000000000000000003", "agentId": "a0000000000000003", "label": "build", "phase": "Build"}

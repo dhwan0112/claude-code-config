@@ -557,6 +557,62 @@ content changed; `strip_draw` builds the `ui::StripDraw` for `recompose`; `strip
 button's press in the strip is swallowed together with its release). A change of `git-strip` in the settings calls
 `relayout` from `apply_config`.
 
+### `crates/haetty-gui/src/app_panel.rs`
+
+The window's side of the sidebar panel (stage LY2; design 21 §21.5). `Win.panel` is a `PanelState`: the view `Registry`
+read from the person's config file (`load_registry`, again on every `apply_config`), the person's `panelview::Panel`
+(view, height, fold; loaded from and saved to the `ui` file as `sidebar-panel-view`, `-rows` and `-fold`, written only
+where they differ from the defaults), one `TabPanel` per tab (its `TabFold`, its `paneltail::Tail`, the signature of the
+last read, the last `Snap`) and the drag of the split row. `panel_on()` is `sidebar-panel = on` and a docked sidebar.
+`panel_decide` (first thing in `recompose`) makes the tab's first-frame fold decision once (`PanelState::decide`): a tab
+whose Claude Code state names a local transcript waits for its first read, counting as folded meanwhile; every other tab
+(a shell tab, a remote tab, no transcript yet) decides at once from what its view has (a remote tab is not empty: it
+shows `remote: not shown`). Nothing else decides: data that arrives later only changes the folded title's count.
+`sidebar_with_panel` is called by `sidebar_rows`: it splits the sidebar's rows with `panel_split` (the top gets
+`h - n - 1` rows, then the split row, then the panel's `n` rows), draws the top with `sidebar::draw`, the panel with
+`paneldraw::rows`, joins them with `paneldraw::assemble`, and with the sidebar focused (and only then) works out the one
+selection over the top's hits followed by the panel's, draws the mirrored mark (a selected agent: its steps in the
+strong grey; a selected step: its agent's row in the Agents section) and, while the split row is dragged, the outline
+row. `panel_follow(force)` reads: from `panel_follow(false)` when the active tab's `ClaudeInfo` changes (its
+`updated_ms`, `turns` or `busy`), `panel_follow(true)` on a tab switch, a tab closing, window focus, a config reload and
+every change the person makes to the panel; it never runs on a timer. A read takes the tab's `Tail` to a thread
+(`haetty-panel-read`), which reads at most `READ_CAP` new bytes (and the journal while the Workflow view is open and the
+run has not ended) and sends `UserEvent::Panel(PanelRead)`; `panel_got` stores the `Snap`, starts the next read when the
+file had more or a trigger came meanwhile, and redraws. Remote tabs never read. The person's acts are `panel_action`
+(the actions; a hint while the setting is `off` or the sidebar is not docked), `panel_act` (one `PersonAction`, then
+save, redraw and read), `panel_resize` (`+`/`-` with the sidebar focused), `panel_toggle` (a click or Enter on the
+title), `panel_pick` (the palette's view list) and `panel_press` / `panel_motion` / `panel_release` (a press on the split
+row starts the drag, an outline moves, one `Resize` on release; a click without a move changes nothing). Enter on a step
+shows a hint until the big graph (LY3) exists. `goal_of` gives the goal line: the task title of a task worker's tab,
+else the transcript's custom title or the Workflow's description, else the status line's `session_name`, else the AI
+title, else the first prompt. The tests walk the first-frame fold, the waiting tab, a tab switch under each
+`sidebar-panel-fold` value, that data arriving later never moves a fold, the saved state and the goal order.
+
+### `crates/haetty-gui/src/paneltail.rs`
+
+The panel's transcript reader (stage LY2), no window. `Cursor` reads a file from a byte position, at most `cap` bytes per
+call, sends only complete lines (a half line waits for its end; a line over 8 MiB is skipped to its end) and starts over
+when the file got shorter. `Tail` owns one tab's `haetty_cc::workflow::Reader`, the transcript's cursor and the journal's:
+`step(cap, journal)` reads the new transcript bytes, then (when asked, the transcript is done for now and the `Reader`
+holds a validated run folder) the new bytes of `<run folder>/journal.jsonl`, and returns a `Snap` (the `Workflow`, the
+to-do list and whether the run ended) with whether more is left. The journal is read until it was read to its end after
+the run's end notification. Its tests use files in the test run folder: growing files and half lines, the cap, a file that
+shrinks or disappears, an overlong line, and the real recorded Workflow run in `crates/haetty-cc/tests/data`.
+
+### `crates/haetty-gui/src/paneldraw.rs`
+
+The panel's rows (stage LY2), pure. `rows(&Spec, width, n, greys)` draws the title row (`▸ ` while folded, the view's title
+in the strong grey, a dim count, a rule, the key hint) and the body, and returns the hits (`Hit::Panel` for the title,
+`Hit::Step(id)` for a line). The Workflow body is the goal line and the steps in `Workflow::tree` order with their number,
+`└`/`├` for a step that depends on the one above, `✓ ● ✗ ○ –`, a dim `after N` or `blocked by N, M` note, and a dim
+`+ N more` when the rows run out; the To-do body is the flat list (`[x]` dim, `●` in progress, `[ ]`); a view with no data
+says so in one dim line; a remote tab shows `remote: not shown`; the Diagram and Program views and views with a file of the
+person's name their state in one dim line (their stages are LY4 and LY5). `count` is the title's count (`2 of 6`, `5 steps`
+while folded, `none`, `remote`). `is_empty` is what the first-frame decision asks. `link_of` / `agent_of_step` give a
+step's agent: an exact link always, an inferred one (equal titles) only while no step of the workflow has an exact one. A
+selected line gets the `›` mark and the normal grey like the sidebar's rows. `assemble` appends the split row (`├` and `─`
+in the sidebar's bar grey) and the panel's rows to the top's rows and moves the panel's hits down.
+
 ### `crates/haetty-gui/src/gitpatch.rs`
 
 Staging one hunk (stage G2). `hunk_patch(path, before, after, k)` builds the patch of hunk `k` with `similar`'s unified diff (500 ms timeout, 3 lines of context, the same grouping as the `DiffView`'s hunks) over the LF-normalised texts, with the headers `diff --git a/P b/P`, `--- a/P`, `+++ b/P`. `texts` reads the two sides of a file: not staged is the index blob and the working file, staged is `HEAD` and the index blob (`haetty_cc::gitview::blob_text`, `worktree_text`; credential-like files are never read). `refusal` says why a hunk cannot be staged or unstaged and names the whole-file key: untracked, not in HEAD (for unstaging), deleted, a `\r` in the index or in the file, credential-like. Binary, unreadable and too large files come back from `texts` as errors with the same advice. `apply_hunk` runs `git apply --cached --whitespace=nowarn -` (stage) or `git apply --cached -R --whitespace=nowarn -` (unstage) with the patch on stdin (`haetty_cc::gitview::run_git_input`, 10 s). `collected` makes the one-file `Collected` the view is built from. The tests use real temporary repositories: one of two hunks is staged and unstaged, a file without a final newline, the refusals, whole-file staging also before the first commit, and commit and amend.
@@ -888,6 +944,7 @@ Reference-frame ("golden image") tests: fixed window states rendered offscreen w
 - Tolerance: more than `MAX_DIFF_FRACTION` (0.05 %) differing pixels fail; a channel delta above `MAX_CHANNEL_DELTA` (48) fails however few pixels differ, since a glyph moved by one pixel changes few pixels but by a lot. Slightly different anti-aliasing on a few pixels passes.
 - Fixed inputs: default theme (DESIGN.md §2.2), 13 pt at 96 dpi (`PX`), clock `NOW_MS` (2026-11-05 12:00:00 UTC), status panel `PANEL_COLS` 25 (the app's minimum), default padding 10 / 6 logical px.
 - Scenes cover: title bar with integrated decorations, the docked sidebar, orchestrator worker tabs, the settings button and panel, the Updates group, underline kinds and hyperlinks, the inline diff (`cc_block`, `inline`, modelled on Claude Code 2.1.330's edit block), and selection.
+- `refpanel.rs` (a child module of `reftest`, stage LY2) builds `layout-panel-workflow`, `layout-panel-todo`, `layout-panel-folded` (30 rows, 140 columns, the panel in the sidebar at the right) and `layout-panel-short` (16 rows: the panel gives up rows first, the top's Agents and Log titles keep a dim count), each also in `haetty-classic` and `ibm-5153-cga-black`. The data is read through the real path: `paneltail::Tail` over a hand-made transcript written to the run folder (`reftest-panel-N-VIEW`, a task list with `addBlockedBy` for the Workflow frames, one `TodoWrite` for the To-do frame); the sidebar is `sidebar::draw` and the panel `paneldraw::rows`, joined by `paneldraw::assemble` as the window does.
 - `refstrip.rs` (a child module of `reftest`, stage LY1) builds the git strip scenes `layout-strip-narrow` (140 columns, strip 12, sidebar 42) and `layout-strip-wide` (170 columns, strip 40), each also in `haetty-classic` and `ibm-5153-cga-black`: the strip is `gitstrip::draw` of `gitstrip::read` on a fixture repository made in the run folder (`reftest-strip-N`) with `git` and a fixed identity and fixed commit dates, so the short ids repeat (two branches, a merge, a tag); the chat is `screen_in`, the sidebar `refpanes::sidebar_panel`. No scenes without `git`.
 - `refpanes.rs` (a child module of `reftest`, stage MV1) builds the two-pane scenes: `panes-two` (Cols, sidebar docked, left pane focused with two tabs, right pane unfocused with a hollow cursor), `panes-rows` (Rows), `panes-narrow` (folded: the focused pane alone with `2/2`), `panes-empty` (an empty focused pane); each also in `haetty-classic` and `ibm-5153-cga-black`.
 
@@ -1058,6 +1115,7 @@ Keys: ↑/↓ move, Tab / Shift+Tab change the group, Space or ←/→ change an
 
 The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the right, the terminal's own background, a 1 px low-contrast line on its left, no boxes. Sections top to bottom: Lead (session, model and effort, context, limits, cost), Agents, Files, Workers, Log, and a footer (folder and branch, last update). A shell tab shows its folder, branch and git change summary, then the same Workers and Log. Greys only; an agent waiting for a permission answer gets the colour-9 `?`, usage at 80 % / 95 % the state colours of §2.2. Nothing blinks.
 
+- Stage LY2: `Hit::Panel` (the panel's title row) and `Hit::Step(id)` (a panel line); the panel itself is `paneldraw.rs`, joined by `app_panel.rs`. Item 42 of the waiting list (approved): a section that has a title but no room for a row keeps its title with a dim count, never an empty one, and no section loses its title while a title fits: `gap_for_title` leaves out the blank row before a section's title when that blank row would take the last one, and the Log, which used to vanish unless three rows were left, shows its title with its line count when fewer are left (with room as before its title is unchanged). This applies with the panel off too.
 - Every section folds except the Lead and the footer.
 - `WorkerRow::held` (stage D1): (hint, title) of a held worker: the row reads `– t5 ` then the hint `held · by NAME · click to start` (`· at-once ignored` before the click text) in the dim grey, then ` · ` and the outside title (control and format characters dropped, `tasks::plain`), so a long title is what gets cut; the row's `Hit::Worker` click starts the worker (`Win::sidebar_act` sends `StartHeld` with `Origin::Human`) and opens its tab. A held session is listed with the task's detached workers; `Win::start_held_at_once` does the same for `mcp-task-start = at-once` (once per session, only for a task with `by` set and a worker `tasks::at_once_allowed`).
 - `Hit` is what a click on a sidebar row (or Enter on it in the overlay) does: open an agent's record, a worker's tab, a file's diff, write the answer to a worker's open `haetty ask` (`Answer`), the correction note line (`Note`, stage PL), the Lessons overlay, a task's summary file read-only (`Summary`), the session browser (stage P4), Connections (stage P5), Processes (stage TM).
@@ -1482,8 +1540,12 @@ binary, nothing in it unused): `StripWidths` and `StripIn`, the clamps, `pane_ne
 `strip_place`. `Win::strip_cols` (`app_strip.rs`) builds a `StripArgs` from the window (`cols`, the docked sidebar's
 columns `side`, `by_width` = `sidebar_narrow()`, the docked diff's `dock_cols`, `dock_holds` = the diff is open to be
 docked with one pane, the strip's `StripIn` from the person's state, `need` = `strip_need(panes.split(), pane-min-cols)`)
-and takes the width from `strip_place(&args)`: `Ok((width, narrowed))` or `Err(StripHidden)`. The whole-window model
-(`Rect`, `Input`, `Regions`, `plan`, `panel_rows`, the sidebar, panel, dock and pane placement, `need_cols`) is
+and takes the width from `strip_place(&args)`: `Ok((width, narrowed))` or `Err(StripHidden)`. Since stage LY2 it also holds `panel_rows(sidebar_rows, asked, folded)`
+and `PANEL_MIN_ROWS`, `PANEL_MAX_ROWS` and `SIDE_TOP_MIN_ROWS` (the sidebar's panel height from the window's rows and the
+person's state only, never from content: 0 up to 8 rows, else the title row alone when folded or when fewer than 5 rows
+are left after the top's 8, else the asked rows capped by what is left; `Win::panel_split` uses it, the model's `plan`
+too). The rest of the whole-window model
+(`Rect`, `Input`, `Regions`, `plan`, the sidebar, panel, dock and pane placement, `need_cols`) is
 `#[cfg(test)] mod model`, re-exported by `pub use`: the layout scenes (`layoutlook.rs`) and the unit tests use it, the
 binary does not, and `plan` calls `strip_place`, so its tests check the code the window runs. The window applies the
 strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it (`app_panes.rs`).
@@ -1554,8 +1616,12 @@ strip as an x offset: `Frame.strip` moves `geo_with`'s area right and narrows it
 
 The free panel ("sidebar 2", design 21 draft) without a screen or a process: its views from the settings, its
 state, its redraw gate and what happens to a program view's program. No PTY; its only I/O is `UserFile::read`
-(one read of the config file). Compiled for tests only (`#[cfg(test)]` in `main.rs`) until the panel stage wires it
-into the window and `config.rs`; then the line becomes a plain `mod`.
+(one read of the config file). Since stage LY2 a plain `mod` in `main.rs`, used by `app_panel.rs`, `paneldraw.rs`, `config.rs` and `outer_layout.rs`. What the
+window does not use yet (the redraw `Gate`, `Visibility`, the program lifecycle `Situation` / `program_step` /
+`EndStep`, `Confirmed`, `PanelEvent` / `Repaint`, `Panel::event`, `placed_rows` and `program`, `ViewFile::resolve`,
+`Registry::views`, `Panel::standing`, `Content::fps`, `ProgramCommand::words` and its digest) lives in the
+`#[cfg(test)] mod later` at the end of the file, which the tests import; stage LY5 (the program view) moves the lifecycle
+part back out, stage LY4 `resolve`.
 
 - Settings (all file only, like `profile.NAME.*`; NAME has letters, digits, `.`, `_`, `-` and is lowercased):
   `panel-view.NAME.kind = workflow | todo | diagram | program`, `panel-view.NAME.command` (program only, the word

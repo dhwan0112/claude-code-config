@@ -57,6 +57,8 @@ pub enum Hit {
     Sessions,
     Connections,
     Processes,
+    Panel,
+    Step(String),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -179,6 +181,12 @@ impl Out {
             self.y += 1;
         }
     }
+
+    fn gap_for_title(&mut self) {
+        if self.y + 1 < self.rows.len() {
+            self.gap();
+        }
+    }
 }
 
 pub fn start(hits: &[(usize, Hit)]) -> usize {
@@ -210,7 +218,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
             agents(&mut o, &c.workers, folded(Section::Agents), m.now_ms);
         }
         if on(Section::Files) && !c.files.is_empty() {
-            o.gap();
+            o.gap_for_title();
             section_title(&mut o, Section::Files, &format!("{}", c.files.len()), folded(Section::Files));
             if !folded(Section::Files) {
                 for f in &c.files {
@@ -220,7 +228,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     } else if let Some(gs) = m.git.filter(|gs| !gs.files.is_empty()) {
         if on(Section::Files) {
-            o.gap();
+            o.gap_for_title();
             section_title(&mut o, Section::Files, &format!("{}", gs.files.len()), folded(Section::Files));
             if !folded(Section::Files) {
                 for (p, a, r) in &gs.files {
@@ -230,7 +238,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if on(Section::Workers) && !m.workers.is_empty() {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Workers, &format!("{} task(s)", m.workers.len()), folded(Section::Workers));
         if !folded(Section::Workers) {
             for wr in m.workers {
@@ -266,7 +274,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if let Some(l) = m.lessons.filter(|_| on(Section::Lessons)) {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Lessons, &l.summary, folded(Section::Lessons));
         if !folded(Section::Lessons) {
             for group in &l.waiting {
@@ -280,7 +288,7 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         }
     }
     if let Some(t) = m.tools.filter(|t| on(Section::Tools) && !tools_empty(t)) {
-        o.gap();
+        o.gap_for_title();
         section_title(&mut o, Section::Tools, &tools_count(t), folded(Section::Tools));
         if !folded(Section::Tools) {
             for s in t.servers.iter().take(TOOLS_SHOWN) {
@@ -303,9 +311,11 @@ pub fn draw(m: &Model, w: usize, h: usize, g: Greys) -> (Vec<Vec<Cell>>, Vec<(us
         );
     }
     let lines: Vec<(String, String)> = m.log.iter().filter_map(|e| log_text(e, m.now_ms)).collect();
-    if on(Section::Log) && !lines.is_empty() && o.y + 3 < body {
-        o.gap();
-        section_title(&mut o, Section::Log, "", folded(Section::Log));
+    if on(Section::Log) && !lines.is_empty() {
+        let cramped = o.y + 3 >= body;
+        o.gap_for_title();
+        let count = if cramped { lines.len().to_string() } else { String::new() };
+        section_title(&mut o, Section::Log, &count, folded(Section::Log));
         if !folded(Section::Log) {
             let room = body.saturating_sub(o.y);
             for (t, a) in lines.iter().skip(lines.len().saturating_sub(room)) {
@@ -517,7 +527,7 @@ fn agents(o: &mut Out, w: &[Worker], folded: bool, now_ms: u64) {
     if running.is_empty() && done.is_empty() {
         return;
     }
-    o.gap();
+    o.gap_for_title();
     let mut counts = format!("{} running", running.len());
     let failed = done.iter().filter(|a| a.failed).count();
     counts.push_str(&format!(" · {} done", done.len() - failed));
@@ -886,6 +896,25 @@ mod tests {
         assert!(!narrow(100, false, 121, 42, true), "sidebar = hide");
         assert!(!narrow(100, true, 121, 42, false), "hidden by the person");
         assert!(!narrow(100, false, 121, 42, false));
+    }
+
+    #[test]
+    fn a_section_with_a_title_but_no_row_keeps_the_title_with_a_count() {
+        let g = greys();
+        let rows =
+            [WorkerRow { text: "… t6 Port the tests · running".into(), session: "s6".into(), ..Default::default() }];
+        let ev =
+            |i: u64| LogEvent { seq: i, ms: 1_000 + i, kind: "turn_end".into(), session: "s".into(), fields: vec![] };
+        let log = [ev(1), ev(2), ev(3)];
+        let m = Model { workers: &rows, log: &log, ..model(None, 62_000) };
+        let cramped = text(&draw(&m, 42, 8, g).0);
+        assert!(cramped.contains("Workers  1 task(s)"), "{cramped}");
+        assert!(cramped.contains("Log  3"), "{cramped}");
+        let tight = text(&draw(&Model { workers: &rows, ..model(None, 62_000) }, 42, 3, g).0);
+        assert!(tight.contains("Workers  1 task(s)"), "{tight}");
+        let roomy = text(&draw(&m, 42, 30, g).0);
+        assert!(roomy.lines().any(|l| l.trim_end().ends_with("Log")), "{roomy}");
+        assert!(roomy.contains("turn ended"), "{roomy}");
     }
 
     #[test]

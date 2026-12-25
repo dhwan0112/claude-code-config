@@ -224,6 +224,9 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
 | Git strip: show or hide (`git-strip = auto`; a hint says so while it is `off`) | Ctrl+Shift+B | `git_strip` |
 | Git strip: narrow (graph only) / wide (graph and subjects) | Ctrl+Shift+[ , Ctrl+Shift+] | `git_strip_narrow` / `git_strip_wide` |
+| Panel: next view (Workflow, To-do; `sidebar-panel = on`; a hint says so while it is `off`) | Ctrl+Shift+J | `panel_view` |
+| Panel: fold or unfold, in every tab (a click on its title does the same) | Ctrl+Shift+H | `panel_fold` |
+| Panel: previous view / choose a view by title / fold when empty (back to `auto`) | — (palette) | `panel_view_back` / `panel_views` / `panel_fold_when_empty` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
@@ -369,6 +372,7 @@ keybind = ctrl+shift+n=new_tab
 | `settings-button` | `auto` / `always` / `never` — the dim ⚙ that opens the settings: auto: always in a Claude Code tab's status row, in other tabs only while the pointer is near the bottom-right corner; always: in other tabs whenever the pointer is in the window; never: no button (Ctrl+, and the palette's "Settings" stay) | `auto` |
 | `pane-min-cols` | columns (40–400): the narrowest pane beside another; two panes side by side need twice this plus one column (the docked sidebar undocks first), else only the focused pane is shown | `80` |
 | `git-strip` | `off` / `auto` — auto: a narrow strip of the git graph on the left of the window (Ctrl+Shift+B shows or hides it, Ctrl+Shift+[ narrow, Ctrl+Shift+] wide with the subjects, a drag of its line sets the width), only while the chat keeps 80 columns and the sidebar is docked or hidden by you; a click on a commit opens the Git screen; off: nothing changes | `off` |
+| `sidebar-panel` | `off` / `on` — on: the bottom of the docked sidebar becomes a free panel under a dim split row, showing the Workflow (goal and steps) or the To-do list of the active tab (Ctrl+Shift+J next view, Ctrl+Shift+H fold or unfold, `+`/`-` with the sidebar focused or a drag of the split row set its height); the views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only; off: nothing changes | `off` |
 | `scrollback-limit` | bytes of scrollback per session, as in Ghostty (plain bytes, `_` allowed; rows of 120 columns take ~1.1 KB, the default keeps ~11 000 of them) | `12000000` |
 | `copy-on-select` | `true` / `false` / `clipboard` — what a finished mouse selection is copied to, as in Ghostty: `true` the primary selection (pasted with a middle click; Linux), `clipboard` the primary selection and the clipboard, `false` nothing until Ctrl+Shift+C ([Selecting and copying](#selecting-and-copying)); Windows has no primary selection: `true` copies nothing there | `true` |
 | `selection-clear-on-typing` | `true` / `false` — a key that types something clears the selection (Esc and a click outside it always do) | `true` |
@@ -620,6 +624,27 @@ shows, not its size. It reads `git log` (read only, no network) when it appears,
 the tab's folder changes, when a Claude Code turn ends, on window focus and at most once in 10 seconds, never while
 hidden. A click on a commit row opens the Git screen on that repository. Overlays (the diff, the Git screen, Fleet and
 the others) cover the chat area only: the strip stays beside them.
+
+**The sidebar panel (`sidebar-panel = on`, off by default).** The bottom of the docked sidebar becomes a panel under a
+dim `├───` split row: `sidebar-panel-rows` rows (14 by default, title row included, at least 5), the rest is the sidebar
+as before. It shows one view at a time: **Workflow** (a goal line and the steps of the active tab's task list, to-do
+list or Workflow phases, with `✓ ● ✗ ○ –`, `after 2` / `blocked by 3` notes and `└` for a step that depends on the one
+above it; a running Workflow's phases get their status from its journal while the view is open) or **To-do** (Claude
+Code's own list, flat, `[x]`, `●`, `[ ]`, with `2 of 6` in the title). Agents are never steps: they stay in the Agents
+section, and with the sidebar focused (Ctrl+Shift+E) a selected step that has an agent draws that agent's line in the
+strong grey and the other way round (an inferred link, equal titles, only when no exact link exists). Ctrl+Shift+J goes
+to the next view (the palette lists them by title; more views are registered with `panel-view.NAME.*` and
+`panel-view-order` in your own config file, never from anywhere else), Ctrl+Shift+H folds it to its title row or opens
+it again in every tab, a click on the title does the same, `+` and `-` with the sidebar focused change the height and a
+drag of the split row moves an outline and resizes once on release; ↑/↓ reach the panel's lines after the sidebar's.
+Under `auto` (the default; the palette's "fold when empty" returns to it) a tab's first frame decides once whether its
+panel is folded (nothing to show) or open; a workflow that appears later changes only the folded title row's text
+(`▸ Workflow  5 steps`), never the fold. A tab switch shows the other tab's decision; nothing else folds, opens,
+resizes or switches the panel, and it never resizes a terminal. In a window too short for the sidebar and the panel the
+panel gives up rows first (down to 5, then it folds to its title). Local tabs only: a remote tab says
+`remote: not shown`. It reads the tab's transcript on a thread (only the new bytes, when the tab's Claude Code state
+changes, on a tab switch and on window focus; never on a timer) and a Workflow's journal while the Workflow view is open;
+nothing of it is logged.
 
 **The sidebar (Ctrl+Shift+S).** From `sidebar-min-cols` (121) window columns on, a column of `sidebar-width` (42) on
 the right, for every tab, from the moment a tab opens: switching tabs or anything Claude Code does never resizes a

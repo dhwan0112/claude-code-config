@@ -53,7 +53,8 @@ mod mouse_route;
 mod msgcli;
 mod newtab;
 mod outer_layout;
-#[cfg(test)]
+mod paneldraw;
+mod paneltail;
 mod panelview;
 mod panes;
 mod procview;

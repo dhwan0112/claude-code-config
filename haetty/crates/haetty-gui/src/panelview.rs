@@ -1,6 +1,5 @@
 use std::fmt;
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::path::Path;
 
 pub const ORDER_KEY: &str = "panel-view-order";
 pub const VIEW_PREFIX: &str = "panel-view.";
@@ -13,23 +12,9 @@ pub const TOP_MIN_ROWS: u16 = 8;
 
 pub const PROGRAM_FPS_DEFAULT: u32 = 10;
 pub const MAX_FPS: u32 = 30;
-pub const BUILT_IN_FPS: u32 = 4;
-
-pub const MAX_CONFIRMED: usize = 16;
-
 pub const UI_VIEW_KEY: &str = "sidebar-panel-view";
 pub const UI_ROWS_KEY: &str = "sidebar-panel-rows";
 pub const UI_FOLD_KEY: &str = "sidebar-panel-fold";
-pub const UI_CONFIRMED_KEY: &str = "sidebar-panel-confirmed";
-
-pub const END_STEPS: [EndStep; 5] = [
-    EndStep::Hangup,
-    EndStep::Wait(Duration::from_secs(2)),
-    EndStep::Terminate,
-    EndStep::Wait(Duration::from_secs(2)),
-    EndStep::Kill,
-];
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserFile {
     text: String,
@@ -101,21 +86,12 @@ impl ProgramCommand {
         }
     }
 
-    pub fn words(&self) -> &[String] {
-        &self.words
-    }
-
     pub fn shown(&self) -> String {
         self.words
             .iter()
             .map(|w| if w.contains([' ', '\t']) || w.is_empty() { format!("\"{w}\"") } else { w.clone() })
             .collect::<Vec<_>>()
             .join(" ")
-    }
-
-    fn digest(&self) -> String {
-        let framed: String = self.words.iter().map(|w| format!("{}:{w}\n", w.len())).collect();
-        haetty_update::hash::sha256_hex(framed.as_bytes())
     }
 }
 
@@ -134,13 +110,6 @@ impl ViewFile {
 
     pub fn written(&self) -> &str {
         &self.written
-    }
-
-    pub fn resolve(&self, home: &Path) -> PathBuf {
-        match self.written.get(2..).filter(|_| self.written.starts_with('~')) {
-            Some(rest) => home.join(rest),
-            None => PathBuf::from(&self.written),
-        }
     }
 }
 
@@ -194,13 +163,6 @@ impl Content {
             Content::Todo { .. } => Kind::Todo,
             Content::Diagram { .. } => Kind::Diagram,
             Content::Program { .. } => Kind::Program,
-        }
-    }
-
-    pub fn fps(&self) -> u32 {
-        match self {
-            Content::Program { fps, .. } => *fps,
-            _ => BUILT_IN_FPS,
         }
     }
 }
@@ -518,10 +480,6 @@ impl Default for Registry {
 }
 
 impl Registry {
-    pub fn views(&self) -> &[View] {
-        &self.views
-    }
-
     pub fn get(&self, name: &str) -> Option<&View> {
         self.views.iter().find(|v| v.name == name)
     }
@@ -613,21 +571,6 @@ pub enum Refused {
     NoView,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PanelEvent {
-    Content { items: usize },
-    ProgramOutput,
-    ProgramExited,
-    ConfigReloaded,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Repaint {
-    Nothing,
-    TitleRow(usize),
-    Body,
-}
-
 impl Panel {
     pub fn new(registry: &Registry) -> Panel {
         Panel { view: registry.default_view().to_string(), rows: DEFAULT_ROWS, standing: Standing::default() }
@@ -670,10 +613,6 @@ impl Panel {
         self.rows
     }
 
-    pub fn standing(&self) -> Standing {
-        self.standing
-    }
-
     pub fn current<'r>(&self, registry: &'r Registry) -> Option<&'r View> {
         registry.get(&self.view)
     }
@@ -685,13 +624,6 @@ impl Panel {
             Standing::Open => Some(false),
             Standing::Auto if !folds => Some(false),
             Standing::Auto => tab.auto,
-        }
-    }
-
-    pub fn program<'r>(&self, tab: &TabFold, registry: &'r Registry) -> Option<&'r ProgramCommand> {
-        match &self.current(registry)?.content {
-            Content::Program { command, .. } if self.folded(tab, registry) == Some(false) => Some(command),
-            _ => None,
         }
     }
 
@@ -737,29 +669,6 @@ impl Panel {
         let from = std::mem::replace(&mut self.view, to.to_string());
         Change::View { from, to: to.to_string() }
     }
-
-    pub fn event(&self, tab: &TabFold, registry: &Registry, event: &PanelEvent) -> Repaint {
-        let Some(folded) = self.folded(tab, registry) else { return Repaint::Nothing };
-        let program = self.current(registry).is_some_and(|v| v.content.kind() == Kind::Program);
-        match (folded, event) {
-            (true, PanelEvent::Content { items }) if !program => Repaint::TitleRow(*items),
-            (true, _) => Repaint::Nothing,
-            (false, PanelEvent::ProgramOutput | PanelEvent::ProgramExited) if !program => Repaint::Nothing,
-            (false, PanelEvent::Content { .. }) if program => Repaint::Nothing,
-            (false, _) => Repaint::Body,
-        }
-    }
-
-    pub fn placed_rows(&self, tab: &TabFold, registry: &Registry, sidebar_rows: u16) -> u16 {
-        if sidebar_rows <= TOP_MIN_ROWS {
-            return 0;
-        }
-        let room = sidebar_rows - TOP_MIN_ROWS;
-        if self.folded(tab, registry) != Some(false) || room < MIN_ROWS {
-            return 1;
-        }
-        self.rows.min(room)
-    }
 }
 
 impl TabFold {
@@ -776,189 +685,48 @@ impl TabFold {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Visibility {
-    pub placed: bool,
-    pub folded: bool,
-    pub covered: bool,
-    pub sidebar_hidden: bool,
-    pub minimised: bool,
-    pub occluded: bool,
-}
-
-impl Visibility {
-    pub fn shown() -> Visibility {
-        Visibility { placed: true, ..Default::default() }
-    }
-
-    pub fn hidden(&self) -> bool {
-        !self.placed || self.folded || self.covered || self.sidebar_hidden || self.minimised || self.occluded
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Draw {
-    Now,
-    At(Instant),
-    Stopped,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Gate {
-    interval: Duration,
-    last: Option<Instant>,
-}
-
-impl Gate {
-    pub fn new(fps: u32) -> Gate {
-        let fps = u64::from(fps.clamp(1, MAX_FPS));
-        Gate { interval: Duration::from_nanos(1_000_000_000u64.div_ceil(fps)), last: None }
-    }
-
-    pub fn for_view(view: &View) -> Gate {
-        Gate::new(view.content.fps())
-    }
-
-    pub fn interval(&self) -> Duration {
-        self.interval
-    }
-
-    pub fn decide(&self, now: Instant, vis: Visibility) -> Draw {
-        if vis.hidden() {
-            return Draw::Stopped;
-        }
-        match self.last.map(|l| l + self.interval) {
-            Some(next) if next > now => Draw::At(next),
-            _ => Draw::Now,
-        }
-    }
-
-    fn drawn(&mut self, now: Instant) {
-        self.last = Some(self.last.map_or(now, |l| l.max(now)));
-    }
-
-    pub fn ask(&mut self, now: Instant, vis: Visibility) -> Draw {
-        let d = self.decide(now, vis);
-        if d == Draw::Now {
-            self.drawn(now);
-        }
-        d
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Situation {
-    Shown,
-    Resumed,
-    ViewSwitchedAway,
-    Folded,
-    SidebarHiddenByPerson,
-    PanelOff,
-    ViewRemoved,
-    KindChanged,
-    SidebarUndockedByWidth,
-    Squeezed,
-    Covered,
-    Minimised,
-    Occluded,
-    TabClosed,
-    PaneClosed,
-    WindowClosed,
-    Quit,
-    ProgramExited,
-    CommandChanged,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProgramStep {
-    Start,
-    AskFirst,
-    End,
-    KeepRunning,
-    StopDrawing,
-    ResumeDrawing,
-    ShowExited,
-    HoldNewCommand,
-    Nothing,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EndStep {
-    Hangup,
-    Wait(Duration),
-    Terminate,
-    Kill,
-}
-
-pub fn program_step(situation: Situation, running: bool, confirmed: bool) -> ProgramStep {
-    use ProgramStep as P;
-    use Situation as S;
-    match (situation, running) {
-        (S::Shown, false) if confirmed => P::Start,
-        (S::Shown, false) => P::AskFirst,
-        (S::Shown | S::Resumed, true) => P::ResumeDrawing,
-        (
-            S::ViewSwitchedAway
-            | S::Folded
-            | S::SidebarHiddenByPerson
-            | S::PanelOff
-            | S::ViewRemoved
-            | S::KindChanged
-            | S::WindowClosed
-            | S::Quit,
-            true,
-        ) => P::End,
-        (S::SidebarUndockedByWidth | S::Squeezed | S::Covered | S::Minimised | S::Occluded, true) => P::StopDrawing,
-        (S::TabClosed | S::PaneClosed, true) => P::KeepRunning,
-        (S::ProgramExited, true) => P::ShowExited,
-        (S::CommandChanged, true) => P::HoldNewCommand,
-        (S::CommandChanged, false) => P::AskFirst,
-        (_, false) => P::Nothing,
-    }
-}
-
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct Confirmed {
-    digests: Vec<String>,
-}
-
-impl Confirmed {
-    pub fn person_confirmed(&mut self, command: &ProgramCommand) {
-        let d = command.digest();
-        self.digests.retain(|x| *x != d);
-        self.digests.push(d);
-        let over = self.digests.len().saturating_sub(MAX_CONFIRMED);
-        self.digests.drain(..over);
-    }
-
-    pub fn has(&self, command: &ProgramCommand) -> bool {
-        let d = command.digest();
-        self.digests.contains(&d)
-    }
-
-    pub fn saved(&self) -> (&'static str, String) {
-        (UI_CONFIRMED_KEY, self.digests.join(","))
-    }
-
-    pub fn from_saved(value: &str) -> Confirmed {
-        let mut c = Confirmed::default();
-        for d in value.split(',').map(str::trim) {
-            if d.len() == 64
-                && d.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-                && !c.digests.iter().any(|x| x == d)
-            {
-                c.digests.push(d.to_string());
-            }
-        }
-        let over = c.digests.len().saturating_sub(MAX_CONFIRMED);
-        c.digests.drain(..over);
-        c
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
+
+    impl Registry {
+        fn views(&self) -> &[View] {
+            &self.views
+        }
+    }
+
+    impl ProgramCommand {
+        fn words(&self) -> &[String] {
+            &self.words
+        }
+    }
+
+    impl ViewFile {
+        fn resolve(&self, home: &Path) -> PathBuf {
+            match self.written.get(2..).filter(|_| self.written.starts_with('~')) {
+                Some(rest) => home.join(rest),
+                None => PathBuf::from(&self.written),
+            }
+        }
+    }
+
+    impl Panel {
+        pub(crate) fn standing(&self) -> Standing {
+            self.standing
+        }
+
+        pub(crate) fn placed_rows(&self, tab: &TabFold, registry: &Registry, sidebar_rows: u16) -> u16 {
+            if sidebar_rows <= TOP_MIN_ROWS {
+                return 0;
+            }
+            let room = sidebar_rows - TOP_MIN_ROWS;
+            if self.folded(tab, registry) != Some(false) || room < MIN_ROWS {
+                return 1;
+            }
+            self.rows.min(room)
+        }
+    }
 
     fn file(lines: &[(&str, &str)]) -> UserFile {
         UserFile { text: lines.iter().map(|(k, v)| format!("{k} = {v}\n")).collect() }
@@ -970,10 +738,6 @@ mod tests {
 
     fn names(r: &Registry) -> Vec<&str> {
         r.views().iter().map(|v| v.name.as_str()).collect()
-    }
-
-    fn cmd(text: &str) -> ProgramCommand {
-        ProgramCommand::from_file(text).unwrap()
     }
 
     #[test]
@@ -1038,7 +802,7 @@ mod tests {
     fn a_line_before_its_kind_line_still_counts_and_names_ignore_case() {
         let (r, bad) = reg(&[("panel-view.Clock.command", "watch date"), ("panel-view.clock.kind", "Program")]);
         assert!(bad.is_empty(), "{bad:?}");
-        assert_eq!(r.get("clock").unwrap().content.fps(), PROGRAM_FPS_DEFAULT);
+        assert_eq!(r.get("clock").unwrap().content.kind(), Kind::Program);
     }
 
     #[test]
@@ -1250,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn the_persons_fold_holds_in_every_tab_and_a_tab_switch_never_starts_or_stops_a_program() {
+    fn the_persons_fold_holds_in_every_tab() {
         let r = with_video();
         let mut p = Panel::new(&r);
         let (mut a, mut b) = (TabFold::default(), TabFold::default());
@@ -1267,12 +1031,9 @@ mod tests {
         let _ = p.act(&a, &r, PersonAction::Select("video".into()));
         for s in Standing::ALL {
             p.standing = s;
-            assert_eq!(p.program(&a, &r), p.program(&b, &r), "{s:?}");
             assert_eq!(p.folded(&a, &r), p.folded(&b, &r), "{s:?}");
-            assert_eq!(p.program(&a, &r).is_some(), s != Standing::Folded, "{s:?}");
+            assert_eq!(p.folded(&a, &r) == Some(false), s != Standing::Folded, "{s:?}");
         }
-        let _ = p.act(&a, &r, PersonAction::Select("workflow".into()));
-        assert_eq!(p.program(&a, &r), None);
     }
 
     #[test]
@@ -1293,53 +1054,6 @@ mod tests {
         assert!(TabFold::default().first_frame(&p, &r, true));
         assert_eq!(p.act(&first, &r, PersonAction::Fold), Ok(Change::Standing(Standing::Folded)));
         assert!(TabFold::default().first_frame(&p, &r, false));
-    }
-
-    #[test]
-    fn events_never_change_view_fold_or_height() {
-        let r = with_video();
-        let events = [
-            PanelEvent::Content { items: 0 },
-            PanelEvent::Content { items: 7 },
-            PanelEvent::ProgramOutput,
-            PanelEvent::ProgramExited,
-            PanelEvent::ConfigReloaded,
-        ];
-        for view in ["workflow", "todo", "diagram", "video"] {
-            for standing in Standing::ALL {
-                for auto in [None, Some(true), Some(false)] {
-                    let mut p = Panel::new(&r);
-                    let t = TabFold { auto };
-                    let _ = p.act(&t, &r, PersonAction::Select(view.into()));
-                    p.standing = standing;
-                    let (p0, t0) = (p.clone(), t);
-                    for e in &events {
-                        let _ = p.event(&t, &r, e);
-                    }
-                    assert_eq!((p, t), (p0, t0));
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn events_repaint_the_title_row_when_folded_and_the_body_when_open() {
-        let r = with_video();
-        let mut p = Panel::new(&r);
-        let mut t = TabFold::default();
-        assert_eq!(p.event(&t, &r, &PanelEvent::Content { items: 3 }), Repaint::Nothing);
-        t.auto = Some(true);
-        assert_eq!(p.event(&t, &r, &PanelEvent::Content { items: 3 }), Repaint::TitleRow(3));
-        assert_eq!(p.event(&t, &r, &PanelEvent::ProgramOutput), Repaint::Nothing);
-        t.auto = Some(false);
-        assert_eq!(p.event(&t, &r, &PanelEvent::Content { items: 3 }), Repaint::Body);
-        assert_eq!(p.event(&t, &r, &PanelEvent::ProgramOutput), Repaint::Nothing);
-        let _ = p.act(&t, &r, PersonAction::Select("video".into()));
-        assert_eq!(p.event(&t, &r, &PanelEvent::ProgramOutput), Repaint::Body);
-        assert_eq!(p.event(&t, &r, &PanelEvent::Content { items: 3 }), Repaint::Nothing);
-        let _ = p.act(&t, &r, PersonAction::Fold);
-        assert_eq!(p.event(&t, &r, &PanelEvent::Content { items: 3 }), Repaint::Nothing);
-        assert_eq!(p.event(&t, &r, &PanelEvent::ProgramOutput), Repaint::Nothing);
     }
 
     #[test]
@@ -1406,198 +1120,5 @@ mod tests {
         assert_eq!(p.rows(), DEFAULT_ROWS);
         let _ = p.act(&t, &r, PersonAction::Fold);
         assert_eq!(p.placed_rows(&t, &r, 40), 1);
-    }
-
-    #[test]
-    fn a_hidden_panel_never_draws() {
-        let t0 = Instant::now();
-        let mut g = Gate::new(30);
-        let hidden = [
-            Visibility::default(),
-            Visibility { folded: true, ..Visibility::shown() },
-            Visibility { covered: true, ..Visibility::shown() },
-            Visibility { sidebar_hidden: true, ..Visibility::shown() },
-            Visibility { minimised: true, ..Visibility::shown() },
-            Visibility { occluded: true, ..Visibility::shown() },
-        ];
-        for (i, v) in hidden.iter().enumerate() {
-            for ms in 0..1000 {
-                assert_eq!(g.ask(t0 + Duration::from_millis(ms + 1000 * i as u64), *v), Draw::Stopped);
-            }
-        }
-        assert_eq!(g.last, None);
-    }
-
-    fn drawn_by_schedule(fps: u32, t0: Instant, span: Duration) -> Vec<Instant> {
-        let mut g = Gate::new(fps);
-        let (mut now, mut out) = (t0, vec![]);
-        while now < t0 + span {
-            match g.ask(now, Visibility::shown()) {
-                Draw::Now => out.push(now),
-                Draw::At(next) => now = next,
-                Draw::Stopped => panic!("shown panel stopped"),
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn the_gate_never_exceeds_its_rate_in_any_second() {
-        let t0 = Instant::now();
-        for fps in [1, 3, 4, 7, 10, 24, 30] {
-            let first = drawn_by_schedule(fps, t0, Duration::from_secs(1));
-            assert_eq!(first.len() as u32, fps, "{fps}");
-            let long = drawn_by_schedule(fps, t0, Duration::from_secs(5));
-            for w in long.windows(fps as usize + 1) {
-                assert!(w[fps as usize] - w[0] >= Duration::from_secs(1), "{fps}");
-            }
-            let mut g = Gate::new(fps);
-            let by_ms = (0..1000).filter(|ms| g.ask(t0 + Duration::from_millis(*ms), Visibility::shown()) == Draw::Now);
-            assert_eq!(by_ms.count() as u32, fps, "{fps}");
-        }
-    }
-
-    #[test]
-    fn the_gate_names_the_next_moment_and_a_late_record_cannot_move_it_back() {
-        let t0 = Instant::now();
-        let mut g = Gate::new(10);
-        assert_eq!(g.ask(t0, Visibility::shown()), Draw::Now);
-        assert_eq!(
-            g.ask(t0 + Duration::from_millis(30), Visibility::shown()),
-            Draw::At(t0 + Duration::from_millis(100))
-        );
-        assert_eq!(g.ask(t0 + Duration::from_millis(100), Visibility::shown()), Draw::Now);
-        g.drawn(t0);
-        assert_eq!(
-            g.ask(t0 + Duration::from_millis(150), Visibility::shown()),
-            Draw::At(t0 + Duration::from_millis(200))
-        );
-        assert_eq!(Gate::new(0).interval(), Duration::from_secs(1));
-        assert_eq!(Gate::new(1000).interval(), Duration::from_nanos(33_333_334));
-        assert_eq!(Gate::new(7).interval(), Duration::from_nanos(142_857_143));
-    }
-
-    #[test]
-    fn a_panel_shown_again_draws_at_once_when_its_interval_passed() {
-        let t0 = Instant::now();
-        let mut g = Gate::new(10);
-        assert_eq!(g.ask(t0, Visibility::shown()), Draw::Now);
-        let covered = Visibility { covered: true, ..Visibility::shown() };
-        assert_eq!(g.ask(t0 + Duration::from_millis(50), covered), Draw::Stopped);
-        assert_eq!(g.ask(t0 + Duration::from_millis(500), Visibility::shown()), Draw::Now);
-    }
-
-    #[test]
-    fn built_in_views_draw_at_their_own_low_rate() {
-        let r = with_video();
-        assert_eq!(Gate::for_view(r.get("workflow").unwrap()).interval(), Duration::from_millis(250));
-        assert_eq!(Gate::for_view(r.get("video").unwrap()).interval(), Duration::from_millis(100));
-    }
-
-    const SITUATIONS: [Situation; 19] = [
-        Situation::Shown,
-        Situation::Resumed,
-        Situation::ViewSwitchedAway,
-        Situation::Folded,
-        Situation::SidebarHiddenByPerson,
-        Situation::PanelOff,
-        Situation::ViewRemoved,
-        Situation::KindChanged,
-        Situation::SidebarUndockedByWidth,
-        Situation::Squeezed,
-        Situation::Covered,
-        Situation::Minimised,
-        Situation::Occluded,
-        Situation::TabClosed,
-        Situation::PaneClosed,
-        Situation::WindowClosed,
-        Situation::Quit,
-        Situation::ProgramExited,
-        Situation::CommandChanged,
-    ];
-
-    #[test]
-    fn the_program_lifecycle_follows_the_persons_choices() {
-        use ProgramStep::*;
-        use Situation::*;
-        let running = [
-            (Shown, ResumeDrawing),
-            (Resumed, ResumeDrawing),
-            (ViewSwitchedAway, End),
-            (Folded, End),
-            (SidebarHiddenByPerson, End),
-            (PanelOff, End),
-            (ViewRemoved, End),
-            (KindChanged, End),
-            (SidebarUndockedByWidth, StopDrawing),
-            (Squeezed, StopDrawing),
-            (Covered, StopDrawing),
-            (Minimised, StopDrawing),
-            (Occluded, StopDrawing),
-            (TabClosed, KeepRunning),
-            (PaneClosed, KeepRunning),
-            (WindowClosed, End),
-            (Quit, End),
-            (ProgramExited, ShowExited),
-            (CommandChanged, HoldNewCommand),
-        ];
-        assert_eq!(running.map(|(s, _)| s), SITUATIONS);
-        for (s, want) in running {
-            for confirmed in [true, false] {
-                assert_eq!(program_step(s, true, confirmed), want, "{s:?} running");
-            }
-        }
-        for s in SITUATIONS {
-            for confirmed in [true, false] {
-                let got = program_step(s, false, confirmed);
-                let want = match s {
-                    Shown if confirmed => Start,
-                    Shown | CommandChanged => AskFirst,
-                    _ => Nothing,
-                };
-                assert_eq!(got, want, "{s:?} stopped, confirmed {confirmed}");
-            }
-        }
-        assert_eq!(END_STEPS.first(), Some(&EndStep::Hangup));
-        assert_eq!(END_STEPS.last(), Some(&EndStep::Kill));
-        let waits: Duration =
-            END_STEPS.iter().map(|s| if let EndStep::Wait(d) = s { *d } else { Duration::ZERO }).sum();
-        assert_eq!(waits, Duration::from_secs(4));
-    }
-
-    #[test]
-    fn a_command_counts_as_confirmed_only_after_the_persons_enter_for_that_text() {
-        let a = cmd("pattern --a");
-        let b = cmd("pattern --b");
-        let mut c = Confirmed::default();
-        assert!(!c.has(&a));
-        c.person_confirmed(&a);
-        assert!(c.has(&a) && !c.has(&b));
-        assert_eq!(program_step(Situation::Shown, false, c.has(&b)), ProgramStep::AskFirst);
-        assert_ne!(cmd("\"a b\"").digest(), cmd("a b").digest());
-    }
-
-    #[test]
-    fn confirmations_survive_a_restart_as_hashes_and_a_changed_command_is_not_confirmed() {
-        let a = cmd("pattern --a");
-        let mut c = Confirmed::default();
-        c.person_confirmed(&a);
-        c.person_confirmed(&a);
-        let (key, value) = c.saved();
-        assert_eq!(key, UI_CONFIRMED_KEY);
-        assert!(!value.contains("pattern"));
-        let back = Confirmed::from_saved(&value);
-        assert_eq!(back, c);
-        assert!(back.has(&a));
-        assert!(!back.has(&cmd("pattern --a --b")));
-        assert_eq!(program_step(Situation::Shown, false, back.has(&cmd("pattern --a2"))), ProgramStep::AskFirst);
-        let odd = Confirmed::from_saved(&format!("x, {}, {}", "A".repeat(64), value));
-        assert_eq!(odd, c);
-        let mut many = Confirmed::default();
-        for n in 0..MAX_CONFIRMED + 4 {
-            many.person_confirmed(&cmd(&format!("p{n}")));
-        }
-        assert!(!many.has(&cmd("p0")) && many.has(&cmd(&format!("p{}", MAX_CONFIRMED + 3))));
-        assert_eq!(Confirmed::from_saved(&many.saved().1), many);
     }
 }

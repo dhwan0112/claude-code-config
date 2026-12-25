@@ -316,13 +316,27 @@ person's text: a caller that sends them anywhere wraps them in `Secret`.
      when it has items, else the latest written one; a subagent's list puts that agent in every step's `agent`.
      Ids are `todo:1`, `todo:2`, … by position. No dependencies: the data has none.
   3. `Phases`: `meta.phases` of the latest `Workflow` call's `tool_input.script`, ids `phase:1`, …, title and detail;
-     status `Unknown`, because nothing reports a running phase. A phase may also be a plain string (its title): accepted,
+     status from the run's journal (below), `Unknown` until a journal line was read. A phase may also be a plain string (its title): accepted,
      but no recorded script uses that form (11 real scripts all use `{ title, detail }` objects). A call that gives no
      inline meta (only `scriptPath`, with or without `resumeFromRunId`; the module reads no file) has no phases: when
      its result comes and did not fail, it replaces the older phases with just a name, the result's `workflowName`,
      else `scriptPath`'s file stem. A failed call changes nothing. An inline meta without `name` takes `workflowName`.
   With none of the three the workflow is empty (no steps, no source), however many agents the session launched:
   agents are the sidebar's Agents section, never steps (design/21 §21.5.2).
+- Phase status (stage LY2, from a real recorded run, `tests/data/workflow-real-*.jsonl`): the `Workflow` call's input
+  is only `{script}`; its result line carries `toolUseResult` `{status: "async_launched", taskType: "local_workflow",
+  workflowName, taskId, runId, summary, transcriptDir, scriptPath}`, and the run's progress is not in the transcript but
+  in `<transcriptDir>/journal.jsonl`: `{type: "launched"}`, `{type: "started", key, agentId, label, phase}`, `{type:
+  "result", key, agentId, result, …}`. `Reader::set_root(transcript)` names the folder of the tab's transcript file;
+  the result's `transcriptDir` is kept only when it is an absolute path without `..` that starts with that folder
+  and ends in `subagents/workflows/<runId>` (else ignored: `journal_dir()` stays `None`). `Reader::journal_line(line)`
+  takes one journal line and keeps only `type`, `key` and `phase` (a `result`'s content is never looked at; a line over
+  4 MiB is skipped). A phase is `Active` while it has a started key without a result, `Done` when it has started keys
+  and all have results, `Pending` when nothing started under it, `Unknown` before any journal line. The end arrives in
+  the transcript as a `queue-operation` line whose `content` is a `<task-notification>` with the Workflow call's
+  `<tool-use-id>` and `<status>completed|failed</status>`: `run_finished()` is then true, `completed` makes every phase that
+  ran `Done`, `failed` makes the running ones `Failed` (any other status is ignored). Agents of the journal never become
+  steps. A `SessionStart` reset keeps the root.
 - Agent links: every `Agent` (older: `Task`) call is kept as its `description` and, once its result names it, its
   `agentId` (a failed launch is dropped). A step with no exact link (a subagent's own to-do list is exact) is linked to
   the one launched agent whose description equals the step's title or `activeForm`; two or more matches give no link.

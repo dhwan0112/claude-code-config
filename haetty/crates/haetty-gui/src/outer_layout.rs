@@ -1,4 +1,5 @@
 use crate::app::DOCK_MIN_PROGRAM;
+use crate::panelview::{MAX_ROWS, MIN_ROWS, TOP_MIN_ROWS};
 use crate::panes::Split;
 
 pub const CHAT_MIN_COLS: u16 = DOCK_MIN_PROGRAM;
@@ -8,6 +9,9 @@ pub const STRIP_MIN: u16 = 8;
 pub const STRIP_MAX: u16 = 60;
 pub const STRIP_SUBJECTS_FROM: u16 = 20;
 pub const STRIP_NARROW_MAX: u16 = STRIP_SUBJECTS_FROM - 1;
+pub const PANEL_MIN_ROWS: u16 = MIN_ROWS;
+pub const PANEL_MAX_ROWS: u16 = MAX_ROWS;
+pub const SIDE_TOP_MIN_ROWS: u16 = TOP_MIN_ROWS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StripIn {
@@ -131,6 +135,17 @@ pub fn strip_place(a: &StripArgs) -> Result<(u16, bool), StripHidden> {
     }
 }
 
+pub fn panel_rows(sidebar_rows: u16, asked: u16, folded: bool) -> u16 {
+    if sidebar_rows <= SIDE_TOP_MIN_ROWS {
+        return 0;
+    }
+    let room = sidebar_rows - SIDE_TOP_MIN_ROWS;
+    if folded || room < PANEL_MIN_ROWS {
+        return 1;
+    }
+    asked.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS).min(room)
+}
+
 #[cfg(test)]
 pub use model::*;
 
@@ -138,9 +153,10 @@ pub use model::*;
 mod model {
     use super::*;
     use crate::app::dock_width;
-    use crate::panelview::{DEFAULT_ROWS, MAX_ROWS, MIN_ROWS, TOP_MIN_ROWS};
+    use crate::panelview::DEFAULT_ROWS;
     use crate::sidebar::docked_cols;
 
+    pub const PANEL_ROWS: u16 = DEFAULT_ROWS;
     pub const SIDEBAR_MIN_COLS: u16 = 121;
     pub const SIDEBAR_WIDTH: u16 = 42;
     pub const SIDEBAR_WIDTH_MIN: u16 = 24;
@@ -151,10 +167,6 @@ mod model {
     pub const PANE_MIN_COLS_HIGH: u16 = 400;
     pub const DIFF_SPLIT_COLS_LOW: u16 = 40;
     pub const DIFF_SPLIT_COLS_HIGH: u16 = 400;
-    pub const PANEL_ROWS: u16 = DEFAULT_ROWS;
-    pub const PANEL_MIN_ROWS: u16 = MIN_ROWS;
-    pub const PANEL_MAX_ROWS: u16 = MAX_ROWS;
-    pub const SIDE_TOP_MIN_ROWS: u16 = TOP_MIN_ROWS;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
     pub struct Rect {
@@ -315,17 +327,6 @@ mod model {
 
     pub fn need_cols(columns: bool, pane_min: u16) -> u16 {
         strip_need(columns.then_some(Split::Cols), pane_min.clamp(PANE_MIN_COLS_LOW, PANE_MIN_COLS_HIGH))
-    }
-
-    pub fn panel_rows(sidebar_rows: u16, asked: u16, folded: bool) -> u16 {
-        if sidebar_rows <= SIDE_TOP_MIN_ROWS {
-            return 0;
-        }
-        let room = sidebar_rows - SIDE_TOP_MIN_ROWS;
-        if folded || room < PANEL_MIN_ROWS {
-            return 1;
-        }
-        asked.clamp(PANEL_MIN_ROWS, PANEL_MAX_ROWS).min(room)
     }
 
     pub fn plan(i: &Input) -> Regions {

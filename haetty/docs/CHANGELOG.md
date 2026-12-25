@@ -5,6 +5,22 @@
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
 "MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
 
+**New: a Workflow and To-do panel at the bottom of the sidebar** (stage LY2, the person's approval of design/21 and
+DESIGN §2.1 of 2026-12-25; off by default; waiting item 42, answer (c)).
+- New setting **`sidebar-panel`** (`off` / `on`, default `off`; with `off` every frame is as before). With `on` the
+  bottom of the docked sidebar is a panel under a dim split row (`sidebar-panel-rows`, 14 rows by default, 5 at least):
+  **Workflow** (the active tab's goal and steps, from its task list, to-do list or Workflow phases) or **To-do** (Claude
+  Code's own list). A running Workflow's phases show `●`, `✓` and `✗` from the run's journal while the view is open.
+  Ctrl+Shift+J goes to the next view, Ctrl+Shift+H folds or opens the panel in every tab, `+`/`-` with the sidebar focused
+  or a drag of the split row change its height; a click on its title folds it. Under `auto` a tab's first frame decides
+  once whether its panel is folded (nothing to show) or open; nothing else folds, opens or resizes it, and it never
+  resizes a terminal. Views are registered with `panel-view.NAME.*` and `panel-view-order` in your own config file only.
+- It reads the tab's transcript on a thread, only the new bytes, when the tab's Claude Code state changes, on a tab
+  switch and on window focus; never on a timer; remote tabs say `remote: not shown`. Nothing of it is logged.
+- A window too short for the sidebar and the panel makes the panel give up rows first (down to 5, then its title row
+  alone). With the panel off too, a sidebar section that has a title but no room for a row keeps its title with a dim
+  count, and Workers and Log keep their title while one fits.
+
 **New: a git strip on the left of the window** (stage LY1, the person's approval of design/21 and DESIGN §2.1 of 2026-12-25;
 off by default). Record `docs/history/2026-12-25-ly.md`.
 - New setting **`git-strip`** (`off` / `auto`, default `off`; with `off` nothing changes). With `auto` a strip of the

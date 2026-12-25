@@ -375,6 +375,10 @@ impl Win {
             log::info!("settings: git-strip {}", if c.git_strip { "auto" } else { "off" });
             self.relayout();
         }
+        if old.sidebar_panel != c.sidebar_panel {
+            log::info!("settings: sidebar-panel {}", if c.sidebar_panel { "on" } else { "off" });
+        }
+        self.panel_reload();
         self.token_status = c.token_status;
         self.clear_hint = c.clear_hint;
         self.context_window = c.context_window;

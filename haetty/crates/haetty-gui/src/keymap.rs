@@ -21,6 +21,11 @@ pub enum Action {
     GitStrip,
     GitStripNarrow,
     GitStripWide,
+    PanelView,
+    PanelViewBack,
+    PanelViews,
+    PanelFold,
+    PanelFoldWhenEmpty,
     AttachDetached,
     ReloadConfig,
     RenameTab,
@@ -86,6 +91,11 @@ impl Action {
             Action::GitStrip => "git_strip".into(),
             Action::GitStripNarrow => "git_strip_narrow".into(),
             Action::GitStripWide => "git_strip_wide".into(),
+            Action::PanelView => "panel_view".into(),
+            Action::PanelViewBack => "panel_view_back".into(),
+            Action::PanelViews => "panel_views".into(),
+            Action::PanelFold => "panel_fold".into(),
+            Action::PanelFoldWhenEmpty => "panel_fold_when_empty".into(),
             Action::AttachDetached => "attach_detached".into(),
             Action::ReloadConfig => "reload_config".into(),
             Action::RenameTab => "rename_tab".into(),
@@ -151,6 +161,11 @@ impl Action {
             Action::GitStrip => "Git strip: show or hide".into(),
             Action::GitStripNarrow => "Git strip: narrow (graph only)".into(),
             Action::GitStripWide => "Git strip: wide (graph and subjects)".into(),
+            Action::PanelView => "Panel: next view".into(),
+            Action::PanelViewBack => "Panel: previous view".into(),
+            Action::PanelViews => "Panel: choose a view".into(),
+            Action::PanelFold => "Panel: fold or unfold".into(),
+            Action::PanelFoldWhenEmpty => "Panel: fold when empty".into(),
             Action::AttachDetached => "Attach detached sessions".into(),
             Action::ReloadConfig => "Reload config (theme and colours)".into(),
             Action::RenameTab => "Rename tab".into(),
@@ -214,6 +229,11 @@ impl Action {
             "git_strip" => Action::GitStrip,
             "git_strip_narrow" => Action::GitStripNarrow,
             "git_strip_wide" => Action::GitStripWide,
+            "panel_view" => Action::PanelView,
+            "panel_view_back" => Action::PanelViewBack,
+            "panel_views" => Action::PanelViews,
+            "panel_fold" => Action::PanelFold,
+            "panel_fold_when_empty" => Action::PanelFoldWhenEmpty,
             "attach_detached" => Action::AttachDetached,
             "reload_config" => Action::ReloadConfig,
             "rename_tab" => Action::RenameTab,
@@ -311,6 +331,11 @@ impl Action {
             Action::GitStrip,
             Action::GitStripNarrow,
             Action::GitStripWide,
+            Action::PanelView,
+            Action::PanelViewBack,
+            Action::PanelViews,
+            Action::PanelFold,
+            Action::PanelFoldWhenEmpty,
             Action::AttachDetached,
             Action::NewTask,
             Action::NewTaskOnHost,
@@ -425,6 +450,8 @@ impl Default for Keymap {
         b("ctrl+shift+b", Action::GitStrip);
         b("ctrl+shift+[", Action::GitStripNarrow);
         b("ctrl+shift+]", Action::GitStripWide);
+        b("ctrl+shift+j", Action::PanelView);
+        b("ctrl+shift+h", Action::PanelFold);
         b("ctrl+shift+a", Action::AllAgents);
         b("ctrl+shift+o", Action::Sessions);
         b("ctrl+shift+k", Action::Processes);
@@ -533,6 +560,32 @@ mod tests {
         for a in Action::all() {
             assert_eq!(Action::parse(&a.name()), Some(a));
         }
+    }
+
+    #[test]
+    fn panel_actions_have_their_own_default_chords_and_are_in_the_palette() {
+        let k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        let want = [
+            (Some("ctrl+shift+j"), Action::PanelView, "panel_view", Some("Ctrl+Shift+J")),
+            (Some("ctrl+shift+h"), Action::PanelFold, "panel_fold", Some("Ctrl+Shift+H")),
+            (None, Action::PanelViewBack, "panel_view_back", None),
+            (None, Action::PanelViews, "panel_views", None),
+            (None, Action::PanelFoldWhenEmpty, "panel_fold_when_empty", None),
+        ];
+        let all = Action::all();
+        for (chord, action, name, shown) in want {
+            if let Some(c) = chord {
+                assert_eq!(k.action(&ch(c)), Some(action), "{c}");
+                assert_eq!(k.binds.iter().filter(|(b, _)| *b == ch(c)).count(), 1, "{c} bound once");
+            }
+            assert_eq!((action.name(), Action::parse(name)), (name.to_string(), Some(action)));
+            assert!(all.contains(&action) && !action.label().is_empty(), "{name} is in the palette");
+            assert_eq!(k.chord_for(action).map(|c| c.to_string()), shown.map(str::to_string));
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+j=panel_view").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+j")), Some(Action::PanelView));
     }
 
     #[test]
