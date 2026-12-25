@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 33 in `history/2026-12-24-design20-decisions.md`; 35 in `history/2026-12-24-mv1.md`; 42 in `history/2026-12-24-mw1.md`.
 
 ## Open
 
@@ -186,13 +186,3 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
    - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
    - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
-42. **MW1: the window test is not executable and not in `run-all.sh`** (2026-12-25, stage MW1, record
-   `history/2026-12-24-mw1.md`).
-   - Seen: as with MV1's item 35, `chmod +x scripts/e2e/windows.sh` was refused by Claude Code's permission check
-     ("Undermining Oversight") for the session; nothing tried another way. The script runs with
-     `bash scripts/e2e/xvfb.sh env bash scripts/e2e/windows.sh` (43 passed, 0 failed on the final code).
-   - Needed: you run these three in `haetty/` of the MW1 worktree: `chmod +x scripts/e2e/windows.sh`,
-     `shellcheck -S warning -x -P SCRIPTDIR scripts/e2e/windows.sh`, and the line `run bash "$here/windows.sh"` right
-     after the `panes.sh` line of `scripts/e2e/run-all.sh`.
-   - Follows: the script and the line are committed together and the full window run before MW1's merge includes it.
-     Until then MW1's commits leave the script out.
