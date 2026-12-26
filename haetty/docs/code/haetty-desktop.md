@@ -6,7 +6,7 @@ Pixels are shown content (RULES #11): `Pixels` prints only its length and `Canva
 
 ### `crates/haetty-desktop/src/lib.rs`
 
-Declares the modules: `apply`, `canvas`, `tiles`, `wire` are public, `motion` is the encoder's own.
+Declares the modules: `apply`, `canvas`, `input`, `tiles`, `wire` are public, `motion` is the encoder's own.
 
 - Dependencies: `lz4_flex` (block format only), `jpeg-encoder` and `zune-jpeg` (no default features), `serde`; `postcard` for tests only.
 
@@ -63,3 +63,13 @@ The crate's tests, all on synthetic pictures made from a seeded hash (text-like,
 - Encoder: the first frame is a reset and exact after decoding; flat tiles become fills; typing is small; nothing changed sends nothing; damage restricts the search; cursor-only changes; vertical and horizontal scrolls and a moved window are copies (also inside a pane); a size change resets; invalid frames give nothing; moving noise becomes JPEG and is refined to lossless when it stops, also after a scroll; a big change is split into parts that fit `MAX_UPDATE_BYTES`; an update survives postcard.
 - Decoder: overlapping copies move like memmove; `apply` refuses what does not fit (sizes, rectangles, bad lz4 and JPEG tiles); a canvas of an announced size is built only inside the pixel cap (`Canvas::try_new`); random hostile and truncated updates never panic and never grow the canvas past the cap.
 - `bench_encoder` is ignored: `cargo test --release -p haetty-desktop bench_encoder -- --ignored --nocapture` prints the encode cost of synthetic 1920 by 1200 scenes.
+
+### `crates/haetty-desktop/src/input.rs`
+
+The payloads of keyboard and mouse input to a shown desktop (stage RD2, design/23 section 23.10). They are plain structs; the wire messages that carry them (`ClientMsg::DesktopInput`, `DesktopKey`, `DesktopPointer`, `DesktopButton`, `DesktopWheel` and `DaemonMsg::DesktopInputState`) come with the protocol change.
+
+- `Arm { desk, on }`, `Key { desk, keysym, code, down }`, `Pointer { desk, x, y, w, h }`, `Button { desk, button, down }`, `Wheel { desk, dx, dy }`. `keysym` is an X11 keysym (a character without a named keysym is `0x01000000 | code point`, `unicode_keysym`); `code` is the evdev scancode of the physical key, 0 when unknown. `x`, `y` are in the picture the sender saw and `w`, `h` its size (the receiver drops a position computed for another size). `button` is 1 left, 2 middle, 3 right, 8 back, 9 forward. `dx`, `dy` are in 1/120 of a notch, positive up and right (the Windows convention).
+- Committed text and a release of everything held have no message of their own: a committed character is a `Key` down and up with its Unicode keysym and code 0, and a release is a `Key` or `Button` with `down` false for each key and button held.
+- `valid()` on `Key`, `Pointer`, `Button` and `Wheel` is the bound a receiver applies before it acts: a known keysym range, `code` at most `MAX_KEY_CODE` (0x2ff), a position inside a non-empty picture, one of `BUTTONS`, at most `MAX_WHEEL` (16 notches) per event. A malformed value is refused, never a panic.
+- `InputState` (`Granted`, `Waiting`, `Refused { reason }`) is the daemon's answer; `InputState::refused` makes the reason one plain line of at most `MAX_REASON` (120) characters.
+- `Debug` of every payload prints only that it is a key, pointer, button or wheel event, never a keysym, a text or a coordinate (RULES #11, nothing typed is logged).
