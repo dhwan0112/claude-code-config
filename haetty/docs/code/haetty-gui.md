@@ -109,7 +109,7 @@ Remote repositories (stage G5, design/19 §19.6). `open_git` and `r` (`git_read_
 
 ### `crates/haetty-gui/src/app_desktop.rs`
 
-The window's side of a remote desktop (stage RD1, design/22): a tab, or a pane, that shows another machine's screen, view only. It opens only when the person presses Enter on the Hosts screen's desktop row; nothing opens on an event.
+The window's side of a remote desktop (stage RD1, design/28): a tab, or a pane, that shows another machine's screen, view only. It opens only when the person presses Enter on the Hosts screen's desktop row; nothing opens on an event.
 
 - `open_desktop(host)`: the host needs `ssh-host.NAME.desktop = yes` (to show the row) and a way to its daemon: the tailnet address when the host is online there, else `ssh-host.NAME.daemon = yes` (the ssh bridge). A second Enter for a host that has a desktop tab selects that tab. Otherwise it pushes a placeholder remote tab with `Tab.desktop = DeskTab::new(host)` and uses the host's `Link` as `Connect` does: the tailnet first (`links[k].ts`), then the ssh bridge, on the link's own threads, so the UI never blocks.
 - `start_desktops(host)`, from `realize` when the link is up: `Client::open_desktop(Source::Auto, wake)` for each of the host's tabs that has not asked yet. It does not block (the portal's consent can take 120 s); the tab shows `opening the desktop of HOST`, after 4 s `waiting for the screen-sharing consent on HOST` (`desk_tick`; the daemon gives no signal, so this is a guess from the time), and the picture from the first frame. A refusal or a closed desktop shows `the desktop of HOST closed: REASON` and drops the handle: the last picture is not kept.
@@ -402,7 +402,7 @@ Which rows changed between two snapshots.
 
 ### `crates/haetty-gui/src/deskview.rs`
 
-What a desktop tab or pane shows besides the picture (stage RD1, design/22): the title and status lines. Dim text on the background only: no accent, no animation.
+What a desktop tab or pane shows besides the picture (stage RD1, design/28): the title and status lines. Dim text on the background only: no accent, no animation.
 
 - `DeskView::new(host)` starts `Opening`; the window sets `state` to `Consent`, `Showing` or `Closed(reason)` as the daemon reports. Control characters in the host name and the reason become spaces.
 - `title()` is `HOST desktop`. `status()` is `opening the desktop of HOST`, `waiting for the screen-sharing consent on HOST`, `the desktop of HOST closed: REASON` (`closed` alone for an empty reason), and `None` while `Showing`.
@@ -626,7 +626,7 @@ The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of `~/.ssh/config` and t
 - Enter connects in a new tab (the system's `ssh`); `c` connects and runs Claude Code there (`ssh-host.NAME.command` when set). Hosts with `ssh-host.NAME.daemon = yes` open a tab of their haetty on Enter (stage R2, `daemon_hosts`). `ts_hosts` are hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
 - With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state, when an offline device was last seen; `p` pings a device (`Ping`, a read off the UI thread; the answer goes to `HostView::pinged`, in its row); `u` arms `tailscale up` or `down`; `x` lists the exit nodes (`exits`; `back` is the host row selected when it opened). The armed command stands on the last row and only Enter runs it (`armed`). `sudo`: the last change said it needs root, so the next one is shown and run with `sudo` (Linux).
 - `set_tailnet(None)` means `tailscale` is not installed.
-- Desktop row (stage RD1, design/22): `desktop_hosts` (from `ssh-host.NAME.desktop = yes`) puts one more row, `Row::Desktop`, right under that host's row: `    desktop`, dim, selectable. Enter on it returns `Key::Desktop { host }` (the window opens the tab; this file opens nothing) and the last row says `Enter opens: the desktop of NAME in a tab (view only)`. `c`, `f` and `p` on that row do what they do with no host row selected (a note or nothing). The filter keeps the row with its host. Hosts without the setting get no row.
+- Desktop row (stage RD1, design/28): `desktop_hosts` (from `ssh-host.NAME.desktop = yes`) puts one more row, `Row::Desktop`, right under that host's row: `    desktop`, dim, selectable. Enter on it returns `Key::Desktop { host }` (the window opens the tab; this file opens nothing) and the last row says `Enter opens: the desktop of NAME in a tab (view only)`. `c`, `f` and `p` on that row do what they do with no host row selected (a note or nothing). The filter keeps the row with its host. Hosts without the setting get no row.
 - `hosts()` is no longer test-only: the window finds the host row of `Key::Desktop` by name.
 
 ### `crates/haetty-gui/src/icon.rs`
@@ -969,7 +969,7 @@ A 0RGB pixel buffer (softbuffer's format) with clipped fills and blending. `set_
 
 ### `crates/haetty-gui/src/render/image.rs`
 
-The image layer (stage RD1, design/22): a `haetty_desktop::canvas::Canvas` (0RGB, row-major) drawn into a pixel rectangle of the window. The same code runs on Linux and Windows.
+The image layer (stage RD1, design/28): a `haetty_desktop::canvas::Canvas` (0RGB, row-major) drawn into a pixel rectangle of the window. The same code runs on Linux and Windows.
 
 - `Image { rect, picture, dirty, full }`: `rect` is in window pixels; `dirty` are the picture's pixel rectangles changed since the last frame; `full` asks for a complete redraw (a new picture). A picture whose pixel count is not `width * height` draws the background only.
 - `Scaler::new(fw, fh, rw, rh)` fits the picture in the rectangle keeping its aspect ratio, centred (`area` is x, y, width, height inside the rectangle); the rest is the letterbox in the theme background (`snap.default_bg`). `None` for any zero size. Tables `xs` and `ys` map a destination column or row to the source (`d * from / to`, floor); `ImageState` keeps one scaler per image and rebuilds it only when a size changes.

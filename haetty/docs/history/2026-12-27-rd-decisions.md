@@ -1,6 +1,6 @@
-# 2026-12-27: the person's decisions on design 22 (waiting items 62–65) and the order of RD
+# 2026-12-27: the person's decisions on design 22 (now design 28) (waiting items 62–65) and the order of RD
 
-Design: [design/22](../design/22-remote-desktops.md) §22.9. RD0's record: [2026-12-26-rd0.md](2026-12-26-rd0.md).
+Design: [design/28](../design/28-remote-desktops.md) §28.9. RD0's record: [2026-12-26-rd0.md](2026-12-26-rd0.md).
 Given in the person's conversation that starts RD1 (2026-12-27), in Korean; registered here in English, meaning
 unchanged.
 
@@ -24,7 +24,7 @@ unchanged.
 
 | Item | Decided |
 |---|---|
-| 62 | way (b) of §22.4: capture in the daemon of the machine shown, sent over the existing link; no RDP/VNC client, no password, no credential of any desktop server |
+| 62 | way (b) of §28.4: capture in the daemon of the machine shown, sent over the existing link; no RDP/VNC client, no password, no credential of any desktop server |
 | 63 | a new session kind and its messages; the protocol number is the next free one at the merge into `main` (34 on `main` at `ee808c5`, so 35 unless another merge takes it first) |
 | 64 | `persist_mode = 2`; the restore token in the instance's state directory; the portal's dialog is answered only by the person's click on kramers |
 | 65 | lossless lz4 tiles of 64 px, a copy-rectangle message, JPEG for tiles that keep changing; no H.264, no OpenH264 |
@@ -32,7 +32,7 @@ unchanged.
 
 ## The scope the person gave RD1 (2026-12-27)
 
-design/22 §22.6 as written: X11 capture (pauli) and Wayland capture (kramers), the transport, drawing in a tab and in a
+design/28 §28.6 as written: X11 capture (pauli) and Wayland capture (kramers), the transport, drawing in a tab and in a
 split pane on Windows and Linux, opened from the Hosts screen. No input of any kind. Nothing is sent to an Observe
 connection. Nothing opens on an event.
 
@@ -72,3 +72,7 @@ dispatch arms an allowed message falls into `input` and is dropped. The person's
 | Approved | Not approved |
 |---|---|
 | the two allow arms (Control true, every other role false) and the three dispatch arms that were asked about, in one commit of their own on `haetty/rd1` with the phrase "protected area, approved" | any other line of `roles.rs`; View (or Observe, Report, Task) receiving or opening desktops; RD2 input messages and code; the RD1 screen's DESIGN §2 sentences and reference frames; the merge into `main` |
+
+Committed as `08608deb` ("protected area, approved" with the person's words): `roles.rs` changes exactly these
+lines and no other. The commit also holds the daemon's desktop code that the dispatch arms call, because that code
+cannot build or pass clippy without them (it would be dead code); its message says so.
