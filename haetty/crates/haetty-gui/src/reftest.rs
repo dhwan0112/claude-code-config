@@ -2668,7 +2668,18 @@ fn without_windows_frame<'a>(
     has_frame: impl Fn(&str) -> bool,
     pw: &str,
 ) -> Vec<&'a str> {
-    names.into_iter().filter(|n| !has_frame(n) && !pw.contains(&format!("`{n}`"))).collect()
+    names.into_iter().filter(|n| !has_frame(n) && !named_in_pw(n, pw)).collect()
+}
+
+const PW_THEME_SUFFIXES: [&str; 2] = ["-haetty-classic", "-ibm-5153-cga-black"];
+
+fn named_in_pw(name: &str, pw: &str) -> bool {
+    if pw.contains(&format!("`{name}`")) {
+        return true;
+    }
+    let base = PW_THEME_SUFFIXES.iter().find_map(|s| name.strip_suffix(s)).unwrap_or(name);
+    let named = format!("`{base}`");
+    pw.lines().any(|l| l.contains("three themes") && l.contains(&named))
 }
 
 #[cfg(unix)]
@@ -2701,5 +2712,13 @@ fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
     let framed = |n: &str| n == "tabs";
     assert_eq!(without_windows_frame(["tabs", "connections-overlay", "new-scene"], framed, &pw), ["new-scene"]);
     assert_eq!(without_windows_frame(["connections"], framed, &pw), ["connections"], "a whole name only");
+    let pw = pw_list(
+        "- **PW: what is left on Windows** (…)\n  - MV2 (new, three themes): `panes-grid`\n  - P9: `diff-dock`\n",
+    );
+    let names =
+        ["panes-grid", "panes-grid-haetty-classic", "panes-grid-ibm-5153-cga-black", "diff-dock-haetty-classic"];
+    assert_eq!(without_windows_frame(names, framed, &pw), ["diff-dock-haetty-classic"], "a family only on its line");
+    let pw = pw_list("- **PW: what is left on Windows** (…)\n  - MV2 (three themes): `panes-grid`\n");
+    assert_eq!(without_windows_frame(["panes-gridx-haetty-classic", "panes-gri-haetty-classic"], framed, &pw).len(), 2);
     assert_eq!(pw_list("no list here"), "");
 }
