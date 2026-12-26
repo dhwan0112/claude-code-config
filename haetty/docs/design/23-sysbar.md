@@ -56,7 +56,7 @@ instead of pixels (§23.3).
   neighbour (the hint place, or the status row's items) keeps at least (24), and the columns at the row's right end
   kept for others (2: the ⚙). `Side` is `right` (default) or `left`.
 - Cells: `CPU`, `RAM`, then each card in slot order. A value is always 4 columns, right-aligned: `100%`, ` 12%`,
-  `  3%`, `  --`. A cell is `LABEL` + 1 + 4 columns; cells are 2 apart; 1 blank column leads. So the KDH02 machine
+  `  3%`, `  --`. A cell is `LABEL` + 1 + 4 columns; cells are 2 apart; 1 blank column leads. So the Windows PC
   (780M, B580, 7800) reads ` CPU  12%  RAM  48%  780M   3%  B580  71%  7800   --` (52 columns), this machine
   (kramers, one Intel UHD 620) ` CPU   7%  RAM  41%  620   2%` (29 columns).
 - Which cards and in what order come from the measurement module: PCI address order, the same after every restart
@@ -193,7 +193,7 @@ Rendered by `sysbarlook::update_sysbar_dumps` (ignored; it returns unless `HAETT
 program screens built like the reference tests') with the bar's cells painted in, for the three themes, into
 `/home/kim/m4/sysbar-look/`. They are candidates for the person to look at, not reference frames. Names:
 `sb-<candidate>-<right|left>-<scene>-<theme>.png`, candidate `ga1`, `ga2`, `na`, theme `ibm-5153-cga`,
-`haetty-classic`, `ibm-5153-cga-black`. Every scene below exists for `right` and `left`. The KDH02 machine's three
+`haetty-classic`, `ibm-5153-cga-black`. Every scene below exists for `right` and `left`. The Windows PC's three
 cards (780M 3 %, B580 71 %, 7800 9 %) are in every scene but `single-620`.
 
 Every candidate (`ga1`, `ga2`, `na`):
@@ -271,7 +271,7 @@ that make them are in `docs/history/2026-12-26-sysbar.md`, "Making the pictures"
 | | One line (recommended) | Two lines |
 |---|---|---|
 | Rows | 1 | 2 (taskbar-usage's default, because a taskbar is two text lines high) |
-| Width, KDH02 | 52 columns | 29 columns |
+| Width, the Windows PC | 52 columns | 29 columns |
 | Width, one card | 29 | 17 |
 | Cost in (가1) | every session one row shorter | two rows shorter |
 | Where it fits | any row ≥ 79 columns at the first rung | (나)'s sidebar block (41 columns) |
@@ -284,7 +284,7 @@ fallback (a second row only when one row cannot hold every card at `Bare`).
 ## 23.8 Narrow windows: the ladder
 
 The rung is chosen by the row's width and the number of frozen slots only, never by a value (`rung_for`). With the
-KDH02 machine's five cells, in (가1) (the hint place keeps 24 columns, the ⚙ 2):
+Windows PC's five cells, in (가1) (the hint place keeps 24 columns, the ⚙ 2):
 
 | Rung | What changes | Bar width | Window columns |
 |---|---|---|---|
@@ -362,7 +362,7 @@ without a haetty daemon on the other side has no way to give the values at all.
   send to a closed event loop is ignored, so closing the window during Windows' slow first sample (§23.13) does not
   wait for it either (`stopping_never_waits_for_a_slow_sample`: an 800 ms fake sample, `sysbar = off` and a drop
   return within 100 ms). The window ignores a Sample that arrives while no `Runner` runs.
-- Windows timings (measured by the Windows session on KDH02, Radeon 780M and RX 7800 XT, debug build, a busy PC,
+- Windows timings (measured on the Windows PC, Radeon 780M and RX 7800 XT, debug build, a busy PC,
   2026-12-27): the first `Sampler::sample` in a fresh process takes 0.61–0.81 s (8 processes); later samples
   2.3–12.7 ms, median 3.6 ms. Its values agree with `Get-Counter` within 1 point (low GPU load only). Hence the card
   list before the first frame and the values on the thread (§23.9), and the stop that does not wait.
@@ -383,7 +383,7 @@ tests run every case for both sides. Turning the bar on or off, or moving it, is
 
 ## 23.13 Windows
 
-Measured by the Windows session on KDH02 (780M and 7800 XT, debug build, busy PC, 2026-12-27; branch
+Measured on the Windows PC (780M and 7800 XT, debug build, busy PC, 2026-12-27; branch
 `windows/2026-12-27-sb`, to be cherry-picked onto `haetty/sysbar` after this stage lands): the first
 `Sampler::sample` takes 0.61–0.81 s in 8 fresh processes, later ones 2.3–12.7 ms (median 3.6); the values agree
 with `Get-Counter` within 1 point at low GPU load; the adapter flags are 0x231b (7800 XT), 0x2323 (780M) and 0x105
@@ -391,11 +391,14 @@ with `Get-Counter` within 1 point at low GPU load; the adapter flags are 0x231b 
 thread; the card list (`Sampler::list`, the D3DKMT enumeration alone, no PDH query) before the first frame, the
 values from the `Runner` thread (§23.9); `Runner`'s drop never waits for a sample in progress (§23.11).
 
-Still to measure there, to confirm the choice: how the first sample's 0.6–0.8 s splits between the D3DKMT adapter
-listing (`win::listed`, what the main thread now does) and opening the PDH query with its first collection
-(`Query::open`, now on the thread). If the listing alone takes more than a few milliseconds, the fallback of §23.9
-(no list on the main thread, the slots settled once at the first `UserEvent::Sysbar`) is the better trade; the log
-line `sysbar: … K cards listed in T ms` shows it in a release build. Also unverified on Windows: the minimise gate
+The split, measured there afterwards, confirms the choice: the D3DKMT adapter listing (`win::listed`, what the main
+thread now does) takes 1.7–2.4 ms the first time and 0.6–0.7 ms after (the same calls from PowerShell, 7 fresh
+processes, 3 adapters) and haetty's own `win::adapters` 0.55–0.71 ms (6 processes), while `PdhAddEnglishCounterW`
+alone takes 0.70–1.02 s of the first full sample's 0.57–0.96 s (15 processes), inside `Query::open`, now on the
+thread. So on Windows the fallback of §23.9 (no list on the main thread, the slots settled once at the first
+`UserEvent::Sysbar`) is not needed; on Linux a cold `pci.ids` can be (§23.11). That record is on branch
+`windows/2026-12-27-sb`, not on this branch yet; the log line `sysbar: … K cards listed in T ms` shows the listing
+in a release build. Also unverified on Windows: the minimise gate
 (0 × 0 resize), closing the window during the first sample, and every picture's look on Windows' font rasteriser.
 The layout function and the pictures are platform-independent.
 
@@ -545,6 +548,10 @@ Two branches change the right sidebar while this one waits: `haetty/programs` (w
 sidebar when there is nothing to fill it) and `haetty/devices` (design/24 at `2eed4263`: a Devices section under Log
 and above the footer, through `sidebar::draw_with(m, devices, w, h, g)`). Neither is on `main`; this branch touched
 neither.
+
+Design numbers (the person's table, 2026-12-27): when they merge, `haetty/devices`' design/24 becomes design/30 and
+`haetty/layout`'s design/21 (the git strip) becomes design/25–26. This document keeps the branches' numbers until
+then.
 
 - `haetty/programs`: the collapse must reach the placement as the one fact `Ask.sidebar = 0`. If the collapse is a
   state of its own, `Win::panel_cols()` (which fills `Ask.sidebar` in `Win::sysbar_place()`, and `Frame`'s sidebar

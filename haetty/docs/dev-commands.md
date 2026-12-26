@@ -169,7 +169,7 @@ Items a stage could not check because they need Windows; the PC works through th
   spaces from PowerShell is cut, as for `claude`).
 - Stage SB (2026-12-26, branch `haetty/sysbar`; record `docs/history/2026-12-26-sysbar.md`, design/23):
   - `cargo test -p haetty-gui --bin haetty sysusage::` on Windows: `this_machine_gives_a_sample` prints the real
-    sample. On KDH02 the three cards 780M, B580 and 7800 each in their own cell, in bus-address order; the Basic Render
+    sample. On the Windows PC the three cards 780M, B580 and 7800 each in their own cell, in bus-address order; the Basic Render
     Driver and remote or indirect display adapters not listed; check the D3DKMT adapter type bits (0 render, 2
     software, 6 indirect, 11 compute only), each card's value against Task Manager's per-card GPU %, and the RAM %
     against Task Manager's (Total − Avail, not `dwMemoryLoad`);
