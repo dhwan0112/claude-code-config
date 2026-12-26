@@ -421,8 +421,8 @@ keybind = ctrl+shift+n=new_tab
 | `machine-name` | the name this machine gives itself when its window carries a message to another machine; the receiver finds its `ssh-host.NAME.messages` line under this name. A name the receiver does not list counts as `off` there (file only) | this machine's host name |
 | `tailnet-listen` | `off` / `on` / `observe` — on a machine that runs the daemon: accept window connections on this node's own Tailscale address (the daemon then stays running while it is on). Only nodes of your own Tailscale user that `tailnet-allow` names are accepted, never a tagged or shared node, and only while tailscaled is running with a TUN device; `observe` accepts the Observe role only. `haetty status` says whether it listens and why not (file only) | `off` |
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
-| `opencode-events` | `off` / `on` — on a machine that runs the daemon: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only) | `off` |
-| `opencode-port` | the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only) | `49374` |
+| `opencode-events` | `off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only) | `off` |
+| `opencode-port` | the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only) | `49374` (Windows: `28894`) |
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
 | `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
@@ -852,8 +852,8 @@ file; or `<project>/.agents/hooks.json` for one project), merging it with what t
     "SessionStart": [{ "type": "command", "command": "haetty program-hook agy" }],
     "PreInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
     "PostInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
-    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
-    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "PreToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "PostToolUse": [{ "matcher": ".*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
     "Stop": [{ "type": "command", "command": "haetty program-hook agy" }]
   }
 }
@@ -907,23 +907,27 @@ Turn the setting `programs` on, then add this block to `~/.codex/hooks.json` you
 - Codex skips a hook it has not been told to trust. After adding or changing the block, start Codex and run `/hooks` to review and trust the new entries; until then no state shows. Hooks are on by default in Codex, so no feature flag is needed.
 - On Windows, if `haetty` is not found by that name, add `"commandWindows"` to each handler with the full path, for example `"commandWindows": "\"C:\\Program Files\\haetty\\haetty.exe\" program-hook codex"`.
 - Codex sends more than haetty uses: the prompt text, tool names and inputs, tool output, the last answer, the model and token counts. haetty takes the event name, the failed status of a model request and whether a subagent sent it. It never logs or stores the rest: only the state is kept.
+- The block runs every hook with `async: true`, so two hooks of one turn can reach haetty in either order. haetty therefore treats the `Stop` of a turn as final for that turn's `turn_id`: a tool or model event that arrives after it leaves `done` as it is, and a failed model request that arrives after it turns `done` into `error`. A hook that arrives late in a turn with no `turn_id` is applied as it comes.
 - Codex has no hook for its own failures: haetty shows `error` when a model request failed during a turn and the turn then stopped. A killed Codex sends no `SessionEnd`; the mark clears when the tab's program exits.
 - Hooks do not run with Codex's cloud orchestration.
 
 #### OpenCode
 
-OpenCode (2.6 and later) reports its state itself, with the OSC 7501 line that haetty already understands (`app=opencode`),
-so there is nothing to add to OpenCode's config: turn `programs = on` on and a tab that runs OpenCode shows `oc` and its
-state. The marks come from OpenCode's own record: idle is `waits`, working is `working`, a permission or a question is
+OpenCode builds from December 2026 (its pull requests 71420 and 71421) report their state themselves, with the OSC 7501
+line that haetty already understands (`app=opencode`), so there is nothing to add to OpenCode's config: turn
+`programs = on` on and a tab that runs OpenCode shows `oc` and its state. That those builds send the line without being
+asked, and which release carries them, is read from OpenCode's change log and not confirmed with a real OpenCode yet. The marks come from OpenCode's own record: idle is `waits`, working is `working`, a permission or a question is
 `asks`, and `clear` or the end of the program takes the state away. haetty never answers the question and sends OpenCode
 nothing. In a tab that runs Claude Code the record is ignored.
 
 ##### The event stream (optional)
 
-OpenCode (2.6 and later) already shows its state to haetty through OSC 7501: idle, working and "blocked" (a permission or a question) arrive with no setting on OpenCode's side. The event stream adds what that line does not carry: the end of a turn as `done` or `error` straight from the server, and an explicit "interrupted" that goes back to waiting.
+An OpenCode build with that reporting already shows its state to haetty through OSC 7501: idle, working and "blocked" (a permission or a question) arrive with no setting on OpenCode's side. The event stream adds what that line does not carry: the end of a turn as `done` or `error` straight from the server, and an explicit "interrupted" that goes back to waiting.
 
-To turn it on, add to your haetty config file (the daemon reads it every few seconds; `haetty daemon` must be running):
+To turn it on, add to your haetty config file (the daemon reads it every few seconds; `haetty daemon` must be running).
+It does nothing while `programs` is off:
 
+    programs = on
     opencode-events = on
     opencode-port = 49374
 

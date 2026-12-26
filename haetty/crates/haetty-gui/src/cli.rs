@@ -15,8 +15,23 @@ pub fn daemon() -> i32 {
         let h = crate::config::reread(&[]).0.ssh_host(host);
         haetty_daemon::HostPolicy { mode: h.messages, bypass: h.messages_bypass }
     });
-    let events: haetty_daemon::opencode::Provider = Box::new(|| crate::config::reread(&[]).0.opencode);
-    match haetty_daemon::run_programs(cfg, Some(settings), Some(policy), Some(events)) {
+    let events: haetty_daemon::opencode::Provider = Box::new(|| {
+        let c = crate::config::reread(&[]).0;
+        haetty_daemon::opencode::Settings { on: c.opencode.on && c.programs, ..c.opencode }
+    });
+    let seen = std::sync::Mutex::new(None::<(std::time::Instant, bool)>);
+    let gate: haetty_daemon::ProgramsGate = Box::new(move || {
+        let Ok(mut seen) = seen.lock() else { return false };
+        match *seen {
+            Some((at, on)) if at.elapsed() < std::time::Duration::from_secs(2) => on,
+            _ => {
+                let on = crate::config::programs_on();
+                *seen = Some((std::time::Instant::now(), on));
+                on
+            }
+        }
+    });
+    match haetty_daemon::run_gated(cfg, Some(settings), Some(policy), Some(events), Some(gate)) {
         Ok(()) => 0,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log::info!("daemon: {e}; exiting");

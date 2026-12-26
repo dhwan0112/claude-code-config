@@ -1,10 +1,10 @@
-# 18. Other agent programs in haetty: the options (design only)
+# 18. Other agent programs in haetty: the options, the decisions and what is built
 
 Stage AR2 of STAGES "PR" (§18.1 to §18.4 are the 2026-12-21 options; §18.5 onward are the 2026-12-27 decisions and what
 follows), from the review's P2-A ([history/2026-12-21-architecture-proposal-review.md](../history/2026-12-21-architecture-proposal-review.md))
-and the facts in [upstream/agent-programs-2026-12.md](../upstream/agent-programs-2026-12.md). Nothing is built; the
-person decides whether "Tier 2" belongs in haetty at all (NORTH-STAR point 3 says "optimised for Claude Code") and
-whether scraping may ever decide a state.
+and the facts in [upstream/agent-programs-2026-12.md](../upstream/agent-programs-2026-12.md). §18.1 to §18.4 are the
+options as they were put to the person; §18.5 records the person's decisions (Tier 2 belongs in haetty, scraping never
+decides a state) and §18.6 says what is built.
 
 ## 18.1 What the facts change
 

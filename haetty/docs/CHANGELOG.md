@@ -54,6 +54,13 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - OpenCode: with `opencode-events = on` (file only, default off; `opencode-port`, 49374 or 28894 on Windows) the daemon
   reads OpenCode's event stream on 127.0.0.1 only, sends no password (a 401 stops it until the next start) and marks the
   one tab that runs `opencode` in the folder the event names. OSC 7501 keeps working without it.
+- Order and scope: Codex's hooks run `async`, so a tool or model event that reaches haetty after the turn's `Stop` (same
+  `turn_id`) no longer makes the tab work again, and a failed model request that arrives late still turns `done` into
+  `error`; a Codex `SessionStart` after a compaction keeps the state. OpenCode's sub-sessions do not end or restart
+  the tab's turn (their questions still show), a question (`form.created`) now asks, and the idle OpenCode sends after
+  a turn keeps `done` or `error`. A program's hook never changes the bypass judgement of messages (also in a Claude tab)
+  and stores no mark in a tab that runs Claude Code. With `programs = off` the daemon stores no mark whichever source
+  reports, so Fleet and `haetty wait` agree with the tab bar; `opencode-events` also needs `programs = on`.
 - Notifications for these tabs (the taskbar flash and `notify-send`) stay for Claude Code tabs only.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision

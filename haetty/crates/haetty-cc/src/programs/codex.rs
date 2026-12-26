@@ -20,7 +20,8 @@ pub const EVENTS: [&str; 14] = [
 ];
 
 pub const ROWS: &[Row] = &[
-    ("SessionStart", "", "Waiting"),
+    ("SessionStart", "source is not compact", "Waiting"),
+    ("SessionStart", "source is compact", "Keep"),
     ("UserPromptSubmit", "", "Working"),
     ("PreToolUse", "", "Working"),
     ("PostToolUse", "", "Working"),
@@ -37,20 +38,52 @@ pub const ROWS: &[Row] = &[
     ("SubagentStop", "", "Keep"),
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CodexTurn {
     pub failed: bool,
+    pub ended: Option<String>,
 }
 
-pub fn codex_step(turn: &mut CodexTurn, _prev: Option<ProgramState>, event: &str, json: &Json) -> Step {
+fn turn_id(json: &Json) -> Option<&str> {
+    json.get("turn_id").and_then(Json::str).filter(|s| !s.is_empty())
+}
+
+pub fn codex_step(turn: &mut CodexTurn, prev: Option<ProgramState>, event: &str, json: &Json) -> Step {
     let event = if event.is_empty() { event_name(json).unwrap_or("") } else { event };
+    let main = json.get("agent_id").and_then(Json::str).is_none_or(str::is_empty);
+    let failed_request =
+        event == "PostModelRequest" && main && json.get("status").and_then(Json::str) == Some("failed");
+    let finished = turn.ended.is_some() && turn.ended.as_deref() == turn_id(json);
+    if finished
+        && matches!(
+            event,
+            "PreToolUse"
+                | "PostToolUse"
+                | "PreModelRequest"
+                | "PostModelRequest"
+                | "PreCompact"
+                | "PostCompact"
+                | "PermissionRequest"
+        )
+    {
+        return if failed_request && prev == Some(ProgramState::Done) {
+            Step::Set(ProgramState::Error)
+        } else {
+            Step::Keep
+        };
+    }
     match event {
         "SessionStart" => {
+            if json.get("source").and_then(Json::str) == Some("compact") {
+                return Step::Keep;
+            }
             turn.failed = false;
+            turn.ended = None;
             Step::Set(ProgramState::Waiting)
         }
         "UserPromptSubmit" => {
             turn.failed = false;
+            turn.ended = None;
             Step::Set(ProgramState::Working)
         }
         "PreToolUse" | "PostToolUse" | "PreModelRequest" | "PreCompact" | "PostCompact" => {
@@ -58,22 +91,24 @@ pub fn codex_step(turn: &mut CodexTurn, _prev: Option<ProgramState>, event: &str
         }
         "PermissionRequest" => Step::Set(ProgramState::Asking),
         "PostModelRequest" => {
-            let main = json.get("agent_id").and_then(Json::str).is_none_or(str::is_empty);
-            if main && json.get("status").and_then(Json::str) == Some("failed") {
+            if failed_request {
                 turn.failed = true;
             }
             Step::Set(ProgramState::Working)
         }
         "Stop" => {
             let failed = std::mem::take(&mut turn.failed);
+            turn.ended = turn_id(json).map(str::to_string);
             Step::Set(if failed { ProgramState::Error } else { ProgramState::Done })
         }
         "Interrupt" => {
             turn.failed = false;
+            turn.ended = None;
             Step::Set(ProgramState::Waiting)
         }
         "SessionEnd" => {
             turn.failed = false;
+            turn.ended = None;
             Step::Clear
         }
         _ => Step::Keep,
@@ -226,6 +261,80 @@ mod tests {
         assert_eq!(s, Some(ProgramState::Waiting));
         let (s, _) = run(&[("UserPromptSubmit", ""), ("SessionEnd", "")]);
         assert_eq!(s, None);
+    }
+
+    fn turn(id: &str, extra: &str) -> String {
+        let sep = if extra.is_empty() { "" } else { "," };
+        format!(r#""turn_id":"{id}"{sep}{extra}"#)
+    }
+
+    fn feed(events: &[(&str, String)]) -> Option<ProgramState> {
+        let mut turn = CodexTurn::default();
+        let mut state = None;
+        for (event, body) in events {
+            let sep = if body.is_empty() { "" } else { "," };
+            let text = format!(r#"{{"hook_event_name":"{event}"{sep}{body}}}"#);
+            match codex_step(&mut turn, state, event, &Json::parse(&text).unwrap()) {
+                Step::Set(s) => state = Some(s),
+                Step::Clear => state = None,
+                Step::Keep => {}
+            }
+        }
+        state
+    }
+
+    #[test]
+    fn a_late_hook_of_a_finished_turn_does_not_make_the_tab_work_again() {
+        let t1 = turn("t1", "");
+        for late in ["PreToolUse", "PostToolUse", "PreModelRequest", "PostModelRequest", "PreCompact", "PostCompact"] {
+            let got = feed(&[("UserPromptSubmit", t1.clone()), ("Stop", t1.clone()), (late, t1.clone())]);
+            assert_eq!(got, Some(ProgramState::Done), "{late}");
+        }
+        let got = feed(&[("UserPromptSubmit", t1.clone()), ("Stop", t1.clone()), ("PermissionRequest", t1.clone())]);
+        assert_eq!(got, Some(ProgramState::Done));
+    }
+
+    #[test]
+    fn a_failed_request_that_arrives_after_stop_still_makes_the_turn_an_error() {
+        let failed = turn("t1", r#""status":"failed""#);
+        let got = feed(&[("UserPromptSubmit", turn("t1", "")), ("Stop", turn("t1", "")), ("PostModelRequest", failed)]);
+        assert_eq!(got, Some(ProgramState::Error));
+    }
+
+    #[test]
+    fn the_next_turn_works_again_after_a_stop() {
+        let got =
+            feed(&[("UserPromptSubmit", turn("t1", "")), ("Stop", turn("t1", "")), ("PreToolUse", turn("t2", ""))]);
+        assert_eq!(got, Some(ProgramState::Working));
+        let got =
+            feed(&[("Stop", turn("t1", "")), ("UserPromptSubmit", turn("t1", "")), ("PreToolUse", turn("t1", ""))]);
+        assert_eq!(got, Some(ProgramState::Working));
+        let got = feed(&[("Stop", String::new()), ("PreToolUse", String::new())]);
+        assert_eq!(got, Some(ProgramState::Working), "no turn id, no ordering");
+    }
+
+    #[test]
+    fn a_compaction_start_does_not_end_the_waiting_or_forget_a_failure() {
+        let failed = turn("t1", r#""status":"failed""#);
+        let compact = |source: &str| format!(r#""source":"{source}""#);
+        let mut t = CodexTurn::default();
+        let mut state = None;
+        for (event, body) in [("UserPromptSubmit", turn("t1", "")), ("PostModelRequest", failed)] {
+            let j = Json::parse(&format!(r#"{{"hook_event_name":"{event}",{body}}}"#)).unwrap();
+            if let Step::Set(s) = codex_step(&mut t, state, event, &j) {
+                state = Some(s);
+            }
+        }
+        let j = Json::parse(&format!(r#"{{"hook_event_name":"SessionStart",{}}}"#, compact("compact"))).unwrap();
+        assert_eq!(codex_step(&mut t, state, "SessionStart", &j), Step::Keep);
+        assert!(t.failed);
+        for source in ["startup", "resume", "clear", "fork"] {
+            let j = Json::parse(&format!(r#"{{"hook_event_name":"SessionStart",{}}}"#, compact(source))).unwrap();
+            assert_eq!(
+                codex_step(&mut CodexTurn::default(), None, "SessionStart", &j),
+                Step::Set(ProgramState::Waiting)
+            );
+        }
     }
 
     #[test]

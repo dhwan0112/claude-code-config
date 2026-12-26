@@ -135,6 +135,8 @@ struct Sess {
     depth: u8,
     arriving: u8,
     hook_mode: Option<String>,
+    claude_mode: Option<String>,
+    opencode_session: Option<String>,
     spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
@@ -303,6 +305,18 @@ pub fn run_programs(
     policy: Option<Policy>,
     opencode_events: Option<opencode::Provider>,
 ) -> io::Result<()> {
+    run_gated(cfg, settings, policy, opencode_events, None)
+}
+
+pub type ProgramsGate = Box<dyn Fn() -> bool + Send + 'static>;
+
+pub fn run_gated(
+    cfg: Config,
+    settings: Option<tailnet::Provider>,
+    policy: Option<Policy>,
+    opencode_events: Option<opencode::Provider>,
+    programs_gate: Option<ProgramsGate>,
+) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
@@ -360,6 +374,7 @@ pub fn run_programs(
         ending: procs::Escalation::default(),
         tailnet,
         _opencode: opencode,
+        programs_gate,
         policy,
         relays: Vec::new(),
         stops: messages::load_stops(&cfg.state_dir.join(messages::STOPS_FILE)),
@@ -540,6 +555,7 @@ struct Daemon {
     ending: procs::Escalation,
     tailnet: Option<tailnet::Handle>,
     _opencode: Option<opencode::Handle>,
+    programs_gate: Option<ProgramsGate>,
     policy: Option<Policy>,
     relays: Vec<(String, ClientId)>,
     stops: BTreeSet<String>,
@@ -753,20 +769,40 @@ impl Daemon {
     }
 
     fn opencode_event(&mut self, envelope: &Json) {
-        use haetty_cc::programs::opencode as table;
+        use haetty_cc::programs::{opencode as table, Step};
         let Some(kind) = table::event_type(envelope).filter(|k| table::relevant(k)) else { return };
         let Some(dir) = table::directory(envelope) else { return };
+        let Some(event_session) = table::session_id(envelope) else { return };
         let owned: Vec<(SessionId, String, Vec<procs::Proc>)> = self
             .sessions
             .iter()
             .filter(|(_, s)| s.claude.is_none() && opencode::same_folder(&session_folder(s), dir))
-            .filter_map(|(id, s)| Some((id.clone(), session_folder(s), procs::list(s.info.pid?, id, false))))
+            .filter_map(|(id, s)| Some((id.clone(), session_folder(s), procs::tree(s.info.pid?))))
             .collect();
         let candidates: Vec<opencode::Candidate> =
             owned.iter().map(|(id, cwd, procs)| opencode::Candidate { id, cwd, procs }).collect();
         let Some(sid) = opencode::pick(dir, &candidates).map(str::to_string) else { return };
-        let prev = self.sessions.get(&sid).and_then(|s| s.info.program_mark).map(|m| m.state);
-        let step = table::step(prev, kind, envelope);
+        let Some(s) = self.sessions.get(&sid) else { return };
+        let mark = s.info.program_mark.filter(|m| m.program == ProgramKind::OpenCode);
+        let step = table::step(mark.map(|m| m.state), kind, envelope);
+        let busy = mark.is_some_and(|m| matches!(m.state, ProgramState::Working | ProgramState::Asking));
+        let own = s.opencode_session.as_deref() == Some(event_session);
+        let takes_over = matches!(step, Step::Set(ProgramState::Working | ProgramState::Asking));
+        let asks = step == Step::Set(ProgramState::Asking);
+        let accept = match s.opencode_session.as_deref() {
+            None => true,
+            Some(_) if own => true,
+            Some(_) if busy => asks,
+            Some(_) => takes_over,
+        };
+        if !accept {
+            return;
+        }
+        if !own && !(busy && asks) {
+            if let Some(s) = self.sessions.get_mut(&sid) {
+                s.opencode_session = Some(event_session.to_string());
+            }
+        }
         self.opencode_mark(&sid, step);
     }
 
@@ -999,12 +1035,16 @@ impl Daemon {
             self.program_report(&sid, what, json, now_ms());
             return;
         }
+        if let Some(s) = self.sessions.get_mut(&sid) {
+            s.claude_mode = s.hook_mode.clone();
+        }
         if let Some(s) = self.sessions.get_mut(&sid).filter(|s| s.proxy && s.claude.is_none()) {
             let mut cl = Claude::default();
             cl.info.via_proxy = true;
             cl.info.launch_args = Secret(s.launch_args.clone());
             s.claude = Some(cl);
             self.event("claude_started", &sid, &[("via", "proxy")]);
+            self.program_exited(&sid);
         }
         let Some(cl) = self.sessions.get_mut(&sid).and_then(|s| s.claude.as_mut()) else {
             log::debug!("{what} for session {sid}, which has no Claude Code integration");
@@ -1655,6 +1695,8 @@ impl Daemon {
             depth: 0,
             arriving: 0,
             hook_mode: None,
+            claude_mode: None,
+            opencode_session: None,
             codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
             spawn_args: spec.args.clone(),
             signals: Default::default(),

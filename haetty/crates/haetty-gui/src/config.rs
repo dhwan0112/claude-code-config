@@ -1000,7 +1000,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["off", "on"]),
         default: "off",
         default_note: None,
-        doc: "`off` / `on` — on a machine that runs the daemon: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only)",
+        doc: "`off` / `on` — on a machine that runs the daemon, and only with `programs = on` too: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only)",
         line: "Whether the daemon reads OpenCode's local event stream.",
         group: Group::Advanced,
         when: When::NextStart,
@@ -1011,7 +1011,7 @@ pub const SETTINGS: &[Setting] = &[
         key: "opencode-port",
         kind: num(1.0, 65535.0, 1.0, true, false),
         default: if cfg!(windows) { "28894" } else { "49374" },
-        default_note: None,
+        default_note: Some("`49374` (Windows: `28894`)"),
         doc: "the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only)",
         line: "The port of OpenCode's local server.",
         group: Group::Advanced,
@@ -2384,6 +2384,13 @@ mod tests {
                 && !h.contains("](#"),
             "{h}"
         );
+    }
+
+    #[test]
+    fn the_opencode_port_row_reads_the_same_on_every_platform() {
+        let row = SETTINGS.iter().find(|s| s.key == "opencode-port").unwrap();
+        assert_eq!(row.shown_default(), "`49374` (Windows: `28894`)");
+        assert!(row.default == "49374" || row.default == "28894");
     }
 
     #[test]

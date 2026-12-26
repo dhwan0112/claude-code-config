@@ -17,11 +17,19 @@ fn osc_kind(app: Option<StatusApp>) -> Option<ProgramKind> {
     }
 }
 
+fn osc_target(app: Option<StatusApp>, step: Step, mark: Option<ProgramMark>) -> Option<ProgramKind> {
+    match (osc_kind(app), step) {
+        (Some(k), _) => Some(k),
+        (None, Step::Clear) => mark.filter(|m| m.program == ProgramKind::OpenCode).map(|m| m.program),
+        (None, _) => None,
+    }
+}
+
 impl Daemon {
     pub(crate) fn program_report(&mut self, sid: &str, what: &str, json: &str, now: u64) {
         let (prefix, named) = what.split_once(':').unwrap_or((what, ""));
-        if let Some(s) = self.sessions.get_mut(sid).filter(|s| s.claude.is_none()) {
-            s.hook_mode = None;
+        if let Some(s) = self.sessions.get_mut(sid) {
+            s.hook_mode = s.claude_mode.clone();
         }
         let Some(kind) = hook_kind(prefix) else {
             log::debug!("{what} for session {sid}: not a program that reports through hooks");
@@ -35,7 +43,7 @@ impl Daemon {
             }
         };
         let event = if named.is_empty() { programs::event_name(&j).unwrap_or_default() } else { named };
-        let Some(s) = self.sessions.get_mut(sid) else { return };
+        let Some(s) = self.sessions.get_mut(sid).filter(|s| s.claude.is_none()) else { return };
         let prev = s.info.program_mark.filter(|m| m.program == kind).map(|m| m.state);
         let step = match kind {
             ProgramKind::Codex => codex_step(&mut s.codex_turn, prev, event, &j),
@@ -47,14 +55,7 @@ impl Daemon {
     pub(crate) fn program_osc(&mut self, sid: &str, status: ProgramStatus) {
         let Some(s) = self.sessions.get(sid).filter(|s| s.claude.is_none()) else { return };
         let step = programs::osc_step(status);
-        let kind = match (osc_kind(status.app), step) {
-            (Some(k), _) => k,
-            (None, Step::Clear) => match s.info.program_mark.filter(|m| m.source == ProgramSource::Osc) {
-                Some(m) => m.program,
-                None => return,
-            },
-            (None, _) => return,
-        };
+        let Some(kind) = osc_target(status.app, step, s.info.program_mark) else { return };
         self.apply_program(sid, kind, ProgramSource::Osc, step, now_ms());
     }
 
@@ -71,7 +72,9 @@ impl Daemon {
         let old = self.mark_of(sid);
         let new = match step {
             Step::Keep => return,
+            Step::Clear if old.is_some_and(|m| m.program != kind) => return,
             Step::Clear => None,
+            Step::Set(_) if self.programs_gate.as_ref().is_some_and(|open| !open()) => return,
             Step::Set(state) => {
                 let same = old.filter(|m| m.program == kind && m.source == source && m.state == state);
                 Some(ProgramMark { program: kind, state, source, since_ms: same.map_or(now, |m| m.since_ms) })
@@ -82,6 +85,9 @@ impl Daemon {
         }
         let Some(s) = self.sessions.get_mut(sid) else { return };
         s.info.program_mark = new;
+        if new.is_none() {
+            s.opencode_session = None;
+        }
         let state = new.map_or("clear", |m| m.state.word());
         self.event("program", sid, &[("program", kind.name()), ("state", state), ("source", source.name())]);
         for c in self.clients.values() {
@@ -89,5 +95,36 @@ impl Daemon {
                 let _ = c.tx.send(DaemonMsg::Program { session: sid.to_string(), mark: new });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use haetty_proto::wire::ProgramState;
+
+    fn mark(program: ProgramKind, source: ProgramSource) -> Option<ProgramMark> {
+        Some(ProgramMark { program, state: ProgramState::Working, source, since_ms: 1 })
+    }
+
+    #[test]
+    fn an_app_less_clear_ends_an_opencode_mark_of_either_source_and_nothing_else() {
+        for source in [ProgramSource::Osc, ProgramSource::Events] {
+            let got = osc_target(None, Step::Clear, mark(ProgramKind::OpenCode, source));
+            assert_eq!(got, Some(ProgramKind::OpenCode), "{source:?}");
+        }
+        assert_eq!(osc_target(None, Step::Clear, mark(ProgramKind::Agy, ProgramSource::Hooks)), None);
+        assert_eq!(osc_target(None, Step::Clear, None), None);
+        assert_eq!(
+            osc_target(None, Step::Set(ProgramState::Done), mark(ProgramKind::OpenCode, ProgramSource::Osc)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_record_that_names_opencode_targets_it() {
+        let step = Step::Set(ProgramState::Working);
+        assert_eq!(osc_target(Some(StatusApp::OpenCode), step, None), Some(ProgramKind::OpenCode));
+        assert_eq!(osc_target(Some(StatusApp::Other), step, None), None);
     }
 }

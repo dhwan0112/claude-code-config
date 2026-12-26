@@ -251,7 +251,39 @@ fn a_program_payload_with_permission_mode_leaves_the_bypass_judgement_as_it_was(
     report(&rep, &id, "PreToolUse", bypass);
     assert!(send().unwrap_err().contains("without permission questions"), "Claude's own report is read as before");
     report(&rep, &id, "agy:PreToolUse", r#"{"hookEventName":"PreToolUse","permission_mode":"default"}"#);
-    assert!(send().is_ok(), "a session with no Claude forgets a mode a hook set");
+    assert!(send().unwrap_err().contains("without permission questions"), "a program's mode never lifts Claude's");
+    report(&rep, &id, "PreToolUse", r#"{"hookEventName":"PreToolUse","permission_mode":"default"}"#);
+    assert!(send().is_ok(), "Claude's own report lifts it");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_codex_hook_inside_a_claude_tab_neither_lifts_its_bypass_nor_leaves_a_mark() {
+    let dir = tmp("bypass-claude-tab");
+    let table: Table = Arc::new(Mutex::new(HashMap::from([(
+        "kramers".to_string(),
+        HostPolicy { mode: Mode::Receive, bypass: false },
+    )])));
+    let ep = start_with(&dir, table);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let id = gui.create(proxy_shell()).unwrap();
+    let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
+    relay.relay("kramers", true).unwrap();
+    assert!(relay.sync(Duration::from_secs(5)));
+    let send = || relay.relay_in("kramers", "t4", &id, false, 1, "hi").unwrap();
+
+    report(&rep, &id, "PreToolUse", r#"{"hook_event_name":"PreToolUse","permission_mode":"bypassPermissions"}"#);
+    assert!(send().unwrap_err().contains("without permission questions"), "Claude runs in bypass mode");
+    let default = r#"{"hook_event_name":"PreToolUse","permission_mode":"default"}"#;
+    for event in ["codex:PreToolUse", "agy:PreToolUse"] {
+        report(&rep, &id, event, default);
+        assert!(send().unwrap_err().contains("without permission questions"), "{event}");
+        assert_eq!(mark_of(&gui, &id), None, "{event}: the Claude tab keeps no program mark");
+    }
     gui.close(&id).unwrap();
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
@@ -387,6 +419,102 @@ fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
 }
 
 const CODEX: ProgramKind = ProgramKind::Codex;
+
+#[test]
+fn a_clear_from_one_program_leaves_the_mark_of_another() {
+    let dir = tmp("clear-scope");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    assert_eq!(mark_of(&gui, &id), Some((AGY, ProgramState::Working, HOOKS)));
+    report(&rep, &id, "codex:SessionEnd", &codex_payload("SessionEnd", ""));
+    assert_eq!(mark_of(&gui, &id), Some((AGY, ProgramState::Working, HOOKS)), "Codex ending is not agy ending");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_session_starting_in_a_proxy_tab_ends_a_program_mark_left_before_it() {
+    let dir = tmp("claude-after-program");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let id = gui.create(proxy_shell()).unwrap();
+    report(&rep, &id, "codex:UserPromptSubmit", &codex_payload("UserPromptSubmit", ""));
+    assert_eq!(mark_of(&gui, &id), Some((CODEX, ProgramState::Working, HOOKS)));
+    report(&rep, &id, "PreToolUse", r#"{"hook_event_name":"PreToolUse"}"#);
+    assert_eq!(mark_of(&gui, &id), None, "the tab is Claude's now");
+    report(&rep, &id, "codex:UserPromptSubmit", &codex_payload("UserPromptSubmit", ""));
+    assert_eq!(mark_of(&gui, &id), None, "a program's report in a Claude tab stores nothing");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn marks_are_stored_only_while_the_programs_gate_is_open() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tmp("gate");
+    let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+    let cfg = Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: Some(Duration::from_secs(60)),
+        health_every: haetty_daemon::HEALTH_EVERY,
+    };
+    let open = Arc::new(AtomicBool::new(false));
+    let gate_open = open.clone();
+    let gate: haetty_daemon::ProgramsGate = Box::new(move || gate_open.load(Ordering::SeqCst));
+    let _ = std::thread::spawn(move || haetty_daemon::run_gated(cfg, None, None, None, Some(gate)));
+    let end = Instant::now() + Duration::from_secs(30);
+    while Client::connect(&ep, Role::Observe, "probe").is_err() {
+        assert!(Instant::now() < end, "daemon did not come up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let mut sp = spec(
+        "echo ready; read a; printf '\\033]7501;state=working:app=opencode\\007'; echo first; read b; \
+         printf '\\033]7501;state=done:app=opencode\\007'; echo second; sleep 60",
+    );
+    sp.program_status = true;
+    let id = gui.create(sp).unwrap();
+    let s = gui.attach(&id, None).unwrap();
+    wait_text(&s, "ready");
+    let go = || {
+        s.handle.paste(Origin::Human, "go");
+        s.handle.key(Origin::Human, haetty_core::KeyInput::parse("Enter").unwrap());
+    };
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    assert_eq!(mark_of(&gui, &id), None, "a hook report while the gate is closed");
+    go();
+    wait_text(&s, "first");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(mark_of(&gui, &id), None, "an OSC record while the gate is closed");
+    open.store(true, Ordering::SeqCst);
+    go();
+    wait_text(&s, "second");
+    until_mark(&gui, &id, Some((ProgramKind::OpenCode, ProgramState::Done, ProgramSource::Osc)));
+    open.store(false, Ordering::SeqCst);
+    report(&rep, &id, "agy:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    assert_eq!(
+        mark_of(&gui, &id),
+        Some((ProgramKind::OpenCode, ProgramState::Done, ProgramSource::Osc)),
+        "a closed gate stores nothing new"
+    );
+    let states: Vec<String> =
+        program_lines(&dir).iter().map(|l| l.split('\t').skip(3).collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(states.len(), 1, "{states:?}");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
 
 fn codex_payload(event: &str, extra: &str) -> String {
     format!(
@@ -526,16 +654,28 @@ mod opencode_stream {
             ftx.send(frame("session.status", &here, working)).unwrap();
             std::thread::sleep(Duration::from_millis(300));
         }
+        ftx.send(frame("session.execution.succeeded", &here, r#"{"sessionID":"ses_child"}"#)).unwrap();
+        ftx.send(frame("session.idle", &here, r#"{"sessionID":"ses_child"}"#)).unwrap();
         ftx.send(frame("permission.asked", &here, r#"{"sessionID":"ses_1","action":"bash"}"#)).unwrap();
+        until_mark(&gui, &running, oc(ProgramState::Asking));
+        ftx.send(frame("permission.replied", &here, r#"{"sessionID":"ses_1","reply":"once"}"#)).unwrap();
+        until_mark(&gui, &running, oc(ProgramState::Working));
+        let form = r#"{"form":{"id":"frm_1","sessionID":"ses_1","title":"t","fields":[]}}"#;
+        ftx.send(frame("form.created", &here, form)).unwrap();
         until_mark(&gui, &running, oc(ProgramState::Asking));
         ftx.send(frame("session.execution.succeeded", &here, r#"{"sessionID":"ses_1"}"#)).unwrap();
         until_mark(&gui, &running, oc(ProgramState::Done));
+        ftx.send(frame("session.idle", &here, r#"{"sessionID":"ses_1"}"#)).unwrap();
+        ftx.send(frame("session.status", &here, working)).unwrap();
+        until_mark(&gui, &running, oc(ProgramState::Working));
         assert_eq!(mark_of(&gui, &idle_same_folder), None, "no opencode process in that tab");
         assert_eq!(mark_of(&gui, &elsewhere), None, "another folder");
 
         let lines = program_lines(&dir);
         assert!(lines.iter().all(|l| l.contains("program=opencode") && l.contains("source=events")), "{lines:?}");
-        assert!(lines.iter().any(|l| l.contains("state=asks")), "{lines:?}");
+        let states: Vec<&str> =
+            lines.iter().filter_map(|l| l.split('\t').skip(3).find_map(|f| f.strip_prefix("state="))).collect();
+        assert_eq!(states, ["working", "asks", "working", "asks", "done", "working"], "{lines:?}");
         for id in [running, idle_same_folder, elsewhere] {
             gui.close(&id).unwrap();
         }

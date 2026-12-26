@@ -4,8 +4,8 @@ use haetty_proto::wire::ProgramState;
 
 pub const ROWS: &[Row] = &[
     ("session.status", "busy or retry", "Working"),
-    ("session.status", "idle", "Waiting"),
-    ("session.idle", "", "Waiting"),
+    ("session.status", "idle", "Waiting (kept after Done or Error)"),
+    ("session.idle", "", "Waiting (kept after Done or Error)"),
     ("session.execution.started", "", "Working"),
     ("session.execution.succeeded", "", "Done"),
     ("session.execution.failed", "", "Error"),
@@ -29,8 +29,13 @@ pub fn relevant(event: &str) -> bool {
     ROWS.iter().any(|(name, _, _)| *name == event)
 }
 
+pub fn session_id(envelope: &Json) -> Option<&str> {
+    let data = envelope.get("data")?;
+    data.get("sessionID").or_else(|| data.at(&["form", "sessionID"])).and_then(Json::str).filter(|s| !s.is_empty())
+}
+
 fn payload(envelope: &Json) -> Option<&Json> {
-    envelope.get("data").filter(|d| d.get("sessionID").and_then(Json::str).is_some_and(|s| !s.is_empty()))
+    session_id(envelope).and_then(|_| envelope.get("data"))
 }
 
 fn status_type(data: &Json) -> Option<&str> {
@@ -38,16 +43,19 @@ fn status_type(data: &Json) -> Option<&str> {
     status.get("type").and_then(Json::str).or_else(|| status.str())
 }
 
-pub fn step(_prev: Option<ProgramState>, event: &str, envelope: &Json) -> Step {
+pub fn step(prev: Option<ProgramState>, event: &str, envelope: &Json) -> Step {
     let Some(data) = payload(envelope) else { return Step::Keep };
     let set = Step::Set;
+    let ended = matches!(prev, Some(ProgramState::Done | ProgramState::Error));
+    let idle = || if ended { Step::Keep } else { set(ProgramState::Waiting) };
     match event {
         "session.status" => match status_type(data) {
             Some("busy" | "retry") => set(ProgramState::Working),
-            Some("idle") => set(ProgramState::Waiting),
+            Some("idle") => idle(),
             _ => Step::Keep,
         },
-        "session.idle" | "session.execution.interrupted" => set(ProgramState::Waiting),
+        "session.idle" => idle(),
+        "session.execution.interrupted" => set(ProgramState::Waiting),
         "session.execution.started" | "permission.replied" | "form.replied" | "form.cancelled" => {
             set(ProgramState::Working)
         }
@@ -132,6 +140,33 @@ mod tests {
         );
         assert_eq!(run("form.replied", r#"{"id":"frm_1","sessionID":"ses_1","answer":1}"#), set(ProgramState::Working));
         assert_eq!(run("form.cancelled", r#"{"id":"frm_1","sessionID":"ses_1"}"#), set(ProgramState::Working));
+    }
+
+    #[test]
+    fn a_form_in_the_documented_shape_asks_and_its_session_is_found() {
+        let e = envelope("form.created", r#"{"form":{"id":"frm_1","sessionID":"ses_7","title":"t","fields":[]}}"#);
+        assert_eq!(step_of(None, &e), set(ProgramState::Asking));
+        assert_eq!(session_id(&e), Some("ses_7"));
+        let flat = envelope("permission.asked", r#"{"sessionID":"ses_2","action":"bash"}"#);
+        assert_eq!(session_id(&flat), Some("ses_2"));
+        let none = envelope("form.created", r#"{"form":{"id":"frm_1"}}"#);
+        assert_eq!(session_id(&none), None);
+        assert_eq!(step_of(None, &none), Step::Keep);
+    }
+
+    #[test]
+    fn an_idle_report_does_not_undo_done_or_error() {
+        let idle = envelope("session.idle", r#"{"sessionID":"ses_1"}"#);
+        let status = envelope("session.status", r#"{"sessionID":"ses_1","status":{"type":"idle"}}"#);
+        for e in [&idle, &status] {
+            assert_eq!(step_of(Some(ProgramState::Done), e), Step::Keep);
+            assert_eq!(step_of(Some(ProgramState::Error), e), Step::Keep);
+            for prev in [None, Some(ProgramState::Working), Some(ProgramState::Asking), Some(ProgramState::Waiting)] {
+                assert_eq!(step_of(prev, e), set(ProgramState::Waiting), "{prev:?}");
+            }
+        }
+        let interrupted = envelope("session.execution.interrupted", r#"{"sessionID":"ses_1"}"#);
+        assert_eq!(step_of(Some(ProgramState::Done), &interrupted), set(ProgramState::Waiting));
     }
 
     #[test]

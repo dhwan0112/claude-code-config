@@ -3570,7 +3570,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.clipboard.set(text);
             }
             SessionEvent::ProgramStatus(p) => {
-                win.tabs[i].program_status = Some(p);
+                if win.program_status {
+                    win.tabs[i].program_status = Some(p);
+                }
                 log::debug!("tab {} ({sid}): program status {}, mark {:?}", i + 1, p.state.name(), win.tabs[i].mark());
                 win.recompose();
             }
