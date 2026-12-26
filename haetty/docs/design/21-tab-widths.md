@@ -59,9 +59,11 @@ fit a 240-column window. The person's rule from the scene review: widen when the
 is short; at 40 such titles were cut with 17 cells of the row free (scene e), at 60 they showed whole, and a short
 row still shrinks them by water-filling (§21.3), so a larger cap costs nothing when the row is full. The default
 was 40 in the first proposal; the person may still choose 40 (scene `e-long-names-max-40`). Config file, settings
-panel and `--tab-max-width` on the command line, applied at once (`When::Now`): a new maximum is a structural change
-(§21.5) and the next frame measures again. On the branch it is the constant `tabwidth::DEFAULT_MAX` through
-`Win::tab_max`; `tabwidth::clamp_max` holds the range.
+panel and `--tab-max-width` on the command line, applied at once (`When::Live`): a new maximum is a structural change
+(§21.5) and the next frame measures again. Built (feature 2, branch `haetty/tabwidth-cfg`): `Config::tab_max_width`
+in the settings panel's Window group (4 columns a step), the file and `--tab-max-width N` / `--tab-max-width=N` (the
+generic `--KEY` of every `cli` setting); `Win::tab_max` reads it through `tabwidth::clamp_max`, and the setting's
+default text is `tabwidth::DEFAULT_MAX` itself, so changing that constant changes the default everywhere.
 
 ## 21.5 Stability: names that change often do not move tabs
 
