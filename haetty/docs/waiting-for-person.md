@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; 29 (all but its tailnet-listen part) in `history/2026-12-27-decision-29.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 in `history/2026-12-24-mv1.md`.
 
 ## Open
 
@@ -91,17 +91,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
    - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
      changes nothing. Until then every check runs as now.
-29. **Restart into a new protocol while the old daemon runs** (2026-12-23, stage REL121, `history/2026-12-23-rel121.md`).
-   - Built (no decision needed): before an update the panel names what keeps the daemon up (sessions in other windows,
-     sessions without a window), Download takes a second press, Restart's first press selects Later. Nothing is ended.
-   - Left for you, because it changes the restart path of DESIGN §3.17: after "Restart now" (`restart_after_close`)
-     the window waits 15 s for the daemon, then starts the new version anyway; with another protocol it ends at once and
-     is rolled back. Also not named: a daemon kept up only by `tailnet-listen` (the session list does not show it).
-   - Recommended: when the daemon still runs after 15 s and the release's protocol differs, do not start the new
-     version; start the running version again with the note "the new version waits: N session(s) still run" and keep
-     the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
-     row warns before), or wait longer.
-   - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
+29. **A daemon kept up only by `tailnet-listen` after "Restart now"** (2026-12-23, stage REL121; the rest of the item answered 2026-12-24, `history/2026-12-27-decision-29.md`).
+   - Done: after the 15 s wait with the old daemon still running and another protocol in the release, the new
+     version does not start; the running version starts again with the note "the new version waits: N session(s)
+     still run", the update stays ready.
+   - Needed: whether a daemon kept up only by `tailnet-listen` (the session list does not show it) should be named
+     in that note too. The window cannot see it today; naming it needs a way to ask the daemon.
+   - Follows: yes, a small stage that adds the question and the wording; no, nothing changes (the note counts
+     sessions only).
 31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
    - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
      repositories of tabs, tasks and `git-repos`, read only, no credential.
