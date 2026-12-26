@@ -194,7 +194,7 @@ documentation on 2026-12-26; nothing here was tried on a machine.
 |---|---|---|---|
 | Store | a random data key encrypts the items; the data key comes from the YubiKey's FIDO2 `hmac-secret` through Windows' own WebAuthn API (`webauthn.dll`), with a non-discoverable credential (D2). A Windows Hello key (`KeyCredentialManager`, TPM-backed) is added only if KC0 shows it keeps other programs out | the data protection keychain, items with `SecAccessControl` `.userPresence` (Touch ID or the login password at each read) | a security key: FIDO2 `hmac-secret` (a touch per use) or YubiKey PIV with touch policy "Always"; a TPM with a PIN only if a user-level tool for it is found |
 | What the documents say | "the TPM generates and protects this private key"; "There is no way for the app to access the created private keys directly"; `RequestSignAsync` "Prompts the user to cryptographically sign data" [W1] | "request biometric authentication, or … fall back on the device passcode, whenever the item is later read" [M2]; biometrics "require the data protection keychain" [M1] | PIV touch "Always": "Touch is always required for operations" [L2]; `hmac-secret` output used as a key, user presence default yes in systemd's use [L3, L4] |
-| Not settled by them | whether another program of the same user can open the same named key (scope "for the current user and application", "application" undefined for an unpackaged program) [W2, W3]; whether each call prompts (no statement on caching); what the prompt shows (nothing documented); the signature padding, PKCS#1 v1.5 in one page and PSS in another, so whether a signature can serve as a key is open [W1, W2] | — | `systemd-creds encrypt` has no PIN option; only `systemd-cryptenroll` has `--tpm2-with-pin`, for disks [L1] |
+| Not settled by them | whether another program of the same user can open the same named key (scope "for the current user and application", "application" undefined for an unpackaged program) [W2, W3]; whether each call prompts (no statement on caching); what the prompt shows (nothing documented); the signature padding, PKCS#1 v1.5 in one page and PSS in another, so whether a signature can serve as a key is open [W1, W2]. KC0 Part A answered on this PC: another program opens the key, the prompt names no program, and the signature is stable (§22.14) | — | `systemd-creds encrypt` has no PIN option; only `systemd-cryptenroll` has `--tpm2-with-pin`, for disks [L1] |
 | A condition | the YubiKey present and supporting `hmac-secret` (its model is not known yet; KC0 asks the key). The WebAuthn fields used (`pHmacSecretSaltValues` in the assertion options, `pHmacSecret` in the assertion) are those of the Windows SDK metadata as `windows-sys` 0.61.2 carries them; what Windows does with them is checked by KC0, not read in a document | "These entitlements must be authorized by a provisioning profile", in "an app-like bundle structure … not for command-line tools" [M1]: needs a signed app bundle (signing is the person's; "no installer") | a security key present; without one, see the fallback |
 | Fallback | none that stores: without the YubiKey, nothing stored is opened and the person types the password. Credential Manager alone (`CredReadW`, which any program of the login reads with no prompt) is not used (D2) | the file-based keychain, which uses access lists [M1]; how it treats another program of the user was not settled by the pages read | storing off (answer 8's fallback): `y` alone stops only a mistaken fill, not a program reading the store |
 
@@ -321,9 +321,10 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
 - **D1: Q4, Q5 and Q7** (approved as relayed): the relaying session states that "4,5, 7 승인" answered its posts of
   those three in the wording of §22.2; recorded so.
 - **D2, decided: the YubiKey first.** On Windows the store opens with the YubiKey (FIDO2 `hmac-secret` through
-  `webauthn.dll`, §22.6) from the start. Hello is added only if KC0 shows that another program of the login cannot use
-  haetty's Hello key on its own. Haetty never falls back to Credential Manager alone. Without the key, nothing stored
-  is opened; the person types.
+  `webauthn.dll`, §22.6) from the start. Hello was to be added only if KC0 showed that another program of the login
+  cannot use haetty's Hello key on its own. KC0 Part A showed the opposite (§22.14), so **Hello does not open the
+  store**. Haetty never falls back to Credential Manager alone. Without the key, nothing stored is opened; the person
+  types.
 - **D3, decided: the list of exact commands, kept in haetty.** It is an explicit exception to "sudo는 매번 직접 확인"
   (Q1): a listed command runs without asking. Every change to the list needs the YubiKey (or Hello once KC0 has shown
   it safe). The refusals of §22.4 apply.
@@ -353,9 +354,9 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
 
 ## 22.13 Remaining risks
 
-- **R1. Windows Hello as a boundary is not shown by the documents** (§22.6). If another program of the login can
-  open the key, it could raise a Hello prompt of its own at a moment the person expects haetty's. Hello is therefore
-  not used until KC0 has looked (D2).
+- **R1. Windows Hello is no boundary between programs of one login** (KC0 Part A, §22.14). Another program opened
+  haetty's test key with no prompt and signed with it after an ordinary Hello prompt that named no program. Hello
+  therefore does not open the store (D2).
 - **R2. The command shown is the command run, but not its effect.** A listed or confirmed command with root rights can
   still do harm. This is why the proposed list refuses shells, editors and installers.
 - **R3. On the remote host,** the value passes through `sshd`'s session process of that user. Where `ptrace_scope` is 0,
@@ -391,6 +392,41 @@ answers a question after each step. The result file holds only statuses, times, 
 
 The result decides D2's Hello part, D8 and whether KC1 uses `hmac-secret` as written. It goes into this section and
 the record.
+
+**Part A, run by the person on 2026-12-26** (two runs, the same results; `run-*\result.txt` in the scratch folder, no
+value in it):
+
+| Step | Result |
+|---|---|
+| A1 create | `Success`, one Hello prompt (4.8 s and 8.3 s, the person's PIN) |
+| A1 sign 1, right after | `Success` in 72 ms with no prompt: a sign right after a gesture is not asked again |
+| A1 sign 2 | `Success` after a second prompt (2.5 s and 2.8 s) |
+| A1 the two signatures | equal: the signature over a fixed challenge is stable, so it could serve as a key |
+| A1 what the prompt showed | the person: "그냥 pin입력하라고", and in the second run "사용자본인인지확인"; no program's name, nothing about what is signed |
+| A2 a second program (another file name, same login) opens the key | `Success` in 7–8 ms, no prompt |
+| A2 it signs | `Success` after a Hello prompt the person could not tell apart from the first; the same signature as the first program |
+| A3 | the test key deleted |
+
+So the Hello key is bound to the login, not to the program. Any program of the login can use it with one ordinary
+Hello gesture, and the prompt does not say who asks. Not checked: whether a second program signing right after
+haetty's gesture is also spared the prompt, as sign 1 was.
+
+**Part B, first runs on 2026-12-26: no result yet.**
+
+- In the first run, B1's `WebAuthNAuthenticatorMakeCredential` waited and showed no window. The program had passed
+  `GetConsoleWindow()` as the owner, and it ran in a haetty tab. Inside a ConPTY that handle is a pseudo console
+  window that is never shown.
+- The second run, started while the first was still waiting, failed at once: `UnknownError (0x800706ff)` after 13 ms.
+- The test program then gained a visible top-level window of its own as the owner. The WebAuthn call now runs on a
+  worker thread while the window's thread pumps messages, with a cancellation id and a self-cancel after 75 s. A
+  check without the PIN showed WebAuthn API version 9 and a Yubico FIDO device plugged in. Part B is to be run again
+  with `-Part B`.
+
+**For the implementation** (KC1), from this: haetty's window passes its own top-level `HWND` to every WebAuthn call
+(never a console window, which may be a hidden ConPTY one). It makes the call off the thread that runs the window's
+event loop, gives each call a cancellation id, and cancels it when the line of §22.8 is dismissed or after the
+wait of D7. A call from `haetty sudo` or any command line goes through the window; the command line never calls
+WebAuthn itself.
 
 **Stages, if approved:** KC1 the store on Windows (the YubiKey, the test store, the settings panel's items and the list
 of D3) → KC2 `haetty sudo` with the line, the runner and the fake sudo → KC3 ssh login and passphrase fills at
