@@ -18,6 +18,7 @@ impl Win {
             .unwrap_or_else(|| "~/.ssh/config".into());
         let mut view = HostView::new(config, false);
         view.daemon_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.daemon).map(|(n, _)| n.clone()).collect();
+        view.desktop_hosts = self.cfg.ssh_hosts.iter().filter(|(_, s)| s.desktop).map(|(n, _)| n.clone()).collect();
         view.sudo = self.tailscale_sudo;
         view.ts_hosts = self.ts_last.clone();
         self.host_view = Some(view);
@@ -157,6 +158,7 @@ impl Win {
                     }
                 }
             }
+            hostview::Key::Desktop { host } => log::info!("hosts: the desktop of {host} is not wired yet"),
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {
                 Ok(Started::Tab) => self.host_view = None,

@@ -1,6 +1,7 @@
 pub mod boxdraw;
 pub mod canvas;
 pub mod contrast;
+pub mod image;
 pub mod paint;
 pub mod shapes;
 pub mod soft;
@@ -28,6 +29,7 @@ pub struct Scene<'a> {
     pub focused: bool,
     pub preedit: Option<&'a Preedit>,
     pub hover_link: Option<&'a str>,
+    pub images: &'a [image::Image<'a>],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

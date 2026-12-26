@@ -1460,6 +1460,16 @@ fn padding() -> PaddingStyle {
 }
 
 fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hover_link: Option<&str>) -> Canvas {
+    render_pictures(painter, snap, preedit, hover_link, &[])
+}
+
+fn render_pictures(
+    painter: &mut Painter,
+    snap: &Snapshot,
+    preedit: Option<&Preedit>,
+    hover_link: Option<&str>,
+    pictures: &[(crate::panes::Rect, &haetty_desktop::canvas::Canvas)],
+) -> Canvas {
     let pad = padding();
     let layout = Layout { cell: painter.cell_metrics(), padding: pad.min, balance: pad.balance };
     let (w, h) = layout.window_size(snap.cols, snap.rows);
@@ -1468,12 +1478,33 @@ fn render(painter: &mut Painter, snap: &Snapshot, preedit: Option<&Preedit>, hov
     let origin = (ox as i32, oy as i32);
     cv.fill(cv.bounds(), snap.default_bg);
     let dirty = vec![true; snap.rows as usize];
-    let scene = Scene { snap, dirty: &dirty, full: true, focused: true, preedit, hover_link };
+    let scene = Scene { snap, dirty: &dirty, full: true, focused: true, preedit, hover_link, images: &[] };
     for y in 0..snap.rows {
         painter.paint_row(&mut cv, origin, &scene, y, pad);
     }
     painter.paint_vertical_padding(&mut cv, origin, &scene, true, pad);
     painter.paint_vertical_padding(&mut cv, origin, &scene, false, pad);
+    if !pictures.is_empty() {
+        let cell = painter.cell_metrics();
+        let images: Vec<crate::render::image::Image> = pictures
+            .iter()
+            .map(|(r, picture)| {
+                let (x, y) = layout.cell_origin((ox, oy), r.x, r.y);
+                crate::render::image::Image {
+                    rect: crate::render::canvas::Rect::new(
+                        x as i32,
+                        y as i32,
+                        (r.cols as u32 * cell.width) as i32,
+                        (r.rows as u32 * cell.height) as i32,
+                    ),
+                    picture,
+                    dirty: &[],
+                    full: true,
+                }
+            })
+            .collect();
+        crate::render::image::ImageState::default().draw(&mut cv, &images, snap.default_bg, &[], true);
+    }
     cv
 }
 
@@ -1715,7 +1746,7 @@ fn png_wh(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
 #[test]
 #[ignore]
 fn update_mark_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let t = theme();
@@ -1771,7 +1802,7 @@ fn update_mark_dumps() {
 #[test]
 #[ignore]
 fn update_inline_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let write = |painter: &mut Painter, name: &str, snap: &Snapshot| {
@@ -1821,7 +1852,7 @@ fn update_inline_dumps() {
 #[test]
 #[ignore]
 fn update_selection_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let point = |row, col| crate::selection::Point { row, col };
@@ -1869,7 +1900,7 @@ fn update_selection_dumps() {
 #[test]
 #[ignore]
 fn update_sessions_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     for (theme_name, slug) in [
@@ -1909,7 +1940,7 @@ fn update_sessions_dumps() {
 #[test]
 #[ignore]
 fn update_connections_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     for (theme_name, slug) in [
@@ -1981,7 +2012,7 @@ fn update_connections_dumps() {
 #[test]
 #[ignore]
 fn update_tailnet_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     for (theme_name, slug) in [
@@ -2102,7 +2133,7 @@ fn programs_parts(
 #[ignore]
 fn update_programs_dumps() {
     use haetty_proto::wire::{ProgramKind, ProgramState};
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let states =
@@ -2423,7 +2454,7 @@ fn window_canvas(painter: &mut Painter, t: &Theme, style: crate::config::Program
 fn update_program_marks_dumps() {
     use crate::config::ProgramColour;
     use haetty_proto::wire::ProgramKind;
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let white = Rgb { r: 255, g: 255, b: 255 };
@@ -2512,7 +2543,7 @@ fn update_program_marks_dumps() {
 #[test]
 #[ignore]
 fn update_hosts_dumps() {
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     for (theme_name, slug) in [
@@ -3134,7 +3165,7 @@ fn sessions_hosts_sample() -> crate::sessionview::SessionView {
 #[ignore]
 fn update_lessons_dumps() {
     use haetty_cc::orch::WorkerState as W;
-    let Some(dir) = std::env::var_os("HAETTY_LOOK_DIR").map(PathBuf::from) else { return };
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
     let lessons = crate::sidebar::LessonsModel {
@@ -3318,6 +3349,193 @@ fn a_scene_without_a_windows_frame_needs_its_name_in_pw() {
     assert_eq!(pw_list("no list here"), "");
 }
 
+fn desk_picture(w: u16, h: u16) -> haetty_desktop::canvas::Canvas {
+    let mut pic = haetty_desktop::canvas::Canvas::new(w, h);
+    let mut seed = 0x2545_f491u32;
+    let mut next = move |n: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) % n.max(1)
+    };
+    let fill = |pic: &mut haetty_desktop::canvas::Canvas, x: i32, y: i32, rw: i32, rh: i32, c: u32| {
+        for yy in y.max(0)..(y + rh).min(i32::from(h)) {
+            for xx in x.max(0)..(x + rw).min(i32::from(w)) {
+                pic.pixels[yy as usize * usize::from(w) + xx as usize] = c;
+            }
+        }
+    };
+    let (w, h) = (i32::from(w), i32::from(h));
+    fill(&mut pic, 0, 0, w, h, 0x2d4a63);
+    fill(&mut pic, w / 2, h / 3, w / 2, h / 3, 0x35597a);
+    fill(&mut pic, 0, 0, w, 30, 0x1b1b1f);
+    for i in 0..5 {
+        fill(&mut pic, 14 + i * 90, 9, 60 + (next(20) as i32), 12, 0x8d8d96);
+    }
+    fill(&mut pic, w - 150, 9, 130, 12, 0xc9c9d1);
+    let windows: [(i32, i32, i32, i32, u32, u32, u32); 3] = [
+        (60, 70, 620, 420, 0x16161a, 0x3a3a44, 0x6fbf73),
+        (w / 2 - 60, 150, 700, 480, 0xf4f4f6, 0xd9d9e0, 0x3c3c46),
+        (w - 520, h - 330, 440, 260, 0xfdf3d8, 0xe8c15a, 0x7a5c12),
+    ];
+    for (x, y, ww, wh, body, bar, ink) in windows {
+        fill(&mut pic, x - 2, y - 2, ww + 4, wh + 4, 0x0c0c10);
+        fill(&mut pic, x, y, ww, wh, body);
+        fill(&mut pic, x, y, ww, 28, bar);
+        fill(&mut pic, x + 12, y + 8, 12, 12, 0xd9534f);
+        fill(&mut pic, x + 32, y + 8, 12, 12, 0xf0ad4e);
+        fill(&mut pic, x + 52, y + 8, 12, 12, 0x5cb85c);
+        let mut ty = y + 44;
+        while ty + 14 < y + wh - 8 {
+            let mut tx = x + 18;
+            while tx < x + ww - 40 {
+                let word = 24 + next(90) as i32;
+                if tx + word > x + ww - 24 {
+                    break;
+                }
+                fill(&mut pic, tx, ty, word, 10, ink);
+                tx += word + 12;
+                if next(7) == 0 {
+                    break;
+                }
+            }
+            ty += 22;
+        }
+    }
+    pic
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeskLook {
+    Opening,
+    Consent,
+    Closed,
+    Showing,
+    Hinted,
+}
+
+fn desk_view(look: DeskLook) -> crate::deskview::DeskView {
+    use crate::deskview::State;
+    let mut v = crate::deskview::DeskView::new("pauli");
+    match look {
+        DeskLook::Opening => {}
+        DeskLook::Consent => v.state = State::Consent,
+        DeskLook::Closed => v.state = State::Closed("the machine has no desktop session".into()),
+        DeskLook::Showing => v.state = State::Showing,
+        DeskLook::Hinted => {
+            v.state = State::Showing;
+            v.key_pressed();
+        }
+    }
+    v
+}
+
+fn desk_body(t: &Theme, g: Greys, view: &crate::deskview::DeskView, cols: u16, rows: u16) -> Snapshot {
+    let mut s = screen_in(t, cols, rows, &[], None);
+    s.cells = view.draw(cols as usize, rows as usize, g).into_iter().flatten().collect();
+    s
+}
+
+fn desk_tab_bar(g: Greys, cols: u16, title: &str) -> Vec<Cell> {
+    let tab = |name| TabView {
+        name,
+        exited: false,
+        attention: Attention::None,
+        observed: false,
+        clear: false,
+        mail: false,
+        console_host: false,
+        host: None,
+        program: None,
+        program_colour: None,
+    };
+    let tabs = [tab("bash"), tab(title)];
+    ui::tab_bar(&ui::Bar::auto(&tabs, 1, cols as usize), cols as usize, g)
+}
+
+fn desk_tab_scene(t: &Theme, cols: u16, rows: u16, look: DeskLook) -> (Snapshot, Option<crate::panes::Rect>) {
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let view = desk_view(look);
+    let body_rows = rows - 1;
+    let screen = desk_body(t, g, &view, cols, body_rows);
+    let snap =
+        Compose { cols, rows, tab_bar: Some(desk_tab_bar(g, cols, &view.title())), ..compose(&screen, &t.palette) }
+            .build();
+    let picture = (view.status().is_none()).then(|| crate::panes::Rect {
+        x: 0,
+        y: 1,
+        cols,
+        rows: body_rows - view.reserved_rows(),
+    });
+    (snap, picture)
+}
+
+fn desk_pane_scene(t: &Theme, cols: u16, rows: u16) -> (Snapshot, Option<crate::panes::Rect>) {
+    use crate::panes::{Rect, Sep};
+    let g = Greys::new(t.foreground, t.background, &t.palette);
+    let view = desk_view(DeskLook::Showing);
+    let left_cols = (cols - 1) / 2;
+    let right_cols = cols - 1 - left_cols;
+    let left = Rect { x: 0, y: 0, cols: left_cols, rows };
+    let right = Rect { x: left_cols + 1, y: 0, cols: right_cols, rows };
+    let terminal = screen_in(
+        t,
+        left_cols,
+        rows,
+        &["$ cargo test", "   Compiling haetty v0.1.0", "    Finished test profile", "", "$ "],
+        Some((2, 4)),
+    );
+    let right_bar = desk_tab_bar(g, right_cols, &view.title());
+    let body = ui::pane_body(right, true, false);
+    let shot = desk_body(t, g, &view, body.cols, body.rows);
+    let areas = vec![
+        ui::PaneArea { rect: left, bar: None, more: None, screen: Some(&terminal), status: None, focused: true },
+        ui::PaneArea {
+            rect: right,
+            bar: Some(right_bar),
+            more: None,
+            screen: Some(&shot),
+            status: None,
+            focused: false,
+        },
+    ];
+    let snap = Compose {
+        cols,
+        rows,
+        panes: areas,
+        sep: Some(Sep::Col { x: left_cols, y: 0, rows }),
+        ..compose(&terminal, &t.palette)
+    }
+    .build();
+    (snap, Some(body))
+}
+
+fn desk_hosts_view() -> crate::hostview::HostView {
+    let mut v = hosts_sample();
+    v.daemon_hosts = vec!["pauli".into()];
+    v.desktop_hosts = vec!["pauli".into()];
+    let hosts = v.hosts().to_vec();
+    v.set_hosts(hosts, true);
+    v.key("down", None, 20);
+    v
+}
+
+#[test]
+fn desktop_scenes_put_the_picture_only_where_a_picture_is_shown() {
+    let t = theme();
+    for look in [DeskLook::Opening, DeskLook::Consent, DeskLook::Closed] {
+        assert!(desk_tab_scene(&t, 80, 14, look).1.is_none(), "a status line and no picture");
+    }
+    let (_, tab) = desk_tab_scene(&t, 80, 14, DeskLook::Showing);
+    assert_eq!(tab.map(|r| (r.x, r.y, r.cols, r.rows)), Some((0, 1, 80, 13)));
+    let (_, hinted) = desk_tab_scene(&t, 80, 14, DeskLook::Hinted);
+    assert_eq!(hinted.map(|r| r.rows), Some(12), "the hint takes the last row of the body");
+    let (_, pane) = desk_pane_scene(&t, 81, 14);
+    assert_eq!(pane.map(|r| (r.x, r.y, r.cols, r.rows)), Some((41, 1, 40, 13)));
+    let v = desk_hosts_view();
+    let line = v.draw(100, 12, Greys::new(t.foreground, t.background, &t.palette));
+    let last: String = line[11].iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect();
+    assert_eq!(last.trim(), "Enter opens: the desktop of pauli in a tab (view only)");
+}
+
 const GLYPH_LINES: [&str; 13] = [
     "● a1a1  Parse the new header",
     "○─┐ b2b2  Merge branch 'task-6'",
@@ -3379,6 +3597,56 @@ fn glyph_dumps(painter: &mut Painter, dir: &Path, with_scenes: bool) {
         }
         let cv = render(painter, &snap, preedit.as_ref(), hover);
         png_file(dir, &format!("scene-{name}"), cv.width, cv.height, &cv.pixels);
+    }
+}
+
+#[test]
+#[ignore]
+fn update_desktop_dumps() {
+    let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
+    let Ok(fonts) = Fonts::load(Some("IBM Plex Mono")) else { return };
+    let mut painter = Painter::new(fonts, PX);
+    let picture = desk_picture(1536, 864);
+    for (theme_name, slug) in [
+        ("IBM 5153 CGA", "ibm-5153-cga"),
+        ("haetty classic", "haetty-classic"),
+        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
+    ] {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        let save = |name: String, cv: &Canvas| {
+            std::fs::write(dir.join(name), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
+        };
+        for (size, cols, rows) in [("wide", 110u16, 26u16), ("narrow", 60u16, 18u16)] {
+            for (name, look) in [
+                ("tab", DeskLook::Showing),
+                ("tab-hint", DeskLook::Hinted),
+                ("opening", DeskLook::Opening),
+                ("consent", DeskLook::Consent),
+                ("closed", DeskLook::Closed),
+            ] {
+                let (snap, rect) = desk_tab_scene(&t, cols, rows, look);
+                let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
+                let cv = render_pictures(&mut painter, &snap, None, None, &pics);
+                save(format!("rd1-desktop-{name}-{size}-{slug}.png"), &cv);
+            }
+            let pane_cols = if size == "wide" { 111 } else { 61 };
+            let (snap, rect) = desk_pane_scene(&t, pane_cols, rows);
+            let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
+            let cv = render_pictures(&mut painter, &snap, None, None, &pics);
+            save(format!("rd1-desktop-pane-{size}-{slug}.png"), &cv);
+            let s = screen_in(&t, cols, rows, &["$ ", ""], Some((2, 0)));
+            let view = desk_hosts_view();
+            let c = Compose {
+                cols,
+                rows,
+                settings: Some((view.draw(cols as usize, rows as usize, g), None)),
+                ..compose(&s, &t.palette)
+            };
+            let cv = render(&mut painter, &c.build(), None, None);
+            save(format!("rd1-desktop-hosts-{size}-{slug}.png"), &cv);
+        }
     }
 }
 

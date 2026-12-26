@@ -114,6 +114,7 @@ pub struct SshHost {
     pub dir: String,
     pub command: String,
     pub daemon: bool,
+    pub desktop: bool,
     pub shell: RemoteShell,
     pub messages: haetty_cc::msg::Mode,
     pub messages_bypass: bool,
@@ -1027,6 +1028,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "whether haetty may run its own daemon on the host NAME through `haetty bridge` (remote tabs, `haetty remote check NAME`); nothing of haetty is ever started on a host without `yes`, such as an HPC login node (file only, one line per host)",
         line: "Whether haetty may run its daemon on an SSH host.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "ssh-host.NAME.desktop",
+        kind: Kind::Bool,
+        default: "no",
+        default_note: None,
+        doc: "whether the Hosts screen offers the desktop of the host NAME: one more row, `desktop`, right under its host row, and Enter on it opens the machine's screen in a tab, view only (no key and no mouse is sent to it); the host also needs `daemon = yes`, and it is the person at that machine who consents to the sharing (file only, one line per host)",
+        line: "Whether the Hosts screen offers an SSH host's desktop.",
         group: Group::Advanced,
         when: When::NextStart,
         panel: false,
@@ -2240,7 +2253,7 @@ impl Config {
         let bad = || {
             format!(
                 "unknown setting \"ssh-host.{rest}\" (ssh-host.NAME.dir, ssh-host.NAME.command, ssh-host.NAME.daemon, \
-                 ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
+                 ssh-host.NAME.desktop, ssh-host.NAME.shell, ssh-host.NAME.messages, ssh-host.NAME.messages-bypass, \
                  ssh-host.NAME.dispatch, ssh-host.NAME.max-workers or ssh-host.NAME.priority)"
             )
         };
@@ -2257,6 +2270,11 @@ impl Config {
                 "yes" | "true" | "1" => h.daemon = true,
                 "no" | "false" | "0" => h.daemon = false,
                 _ => return Err(format!("ssh-host.{name}.daemon is yes or no, not {v:?}")),
+            },
+            "desktop" => match v.to_lowercase().as_str() {
+                "yes" | "true" | "1" => h.desktop = true,
+                "no" | "false" | "0" => h.desktop = false,
+                _ => return Err(format!("ssh-host.{name}.desktop is yes or no, not {v:?}")),
             },
             "messages" => {
                 h.messages = haetty_cc::msg::Mode::parse(&v)
@@ -3457,6 +3475,14 @@ mod tests {
         assert_eq!(c.ssh_host("win3").shell, RemoteShell::Posix);
         assert_eq!(c.ssh_host("other"), SshHost::default());
         assert!(!c.ssh_host("hpc").daemon, "only yes lets haetty start anything there");
+        let d = c.apply_file(
+            "ssh-host.pauli.desktop = yes\nssh-host.dirac.desktop = no\nssh-host.hpc.desktop = maybe\n",
+            &mut crate::keymap::Keymap::default(),
+        );
+        assert!(c.ssh_host("pauli").desktop && !c.ssh_host("dirac").desktop && !c.ssh_host("hpc").desktop);
+        assert!(!SshHost::default().desktop, "no desktop row unless the file says yes");
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert!(d[0].starts_with("line 3:") && d[0].contains("yes or no"), "{d:?}");
         assert_eq!(c.ssh_host("pauli").max_workers, None);
         assert_eq!(c.ssh_host("pauli").priority, 0);
         assert_eq!(bad.len(), 4, "{bad:?}");
