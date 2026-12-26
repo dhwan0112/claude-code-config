@@ -17,6 +17,7 @@ const CASES: &[(&str, &str)] = &[
     ("haetty wor", "workers"),
     ("haetty status --", "--json --screen --help"),
     ("haetty gui --font-s", "--font-size"),
+    ("haetty --tab-m", "--tab-max-width"),
 ];
 
 #[cfg(unix)]

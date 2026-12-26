@@ -2,6 +2,8 @@ use std::path::Path;
 
 use haetty_core::theme::{self, Theme};
 
+use crate::tabwidth;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PaddingColor {
     Background,
@@ -91,6 +93,7 @@ pub struct Config {
     pub sidebar_width: u16,
     pub sidebar_min_cols: u16,
     pub pane_min_cols: u16,
+    pub tab_max_width: usize,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -160,6 +163,7 @@ impl Default for Config {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
+            tab_max_width: tabwidth::DEFAULT_MAX,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -303,6 +307,22 @@ const fn num(min: f64, max: f64, step: f64, int: bool, clamp: bool) -> Kind {
     Kind::Number { min, max, step, int, clamp }
 }
 
+const TAB_MAX_DEFAULT: &str = {
+    const N: usize = tabwidth::DEFAULT_MAX;
+    const DIGITS: [u8; 3] = [b'0' + (N / 100 % 10) as u8, b'0' + (N / 10 % 10) as u8, b'0' + (N % 10) as u8];
+    const SKIP: usize = if N >= 100 {
+        0
+    } else if N >= 10 {
+        1
+    } else {
+        2
+    };
+    match std::str::from_utf8(DIGITS.split_at(SKIP).1) {
+        Ok(t) => t,
+        Err(_) => "",
+    }
+};
+
 const PADDING_DOC: &str = "the same, left/right or top/bottom only";
 const COLOR_DOC: &str = "a colour (`#rrggbb`, `rrggbb`, an X11 name) — on top of the theme";
 
@@ -400,6 +420,18 @@ pub const SETTINGS: &[Setting] = &[
         line: "The narrowest a pane may be beside another (Ctrl+Shift+\\ splits the window).",
         group: Group::Window,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "tab-max-width",
+        kind: num(tabwidth::MAX_LOW as f64, tabwidth::MAX_HIGH as f64, 4.0, true, true),
+        default: TAB_MAX_DEFAULT,
+        default_note: None,
+        doc: "columns (12–120): the widest a tab grows to show its whole name; tabs are as wide as their names need up to this, and the widest give way first when the row is short",
+        line: "The widest a tab grows to show its whole name, in columns.",
+        group: Group::Window,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -1577,6 +1609,7 @@ impl Config {
             "sidebar-width" => self.sidebar_width = int() as u16,
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
             "pane-min-cols" => self.pane_min_cols = int() as u16,
+            "tab-max-width" => self.tab_max_width = int() as usize,
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1758,6 +1791,7 @@ impl Config {
             "sidebar-width" => self.sidebar_width.to_string(),
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
             "pane-min-cols" => self.pane_min_cols.to_string(),
+            "tab-max-width" => self.tab_max_width.to_string(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -2419,6 +2453,7 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            tab_max_width: tabwidth::DEFAULT_MAX,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2500,6 +2535,7 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            tab_max_width: tabwidth::DEFAULT_MAX,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2546,6 +2582,56 @@ mod tests {
         let (c, _) = read("background = #000001\ntheme = haetty classic\nbackground = #000002\n");
         assert_eq!(c.value("background").as_deref(), Some("#000002"));
         assert_eq!(c.colors.len(), 2);
+    }
+
+    #[test]
+    fn tab_max_width_reads_rejects_round_trips_and_measures_the_row_again() {
+        let s = Setting::find("tab-max-width").unwrap();
+        assert_eq!((s.panel, s.cli, s.when, s.group), (true, true, When::Live, Group::Window));
+        assert_eq!(s.default, tabwidth::DEFAULT_MAX.to_string());
+        assert_eq!(Config::default().tab_max_width, tabwidth::DEFAULT_MAX);
+        assert_eq!(s.range_text(), format!("a whole number from {} to {}", tabwidth::MAX_LOW, tabwidth::MAX_HIGH));
+        let mut c = Config::default();
+        for v in ["12", "60", "120", " 80 "] {
+            c.set("tab-max-width", v).unwrap();
+            assert_eq!(c.tab_max_width.to_string(), v.trim());
+            let back = c.value("tab-max-width").unwrap();
+            let mut again = Config::default();
+            again.set("tab-max-width", &back).unwrap();
+            assert_eq!(again.tab_max_width, c.tab_max_width, "{v}");
+        }
+        for bad in ["11", "121", "0", "-1", "40.5", "wide", ""] {
+            assert!(c.set("tab-max-width", bad).is_err(), "{bad:?}");
+            assert_eq!(s.check_strict(bad).unwrap_err(), "a whole number from 12 to 120", "{bad:?}");
+        }
+        assert_eq!(c.tab_max_width, 80, "a refused value changes nothing");
+        let read = |text: &str| {
+            let mut c = Config::default();
+            let bad = c.apply_file(text, &mut crate::keymap::Keymap::default());
+            (c.tab_max_width, bad.len())
+        };
+        assert_eq!(read("tab-max-width = 72\n"), (72, 0));
+        assert_eq!(read("tab-max-width = 200\n"), (tabwidth::DEFAULT_MAX, 1), "out of range: skipped, reported");
+        assert_eq!(tabwidth::clamp_max(500), tabwidth::MAX_HIGH);
+        assert_eq!(tabwidth::clamp_max(0), tabwidth::MAX_LOW);
+
+        let shape = |c: &Config| tabwidth::Shape {
+            ids: vec![1, 2, 3],
+            names: vec![None; 3],
+            observed: vec![false; 3],
+            fixed: vec![None; 3],
+            span: 300,
+            max: tabwidth::clamp_max(c.tab_max_width),
+        };
+        let needs = [10, 70, 90];
+        let mut memo = tabwidth::Memo::default();
+        c.set("tab-max-width", "40").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 40, 40]);
+        assert_eq!(memo.update(shape(&c), Some(1), &[10, 100, 100]), [10, 40, 40], "same shape: a title does not move");
+        c.set("tab-max-width", "80").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 70, 80], "a new maximum measures the row again");
+        c.set("tab-max-width", "12").unwrap();
+        assert_eq!(memo.update(shape(&c), Some(1), &needs), [10, 12, 12]);
     }
 
     #[test]

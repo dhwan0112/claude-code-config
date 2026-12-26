@@ -1132,6 +1132,22 @@ mod tests {
     }
 
     #[test]
+    fn tab_max_width_is_set_on_the_command_line_with_its_range() {
+        let o = args(&["--tab-max-width", "60", "sh"]).unwrap();
+        assert_eq!(o.config.tab_max_width, 60);
+        assert_eq!(o.settings, [("tab-max-width".into(), "60".into())]);
+        assert_eq!(o.command.program, "sh");
+        assert_eq!(args(&["--tab-max-width=12"]).unwrap().config.tab_max_width, 12);
+        assert_eq!(args(&["--tab-max-width=120"]).unwrap().config.tab_max_width, 120);
+        for bad in ["11", "121", "wide", "4.5", "-3"] {
+            let e = args(&["--tab-max-width", bad]).unwrap_err();
+            assert!(e.contains("tab-max-width") && e.contains(bad), "{bad}: {e}");
+        }
+        assert_eq!(args(&["--tab-max-width"]).unwrap_err(), "--tab-max-width needs a value");
+        assert!(config::help_lines().contains("--tab-max-width"));
+    }
+
+    #[test]
     fn implemented_subcommands_come_first() {
         assert!(matches!(parse_command(vec!["daemon".into()]), Ok(Command::Daemon)));
         assert!(matches!(parse_command(vec!["status".into()]), Ok(Command::Status { json: false })));

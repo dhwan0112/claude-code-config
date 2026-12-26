@@ -1,10 +1,28 @@
 # Changelog
 
-## Unreleased
+## Unreleased (after 0.12.3): tab widths
 
-**Tab widths** (stage TABW, design/21, record `docs/history/2026-12-26-tabwidth.md`; not on `main` yet).
+**New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
+`docs/history/2026-12-26-tabwidth.md`. Branch `haetty/tabwidth`, not on `main`; the look of the tab row is a DESIGN §2
+change and waits for the person's approval of the scenes, so no reference frame is updated yet.
+- Automatic width: each tab is as wide as its number, marks, name, host and `/clear` need (a wide character such as
+  Hangul counts two cells), and the rest of the row stays empty. When the row is short the widest tabs give way
+  first, so short names stay whole; below 6 cells a tab, the tabs past the row's end are cut off as before. Two panes
+  lay out each pane's row over its own width. A host that does not fit whole shows at least three letters and `…`,
+  or gives its room to the name.
+- Widths change only on your acts: opening, closing or moving a tab, a split, a resize, a rename, the observe toggle,
+  a new maximum, a width you set; switching tabs only widens. A program's new title or a mark never moves a tab (the
+  name is cut with `…` until your next act).
+- New setting **`tab-max-width`**: the widest an automatic tab grows, 12–120 columns, default 60. In the settings
+  panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once; a value outside
+  12–120 is refused with the range.
+- Mouse: drag a tab's right edge to give it a width of its own, double-press the edge to make it automatic again; the
+  palette's "Tab wider", "Tab narrower" and "Tab width: automatic" do the same for the active tab. A width of your own
+  may pass the maximum and gives way last when the row is short.
 - Tab sets have a 13th column, the tab's width set by hand (empty: automatic), restored with the set. 0.12.3 and older
   read such a file as before and ignore the column; an older haetty that saves the set again drops the widths.
+
+**Windows: unverified:** the whole feature; the tab row, the title bar's hit test and the mouse resize on Windows.
 
 ## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
 
