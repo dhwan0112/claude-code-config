@@ -33,6 +33,19 @@ Correction candidates and "caught by" lines (stage PL, DESIGN.md §13): what the
 - `names`: whether a name occurs in the text as a whole word (no letter, digit, `_`, `-`, `.` or `/` on either side).
 - `caught`: the groups whose encoded lessons name a check that the text names (L4: by the name only, never a guess).
 
+### `crates/haetty-daemon/src/gitq.rs`
+
+`Query::GetGit` (stage G5, protocol 34; design/19 §19.6): the git questions of a window about repositories of this machine, by folder. Everything is read only and the window never chooses a git argument.
+
+- Role: `answer` refuses with `needs the control role` unless `job.commands` (set from `role == Role::Control` in `Daemon::query`), before it looks at the folder; an `Observe` client, and a later `View` role, get nothing, not even the list. `roles.rs`, `Daemon::message` and `Daemon::input` are not touched.
+- Which repositories (`Listed { tops, worktree_of }`): the tops of `git-repos` and `mcp-task-repos`, read from `config_dir/config` on every question (`config_list`: read through `haetty_core::theme::lines` as the window reads its settings, the last line of a key wins, entries trimmed and empties dropped, the file read to 64 KiB, only those two keys), of the `repo` and `worktree` of each task record in `state_dir/tasks` (`load_tasks`), and of the folders of the daemon's live sessions (`Job.folders`); then the worktrees `git worktree list --porcelain` names for each of those. At most `MAX_REPOS` (200). A worktree entry counts only when its folder is the top of a repository itself, so a stale entry now holding another repository is not listed. A linked worktree is listed with `worktree_of` (the first entry of the list). A folder whose path is not UTF-8 is not listed.
+- Path rule (`resolve`): `dir` must be absolute, at most 4096 bytes and without a `..` component; it is canonicalised (links resolved; on Windows the `\\?\` prefix is dropped so both sides agree), `gitview::find_top` gives its top, and that top must be a listed top. So a subfolder resolves to its top, and a sibling with the same prefix, a link out of a repository, a folder that does not exist, a relative path, an empty or over-long one, and any folder of an unlisted repository all give the one answer `Answer::Refused` `not a listed repository`, naming nothing. Git runs with `-C top`, never with `dir`. A question is first resolved against the lists alone; only when that fails are the worktrees added, so a listed repository costs no `git worktree list`.
+- The six read subcommands: `status`, `log`, `for-each-ref` and `worktree` run through `run`, which refuses any other first word (`GATED`) and puts `-c core.fsmonitor=false` before it, so the repository's own fsmonitor program is never started; their arguments are `haetty_cc::gitargs` (`Status`, `Log` with `LOG_COUNT` 200, `Changes`, `Branches`, `Worktrees`). `Tree` and `Commit` are `gitview::tree` and `gitview::commit` with `Limits::default()` (3 s, 300 files, 2 MiB a file, 16 MiB in all), which run `status` (with the same fsmonitor guard), `rev-parse` (the HEAD check), `diff-tree` and `cat-file`; `commit` refuses a revision that is not 4 to 64 hex digits. `VIA_VIEW` names those four for the test. No `fetch`, `pull`, `push`, `clone` or `remote` is ever run and no argument comes from the window; no credential is read or set (`GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, output up to 1 MiB, 3 s, from `gitview`).
+- Errors: git's first error line, `time limit`, `size limit` (a list over 1 MiB is an error, never a cut answer). A repository with no commits gives an empty log; git not installed gives an error text, not a panic.
+- Caches: the output of `git worktree list` per top for `LISTED_FOR` (5 s, at most `MAX_REPOS` entries); expanding the worktrees stops at `EXPAND_BUDGET` (3 s); `Folders` keeps the folders of the live sessions for `FOLDERS_FOR` (2 s; `Daemon.git_folders` in `lib.rs`). A list or a state can therefore be as old as those times.
+- Trust: a live session's folder is the one its program reports with OSC 7 (else the process's own), taken as given; a program in a session can name any folder with OSC 7, and that folder's repository then answers to `Control` clients. Smudge and clean filters of a repository still run under `git status`.
+- Logs: the existing `query GetGit: refused (WHY)` with the fixed words and `query GetGit: N ms`; never a folder, a repository, a branch or an answer.
+
 ### `crates/haetty-daemon/src/health.rs`
 
 The daemon's own resource counts in everyday use (P1c): one `health` line in the event log every hour (the daemon's only timer besides the idle exit), the current and largest counts for `haetty status --json`, and one `health_warning` line when threads or descriptors keep growing while the sessions and clients stay the same. The counts are the soak's (`scripts/e2e/soak.sh`): threads, descriptors, anonymous memory.
@@ -82,6 +95,7 @@ Reports and logging:
 - The daemon's panic hook writes a panic to the event log as its own line; the payload is a message from our code, not session text (`install_panic_log`).
 - `Daemon::event` writes an event to the log and hands it to following observers (`ReadEvents`) when they may see it. Observe-only readers see a session's events only inside the ranges (`seq` from, to) during which the person allowed observing it (DESIGN.md §6.1): not what happened before it was allowed, after it was stopped, or in a daemon run before this one. The range starts at the "observe on" line itself. `Daemon::screen` answers an observable session's screen text and state; anything else is denied.
 - Queries (`Daemon::query`, stage R3): read-only questions about this machine's files. An observe-only client gets answers only for observable sessions, and its lists only what those sessions own; the work runs on the query threads.
+- `GetGit` (stage G5): `Daemon::query` fills `Job.folders` (the live sessions' folders from `session_folder`, cached 2 s in `git_folders`) for a `GetGit` of a `Control` client only; every other question carries none. This is the one change in `lib.rs`; the answer is `gitq::answer`.
 
 Setup and files:
 - `Config.run_dir`: private directory for per-session files (Claude Code settings). `idle_exit`: exit after this long without sessions and clients (`None`: never). `health_every`: how often the `health` line is written (`HEALTH_EVERY`, an hour; tests use less).
@@ -134,6 +148,7 @@ The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of thi
 - `Pool::ask` hands the job to a worker (started with the first one); a full queue is answered `busy` at once. `forget` ends following a closed session's transcript.
 - `roots`: the repositories a session's git questions may read are its folder's and those of the files its Claude Code edited. `inside`: a path must be absolute, without `..`, and inside one of the roots.
 - `GitScope::Base` (stage DF3): `gitview::base` for a folder inside the session's repository, like `Tree`; a folder elsewhere is refused.
+- `GetGit { dir, op }` (stage G5): one arm before `(_, None) => refused(q, "no session")`, `gitq::answer` with the pool's `gitq::Cache`, this machine's state and config folders and the job; it needs no session. It runs on the pool's two workers like every query; a full queue is `busy`.
 
 ### `crates/haetty-daemon/src/roles.rs`
 
@@ -209,6 +224,16 @@ Daemon integration: a real daemon on a temporary socket (a named pipe on Windows
 - Stage PW: a session names the PTY backend it runs on (protocol 24). Windows: a daemon that cannot write the ConPTY it ships (a file is where its folder would be) runs its sessions in Windows' own console host; the session says so (the tab's dim mark, `haetty status`) and its program runs.
 - P1c: `GetHealth` for observe and control clients (not report); the `health` line at its interval (shortened here), with no session text in it; the idle exit without the old polling tick: not before its time after the last client leaves.
 - Unix only: the arguments count only for a shell tab with the proxy folder, which a daemon on Windows makes only with `haetty-headless.exe` beside its executable (here the test executable). Windows runs the same test against a real `haetty daemon` with that file beside it: `tests/proxy.rs` of haetty-gui.
+
+### `crates/haetty-daemon/tests/gitq.rs`
+
+`GetGit` (stage G5) against a real daemon with its own state and config folders: a repository listed in the config, one in a task record, one a live session's folder, a linked worktree, and an unlisted one, asked through a `Control` client and an `Observe` one.
+
+- `the_path_rule_answers_a_listed_repository_and_refuses_everything_else_the_same_way`: the table of folders that answer (top, trailing separator, subfolder, worktree, task repository, session folder, a link to a listed repository) and that are refused with one answer (unlisted, same-prefix sibling, `..`, relative, empty, missing, no repository, too long, a NUL byte, a link out).
+- `a_refusal_names_no_folder_and_no_repository`; `an_observer_gets_no_git_answer_for_a_listed_repository_or_for_the_list` (the role is checked before the folder); `the_repository_list_is_the_config_the_task_records_the_live_sessions_and_the_worktrees`.
+- `every_read_equals_the_same_git_run_by_hand` (the arguments of `gitargs` run by the test); `the_diffs_give_files_and_a_bad_revision_is_an_error_not_a_git_argument` (`--output=x`, `HEAD`, `-p`, an 80-character id as a revision or a parent).
+- `an_answer_echoes_the_question_and_leaves_the_repository_untouched`: after every op no `FETCH_HEAD`, the same refs and `HEAD`, the working files still there.
+- The unit tests in `gitq.rs` cover the config lists, the six subcommands and the fsmonitor guard (`four_read_subcommands_are_gated_the_two_views_run_three_more_and_every_git_is_guarded_against_fsmonitor`, `status_changes_and_tree_never_run_the_repositorys_fsmonitor_program`), the path rule, the lists, the 1 MiB limit, the snapshot of `.git` before and after (`no_operation_writes_to_the_repository_or_fetches`), missing git, the caches and the budget, the session-folder time and a non-UTF-8 path.
 
 ### `crates/haetty-daemon/tests/ipcfuzz.rs`
 

@@ -1,15 +1,21 @@
 use std::path::{Path, PathBuf};
 
+use std::sync::Arc;
+
 use haetty_cc::gitview::{self, Limits};
 use haetty_proto::query::Collected;
+use haetty_proto::Client;
 
 use super::{TabSpec, UserEvent, Win};
 use crate::gitconflict;
 use crate::githubs::{self, Fail, Kind, Tools};
 use crate::gitops;
 use crate::gitpatch;
-use crate::gitrepos::{self, Source};
-use crate::gitscreen::{safe_push_args, Ask, Did, Event, Focus, GitScreen, Key, Look, Ran, What, Wrote, FETCH_ARGS};
+use crate::gitremote::{self, Got};
+use crate::gitrepos::{self, Key as RepoKey, Source};
+use crate::gitscreen::{
+    safe_push_args, Ask, Did, Event, Focus, GitScreen, Go, HostRow, Key, Look, Ran, What, Wrote, FETCH_ARGS,
+};
 use crate::keymap::Chord;
 
 impl Win {
@@ -46,8 +52,12 @@ impl Win {
 
     fn git_read_missing(&mut self) {
         let Some(v) = self.git_view.as_ref() else { return };
-        let tops: Vec<PathBuf> =
-            v.repos.iter().filter(|r| !v.status.contains_key(&r.top)).map(|r| r.top.clone()).collect();
+        let tops: Vec<PathBuf> = v
+            .repos
+            .iter()
+            .filter(|r| r.host.is_none() && !v.status.contains_key(&r.key()))
+            .map(|r| r.top.clone())
+            .collect();
         if tops.is_empty() {
             return;
         }
@@ -55,7 +65,7 @@ impl Win {
             for top in tops {
                 let r = gitrepos::status(&top);
                 send(Event::Ops(gen, top.clone(), gitops::in_progress(&top)));
-                send(Event::Status(gen, top, r));
+                send(Event::Status(gen, (None, top), r));
             }
         });
     }
@@ -74,46 +84,248 @@ impl Win {
         self.agent_view = None;
         self.sidebar_overlay = false;
         self.sidebar_focus = false;
+        let _ = self.git_sync_hosts();
         self.git_read_all();
         self.full = true;
         self.recompose();
     }
 
     fn git_read_all(&mut self) {
+        let up: Vec<String> = self.links.iter().filter(|l| l.up().is_some()).map(|l| l.host.clone()).collect();
         let Some(v) = self.git_view.as_mut() else { return };
         v.gen += 1;
-        v.status.clear();
-        v.clear_logs();
-        v.reading = !v.repos.is_empty();
+        v.forget_reads(&up);
+        let tops: Vec<PathBuf> = v.repos.iter().filter(|r| r.host.is_none()).map(|r| r.top.clone()).collect();
+        v.reading = !tops.is_empty();
         let gen = v.gen;
-        let tops: Vec<PathBuf> = v.repos.iter().map(|r| r.top.clone()).collect();
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new().name("haetty-git".into()).spawn(move || {
             gitrepos::read_each(&tops, gitrepos::status, |top, r| {
                 let op = gitops::in_progress(top);
                 let _ = proxy.send_event(UserEvent::Git(Event::Ops(gen, top.to_path_buf(), op)));
-                let _ = proxy.send_event(UserEvent::Git(Event::Status(gen, top.to_path_buf(), r)));
+                let _ = proxy.send_event(UserEvent::Git(Event::Status(gen, (None, top.to_path_buf()), r)));
             });
             let _ = proxy.send_event(UserEvent::Git(Event::Done(gen)));
         });
-        if let Some(top) = self.git_view.as_ref().and_then(GitScreen::needs_log) {
-            self.git_ask_log(top);
+        if let Some(k) = self.git_view.as_ref().and_then(GitScreen::needs_log).filter(|k| k.0.is_none()) {
+            self.git_ask_log(k);
         }
         let open = self.git_view.as_ref().filter(|v| v.focus == Focus::Changes).and_then(|v| v.current());
-        if let Some(top) = open.map(|r| r.top.clone()) {
+        if let Some(top) = open.filter(|r| r.host.is_none()).map(|r| r.top.clone()) {
             self.git_run("changes", move |gen, send| {
-                send(Event::Changes(gen, top.clone(), gitrepos::changes(&top)));
+                send(Event::Changes(gen, (None, top.clone()), gitrepos::changes(&top)));
             });
+        }
+        for h in &up {
+            self.git_read_remote(h);
         }
     }
 
-    fn git_ask_log(&mut self, top: PathBuf) {
+    fn git_ask_log(&mut self, key: RepoKey) {
         let Some(gen) = self.git_view.as_ref().map(|v| v.gen) else { return };
-        let proxy = self.proxy.clone();
-        let _ = std::thread::Builder::new().name("haetty-git-log".into()).spawn(move || {
-            let r = gitrepos::log(&top);
-            let _ = proxy.send_event(UserEvent::Git(Event::Log(gen, top, r)));
+        match key {
+            (Some(host), top) => self.git_remote_key(host, top, Go::Log),
+            (None, top) => {
+                let proxy = self.proxy.clone();
+                let _ = std::thread::Builder::new().name("haetty-git-log".into()).spawn(move || {
+                    let r = gitrepos::log(&top);
+                    let _ = proxy.send_event(UserEvent::Git(Event::Log(gen, (None, top), r)));
+                });
+            }
+        }
+    }
+
+    fn git_link_client(&self, host: &str) -> Option<(Arc<Client>, u64)> {
+        let link = self.link_of(host)?;
+        Some((link.shared()?, link.gen))
+    }
+
+    fn git_remote_run(
+        &mut self,
+        host: &str,
+        name: &str,
+        work: impl FnOnce(&Client, u64, &(dyn Fn(Event) + Sync)) + Send + 'static,
+    ) -> bool {
+        let Some(gen) = self.git_view.as_ref().map(|v| v.gen) else { return false };
+        let Some((client, link_gen)) = self.git_link_client(host) else {
+            let line = self.link_of(host).and_then(|l| l.line()).unwrap_or_else(|| "not connected".into());
+            self.git_note(line);
+            return false;
+        };
+        let (proxy, host) = (self.proxy.clone(), host.to_string());
+        let _ = std::thread::Builder::new().name(format!("haetty-git-remote-{name}")).spawn(move || {
+            let send = |e: Event| {
+                let _ = proxy.send_event(UserEvent::Git(Event::Linked(link_gen, host.clone(), Box::new(e))));
+            };
+            work(&client, gen, &send);
         });
+        true
+    }
+
+    fn git_publish_links(&self) {
+        gitremote::publish_links(
+            self.links.iter().filter(|l| l.up().is_some()).map(|l| (l.host.clone(), l.gen)).collect(),
+        );
+    }
+
+    fn git_read_remote(&mut self, host: &str) {
+        let Some((_, link_gen)) = self.git_link_client(host) else { return };
+        self.git_publish_links();
+        let first = self
+            .git_view
+            .as_ref()
+            .and_then(|v| v.current())
+            .filter(|r| r.host.as_deref() == Some(host))
+            .map(|r| r.top.clone());
+        if let Some(v) = self.git_view.as_mut() {
+            v.set_host_reading(host, true);
+        }
+        let h = host.to_string();
+        let started = self.git_remote_run(host, "read", move |c, gen, send| {
+            let ask = |dir: &str, op| gitremote::bulk_ask(c, dir, op);
+            let current = || !c.is_lost() && gitremote::is_current(&h, link_gen);
+            gitremote::read_host(&ask, &current, &h, first.as_deref(), &|got| match got {
+                Got::Repos(r) => send(Event::RemoteRepos(gen, h.clone(), r)),
+                Got::Status(top, r) => send(Event::Status(gen, (Some(h.clone()), top), r)),
+                Got::Done(n) => send(Event::RemoteDone(gen, h.clone(), n)),
+            });
+        });
+        if !started {
+            if let Some(v) = self.git_view.as_mut() {
+                v.set_host_reading(host, false);
+            }
+        }
+    }
+
+    pub(super) fn git_sync_hosts(&mut self) -> bool {
+        self.git_publish_links();
+        let Some(old) = self.git_view.as_ref().map(|v| v.hosts.clone()) else { return false };
+        let mut rows: Vec<HostRow> = self
+            .links
+            .iter()
+            .filter(|l| l.up().is_some() || l.was_up)
+            .map(|l| HostRow {
+                host: l.host.clone(),
+                line: l.line(),
+                reading: old.iter().any(|h| h.host == l.host && h.reading),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.host.cmp(&b.host));
+        if rows == old {
+            return false;
+        }
+        let down = rows.iter().filter(|r| r.line.is_some()).count();
+        let was_down = old.iter().filter(|r| r.line.is_some()).count();
+        let Some(v) = self.git_view.as_mut() else { return false };
+        let repos = v.remote_repos();
+        v.set_hosts(rows, repos);
+        if down > 0 && down != was_down {
+            log::info!("git screen: remote link down, {down} host(s)");
+        }
+        self.full = true;
+        true
+    }
+
+    pub(super) fn git_link_up(&mut self, host: &str) {
+        if self.git_view.is_none() {
+            return;
+        }
+        let _ = self.git_sync_hosts();
+        self.git_read_remote(host);
+    }
+
+    fn git_remote_repos(&mut self, gen: u64, host: String, r: Result<Vec<gitrepos::Repo>, String>) {
+        let Some(v) = self.git_view.as_mut().filter(|v| v.gen == gen) else { return };
+        match r {
+            Ok(list) => {
+                let mut all: Vec<gitrepos::Repo> =
+                    v.remote_repos().into_iter().filter(|r| r.host.as_deref() != Some(host.as_str())).collect();
+                all.extend(list);
+                let rows = v.hosts.clone();
+                v.set_hosts(rows, all);
+                log::info!("git screen: remote, {} host(s), {} repositories", v.hosts.len(), v.remote_repos().len());
+            }
+            Err(e) => v.note = Some(format!("{}: not read: {e}", crate::hosts::short(&host))),
+        }
+        self.full = true;
+        self.recompose();
+    }
+
+    fn git_remote_done(&mut self, gen: u64, host: String, refused: usize) {
+        let Some(v) = self.git_view.as_mut().filter(|v| v.gen == gen) else { return };
+        v.set_host_reading(&host, false);
+        log::info!("git screen: remote read, {refused} refused");
+        let follow = v.current().filter(|r| r.host.as_deref() == Some(host.as_str())).map(|r| r.top.clone());
+        let log_needed = v.needs_log().filter(|k| k.0.as_deref() == Some(host.as_str()));
+        let changes = v.focus == Focus::Changes;
+        if let Some(k) = log_needed {
+            self.git_ask_log(k);
+        } else if let (Some(top), true) = (follow, changes) {
+            self.git_remote_key(host, top, Go::Changes);
+        }
+        self.full = true;
+        self.recompose();
+    }
+
+    fn git_remote_key(&mut self, host: String, top: PathBuf, go: Go) {
+        let key: RepoKey = (Some(host.clone()), top.clone());
+        let started = match go {
+            Go::Log => {
+                let need_status = self.git_view.as_ref().is_some_and(|v| !v.status.contains_key(&key));
+                self.git_remote_run(&host, "log", move |c, gen, send| {
+                    send(Event::Log(gen, key.clone(), gitremote::log(c, &top)));
+                    if need_status {
+                        send(Event::Status(gen, key, gitremote::status(c, &top)));
+                    }
+                })
+            }
+            Go::Changes => self.git_remote_run(&host, "changes", move |c, gen, send| {
+                send(Event::Changes(gen, key, gitremote::changes(c, &top)));
+            }),
+            Go::Branches => self.git_remote_run(&host, "branches", move |c, gen, send| {
+                send(Event::Branches(gen, key, gitremote::branches(c, &top)));
+            }),
+            Go::Worktrees => self.git_remote_run(&host, "worktrees", move |c, gen, send| {
+                send(Event::Worktrees(gen, key, gitremote::worktrees(c, &top)));
+            }),
+            Go::Tree => {
+                if let Some(v) = self.git_view.as_mut() {
+                    v.waiting_diff = Some("reading the diff…".into());
+                }
+                self.git_remote_run(&host, "tree", move |c, gen, send| {
+                    send(Event::Diff(gen, What::Tree, gitremote::tree_diff(c, &top)));
+                })
+            }
+            Go::Commit(cm) => {
+                let name = self.git_view.as_ref().and_then(|v| v.current()).map(|r| r.name.clone()).unwrap_or_default();
+                if let Some(v) = self.git_view.as_mut() {
+                    v.waiting_diff = Some("reading the diff…".into());
+                }
+                self.git_remote_run(&host, "commit", move |c, gen, send| {
+                    let parent = cm.parents.first().cloned();
+                    let r = gitremote::commit_diff(c, &top, &cm.id, parent.as_deref());
+                    send(Event::Diff(gen, What::Commit(name, cm), r));
+                })
+            }
+            Go::Fetch => return self.git_remote_tab(&host, &top, Some(gitremote::FETCH_COMMAND), "fetch"),
+            Go::Pull => return self.git_remote_tab(&host, &top, Some(gitremote::PULL_COMMAND), "pull"),
+            Go::Tab => return self.git_remote_tab(&host, &top, None, "tab"),
+        };
+        if !started {
+            if let Some(v) = self.git_view.as_mut() {
+                v.waiting_diff = None;
+            }
+        }
+    }
+
+    fn git_remote_tab(&mut self, host: &str, top: &std::path::Path, command: Option<&str>, word: &str) {
+        match self.open_remote_in(host, &top.to_string_lossy(), command) {
+            Ok(()) => {
+                self.git_view = None;
+                log::info!("git screen: remote {word} in a new tab");
+            }
+            Err(e) => self.git_note(e),
+        }
     }
 
     fn git_run(&mut self, name: &str, work: impl FnOnce(u64, &dyn Fn(Event)) + Send + 'static) {
@@ -180,6 +392,20 @@ impl Win {
     }
 
     pub(super) fn git_event(&mut self, ev: Event) {
+        let ev = match ev {
+            Event::Linked(link_gen, host, inner) => {
+                if !gitremote::link_current(link_gen, self.link_of(&host).map(|l| l.gen)) {
+                    return;
+                }
+                *inner
+            }
+            other => other,
+        };
+        match ev {
+            Event::RemoteRepos(gen, host, r) => return self.git_remote_repos(gen, host, r),
+            Event::RemoteDone(gen, host, n) => return self.git_remote_done(gen, host, n),
+            _ => {}
+        }
         let Some(v) = self.git_view.as_mut() else { return };
         let mut relisted = false;
         match ev {
@@ -347,7 +573,8 @@ impl Win {
                 log::info!("git screen: closed");
             }
             Key::Refresh => self.git_read_all(),
-            Key::Log(top) => self.git_ask_log(top),
+            Key::Log(top) => self.git_ask_log((None, top)),
+            Key::Remote(host, top, go) => self.git_remote_key(host, top, go),
             Key::Tree(top) => {
                 let dir = top.to_string_lossy().into_owned();
                 self.git_ask_diff(What::Tree, move || gitview::tree(&dir, &Limits::default()));
@@ -361,7 +588,7 @@ impl Win {
                 });
             }
             Key::Changes(top) => self.git_run("changes", move |gen, send| {
-                send(Event::Changes(gen, top.clone(), gitrepos::changes(&top)));
+                send(Event::Changes(gen, (None, top.clone()), gitrepos::changes(&top)));
             }),
             Key::Stage(top, path) => self.git_run("stage", move |gen, send| {
                 send(Event::Wrote(gen, Wrote::Staged, gitrepos::stage_file(&top, &path)));
@@ -411,7 +638,7 @@ impl Win {
                 git_reload(&top, gen, send);
             }),
             Key::Branches(top) => self.git_run("branches", move |gen, send| {
-                send(Event::Branches(gen, top.clone(), gitrepos::branches(&top)));
+                send(Event::Branches(gen, (None, top.clone()), gitrepos::branches(&top)));
             }),
             Key::Switch(top, name) => self.git_run("switch", move |gen, send| {
                 send(Event::Did(Did::Switched, gitrepos::switch_branch(&top, &name)));
@@ -430,7 +657,7 @@ impl Win {
                 git_reload(&top, gen, send);
             }),
             Key::Worktrees(top) => self.git_run("worktrees", move |gen, send| {
-                send(Event::Worktrees(gen, top.clone(), gitrepos::worktrees(&top)));
+                send(Event::Worktrees(gen, (None, top.clone()), gitrepos::worktrees(&top)));
             }),
             Key::AddWorktree(top, name, path) => {
                 let folders = self.git_all_folders();
@@ -449,8 +676,8 @@ impl Win {
                 });
             }
             Key::Adopted(path) => self.git_run("adopt", move |gen, send| {
-                send(Event::Status(gen, path.clone(), gitrepos::status(&path)));
-                send(Event::Log(gen, path.clone(), gitrepos::log(&path)));
+                send(Event::Status(gen, (None, path.clone()), gitrepos::status(&path)));
+                send(Event::Log(gen, (None, path.clone()), gitrepos::log(&path)));
             }),
             Key::Fetch(top) => {
                 let spec = TabSpec {
@@ -619,11 +846,11 @@ fn git_reload(top: &Path, gen: u64, send: &dyn Fn(Event)) {
     if op.is_some() {
         send(Event::Unmerged(gen, top.to_path_buf(), gitops::unmerged(top)));
     }
-    send(Event::Changes(gen, top.to_path_buf(), gitrepos::changes(top)));
-    send(Event::Status(gen, top.to_path_buf(), gitrepos::status(top)));
-    send(Event::Log(gen, top.to_path_buf(), gitrepos::log(top)));
-    send(Event::Branches(gen, top.to_path_buf(), gitrepos::branches(top)));
-    send(Event::Worktrees(gen, top.to_path_buf(), gitrepos::worktrees(top)));
+    send(Event::Changes(gen, (None, top.to_path_buf()), gitrepos::changes(top)));
+    send(Event::Status(gen, (None, top.to_path_buf()), gitrepos::status(top)));
+    send(Event::Log(gen, (None, top.to_path_buf()), gitrepos::log(top)));
+    send(Event::Branches(gen, (None, top.to_path_buf()), gitrepos::branches(top)));
+    send(Event::Worktrees(gen, (None, top.to_path_buf()), gitrepos::worktrees(top)));
 }
 
 fn git_relist(folders: &[(PathBuf, Source)], gen: u64, send: &dyn Fn(Event)) {

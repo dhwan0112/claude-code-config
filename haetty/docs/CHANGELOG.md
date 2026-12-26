@@ -1,9 +1,10 @@
 # Changelog
 
-## After 0.12.3, on `main`, not released: the Git screen's G4
+## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
 
-Protocol 32 as 0.12.3. Not in the 0.12.3 candidate (`dfe581e`), which was cut from `main` `2bde57b` before G4 was
-merged.
+Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
+is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
+candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
 
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
@@ -15,6 +16,21 @@ merged.
   tool or login is a line on the screen.
 - github.com and gitlab.com are known; other hosts are named in the new file-only settings **`git-github-hosts`** and
   **`git-gitlab-hosts`** (comma-separated). The repositories' keys line now names `H: hubs`. No protocol change.
+
+**New: repositories of other machines on the Git screen** (stage G5, the person 2026-12-25, waiting item 34; protocol 34).
+- A machine you are already connected to with `ssh-host.NAME.daemon = yes` shows under its name, below the local
+  repositories, the repositories **listed on that machine** (its `git-repos` and `mcp-task-repos`, its task
+  repositories and the folders of its live sessions), each with its branch and counts. Enter shows the log, `c` the
+  changes, `b` the branches, `w` the worktrees, `d` the working tree's diff, Enter on a commit its diff. The Git screen
+  never opens a connection, and a machine's repositories are read through its haetty daemon, not by ssh.
+- Read only: staging, commit, branches, merge, rebase and push answer `HOST: read only here · t: open a tab there`.
+  `f` and `p` open a tab on that machine in the repository that runs `git fetch --all --prune` or `git pull --ff-only`
+  (a login is git's own there), `t` opens a shell tab there.
+- With the link down the rows stay, dimmed, with `as of` before their state, and nothing is asked until the link is up
+  again, when the machine is read once more. Only a `Control` link is answered; a daemon of another protocol shows the
+  version line as the machine's header (**update haetty on that machine** to 0.13, protocol 34).
+- The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
+  core.fsmonitor=false` (RULES #179); no setting is new.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 

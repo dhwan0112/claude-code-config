@@ -14,6 +14,7 @@ pub enum Query {
     GetLessons { session: SessionId, known: u64 },
     GetTokens { session: SessionId },
     ListProcesses { session: SessionId },
+    GetGit { dir: String, op: GitOp },
 }
 
 impl Query {
@@ -26,12 +27,13 @@ impl Query {
             Query::GetLessons { .. } => "GetLessons",
             Query::GetTokens { .. } => "GetTokens",
             Query::ListProcesses { .. } => "ListProcesses",
+            Query::GetGit { .. } => "GetGit",
         }
     }
 
     pub fn session(&self) -> Option<&str> {
         match self {
-            Query::ListTasks | Query::ListConversations { .. } => None,
+            Query::ListTasks | Query::ListConversations { .. } | Query::GetGit { .. } => None,
             Query::GetToolset { session }
             | Query::GetGitDiff { session, .. }
             | Query::GetLessons { session, .. }
@@ -49,6 +51,31 @@ pub enum GitScope {
     Base { dir: Option<String>, base: String },
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub enum GitOp {
+    Repos,
+    Status,
+    Log,
+    Changes,
+    Branches,
+    Worktrees,
+    Tree,
+    Commit { rev: String, parent: Option<String> },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct RepoRef {
+    pub top: String,
+    pub worktree_of: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub enum GitReply {
+    Repos(Vec<RepoRef>),
+    Text(Secret<Vec<u8>>),
+    Files(Box<Collected>),
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum Answer {
     Tasks(Vec<Task>),
@@ -59,6 +86,7 @@ pub enum Answer {
     Tokens { session: SessionId, tokens: Option<TokenTotals> },
     Processes { session: SessionId, top: u32, rows: Vec<ProcessRow> },
     Refused { query: Query, why: String },
+    Git { dir: String, op: GitOp, result: Result<GitReply, String> },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -307,4 +335,111 @@ pub fn load_tasks(dir: &Path) -> Vec<Task> {
         .collect();
     v.sort_by(|a, b| task_number(&a.id).cmp(&task_number(&b.id)).then_with(|| a.id.cmp(&b.id)));
     v
+}
+
+#[cfg(test)]
+mod git_tests {
+    use super::*;
+
+    fn bytes<T: Serialize>(v: &T) -> Vec<u8> {
+        postcard::to_stdvec(v).unwrap()
+    }
+
+    fn back<T: Serialize + for<'a> Deserialize<'a> + PartialEq + std::fmt::Debug>(v: &T) {
+        let b = bytes(v);
+        assert_eq!(&postcard::from_bytes::<T>(&b).unwrap(), v);
+    }
+
+    fn ops() -> Vec<GitOp> {
+        vec![
+            GitOp::Repos,
+            GitOp::Status,
+            GitOp::Log,
+            GitOp::Changes,
+            GitOp::Branches,
+            GitOp::Worktrees,
+            GitOp::Tree,
+            GitOp::Commit { rev: "abcd1234".into(), parent: None },
+            GitOp::Commit { rev: "abcd1234".into(), parent: Some("0123abcd".into()) },
+        ]
+    }
+
+    #[test]
+    fn every_git_op_and_the_question_round_trip() {
+        for op in ops() {
+            back(&op);
+            back(&Query::GetGit { dir: "/w/repo".into(), op });
+        }
+        let q = Query::GetGit { dir: String::new(), op: GitOp::Repos };
+        assert_eq!(q.name(), "GetGit");
+        assert_eq!(q.session(), None);
+    }
+
+    #[test]
+    fn every_git_answer_round_trips() {
+        let files = Collected {
+            top: PathBuf::from("/w/repo"),
+            files: vec![FileDiff { path: "a".into(), before: Some("x".into()), after: None, why: None }],
+            changed: 1,
+            notes: vec!["n".into()],
+            elapsed: Duration::from_millis(3),
+            bytes: 1,
+        };
+        let results: Vec<Result<GitReply, String>> = vec![
+            Ok(GitReply::Repos(vec![
+                RepoRef { top: "/w/repo".into(), worktree_of: None },
+                RepoRef { top: "/w/wt".into(), worktree_of: Some("/w/repo".into()) },
+            ])),
+            Ok(GitReply::Text(Secret(b"## main\0".to_vec()))),
+            Ok(GitReply::Files(Box::new(files))),
+            Err("time limit".into()),
+        ];
+        for result in results {
+            back(&Answer::Git { dir: "/w/repo".into(), op: GitOp::Status, result });
+        }
+        let q = Query::GetGit { dir: "/x".into(), op: GitOp::Log };
+        back(&Answer::Refused { query: q, why: "not a listed repository".into() });
+    }
+
+    #[test]
+    fn earlier_variants_keep_their_index_and_the_new_ones_come_after() {
+        let s: SessionId = "s".into();
+        let queries = [
+            Query::ListTasks,
+            Query::ListConversations { since: 0 },
+            Query::GetToolset { session: s.clone() },
+            Query::GetGitDiff { session: s.clone(), scope: GitScope::Summary },
+            Query::GetLessons { session: s.clone(), known: 0 },
+            Query::GetTokens { session: s.clone() },
+            Query::ListProcesses { session: s.clone() },
+            Query::GetGit { dir: String::new(), op: GitOp::Repos },
+        ];
+        for (i, q) in queries.iter().enumerate() {
+            assert_eq!(bytes(q)[0] as usize, i, "{}", q.name());
+        }
+        let q = Query::ListTasks;
+        let answers = [
+            Answer::Tasks(vec![]),
+            Answer::Conversations { since: 0, index: Secret(String::new()), read: IndexRead::default() },
+            Answer::Toolset { session: s.clone(), folder: String::new(), toolset: Box::default() },
+            Answer::GitDiff { session: s.clone(), scope: GitScope::Summary, result: Err(String::new()) },
+            Answer::Lessons { session: s.clone(), lessons: None },
+            Answer::Tokens { session: s.clone(), tokens: None },
+            Answer::Processes { session: s, top: 0, rows: vec![] },
+            Answer::Refused { query: q, why: String::new() },
+            Answer::Git { dir: String::new(), op: GitOp::Repos, result: Err(String::new()) },
+        ];
+        for (i, a) in answers.iter().enumerate() {
+            assert_eq!(bytes(a)[0] as usize, i);
+        }
+    }
+
+    #[test]
+    fn a_refusal_of_protocol_32_still_decodes() {
+        let mut pinned = vec![7u8, 0, 10];
+        pinned.extend_from_slice(b"no session");
+        let a = postcard::from_bytes::<Answer>(&pinned).unwrap();
+        assert_eq!(a, Answer::Refused { query: Query::ListTasks, why: "no session".into() });
+        assert_eq!(bytes(&a), pinned);
+    }
 }

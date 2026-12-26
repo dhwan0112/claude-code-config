@@ -28,6 +28,7 @@ mod gitgraph;
 mod githubs;
 mod gitops;
 mod gitpatch;
+mod gitremote;
 mod gitrepos;
 mod gitscreen;
 mod gitview;

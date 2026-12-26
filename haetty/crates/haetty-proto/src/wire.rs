@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 32;
+pub const VERSION: u32 = 34;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -1265,7 +1265,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1278,7 +1278,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31) and this ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2 (33) and G5 ({VERSION}) refuse each other"
             );
         }
 
@@ -1291,6 +1291,11 @@ mod tests {
         assert_eq!(read_hello(&mut &magic[..]).unwrap(), HelloRead::NotHello);
         let shown = format!("{:?}", Via::Bridge { env: Secret(vec![("K".into(), "secret".into())]) });
         assert!(!shown.contains("secret"), "{shown}");
+    }
+
+    #[test]
+    fn the_protocol_of_g5_is_34() {
+        assert_eq!(VERSION, 34);
     }
 
     #[test]

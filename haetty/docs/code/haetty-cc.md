@@ -59,6 +59,10 @@ Edits made by Claude Code's file tools (after ccx's `apply_edit`). The file is c
 - `base`: the text before as far as the snapshot tells; a new file is empty.
 - `apply_edit` returns `None` when the text after cannot be known: no base, the old text is not there, notebooks.
 
+### `crates/haetty-cc/src/gitargs.rs`
+
+The argument lists of the Git screen's five reads (stage G5), shared so that the window's own reads (`gitrepos.rs`) and the daemon's answer to `GetGit` (`haetty-daemon`'s `gitq.rs`) run the same words and cannot drift: `LOG_COUNT` (200), `LOG_FORMAT` (unit- and record-separated fields), `STATUS` (`status --porcelain=v2 --branch -z --no-renames --untracked-files=normal --ignore-submodules=all`), `CHANGES` (`--untracked-files=all`, no `--branch`), `BRANCHES` (`for-each-ref` over `refs/heads` with a format), `WORKTREES` (`worktree list --porcelain`) and `log(count)` (`log -n COUNT --no-show-signature --no-color` and the format). The lists hold no `fetch`, `pull`, `push`, `clone`, `remote`, `--upload-pack`, `--exec` or `-c`; the daemon adds its own `-c core.fsmonitor=false` in front. Two tests: the lists are what the screen always ran, and none reaches a network or writes (`no_list_reaches_a_network_or_writes`).
+
 ### `crates/haetty-cc/src/gitview.rs`
 
 Git for tab names, a shell tab's changes and the diff view's git views (`docs/DESIGN.md` §3.13; the daemon answers them for its sessions since stage R3).
@@ -75,6 +79,7 @@ Git for tab names, a shell tab's changes and the diff view's git views (`docs/DE
 - `summary`: a folder's git changes against HEAD (numstat; untracked files counted) and its branch, within a few seconds.
 - Tests build a repository in a fresh test folder with no user or system git config, and skip when git is not installed.
 - `base(dir, base, limits)` (stage DF3): `git merge-base BASE HEAD`, then `git diff --name-only` against that commit (the working tree, so committed and uncommitted work) and `git ls-files --others --exclude-standard` (new files); the blobs of that commit are the "before". `base` must be a name: non-empty, no leading `-`, no white space or control character, at most 200 bytes; no common commit is an error. The same limits and file reading as `tree` (`read_files`, also used by `tree`).
+- Stage G5: `tree` runs its `status` with `-c core.fsmonitor=false`, so the repository's own fsmonitor program is not started by the diff of the working tree (a test sets a program in a repository and checks it does not run). The error text of a git failure names the subcommand through `subcommand()`, which skips leading `-c NAME=VALUE` pairs, so the daemon's guard does not show in `git status: …`.
 
 ### `crates/haetty-cc/src/ide.rs`
 

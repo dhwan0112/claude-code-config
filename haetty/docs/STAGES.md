@@ -1490,8 +1490,9 @@ the DESIGN §2 sentences are written first and shown with the frames in the appr
 
 ### TV1, TV2, MW1, MV2, TV3, MW2, FP, TS-W
 
-Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2 (protocol 33) and MW2 (protocol 34, or
-with TV2's) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
+Content, protocol and approvals still needed: design/20 §20.6 and §20.6.1. TV2 (protocol 33 on its branch; G5 goes to `main` first with 34 on
+2026-12-26, so 33 is never released and TV2 takes the next free number when it merges) and MW2 (protocol 34 in the plan,
+or with TV2's; G5 took 34 on 2026-12-25, so MW2 takes the next free number) need their protected approvals when they start (the IPC role checks, the permission path, `Daemon::input`
 for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
 every Linux reference frame changes: the before and after frames go to the person first.
 

@@ -2,6 +2,7 @@ pub mod agents;
 pub mod convo;
 pub mod correct;
 pub mod edit;
+pub mod gitargs;
 pub mod gitview;
 pub mod ide;
 pub use haetty_json as json;
