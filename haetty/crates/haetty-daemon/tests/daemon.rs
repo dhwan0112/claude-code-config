@@ -408,6 +408,60 @@ fn a_claude_started_by_its_versions_path_starts_and_gets_the_settings() {
 }
 
 #[test]
+fn a_claude_tab_started_as_remote_control_gets_no_settings() {
+    let dir = tmp("claude-rc");
+    let (ep, _h) = start(&dir, Duration::from_secs(30));
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    #[cfg(unix)]
+    let fake = {
+        let fake = bin.join("claude");
+        haetty_testkit::executable_script(
+            &fake,
+            "#!/bin/sh\nprintf '%s\n' \"$@\" > \"$ARGS_FILE\"\necho READY\nexec cat\n",
+        );
+        fake
+    };
+    #[cfg(windows)]
+    let fake = {
+        let fake = bin.join("claude.exe");
+        haetty_testkit::fake::named(
+            &fake,
+            "$args | Set-Content -LiteralPath $env:ARGS_FILE\n'READY'\nwhile ($null -ne ($l = [Console]::ReadLine())) { $l }\n",
+        );
+        fake
+    };
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    for (n, given) in [
+        vec!["remote-control".to_string(), "--name".into(), "kdh02".into()],
+        vec!["rc".to_string()],
+        vec!["--remote-control".to_string(), "kdh02".into()],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let args_file = dir.join(format!("args-{n}.txt"));
+        let mut sp = spec("");
+        sp.program = fake.to_string_lossy().into_owned();
+        sp.args = given.clone();
+        sp.env = vec![("ARGS_FILE".into(), args_file.to_string_lossy().into_owned())];
+        sp.claude_integration = true;
+        let id = gui.create(sp).unwrap();
+        let s = gui.attach(&id, None).unwrap();
+        wait_screen(&s, "READY", |sn| (0..sn.rows).any(|y| sn.row_text(y).contains("READY")));
+        let args: Vec<String> = std::fs::read_to_string(&args_file).unwrap().lines().map(str::to_string).collect();
+        if given[0].starts_with("--") {
+            assert_eq!(args[0], "--settings", "the flag starts a conversation and keeps the settings: {args:?}");
+            assert_eq!(args[2..], given[..], "{args:?}");
+        } else {
+            assert_eq!(args, given, "a subcommand is started as given");
+        }
+        gui.close(&id).unwrap();
+    }
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
 fn friction_reaches_the_event_log() {
     let dir = tmp("friction");
     let (ep, _h) = start(&dir, Duration::from_secs(30));

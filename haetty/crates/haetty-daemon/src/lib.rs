@@ -1410,6 +1410,10 @@ impl Daemon {
         if !spec.claude_integration || !settings::is_claude(&spec.program) {
             return None;
         }
+        if let Some(verb) = haetty_cc::proxy::subcommand(&spec.args) {
+            log::info!("session {id}: claude {verb} is not a conversation; started without haetty's settings");
+            return None;
+        }
         let (rest, user) = settings::split_user_settings(&spec.args);
         let user = user.and_then(|v| {
             settings::load_user(&v, spec.cwd.as_deref().map(std::path::Path::new))
