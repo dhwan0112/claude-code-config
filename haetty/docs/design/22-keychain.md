@@ -1,7 +1,7 @@
 # 22. Passwords for sudo and ssh used indirectly (design only)
 
-**A design, not built.** The person answered the draft's questions on 2026-12-26 (§22.11). The design now follows those
-answers. Nothing is built and no stage is written into STAGES. NORTH-STAR "No credentials handled", CLAUDE.md, STAGES
+**A design, not built.** The person answered the draft's questions on 2026-12-26 (§22.11), and the follow-up points D1–D7
+the same evening (§22.12). The design follows those answers. Nothing is built and no stage is written into STAGES. NORTH-STAR "No credentials handled", CLAUDE.md, STAGES
 "Never changed", DESIGN §2 and `roles.rs` are not changed by this document. §22.9 lists the changes they would need,
 as proposals for the person to approve.
 
@@ -14,7 +14,8 @@ Three kinds of text are kept apart:
 
 - **The person's answer**: decided, quoted in §22.11.
 - **Approved as relayed**: the person approved Q4, Q5 and Q7 with "4,5, 7 승인", relayed without the message it
-  answered. The wording here is the relaying session's. The person confirms it (§22.12, D1).
+  answered. The relaying session states that the reply answered its own posts of Q4, Q5 and Q7 in the wording given
+  here (§22.12, D1); the person's reply itself did not reach this document with them.
 - **Proposal**: suggested by the relaying session or by this document, not approved.
 
 ## 22.1 What exists
@@ -43,8 +44,9 @@ Touch ID, a security key's touch). Or the value is handed only to processes that
   haetty runs the command (answer 1; §22.4).
 - haetty stores the passwords and fills them, for convenience (answer 2). It does so with few steps: "현재 제안은 너무
   거쳐가는 단계가 많아서 불호".
-- The store opens only with the person's gesture: Windows Hello or the keychain now, a security key (YubiKey) later
-  (answer 3; §22.5, §22.6).
+- The store opens only with the person's gesture (answer 3). On Windows it opens with the person's YubiKey from the
+  start; Windows Hello is used as well only if the check KC0 shows that it keeps other programs of the login out
+  (D2, "유비키 하나는 있어", "네, 유비키로 진행"; §22.6).
 - Both a confirming key `y` and Windows Hello are supported, chosen per operating system. Windows comes first, but
   Linux or a Mac may become the main machine later (answer 8).
 - Approved as relayed:
@@ -61,12 +63,12 @@ now is on another machine. The first draft left that case out (its §22.4 point 
 
 | Who | What it can do | What stops it |
 |---|---|---|
-| Claude Code in a tab, a worker, a tool it runs (same user, the Windows PC) | run any command; open haetty's socket with any role and origin; read the user's files and environment; call the store's own interface | the store gives out the value only after a gesture of the person in the operating system (§22.6); unverified on Windows (§22.6, R1) |
+| Claude Code in a tab, a worker, a tool it runs (same user, the Windows PC) | run any command; open haetty's socket with any role and origin; read the user's files and environment; call the store's own interface | the store gives out the value only after the person's touch and PIN on the YubiKey, in Windows' own window (§22.6, R6); Hello only after KC0 (R1) |
 | Such a program, asking haetty | send a sudo request (§22.4) | the person sees the whole command and confirms; haetty runs exactly that command; the value never returns to the asker |
 | Claude Code on kramers or pauli (same user there) | the same there; read the remote user's processes where `ptrace_scope` allows | the value goes only from the Windows PC's ssh into the remote `sudo`'s standard input; it is never in a file, variable or helper on that machine (R3) |
 | A remote party (bridge, tailnet, MCP, `haetty send`) | send messages through the roles it is given | a request only asks; it is shown, never filled without the person (§22.4) |
 | A wrong guess about the prompt | a password typed into an OTP, a host-key or a passphrase question | haetty fills only processes it started, at the prompt it set itself (sudo) or on an allow-listed line of its own ssh (§22.7) |
-| A program that makes a Hello prompt appear | have the person approve a gesture meant for something else | haetty's own line shows what is being confirmed, just before Hello; a Hello prompt without that line is not haetty's (R1) |
+| A program that makes a security-key or Hello window appear | have the person approve a gesture meant for something else | haetty's own line shows what is being confirmed, just before the window; a window without that line is not haetty's (R1, R6) |
 | Another user of the machine | open the socket | the socket's permissions (unchanged) |
 | The person's own mistake | confirm a command that was not read | the full command on the line; `y` never Enter, and a key pressed in the first half second does not count (§22.8) |
 
@@ -76,16 +78,17 @@ process's memory while it holds a value. The design keeps that time to one write
 ## 22.4 sudo: Claude asks, the person confirms, haetty runs
 
 The way answer 1 ("Claude can run sudo indirectly") and Q7 ("only sudo that haetty started") hold together. The
-mechanism is this document's design; the one-Hello-per-command flow inside it is the relaying session's **proposal**.
+mechanism is this document's design; the one-gesture-per-command flow inside it is the relaying session's **proposal**.
 
 1. **The request.** A program, Claude included, runs `haetty sudo [--host HOST] -- COMMAND WORDS…` in a tab or on a
    host reached by a bridge. The command sends one `SudoRequest { host, words, cwd }` to the daemon, which passes it to
    the window. The request carries no password and gets none back. Its answer is the command's output and exit code.
 2. **The line.** The window shows, on the reserved line of the tab that asked:
-   `sudo on HOST as USER: COMMAND WORDS · Hello to run · Esc: refuse`. The words are shown exactly as they will run,
+   `sudo on HOST as USER: COMMAND WORDS · touch the key to run · Esc: refuse`. The words are shown exactly as they will run,
    quoted where needed, never cut short. A long command opens a two-line form; it is never shortened to an ellipsis.
-3. **The gesture.** The person confirms with Windows Hello (Windows, the default), Touch ID (a Mac) or `y` (§22.8).
-   **Proposal:** with Hello there is no `y` as well, one gesture per command.
+3. **The gesture.** The person confirms with the YubiKey in Windows' own window (Windows, the default; Hello as well
+   only after KC0), Touch ID (a Mac) or `y` (§22.8). **Proposal:** with a key or Hello there is no `y` as well, one
+   gesture per command.
 4. **The run.** After the gesture, the window opens the stored item and starts the command itself:
    - on another host, `ssh HOST sudo -S -k -p MARK -- WORDS…` through the bridge's master connection, each word quoted
      for the remote shell;
@@ -101,42 +104,43 @@ mechanism is this document's design; the one-Hello-per-command flow inside it is
 6. **The value's path.** Window process → its own `ssh` child → the network → the remote `sudo`. No helper is set, no
    variable carries it, no file holds it, and the requesting program is not on the path. On the remote machine, only
    `sshd`'s session process and `sudo` see it.
-7. **Without the person.** A request waits for 2 minutes on the line (**proposal**), then is refused. A request from a
+7. **Without the person.** A request waits for 2 minutes on the line, then is refused (D7, decided). A request from a
    window without focus waits until the window has focus; it is never confirmed unseen.
 
 Points the sudo manual did not settle, read 2026-12-26: whether `-S` reads standard input when credentials are cached
 and `-k` is missing, and whether an empty `-p ''` prints nothing. The design does not rely on either. `-k` is always
 given, and a password is written only after the exact `MARK`.
 
-**Proposal: a list of exact commands run without asking.** The person registers commands in the settings panel, word
-for word: host, user and every argument. A request that matches one exactly runs without the line and without Hello.
+**The list of exact commands run without asking** (D3, decided; its rules below are this document's proposal). The person registers commands in the settings panel, word
+for word: host, user and every argument. A request that matches one exactly runs without the line and without a gesture (D3, decided).
 Rules:
 
 - Refused when registering: a shell or interpreter (`sh`, `bash`, `zsh`, `fish`, `pwsh`, `python…`, `perl`, `env`
   with a command), `su`, `sudo` itself, `-i`, `-s`, `-e`/`sudoedit`, an editor or pager (`vi`, `vim`, `nano`, `less`,
   `more`), a package installer (`apt install`, `apt-get install`, `dnf install`, `pacman -S`, `pip install`, `npm -g`),
   `systemctl edit`, and any word with a shell wildcard or redirection. These give a full root shell, or can.
-- Claude cannot change the list. The list is kept inside the store (§22.5), so changing it needs the person's gesture,
-  and it is edited only in the settings panel, from the person's keys. No file holds a copy that haetty trusts.
+- Claude cannot change the list. It is edited only in the settings panel, from the person's keys, and every change
+  needs the YubiKey (D3). A program of the same login can still write any file haetty keeps, so the list needs an
+  anchor that program cannot forge; how, is D9.
 - The operating system's own way does the same and is stronger: a sudoers rule `NOPASSWD:` for that exact command,
   written by the person as root, which no program of the user can change. The settings panel can show the line to
-  paste. Which one to use is D3.
+  paste, for a person who prefers it; haetty's own list is what D3 decided.
 
-This list conflicts with answer 1's "sudo는 매번 직접 확인" (confirmed each time): a listed command runs unconfirmed.
-The person decides (D3).
+This list is an explicit exception to answer 1's "sudo는 매번 직접 확인" (confirmed each time): a listed command runs
+unconfirmed. The person chose it (D3).
 
 ## 22.5 ssh: logins and keys
 
 - **A login password** (a password host). Only ssh connections haetty starts are filled (Q7): a remote tab's line, the
   bridge's master, a job read. Their terminal belongs to haetty, which shows ssh's question on the hint line
-  `HOST: <ssh's question>` (design/01 §2). For an allow-listed question (§22.7), the line adds `· Hello to fill`. After
+  `HOST: <ssh's question>` (design/01 §2). For an allow-listed question (§22.7), the line adds `· touch the key to fill`. After
   the gesture, the window writes the stored password into that terminal once. An ssh started by a program in a tab is
   never filled.
 - **A key passphrase** (answer 6). Stored by default too, and filled in the same way at haetty's own ssh when it asks
   `Enter passphrase for key …`. With storing off, the person's `ssh-agent` keeps the keys.
 - **The key-use confirmation** (Q5, approved as relayed). With storing off, `ssh-add -c` makes the agent ask at each
   use of a key. haetty provides the confirm-only helper: `ssh-agent: use key NAME for HOST? · y / Esc`. It answers yes
-  or no and never sees a secret. With storing on, the Hello gesture is the confirmation, and the helper is not used.
+  or no and never sees a secret. With storing on, the key's touch is the confirmation, and the helper is not used.
 - **OTP and host keys**: never filled; every `yes/no` question goes to the person as now.
 - **Login once** (decision 16 (ii)) stays: after one filled login, the master carries the day's reads, so a fill is
   needed once per host and day, not per read.
@@ -148,17 +152,21 @@ documentation on 2026-12-26; nothing here was tried on a machine.
 
 | | Windows (now) | macOS (later) | Linux (later) |
 |---|---|---|---|
-| Store | a random data key encrypts the items; the data key is unwrapped only through a Windows Hello key (`KeyCredentialManager`, TPM-backed) | the data protection keychain, items with `SecAccessControl` `.userPresence` (Touch ID or the login password at each read) | a security key: FIDO2 `hmac-secret` (a touch per use) or YubiKey PIV with touch policy "Always"; a TPM with a PIN only if a user-level tool for it is found |
+| Store | a random data key encrypts the items; the data key comes from the YubiKey's FIDO2 `hmac-secret` through Windows' own WebAuthn API (`webauthn.dll`), with a non-discoverable credential (D2). A Windows Hello key (`KeyCredentialManager`, TPM-backed) is added only if KC0 shows it keeps other programs out | the data protection keychain, items with `SecAccessControl` `.userPresence` (Touch ID or the login password at each read) | a security key: FIDO2 `hmac-secret` (a touch per use) or YubiKey PIV with touch policy "Always"; a TPM with a PIN only if a user-level tool for it is found |
 | What the documents say | "the TPM generates and protects this private key"; "There is no way for the app to access the created private keys directly"; `RequestSignAsync` "Prompts the user to cryptographically sign data" [W1] | "request biometric authentication, or … fall back on the device passcode, whenever the item is later read" [M2]; biometrics "require the data protection keychain" [M1] | PIV touch "Always": "Touch is always required for operations" [L2]; `hmac-secret` output used as a key, user presence default yes in systemd's use [L3, L4] |
 | Not settled by them | whether another program of the same user can open the same named key (scope "for the current user and application", "application" undefined for an unpackaged program) [W2, W3]; whether each call prompts (no statement on caching); what the prompt shows (nothing documented); the signature padding, PKCS#1 v1.5 in one page and PSS in another, so whether a signature can serve as a key is open [W1, W2] | — | `systemd-creds encrypt` has no PIN option; only `systemd-cryptenroll` has `--tpm2-with-pin`, for disks [L1] |
-| A condition | none known; to be checked on the Windows PC first (D5) | "These entitlements must be authorized by a provisioning profile", in "an app-like bundle structure … not for command-line tools" [M1]: needs a signed app bundle (signing is the person's; "no installer") | a security key present; without one, see the fallback |
-| Fallback | Credential Manager (`CredReadW`): any program of the user reads it with no prompt; only if the person accepts that (D2) | the file-based keychain, which uses access lists [M1]; how it treats another program of the user was not settled by the pages read | storing off (answer 8's fallback): `y` alone stops only a mistaken fill, not a program reading the store |
+| A condition | the YubiKey present and supporting `hmac-secret` (its model is not known yet; KC0 asks the key). The WebAuthn fields used (`pHmacSecretSaltValues` in the assertion options, `pHmacSecret` in the assertion) are those of the Windows SDK metadata as `windows-sys` 0.61.2 carries them; what Windows does with them is checked by KC0, not read in a document | "These entitlements must be authorized by a provisioning profile", in "an app-like bundle structure … not for command-line tools" [M1]: needs a signed app bundle (signing is the person's; "no installer") | a security key present; without one, see the fallback |
+| Fallback | none that stores: without the YubiKey, nothing stored is opened and the person types the password. Credential Manager alone (`CredReadW`, which any program of the login reads with no prompt) is not used (D2) | the file-based keychain, which uses access lists [M1]; how it treats another program of the user was not settled by the pages read | storing off (answer 8's fallback): `y` alone stops only a mistaken fill, not a program reading the store |
 
-For the wrap on Windows, haetty needs a Hello operation that turns into the data key. That operation is either a
+With the YubiKey, the data key is the `hmac-secret` output for a fixed salt. The FIDO2 extension gives the same output
+for the same credential and salt, and only after the key's touch (and its PIN, with user verification required). Any
+program that knows the credential id can ask for it, but it gets it only through the person's touch and PIN on
+Windows' own window (R6). For a Hello wrap, haetty would need a Hello operation that turns into a stable key: a
 signature over a fixed challenge, if signatures prove deterministic, or `RequestDeriveSharedSecretAsync`, whose page
-gives no description. Which one works is a check before any stage (D5). It is not assumed here.
+gives no description. KC0 checks both ways (§22.14). Neither is assumed here.
 
-Default per system (answer 8, **proposal** for the details): Windows uses Hello, and storing is on. A Mac uses Touch
+Default per system (answer 8, **proposal** for the details): Windows uses the YubiKey, and storing is on; Hello only
+after KC0. A Mac uses Touch
 ID, and storing is on only in a signed bundle. Linux with a security key uses its touch, and storing is on. Linux
 without one uses `y`, and storing is off. Turning it on there shows: `stored passwords on this machine can be read by
 any program of your login, Claude included`.
@@ -183,14 +191,15 @@ A DESIGN §2 change, so it needs the person's approval and new reference frames;
 
 - The line of §22.4 or §22.5 shows what is confirmed before any gesture: the host, the user and the whole command, or
   the ssh question.
-- With Windows Hello or Touch ID, the operating system's prompt is the confirmation (**proposal**: no `y` as well).
-  The documents do not say that Windows Hello's prompt shows what it is for [W1], so haetty's line is what tells the
-  person.
+- On Windows, the YubiKey's touch and PIN in Windows' own window are the confirmation (Hello as well only after KC0;
+  Touch ID on a Mac). **Proposal:** no `y` as well. The documents do not say that Windows Hello's prompt shows what
+  it is for [W1], and Windows' security-key window shows the relying party's name at most (KC0 notes what it shows), so
+  haetty's line is what tells the person.
 - With `y`: not Enter, which may be typed ahead for a command line. A key pressed before the line has been on screen
   for half a second does not count (answer to the old Q8, approved).
 - Every run and every fill needs its own gesture. There is no "remember for this session" and no fill in a window
-  without focus. Nothing comes from the palette, a script or a restored tab set. The only exception is the proposed list
-  of §22.4.
+  without focus. Nothing comes from the palette, a script or a restored tab set. The only exception is the list of
+  §22.4 (D3, decided).
 - After a run, the line says `ran` (dim) with the exit code until the next key. After a refusal it says `the stored
   password was refused`.
 
@@ -254,35 +263,57 @@ used in their place.
 | Q8 | the confirming key | `y` with the half-second rule: "승인"; then "y도 hello도 둘 다. 일단은 윈도우 기준이지만 나중에 리눅스나 맥을 메인으로 쓸 수도 있잖아" |
 | Q9 | Windows' own sudo (UAC) | "승인": left as it is |
 
-## 22.12 Left for the person
+## 22.12 The follow-up points (D1–D7)
 
-- **D1.** "4,5, 7 승인" reached this document without the message it answered. Are Q4, Q5 and Q7 as written in §22.2
-  and §22.11 what you approved?
-- **D2.** "지금은 hello나 키체인으로": if the Windows Hello wrap proves not to keep other programs of your login out (D5),
-  is the plain Credential Manager acceptable? Any program of your login, Claude included, could read it without a
-  prompt. The other choice is storing off on Windows until a security key.
-- **D3.** The proposed list of exact commands that run without asking conflicts with "sudo는 매번 직접 확인" (Q1).
-  Choose one: no list; haetty's list, kept in the store; or sudoers `NOPASSWD` rules on each host, written by you.
-- **D4.** A Mac: the Touch ID store needs a signed app bundle with a provisioning profile, which needs an Apple developer
-  account. Is that acceptable later, or does a Mac start with storing off?
-- **D5.** Before any stage, a check on the Windows PC in a dev instance, with a test item and no real password:
-  - whether a second program of the same login can open haetty's Hello key and unwrap the data key;
-  - whether each use prompts;
-  - what the prompt shows;
-  - which operation gives a stable key.
-  It writes only a test key, which is removed afterwards. Do you allow it when the stage comes?
-- **D6.** Later, a security key for sudo on kramers and pauli itself. The documents read do not show a way:
+The person answered the relaying session's five recommendations on 2026-12-26 with "유비키 하나는 있어." and
+"네, 유비키로 진행". The recommendations were:
+
+1. test Hello with test keys only;
+2. if Hello does not keep other programs out, store nothing on Windows until a YubiKey;
+3. keep a list of commands that run without asking, each change confirmed;
+4. refuse a request not confirmed in 2 minutes;
+5. push this document.
+
+The YubiKey the person has replaces "until a YubiKey" in point 2.
+
+- **D1: Q4, Q5 and Q7** (approved as relayed): the relaying session states that "4,5, 7 승인" answered its posts of
+  those three in the wording of §22.2; recorded so.
+- **D2, decided: the YubiKey first.** On Windows the store opens with the YubiKey (FIDO2 `hmac-secret` through
+  `webauthn.dll`, §22.6) from the start. Hello is added only if KC0 shows that another program of the login cannot use
+  haetty's Hello key on its own. Haetty never falls back to Credential Manager alone. Without the key, nothing stored
+  is opened; the person types.
+- **D3, decided: the list of exact commands, kept in haetty.** It is an explicit exception to "sudo는 매번 직접 확인"
+  (Q1): a listed command runs without asking. Every change to the list needs the YubiKey (or Hello once KC0 has shown
+  it safe). The refusals of §22.4 apply.
+- **D4, open: a Mac** (the signed bundle with a provisioning profile). Decided later.
+- **D5, decided: KC0 on the Windows PC**, with test keys only (§22.14).
+- **D6, open: a security key for sudo on kramers and pauli itself.** Decided later. The documents read do not show a
+  way:
   - `pam_u2f` talks to a key on the machine that runs sudo;
-  - `pam_ssh_agent_auth` authenticates through a forwarded agent, but says nothing about FIDO keys [R4].
-  A community page reports that it does not work with `ed25519-sk`. Until then, the remote sudo of §22.4 is filled
-  from the Windows PC's store.
-- **D7.** The 2-minute wait for a request, and refusing it after (§22.4 point 7): accepted?
+  - `pam_ssh_agent_auth` authenticates through a forwarded agent, but says nothing about FIDO keys [R4];
+  - a community page reports that it does not work with `ed25519-sk`.
+  Until then, the remote sudo of §22.4 is filled from the Windows PC's store.
+- **D7, decided:** a request not confirmed within 2 minutes is refused (§22.4 point 7).
+- **D8, open (new): touch alone or PIN and touch at each use.** KC0 asks for both (user verification required).
+  Touch alone means fewer steps, but a person at the desk cannot tell a program's request from haetty's without the
+  line of §22.8. Recommended: PIN and touch for the store and the list, touch alone for a confirmed sudo, if KC0 shows
+  that a touch-only assertion still gives the value only after the touch.
+- **D9, open (new): what anchors the list of D3.** A file of the login can be rewritten by any program of the login, its
+  check value included, unless the check needs something that program cannot get. Choices:
+  - (a) the list signed by a YubiKey PIV slot with touch policy "Always" [L2]. haetty reads the public key from the
+    key itself at each check, with no touch; a change needs a touch. It takes one PIV slot, which changes the key's
+    setup.
+  - (b) the list carries a check value made with a key from the YubiKey's `hmac-secret`. haetty verifies it after the
+    day's first touch and keeps that key in the window's memory for the day (R5), so listed commands then run without
+    a gesture.
+  - (c) sudoers `NOPASSWD` lines on each host, root-owned, written by the person.
+  Recommended: (b). It leaves the key's setup as it is and needs one touch a day.
 
 ## 22.13 Remaining risks
 
 - **R1. Windows Hello as a boundary is not shown by the documents** (§22.6). If another program of the login can
-  open the key, it could raise a Hello prompt of its own at a moment the person expects haetty's. Mitigation: haetty's
-  line comes first, and a Hello prompt without it is not haetty's. The check of D5 decides.
+  open the key, it could raise a Hello prompt of its own at a moment the person expects haetty's. Hello is therefore
+  not used until KC0 has looked (D2).
 - **R2. The command shown is the command run, but not its effect.** A listed or confirmed command with root rights can
   still do harm. This is why the proposed list refuses shells, editors and installers.
 - **R3. On the remote host,** the value passes through `sshd`'s session process of that user. Where `ptrace_scope` is 0,
@@ -291,13 +322,37 @@ used in their place.
 - **R4. `y` alone protects nothing against a program;** that is why storing is off on Linux without a security key.
 - **R5. The window holds the value for one write.** A same-user program reading that memory at that moment is out of
   scope (§22.3).
+- **R6. The YubiKey's credential id is not secret.** A program of the login that has it can raise Windows' security-key
+  window itself and, if the person touches and types the PIN there, get the data key. Mitigation: haetty's line comes
+  first, and a security-key window without it is not haetty's. KC0's step B5 checks that no value comes without the
+  touch.
 
-## 22.14 Stages, if approved
+## 22.14 KC0, the check, and the stages
 
-KC0 (D5's check, by the person's leave) → KC1 the store on Windows with the test store and the settings panel's items
-→ KC2 `haetty sudo` with the line, the runner and the fake sudo → KC3 ssh login and passphrase fills at haetty's own
-ssh → KC4 the `ssh-add -c` helper for storing off → KC5 Linux with a security key → KC6 a Mac (D4). KC1 and KC2 need
-the §22.9 approvals first. Each stage has the tests of §22.10.
+**KC0** (D5; prepared 2026-12-26, run by the person). A test program apart from haetty's code, in a scratch folder on
+the Windows PC. It uses `windows` 0.62.2 and `windows-sys` 0.61.2, already in the cargo cache, and is built offline.
+It never touches a real password, an existing key or a credential, and never changes the YubiKey's PIN, settings or
+stored credentials. The person runs one script, types the PIN and touches the key only in Windows' own windows, and
+answers a question after each step. The result file holds only statuses, times, equalities and the answers, no value.
+
+| Step | What runs | What it shows |
+|---|---|---|
+| A1 | the first program makes the Hello test key `haetty-kc0-test` and signs a fixed challenge twice | how many Hello prompts; what the prompt shows; whether two signatures are equal (a stable key) |
+| A2 | a second program (a copy with another name) opens the same key and signs | whether another program of the login can open haetty's key; whether it is prompted; the same signature or not |
+| A3 | the test key is deleted | — |
+| B1 | a non-discoverable FIDO2 credential for `kc0.haetty.invalid`, `hmac-secret` on, user verification required | the WebAuthn API version; whether the key supports `hmac-secret`; what Windows' window shows. The credential takes no slot on the key |
+| B2, B3 | the first program asks for the `hmac-secret` output for a fixed salt, twice | PIN and touch each time or not; the same output (a stable key) |
+| B4 | the second program asks with the same credential id | another program gets the same value, and only with PIN and touch |
+| B5 | the second program asks, and the person cancels without a touch | no value without the touch |
+
+The result decides D2's Hello part, D8 and whether KC1 uses `hmac-secret` as written. It goes into this section and
+the record.
+
+**Stages, if approved:** KC1 the store on Windows (the YubiKey, the test store, the settings panel's items and the list
+of D3) → KC2 `haetty sudo` with the line, the runner and the fake sudo → KC3 ssh login and passphrase fills at
+haetty's own ssh → KC4 the `ssh-add -c` helper for storing off → KC5 Linux with a security key → KC6 a Mac (D4). KC1
+and KC2 need the §22.9 approvals first. Each stage has the tests of §22.10. The storing and filling are built only
+after the person has seen KC0's result.
 
 ## Sources (read 2026-12-26)
 
