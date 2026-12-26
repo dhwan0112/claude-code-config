@@ -27,6 +27,16 @@ the Git screen are in; whether that exception also covers this change is waiting
 **Fixed: bold Hangul from a fallback font stays inside its row.** Synthetic bold could draw it one pixel above the
 cell; such glyphs are now drawn slightly smaller where needed.
 
+**Fixed: bold Hangul uses the installed Bold face** (`windows/agy-hangul-render`, 2026-12-27; record
+`docs/history/2026-12-27-windows-hangul-render.md`).
+- Fallback font families (`Malgun Gothic`, `IBM Plex Sans KR`, `Noto Sans CJK KR`, `NanumGothic`, and faces discovered
+  lazily) now open their installed Bold and Italic faces on demand instead of synthesizing bold from the regular outline
+  (for bold+italic, a family with a Bold face and no Italic face skews the real Bold face). Single-weight faces that
+  still need synthetic bold check 3×3-aligned stroke loss (`embolden_collapsed`) in addition to total ink, catching
+  partial-Jamo contour collapse (such as `소`, `느`, `폴`, `줄`, `말`, `만`, `내`, `인`, `키`, `니`, `거` in
+  `malgun.ttf`), and `wide_fallback_fit` fits and centres bold glyphs on their drawn ink so bold Hangul stays inside its
+  two-cell span.
+
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
 **Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has
