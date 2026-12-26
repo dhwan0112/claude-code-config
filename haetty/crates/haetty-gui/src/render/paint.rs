@@ -535,7 +535,7 @@ impl Painter {
         let mut img = self.image(key, px, key.bold)?;
         if key.bold && img.content == Content::Mask {
             if let Some(plain) = self.image(key, px, false).filter(|p| p.content == Content::Mask) {
-                if ink_sum(&img.data) < ink_sum(&plain.data) {
+                if embolden_collapsed(&plain, &img) {
                     img = double_strike(plain, (px / 14.0).round().max(1.0) as u32);
                 }
             }
@@ -565,6 +565,45 @@ impl Painter {
 
 fn ink_sum(data: &[u8]) -> u64 {
     data.iter().map(|&v| u64::from(v)).sum()
+}
+
+fn embolden_collapsed(plain: &swash::scale::image::Image, bold: &swash::scale::image::Image) -> bool {
+    let plain_sum = ink_sum(&plain.data);
+    if plain_sum == 0 {
+        return false;
+    }
+    if ink_sum(&bold.data) < plain_sum {
+        return true;
+    }
+    let (pw, ph) = (plain.placement.width as i32, plain.placement.height as i32);
+    let (bw, bh) = (bold.placement.width as i32, bold.placement.height as i32);
+    let ox = plain.placement.left - bold.placement.left;
+    let oy = bold.placement.top - plain.placement.top;
+    let mut lost = 0u64;
+    for py in 0..ph {
+        for px in 0..pw {
+            let pv = plain.data[(py * pw + px) as usize];
+            if pv == 0 {
+                continue;
+            }
+            let (bx, by) = (px + ox, py + oy);
+            let mut near = 0u8;
+            for dy in -1..=1 {
+                let yy = by + dy;
+                if yy < 0 || yy >= bh {
+                    continue;
+                }
+                for dx in -1..=1 {
+                    let xx = bx + dx;
+                    if xx >= 0 && xx < bw {
+                        near = near.max(bold.data[(yy * bw + xx) as usize]);
+                    }
+                }
+            }
+            lost += u64::from(pv.saturating_sub(near));
+        }
+    }
+    lost * 20 > plain_sum
 }
 
 fn double_strike(mut img: swash::scale::image::Image, shift: u32) -> swash::scale::image::Image {
@@ -1082,18 +1121,117 @@ mod tests {
             let g = p.glyphs.get(&key)?.as_ref()?;
             Some((g.data.iter().map(|&v| v as u32).sum(), key.bold))
         };
+        let sample = "드관프걸받라이버그래픽카와무해요한글서로소통해도좋아어느가지폴더에서두줄덧붙여남의은말참고만내승인으로키쓰니읽기별있을거든";
         let mut synthetic = 0;
         for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
             p.set_px(11.0 * 96.0 / 72.0 * scale);
-            for c in "드관프걸받라이버그래픽카와무해요한글".chars() {
+            for c in sample.chars() {
                 let (Some((r, _)), Some((b, synth))) = (ink(&mut p, c, Style::default()), ink(&mut p, c, bold)) else {
                     continue;
                 };
-                synthetic += usize::from(synth);
                 assert!(b >= r, "{c} at scale {scale}: bold ink {b} < regular {r} (synthetic {synth})");
+                let Some(reg_res) = p.fonts.resolve(c, Style::default(), Presentation::Text) else { continue };
+                let fit = p.fit(reg_res.face, reg_res.glyph, 2, c, true);
+                let forced = GlyphKey {
+                    face: reg_res.face,
+                    glyph: reg_res.glyph,
+                    px_bits: fit.px.to_bits(),
+                    bold: true,
+                    italic: false,
+                };
+                let plain_key = GlyphKey { bold: false, ..forced };
+                if let (Some(pg), Some(bg)) = (
+                    p.raster(plain_key).map(|g| (g.left, g.top, g.width, g.height, g.data.clone())),
+                    p.raster(forced).map(|g| (g.left, g.top, g.width, g.height, g.data.clone())),
+                ) {
+                    let psum: u64 = pg.4.iter().map(|&v| u64::from(v)).sum();
+                    let bsum: u64 = bg.4.iter().map(|&v| u64::from(v)).sum();
+                    synthetic += 1;
+                    assert!(bsum > psum, "{c} forced synthetic bold at scale {scale}: {bsum} <= {psum}");
+                    let plain_img = swash::scale::image::Image {
+                        placement: swash::zeno::Placement {
+                            left: pg.0,
+                            top: pg.1,
+                            width: pg.2 as u32,
+                            height: pg.3 as u32,
+                        },
+                        data: pg.4,
+                        content: Content::Mask,
+                        source: Source::Outline,
+                    };
+                    let bold_img = swash::scale::image::Image {
+                        placement: swash::zeno::Placement {
+                            left: bg.0,
+                            top: bg.1,
+                            width: bg.2 as u32,
+                            height: bg.3 as u32,
+                        },
+                        data: bg.4,
+                        content: Content::Mask,
+                        source: Source::Outline,
+                    };
+                    assert!(
+                        !embolden_collapsed(&plain_img, &bold_img),
+                        "{c} at scale {scale}: rasterized synthetic bold still lost strokes"
+                    );
+                }
             }
         }
-        eprintln!("{synthetic} synthetic bold glyphs checked");
+        eprintln!("{synthetic} forced synthetic bold glyphs checked");
+    }
+
+    #[test]
+    fn fallback_hangul_stays_inside_its_span() {
+        for family in [None, Some("IBM Plex Mono")] {
+            let fonts = match Fonts::load(family) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("no fonts ({e}); skipped");
+                    return;
+                }
+            };
+            if let Some(want) = family {
+                if fonts.primary().name != want {
+                    eprintln!("{want} not installed; skipped");
+                    continue;
+                }
+            }
+            let mut p = Painter::new(fonts, 16.0);
+            let Some(probe) = p.fonts.resolve('한', Style::default(), Presentation::Text) else {
+                eprintln!("no Hangul font installed; skipped");
+                return;
+            };
+            if p.fonts.is_primary(probe.face) {
+                eprintln!("{} covers Hangul in primary; skipped", p.fonts.primary().name);
+                continue;
+            }
+            let mut checked = 0;
+            for pt in [11.0f32, 13.0, 14.0] {
+                for scale in [1.0f32, 1.25, 1.5, 1.75, 2.0] {
+                    p.set_px(pt * 96.0 / 72.0 * scale);
+                    let m = p.metrics();
+                    for bold in [false, true] {
+                        let style = Style { bold, italic: false };
+                        for c in "가한글똠뷁쀍읽ㄱㅎㅏㅢ소느폴줄말만내인키니별거".chars() {
+                            let (key, x, y) = p.place(c, 2, style, Presentation::Text).expect("placed");
+                            let g = p.glyphs.get(&key).and_then(|g| g.as_ref()).expect("raster");
+                            let (w, h) = (g.width, g.height);
+                            assert!(
+                                x >= 0 && x + w <= 2 * m.cell_w && y >= 0 && y + h <= m.cell_h,
+                                "{} {c} {pt} pt x{scale} bold {bold}: ink {x}..{} x {y}..{} outside {}x{}",
+                                p.fonts.primary().name,
+                                x + w,
+                                y + h,
+                                2 * m.cell_w,
+                                m.cell_h
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+            }
+            eprintln!("{} -> {checked} Hangul glyphs inside their spans", p.fonts.primary().name);
+        }
     }
 
     #[test]
@@ -1136,50 +1274,6 @@ mod tests {
                 assert!(b.y >= 0 && b.y + b.h <= m.cell_h, "{c} at {px}: rows {}..{} of {}", b.y, b.y + b.h, m.cell_h);
             }
         }
-    }
-
-    #[test]
-    fn fallback_hangul_stays_inside_its_span() {
-        let fonts = match Fonts::load(None) {
-            Ok(f) => f,
-            Err(e) => {
-                eprintln!("no fonts ({e}); skipped");
-                return;
-            }
-        };
-        let mut p = Painter::new(fonts, 16.0);
-        let primary = p.fonts.primary().name.clone();
-        let hangul =
-            p.fonts.resolve('한', Style::default(), Presentation::Text).map(|r| p.fonts.face(r.face).name.clone());
-        if primary != "IBM Plex Mono" || hangul.as_deref() != Some("IBM Plex Sans KR") {
-            eprintln!("primary {primary}, 한 from {hangul:?}: not IBM Plex Mono + IBM Plex Sans KR; skipped");
-            return;
-        }
-        let mut checked = 0;
-        for pt in [11.0f32, 13.0, 14.0] {
-            for scale in [1.0f32, 1.25, 1.5, 2.0] {
-                p.set_px(pt * 96.0 / 72.0 * scale);
-                let m = p.metrics();
-                for bold in [false, true] {
-                    let style = Style { bold, italic: false };
-                    for c in "가한글똠뷁쀍읽ㄱㅎㅏㅢ".chars() {
-                        let (key, x, y) = p.place(c, 2, style, Presentation::Text).expect("placed");
-                        let g = p.glyphs.get(&key).and_then(|g| g.as_ref()).expect("raster");
-                        let (w, h) = (g.width, g.height);
-                        assert!(
-                            x >= 0 && x + w <= 2 * m.cell_w && y >= 0 && y + h <= m.cell_h,
-                            "{c} {pt} pt x{scale} bold {bold}: ink {x}..{} x {y}..{} outside {}x{}",
-                            x + w,
-                            y + h,
-                            2 * m.cell_w,
-                            m.cell_h
-                        );
-                        checked += 1;
-                    }
-                }
-            }
-        }
-        eprintln!("{checked} Hangul glyphs inside their spans");
     }
 
     #[test]
