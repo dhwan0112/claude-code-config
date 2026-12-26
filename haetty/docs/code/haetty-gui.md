@@ -57,6 +57,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - Docked diff (stage DF2): with `diff-dock = auto` the diff key docks the view when `dock_width(window, sidebar, diff-split-cols)` fits: at least `DOCK_MIN_PROGRAM` (80) program columns and `diff-split-cols` panel columns; the panel takes half of what the sidebar leaves, kept between those. `dock_cols` is its width while a docked diff is open (0 otherwise, also when the window got too narrow: then the view draws as the overlay); `side_cols` = sidebar + dock is what the one-pane grid (`grid_for_tab`), the pointer's program area and link hover subtract; while split `dock_cols` is 0 and the diff key opens the overlay over the focused pane. `drop_diff` closes any diff and relayouts only if a dock was open (the diff key, a tab switch, the settings panel). Unfocused, keys, IME text and clicks go to the program; the wheel over the panel scrolls it. `focus_diff` (Ctrl+Shift+G) gives it the keyboard; `diff_keys` reads `dock_keys(focus, asking, attention)` before every key (protected area: only a read) and drops the focus when Claude Code asks; `attention_changed` drops it the moment a question arrives on the active tab; Esc in a focused dock gives the keyboard back without closing. Editor proposals wait while a dock is open. Live (stage DF3): `dock_tick` refreshes a docked panel when the tab's `patch_gen` or file count changed and every 3 s (`DOCK_EVERY`); last edit and this turn are read again only on a change, the git views are asked without waiting (`ask_tab`, answered in `dock_answer`) and replace the view only when its content changed, keeping the shown file and the scroll. Nothing is asked while no panel is docked.
 - `UiState`: the sidebar's window state in the `ui` file of the state directory, `key = value` (stage PH). The status panel's old keys `status-panel` and `status-panel-width` are not read; the sidebar shows by default.
 - Observe-only readers (DESIGN.md §6.1): the daemon keeps the `observable` flag; the window keeps a copy for the tab bar. `observe-new-tabs` makes new tabs observable.
+- Transfers (stage DV2): `UserEvent::Transfer(transferrun::Event)` goes to `transfer_event`; the transfer form comes first in the key, draw and mouse (`Overlay::Transfers`) chains; while the form is open every IME commit (`transfer_text`) and paste (`transfer_paste`) goes to it, never to the terminal under it: to the focused field while one is typed in, else a single letter is a key (`y`/`n` of a question, `x`/`t` in the list); `DroppedFile`, `HoveredFile` and `HoveredFileCancelled` (after `CursorLeft`) go to `app_transfer.rs`; `close_window` and the quit after the last tab (`about_to_wait`) end the running transfers; every `open_*` of a screen over the terminal closes the form.
 
 ### `crates/haetty-gui/src/app_conn.rs`
 
@@ -68,7 +69,7 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 
 ### `crates/haetty-gui/src/app_devices.rs`
 
-The window's side of the sidebar's Devices section (stage DV1, design/24 §24.2, §24.6): it gathers the facts the window already has, keeps the cached host read, acts on a device row and pins. The rules and the table are in `crate::devices`, the drawing in `sidebar_devices.rs`.
+The window's side of the sidebar's Devices section (stage DV1, design/30 §30.2, §30.6): it gathers the facts the window already has, keeps the cached host read, acts on a device row and pins. The rules and the table are in `crate::devices`, the drawing in `sidebar_devices.rs`.
 
 - Facts come only from memory: `Win.links` (up, `by_ts`, `asks()`, lost or stopped after `was_up`), the tabs (`remote.host` or the ssh program's host, live, `dropped()`, `attention()`), `host_sessions` (`Attention::Ask`), and the cached host list `Devices::hosts`. No ssh connection, tailnet dial or ping is made for the section.
 - The cache: a thread `haetty-devices` reads the ssh config's host names and `tailscale status --json` and merges them (`hosts::merge`); `ssh -G` runs on the window's first read only (`resolve_with`; later reads reuse its answers, a host added later matches by its name until the next start). It runs from `devices_tick` (the head of `sidebar_tick`, so after every batch of events): once the sidebar shows a non-empty section, again after the window gained focus, and at most every 60 s while the sidebar shows and the section is unfolded (the only deadline it returns; none while a read runs). The Hosts screen's read replaces the list and the `ssh -G` answers too (`devices_hosts_read(list, config)` from `hosts_read`, whose event carries `hosts::read_with_config`'s answers), so later reads reuse the Hosts read's answers. The answer is `SidebarEvent::Devices(epoch, resolved, hosts)`; each Hosts read moves `Devices::epoch` on, and a devices read started before it is dropped (`Devices::got`), so it cannot replace the newer list.
@@ -78,7 +79,6 @@ The window's side of the sidebar's Devices section (stage DV1, design/24 §24.2,
 - `device_go(key, claude)`: a click or Enter goes to the device's tab (the active one when it is the device's, else the one left most recently: `Devices::left`, called by `Win::select`, else the newest), through `Win::select`, so the panes rule applies; without a tab, or with Shift+click and `c` (`claude`), `connect_named` connects as the Hosts screen's Enter or `c` does. `device_key`: `p` pins or unpins the row's name (`device_pin_note`, the hint says which), `c`, `s` and `g` (`transfer_open`, DV2).
 - `pin_toggle(store, aliases, raw)`: the name to store is `Aliases::canon(raw).name` (the cached host's name, else the name as given); every stored favourite whose canonical key is the device's is unpinned (a hand-written `planck` and a later `planck.tail1.ts.net` are one device), and only when none was is the name pinned.
 - `devices_pin_active` (palette `Devices: pin or unpin this tab's device`, action `devices_pin`): pins or unpins the active tab's host; a tab on no other device gets a hint naming `p` and `*` (the simpler of the two choices in the brief; no list).
-- `transfer_open` and `transfer_word` are stubs on this branch (a hint, `None`); DV2's `app_transfer.rs` provides them at the merge.
 
 ### `crates/haetty-gui/src/app_hosts.rs`
 
@@ -87,6 +87,7 @@ The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`h
 - Stage T1: Tailscale's state is shown; a change (`tailscale up`, `down`, `set --exit-node=...`) runs only by Enter, in a new tab where a `sudo` password is the person's to type. `status` is read again when that tab's command ends (`tailscale_change_ended`).
 - `ts_tried` (stage TS, decision 33b): after the tailnet way of Enter ends, the result is a tab of that daemon over the tailnet when it welcomed us; else the ssh bridge when the host has one; else the plain ssh tab of before when nothing answered; else the daemon's refusal on a tab's line.
 - `connect_named(name, claude)` (stage DV1): the Hosts screen's connection by a host's name without the screen open, for the sidebar's Devices rows: the row of the cached list (`Devices::hosts`) or a plain ssh-config host; a refusal or a failed tailnet try goes to the hint place when the Hosts screen is closed (`ts_tried` too). `*` on a host row pins or unpins it as a device (`hostview::Key::Pin`), the reserved line says which.
+- `s` and `g` on a host row (stage DV2) open the transfer form for that host (`transfer_open`), the Hosts screen closing.
 
 ### `crates/haetty-gui/src/app_inline.rs`
 
@@ -245,6 +246,18 @@ The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows 
 - "All agents" (stage PH, H3): every tab's agents in one palette list, tabs waiting for the person first (longest-waiting at the top), then the others in tab order; Enter goes to the line's tab.
 - Devices (stage DV1): `sidebar_rows` passes `device_rows()` to `sidebar::draw_with`; `sidebar-devices = false` hides the section like the other switches; `Hit::Device` acts through `device_go` (Shift held: connect and run), and `p`, `c`, `s`, `g` on a selected device row go to `device_key`; `sidebar_tick` starts with `devices_tick`.
 
+### `crates/haetty-gui/src/app_transfer.rs`
+
+The window's transfers (stage DV2): `Win.transfers` holds the form (`view`), every row of this window run, each plan, the running `Job`s, the questions waiting (`asking`, first first) and the dropped paths.
+
+- `transfer_open(host, send, from)` opens the form (closing the other screens over the terminal); without a host it asks for one from `transfer_hosts`: the sidebar's Devices rows first (`device_rows`), then the SSH config's host names (`hosts::config_hosts`, a file read), the `ssh-host.NAME.*` hosts, the open tabs' destinations and the Devices cache's hosts (Tailscale peers included), a device once (`transfer::devices`). A tab's destination keeps its `user@` (`transfer::tab_destination`); an ssh tab with an option that changes who logs in or where (`-p`, `-l`, `-i`, `-J`, `-o`, `-F` and the like) is left out, since a transfer would not use it. `transfer_list` opens the list alone (palette `Transfers`). `transfer_word(host)` is `transferview::word_for` over this window's rows, for the Devices section. These two signatures are the DV1 contract.
+- Enter: the paths are split and expanded, a send's sources must exist here, the recent folders are kept, then the check runs on a thread (`Event::Checked`). The answer chooses the tool and the next step; a question goes on the reserved line (`y`/`n`/Esc; Esc drops the row) and its keys on the last row. Then the row waits until fewer than `transfer-parallel` run (`transfer_pump`) and starts (`transferrun::start`); a send's total size is added up on a thread (`Event::Sized`), so a large folder never holds up the window. `x` stops a running one or drops a waiting one.
+- `t` on a failed row opens a plain tab (`TabSpec { custom, plain }`) that runs this haetty's `transfer … --ask` (`transfer::cli_words`) with the row's paths, its tool once the check chose one, and the answers given (`--replace`, `--keep`, `--create`): ssh may ask there for a password, an OTP or a host key, the names are checked again and asked about on that terminal, and nothing is replaced unasked. A failure that a second try cannot change (a missing source, a name the tool cannot pass) offers no `t` (`Row.retry`).
+- Drops: each `DroppedFile` is kept and a 300 ms timer (a thread, `Event::Settled` with a generation) opens the send form with them once no more come; on an open send form they are added to `from` instead (its host and `to` stay). `HoveredFileCancelled` clears them. winit 0.30.13 has no drops on Wayland: there the form's `from` field and the palette are the way.
+- Progress, `Sized` and `Expired` redraw only while the form is open (`transfer_visible`); the DV1 merge adds the Devices section's visibility there. With the form closed, an end shows on the hint line (`HOST: sent 12 KB in 0:02`, `HOST: send failed: WHY · Transfers in the palette`) until the Devices row shows it.
+- Closing the window, or its quit after the last tab, stops every running transfer and waits up to 4 s (`transfers_end`); an end shows in the Devices row for 10 s (`Event::Expired` redraws after that).
+- Logged: the host, the direction, the tool and the end's state; never a path or a command line.
+
 ### `crates/haetty-gui/src/bridges.rs`
 
 Remote-daemon tabs' connections (design/14 §14.8, stage R2): one `ssh HOST haetty bridge` per host, shared by the host's tabs.
@@ -343,6 +356,7 @@ Tests check:
 - Themes: a file in `<config>/themes` by name (its bad line reported), by relative path, unknown falls back with a message; colour lines before `theme =` still override.
 - A window started inside tmux does not give its tabs that terminal's variables (R2's candidate check: an SSH tab got `tmux-256color`).
 - `sidebar-devices` (Bool, default true), `sidebar-devices-recent` (0–10, default 3: recent devices shown besides the favourites, 0 none) and `sidebar-devices-colors` (`color` / `grey`, default color: `devices::LOOK` or `LOOK_GREY`; field `sidebar_devices_grey`), stage DV1, all `Live`, in the panel's Sidebar group.
+- `transfer-tool` (`transfer::ToolSetting`, `auto` / `rsync` / `scp`) and `transfer-parallel` (1–4, default 2) follow `sidebar-log` (stage DV2, Advanced group).
 
 ### `crates/haetty-gui/src/config_edit.rs`
 
@@ -401,7 +415,7 @@ Which rows changed between two snapshots.
 
 ### `crates/haetty-gui/src/devices.rs`
 
-The rules of the sidebar's Devices section (stage DV1, design/24 §24.2, §24.6), pure, no I/O.
+The rules of the sidebar's Devices section (stage DV1, design/30 §30.2, §30.6), pure, no I/O.
 
 - `DeviceState`: `Asks`, `Dropped`, `Connected`, `Online`, `Offline`, `Unknown`; `DeviceState::of(&Facts)` takes the first that holds in `ORDER` (a question there, a link or ssh tab lost after it was up, a link up or a live tab, Tailscale online, offline, nothing known).
 - `LOOK` (state → glyph, `Tone`, word) is today's table: `●` red (palette 9, the permission `?`'s colour) for asks and dropped, green (palette 2) connected, normal grey online, dim offline and unknown. `LOOK_GREY` is DESIGN §2.2's grey-only variant: `●` normal connected, `●` palette 9 for asks only, `✗` normal dropped, `·` dim off. `sidebar-devices-colors` picks one; changing a colour or a word is a change of a table only. `Tone::Palette(Accent)` holds the palette index as an `Accent` (`P2`, `P9`: the ones the tables use, each drawn in its `Greys` colour by `sidebar_devices::tone`), so a table cannot name a colour the drawing would not show: another index (Greys also holds 1, 3 and 6) is a new variant and one arm of `tone`, which the compiler asks for.
@@ -592,6 +606,7 @@ Help texts and shell completions, from one table of subcommands and the settings
 - `Sub` is a subcommand: usage line, one line about it, options. `GUI_OPTIONS` are the window's own options (`haetty [gui] ...`) besides the settings.
 - `RESERVED` names end with an error (see `main.rs`). `sub_help("gui")` gives the main help.
 - Completion words: `top_words` (no subcommand given: subcommands, the window's options, every setting as `--KEY`), `gui_words`, `sub_words`; `words` takes the option words of a list (`--since CURSOR` gives `--since`; `--follow, -f` gives both).
+- `transfer` (stage DV2) has its own entry; completions list its options.
 
 ### `crates/haetty-gui/src/hostrun.rs`
 
@@ -634,6 +649,7 @@ The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of `~/.ssh/config` and t
 - With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state, when an offline device was last seen; `p` pings a device (`Ping`, a read off the UI thread; the answer goes to `HostView::pinged`, in its row); `u` arms `tailscale up` or `down`; `x` lists the exit nodes (`exits`; `back` is the host row selected when it opened). The armed command stands on the last row and only Enter runs it (`armed`). `sudo`: the last change said it needs root, so the next one is shown and run with `sudo` (Linux).
 - `set_tailnet(None)` means `tailscale` is not installed.
 - `*` on a host row (stage DV1) is `Key::Pin(name)`: the window pins or unpins it as a favourite of the sidebar's Devices section; the keys line names `*: pin` right after `f: forward a port` in both forms, within 100 columns (the first 56, those of the reference frames, are as before).
+- `s` / `g` (stage DV2): `Key::Transfer { host, send }` for the selected host row (a host name `hostrun::host_ok` accepts); the keys line names them after `*: pin`, and in the Tailscale form after `x: exit node`, so the ping, up/down and exit-node keys stay within 100 columns.
 
 ### `crates/haetty-gui/src/icon.rs`
 
@@ -686,6 +702,7 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - Closing a remote tab (`Tab.remote`: Ctrl+Shift+W, the tab's close, the window's close) only detaches (`close_ends_session`): the session keeps running on its host, the hint reads `detached · still runs on HOST`, and the tab is not put on the reopen list (a reopened remote tab would start a second session; the session list attaches the running one). A local tab is closed and listed as before.
 - Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `EndSession` (palette "End session on host", no chord) ends the active remote tab's session on its host, says so on a local tab, and on a view tab (`Tab::view_only`, whose `Close` the host denies) keeps the tab and shows `view_hint` (`ends_on_host`); `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
 - `DevicesPin` (`devices_pin`, palette `Devices: pin or unpin this tab's device`, after `Hosts`, no chord; stage DV1): pins or unpins the active tab's host in the sidebar's Devices section (`app_devices.rs`).
+- `TransferSend` (`transfer_send`, "Files: send to a device…"), `TransferGet` (`transfer_get`, "Files: get from a device…") and `Transfers` (`transfers`) follow `Hosts`, without a default chord (stage DV2).
 
 ### `crates/haetty-gui/src/lessoncli.rs`
 
@@ -743,6 +760,7 @@ haetty statusline        (run by Claude Code)
 - Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows and keeps a pinned icon whatever path the executable runs from. Set before any window exists.
 
 Tests check: argument parsing of `wait`, `run`, `log`, `--version`; reserved subcommand names are errors as the first word, also after options and with arguments, but a program again after `--`; near misses (`claude`, `statusx`, `Status`, `gui2`, `./run`) stay programs; errors are not mistaken for usage or version output (those exit 0).
+- `transfer send|get HOST FROM... TO [--tool …] [--keep | --replace] [--create] [--ask]` (stage DV2): `transfer::parse_cli`, then `transferrun::cli` with the config file's settings; it exits with the code of the transfer.
 
 ### `crates/haetty-gui/src/mcp.rs`
 
@@ -815,6 +833,7 @@ First start under the new name (haetty, formerly ccterm): when the old config fi
 ### `crates/haetty-gui/src/mouse_route.rs`
 
 Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
+- `Overlay::Transfers` (stage DV2) is the transfer form; a release over it goes to the program side like the other screens.
 
 ### `crates/haetty-gui/src/msgcli.rs`
 
@@ -1192,6 +1211,46 @@ Tokens in the status panel (`token-status`, off by default): the totals of the a
 - `short`: `987`, `12.35K`, `4.56M`, `2.08G`.
 - `line`: the sidebar value after the label "tokens", e.g. `2.08G (new 20.10M) · hit 99.3 %`. "new" is input plus cache writes plus output (processed fresh); "hit" is the cache's share of the input side.
 
+### `crates/haetty-gui/src/transfer.rs`
+
+Moving files (stage DV2, design/30 §30.3, §30.6): pure plan and command building, no process is started here.
+
+- `Plan { dir: Send | Get, host, from, to, tool: Rsync | Scp, names: Replace | Keep(names), shell, versions }`; `from` and `to` hold this machine's paths already expanded (`local` turns a leading `~` into `home()`), the host's paths as typed (`~` is the host's to expand). `shell_of(cfg, host)` is the host's `ssh-host.NAME.shell`, by its full name first, then without `user@`.
+- `choose(setting, local_rsync, shell, remote_rsync)`: `transfer-tool = auto` takes rsync only when this machine can use its rsync (`rsync_here`: on PATH and not Windows, where every local path starts with a drive letter that rsync reads as a host), `ssh-host.NAME.shell` is `posix` and the check found it on the host; a `cmd` or `powershell` host and a machine without rsync always get scp, `rsync` included. `known_before_check` is what the form's head names before the check (`None`: it depends on the host).
+- `command(plan, config_args, batch)` is the one place that builds the tool's arguments: rsync `-a --info=progress2 --no-inc-recursive -e "ssh <config_args> [-oBatchMode=yes]" [--ignore-existing] -- SRC… DEST/`, scp `-r -p [-s] <config_args> [-oBatchMode=yes] -- SRC… DEST/` (SFTP; `-s` asks OpenSSH 8.7 to 8.9 for it, 9 uses it by default; no `-O`); the remote side is `HOST:PATH`, the folder gets a trailing `/`, sources lose theirs; a local path with a `:` before its first `/` gets `./` (`local_arg`), so neither tool takes it for a host. The `-e` words are quoted as rsync splits them: `'…'` with a `'` doubled, a backslash as it is (`rsync_word`). `Keep` is rsync's `--ignore-existing` and, for scp, the kept top-level names left out (`sources`). A test runs every combination and allows only these options: no `--delete…`, `--remove-…` or any other option that removes or rewrites in place. `batch = false` is the command without BatchMode; `line` is its shown form.
+- Remote names (`remote_arg(tool, shell, versions)`): rsync from 3.2.4 and scp from OpenSSH 8.7 pass the name as it is (`Plain`); an older rsync or scp to a posix host hands it to the shell there, so it is quoted with `hostrun::path_word`, as the check does (`Quoted`); an older scp to a Windows host or a version not known (`Versions` from `ssh -V` and `rsync --version`, `openssh_version`, `rsync_version`) refuses a name with a space or a shell sign with a clear line (`remote_ok`, `Checked`).
+- `cli_words(plan, setting, decided)` are the words of `haetty transfer VERB --ask [--tool T] [answers] -- HOST FROM… TO`, the command `t` runs in a tab. `tab_destination(program, args)` is an ssh tab's `[user@]host` when no option changes who logs in or where; `devices(names)` keeps the plain host names once each (by `hosts::short`, case ignored; a name with `user@` wins over the same host without it).
+- `check_command(shell, base, paths)`: the one command of the pre-check, per remote shell: `sh -c '…'` on a posix host (so the login shell does not matter; `hostrun::path_word` for each path), `if exist`/`where` joined by `&` for `cmd` (`/` becomes `\`, `~` `%USERPROFILE%`; a name with `"` or `%` is refused), `Test-Path -LiteralPath`/`Get-Command` for PowerShell (`~` via `Join-Path $HOME`). It answers `dir` (base is a folder), `have I` for each path that exists (by index, so names need no parsing) and `rsync`, then `end`; `parse_answer` returns `None` without `end`. For a send, `base` is the destination and `paths` the top-level names; for a get, `base` is `None` and `paths` are the sources, and `get_next` checks the local folder and names with `std::fs`. `mkdir_command` is `mkdir -p` in the same three shells.
+- `send_next` / `get_next` → `Next`: `Missing` (a get's source is not there), `Create` (the destination folder is missing), `Replace { have, of }` (a folder's name with a trailing `/`), `Start`, in that order; `question(next, place)` is the reserved line's text and its keys (`N of M exist in PLACE (a, run-12/, c, …)` with `REPLACE_KEYS`, `PLACE does not exist` with `CREATE_KEYS`); names are cut to 24 and the place to 40 characters from the left.
+- `Reader` reads the tool's terminal output: escape sequences are dropped (CSI as a line break, OSC removed, for ConPTY), an unfinished one at the end of a read is held until the next read (`escape_tail`, at most 256 bytes), then segments split at `\r` and `\n`; rsync's `--info=progress2` line gives the total bytes, percentage and rate; scp's meter gives the file, its percentage and size, and the bytes of the files before it are added up (`Meter.done`): a meter line after a line end, a smaller amount or a lower percentage starts the next file, so files of the same name one after the other all count. Other lines are kept (the last 20) for `failure`: `bridges::verdict`'s words for ssh's refusals (with ssh's own line), else the last line that is not rsync's closing summary, else the exit code.
+- `words` / `join_words`: a field's paths, separated by spaces, `"…"` or `'…'` around one with a space; no backslash escapes (Windows paths). `parent_text` is the folder part kept as a recent folder. `size`, `elapsed`, `local_size` (a folder's files added up, links not followed) are the list's numbers.
+- `parse_cli` reads `haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep | --replace] [--create] [--ask]` (`--` ends the options; a host that is not a plain name is refused).
+
+### `crates/haetty-gui/src/transferrun.rs`
+
+The processes of a transfer (stage DV2, design/30 §30.3.2-§30.3.3).
+
+- `check` and `create` run one `ssh <config_args> -oBatchMode=yes -oConnectTimeout=8 -T -- HOST CMD` (`ssh_args`; without BatchMode for `--ask`) under a time limit (32 s, 10 min with `--ask`) and a cancel flag (`run_cancellable`: the ssh is killed when the flag is set), without a console window and without `DISPLAY`/`WAYLAND_DISPLAY`; a non-zero exit becomes `transfer::failure` of ssh's error lines. `versions()` reads `ssh -V` and `rsync --version` once per process (the check's thread does it first), nothing under `cfg!(test)`.
+- `run(program, args, tool, cancel, on)` starts the tool under a pseudo-terminal of `haetty-pty` (Unix PTY, ConPTY on Windows with the `conpty` folder of the state directory, 200×24), because scp prints its meter only to a terminal. The output is read on a thread; `on` gets the `Meter` at most every 250 ms (`EVERY`), at least every second while the tool prints nothing (`BEAT`, so the elapsed time moves) and once at the end. Where no PTY can be made, the tool runs on pipes (`run_piped`, its own process group on Unix, the same cancel): rsync's progress still reads, scp has no meter there and the row shows the elapsed time. Cancel (`cancel` set): Unix sends SIGTERM to the child's process group (the PTY makes the child a session leader), SIGKILL after 3 s (`GRACE`), then waits; Windows ends the child (`ChildProcess::kill`) and the PTY's job ends the rest when the PTY is closed. Only the unreaped child is signalled (its `try_wait` said it runs). The result is `End::Done` (exit 0), `Failed(line)` or `Cancelled`.
+- `start` runs `run` on a thread and sends `Event::Progress` and `Event::Ended` through the caller's `send` (the window: `UserEvent::Transfer`); `Job::stop` sets its flag; `end_all` stops jobs and waits for them up to a limit (the window's close).
+- `Event` is also how the window hears of the check (`Checked`), the folder made (`Created`), the drop gathered (`Settled`) and the 10 s after an end (`Expired`).
+- A unit test cannot reach the real `ssh`, `scp` or `rsync`: `run`, `check` and `create` panic under `cfg!(test)` for those names; the unit tests run `sh -c` fakes under the PTY.
+- `cli(c, cfg, input)` is `haetty transfer`: the same check, choice and run without a window. It prints `tool: NAME`, a progress line per `Meter` (the list's text) and the result (`sent 12 KB in 0:01`); it refuses existing names without `--replace` or `--keep` and a missing folder without `--create` (exit 3, the names on standard error); failures go to standard error with the `haetty transfer … --ask` line to try in a terminal (exit 1); SIGTERM, SIGINT and SIGHUP set the cancel flag, which also ends the check's or mkdir's ssh (exit 143 after the tool ended). With `--ask` the questions are read from `input` (`y` replaces, `n` keeps, anything else stops with exit 3; `y` creates a missing folder), and the tool runs on the terminal itself without BatchMode and without a PTY of its own, so ssh can ask and the tool's own meter shows (`run_here`; SIGTERM to it on cancel, SIGKILL after 3 s).
+- Windows: ConPTY redraws the screen with cursor moves, so scp's meter may come through in pieces there (not yet checked on Windows); the row then shows the elapsed time, which moves every second (`BEAT`). The CLI attaches to the calling console first (`windows_console`), as `merge` and `events` do; `--ask` reading its answers in a tab on Windows is not checked yet.
+
+### `crates/haetty-gui/src/transferstore.rs`
+
+The recent folders of the transfer form (stage DV2): the state file `transfers` (`haetty_proto::paths::state_dir()`), lines `local\tPATH` and `remote\tHOST\tPATH`, newest first, at most 8 local folders and 8 per host (`KEEP`). `load_at` gives nothing for a missing or unreadable file; `save_at` writes `transfers.tmpPID` and renames it over the file. A path or host with a tab or a line break is not kept.
+
+### `crates/haetty-gui/src/transferview.rs`
+
+The transfer form and list (stage DV2, design/30 §30.3), an overlay over the terminal like the Hosts screen, greys only (`normal`, `dim`, `strong`).
+
+- Lines: the head (`Send to HOST · TOOL` or `Get from HOST · TOOL`, the keys at the right), the reserved line (the question, strong, or a note, dim), `from` and `to` (the host's field shows `HOST:`; `▏` marks the focused one), `recent` (the focused field's recent folders), `─`, then one `Row` per transfer of this window, newest last. The last screen row says what the keys do there.
+- `Row`: `↑`/`↓` while it checks, asks, waits or runs; `✓` done (`sent 12 KB in 0:02`), `✗` failed (`· t: try in a tab` when `retry`, `can_retry`), `–` cancelled (`· a part of NAME may be left in DEST` after scp). A running row shows the percentage (scp: from the sizes when the total is known), `DONE of TOTAL`, the rate and the elapsed time. `word` is the text a Devices row shows (`↑ 45%`, `↓ waiting`, `sent`, `send failed`, `cancelled`) while it runs and for 10 s (`SHOWN_AFTER`) after it ends; `word_for(rows, host, now)` picks a running one first, the host matched as `hosts::short`, case ignored.
+- `key(key, text, height) -> Key`: with a question only `y`, `n` and Esc (`Answer`, `Back`); without a host (a drop, the palette) ↑/↓ and Enter choose one (`Host`; the list scrolls with the selection); Tab goes `from` → `to` → the list → `from`, and from the list back to the device picker of a form without a host (`form`; the palette's list alone has none); in a field, text is typed, Backspace removes, ↑/↓ go through the recent folders while the field is empty (or shows one of them), Enter is `Start`; in the list, ↑/↓ select, `x` cancels a row that has not ended (`Cancel`), `t` tries a failed one that offers it (`Try`). Esc closes (`Close`). `latin` reads the Korean two-set layout's `ㅛ ㅜ ㅌ ㅅ` as `y n x t`, so the keys work with the Hangul IME on. `type_text` takes IME commits and pastes for the focused field (a line break becomes a space). A pending question's keys are also the last row's text, so a narrow window keeps them.
+- `draw(w, h, g)` returns the rows like `hostview::draw`; nothing here starts a process or reads a file.
+
 ### `crates/haetty-gui/src/tsfind.rs`
 
 The person's own tailnet devices that run haetty, as machines of the Fleet screen and the session browser (design/20 §20.3.3 option iii, stage TV1). Only with `tailnet-discover = on` (file only, default `off`).
@@ -1489,6 +1548,18 @@ timing from the send to the first wake-up whose snapshot has a moved cursor, 50 
 
 Unix only. `haetty remote tailnet-setup` (stage TS, decision 33d): shows the unit and the commands and runs them only on a bare Enter; `loginctl` is never run. A fake `systemctl` and `loginctl` first on `PATH` record what was asked; the home is the test's own.
 
+### `crates/haetty-gui/tests/transfer.rs`
+
+`haetty transfer` (stage DV2, design/30 §30.8) against an isolated sshd of the run folder (127.0.0.1, a free port, host and user keys in the run folder, `Subsystem sftp internal-sftp`, `StrictModes no`, `UsePAM no`; the client config through `HAETTY_SSH_CONFIG`, an isolated `HOME`, `HAETTY_INSTANCE=dev`). Remote paths are absolute paths in the run folder (scp's `~` would be the account's real home).
+
+- With rsync and with scp alone (a PATH of the run folder with only `ssh` and `scp`): a file and a folder sent and got, the refusal of an existing name (exit 3), `--keep`, `--replace`, a missing folder refused and made with `--create`, a missing source of a get.
+- A refused login (`User` that does not exist): exit 1 with "the login was refused" at once.
+- Cancel: a 200 MB sparse file whose rsync waits in an `ssh` wrapper (it records its own and rsync's PID); SIGTERM to the CLI ends it with 143 within 10 s and neither process is left.
+- A remote folder with a space, sent to and got from (the tools of this machine pass it as it is).
+- `--ask` with the answers on standard input: Enter stops (exit 3, nothing copied), `n` keeps and copies the rest, `y` replaces, `y` creates a missing folder.
+- SIGTERM while the check's ssh waits (an `ssh` wrapper that sleeps for the check): exit 143 within 5 s and that ssh ended.
+- Without `/usr/sbin/sshd` every test prints a SKIP line; on Windows one test prints why it is skipped.
+
 ### `crates/haetty-gui/tests/threads.rs`
 
 Sessions leave no threads behind (stage S4 added a PTY writer thread per session): 60 sessions opened and closed in a real `haetty daemon` (a third whose program floods terminal queries and never reads its input, so the writer may sit in a blocked `write`; a third still printing; a third already ended), and the daemon's thread count returns to where it was. One session is opened and closed first so lazily started threads count in the baseline. Linux and Windows (T5): on Windows up to 3 more threads are allowed (the system's pool threads; a leak would be 20 or more).
@@ -1525,6 +1596,7 @@ Windows: the worker `worker-command` names, started by `haetty task new` and `ha
   `smithay-client-toolkit` 0.19 with `winit` 0.30; 0.7.3 pulls in 0.20, a second copy of sctk and calloop (+89 KB
   stripped).
 - `windows-sys`: the process handle of `haetty wait pid`; already in the tree through `haetty-pty`, the same version.
+- `haetty-pty` (the workspace's own crate, already in the tree through `haetty-core`): the pseudo-terminal a transfer's scp or rsync runs under (stage DV2, `transferrun.rs`); no new third-party crate.
 - Feature `ghostty` (default) forwards to the engine features of `haetty-core`, `haetty-proto`, `haetty-daemon` and
   `haetty-cc`.
 - Feature `update-test`: test builds only (`scripts/e2e/update.sh`). It trusts the test key and test CA, and checks under

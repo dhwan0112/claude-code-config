@@ -378,16 +378,6 @@ impl Win {
     pub(super) fn devices_hosts_read(&mut self, list: &[Host], config: Vec<(String, Resolved)>) {
         self.devices.hosts_read(list, config);
     }
-
-    pub(super) fn transfer_open(&mut self, host: Option<&str>, send: bool, from: Vec<std::path::PathBuf>) {
-        let _ = (host, send, from);
-        self.show_hint("moving files: not in this build".into());
-    }
-
-    pub(super) fn transfer_word(&self, host: &str) -> Option<String> {
-        let _ = host;
-        None
-    }
 }
 
 fn resolve_with(

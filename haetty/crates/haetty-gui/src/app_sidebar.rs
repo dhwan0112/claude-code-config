@@ -456,6 +456,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         if let Some(p) = path {
             self.read_record(id.to_string(), p);
         }

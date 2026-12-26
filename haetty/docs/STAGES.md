@@ -1450,22 +1450,22 @@ stays); Windows: `ssh.exe`, unverified (PW line). Size about 200 lines.
 
 ## DV. Devices in the sidebar and moving files: DV1 → DV2 (the person's text of 2026-12-27); MW3 later
 
-The person's text, 2026-12-27 (Korean, summarised in [design/24](design/24-devices-and-transfers.md), the start):
+The person's text, 2026-12-27 (Korean, summarised in [design/30](design/30-devices-and-transfers.md), the start):
 the other devices' connection state under the sidebar's Log, favourites, connecting by a click; sending and getting
 files and folders with the system's `scp` and `rsync`; and, for later only, easier several windows. Built on
 `haetty/devices` without stopping for the pictures; the merge into `main`, the DESIGN §2 sentences
-(design/24 §24.7), reference frames and any protected-area change are the person's after the pictures.
+(design/30 §30.7), reference frames and any protected-area change are the person's after the pictures.
 
 ### DV1. The Devices section (points 1 and 2)
 
-design/24 §24.2: one device per line, a dot whose colour comes from one table (green connected, red dropped or waiting
+design/30 §30.2: one device per line, a dot whose colour comes from one table (green connected, red dropped or waiting
 for the person's answer, grey off or not connected; the person's first reading, kept easy to change), favourites
 pinned by the person, the recent devices suggested and not pinned, a click goes to the device's tab or connects as the
 Hosts screen's Enter, no ssh connection made for the section, the space steps when the sidebar is short.
 
 ### DV2. Moving files (point 2)
 
-design/24 §24.3: the send and get form from the Hosts screen (`s`, `g`), the Devices section and the palette; rsync
+design/30 §30.3: the send and get form from the Hosts screen (`s`, `g`), the Devices section and the palette; rsync
 when both ends have it, else scp (Windows with scp alone); one check before the start, asking before anything of the
 same name is replaced; progress, cancel, done, failed; the recent folders; dropped files on Windows and X11 (Wayland:
 the form's field, winit has no drop there); never a deleting option; passwords and keys stay ssh's (`BatchMode`, and a

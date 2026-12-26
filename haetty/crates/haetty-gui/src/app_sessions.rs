@@ -70,6 +70,7 @@ impl Win {
         self.proc_view = None;
         self.fleet_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.sidebar_focus = false;
         self.read_sessions();
         self.found_scan();

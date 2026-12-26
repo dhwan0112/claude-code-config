@@ -1,9 +1,9 @@
-# 24. Devices in the sidebar, and moving files (stage DV: DV1 devices, DV2 transfers)
+# 30. Devices in the sidebar, and moving files (stage DV: DV1 devices, DV2 transfers)
 
 **Status: proposal and build, 2026-12-27, branch `haetty/devices` from `main` `ee808c5`, not on `main`.** Record:
 [history/2026-12-27-dv.md](../history/2026-12-27-dv.md). Points 1 and 2 of [NORTH-STAR](../NORTH-STAR.md) move.
-Every new screen element below is a DESIGN §2 change (§24.7): the sentences are proposed here, not written into
-`design/01`, and no reference frame is added or changed; the person decides from the pictures (§24.5).
+Every new screen element below is a DESIGN §2 change (§30.7): the sentences are proposed here, not written into
+`design/01`, and no reference frame is added or changed; the person decides from the pictures (§30.5).
 
 The person's text, 2026-12-27 (Korean, summarised): (A) under Log in the right sidebar, the other devices and how they
 are connected (connected now, on, off) at a glance, with what haetty already knows such as the number of open tabs;
@@ -17,7 +17,7 @@ written into STAGES as a later stage, not built. Added the same day: one name pe
 of the name, **green = connected, red = dropped or something there waits for the person's answer, grey = off or not
 connected**, an interpretation not yet final, so easy to change.
 
-## 24.1 What is reused (main `ee808c5`)
+## 30.1 What is reused (main `ee808c5`)
 
 | What | Where | Used for |
 |---|---|---|
@@ -30,7 +30,7 @@ connected**, an interpretation not yet final, so easy to change.
 | ssh's failure words (`bridges::verdict`), `hosts::config_args()` (`-F` for `HAETTY_SSH_CONFIG`) | `bridges.rs:42`, `hosts.rs:15` | failure lines; tests' own ssh config |
 | Plain one-off tabs (`open_spec(TabSpec { custom, plain, .. })`), as `f` (ssh -L) and `u` (tailscale) do | `app_hosts.rs:93-161` | a transfer whose ssh must ask the person |
 
-## 24.2 A: the Devices section (DV1)
+## 30.2 A: the Devices section (DV1)
 
 **Place.** The last section of the sidebar, under Log and above the footer, in every tab kind (Claude Code, shell,
 SSH, remote), since it is about the machine set and not the tab. Its rows are taken out of Log's room first: Log
@@ -47,7 +47,7 @@ so every existing frame stays as it is.
  ● kdh02                    online
 ```
 
-- The dot's colour and glyph come from one table, `devices::LOOK` (§24.6), keyed by the device's state, so the
+- The dot's colour and glyph come from one table, `devices::LOOK` (§30.6), keyed by the device's state, so the
   person's final meaning is a one-line change:
 
 | State (first match wins) | Shown | Today's table |
@@ -101,13 +101,13 @@ Width: the right-hand text goes before the name is cut; a name is cut with `…`
 keeps only the title line with the counts. `sidebar-devices = off` hides the section like the other `sidebar-*`
 switches. The narrow overlay (Ctrl+Shift+S) shows the same section.
 
-## 24.3 B: moving files (DV2)
+## 30.3 B: moving files (DV2)
 
 **Where it starts.**
 - Hosts screen: `s` sends to the selected host, `g` gets from it (the keys line names them).
 - Devices section: `s` and `g` on the selected device row.
 - Palette: `Files: send to a device…`, `Files: get from a device…`, `Transfers` (the list).
-- Dropping files or folders on the window (Windows and X11; §24.3.5): the send form opens with them filled in.
+- Dropping files or folders on the window (Windows and X11; §30.3.5): the send form opens with them filled in.
 
 **The form** (an overlay over the terminal like the Hosts screen, grey only; the reserved line under the head for
 questions and answers):
@@ -119,24 +119,27 @@ questions and answers):
  recent ~/runs/  ~/inbox/  /scratch/kim/
  ─
  ↑ ~/data/run-12 → pauli:~/runs/        45%  120 MB of 266 MB  21 MB/s  0:07
- ✓ ~/a.txt → dirac:~/                   sent 12 KB · 14:02
+ ✓ ~/a.txt → dirac:~/                   sent 12 KB in 0:02
  ✗ ~/b.bin → kdh02:C:/Users/kim/        failed: Permission denied (publickey) · t: try in a tab
 ```
 
 - Two fields, `from` and `to`, typed (IME and paste go to the focused field), with the recent folders of that field
-  (↑/↓ while the field is empty, or Tab through them). A remote folder is remembered per host; local folders once.
+  (↑/↓ while the field is empty; Tab moves between the fields and the list, so it does not step through them). A done
+  row says how long it took (`sent 12 KB in 0:02`), not the time of day: the crate has no local clock yet (DV2 review,
+  2026-12-27). A remote folder is remembered per host; local folders once.
   Up to 8 each, in the state file `transfers`.
-- Enter starts it. Before any byte moves, one check (§24.3.2); a question about existing names goes on the reserved
+- Enter starts it. Before any byte moves, one check (§30.3.2); a question about existing names goes on the reserved
   line.
 - The list below shows every transfer of this window run: `↑` send, `↓` get, `✓` done, `✗` failed, `–` cancelled.
-  `x` on a running one cancels it (`x` again within 3 s is not needed: it ends at once, §24.3.3). `t` on a failed
-  one opens a plain tab that runs the same command, where ssh can ask the person (§24.3.4). Esc closes the overlay;
-  transfers go on and show in the Devices row.
+  `x` on a running one cancels it (`x` again within 3 s is not needed: it ends at once, §30.3.3). `t` on a failed
+  one opens a plain tab that runs `haetty transfer … --ask` for it, where ssh can ask the person (§30.3.4); a failure a
+  second try cannot change (a source that is not there) offers no `t`. Esc closes the overlay; transfers go on and show
+  in the Devices row (until DV1 is merged: an end shows on the hint line while the overlay is closed).
 
-### 24.3.1 Which tool
+### 30.3.1 Which tool
 
 `transfer-tool = auto | rsync | scp` (default `auto`). `auto` takes rsync when `rsync` is on this machine's PATH, the
-host's `ssh-host.NAME.shell` is `posix` and the check (§24.3.2) found `rsync` on the host's PATH; else scp. A Windows
+host's `ssh-host.NAME.shell` is `posix` and the check (§30.3.2) found `rsync` on the host's PATH; else scp. A Windows
 host (shell `cmd` or `powershell`) or this machine without rsync always gets scp, so everything works with scp alone.
 The form's head names the tool before Enter (`· rsync` / `· scp`), after the check.
 
@@ -145,9 +148,9 @@ The form's head names the tool before Enter (`· rsync` / `· scp`), after the c
   test lists them.
 - scp: `scp -r -p <-F cfg> -oBatchMode=yes SRC… HOST:DEST/` (SFTP by default in OpenSSH 9; no `-O`). scp has no
   "keep existing" option, so the names the person keeps are left out of the source list (only top-level names can be
-  left out; §24.3.2).
+  left out; §30.3.2).
 
-### 24.3.2 Before it starts: one check, and asking before overwriting
+### 30.3.2 Before it starts: one check, and asking before overwriting
 
 One `ssh -oBatchMode=yes -oConnectTimeout=8 HOST` per transfer (it is part of the transfer the person started, not a
 state read): whether `DEST` is a folder, which of the top-level names to be copied exist there, and whether `rsync` is
@@ -159,15 +162,16 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
   them, copy the rest · Esc: back`. `y` replaces files of the same name (inside a folder too, rsync and scp both
   merge into an existing folder and remove nothing); `n` keeps them (rsync `--ignore-existing`; scp leaves those names
   out); Esc changes nothing. With rsync, `y` also lists how many files inside folders would be replaced (`--dry-run
-  --itemize-changes`, counted, not shown) when it can.
+  --itemize-changes`, counted, not shown) when it can: not built in DV2 yet, `y` names only the top-level names.
 - `DEST` is missing: `pauli:~/runs does not exist · y: create it · Esc: back` (`mkdir -p` in the same way; nothing else
   is created).
 
-### 24.3.3 Progress, cancel, done, failed
+### 30.3.3 Progress, cancel, done, failed
 
 - The tool runs as a child of the window under a pseudo-terminal of haetty's own PTY layer (`haetty-pty`, ConPTY on
   Windows), because scp prints its meter only to a terminal; rsync's `--info=progress2` and scp's meter are parsed from
-  that output (`\r`-separated). Where the PTY cannot be used, the row shows the elapsed time without a percentage.
+  that output (`\r`-separated). Where the PTY cannot be used, the tool runs on pipes and the row shows the elapsed time
+  without a percentage (rsync's percentage still reads).
 - Cancel (`x`): Linux, SIGTERM to the child's process group, SIGKILL after 3 s, then the child is waited for; Windows,
   the PTY's job ends the tree. Only the unreaped child is signalled (never by name, RULES #19). The row says `cancelled
   · a part of NAME may be left in DEST` when scp was running (rsync removes its temporary file on SIGTERM).
@@ -176,14 +180,17 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
 - One window runs at most 2 transfers at a time (`transfer-parallel`, 1–4); more wait in the list as `waiting`.
 - A transfer ends with its window: closing the window cancels the running ones (they are children of the window).
 
-### 24.3.4 Passwords and keys
+### 30.3.4 Passwords and keys
 
 haetty never sees one. The background run uses `-oBatchMode=yes`: when the host needs a password, an OTP or a new host
-key, ssh refuses at once and the row says why with `t: try in a tab`; `t` opens a plain tab that runs exactly the shown
-command without `BatchMode`, where ssh asks the person and the tool's own meter shows. Agent forwarding, keys and
+key, ssh refuses at once and the row says why with `t: try in a tab`; `t` opens a plain tab that runs `haetty transfer
+send|get --ask … HOST FROM… TO` with the row's paths and the answers already given: its check and the tool run
+without `BatchMode`, so ssh asks the person there, existing names and a missing folder are asked about on that
+terminal (the check runs again, so nothing is replaced unasked even when the first check never ran), and the tool's own
+meter shows. Running "the shown command" as it is would replace names no check compared (DV2 review, 2026-12-27). Agent forwarding, keys and
 `ControlMaster` stay the person's ssh config.
 
-### 24.3.5 Dropping files on the window
+### 30.3.5 Dropping files on the window
 
 winit 0.30.13 delivers `DroppedFile` on Windows (OLE, on by default) and X11 (XDND, local `file://` paths only); on
 Wayland it has no drop support at all (no data-device code in its Wayland backend; kramers runs GNOME on Wayland).
@@ -192,23 +199,25 @@ Wayland it has no drop support at all (no data-device code in its Wayland backen
 - Wayland: no drop; the form's `from` field and the palette are the way (documented fallback, RULES #3). A later winit
   or the window's own data-device code could add it.
 
-## 24.4 What is not done
+## 30.4 What is not done
 
 No `--delete`, `--remove-source-files` or any deleting option; no sync in the background, no watching of folders; no
 storing of passwords, keys or host keys; no new ssh connection for the Devices section; no auto-pinning; no change of
 the stable instance, the user's ssh config or packages.
 
-## 24.5 The pictures
+## 30.5 The pictures
 
 Rendered from the real drawing functions (`sidebar::draw`, the transfer form's `draw`, `ui::tab_bar`, `Compose::build`)
 in IBM Plex Mono 13 pt, three themes, wide (160×40, sidebar 42) and narrow (100×30, overlay sidebar), plus a short window
-(the space steps of §24.2) and the form's states (typing, the overwrite question, running, failed). They are candidates
+(the space steps of §30.2) and the form's states (typing, the overwrite question, running, failed). They are candidates
 for the person, not reference frames. The command is in the record and in `docs/code/haetty-gui.md` (`deviceslook.rs`).
+The transfer form's states are not rendered on the DV2 branch yet (`transferview::draw` gives the rows; the renders
+come with DV1's `deviceslook.rs` at the merge).
 
-## 24.6 How the code is laid out (so the layout can change easily)
+## 30.6 How the code is laid out (so the layout can change easily)
 
 - `devices.rs`: pure, no I/O: `DeviceState`, `LOOK` (state → glyph, palette index or grey level, word), `Device`
-  rows from plain inputs (`Facts`), the selection of which devices show (§24.2) and the space steps; unit tests for
+  rows from plain inputs (`Facts`), the selection of which devices show (§30.2) and the space steps; unit tests for
   each rule. Changing a colour or a word is a change of `LOOK` only.
 - `devicestore.rs`: the `devices` state file (favourites, recent), read and written atomically.
 - `sidebar_devices.rs`, a child module of `sidebar.rs`: draws the section from `&[Device]`; `sidebar::draw` stays as it
@@ -222,7 +231,7 @@ for the person, not reference frames. The command is in the record and in `docs/
   keys, events, drops.
 - Existing files get only hooks: an enum arm, a field, a call, a key letter.
 
-## 24.7 The DESIGN §2 sentences proposed (not written into design/01)
+## 30.7 The DESIGN §2 sentences proposed (not written into design/01)
 
 1. Devices (stage DV1): the sidebar's last section, under Log, lists the person's devices one per line, name first, with
    a dot before it whose colour says the state: colour 2 connected, colour 9 dropped or waiting for the person's
@@ -233,10 +242,10 @@ for the person, not reference frames. The command is in the record and in `docs/
    `✗` for dropped, `·` dim for off.
 2. A device's dot and text change with events (a link drops); the rows do not move except when a device appears or goes
    (a new connection, a favourite pinned): the section's height changes then, Log's room with it, never the terminal's.
-3. Transfers (stage DV2): the form and list over the terminal as described in §24.3, grey only; the Hosts screen's keys
+3. Transfers (stage DV2): the form and list over the terminal as described in §30.3, grey only; the Hosts screen's keys
    line gains `s: send · g: get`, the palette three entries.
 
-## 24.8 Tests
+## 30.8 Tests
 
 - Unit tests: the state rules and the table, the device selection and its order, the space steps; the store files;
   rsync and scp arguments (no deleting option ever, `-F` passed, `BatchMode`), the check scripts per shell, both
@@ -248,7 +257,7 @@ for the person, not reference frames. The command is in the record and in `docs/
   as the form.
 - No real device, no real home, no real ssh config is touched.
 
-## 24.9 Overlaps with other branches (read 2026-12-27)
+## 30.9 Overlaps with other branches (read 2026-12-27)
 
 The record lists the files and regions that `haetty/rd1`, `haetty/sysbar` (and `-ui`, `-look`, `-mon`, `-nw`) and
 `haetty/layout` also change, so the merges can be planned.

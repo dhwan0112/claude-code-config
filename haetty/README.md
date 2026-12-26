@@ -229,6 +229,9 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
 | Devices: pin or unpin the active tab's device in the sidebar's Devices section (`p` on a device row, `*` on the Hosts screen) | — (palette) | `devices_pin` |
+| Files: send to a device… | — (palette) | `transfer_send` |
+| Files: get from a device… | — (palette) | `transfer_get` |
+| Transfers (every transfer of this window; `x` cancels, `t` tries a failed one in a tab) | — (palette) | `transfers` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -393,8 +396,10 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
 | `sidebar-devices` | `true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects) | `true` |
+| `transfer-tool` | `auto` / `rsync` / `scp` — what moves files to and from a device (the Hosts screen's `s` and `g`, `haetty transfer`): auto takes rsync when this machine has it, the host's `ssh-host.NAME.shell` is `posix` and the host has it too, else scp; a Windows host always gets scp; no option that deletes is ever passed | `auto` |
 | `sidebar-devices-recent` | `0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none) | `3` |
 | `sidebar-devices-colors` | `color` / `grey` — the Devices section's dots: color: green connected, red dropped or asking; grey: grey but a question's red | `color` |
+| `transfer-parallel` | 1–4: how many transfers of one window run at once; the others wait in the list | `2` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
 | `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |
@@ -1101,6 +1106,21 @@ never writes it, never handles a key, password or passphrase, never turns on age
   (`ssh-host.NAME.command`); `/` filters.
 - **`haetty ssh [--claude] HOST`**: a window whose tab is that connection; `haetty ssh --list [--json]` prints the
   Hosts screen's rows.
+- **Moving files** (stage DV2, design/30 §30.3; a proposal, not on `main`): `s` on a Hosts row sends files or folders
+  to that host and `g` gets them from it (palette `Files: send to a device…`, `Files: get from a device…`,
+  `Transfers` for the list). The form has two fields, `from` and `to` (several paths separated by spaces, `"quoted"`
+  when one has a space; ↑/↓ in an empty field goes through the recent folders, kept in the state file `transfers`).
+  Before any byte moves, one `ssh -oBatchMode=yes HOST` checks whether the folder exists, which names exist there and
+  whether the host has `rsync`; a name that exists is never replaced without `y` (`n` keeps it and copies the rest),
+  a missing folder is created only on `y`. The system's `rsync` (`-a`, when both ends have it and the host's
+  `ssh-host.NAME.shell` is `posix`, setting `transfer-tool`) or `scp` (`-r -p`) runs in the background under a
+  terminal of haetty's own, at most `transfer-parallel` (default 2) at once, with no option that deletes. `x`
+  cancels one, Esc closes the form while transfers go on; a failed one (a password, an OTP or a new host key that
+  BatchMode refuses) offers `t`, which runs `haetty transfer … --ask` for it in a plain tab, where ssh can ask you and
+  the names that exist are asked about again. Files dropped on
+  the window (Windows, X11) open the send form with them filled in; Wayland has no drops in winit 0.30, so the form
+  and the palette are the way there. `haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep |
+  --replace] [--create] [--ask]` does the same from a command line.
 - **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
   `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
 - **The remote daemon** (from 0.8.0, being built: stages R0–R2): `ssh HOST haetty bridge` carries haetty's daemon
