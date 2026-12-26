@@ -634,7 +634,7 @@ P7·P8's decisions): PA → R0·R1 → R2 → T1·P-R1 → R3 → R4·R5 → R6 
 - Never changed: hooks and the status line are observe-only (no output, exit 0). haetty, its command line, its MCP
   server and remote clients never answer Claude Code's permission questions (only a key the person pressed in the
   window is an answer). Credentials, OAuth tokens, SSH keys and passwords, the release signing key and gh auth are
-  never read, stored or passed on. Always run the claude the user installed, with its arguments unchanged (except the
+  never read, stored or passed on, except the passwords and passphrases in haetty's store of design/22. Always run the claude the user installed, with its arguments unchanged (except the
   observing `--settings`). No typed text, prompts, file contents or selected text in logs.
 - Stable: no command to and no write into this machine's stable haetty, its daemon, `~/.local/opt/haetty` or the
   stable config, except the replacement CLAUDE.md allows (the person, 2026-12-13: after the strict check and the

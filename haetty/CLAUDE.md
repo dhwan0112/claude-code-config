@@ -19,8 +19,8 @@ here but in [docs/RULES.md](docs/RULES.md); `tools/check-docs.py` keeps this fil
 ## Not deleted: safety and permission boundaries
 
 - Credentials: never read, store or forward Claude credentials, OAuth tokens, SSH keys, passwords, the release
-  signing key or gh authentication. Run the user's installed `claude` with its arguments unchanged (except the
-  observing `--settings`) and observe it only through hooks, the status line and transcripts.
+  signing key or gh auth; passwords only in design/22's store. Run the user's installed `claude` with its arguments
+  unchanged (except the observing `--settings`) and observe it only through hooks, the status line and transcripts.
 - Permission questions: only a key the person pressed in the window answers one. haetty, its command line, its MCP
   server and remote parties (CLI over SSH, a bridge, observers) never answer them.
 - The stable instance: no command to, signal to or write into the stable haetty, its daemon, `~/.local/opt/haetty`

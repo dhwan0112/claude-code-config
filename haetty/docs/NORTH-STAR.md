@@ -17,7 +17,8 @@ points it moves forward. The stage list (P0–P9) is in [HANDOFF.md](HANDOFF.md)
 - Light; standalone (one executable per platform); Rust.
 - A plain look without extras (DESIGN §2).
 - Claude Code's behaviour is never changed behind the person's back.
-- No credentials handled: no Claude tokens, no SSH keys, passwords or passphrases.
+- No Claude tokens or SSH keys handled. sudo and ssh passwords and key passphrases only in the store of design/22,
+  opened by the person's gesture at each use, and filled only into sudo and ssh that haetty started.
 
 ## How the person's decisions are taken
 
