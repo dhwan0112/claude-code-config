@@ -162,3 +162,85 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      (Ctrl+Shift+W) still ends the session, as today, also when another window shows it.
    - Needed: detach it, with the hint "still open in another window" (recommended), or keep ending it.
    - Follows: detach: a small follow-up in `close_tab` reusing `app_windows::close_plan`; keep: nothing.
+74. **FP's version: 0.13.0 by the rule, or a 0.12.x** (2026-12-25, stage FP, numbered 37 on `haetty/fp`, record `history/2026-12-25-fp.md`;
+   renumbered 74 to 80 when FP was moved onto MW1 on 2026-12-27, after the other branches' numbers).
+   - Needed: which release carries IBM Plex as the default font. SELF-HOSTING's rule makes "a changed default that
+     changes what the person sees" a minor, so 0.13.0 (applied: FP's CHANGELOG section is "After 0.12.2, for 0.13.0
+     (unreleased)"). The 0.12.2 section of the CHANGELOG records your "그 전은 마이너로" as releasing finished work as
+     0.12.x until G1 to G5 are in, which would make FP a 0.12.x: 0.12.3, or the one after it if item 36's Windows
+     fix takes 0.12.3.
+   - Follows: 0.13.0: nothing changes; FP waits for the 0.13.0 line (after MV1, the 0.12.2 candidate, TV1, G3).
+     0.12.x: the CHANGELOG heading and the record's version paragraph change, and FP may go into the next 0.12.x
+     candidate.
+   - 2026-12-27: FP lands after the 0.13.0 candidate (`main` with TV2 and MW1), so it is in a later release; which one
+     comes next after 0.13.0 is the person's (the table `history/2026-12-27-rel140-plan.md` on `haetty/rel130`).
+75. **FP: Plex Sans KR for every missing glyph, or for Hangul only** (2026-12-25, stage FP, numbered 38 on `haetty/fp`).
+   - Needed: built is (a): IBM Plex Sans KR first in the fallback list for every glyph Plex Mono lacks, so besides
+     Hangul also ● ○ ≡ ★ ※ ①, CJK punctuation and fullwidth forms come from the proportional Sans KR (the frames and
+     side-by-sides show it). (b): Sans KR only for Hangul, the symbols from the fonts of before.
+   - Recommended: (a), your "폰트는 항상 ibm plex계열로".
+   - Follows: (a): nothing changes. (b): a Hangul-only preference in `font.rs` and a fingerprint suffix, then the Linux
+     frames are re-recorded again under the same font-only checks.
+76. **FP: a written `font-family` keeps its Latin face, but Hangul now comes from Plex Sans KR** (2026-12-25, stage FP, numbered 39 on `haetty/fp`).
+   - Needed: whether that is right. The fallback list cannot be written in the config, so `font-family = DejaVu Sans
+     Mono` keeps DejaVu for Latin and gets Plex Sans KR for Hangul and missing symbols when Sans KR is installed.
+   - Recommended: accept it (the family is used as written; the fallback is the Plex family as Q14 asked).
+   - Follows: yes: nothing changes. No: with a written family the fallback list of before applies (a small `font.rs`
+     change and a test; no frame changes, since the frames use no written family).
+77. **FP: bundling Plex** (2026-12-25, stage FP, numbered 40 on `haetty/fp`).
+   - Needed: whether haetty should ship Plex. Built: nothing bundled (Q14's naming option). Plex is SIL OFL 1.1 with
+     the Reserved Font Name "Plex": unmodified files may be bundled with the licence text, a subset may not keep the
+     name. Plex Mono's four faces are 565 080 B, Plex Sans KR's two 1 933 536 B (+15.2 % with all six, on a binary
+     already over its budget). A Windows PC without Plex keeps Cascadia Mono and Malgun Gothic.
+   - Recommended: no bundling.
+   - Follows: no: nothing changes; Plex is installed by hand where wanted. Yes: a later minor stage bundles the
+     unmodified Plex Mono faces with the OFL text in `THIRD-PARTY-NOTICES.md` (about +0.57 MB), Sans KR left to the
+     system.
+78. **FP: the PNGs in `docs/look` and `docs/theme` are not regenerated** (2026-12-25, stage FP, numbered 41 on `haetty/fp`).
+   - Needed: whether the existing look dumps and theme pictures (DejaVu Sans Mono) should be made again in Plex. Only
+     the reference frames and FP's own side-by-sides are in Plex.
+   - Follows: no: they stay as dated pictures of their stages. Yes: a documents-only commit regenerates them with the
+     ignored dump tests and the theme frame dumps.
+79. **FP: Plex Sans KR is a per-user install on kramers** (2026-12-25, stage FP, numbered 42 on `haetty/fp`).
+   - Needed: IBM Plex Sans KR is in `~/.local/share/fonts/IBMPlexSansKR/` (Version 1.003), not in a package. A run
+     without it (a test `HOME`, another machine, a rebuilt home) gets another font fingerprint and passes the Linux
+     reftest without comparing a frame. If Sans KR is upgraded, pixels change under the same fingerprint and the
+     reftest fails instead.
+   - Recommended: keep it as it is. A skip is not a failure: the reftest prints `reftest: skipped, …` and passes,
+     so FP's own runs grep their output for it by hand, and a later check could make a skip fail where Plex is
+     expected.
+   - Follows: keep: nothing changes. A system-wide install (yours to do; sessions do not install fonts): the same
+     fingerprint for every run on kramers. A required-fonts switch for the reftest: a small later stage.
+80. **FP: font-caused details in the re-recorded frames** (2026-12-25, stage FP, numbered 43 on `haetty/fp`, record `history/2026-12-25-fp.md`).
+   - Needed: whether any of these is unacceptable. All 76 Linux frames were re-recorded in Plex (`22c221b`) under your
+     approval; none of these changes text, layout or colour, each comes from the font. Pictures, before (DejaVu Sans
+     Mono) on the left, after (IBM Plex) on the right:
+     - ✓ is Plex Mono's own, trimmed about 1 px at its right edge, and looks like a "V" (all 16 ✓ cells):
+       `docs/look/fp-claude-sidebar.png`.
+     - The git graph's ○ sits lower and no longer meets its connector line (git-list, git-log, git-narrow):
+       `docs/look/fp-git-list.png`.
+     - ◌ in fleet-folded looks almost like ○: `docs/look/fp-circles-zoom.png` (◌ before, ○ before, ◌ after, ○ after,
+       16 times enlarged).
+     - ○ is fainter: `docs/look/fp-git-list.png`, `docs/look/fp-circles-zoom.png`. □, the window button of the
+       integrated title bar, is fainter and narrower (integrated-tabs, integrated-title; not among the pictures).
+     - ● and ⚙ are smaller: `docs/look/fp-claude-sidebar.png`. ▸ and ▾ too (fleet-list, remote-tab-sidebar,
+       sessions-overlay; not among the pictures).
+     - Hangul is larger and neighbouring syllables nearly touch; none is clipped: `docs/look/fp-hangul-preedit.png`,
+       `docs/look/fp-hangul-preedit-zoom.png`, `docs/look/fp-inline-diff-hangul.png`, `docs/look/fp-selection.png`.
+     - Plain text in Plex, for the whole look: `docs/look/fp-settings.png`,
+       `docs/look/fp-diff-syntax-haetty-classic.png`.
+   - Recommended: accept them, as what the Plex family draws (Q14). The one that can change a meaning is ◌ next to ○
+     in fleet: if the two must stay apart there, fix that one.
+   - Follows: all acceptable: nothing changes. One is not: a later fix stage for it, for example drawing ○ ◌ □ ✓ by
+     code as box drawing is drawn, or item 38's (b) (the symbols from the fonts of before), then the frames it touches
+     are re-recorded again under the same font-only checks.
+   - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
+     and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
+81. **FP: the 33 Windows frames the drawn marks change** (2026-12-27, the merge of FP onto MW1, record
+   `history/2026-12-26-fp-draw.md`, "Windows items").
+   - Seen: the drawn marks change 33 Windows reference frames; Windows frames are recorded on the Windows PC. The
+     person said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item.
+   - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
+   - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
+     CHANGELOG says "Windows: unverified".
+
