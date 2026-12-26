@@ -7,6 +7,7 @@ use haetty_proto::query::Collected;
 use crate::diffview::{self, DiffLayoutPref, DiffView, Layout, Rect};
 use crate::gitconflict::{self, ConflictFile, ConflictKey, ConflictView};
 use crate::gitgraph;
+use crate::githubs::{self, Fail, Hub, Item, Kind};
 use crate::gitops::{Op, Outcome};
 use crate::gitrepos::{self, Branch, Change, Commit, Repo, Status, Worktree};
 use crate::ui::{blank, fit, put, Greys};
@@ -32,6 +33,8 @@ pub enum Event {
     Ran(u64, Ran, PathBuf, Outcome),
     Aborted(u64, PathBuf, Result<(), String>),
     Conflict(u64, PathBuf, Result<ConflictFile, String>),
+    Hub(u64, PathBuf, Vec<Hub>, usize, Kind, Result<Vec<Item>, Fail>),
+    HubDone(u64, PathBuf, Result<(), Fail>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,7 @@ pub enum Ask {
     Rebase { name: String, current: String },
     Push { remote: String, branch: String, args: Vec<String> },
     Abort(Op),
+    Checkout(Hub, u64),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,6 +184,51 @@ pub struct ConflictList {
     scroll: usize,
 }
 
+pub enum HubItems {
+    Reading,
+    None,
+    List(Vec<Item>),
+    Failed(Fail),
+}
+
+pub struct HubView {
+    pub top: PathBuf,
+    pub hubs: Vec<Hub>,
+    pub at: usize,
+    pub kind: Kind,
+    pub items: HubItems,
+    pub selected: usize,
+    scroll: usize,
+}
+
+impl HubView {
+    fn hub(&self) -> Option<&Hub> {
+        self.hubs.get(self.at)
+    }
+
+    fn list(&self) -> &[Item] {
+        match &self.items {
+            HubItems::List(l) => l,
+            _ => &[],
+        }
+    }
+
+    fn item(&self) -> Option<&Item> {
+        self.list().get(self.selected)
+    }
+
+    fn move_by(&mut self, to: isize) {
+        let n = self.list().len();
+        if n > 0 {
+            self.selected = (self.selected as isize + to).clamp(0, n as isize - 1) as usize;
+        }
+    }
+
+    fn kind_word(&self) -> &'static str {
+        self.hub().map_or(githubs::Tool::Gh, |h| h.tool).kind_word(self.kind)
+    }
+}
+
 pub struct OpenConflict {
     pub top: PathBuf,
     pub view: ConflictView,
@@ -246,6 +295,12 @@ pub enum Key {
     Edit(PathBuf, String),
     Abort(PathBuf, Op),
     Continue(PathBuf, Op),
+    Hubs(PathBuf),
+    HubRead(PathBuf, Hub, Kind),
+    HubOpen(String),
+    HubCheckout(PathBuf, Hub, u64),
+    HubNew(PathBuf, githubs::Tool),
+    HubLog(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,6 +311,7 @@ pub enum Focus {
     Branches,
     Worktrees,
     Conflicts,
+    Hubs,
 }
 
 pub struct Look {
@@ -275,6 +331,7 @@ pub struct GitScreen {
     pub worktrees: Option<WorktreeList>,
     pub ops: HashMap<PathBuf, Option<Op>>,
     pub conflicts: Option<ConflictList>,
+    pub hub: Option<HubView>,
     pub open: Option<OpenConflict>,
     pub working: Option<String>,
     pub confirm: Option<Ask>,
@@ -297,6 +354,8 @@ pub struct GitScreen {
 
 const LIST_TOP: usize = 3;
 pub const FETCH_ARGS: [&str; 3] = ["fetch", "--all", "--prune"];
+pub const HUB_KEYS: &str =
+    "↑↓ · Enter: browser · C: checkout · n: new in a tab · i: pulls/issues · s: next remote · r: read again · ←: back";
 pub const DIFF_KEYS: &str = "j/k · space/b · g/G · n/p file · ]/[ hunk · v layout · esc: back to the list";
 
 pub fn safe_push_args(args: &[String]) -> bool {
@@ -380,6 +439,19 @@ pub fn worktree_line(w: &Worktree) -> String {
     t
 }
 
+pub fn item_line(i: &Item, kind: Kind) -> String {
+    let draft = if i.draft { "draft · " } else { "" };
+    let mut t = format!("#{} {draft}{}", i.number, i.title);
+    let mut tail = vec![&i.author];
+    if kind == Kind::Pulls {
+        tail.push(&i.branch);
+    }
+    for part in tail.into_iter().filter(|p| !p.is_empty()) {
+        t.push_str(&format!(" · {part}"));
+    }
+    t
+}
+
 pub fn commit_line(c: &Commit) -> String {
     let refs = if c.refs.is_empty() { String::new() } else { format!("  [{}]", c.refs) };
     format!("{}  {}  {}{refs}", c.short, c.date, c.subject)
@@ -402,6 +474,7 @@ impl GitScreen {
             worktrees: None,
             ops: HashMap::new(),
             conflicts: None,
+            hub: None,
             open: None,
             working: None,
             confirm: None,
@@ -472,7 +545,7 @@ impl GitScreen {
         }
         match self.focus {
             Focus::Repos => {
-                "Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · Esc"
+                "Enter: log · c: changes · b: branches · w: trees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · H: hubs"
             }
             Focus::Log => {
                 "Enter: diff · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · ←"
@@ -489,6 +562,7 @@ impl GitScreen {
             Focus::Conflicts => {
                 "↑↓ Enter: open · A: abort · C: continue · b: branches · c: changes · p/P: pull/push · w: worktrees · ←: back"
             }
+            Focus::Hubs => HUB_KEYS,
         }
     }
 
@@ -509,6 +583,7 @@ impl GitScreen {
             self.branches = None;
             self.worktrees = None;
             self.conflicts = None;
+            self.hub = None;
         }
         self.needs_log().map_or(Key::Stay, Key::Log)
     }
@@ -572,6 +647,7 @@ impl GitScreen {
             Focus::Branches => self.branches_key(key, shift, h),
             Focus::Worktrees => self.worktrees_key(key, shift, h),
             Focus::Conflicts => self.conflicts_key(key, shift, h),
+            Focus::Hubs => self.hubs_key(key, shift, h),
             _ => None,
         };
         if let Some(k) = own {
@@ -600,11 +676,12 @@ impl GitScreen {
                     Key::Stay
                 }
                 Focus::Log => self.open_changes(),
-                Focus::Changes | Focus::Branches | Focus::Worktrees | Focus::Conflicts => {
+                Focus::Changes | Focus::Branches | Focus::Worktrees | Focus::Conflicts | Focus::Hubs => {
                     self.focus = Focus::Repos;
                     Key::Stay
                 }
             },
+            (Focus::Repos, "h", true) => self.open_hubs(),
             (_, "r", false) => Key::Refresh,
             (_, "d", false) => top.map_or(Key::Stay, Key::Tree),
             (_, "t", false) => top.map_or(Key::Stay, Key::Tab),
@@ -1003,6 +1080,242 @@ impl GitScreen {
         Some(k)
     }
 
+    fn open_hubs(&mut self) -> Key {
+        let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        self.focus = Focus::Hubs;
+        self.hub = Some(HubView {
+            top: top.clone(),
+            hubs: vec![],
+            at: 0,
+            kind: Kind::Pulls,
+            items: HubItems::Reading,
+            selected: 0,
+            scroll: 0,
+        });
+        Key::Hubs(top)
+    }
+
+    fn hubs_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
+        let page = Self::page(h) as isize;
+        let top = self.current().map(|r| r.top.clone())?;
+        let busy = self.working.is_some();
+        let Some(v) = self.hub.as_mut() else {
+            self.focus = Focus::Repos;
+            return Some(Key::Stay);
+        };
+        let k = match (key, shift) {
+            ("escape" | "left" | "h", false) => {
+                self.focus = Focus::Repos;
+                Key::Stay
+            }
+            ("down" | "j", _) => {
+                v.move_by(1);
+                Key::Stay
+            }
+            ("up" | "k", _) => {
+                v.move_by(-1);
+                Key::Stay
+            }
+            ("pagedown", _) => {
+                v.move_by(page);
+                Key::Stay
+            }
+            ("pageup", _) => {
+                v.move_by(-page);
+                Key::Stay
+            }
+            ("home", _) => {
+                v.move_by(-1_000_000);
+                Key::Stay
+            }
+            ("end", _) => {
+                v.move_by(1_000_000);
+                Key::Stay
+            }
+            ("enter" | "o", false) => {
+                let url = v.item().map(|i| i.url.clone());
+                match (url, v.hub().cloned()) {
+                    (Some(u), Some(hub)) => match githubs::url_ok(&u, &hub) {
+                        Ok(()) => Key::HubOpen(u),
+                        Err(e) => {
+                            self.note = Some(e);
+                            Key::HubLog("hub, browser refused")
+                        }
+                    },
+                    _ => Key::Stay,
+                }
+            }
+            ("c", true) => {
+                if v.kind == Kind::Issues {
+                    self.note = Some("issues cannot be checked out".into());
+                    return Some(Key::Stay);
+                }
+                if busy {
+                    self.note = Some("still working".into());
+                    return Some(Key::Stay);
+                }
+                let dirty = matches!(self.status.get(&top), Some(Ok(s)) if s.dirty());
+                if dirty {
+                    self.note = Some("commit or stash your changes first".into());
+                    return Some(Key::HubLog("hub, checkout refused"));
+                }
+                if let (Some(hub), Some(item)) = (v.hub().cloned(), v.item()) {
+                    self.confirm = Some(Ask::Checkout(hub, item.number));
+                }
+                Key::Stay
+            }
+            ("n", false) => match (v.kind, v.hub()) {
+                (Kind::Issues, _) => {
+                    self.note = Some("new works on pull and merge requests".into());
+                    Key::Stay
+                }
+                (Kind::Pulls, Some(hub)) => Key::HubNew(top, hub.tool),
+                (Kind::Pulls, None) => Key::Stay,
+            },
+            ("i", false) => {
+                let Some(hub) = v.hub().cloned() else { return Some(Key::Stay) };
+                v.kind = if v.kind == Kind::Pulls { Kind::Issues } else { Kind::Pulls };
+                v.items = HubItems::Reading;
+                v.selected = 0;
+                v.scroll = 0;
+                Key::HubRead(top, hub, v.kind)
+            }
+            ("s", false) => {
+                if v.hubs.is_empty() && matches!(v.items, HubItems::Reading) {
+                    self.note = Some("still reading".into());
+                    return Some(Key::Stay);
+                }
+                if v.hubs.len() < 2 {
+                    self.note = Some("one hub remote".into());
+                    return Some(Key::Stay);
+                }
+                v.at = (v.at + 1) % v.hubs.len();
+                v.items = HubItems::Reading;
+                v.selected = 0;
+                v.scroll = 0;
+                match v.hub().cloned() {
+                    Some(hub) => Key::HubRead(top, hub, v.kind),
+                    None => Key::Stay,
+                }
+            }
+            ("r", false) => {
+                let hub = v.hub().cloned();
+                v.items = HubItems::Reading;
+                match hub {
+                    Some(hub) => Key::HubRead(top, hub, v.kind),
+                    None => Key::Hubs(top),
+                }
+            }
+            _ => Key::Stay,
+        };
+        Some(k)
+    }
+
+    pub fn set_hubs(
+        &mut self,
+        top: &Path,
+        hubs: Vec<Hub>,
+        at: usize,
+        kind: Kind,
+        r: Result<Vec<Item>, Fail>,
+    ) -> Option<String> {
+        let v = self.hub.as_mut().filter(|v| v.top == top && v.kind == kind)?;
+        if !v.hubs.is_empty() && v.at != at {
+            return None;
+        }
+        let empty = hubs.is_empty();
+        v.hubs = hubs;
+        v.at = at.min(v.hubs.len().saturating_sub(1));
+        let word = v.kind_word();
+        let line = match r {
+            Ok(_) if empty => {
+                v.items = HubItems::None;
+                "hub, no remote".to_string()
+            }
+            Ok(items) => {
+                let n = items.len();
+                v.selected = 0;
+                v.scroll = 0;
+                v.items = HubItems::List(items);
+                format!("hub, {word}, {n}")
+            }
+            Err(f) => {
+                let line = match &f {
+                    Fail::Missing(_) => "hub, tool missing",
+                    Fail::Login(_) => "hub, needs a login",
+                    Fail::Timeout(..) | Fail::Refused(_) => "hub, not read",
+                };
+                v.items = HubItems::Failed(f);
+                line.to_string()
+            }
+        };
+        Some(line)
+    }
+
+    pub fn hub_done(&mut self, top: &Path, r: Result<(), Fail>) -> &'static str {
+        self.working = None;
+        let here = self.current().is_some_and(|c| c.top == top);
+        match r {
+            Ok(()) => {
+                if here {
+                    self.note = Some("checked out".into());
+                }
+                "hub, checked out"
+            }
+            Err(f) => {
+                if here {
+                    self.note = Some(githubs::fail_line(&f, Kind::Pulls));
+                }
+                "hub, checkout refused"
+            }
+        }
+    }
+
+    pub fn hub_note(&mut self, r: Result<(), String>) -> &'static str {
+        match r {
+            Ok(()) => {
+                self.note = Some("opened in the browser".into());
+                "hub, opened in the browser"
+            }
+            Err(e) => {
+                self.note = Some(e);
+                "hub, browser refused"
+            }
+        }
+    }
+
+    pub fn hub_line(&self) -> Option<String> {
+        if self.focus != Focus::Hubs {
+            return None;
+        }
+        let v = self.hub.as_ref()?;
+        Some(match &v.items {
+            HubItems::Reading => format!("reading {}…", v.kind_word()),
+            HubItems::None => "no GitHub or GitLab remote: nothing to list".into(),
+            HubItems::List(l) if l.is_empty() => format!("no open {}", v.kind_word()),
+            HubItems::List(_) => return None,
+            HubItems::Failed(f) => githubs::fail_line(f, v.kind),
+        })
+    }
+
+    pub fn hub_banner(&self) -> String {
+        let Some(v) = self.hub.as_ref() else { return String::new() };
+        let Some(hub) = v.hub() else {
+            return match v.items {
+                HubItems::Reading => "reading the remotes…".into(),
+                _ => "no hub remote".into(),
+            };
+        };
+        let mut t = format!("{} · {}", hub.tool.hub(), v.kind_word());
+        if let HubItems::List(l) = &v.items {
+            t.push_str(&format!(" · {}", l.len()));
+        }
+        if v.hubs.len() > 1 {
+            t.push_str(&format!(" · {}/{} remotes", v.at + 1, v.hubs.len()));
+        }
+        t
+    }
+
     fn conflict_key(&mut self, key: &str, shift: bool, h: usize) -> Key {
         let Some(o) = self.open.as_mut() else { return Key::Stay };
         let top = o.top.clone();
@@ -1211,6 +1524,10 @@ impl GitScreen {
                 self.working = Some("aborting…".into());
                 Key::Abort(top, op)
             }
+            Ask::Checkout(hub, n) => {
+                self.working = Some("checking out…".into());
+                Key::HubCheckout(top, hub, n)
+            }
         }
     }
 
@@ -1222,6 +1539,14 @@ impl GitScreen {
             Ask::Rebase { name, current } => format!("rebase {current} onto {name}? y: rebase · other key: cancel"),
             Ask::Push { remote, branch, .. } => {
                 format!("push {branch} to {remote} and set it as upstream? y: push · other key: cancel")
+            }
+            Ask::Checkout(hub, n) => {
+                let what = match hub.tool {
+                    githubs::Tool::Gh => "pull request",
+                    githubs::Tool::Glab => "merge request",
+                };
+                let branch = githubs::checkout_branch(hub.tool, *n);
+                format!("check out {what} {n} into branch {branch}? y: check out · other key: cancel")
             }
             Ask::Abort(Op::Merge) => {
                 "abort the merge? edits in the files in conflict are lost · y: abort · other key: cancel".into()
@@ -1512,6 +1837,14 @@ impl GitScreen {
                 l.scroll = l.at + 1 - room;
             }
         }
+        if let Some(l) = self.hub.as_mut() {
+            let room = room.saturating_sub(1).max(1);
+            if l.selected < l.scroll {
+                l.scroll = l.selected;
+            } else if l.selected >= l.scroll + room {
+                l.scroll = l.selected + 1 - room;
+            }
+        }
         if let Some(c) = self.changes.as_mut() {
             let room = h.saturating_sub(LIST_TOP + 1).max(1);
             if c.at < c.scroll {
@@ -1583,7 +1916,8 @@ impl GitScreen {
             .or_else(|| self.confirm_line())
             .or_else(|| self.working.clone())
             .or_else(|| self.waiting_diff.clone())
-            .or_else(|| self.note.clone());
+            .or_else(|| self.note.clone())
+            .or_else(|| self.hub_line());
         if let Some(n) = note {
             text(&mut rows, 2, 2, &n, inner, g.normal, false);
         }
@@ -1648,6 +1982,14 @@ impl GitScreen {
                     let head = format!("{} · {} · conflicts", r.name, short(&r.top));
                     text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
                     self.draw_conflicts(&mut rows, (x, y0, width, h), g);
+                }
+                return rows;
+            }
+            if self.focus == Focus::Hubs {
+                if let Some(r) = self.current() {
+                    let head = format!("{} · {} · hubs", r.name, short(&r.top));
+                    text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
+                    self.draw_hubs(&mut rows, (x, y0, width, h), g);
                 }
                 return rows;
             }
@@ -1795,6 +2137,33 @@ impl GitScreen {
                 y,
                 x + 1,
                 &format!("  U {f}"),
+                width.saturating_sub(1),
+                if sel { g.strong } else { g.normal },
+                sel,
+            );
+        }
+    }
+
+    fn draw_hubs(&self, rows: &mut [Vec<Cell>], area: (usize, usize, usize, usize), g: Greys) {
+        let (x, y0, width, h) = area;
+        let Some(v) = self.hub.as_ref() else { return };
+        let mut put_text = |y: usize, x: usize, t: &str, w: usize, fg, bold| {
+            if let Some(row) = rows.get_mut(y) {
+                put(row, x, &fit(t, w), fg, g.bg, bold);
+            }
+        };
+        put_text(y0, x, &self.hub_banner(), width, g.dim, true);
+        let room = h.saturating_sub(y0 + 1);
+        for (i, it) in v.list().iter().enumerate().skip(v.scroll).take(room) {
+            let y = y0 + 1 + i - v.scroll;
+            let sel = i == v.selected;
+            if sel {
+                put_text(y, x.saturating_sub(1), "›", 1, g.normal, false);
+            }
+            put_text(
+                y,
+                x + 1,
+                &item_line(it, v.kind),
                 width.saturating_sub(1),
                 if sel { g.strong } else { g.normal },
                 sel,
@@ -2007,13 +2376,13 @@ pub(crate) mod tests {
                     "Enter: log",
                     "c: changes",
                     "b: branches",
-                    "w: worktrees",
+                    "w: trees",
                     "d: tree",
                     "f: fetch",
                     "p/P: pull/push",
                     "x: merge",
                     "t: tab",
-                    "Esc",
+                    "H: hubs",
                 ],
             ),
             (
@@ -2728,6 +3097,410 @@ pub(crate) mod tests {
         v.key("x", false, 120, 14);
         v.set_unmerged(Path::new("/home/p/src/api"), Ok(vec!["src/config.rs".into(), "src/retry.rs".into()]));
         v
+    }
+
+    fn pull(number: u64, title: &str, author: &str, branch: &str, draft: bool) -> Item {
+        Item {
+            number,
+            title: title.into(),
+            author: author.into(),
+            branch: branch.into(),
+            draft,
+            updated: "2026-12-22T10:00:00Z".into(),
+            url: format!("https://github.com/example/api/pull/{number}"),
+        }
+    }
+
+    fn gh() -> Hub {
+        Hub { tool: githubs::Tool::Gh, host: "github.com".into(), path: "example/api".into() }
+    }
+
+    fn gl() -> Hub {
+        Hub { tool: githubs::Tool::Glab, host: "gitlab.com".into(), path: "grp/sub/api".into() }
+    }
+
+    pub fn hubs_sample() -> GitScreen {
+        let mut v = sample();
+        v.key("H", true, 120, 14);
+        v.key("h", true, 120, 14);
+        v.set_hubs(
+            Path::new("/home/p/src/api"),
+            vec![gh()],
+            0,
+            Kind::Pulls,
+            Ok(vec![
+                pull(12, "Retry per host", "kim", "task-7", false),
+                pull(9, "Rework the reader", "ana", "reader", true),
+                pull(4, "Fix the header parse", "bo", "header", false),
+            ]),
+        );
+        v
+    }
+
+    fn two_hubs() -> GitScreen {
+        let mut v = hubs_sample();
+        v.set_hubs(
+            Path::new("/home/p/src/api"),
+            vec![gh(), gl()],
+            0,
+            Kind::Pulls,
+            Ok(vec![pull(12, "Retry per host", "kim", "task-7", false), pull(9, "Rework", "ana", "reader", true)]),
+        );
+        v
+    }
+
+    fn hub_line_of(v: &GitScreen) -> String {
+        text_of(&v.draw(120, 14, greys()), 2)
+    }
+
+    #[test]
+    fn h_opens_the_hubs_column_from_the_list_only_and_the_repos_line_names_it() {
+        let mut v = sample();
+        assert_eq!(v.key("h", true, 120, 14), Key::Hubs(api()));
+        assert_eq!(v.focus, Focus::Hubs);
+        assert!(v.hub.is_some());
+        assert_eq!(v.key("h", false, 120, 14), Key::Stay);
+        assert_eq!(v.focus, Focus::Repos);
+        let mut v = sample();
+        v.focus = Focus::Log;
+        assert_eq!(v.key("h", true, 120, 14), Key::Stay);
+        assert_eq!(v.focus, Focus::Log);
+        let mut v = sample();
+        assert_eq!(
+            v.keys_line(),
+            "Enter: log · c: changes · b: branches · w: trees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · H: hubs"
+        );
+        v.key("h", true, 120, 14);
+        assert_eq!(v.keys_line(), HUB_KEYS);
+        v.key("escape", false, 120, 14);
+        assert_eq!(v.focus, Focus::Repos);
+        v.key("h", true, 120, 14);
+        v.key("left", false, 120, 14);
+        assert_eq!(v.focus, Focus::Repos);
+    }
+
+    #[test]
+    fn the_hubs_line_fits_and_names_every_key() {
+        let line = HUB_KEYS;
+        assert!(line.chars().count() <= 116, "{}", line.chars().count());
+        for k in [
+            "↑↓",
+            "Enter: browser",
+            "C: checkout",
+            "n: new in a tab",
+            "i: pulls/issues",
+            "s: next remote",
+            "r: read again",
+            "←: back",
+        ] {
+            assert!(line.contains(k), "{k}");
+        }
+        assert!(!line.contains("p/P") && !line.contains("w:"));
+    }
+
+    #[test]
+    fn the_arrows_page_keys_home_and_end_move_the_row() {
+        let mut v = hubs_sample();
+        let at = |v: &GitScreen| v.hub.as_ref().unwrap().selected;
+        assert_eq!(at(&v), 0);
+        v.key("down", false, 120, 14);
+        assert_eq!(at(&v), 1);
+        v.key("j", false, 120, 14);
+        v.key("j", false, 120, 14);
+        assert_eq!(at(&v), 2);
+        v.key("k", false, 120, 14);
+        assert_eq!(at(&v), 1);
+        v.key("up", false, 120, 14);
+        v.key("up", false, 120, 14);
+        assert_eq!(at(&v), 0);
+        v.key("end", false, 120, 14);
+        assert_eq!(at(&v), 2);
+        v.key("home", false, 120, 14);
+        assert_eq!(at(&v), 0);
+        v.key("pagedown", false, 120, 14);
+        assert_eq!(at(&v), 2);
+        v.key("pageup", false, 120, 14);
+        assert_eq!(at(&v), 0);
+    }
+
+    #[test]
+    fn enter_and_o_open_the_url_and_a_file_url_is_refused() {
+        let mut v = hubs_sample();
+        let url = "https://github.com/example/api/pull/12".to_string();
+        assert_eq!(v.key("enter", false, 120, 14), Key::HubOpen(url.clone()));
+        assert_eq!(v.key("o", false, 120, 14), Key::HubOpen(url));
+        v.key("down", false, 120, 14);
+        assert_eq!(v.key("enter", false, 120, 14), Key::HubOpen("https://github.com/example/api/pull/9".into()));
+        if let Some(HubItems::List(l)) = v.hub.as_mut().map(|h| &mut h.items) {
+            l[1].url = "file:///etc/passwd".into();
+        }
+        assert_eq!(v.key("enter", false, 120, 14), Key::HubLog("hub, browser refused"));
+        assert_eq!(v.note.as_deref(), Some("not opened"));
+        if let Some(HubItems::List(l)) = v.hub.as_mut().map(|h| &mut h.items) {
+            l[1].url = "https://example.invalid/example/api/pull/9".into();
+        }
+        assert_eq!(v.key("enter", false, 120, 14), Key::HubLog("hub, browser refused"));
+        assert_eq!(v.note.as_deref(), Some("the link is not on this hub"));
+        assert_eq!(v.hub_note(Ok(())), "hub, opened in the browser");
+        assert_eq!(v.note.as_deref(), Some("opened in the browser"));
+        assert_eq!(v.hub_note(Err("not opened (control characters in it)".into())), "hub, browser refused");
+        assert_eq!(v.note.as_deref(), Some("not opened (control characters in it)"));
+    }
+
+    #[test]
+    fn shift_c_asks_and_y_checks_out_while_any_other_key_cancels() {
+        let mut v = hubs_sample();
+        v.status.insert(api(), Ok(Status { branch: "main".into(), ..Status::default() }));
+        v.key("down", false, 120, 14);
+        assert_eq!(v.key("c", true, 120, 14), Key::Stay);
+        assert_eq!(v.confirm, Some(Ask::Checkout(gh(), 9)));
+        assert_eq!(
+            v.confirm_line().as_deref(),
+            Some("check out pull request 9 into branch hub-pr-9? y: check out · other key: cancel")
+        );
+        assert!(
+            hub_line_of(&v).contains("check out pull request 9 into branch hub-pr-9? y: check out · other key: cancel")
+        );
+        assert_eq!(v.key("y", false, 120, 14), Key::HubCheckout(api(), gh(), 9));
+        assert_eq!(v.working.as_deref(), Some("checking out…"));
+        assert!(hub_line_of(&v).contains("checking out…"));
+        v.working = None;
+        for other in ["n", "escape", "x", "enter"] {
+            v.key("c", true, 120, 14);
+            assert_eq!(v.key(other, false, 120, 14), Key::Stay, "{other}");
+            assert!(v.confirm.is_none(), "{other}");
+            assert_eq!(v.focus, Focus::Hubs);
+        }
+    }
+
+    #[test]
+    fn a_glab_checkout_names_the_merge_request_and_its_branch() {
+        let mut v = two_hubs();
+        v.status.insert(api(), Ok(Status::default()));
+        v.key("s", false, 120, 14);
+        v.set_hubs(&api(), vec![gh(), gl()], 1, Kind::Pulls, Ok(vec![pull(5, "Mr", "ana", "x", false)]));
+        v.key("c", true, 120, 14);
+        assert_eq!(
+            v.confirm_line().as_deref(),
+            Some("check out merge request 5 into branch hub-mr-5? y: check out · other key: cancel")
+        );
+    }
+
+    #[test]
+    fn a_dirty_repository_refuses_the_checkout_before_asking() {
+        let mut v = hubs_sample();
+        assert!(v.status.get(&api()).is_some_and(|s| matches!(s, Ok(s) if s.dirty())));
+        assert_eq!(v.key("c", true, 120, 14), Key::HubLog("hub, checkout refused"));
+        assert!(v.confirm.is_none());
+        assert_eq!(v.note.as_deref(), Some("commit or stash your changes first"));
+        for (changed, unmerged, untracked) in [(1, 0, 0), (0, 1, 0), (0, 0, 2)] {
+            let mut v = hubs_sample();
+            v.status.insert(api(), Ok(Status { changed, unmerged, untracked, ..Status::default() }));
+            assert_eq!(
+                v.key("c", true, 120, 14),
+                Key::HubLog("hub, checkout refused"),
+                "{changed}{unmerged}{untracked}"
+            );
+            assert!(v.confirm.is_none());
+        }
+        v.status.insert(api(), Ok(Status::default()));
+        assert_eq!(v.key("c", true, 120, 14), Key::Stay);
+        assert!(v.confirm.is_some());
+    }
+
+    #[test]
+    fn a_failure_is_worded_with_the_kind_at_checkout_time() {
+        let mut v = hubs_sample();
+        v.hub.as_mut().unwrap().kind = Kind::Issues;
+        assert_eq!(v.hub_done(&api(), Err(Fail::Missing(githubs::Tool::Glab))), "hub, checkout refused");
+        assert_eq!(v.note.as_deref(), Some("`glab` is not installed: GitLab merge requests are not shown"));
+    }
+
+    #[test]
+    fn s_while_the_first_read_runs_says_still_reading() {
+        let mut v = sample();
+        v.key("h", true, 120, 14);
+        assert_eq!(v.key("s", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("still reading"));
+        let mut v = hubs_sample();
+        v.key("s", false, 120, 14);
+        assert_eq!(v.note.as_deref(), Some("one hub remote"));
+    }
+
+    #[test]
+    fn checkout_ends_with_a_note_or_the_tools_line() {
+        let mut v = hubs_sample();
+        v.working = Some("checking out…".into());
+        assert_eq!(v.hub_done(&api(), Ok(())), "hub, checked out");
+        assert!(v.working.is_none());
+        assert_eq!(v.note.as_deref(), Some("checked out"));
+        assert_eq!(
+            v.hub_done(&api(), Err(Fail::Refused("error: Your local changes would be overwritten".into()))),
+            "hub, checkout refused"
+        );
+        assert_eq!(v.note.as_deref(), Some("error: Your local changes would be overwritten"));
+        assert_eq!(v.hub_done(&api(), Err(Fail::Login(githubs::Tool::Gh))), "hub, checkout refused");
+        assert_eq!(v.note.as_deref(), Some("`gh` needs a login: run `gh auth login` in a tab"));
+    }
+
+    #[test]
+    fn checkout_and_new_refuse_on_issues_and_the_issues_toggle_reads_again() {
+        let mut v = hubs_sample();
+        assert_eq!(v.key("i", false, 120, 14), Key::HubRead(api(), gh(), Kind::Issues));
+        assert_eq!(v.hub.as_ref().unwrap().kind, Kind::Issues);
+        assert!(hub_line_of(&v).contains("reading issues…"));
+        let issue = pull(3, "Slow start", "ana", "", false);
+        assert_eq!(v.set_hubs(&api(), vec![gh()], 0, Kind::Issues, Ok(vec![issue])).as_deref(), Some("hub, issues, 1"));
+        assert_eq!(v.key("c", true, 120, 14), Key::Stay);
+        assert!(v.confirm.is_none());
+        assert_eq!(v.note.as_deref(), Some("issues cannot be checked out"));
+        assert_eq!(v.key("n", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("new works on pull and merge requests"));
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 4).contains("GitHub · issues · 1"), "{}", text_of(&rows, 4));
+        assert!(
+            text_of(&rows, 5).contains("#3 Slow start · ana") && !text_of(&rows, 5).contains("task"),
+            "{}",
+            text_of(&rows, 5)
+        );
+        assert_eq!(v.key("i", false, 120, 14), Key::HubRead(api(), gh(), Kind::Pulls));
+    }
+
+    #[test]
+    fn n_makes_a_pull_or_merge_request_in_a_tab() {
+        let mut v = hubs_sample();
+        assert_eq!(v.key("n", false, 120, 14), Key::HubNew(api(), githubs::Tool::Gh));
+        let mut v = two_hubs();
+        v.key("s", false, 120, 14);
+        assert_eq!(v.key("n", false, 120, 14), Key::HubNew(api(), githubs::Tool::Glab));
+    }
+
+    #[test]
+    fn s_wraps_over_the_hub_remotes_and_is_a_note_with_one() {
+        let mut v = hubs_sample();
+        assert_eq!(v.key("s", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("one hub remote"));
+        let mut v = two_hubs();
+        assert_eq!(v.key("s", false, 120, 14), Key::HubRead(api(), gl(), Kind::Pulls));
+        assert_eq!(v.hub.as_ref().unwrap().at, 1);
+        assert!(hub_line_of(&v).contains("reading merge requests…"));
+        assert_eq!(v.key("s", false, 120, 14), Key::HubRead(api(), gh(), Kind::Pulls));
+        assert_eq!(v.hub.as_ref().unwrap().at, 0);
+    }
+
+    #[test]
+    fn r_reads_again_and_the_selection_is_row_zero() {
+        let mut v = hubs_sample();
+        v.key("down", false, 120, 14);
+        assert_eq!(v.key("r", false, 120, 14), Key::HubRead(api(), gh(), Kind::Pulls));
+        assert!(matches!(v.hub.as_ref().unwrap().items, HubItems::Reading));
+        let items = vec![pull(30, "New", "kim", "n", false), pull(9, "Rework the reader", "ana", "reader", true)];
+        assert_eq!(v.set_hubs(&api(), vec![gh()], 0, Kind::Pulls, Ok(items)).as_deref(), Some("hub, pull requests, 2"));
+        assert_eq!(v.hub.as_ref().unwrap().selected, 0);
+        assert_eq!(v.set_hubs(&api(), vec![gh()], 0, Kind::Issues, Ok(vec![])), None);
+        let mut closed = sample();
+        assert_eq!(closed.set_hubs(&api(), vec![gh()], 0, Kind::Pulls, Ok(vec![])), None);
+    }
+
+    #[test]
+    fn other_keys_do_nothing_in_the_hubs_column() {
+        for (k, shift) in [
+            ("p", false),
+            ("p", true),
+            ("b", false),
+            ("w", false),
+            ("x", false),
+            ("t", false),
+            ("f", false),
+            ("d", false),
+            ("tab", false),
+            ("c", false),
+        ] {
+            let mut v = hubs_sample();
+            assert_eq!(v.key(k, shift, 120, 14), Key::Stay, "{k}");
+            assert_eq!(v.focus, Focus::Hubs, "{k}");
+        }
+    }
+
+    #[test]
+    fn every_reserved_line_text_is_shown_and_the_column_stays() {
+        let mut v = sample();
+        v.key("h", true, 120, 14);
+        assert!(hub_line_of(&v).contains("reading pull requests…"));
+        assert_eq!(v.set_hubs(&api(), vec![], 0, Kind::Pulls, Ok(vec![])).as_deref(), Some("hub, no remote"));
+        assert!(hub_line_of(&v).contains("no GitHub or GitLab remote: nothing to list"));
+        assert!(text_of(&v.draw(120, 14, greys()), 4).contains("no hub remote"));
+        let mut v = hubs_sample();
+        let cases = [
+            (
+                Fail::Missing(githubs::Tool::Gh),
+                "`gh` is not installed: GitHub pull requests are not shown",
+                "hub, tool missing",
+            ),
+            (Fail::Login(githubs::Tool::Gh), "`gh` needs a login: run `gh auth login` in a tab", "hub, needs a login"),
+            (Fail::Timeout(githubs::Tool::Gh, 20), "gh did not answer in 20 s", "hub, not read"),
+            (Fail::Refused("HTTP 500".into()), "HTTP 500", "hub, not read"),
+        ];
+        for (f, text, log) in cases {
+            assert_eq!(v.set_hubs(&api(), vec![gh()], 0, Kind::Pulls, Err(f)).as_deref(), Some(log));
+            assert!(hub_line_of(&v).contains(text), "{} in {}", text, hub_line_of(&v));
+            assert_eq!(v.focus, Focus::Hubs);
+            assert_eq!(v.key("down", false, 120, 14), Key::Stay);
+        }
+        v.set_hubs(&api(), vec![gh()], 0, Kind::Pulls, Ok(vec![]));
+        assert!(hub_line_of(&v).contains("no open pull requests"));
+        let mut v = two_hubs();
+        v.key("s", false, 120, 14);
+        v.set_hubs(&api(), vec![gh(), gl()], 1, Kind::Pulls, Ok(vec![]));
+        assert!(hub_line_of(&v).contains("no open merge requests"));
+        assert!(text_of(&v.draw(120, 14, greys()), 4).contains("GitLab · merge requests · 0 · 2/2 remotes"));
+    }
+
+    #[test]
+    fn a_note_wins_over_the_state_line_and_a_new_repository_clears_the_column() {
+        let mut v = hubs_sample();
+        v.note = Some("opened in the browser".into());
+        assert!(hub_line_of(&v).contains("opened in the browser"));
+        v.focus = Focus::Repos;
+        v.key("j", false, 120, 14);
+        assert!(v.hub.is_none());
+        let mut v = hubs_sample();
+        v.focus = Focus::Repos;
+        assert!(!hub_line_of(&v).contains("reading"));
+    }
+
+    #[test]
+    fn the_hubs_column_draws_rows_with_the_draft_mark_and_stays_grey_at_every_width() {
+        let g = greys();
+        let v = hubs_sample();
+        let rows = v.draw(120, 14, g);
+        assert!(text_of(&rows, 3).contains("api · ") && text_of(&rows, 3).contains("· hubs"), "{}", text_of(&rows, 3));
+        assert!(text_of(&rows, 4).contains("GitHub · pull requests · 3"), "{}", text_of(&rows, 4));
+        assert!(text_of(&rows, 5).contains("#12 Retry per host · kim · task-7"), "{}", text_of(&rows, 5));
+        assert!(text_of(&rows, 6).contains("#9 draft · Rework the reader · ana · reader"), "{}", text_of(&rows, 6));
+        assert!(text_of(&rows, 5).contains("›") && !text_of(&rows, 6).contains("›"));
+        assert!(text_of(&rows, 1).contains("Enter: browser · C: checkout"));
+        for w in [40, 60, 72, 100, 120, 200] {
+            let rows = hubs_sample().draw(w, 14, g);
+            all_greys(&rows, g);
+            assert!(rows.iter().all(|r| r.len() == w));
+        }
+        let narrow = hubs_sample().draw(60, 14, g);
+        assert!(text_of(&narrow, 4).contains("GitHub · pull requests · 3"), "{}", text_of(&narrow, 4));
+        let mut c = hubs_sample();
+        c.key("c", true, 120, 14);
+        all_greys(&c.draw(120, 14, g), g);
+    }
+
+    #[test]
+    fn the_selected_row_scrolls_into_view() {
+        let mut v = hubs_sample();
+        let items: Vec<Item> = (1..=20).map(|n| pull(n, &format!("Title {n}"), "kim", "b", false)).collect();
+        v.set_hubs(&api(), vec![gh()], 0, Kind::Pulls, Ok(items));
+        v.key("end", false, 120, 8);
+        let rows = v.draw(120, 8, greys());
+        let all: String = (0..8).map(|y| text_of(&rows, y)).collect();
+        assert!(all.contains("#20 Title 20") && !all.contains("#1 Title 1 "), "{all}");
     }
 
     fn api() -> PathBuf {

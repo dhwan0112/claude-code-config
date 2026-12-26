@@ -1,5 +1,21 @@
 # Changelog
 
+## After 0.12.3, on `main`, not released: the Git screen's G4
+
+Protocol 32 as 0.12.3. Not in the 0.12.3 candidate (`dfe581e`), which was cut from `main` `2bde57b` before G4 was
+merged.
+
+**New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
+- `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
+  your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
+  its issues, `s` to the next hub remote, `r` reads again. Nothing is read until one of these keys is pressed. Enter
+  opens the item in the browser (only a link on that hub). `C` checks a pull or merge request out into `hub-pr-N` or
+  `hub-mr-N` after `y`, never forced and not while the repository has changes. `n` opens a tab running `gh pr create`
+  or `glab mr create`. haetty never reads gh's or glab's configuration or login and runs no `auth` command; a missing
+  tool or login is a line on the screen.
+- github.com and gitlab.com are known; other hosts are named in the new file-only settings **`git-github-hosts`** and
+  **`git-gitlab-hosts`** (comma-separated). The repositories' keys line now names `H: hubs`. No protocol change.
+
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and

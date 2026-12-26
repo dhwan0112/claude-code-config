@@ -118,6 +118,8 @@ pub struct Config {
     pub machine_name: String,
     pub mcp_task_repos: Vec<String>,
     pub git_repos: Vec<String>,
+    pub git_github_hosts: Vec<String>,
+    pub git_gitlab_hosts: Vec<String>,
     pub mcp_task_at_once: bool,
     pub notifications: bool,
     pub theme: String,
@@ -186,6 +188,8 @@ impl Default for Config {
             machine_name: String::new(),
             mcp_task_repos: vec![],
             git_repos: vec![],
+            git_github_hosts: vec![],
+            git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: theme::DEFAULT_THEME.to_string(),
@@ -1000,6 +1004,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "git-github-hosts",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen's hubs column knows github.com only"),
+        doc: "more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only)",
+        line: "More GitHub hosts for the Git screen's hubs.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "git-gitlab-hosts",
+        kind: Kind::Text { empty_ok: true },
+        default: "",
+        default_note: Some("empty: the Git screen's hubs column knows gitlab.com only"),
+        doc: "more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only)",
+        line: "More GitLab hosts for the Git screen's hubs.",
+        group: Group::Advanced,
+        when: When::Live,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "git-repos",
         kind: Kind::Text { empty_ok: true },
         default: "",
@@ -1343,6 +1371,10 @@ impl Setting {
     }
 }
 
+fn host_list(text: String) -> Vec<String> {
+    text.split(',').map(|h| h.trim().to_lowercase()).filter(|h| !h.is_empty()).collect()
+}
+
 pub fn system_name() -> String {
     #[cfg(unix)]
     let raw = {
@@ -1668,6 +1700,8 @@ impl Config {
             "git-repos" => {
                 self.git_repos = text().split(',').map(str::trim).filter(|r| !r.is_empty()).map(String::from).collect()
             }
+            "git-github-hosts" => self.git_github_hosts = host_list(text()),
+            "git-gitlab-hosts" => self.git_gitlab_hosts = host_list(text()),
             "mcp-task-start" => self.mcp_task_at_once = text() == "at-once",
             "profile-order" => {
                 self.profile_order =
@@ -1787,6 +1821,8 @@ impl Config {
             "machine-name" => self.machine_name.clone(),
             "mcp-task-repos" => self.mcp_task_repos.join(", "),
             "git-repos" => self.git_repos.join(", "),
+            "git-github-hosts" => self.git_github_hosts.join(", "),
+            "git-gitlab-hosts" => self.git_gitlab_hosts.join(", "),
             "profile-order" => self.profile_order.join(", "),
             "mcp-task-start" => (if self.mcp_task_at_once { "at-once" } else { "held" }).into(),
             k if theme::KEYS.contains(&k) && k != "palette" => {
@@ -2410,6 +2446,8 @@ mod tests {
             machine_name: String::new(),
             mcp_task_repos: vec![],
             git_repos: vec![],
+            git_github_hosts: vec![],
+            git_gitlab_hosts: vec![],
             mcp_task_at_once: false,
             notifications: true,
             theme: "IBM 5153 CGA".into(),
@@ -2637,6 +2675,8 @@ mod tests {
                         | "new-tab-program"
                         | "mcp-task-repos"
                         | "git-repos"
+                        | "git-github-hosts"
+                        | "git-gitlab-hosts"
                 )
             })
             .filter(|k| !k.starts_with("ssh-host.") && !k.starts_with("profile"))

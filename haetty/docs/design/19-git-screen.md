@@ -17,6 +17,15 @@ are not started; G3's open questions are waiting item 32.
 upstream) in a tab; merge and rebase run by the screen, a conflict leaving the operation open; the conflict view with
 ours and theirs side by side, a choice per conflict, `A` to abort, free editing in a tab's editor.
 
+**G4 built** (2026-12-25, stage G4, [record](../history/2026-12-25-g4.md)): the person's approval of waiting item 33
+(a) and (b) (of the earlier, closed design-20 item 33 in
+[the design-20 decisions](../history/2026-12-24-design20-decisions.md): a different question): option (a) of §19.3, the
+installed `gh` and `glab` and never an API from haetty; open items only, the newest 30, drafts marked; issues in the
+same column on `i`; hosts other than github.com and gitlab.com named in the file-only settings `git-github-hosts` and
+`git-gitlab-hosts` (gh's and glab's own host files are never read); checkout on a thread after `y`, never forced, into a
+branch `hub-pr-N` or `hub-mr-N`; the list read on `H`, `i`, `s` and `r` only; no detail pane, so no `view`; create only
+pull and merge requests, in a tab. The Git screen's keys line names `H: hubs`.
+
 **Before that, not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
 시스템도 탑재되면 좋겠어", "한번에 여러 깃 관리 가능하게", "내말은 깃허브, 깃랩", "여러 저장소, 여러 헙" (a git manager like
 Sublime Merge inside haetty; several repositories at once; GitHub and GitLab; many repositories, many hubs).

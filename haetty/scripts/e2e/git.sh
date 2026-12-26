@@ -25,10 +25,48 @@ echo a3 >> $R/alpha/a.txt; g $R/alpha commit -qam "alpha 3"
 echo dirty >> $R/alpha/a.txt; echo new > $R/alpha/new.txt
 for i in 1 2 3 4; do echo "b$i" > $R/beta/b.txt; g $R/beta add .; g $R/beta commit -qm "beta $i"; done
 FH=$(stat -c %Y.%s $R/alpha/.git/FETCH_HEAD)
-printf 'git-repos = %s, %s, %s, %s\n' $R/beta $R/gamma $R/alpha-wt $W/plain > $W/cfg/config
+printf 'git-repos = %s, %s, %s, %s\ngit-github-hosts = ghe.example.invalid\n' $R/beta $R/gamma $R/alpha-wt $W/plain > $W/cfg/config
 echo 'font-family = IBM Plex Mono' >> $W/cfg/config
 printf '#!/bin/sh\npwd -P >> %s/pwd.log\nexec sleep 600\n' $W > $W/bin/fsh; chmod +x $W/bin/fsh
 export SHELL=$W/bin/fsh
+for v in $(env | grep -oE '^[A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*='); do unset "${v%=}"; done
+mkdir -p $W/fakebin
+printf '#!/bin/sh\n' > $W/fakebin/gh
+cat >> $W/fakebin/gh <<'EOF'
+L=${0%/*}/../hub.log
+echo "$1 $2 $(env | grep -c '^GH_HOST=')" >> "${0%/*}/../hubenv.log"
+echo "CALL gh $* @ $(pwd -P) @ $GH_PROMPT_DISABLED $NO_COLOR $GIT_TERMINAL_PROMPT @ $(env | grep -c TOKEN)" >> "$L"
+case "$1 $2" in
+"pr list") echo '[{"number":7,"title":"Add the hub column","author":{"login":"ann"},"headRefName":"feat-seven","isDraft":false,"updatedAt":"2026-01-02T03:04:05Z","url":"https://github.com/example-org/example-repo/pull/7"},{"number":8,"title":"Draft work","author":{"login":"bob"},"headRefName":"feat-eight","isDraft":true,"updatedAt":"2026-01-03T03:04:05Z","url":"https://github.com/example-org/example-repo/pull/8"}]'; exit 0 ;;
+"issue list") echo 'To get started with GitHub CLI, please run:  gh auth login' >&2; exit 4 ;;
+"pr checkout") case "$3" in
+7) [ "$4 $5" = "--branch hub-pr-7" ] || exit 97; git switch -q -c "$5"; exit $? ;;
+8) echo 'From https://example.invalid/o/r' >&2; echo "fatal: a branch named 'x' already exists" >&2; exit 1 ;;
+*) exit 98 ;;
+esac ;;
+"pr create") exit 0 ;;
+*) exit 99 ;;
+esac
+EOF
+printf '#!/bin/sh\n' > $W/fakebin/glab
+cat >> $W/fakebin/glab <<'EOF'
+L=${0%/*}/../hub.log
+echo "$1 $2 $(env | grep -c '^GH_HOST=')" >> "${0%/*}/../hubenv.log"
+echo "CALL glab $* @ $(pwd -P) @ $GH_PROMPT_DISABLED $NO_COLOR $GIT_TERMINAL_PROMPT @ $(env | grep -c TOKEN)" >> "$L"
+case "$1 $2" in
+"mr list") echo '[{"iid":3,"title":"Glab merge request","author":{"username":"cy"},"source_branch":"feat-glab","draft":false,"updated_at":"2026-02-03T00:00:00Z","web_url":"https://gitlab.com/grp/sub/proj/-/merge_requests/3"}]'; exit 0 ;;
+"issue list") echo '[]'; exit 0 ;;
+"mr create") exit 0 ;;
+*) exit 99 ;;
+esac
+EOF
+printf '#!/bin/sh\n' > $W/opener.sh
+cat >> $W/opener.sh <<'EOF'
+for a in "$@"; do u=$a; done
+printf '%s\n' "$u" >> "${0%/*}/opened.log"
+EOF
+chmod 755 $W/fakebin/gh $W/fakebin/glab $W/opener.sh
+export PATH=$W/fakebin:$PATH HAETTY_LINK_OPENER=$W/opener.sh GH_HOST=ghe.wrong.invalid
 
 cd $R/alpha || exit 2
 setsid $BIN --cols 130 --rows 30 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
@@ -266,6 +304,120 @@ waitlog "git screen: aborted" $((AB+1)) && ok "A, y: aborted" || bad "aborted" "
 [ ! -d $R/alpha/.git/rebase-merge ] && [ ! -d $R/alpha/.git/rebase-apply ] && [ "$(g $R/alpha rev-parse HEAD)" = "$RH" ] && [ "$(g $R/alpha branch --show-current)" = g3-rb ] && [ "$(cat $R/alpha/r.txt)" = ours ] && ok "no rebase in progress, g3-rb and its file as before" || bad "abort state" "$(g $R/alpha status --short | head -5)"
 closescreen && ok "Esc, Esc: the screen closed" || bad "g3 close 2" "$(grep "git screen:" $W/gui.log | tail -2)"
 grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|g3-|origin|[cxr]\.txt|'"$R" && bad "log 5" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|side|other|g3-|origin|[cxr]\.txt' | head -2)" || ok "the pull, push, merge, rebase and conflict lines name no repository, branch, remote, folder or file"
+
+g $R/alpha remote add hub https://github.com/example-org/example-repo.git
+g $R/beta remote add ghe https://ghe.example.invalid/team/proj.git
+g $R/beta remote add gl git@gitlab.com:grp/sub/proj.git
+OS=$(g $R/origin.git for-each-ref)
+HU=https://github.com/example-org/example-repo
+HLOG=$W/hub.log
+[ ! -e $HLOG ] && ok "before the hubs column is opened no fake gh or glab ran" || bad "hub early" "$(cat $HLOG)"
+
+echo x >> $R/alpha/a.txt
+reopen && ok "opened for the hubs" || bad "g4 reopen 1" "$(grep "git screen:" $W/gui.log | tail -3)"
+HP=$(count "git screen: hub, pull requests, 2")
+key shift+h
+waitlog "git screen: hub, pull requests, 2" $((HP+1)) && ok "H on alpha: its pull requests listed, two of them" || bad "hub pulls" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL gh pr list -R github.com/example-org/example-repo --state open --limit 30 --json number,title,author,headRefName,isDraft,updatedAt,url @ $R/alpha @ 1 1 0 @ 0" $HLOG && ok "gh ran with the exact list arguments in alpha, prompts off, colour off, no token variable" || bad "hub argv" "$(cat $HLOG)"
+shot g4-e2e-1-pulls
+
+HN=$(count "git screen: hub, needs a login")
+key i
+waitlog "git screen: hub, needs a login" $((HN+1)) && ok "i: the issues list answered with exit 4, shown as a login need" || bad "hub login" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL gh issue list -R github.com/example-org/example-repo --state open --limit 30 --json number,title,author,updatedAt,url @ $R/alpha @ 1 1 0 @ 0" $HLOG && ok "gh issue list ran with the exact arguments" || bad "hub issues argv" "$(cat $HLOG)"
+[ "$(grep -c ' auth' $HLOG)" = 0 ] && ok "no auth argument was ever run" || bad "auth argv" "$(grep ' auth' $HLOG)"
+shot g4-e2e-2-login
+
+HP=$(count "git screen: hub, pull requests, 2")
+key i
+waitlog "git screen: hub, pull requests, 2" $((HP+1)) && ok "i again: back to the pull requests" || bad "hub back" "$(grep "git screen:" $W/gui.log | tail -3)"
+HO=$(count "git screen: hub, opened in the browser")
+key Return
+waitlog "git screen: hub, opened in the browser" $((HO+1)) && ok "Enter on the first row: opened in the browser" || bad "hub open" "$(grep "git screen:" $W/gui.log | tail -3)"
+until_eq "tail -1 $W/opened.log 2>/dev/null" "echo $HU/pull/7" && ok "the opener got the first pull request's https URL" || bad "opened url" "$(cat $W/opened.log 2>/dev/null)"
+
+CR=$(count "git screen: hub, checkout refused")
+key shift+c
+waitlog "git screen: hub, checkout refused" $((CR+1)) && ok "C on a repository with changes: refused before asking" || bad "hub dirty" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ "$(grep -c 'pr checkout' $HLOG)" = 0 ] && ok "the refused checkout ran no gh pr checkout" || bad "hub dirty run" "$(grep checkout $HLOG)"
+shot g4-e2e-3a-checkout-dirty
+g $R/alpha checkout -- a.txt
+g $R/alpha stash -u -q
+[ -z "$(g $R/alpha status --porcelain=v1)" ] && ok "alpha restored and clean outside the screen" || bad "alpha clean" "$(g $R/alpha status --short)"
+key Escape
+RD=$(count "git screen: 4 read")
+key r
+waitlog "git screen: 4 read" $((RD+1)) && ok "r: the statuses read again, alpha without changes" || bad "hub reread" "$(grep "git screen:" $W/gui.log | tail -3)"
+HP=$(count "git screen: hub, pull requests, 2")
+key shift+h
+waitlog "git screen: hub, pull requests, 2" $((HP+1)) && ok "H on alpha again before the checkout" || bad "hub alpha 1b" "$(grep "git screen:" $W/gui.log | tail -3)"
+CA=$(count "git screen: hub, checkout asked")
+key shift+c
+waitlog "git screen: hub, checkout asked" $((CA+1)) && ok "C: the checkout is asked first" || bad "hub ask" "$(grep "git screen:" $W/gui.log | tail -3)"
+shot g4-e2e-3-checkout-ask
+key z
+sleep 1
+[ "$(grep -c 'pr checkout' $HLOG)" = 0 ] && [ "$(g $R/alpha branch --show-current)" = g3-rb ] && ok "another key cancels: no checkout ran" || bad "hub cancel" "$(grep checkout $HLOG)"
+key shift+c
+waitlog "git screen: hub, checkout asked" $((CA+2)) && ok "C again: asked again" || bad "hub ask 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+CK=$(count "git screen: hub, checked out")
+key y
+waitlog "git screen: hub, checked out" $((CK+1)) && ok "y: checked out" || bad "hub checkout" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL gh pr checkout 7 --branch hub-pr-7 -R github.com/example-org/example-repo @ $R/alpha @ 1 1 0 @ 0" $HLOG && ok "gh pr checkout 7 ran in alpha into the fixed branch hub-pr-7 with the host-qualified -R" || bad "checkout argv" "$(grep checkout $HLOG)"
+until_eq "g $R/alpha branch --show-current" "echo hub-pr-7" && ok "alpha is on the checked out branch" || bad "checkout branch" "$(g $R/alpha branch --show-current)"
+shot g4-e2e-4-checked-out
+g $R/alpha switch -q main
+CR=$(count "git screen: hub, checkout refused")
+key Down
+key shift+c
+key y
+waitlog "git screen: hub, checkout refused" $((CR+1)) && ok "a failing checkout of pull request 8: refused, the screen stays" || bad "hub fail" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL gh pr checkout 8 --branch hub-pr-8 -R github.com/example-org/example-repo @ $R/alpha @ 1 1 0 @ 0" $HLOG && ok "gh pr checkout 8 ran with the fixed branch name" || bad "checkout 8 argv" "$(grep checkout $HLOG)"
+[ "$(g $R/alpha branch --show-current)" = main ] && [ -z "$(g $R/alpha branch --list hub-pr-8)" ] && ok "the failed checkout left alpha on main and made no branch" || bad "checkout 8 branch" "$(g $R/alpha branch --show-current)"
+shot g4-e2e-4a-checkout-failed
+
+key Escape
+key Down; key Down
+HP=$(count "git screen: hub, pull requests, 2")
+key shift+h
+waitlog "git screen: hub, pull requests, 2" $((HP+1)) && ok "H on beta: the GHE host named by the setting goes to gh" || bad "hub beta" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL gh pr list -R ghe.example.invalid/team/proj --state open --limit 30 --json number,title,author,headRefName,isDraft,updatedAt,url @ $R/beta @ 1 1 0 @ 0" $HLOG && ok "the GHE list ran with HOST/PATH in beta" || bad "ghe argv" "$(cat $HLOG)"
+shot g4-e2e-5-ghe
+HM=$(count "git screen: hub, merge requests, 1")
+key s
+waitlog "git screen: hub, merge requests, 1" $((HM+1)) && ok "s: the next hub remote, its merge request listed" || bad "hub next" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL glab mr list -R gitlab.com/grp/sub/proj --per-page 30 --output json @ $R/beta @ 1 1 0 @ 0" $HLOG && ok "glab ran with the exact merge request arguments" || bad "glab argv" "$(cat $HLOG)"
+shot g4-e2e-6-merge-requests
+HI=$(count "git screen: hub, issues, 0")
+key i
+waitlog "git screen: hub, issues, 0" $((HI+1)) && ok "i: GitLab issues, none" || bad "hub glab issues" "$(grep "git screen:" $W/gui.log | tail -3)"
+grep -Fxq "CALL glab issue list -R gitlab.com/grp/sub/proj --per-page 30 --output json @ $R/beta @ 1 1 0 @ 0" $HLOG && ok "glab issue list ran with the exact arguments" || bad "glab issues argv" "$(cat $HLOG)"
+shot g4-e2e-7-no-issues
+
+key Escape
+key Down
+NL=$(wc -l < $HLOG)
+HR=$(count "git screen: hub, no remote")
+key shift+h
+waitlog "git screen: hub, no remote" $((HR+1)) && ok "H on gamma: no hub remote" || bad "hub none" "$(grep "git screen:" $W/gui.log | tail -3)"
+[ "$(wc -l < $HLOG)" = "$NL" ] && ok "nothing was run for the repository without a hub remote" || bad "hub none run" "$(tail -2 $HLOG)"
+shot g4-e2e-8-no-remote
+
+key Escape
+key Up; key Up; key Up
+HP=$(count "git screen: hub, pull requests, 2")
+key shift+h
+waitlog "git screen: hub, pull requests, 2" $((HP+1)) && ok "H on alpha again" || bad "hub alpha 2" "$(grep "git screen:" $W/gui.log | tail -3)"
+HT=$(count "git screen: pull request in a new tab; the screen closed")
+key n
+waitlog "git screen: pull request in a new tab; the screen closed" $((HT+1)) && ok "n: a pull request tab opened, the screen closed" || bad "hub new" "$(grep "git screen:" $W/gui.log | tail -3)"
+until_eq "grep -c '^CALL gh pr create @ $R/alpha @' $HLOG" "echo 1" && ok "the tab ran gh pr create in alpha" || bad "hub create" "$(tail -3 $HLOG)"
+shot g4-e2e-9-create-tab
+[ -z "$(grep -vE '^CALL (gh (pr list|issue list|pr checkout|pr create)|glab (mr list|issue list)) ' $HLOG)" ] && [ "$(grep -c 'pr checkout' $HLOG)" = 2 ] && [ "$(grep -c 'create' $HLOG)" = 1 ] && ok "only list, two checkout and one create commands ran on the hubs" || bad "hub commands" "$(cat $HLOG)"
+[ "$(grep -vc '^pr create ' $W/hubenv.log)" -ge 8 ] && [ -z "$(grep -v '^pr create ' $W/hubenv.log | grep -v ' 0$')" ] && ok "the stray GH_HOST reached no list or checkout call of the fakes" || bad "gh host env" "$(cat $W/hubenv.log)"
+[ "$(grep -c ' auth' $HLOG)" = 0 ] && ok "no auth argument in the whole argument log" || bad "auth argv 2" "$(grep ' auth' $HLOG)"
+grep "git screen:" $W/gui.log | grep -qE 'alpha|beta|gamma|side|other|g3-|origin|example|grp|ghe|hub-pr|github|gitlab|'"$R" && bad "log 6" "$(grep "git screen:" $W/gui.log | grep -E 'alpha|side|other|g3-|origin|example|grp|ghe|hub-pr|github|gitlab' | head -2)" || ok "the hub lines name no repository, remote, host, branch or folder"
+[ "$(g $R/origin.git for-each-ref)" = "$OS" ] && [ -z "$(g $R/alpha for-each-ref refs/remotes/hub)" ] && [ -z "$(g $R/beta for-each-ref refs/remotes)" ] && ok "origin is untouched and the hub remotes were never fetched" || bad "origin" "$(g $R/origin.git for-each-ref)"
 
 kill $GP 2>/dev/null; haetty_reap 20 $GP
 haetty_stop_daemon "$BIN"

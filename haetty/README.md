@@ -421,6 +421,8 @@ keybind = ctrl+shift+n=new_tab
 | `tailnet-port` | the TCP port of the tailnet listener (file only) | `47501` |
 | `tailnet-allow` | the node names (as Tailscale shows them, without the tailnet suffix) that may connect, separated by commas or spaces; empty accepts nobody, so a listener with no names is never used (file only) | empty: nobody |
 | `mcp-task-repos` | the repositories a tool started as `haetty mcp --tasks NAME` may make tasks in, separated by commas: absolute folders, each the top folder of a git repository (file only) | empty: no repository, so `haetty mcp --tasks` makes no task |
+| `git-github-hosts` | more host names the `gh` tool serves (GitHub Enterprise), separated by commas, for the Git screen's hubs column (key H); github.com needs no entry (file only) | empty: the Git screen's hubs column knows github.com only |
+| `git-gitlab-hosts` | more host names the `glab` tool serves (self-managed GitLab), separated by commas, for the Git screen's hubs column (key H); gitlab.com needs no entry (file only) | empty: the Git screen's hubs column knows gitlab.com only |
 | `git-repos` | more folders the Git screen (palette "Git") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only) | empty: the Git screen lists the repositories of open tabs and tasks only |
 | `mcp-task-start` | `held` / `at-once` — a worker that a tool made through `haetty mcp --tasks` starts held: its session exists and the sidebar's Workers shows `held · by NAME · click to start`, but claude runs only after your click or Enter. `at-once` lets your window start it without the click; that is done only when the worker command is the plain `claude` and its arguments carry no `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`, `--permission-mode` other than `default` or `plan`, `--settings`, `--allowedTools` or `--allowed-tools`, otherwise the worker stays held and the line says `at-once ignored`. A permission default set in Claude Code's own settings is not read by haetty and not seen: with such a default (for example bypass or auto), `at-once` runs an outside brief without questions (file only) | `held` |
 | `notifications` | `true` / `false` — desktop notification (Linux `notify-send`) when Claude Code waits and the window is unfocused | `true` |
@@ -687,8 +689,14 @@ the worktrees (Enter lists one, `t` opens a tab, `n` adds one for a new branch b
 without changes). `p` and `P` open a tab that pulls (`--ff-only`) or pushes the current branch (a branch without an
 upstream asks `y` first); in the branches column `M` merges and `R` rebases, after `y`. A conflict lists its files
 (`x`); Enter shows ours and theirs side by side, `o`/`t` take a side, `b` shows the base, `a` marks the file resolved, `e` opens
-your editor in a tab, `C` continues and `A` aborts. It uses the `git` you have installed and asks for no login; a login
-for a pull or push is git's own, in its tab; nothing is forced or discarded.
+your editor in a tab, `C` continues and `A` aborts. `H` lists the open pull requests (GitHub) or merge requests (GitLab)
+of the repository, or its issues (`i`), through the `gh` or `glab` you have installed and are logged in to (haetty never
+reads their configuration or login, and runs no `auth` command): Enter opens one in the browser, `C` checks it out into a
+branch `hub-pr-N` or `hub-mr-N` after `y` (not while the repository has changes), `n` opens a tab that runs `gh pr
+create` or `glab mr create`, `s` goes to the next hub remote and `r` reads again; it is read only when you press
+one of these. Hosts other than github.com and gitlab.com are named in `git-github-hosts` and `git-gitlab-hosts`. It uses the
+`git` you have installed and asks for no login; a login for a pull or push is git's own, in its tab; nothing is forced
+or discarded.
 
 **Connections (palette "Connections").** What Claude Code has connected for the active tab's project, read from its
 own files and never written: the MCP servers by scope (local, project, user) with their transport, the numbers of

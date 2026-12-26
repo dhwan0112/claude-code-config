@@ -343,6 +343,30 @@ away. Functions stay; what changes is when they are visible.
   changed since the view was read is refused (`the file changed: read again (Esc, Enter)`). The abort asks
   `abort the merge? edits in the files in conflict are lost · y: abort` (or the rebase). Reference frames `git-conflicts`, `git-conflict` (new); the keys lines of `git-list`, `git-log`,
   `git-narrow`, `git-changes`, `git-branches` changed (`p/P: pull/push`, `x: merge`, `M`, `R`).
+  G4 (stage G4, the person 2026-12-25, waiting item 33 (a)–(b): design/19 §19.8's G4 scope, the open choices as
+  recommended; DESIGN §2 change approved for that scope): `H` in the repository list opens the Hubs column, which lists
+  the open pull requests (GitHub) or merge requests (GitLab) of the repository's hub remote through the installed `gh`
+  or `glab` (`--json` / `--output json`, at most 30, never an API from haetty). The hub remotes come from `git remote -v`
+  (git applies `insteadOf`; any `user[:password]@` is dropped before anything is kept): github.com goes to `gh`,
+  gitlab.com to `glab`, any other host only when it is named in the file-only setting `git-github-hosts` or
+  `git-gitlab-hosts`; nothing of gh's or glab's own configuration or login is read, no `auth` command is ever run, and
+  a login the tool needs is shown as `run gh auth login in a tab` (display text). A banner (`GitHub · pull requests ·
+  3`, with `· 1/2 remotes` when the repository has several) is followed by one row per item (`#12 title · author ·
+  branch`, `draft ·` before the title of a draft; an issue has no branch). `↑↓` move; Enter (or `o`) opens the item in
+  the browser, only a link on the hub's own host (`https://` or `http://`), else `the link is not on this hub`; `C`
+  checks a pull or merge request out after a `y` on the reserved line (`check out pull request 9 into branch
+  hub-pr-9? y: check out · other key: cancel`), refused first on a repository with changes (`commit or stash your
+  changes first`), on a thread with `gh pr checkout N --branch hub-pr-N -R HOST/PATH` (`glab mr checkout`, branch
+  `hub-mr-N`), never forced; `n` opens a tab in the repository running `gh pr create` or `glab mr create` and closes
+  the screen (nothing is created from the screen, and no issue is created at all); `i` toggles between pull or merge
+  requests and issues of the same remote, `s` goes to the next hub remote, `r` reads again, `←` goes back. The hub is
+  read only on `H`, `i`, `s` and `r`: not on opening the screen, on a timer, or while the column is closed. A missing
+  tool, a login need, a limit passed (20 s for a list, 60 s for a checkout) or the tool's own failure line is a line
+  on the reserved row, never a dialog. The repositories' keys line becomes `Enter: log · c: changes · b: branches · w:
+  trees · d: tree · f: fetch · p/P: pull/push · x: merge · t: tab · H: hubs`; the Hubs column has its own (`↑↓ · Enter:
+  browser · C: checkout · n: new in a tab · i: pulls/issues · s: next remote · r: read again · ←: back`). Reference
+  frames `git-hub` (new) and `git-list` changed (the repositories' keys line); `git-narrow`, approved too,
+  shows the log column's keys and stays unchanged.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

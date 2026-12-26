@@ -5,10 +5,11 @@ use haetty_proto::query::Collected;
 
 use super::{TabSpec, UserEvent, Win};
 use crate::gitconflict;
+use crate::githubs::{self, Fail, Kind, Tools};
 use crate::gitops;
 use crate::gitpatch;
 use crate::gitrepos::{self, Source};
-use crate::gitscreen::{safe_push_args, Did, Event, Focus, GitScreen, Key, Look, Ran, What, Wrote, FETCH_ARGS};
+use crate::gitscreen::{safe_push_args, Ask, Did, Event, Focus, GitScreen, Key, Look, Ran, What, Wrote, FETCH_ARGS};
 use crate::keymap::Chord;
 
 impl Win {
@@ -156,9 +157,13 @@ impl Win {
             self.git_note("push refused: only a plain push of the current branch is allowed".into());
             return;
         }
+        self.git_tool_tab(top, "git", args, what);
+    }
+
+    fn git_tool_tab(&mut self, top: PathBuf, program: &str, args: Vec<String>, what: &str) {
         let spec = TabSpec {
-            program: "git".into(),
-            name: Some(format!("git {}", args.join(" "))),
+            program: program.into(),
+            name: Some(format!("{program} {}", args.join(" "))),
             args,
             cwd: Some(top.to_string_lossy().into_owned()),
             custom: true,
@@ -272,6 +277,18 @@ impl Win {
                 log::info!("git screen: {line}");
             }
             Event::Conflict(gen, top, r) if gen == v.gen => v.open_conflict(top, r),
+            Event::HubDone(gen, ..) if gen != v.gen => {
+                v.working = None;
+            }
+            Event::HubDone(_, top, r) => {
+                let line = v.hub_done(&top, r);
+                log::info!("git screen: {line}");
+            }
+            Event::Hub(gen, top, hubs, at, kind, r) if gen == v.gen => {
+                if let Some(line) = v.set_hubs(&top, hubs, at, kind, r) {
+                    log::info!("git screen: {line}");
+                }
+            }
             Event::Repos(gen, repos) if gen == v.gen => {
                 v.set_repos(repos);
                 relisted = true;
@@ -320,7 +337,11 @@ impl Win {
         }
         v.note = None;
         match v.key(&chord.key, chord.shift, cols, area) {
-            Key::Stay => {}
+            Key::Stay => {
+                if self.git_view.as_ref().is_some_and(|v| matches!(v.confirm, Some(Ask::Checkout(..)))) {
+                    log::info!("git screen: hub, checkout asked");
+                }
+            }
             Key::Close => {
                 self.git_view = None;
                 log::info!("git screen: closed");
@@ -525,6 +546,52 @@ impl Win {
                 },
                 Err(e) => self.git_note(e),
             },
+            Key::Hubs(top) => {
+                let github = self.cfg.git_github_hosts.clone();
+                let gitlab = self.cfg.git_gitlab_hosts.clone();
+                self.git_run("hub", move |gen, send| {
+                    let tools = Tools::default();
+                    let (hubs, r) = match githubs::remotes(&top) {
+                        Ok(urls) => {
+                            let hubs = githubs::detect(&urls, &github, &gitlab);
+                            let r = match hubs.first() {
+                                Some(h) => githubs::list(&tools, &top, h, Kind::Pulls),
+                                None => Ok(vec![]),
+                            };
+                            (hubs, r)
+                        }
+                        Err(e) => (vec![], Err(Fail::Refused(e))),
+                    };
+                    send(Event::Hub(gen, top, hubs, 0, Kind::Pulls, r));
+                });
+            }
+            Key::HubRead(top, hub, kind) => {
+                let (hubs, at) =
+                    self.git_view.as_ref().and_then(|v| v.hub.as_ref()).map_or((vec![], 0), |h| (h.hubs.clone(), h.at));
+                self.git_run("hub-read", move |gen, send| {
+                    let r = githubs::list(&Tools::default(), &top, &hub, kind);
+                    send(Event::Hub(gen, top, hubs, at, kind, r));
+                });
+            }
+            Key::HubOpen(url) => {
+                let r = crate::links::open(&url).map_err(|e| e.to_string());
+                if let Some(line) = self.git_view.as_mut().map(|v| v.hub_note(r)) {
+                    log::info!("git screen: {line}");
+                }
+            }
+            Key::HubCheckout(top, hub, number) => self.git_run("hub-checkout", move |gen, send| {
+                let r = githubs::checkout(&Tools::default(), &top, &hub, number);
+                send(Event::HubDone(gen, top.clone(), r));
+                git_reload(&top, gen, send);
+            }),
+            Key::HubLog(line) => log::info!("git screen: {line}"),
+            Key::HubNew(top, tool) => {
+                let what = match tool {
+                    githubs::Tool::Gh => "pull request in a new tab",
+                    githubs::Tool::Glab => "merge request in a new tab",
+                };
+                self.git_tool_tab(top, tool.program(), githubs::create_args(tool), what);
+            }
             Key::Tab(top) => {
                 let dir = top.to_string_lossy().into_owned();
                 match self.open_tab(Some(dir)) {
