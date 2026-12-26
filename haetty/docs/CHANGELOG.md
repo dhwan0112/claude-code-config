@@ -32,6 +32,8 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
+**Changed: the candidate check repeats less** (waiting item 27, approved by the person 2026-12-24 13:00 KST, restated 2026-12-27; RULES #45, #145, #174; tools only, not in the binary). T2: a passing gate leaves a gate pass that the candidate check takes for its tip (same machine, toolchain and code state, under a day old). T3: run-all and both short soaks are skipped when the same code state passed them the same day. T5: the install self-test installs the Linux archive the release dry run made instead of building the commit again. T4 (a merge whose Linux binaries are unchanged skips run-all) is not built: the binaries carry the commit and the build date, so their hashes never match; the question is in `docs/history/2026-12-27-decision-27.md`. RULES #177's refusal in `tools/release.sh` is not approved and not built.
+
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and

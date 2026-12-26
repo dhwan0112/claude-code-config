@@ -18,7 +18,7 @@ pwsh -NoProfile -File tools\build.ps1 -UpdateTest           # only what scripts\
 
 ### `tools/candidate-check.sh`
 
-The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines (each named by `E2E_ENGINE`) and its verdict test, the install test from the previous release, `release.sh` as a dry run, then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
+The Linux candidate check of a release (P1c rule). Runs in order: run-all, the short soak on both engines (each named by `E2E_ENGINE`) and its verdict test, `release.sh` as a dry run, the install test from the previous release (which installs the dry run's Linux archive for `COMMIT`, below), then `check-range PREVIOUS..COMMIT`, by default in the tip-only mode (below).
 
 - The steps run one after another and alone: the script holds every heavy slot (`tools/heavy.sh`) from start to end, so no gate, check-range or e2e of this or another session runs beside run-all. (0.6.1's, the PW merge's and 0.7.0's first checks failed because of leftovers of run-all's steps or a check-range started beside it.)
 - The stable instance's PIDs are compared before and after.
@@ -34,6 +34,7 @@ tools/candidate-check.sh [--every-commit] PREVIOUS-TAG COMMIT OUTDIR      e.g. h
 - The scripts beside it are the candidate's (RULES #173): `tools/known-gate-failures`, `tools/known-gate-judge.sh` and `tools/check-range.sh` must be byte-identical to `COMMIT`'s, or the script exits 2 before it holds a slot or runs a step ("refusing: … check out COMMIT and run its script"). This is checked in the fake-step mode too. check-range then gets `--known-at COMMIT` (the list is read from the commit itself), `--fresh COMMIT` (the candidate's code state is built, never read from the result store) and `--accept-gate` (unless the commit's own gate left a pass of that code state, same machine and toolchain, under a day old: then that pass is taken; waiting item 27's T2).
 - Every step runs in the checked-out tree. `tools/stage/e.sh`, which it sources, changes into `$HAETTY_PROJ` (the `current-wt` file, else the main checkout); the script sets `HAETTY_PROJ` to its own tree first and changes back after, so a check started in a stage or release worktree no longer runs the main checkout's scripts and list. This is the likely cause of the 2026-12-16 mistake (history/2026-12-16-rel7-rejudge.md); the launch command was not recovered.
 - Git's own variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, … from `git rev-parse --local-env-vars`) are unset first, so a check started from a git hook or with a stray `GIT_DIR` still checks its own tree; `check-range.sh` does the same.
+- The install step (waiting item 27's T5, approved 2026-12-24 13:00 KST, restated 2026-12-27; RULES #145): the release dry run comes first, and when it passed, `OUTDIR/release/haetty-VERSION-x86_64-linux.tar.gz` is the third argument of `tools/test-install-stable.sh`, which installs the `haetty` of that archive for `COMMIT` instead of building the tag again (about 4 min); `steps.txt` says `== install from the release dry run's archive: …` or, with no archive (the dry run failed), `== install builds COMMIT itself …`, and then the step builds as before. The release dry run builds both targets for `COMMIT` with the release flags, so a failing dry run never lends an archive.
 - Same-day reuse (waiting item 27's T3, approved 2026-12-24 13:00 KST, restated 2026-12-27; RULES #45, #145): run-all and both soaks run with `E2E_REUSE_PASS=same-day`, so a step whose pass is recorded for the same code state, machine and toolchain the same day is skipped by `scripts/e2e/reuse.sh` (see `scripts/e2e/run-all.sh`); `steps.txt` then holds the step's `… reused the pass of DATE at COMMIT …` line, indented under its exit line. Install, release and check-range always run. A candidate that follows a checked merge with a documents commit (CHANGELOG) therefore runs only those three; a version bump changes Cargo.toml and Cargo.lock, which are code, and so reuses nothing. What is lost: a rerun's chance to see a flaky failure, and the full run-all and soaks of the tagged commit itself.
 - Tests: `CANDIDATE_CHECK_STEPS=CMD` runs `CMD STEP-NAME ARGS…` instead of each step (`tools/test-candidate-check.sh`).
 
@@ -357,6 +358,10 @@ install-hooks.sh [--off]
 - Sets `core.hooksPath` to `haetty/tools/hooks` in the clone's shared config (every worktree), and says so when it
   is set already. `--off` unsets it when it is that value.
 - Refuses when `core.hooksPath` holds another value, or the common git directory has hooks other than `*.sample`.
+
+### `tools/install-archive.sh`, `tools/archive-cargo.sh`
+
+For `tools/test-install-stable.sh` with an archive (waiting item 27's T5; RULES #145). Sourced: `ia_prepare ARCHIVE COMMIT DIR` unpacks the archive's `haetty` into `DIR/x`, refuses it (return 1, a message on stderr) unless it is a tar.gz that holds `haetty` and `haetty --version` names `COMMIT`'s first 12 characters, installs `archive-cargo.sh` as `DIR/bin/cargo`, exports `IA_COMMIT`, `IA_BIN` and `IA_REAL` (the cargo found on PATH) and puts `DIR/bin` first on PATH. `archive-cargo.sh`, as `cargo`: for `build` with `HAETTY_BUILD_COMMIT` equal to `IA_COMMIT`, `--profile dist`, `--target x86_64-unknown-linux-gnu` and a `CARGO_TARGET_DIR`, it copies `IA_BIN` to `$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/dist/haetty` and prints `archive-cargo: not built: haetty of COMMIT taken from the release archive`; every other call is `exec "$IA_REAL" "$@"`. `tools/install-stable.sh` (a protected path) is not changed. Self-test: `tools/test-install-archive.sh`.
 
 ### `tools/install-stable.ps1`
 
@@ -861,6 +866,14 @@ Self-test of the same-day reuse of `scripts/e2e/run-all.sh` and `scripts/e2e/soa
 HAETTY_TEST_TMP=/tmp/haetty-test tools/test-e2e-reuse.sh
 ```
 
+### `tools/test-install-archive.sh`
+
+Self-test of `tools/install-archive.sh` and `tools/archive-cargo.sh` (waiting item 27's T5; RULES #145) with fake archives (a tar.gz holding a script that reports a commit) and a fake real `cargo`. Checks: a matching archive is accepted, one of another commit, a file that is not a tar.gz, an archive without `haetty`, a missing archive and a PATH without cargo are refused; the shim copies the archive's binary to `$CARGO_TARGET_DIR/x86_64-unknown-linux-gnu/dist/haetty` for `build … --profile dist --target x86_64-unknown-linux-gnu` of the archive's commit and does not call cargo, while a build of another commit, of Windows, of another profile, another cargo command, a build without `HAETTY_BUILD_COMMIT` or `CARGO_TARGET_DIR` go to the real cargo with their arguments; without `IA_REAL` the shim does not search PATH (no loop); the exit code is passed on; `test-install-stable.sh` with an archive of another commit fails before installing.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-install-archive.sh
+```
+
 ### `tools/test-install-stable.sh`
 
 Self-test of `install-stable.sh` (Linux). Installs two commits into a prefix inside the test run directory, never the real `~/.local`. Checks:
@@ -871,8 +884,10 @@ Self-test of `install-stable.sh` (Linux). Installs two commits into a prefix ins
 - that a release tag whose crate version differs is refused before building (a throwaway tag in a clone inside the run directory; the real repository gets no tag; a matching tag passes: `REF1` is the real tag `haetty-v0.1.0`).
 
 ```text
-HAETTY_TEST_TMP=/tmp/haetty-test tools/test-install-stable.sh REF1 REF2
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-install-stable.sh REF1 REF2 [ARCHIVE]
 ```
+
+With `ARCHIVE`, the Linux archive (`haetty-VERSION-x86_64-linux.tar.gz`) that `tools/release.sh COMMIT --out DIR` made for `REF2` (waiting item 27's T5): `tools/install-archive.sh` checks that it holds a `haetty` whose `--version` names `REF2`'s commit (else the test fails at once, before anything is installed or built), and `REF2` is installed with `--target-dir` in the run directory through a `cargo` that takes that binary in place of the installer's `cargo build --profile dist --target x86_64-unknown-linux-gnu` of that commit; the test fails if the installer built `REF2` itself. `REF1` is built as before. The installer's own build of `REF2` is then not exercised (RULES #145).
 
 - Takes a heavy slot (`tools/heavy.sh`): at most two heavy jobs.
 

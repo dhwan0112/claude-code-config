@@ -3,7 +3,7 @@ set -uo pipefail
 [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "test-install-stable.sh $*" -- bash "$0" "$@"
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../scripts/test-guard.sh"; haetty_guard_init HAETTY_TEST_TMP
-REF1=${1:?REF1}; REF2=${2:?REF2}
+REF1=${1:?REF1}; REF2=${2:?REF2}; ARCHIVE=${3:-}
 INSTALL=$HERE/install-stable.sh
 REPO=$(git -C "$HERE" rev-parse --show-toplevel)
 P=$HAETTY_RUN/home; haetty_guard "$P"; mkdir -p "$P"
@@ -16,6 +16,12 @@ before=$(real_state)
 c1=$(git -C "$REPO" rev-parse "$REF1^{commit}"); c2=$(git -C "$REPO" rev-parse "$REF2^{commit}")
 crate_version() { git -C "$REPO" show "$1:haetty/Cargo.toml" | sed -n '/^\[workspace.package\]/,/^\[/s/^version *= *"\([^"]*\)".*/\1/p' | head -1; }
 v1="$(crate_version "$c1")-${c1:0:12}" v2="$(crate_version "$c2")-${c2:0:12}"
+ref2args=()
+if [ -n "$ARCHIVE" ]; then
+  . "$HERE/install-archive.sh"
+  ia_prepare "$ARCHIVE" "$c2" "$HAETTY_RUN/archive" || { echo "FAIL archive: $ARCHIVE is not the Linux archive of $REF2"; echo "TOTAL install-stable: 0 passed, 1 failed"; exit 1; }
+  ref2args=(--target-dir "$HAETTY_RUN/archive-target")
+fi
 
 out=$("$INSTALL" --prefix "$HOME" "$REF1" 2>&1); rc=$?
 [ $rc -ne 0 ] && echo "$out" | grep -q "refusing" && [ "$(real_state)" = "$before" ] \
@@ -44,9 +50,13 @@ grep -qx "Exec=\"$BIN\"" "$d" && ok "desktop entry Exec= the link" || bad "deskt
 grep -q '"Edit(/'"$P"'/.local/opt/haetty/\*\*)"' "$HAETTY_RUN/install1.log" && grep -q blockWritesOutsideWorkingDirectories "$HAETTY_RUN/install1.log" \
   && ok "printed deny/blockWrites suggestion with this prefix" || bad "suggestion" "missing"
 
-"$INSTALL" --prefix "$P" "$REF2" > "$HAETTY_RUN/install2.log" 2>&1; rc=$?
+"$INSTALL" --prefix "$P" "${ref2args[@]}" "$REF2" > "$HAETTY_RUN/install2.log" 2>&1; rc=$?
 [ $rc -eq 0 ] && [ "$(readlink "$BIN")" = "$OPT/$v2/haetty" ] && [ -x "$OPT/$v1/haetty" ] \
   && ok "install $REF2: link -> $v2, $v1 kept" || bad "install $REF2" "rc=$rc $(readlink "$BIN"); $(tail -3 "$HAETTY_RUN/install2.log")"
+if [ -n "$ARCHIVE" ]; then
+  grep -q "^archive-cargo: not built: haetty of ${c2:0:12}" "$HAETTY_RUN/install2.log" \
+    && ok "$REF2 installed from the release dry run's archive $(basename "$ARCHIVE"), not built again" || bad "archive" "the installer built $REF2 itself: $(grep -c Compiling "$HAETTY_RUN/install2.log") crates compiled"
+fi
 grep -q "^previous: $v1" "$HAETTY_RUN/install2.log" && ok "installer names the previous version for rollback" || bad "previous" "$(grep previous "$HAETTY_RUN/install2.log")"
 lst=$("$INSTALL" --prefix "$P" --list 2>&1)
 echo "$lst" | grep -q "^\* $v2" && echo "$lst" | grep -q "^  $v1" \

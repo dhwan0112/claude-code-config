@@ -51,6 +51,9 @@ echo "\$1 \$?" >> "$HAETTY_RUN/seen"
 echo "\$*" >> "$HAETTY_RUN/step-args"
 [ "\$1" = run-all ] && [ -e "$HAETTY_RUN/reuse-run-all" ] && echo "run-all: reused the pass of 2026-12-27 at abcdef123456 (same code state 0123456789ab, same machine and toolchain, run-all-default); nothing ran"
 [ "\$1" = run-all ] && sleep 4
+[ "\$1" = release ] && [ -e "$HAETTY_RUN/make-archive" ] && { mkdir -p "\${@: -1}"; : > "\${@: -1}/haetty-9.9.9-x86_64-linux.tar.gz"; : > "\${@: -1}/haetty-9.9.9-x86_64-windows.zip"; }
+[ "\$1" = release ] && [ -e "$HAETTY_RUN/fail-release" ] && exit 1
+[ "\$1" = install ] && echo "\$*" >> "$HAETTY_RUN/install-args"
 [ "\$1" = soak-native ] && [ -e "$HAETTY_RUN/fail-native" ] && exit 1
 exit 0
 EOF
@@ -64,7 +67,7 @@ t0=$(date +%s)
 beside=$(( $(date +%s) - t0 ))
 haetty_reap 60 $C; rc=$?
 order=$(cut -d' ' -f1 "$HAETTY_RUN/seen" | paste -sd' ')
-ok "$(t "$order" = "run-all soak-ghostty soak-native soak-verdict install release check-range")" "steps in order, check-range last: $order"
+ok "$(t "$order" = "run-all soak-ghostty soak-native soak-verdict release install check-range")" "steps in order, check-range last: $order"
 ok "$(t "$(cut -d' ' -f2 "$HAETTY_RUN/seen" | sort -u | paste -sd' ')" = 2)" "every step ran with both heavy slots held"
 ok "$(t "$beside" -ge 3)" "a job started during run-all waited for the check to end (${beside} s)"
 ok "$(t $rc = 0 -a "$(tail -1 "$HAETTY_RUN/c1/steps.txt")" = "CANDIDATE HEAD: PASS")" "exit 0 and PASS: $(tail -1 "$HAETTY_RUN/c1/steps.txt")"
@@ -78,6 +81,19 @@ CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c1r" > "$HAE
 rc=$?
 ok "$(t $rc = 0 -a "$(grep -c '^   run-all: reused the pass of 2026-12-27 at abcdef123456' "$HAETTY_RUN/c1r/steps.txt")" = 1)" "a reused step is named in steps.txt with the pass it took (rc $rc)"
 rm -f "$HAETTY_RUN/reuse-run-all"
+ok "$(t "$(head -n 1 "$HAETTY_RUN/install-args" | sed 's/ *$//')" = "install bash tools/test-install-stable.sh haetty-v0.0.0 HEAD")" "no archive from the release dry run: the install self-test gets two references and builds itself"
+ok "$(t "$(grep -n '^== release ' "$HAETTY_RUN/c1/steps.txt" | head -1 | cut -d: -f1)" -lt "$(grep -n '^== install ' "$HAETTY_RUN/c1/steps.txt" | head -1 | cut -d: -f1)")" "the release dry run is logged before the install step"
+rm -f "$HAETTY_RUN/install-args"; : > "$HAETTY_RUN/make-archive"
+CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c1b" > "$HAETTY_RUN/c1b.out" 2>&1
+rc=$?
+ok "$(t $rc = 0 -a "$(awk '{print $NF}' "$HAETTY_RUN/install-args")" = "$HAETTY_RUN/c1b/release/haetty-9.9.9-x86_64-linux.tar.gz")" "the archive the release dry run made is handed to the install self-test as its third argument (rc $rc)"
+ok "$(t "$(grep -c "^== install from the release dry run's archive: haetty-9.9.9-x86_64-linux.tar.gz" "$HAETTY_RUN/c1b/steps.txt")" = 1)" "steps.txt says the install used the archive"
+rm -f "$HAETTY_RUN/install-args"; : > "$HAETTY_RUN/fail-release"
+CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c1c" > "$HAETTY_RUN/c1c.out" 2>&1
+rc=$?
+ok "$(t $rc = 1 -a "$(tail -1 "$HAETTY_RUN/c1c/steps.txt")" = "CANDIDATE HEAD: FAIL: release" -a "$(sed 's/ *$//' "$HAETTY_RUN/install-args" | awk '{print NF}')" = 5)" "a failing release dry run: its archive is not used, the install step builds itself and still runs (rc $rc)"
+ok "$(t "$(grep -c '^== install builds ' "$HAETTY_RUN/c1c/steps.txt")" = 1)" "steps.txt says the install builds itself"
+rm -f "$HAETTY_RUN/make-archive" "$HAETTY_RUN/fail-release" "$HAETTY_RUN/install-args" "$HAETTY_RUN/seen"
 rm -f "$HAETTY_RUN/seen"; : > "$HAETTY_RUN/fail-native"
 CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c2" > "$HAETTY_RUN/c2.out" 2>&1
 rc=$?

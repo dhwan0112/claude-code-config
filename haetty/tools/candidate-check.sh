@@ -82,8 +82,16 @@ step run-all env E2E_REUSE_PASS=same-day bash scripts/e2e/run-all.sh
 step soak-ghostty env E2E_ENGINE=ghostty E2E_REUSE_PASS=same-day bash scripts/e2e/soak-short.sh "$O/soak-ghostty.csv"
 step soak-native env E2E_ENGINE=native E2E_REUSE_PASS=same-day bash scripts/e2e/soak-short.sh "$O/soak-native.csv"
 step soak-verdict bash tools/test-soak-verdict.sh
-step install bash tools/test-install-stable.sh "$prev" "$commit"
 step release env -u HAETTY_TEST_TMP bash tools/release.sh "$commit" --out "$O/release"
+archive=
+case " $failed " in *" release "*) ;; *) archive=$(ls "$O"/release/haetty-*-x86_64-linux.tar.gz 2> /dev/null | head -n 1) ;; esac
+if [ -n "$archive" ]; then
+  say "== install from the release dry run's archive: $(basename "$archive")"
+  step install bash tools/test-install-stable.sh "$prev" "$commit" "$archive"
+else
+  say "== install builds $commit itself (no archive from the release dry run)"
+  step install bash tools/test-install-stable.sh "$prev" "$commit"
+fi
 step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" --accept-gate $mode "$prev..$commit"
 stable > "$O/stable-after.txt"
 if cmp -s "$O/stable-before.txt" "$O/stable-after.txt"; then
