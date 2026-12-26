@@ -107,7 +107,8 @@ sidebar docked; **w70** a 70-column window (the ladder, §23.8).
 
 **The person's choice, 2026-12-27: (나).** Verbatim: "바의 배치는 (나)로 정했습니다. 설계 23 §23.4의 (나)이고, 그림은
 sb-na-right-cc-sidebar입니다. 권고안 (가1) 대신 이것으로 그려 주세요." (the layout is (나), §23.4's (나), the picture
-`sb-na-right-cc-sidebar`; draw this instead of the recommended (가1)). As built on `haetty/sysbar-ui`:
+`sb-na-right-cc-sidebar`; draw this instead of the recommended (가1)). As built on `haetty/sysbar-ui` and landed on
+`haetty/sysbar` (2026-12-27):
 
 - Right (default), sidebar docked and shown: a block at the sidebar's bottom in the two-line form (labels over values,
   right-aligned before the ⚙'s 2 columns); the sidebar's footer moves up by the block's rows; no session loses a row.
@@ -240,6 +241,31 @@ short window), `six-sidebar` (160 × 40, six cards 780M, B580, 7800, A770, 4090,
 (120 × 36, six cards on the last row), `six-w40` (40 × 24, six cards: the last row takes a second row). 132 files
 (44 per theme). Composed with `sysbar_place::place` and `Place::compose` as `recompose` does.
 
+In the repository (`docs/look/`, copies of the real-window pictures of 2026-12-27, re-encoded losslessly; the commands
+that make them are in `docs/history/2026-12-26-sysbar.md`, "Making the pictures"), theme `ibm-5153-cga` unless named:
+
+| Scene | Right (default) | Left |
+|---|---|---|
+| `cc-sidebar` | [right](../look/sb-real-right-cc-sidebar-ibm-5153-cga.png) | [left](../look/sb-real-left-cc-sidebar-ibm-5153-cga.png) |
+| `cc-hidden` | [right](../look/sb-real-right-cc-hidden-ibm-5153-cga.png) | [left](../look/sb-real-left-cc-hidden-ibm-5153-cga.png) |
+| `shell-sidebar` | [right](../look/sb-real-right-shell-sidebar-ibm-5153-cga.png) | [left](../look/sb-real-left-shell-sidebar-ibm-5153-cga.png) |
+| `shell-narrow` | [right](../look/sb-real-right-shell-narrow-ibm-5153-cga.png) | [left](../look/sb-real-left-shell-narrow-ibm-5153-cga.png) |
+| `narrow` | [right](../look/sb-real-right-narrow-ibm-5153-cga.png) | [left](../look/sb-real-left-narrow-ibm-5153-cga.png) |
+| `panes-sidebar` | [right](../look/sb-real-right-panes-sidebar-ibm-5153-cga.png) | [left](../look/sb-real-left-panes-sidebar-ibm-5153-cga.png) |
+| `panes-undocked` | [right](../look/sb-real-right-panes-undocked-ibm-5153-cga.png) | [left](../look/sb-real-left-panes-undocked-ibm-5153-cga.png) |
+| `w70` | [right](../look/sb-real-right-w70-ibm-5153-cga.png) | [left](../look/sb-real-left-w70-ibm-5153-cga.png) |
+| `collapsed` | [right](../look/sb-real-right-collapsed-ibm-5153-cga.png) | in `/home/kim/m4/sysbar-look/` only |
+| `devices` | [right](../look/sb-real-right-devices-ibm-5153-cga.png) | in `/home/kim/m4/sysbar-look/` only |
+| `six-sidebar` | [right](../look/sb-real-right-six-sidebar-ibm-5153-cga.png) | in `/home/kim/m4/sysbar-look/` only |
+| `cc-sidebar`, `haetty-classic` | [right](../look/sb-real-right-cc-sidebar-haetty-classic.png) | [left](../look/sb-real-left-cc-sidebar-haetty-classic.png) |
+| `narrow`, `haetty-classic` | [right](../look/sb-real-right-narrow-haetty-classic.png) | [left](../look/sb-real-left-narrow-haetty-classic.png) |
+| `cc-sidebar`, `ibm-5153-cga-black` | [right](../look/sb-real-right-cc-sidebar-ibm-5153-cga-black.png) | [left](../look/sb-real-left-cc-sidebar-ibm-5153-cga-black.png) |
+| `narrow`, `ibm-5153-cga-black` | [right](../look/sb-real-right-narrow-ibm-5153-cga-black.png) | [left](../look/sb-real-left-narrow-ibm-5153-cga-black.png) |
+
+![The default: a Claude Code tab at 160 × 40 with the docked sidebar; the bar is the block at the sidebar's bottom](../look/sb-real-right-cc-sidebar-ibm-5153-cga.png)
+
+![The same window with the sidebar hidden: the bar on the window's last row](../look/sb-real-right-cc-hidden-ibm-5153-cga.png)
+
 ## 23.7 One line or two lines
 
 | | One line (recommended) | Two lines |
@@ -340,8 +366,12 @@ without a haetty daemon on the other side has no way to give the values at all.
   2026-12-27): the first `Sampler::sample` in a fresh process takes 0.61–0.81 s (8 processes); later samples
   2.3–12.7 ms, median 3.6 ms. Its values agree with `Get-Counter` within 1 point (low GPU load only). Hence the card
   list before the first frame and the values on the thread (§23.9), and the stop that does not wait.
-- The idle-CPU measurement with the bar on and off belongs to the measurement helper (it needs both heavy slots and a
-  quiet machine); not measured here.
+- Idle CPU (kramers, 2026-12-27, release build under Xvfb, 160 × 40, a shell tab, 120 s after a 10 s settle, load 8
+  falling to 4, so upper bounds): the GUI 0.033 % of one core with `sysbar = off`, 0.233 % at 1000 ms, 1.208 % at
+  200 ms; the daemon 0.04–0.06 % in all three (record `docs/history/2026-12-26-sysbar.md`, "Idle CPU").
+- The card list before the first frame took 720 ms once on Linux too (a cold `/usr/share/misc/pci.ids`, 1.6 MB, read
+  for the card's name right after a release build at a load of about 13; 2.8–4.6 ms warm). §23.9's fallback, or the
+  name read on the thread, would take that wait off the first frame; not changed yet.
 
 ## 23.12 Settings
 
@@ -404,7 +434,7 @@ Proposed for the approved commit, each in the three themes, composed from the re
 `sysbar-narrow` (120 × 36, the last row under the status row), `sysbar-left` (the narrow window with
 `sysbar-position = left`), `sysbar-hint` (the hint place). The existing frames are composed from `Compose` by hand, not
 by `recompose`, and the bar is painted by `Place::compose` after or around `build()`, so no existing frame changes
-pixels (`reftest::reference_frames` passes unchanged on `haetty/sysbar-ui`). The e2e checks whose window geometry follows
+pixels (`reftest::reference_frames` passes unchanged on `haetty/sysbar-ui` and on the landed `haetty/sysbar`). The e2e checks whose window geometry follows
 `--rows` count the (가1) row where the window starts without the docked sidebar (`SYSBAR_ROWS`, §23.16); where it starts
 docked the window adds no row (`start_rows`) and the first session keeps `--rows` in both cases.
 
@@ -426,7 +456,7 @@ docked the window adds no row (`start_rows`) and the first session keeps `--rows
    The three helper branches were cherry-picked onto `haetty/sysbar` in the order measurement, new window, look; the
    only conflicts were `main.rs`'s `#[cfg(test)] mod` lines and the `docs/code` sections, kept in name order.
 
-Done on `haetty/sysbar-ui` ahead of the approval, at the person's requests of 2026-12-27 ("start putting the bar into
+Done on `haetty/sysbar-ui` (landed on `haetty/sysbar` on 2026-12-27) ahead of the approval, at the person's requests of 2026-12-27 ("start putting the bar into
 the real screen now, without waiting for the picture approval", then the layout decision (나)):
 
 - Step 1: `Frame.foot` (0 beside the docked sidebar on the right, the bar's rows otherwise), `requested_grid`
@@ -530,8 +560,8 @@ neither.
   window, 4 rows, to 50, at 121 and 160 columns, three and six cards; `the_sidebar_rows_come_from_the_placement`; the
   picture `sb-real-right-devices`). design/24's Devices rows come out of Log's room, which is already the room the
   placement leaves.
-- Merge order: `haetty/sysbar` (measurement, settings), then `haetty/sysbar-ui` (this stage, after the approval), then
-  `haetty/devices` and `haetty/programs` in either order, each rebased onto it and running the two tests named above
+- Merge order: `haetty/sysbar` (measurement, settings, and since 2026-12-27 this stage, landed from `haetty/sysbar-ui`;
+  into `main` after the approval), then `haetty/devices` and `haetty/programs` in either order, each rebased onto it and running the two tests named above
   (`sysbarshot::` and `app::app_panes::`). If one of them merges first, this branch takes its call instead: `panel_rows`
   goes into the `h` it passes to `draw_with`, and its collapse into `panel_cols()`.
 - After `haetty/layout` (design/21's git strip) is merged: with `sysbar-position = left` and the strip shown, the bar

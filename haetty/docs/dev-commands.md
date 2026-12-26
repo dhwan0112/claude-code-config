@@ -173,9 +173,14 @@ Items a stage could not check because they need Windows; the PC works through th
     Driver and remote or indirect display adapters not listed; check the D3DKMT adapter type bits (0 render, 2
     software, 6 indirect, 11 compute only), each card's value against Task Manager's per-card GPU %, and the RAM %
     against Task Manager's (Total − Avail, not `dwMemoryLoad`);
-  - how long the first `Sampler::sample` takes on the main thread (PDH query open, adapter enumeration): it decides
-    design/23 §23.9's first-sample way against its fallback;
-  - at the screen commit (SB1): the executable imports `pdh.dll` and the build-shape step accepts it (waiting item 72);
+  - the first sample: the Windows session measured 0.61–0.81 s for a whole first `Sampler::sample` (debug build);
+    still to measure is how it splits between the D3DKMT listing (`win::listed`, on the main thread before the first
+    frame since SB1) and opening the PDH query (`Query::open`, on the thread); a release build logs `sysbar: measuring
+    every N ms, K cards listed in T ms`; more than a few ms for the listing favours design/23 §23.9's fallback;
+  - the bar on screen (SB1, `haetty/sysbar`): the block under the docked sidebar and the last row without it, both
+    sides, with Windows' rasteriser (compare `docs/look/sb-real-*`); minimise (a 0 × 0 resize) stops the reads; closing
+    the window and `sysbar = off` during the first sample return at once; `haetty.exe` imports `pdh.dll` (item 72,
+    checked on Linux with the cross build's imports) and runs where `pdh.dll` is present;
   - Ctrl+Shift+Enter in a PowerShell tab whose folder is not home opens a second haetty window that takes the focus,
     its tab in that folder; the same with `new-tab-folder = home` (home); from an empty pane (Ctrl+Shift+\ first) the
     last active tab's folder; closing the second window leaves the first window's tab set as it was; the chord with a

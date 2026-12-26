@@ -124,22 +124,23 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
-62. **The system bar: which candidate** (2026-12-26, `design/23-sysbar.md` §23.4, §23.18; pictures in
-   `/home/kim/m4/sysbar-look/`, `sb-<candidate>-<right|left>-<scene>-<theme>.png`).
-   - Needed: (가1) a dedicated last row of the whole window, (가2) a last row of the chat column merged into the Claude
-     Code status row, or (나) the sidebar's bottom rows (right) or the git strip's bottom rows (left), else (가1); one
-     picture approved.
-   - Recommended: (가1), on the right by default and the same on the left: one rule for every tab (one row shorter),
-     hints and link targets get a home, the sidebar's footer and the ⚙ keep their places.
-   - Follows: stage SB1 (§23.16) with the DESIGN §2 text of §23.14 and the frames of §23.15 in your "DESIGN §2 change,
-     approved" commit; another candidate, the same stage built on that candidate's rules.
-63. **The system bar: one line or two** (2026-12-26, design/23 §23.7; `sb-ga1-right-forms-*.png`).
-   - Needed: the one-line form (label beside value, 52 columns for five cells, one row) or the two-line form (label
-     above value as taskbar-usage's default, 29 columns, two rows).
-   - Recommended: one line; the two-line form costs every tab a second row.
-   - Follows: one line, as drawn; two lines, `Form::Two` in the row and two reserved rows.
+62. **The system bar: the picture of (나) on the screen** (2026-12-26; answered in part 2026-12-27, record
+   `history/2026-12-26-sysbar.md`, "2026-12-27"; design/23 §23.4, §23.18, §23.6).
+   - Answered 2026-12-27: the layout is (나) (`sb-na-right-cc-sidebar`), not the recommended (가1): on the right
+     beside the docked sidebar a block at the sidebar's bottom, without the docked sidebar and on the left (가1)'s last
+     row. It is drawn so on `haetty/sysbar`, ahead of the approval; pictures of the real window in `docs/look/sb-real-*`
+     (design/23 §23.6) and all 132 in `/home/kim/m4/sysbar-look/`.
+   - Needed: your approval of a real-window picture, or another candidate.
+   - Follows: approved, the DESIGN §2 text of §23.14 and the reference frames of §23.15 in your own "DESIGN §2 change,
+     approved" commit, then the merge into `main`; another candidate, only the placement module
+     `crates/haetty-gui/src/sysbar_place.rs` (an `At` arm), its tests and the pictures change (design/23 §23.19).
+63. **The system bar: one line or two** (2026-12-26, design/23 §23.7): decided by 62's answer (나), 2026-12-27.
+   - The block beside the docked sidebar has two lines (CPU and RAM, then the cards), more when the cards need them;
+     the (가1) row without the sidebar has one line, and a second row only when one row cannot hold every card at the
+     narrowest rung. Nothing to answer unless you want the (가1) row in two lines too.
 64. **The system bar: on by default** (2026-12-26, design/23 §23.12).
-   - Needed: confirm `sysbar = on` as the default, as you asked, knowing it makes every session one row shorter.
+   - Needed: confirm `sysbar = on` as the default, as you asked. With (나) it costs no row beside the docked sidebar
+     (the sidebar's footer moves up by the block's rows) and one row of every session without it.
    - Recommended: on (your request).
    - Follows: on, nothing to change; off, the bar shows only after `sysbar = on`.
 65. **The system bar: the default side** (2026-12-26, your change of the same day; design/23 §23.12).
@@ -158,12 +159,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Recommended: this machine; the remote host needs a daemon query, which is a protocol change, and ssh tabs without
      a daemon cannot give the values.
    - Follows: this machine, nothing more; the remote host, a stage of its own with a protocol change.
-68. **The system bar: the narrowest windows** (2026-12-26, design/23 §23.8; `sb-ga1-*-ladder-*.png`).
-   - Needed: what yields when the window cannot hold the bar's values-only form and a 24-column hint place (under 52
-     columns with five cells): the hint place (a hint is drawn over the row above while it shows), the bar (it
-     vanishes while a hint shows), or a second reserved row.
+68. **The system bar: the narrowest windows** (2026-12-26, design/23 §23.8; `sb-ga1-*-ladder-*.png`,
+   `sb-real-*-ladder-48-*`, `sb-real-*-six-w40-*`).
+   - Needed: what yields on the (가1) row when the window cannot hold the bar's values-only form and a 24-column hint
+     place (under 52 columns with five cells): the hint place (a hint is drawn over the row above while it shows), the
+     bar (it vanishes while a hint shows), or a second reserved row. A card is never cut: when one row cannot hold
+     every card at the narrowest rung, the bar takes a second row (your rule of 2026-12-27).
    - Recommended: the hint place yields.
-   - Follows: as drawn; otherwise `Bar::yielded` is read the other way in SB1.
+   - Follows: as drawn; otherwise `Bar::yielded` is read the other way.
 69. **The system bar on Wayland while hidden** (2026-12-26, design/23 §23.11).
    - Needed: winit reports neither occlusion nor minimising on Wayland, so the sampler keeps reading at its interval
      while the window is covered or minimised there; keep that, or pause it on focus loss on Wayland only.
@@ -179,14 +182,11 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: the cards in PCI address order (the same after every restart) or discrete cards first.
    - Recommended: PCI address order.
    - Follows: PCI order, as the measurement module sorts; discrete first, one sort key more.
-72. **The system bar: `pdh.dll` in the build-shape gate** (2026-12-26, record `history/2026-12-26-sysbar.md`, "Choices
-   made"; design/23 §23.13).
-   - Needed: your OK to add `pdh` to `dll_ok` in `tools/check-build-shape.sh` with a passing self-test in
-     `tools/test-check-docs.sh` (a gate change; the helper's edit was refused by the session's permission check).
-   - Recommended: add it in SB1's commit: PDH is how taskbar-usage reads each card's load, and the other way
-     (`D3DKMTQueryStatistics` in gdi32) costs about five times the CPU by taskbar-usage's measurement.
-   - Follows: OK, SB1 makes `haetty.exe` import `pdh.dll` and the gate accepts it; no, the Windows reader moves to
-     D3DKMT statistics before SB1.
+72. **The system bar: `pdh.dll` in the build-shape gate: answered 2026-12-27, approved** (record
+   `history/2026-12-26-sysbar.md`, "2026-12-27"; design/23 §23.13).
+   - Done in the commit that draws the bar: `pdh` added to `dll_ok` in `tools/check-build-shape.sh`, two self-tests
+     in `tools/test-check-docs.sh`; no other library or rule changed. The Windows release `haetty.exe` imports
+     `pdh.dll` and nothing else new; `haetty-headless.exe` is unchanged.
 73. **The system bar: the mark for two cards of one name** (2026-12-26, record `history/2026-12-26-sysbar.md`).
    - Needed: whether two cards of one model show as `7800#1` and `7800#2` (6 characters, PCI order) or with another
      mark.
@@ -199,3 +199,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Recommended: later, as a phase of its own; not needed for the key to work.
    - Follows: yes, the parent asks for a token on the key, starts the child when it arrives or after a short timeout
      and hands it on in the child's environment; no, nothing changes.
+75. **The system bar when another feature collapses the sidebar** (2026-12-27, design/23 §23.17, §23.20; record
+   `history/2026-12-26-sysbar.md`, "2026-12-27"; `sb-real-right-collapsed-*`).
+   - Needed: `haetty/programs` collapses the sidebar by itself when there is nothing to fill it. With (나) that moves
+     the bar from the sidebar's block to the window's last row and takes one row from every session, without your act;
+     the terminal size would then change on an event, which your rule of 2026-12-27 excludes.
+   - Recommended: `haetty/programs` decides the collapse only at your acts (opening a tab, switching tabs, the
+     window's start, a resize), never when a program ends or a list empties.
+   - Follows: as recommended, `haetty/programs` reads its "nothing to fill" state at those acts only and then calls
+     `relayout()` and `sysbar.freeze()` like Ctrl+Shift+S (design/23 §23.20); if the collapse may follow events, the
+     session's size changes then too, against the rule, or the collapsed sidebar keeps its columns blank (no size
+     change, but an empty strip).

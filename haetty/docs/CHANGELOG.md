@@ -42,9 +42,23 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   panel it stays their Enter.
 - Until several windows are saved (MW1), the new window's tab is not kept in a tab set: it is a window for one session,
   like Move tab to new window. On Wayland the new window may open without focus.
-- Not drawn yet: the settings `sysbar = on | off` (default on), `sysbar-position = right | left` (default right) and
-  `sysbar-interval` (200 to 60000 ms, default 1000) exist for the coming CPU, RAM and graphics-card bar (design/23,
-  proposed); nothing is measured or shown until the person approves a picture.
+
+**New: the machine's load at the window's bottom** (branch `haetty/sysbar`, the person 2026-12-26 and 2026-12-27,
+layout (나) of design/23; drawn ahead of the approval of its picture, so not on `main` until that approval; record
+`docs/history/2026-12-26-sysbar.md`).
+- CPU, RAM and every graphics card, each card in a cell of its own with a short name (`780M`, `B580`, `7800`), never
+  merged, dropped or cut; an unreadable value shows `--`. Linux reads `/proc` and `/sys/class/drm`, Windows the
+  system times, the memory status and PDH's GPU engine counters (`haetty.exe` now imports `pdh.dll`).
+- **`sysbar = on | off`** (default on), **`sysbar-position = right | left`** (default right), **`sysbar-interval`**
+  (200 to 60000 ms, default 1000), applied while running. On the right beside the docked sidebar the bar is a block at
+  the sidebar's bottom (two lines, more when the cards need them), the sidebar's footer moves above it and no session
+  loses a row; without the docked sidebar, and on the left, it takes the window's last row (a second one only when one
+  row cannot hold every card), every session one row shorter. It covers none of the terminal, the status row, the
+  hints, the ⚙, the narrow-window mark or the sidebar; hints and link targets keep a place beside it.
+- A session's size changes only at your acts (the sidebar shown or hidden, a resize, a sysbar setting), never when a
+  value changes or a card is plugged in: a new card shows after the next such act, a removed one shows `--` until
+  then. Nothing is measured while the window is hidden or minimised (on Wayland, which reports neither, it keeps
+  measuring); `sysbar = off` stops the measuring thread.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
