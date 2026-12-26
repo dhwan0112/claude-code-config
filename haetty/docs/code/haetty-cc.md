@@ -196,7 +196,10 @@ Codex hooks (`hook_event_name`, snake_case stdin; rows from the Codex hooks docu
 
 ### `crates/haetty-cc/src/programs/opencode.rs`
 
-OpenCode's event stream. `ROWS`: session.status busy or retry is Working, idle is Waiting; session.idle is Waiting; session.execution.started is Working, succeeded Done, failed Error, interrupted Waiting; permission.asked and form.created are Asking; permission.replied, form.replied and form.cancelled are Working. `step` is a stub (`Keep`) in the skeleton. OpenCode's OSC 7501 (`app=opencode`) goes through `programs::osc_step`.
+OpenCode's event stream (option d), a pure function over one parsed event envelope `{id, created, type, location:{directory}, data:{sessionID, ...}}` (`docs/code/haetty-daemon.md`, `opencode.rs`, reads the stream). `ROWS` is the table: session.status busy or retry is Working, idle is Waiting; session.idle is Waiting; session.execution.started is Working, succeeded Done, failed Error, interrupted Waiting; permission.asked and form.created are Asking; permission.replied, form.replied and form.cancelled are Working.
+- `event_type` and `directory` read `type` and `location.directory` (empty or not a string: none). `relevant` is true for an event name that has a row, so the daemon looks up no tab for the others (message parts and the like).
+- `step(prev, event, envelope)` is `Keep` unless `data.sessionID` is a non-empty string; an unknown event, an unknown `status.type` and any other shape also give `Keep`. A row does not depend on `prev`. `status` may be an object with `type` or a bare string. `step_of` takes the event name from the envelope's `type`.
+- OpenCode's OSC 7501 (`app=opencode`) goes through `programs::osc_step`, not through here. A sub-session's events carry its own `sessionID` and the same directory; the daemon does not tell them apart yet (recorded for the person).
 
 ### `crates/haetty-cc/src/proxy.rs`
 
