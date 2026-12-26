@@ -840,7 +840,7 @@ mod win {
         }
     }
 
-    fn adapters() -> Option<Vec<Adapter>> {
+    pub fn adapters() -> Option<Vec<Adapter>> {
         let mut found: [D3DKMT_ADAPTERINFO; MAX_ADAPTERS] = unsafe { zeroed() };
         let mut request = D3DKMT_ENUMADAPTERS2 { NumAdapters: MAX_ADAPTERS as u32, pAdapters: found.as_mut_ptr() };
         if unsafe { D3DKMTEnumAdapters2(&mut request) } != 0 {
@@ -1815,22 +1815,23 @@ mod tests {
     #[test]
     fn this_machine_gives_a_sample() {
         let mut s = Sampler::new();
-        let first = s.sample(Instant::now());
+        let begin = Instant::now();
+        let first = s.sample(begin);
+        let first_took = begin.elapsed();
         std::thread::sleep(Duration::from_millis(300));
-        let second = s.sample(Instant::now());
-        println!("sysusage live: first {first:?}");
-        println!("sysusage live: second {second:?}");
+        let begin = Instant::now();
+        let second = s.sample(begin);
+        println!("sysusage live: first {first:?} in {first_took:?}");
+        println!("sysusage live: second {second:?} in {:?}", begin.elapsed());
         assert!(second.ram.is_some() && second.cpu.is_some());
         assert!(second.gpus.iter().all(|g| !g.key.is_empty() && !g.name.is_empty()));
     }
 
-    #[cfg(not(windows))]
     struct Counted {
         inner: Sampler,
         reads: Arc<AtomicUsize>,
     }
 
-    #[cfg(not(windows))]
     impl Source for Counted {
         fn sample(&mut self, now: Instant) -> Sample {
             self.reads.fetch_add(1, Ordering::SeqCst);
@@ -1851,7 +1852,39 @@ mod tests {
         tv(u.ru_utime) + tv(u.ru_stime)
     }
 
-    #[cfg(not(windows))]
+    #[cfg(windows)]
+    fn process_cpu() -> Duration {
+        use windows_sys::Win32::Foundation::FILETIME;
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut made, mut ended, mut kernel, mut user) = (zero, zero, zero, zero);
+        let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut made, &mut ended, &mut kernel, &mut user) } != 0;
+        assert!(ok, "GetProcessTimes");
+        let units = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+        Duration::from_nanos((units(kernel) + units(user)) * 100)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn windows_live() {
+        let begin = Instant::now();
+        let list = win::adapters().expect("the adapter list");
+        println!("adapter list in {:?}", begin.elapsed());
+        for a in list {
+            println!("adapter {a:x?} eligible {}", eligible(&a));
+        }
+        let mut s = Sampler::new();
+        for _ in 0..40 {
+            let begin = Instant::now();
+            let sample = s.sample(begin);
+            let took = begin.elapsed();
+            let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock after 1970");
+            println!("live {} {took:?} {sample:?}", at.as_millis());
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+
     #[test]
     #[ignore]
     fn cost() {
