@@ -576,7 +576,9 @@ impl log::Log for Logger {
             Some(f) => {
                 let _ = f.lock().map(|mut f| f.write_all(line.as_bytes()));
             }
-            None => eprint!("{line}"),
+            None => {
+                let _ = std::io::stderr().write_all(line.as_bytes());
+            }
         }
     }
     fn flush(&self) {}
