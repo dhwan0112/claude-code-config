@@ -437,17 +437,69 @@ haetty's gesture is also spared the prompt, as sign 1 was.
   It was not run in a haetty tab, which would mean typing into the stable haetty. The test now also stops an earlier
   run's leftover test program at start, cancels the request on Ctrl+C, and retries once after `0x800706ff`.
 
+**Part B, run by the person on 2026-12-26** (`run-20261226-233440`; every step ended, no test process left):
+
+| Step | Result |
+|---|---|
+| B0 | WebAuthn API version 9; a Yubico FIDO device plugged in (read without a PIN) |
+| B1 make the test credential | `ok` after 11.5 s with PIN and touch; 64-byte non-discoverable credential id; `hmac-secret` enabled: true. The window showed "보안키 어쩌구" (a security-key prompt; whether it named the program or `kc0.haetty.invalid` was not noted) |
+| B2, B3 the first program, twice in a row | `ok` each time (9.8 s, 9.7 s), PIN and touch each time, also right after the previous use |
+| B4 another program with the same credential id | `ok` (10.0 s) with PIN and touch |
+| B5 another program, cancelled without a touch | `NotAllowedError`, no value |
+| `hmac-secret` output in B2–B4 | **none**: the test program passed the salt in options version 5, while `pHmacSecretSaltValues` exists only from version 6 ("The following fields have been added in WEBAUTHN_AUTHENTICATOR_GET_ASSERTION_OPTIONS_VERSION_6", Microsoft's `webauthn.h` [W5]), so Windows ignored it |
+
+Fixed afterwards: the program passes version 6; without a PIN, a request with the B1 credential opened Windows' window
+in front and ended 0.39 s after a cancel, so Windows accepts it. Two touch-only steps were added for D8: B6 the first
+program, and B7 another program, with user verification discouraged. The authenticator's "PIN checked" flag is read
+from the authenticator data. With CTAP2, `hmac-secret` gives a different output with and without the PIN, so the two
+kinds are compared apart. **To be run once more** (`-Part Reuse`, the B1 credential, no new credential): whether the
+output is the same in B2, B3 and B4, and what B6 and B7 ask for.
+
+What Part B settled so far:
+
+- **The YubiKey as the store's key.** Every use needed the PIN and a touch, also right after the previous one.
+  Without a touch there was no value. Another program with the credential id got its own answer only after the same
+  PIN and touch. That is the property D2 asked of the store. Two things are open: whether the derived key is stable
+  (the rerun), and what Windows' window names.
+- **A request the person did not make** (R6). Any program of the login that reads the credential id can raise the
+  same Windows window, and the person cannot tell from the window who asks. haetty reduces the risk in four ways:
+  - it calls WebAuthn only right after its own line of §22.8 is on screen, and never in the background;
+  - the line names the host, user and command, and a window without that line is not haetty's;
+  - with D8's PIN for the store and the list, a stray touch alone opens nothing that matters;
+  - a count of the day's touches shows on the settings panel.
+  The person's rule of thumb: touch only when haetty's line asks.
+- **D8 on Windows.** "PIN and touch for the store and the list, touch alone for a confirmed sudo" needs two things.
+  Windows must allow a touch-only assertion with the PIN set (B6, B7). And the two kinds of output must be kept apart:
+  the store key from the PIN kind, the sudo confirmation needing no output at all (an assertion without `hmac-secret`
+  is enough to show a touch). If Windows asks for the PIN in B6 anyway, the fallback is PIN and touch for everything,
+  at most one PIN a day for the list (D9) and one per confirmed sudo.
+- **D10.** Recommended as before: a screen lock does not end the day's check, because the list is for work that goes on
+  while the person is away and a locked screen cannot show the touch line.
+
 **For the implementation** (KC1), from this: haetty's window passes its own top-level `HWND` to every WebAuthn call
 (never a console window, which may be a hidden ConPTY one). It makes the call off the thread that runs the window's
 event loop, gives each call a cancellation id, and cancels it when the line of §22.8 is dismissed or after the
 wait of D7. A call from `haetty sudo` or any command line goes through the window; the command line never calls
 WebAuthn itself.
 
-**Stages, if approved:** KC1 the store on Windows (the YubiKey, the test store, the settings panel's items and the list
-of D3) → KC2 `haetty sudo` with the line, the runner and the fake sudo → KC3 ssh login and passphrase fills at
-haetty's own ssh → KC4 the `ssh-add -c` helper for storing off → KC5 Linux with a security key → KC6 a Mac (D4). KC1
-and KC2 need the §22.9 approvals first. Each stage has the tests of §22.10. The storing and filling are built only
-after the person has seen KC0's result.
+**The implementation stages** (none started; each needs the person's go after KC0's rerun):
+
+| Stage | What | Protected areas it changes | The person approves | Tests |
+|---|---|---|---|---|
+| KC1 | the store on Windows: the YubiKey's `hmac-secret` (PIN kind) unwraps a data key, items in one encrypted file, the settings panel adds and removes items; nothing is filled yet | the texts of §22.9 (NORTH-STAR, CLAUDE.md, STAGES, RULES), new files into `tools/protected-paths`, the settings panel's lines (DESIGN §2) | the exception texts in their own words, the "protected area, approved" commit, the frames | unit tests with a fake authenticator (no real key), the path test, a person's check with one test item |
+| KC2 | `haetty sudo`: the request, the line, the runner with `MARK`, the 2-minute refusal | the protocol (`SudoRequest`, a new versioned message), the IPC role checks in `roles.rs`, the line (DESIGN §2) | the protected-area phrase for `roles.rs` and the protocol, the frames | unit tests of every role and the bridge, the fake sudo, a quiet window test, a person's check on a test host account |
+| KC3 | the list and the day's check (D3, D9, D10) | the settings panel's list editor (DESIGN §2), the list files into `tools/protected-paths` | the frames, the refused-registration list of §22.4 | unit tests of the check, the 04:00 end, a changed file, the events |
+| KC4 | ssh login and passphrase fills at haetty's own ssh | the remote tab's hint line (design/01 §2, protected), `bridges.rs` | "DESIGN §2 change, approved" with frames | the fake ssh, the allow-list matcher, the path test |
+| KC5 | the `ssh-add -c` helper, for storing off | the reserved line (DESIGN §2) | the frames | unit tests, a fake agent |
+| KC6 | Linux with a security key (libfido2 or a CTAP2 client) | the dependency (RULES 6, the size report) | the dependency and its size | the same tests on Linux, a person's check |
+| KC7 | a Mac (D4) | the signed bundle | D4 | — |
+
+Common to all stages:
+
+- the window passes its own `HWND` and calls WebAuthn off its event-loop thread;
+- no value, length, prompt or command words in a log;
+- tests never touch a real key, store or host;
+- the Windows checks run quiet, on their own desktop.
 
 ## Sources (read 2026-12-26)
 
@@ -469,5 +521,6 @@ after the person has seen KC0's result.
 - [L3] Yubico, fido2-assert(1) (`hmac-secret`): https://developers.yubico.com/libfido2/Manuals/fido2-assert.html
 - [L4] OpenBSD, ssh-keygen(1) (FIDO keys, `verify-required`, `no-touch-required`): https://man.openbsd.org/ssh-keygen
 - [L5] Linux kernel, Yama: https://www.kernel.org/doc/html/latest/admin-guide/LSM/Yama.html
+- [W5] Microsoft, `webauthn.h`: https://raw.githubusercontent.com/microsoft/webauthn/master/webauthn.h
 - [R4] pam_ssh_agent_auth(8): https://manpages.debian.org/testing/libpam-ssh-agent-auth/pam_ssh_agent_auth.8;
   pam-u2f: https://developers.yubico.com/pam-u2f/; sudo(8): https://www.sudo.ws/docs/man/sudo.man/
