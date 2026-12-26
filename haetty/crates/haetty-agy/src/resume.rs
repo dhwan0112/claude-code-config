@@ -32,7 +32,7 @@ pub fn valid_id(id: &str) -> bool {
     haetty_cc::resume::valid_id(id)
 }
 
-pub fn resume_args(args: &[String], id: &str) -> Vec<String> {
+pub fn without_resume(args: &[String]) -> Vec<String> {
     let mut out = vec![];
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -47,6 +47,11 @@ pub fn resume_args(args: &[String], id: &str) -> Vec<String> {
             _ => out.push(a.clone()),
         }
     }
+    out
+}
+
+pub fn resume_args(args: &[String], id: &str) -> Vec<String> {
+    let mut out = without_resume(args);
     out.push("--resume".into());
     out.push(id.into());
     out
@@ -68,6 +73,7 @@ mod tests {
     fn replaces_prior_resume_or_conversation_flags() {
         let args: Vec<String> =
             ["--model", "carbon", "--conversation", "old", "-c"].into_iter().map(String::from).collect();
+        assert_eq!(without_resume(&args), ["--model", "carbon"]);
         assert_eq!(resume_args(&args, "new-id"), ["--model", "carbon", "--resume", "new-id"]);
     }
 }

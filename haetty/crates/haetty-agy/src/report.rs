@@ -66,8 +66,29 @@ fn run(kind: Kind, session: String, ts_ms: u64, end: Instant) -> Option<()> {
     match kind {
         Kind::StatusLine => {
             let mapped = translate::statusline(&parsed);
-            let msg = ClientMsg::StatusLine { session: Some(session), json: Secret(mapped.to_string()), ts_ms };
+            let msg = ClientMsg::StatusLine { session: Some(session.clone()), json: Secret(mapped.to_string()), ts_ms };
             client.send(&msg).ok()?;
+            let asking = parsed
+                .get("tool_confirmation_pending")
+                .or_else(|| parsed.get("toolConfirmationPending"))
+                .and_then(Json::bool)
+                .unwrap_or(false);
+            if asking {
+                let sid = parsed.get("session_id").and_then(Json::str).unwrap_or_default();
+                let ask_payload = crate::json::obj([
+                    ("haetty_agy", Json::Bool(true)),
+                    ("session_id", crate::json::s(sid)),
+                    ("tool_name", crate::json::s("agy")),
+                ]);
+                let ask_msg = ClientMsg::Hook {
+                    session: Some(session),
+                    event: "PermissionRequest".into(),
+                    json: Secret(ask_payload.to_string()),
+                    ts_ms: ts_ms.saturating_add(1),
+                    snapshot: None,
+                };
+                client.send(&ask_msg).ok()?;
+            }
         }
         Kind::Hook(event) => {
             let snapshot = if event.ends_with("ToolUse") { timed_snapshot(&event, &input) } else { None };

@@ -281,7 +281,15 @@ pub fn worker_env(inherited: Vec<(String, String)>, saving: bool) -> Vec<(String
     use haetty_cc::proxy;
     let dir = inherited.iter().find(|(k, _)| k == proxy::DIR_ENV).map(|(_, v)| v.clone());
     let is_path = |name: &str| if cfg!(windows) { name.eq_ignore_ascii_case("PATH") } else { name == "PATH" };
-    let drop = [proxy::DIR_ENV, proxy::SETTINGS_ENV, proxy::PROXIED_ENV, haetty_proto::product::SESSION_ENV];
+    let drop = [
+        proxy::DIR_ENV,
+        proxy::SETTINGS_ENV,
+        proxy::PROXIED_ENV,
+        haetty_agy::proxy::SETTINGS_ENV,
+        haetty_agy::proxy::PROXIED_ENV,
+        haetty_agy::settings::STATUS_LINE_ENV,
+        haetty_proto::product::SESSION_ENV,
+    ];
     let env = inherited
         .into_iter()
         .filter(|(k, _)| !drop.contains(&k.as_str()))
@@ -554,6 +562,9 @@ mod tests {
             ("PATH".to_string(), p(&["/run/h/bin", "/usr/bin"])),
             (haetty_cc::proxy::DIR_ENV.to_string(), "/run/h/bin".to_string()),
             (haetty_cc::proxy::SETTINGS_ENV.to_string(), "/run/h/settings-1.json".to_string()),
+            (haetty_agy::proxy::SETTINGS_ENV.to_string(), "/run/h/agy-settings-1.json".to_string()),
+            (haetty_agy::proxy::PROXIED_ENV.to_string(), "1".to_string()),
+            (haetty_agy::settings::STATUS_LINE_ENV.to_string(), "1".to_string()),
             (haetty_proto::product::SESSION_ENV.to_string(), "s-1".to_string()),
             ("CLAUDECODE".to_string(), "1".to_string()),
             ("LANG".to_string(), "C".to_string()),

@@ -51,8 +51,10 @@ tab becomes an integrated agent tab.
   outside a haetty tab, without a daemon, on bad JSON or past the deadline—writes `{}\n` to `stdout` and exits `0`.
   `Kind::StatusLine` writes nothing to `stdout` and exits `0`.
 - `panic` hook is empty (nothing written to `stderr`). Never starts a daemon.
-- `SYNC_DEADLINE` (250 ms) bounds `PreToolUse` (with `SNAPSHOT_BUDGET` 150 ms for `translate::pre_snapshot` on
+- `SYNC_DEADLINE` (250 ms) bounds `PreToolUse` (with `SNAPSHOT_BUDGET` 150 ms for `translate::snapshot_for` on
   `edit_file` and `write_file`); `DEADLINE` (1000 ms) bounds all other hooks and the status line.
+- On `Kind::StatusLine`, when `tool_confirmation_pending` (or `toolConfirmationPending`) is `true`, emits a synthetic
+  `PermissionRequest` hook marked `haetty_agy` after `ClientMsg::StatusLine` so the session enters `Attention::Ask`.
 - Keeps no state between two hooks: each event is translated from its own input. The daemon still sweeps
   `<run_dir>/agy-session-*.json` at its start, which builds before 2026-12-27's fix wrote.
 
@@ -63,8 +65,9 @@ The hooks folder and `--resume` helpers for `agy` conversations.
 - `config_dir`: the folder of `agy`'s `hooks.json`, used by `setup.rs` only: `config` beside `HAETTY_AGY_DIR` when set;
   else `.gemini/config` beside `CLAUDE_CONFIG_DIR` (isolated test runs); else `~/.gemini/config` (`USERPROFILE` on
   Windows, `HOME` on Unix).
-- `resume_args`: strips prior `--resume`, `-r`, `--conversation`, `--continue` and `-c` options and appends
-  `--resume ID`.
+- `without_resume`: strips prior `--resume`, `-r`, `--conversation`, `--continue` and `-c` options when saving an `agy`
+  tab's base arguments.
+- `resume_args`: calls `without_resume` and appends `--resume ID`.
 
 ### `crates/haetty-agy/src/settings.rs`
 

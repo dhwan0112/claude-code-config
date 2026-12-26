@@ -118,17 +118,24 @@ queries:
     shell-tab `agy` proxy (`<run_dir>/bin/agy` and `agy.exe`), `hook --agy`, `statusline --agy`, `GetToolset`, and
     tab-set `--resume` restore.
   - Code docs (`docs/code/haetty-agy.md`), design doc, CHANGELOG and Windows history record.
-- **Stage AGY2 (for Claude Code)**:
-  - Orchestrator `worker-command = agy ...` support in `tasks.rs` and `coord.rs` (relaxing `is_claude(program)` to
-    `is_claude || is_agy`, mapping model/effort flags `--model` and `--effort`).
-- **Stage AGY3 (for Claude Code)**:
-  - End-to-end daemon/CLI integration test `crates/haetty-gui/tests/agy.rs` (fake `agy` exercising proxy `--settings`
-    injection, `hook --agy` `{}` stdout, `statusline --agy`, `edit_file` diff view, `invoke_subagent` sidebar tree, and
-    `--resume` restore on Linux and Windows).
+- **Stage AGY2 (built on `windows/agy-haetty-agy-step3`)**:
+  - Orchestrator `worker-command = agy ...` support in `tasks.rs` and `coord.rs`: `tasks::at_once_allowed` accepts
+    plain `agy` (`--model`, `--effort`, `--approval-mode default|plan`) while holding bypass flags (`--yolo`,
+    `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, `--sandbox=false`), and
+    `coord::worker_env` strips `HAETTY_AGY_SETTINGS`, `HAETTY_AGY_PROXIED` and inherited `HAETTY_AGY_STATUS_LINE`
+    before applying the config's `agy-status-line`.
+  - `haetty_agy::resume::without_resume` strips `--resume`, `-r`, `--conversation`, `-c` and `--continue` when saving
+    an `agy` tab's base arguments in `app.rs`.
+  - `haetty-agy::report` forwards `tool_confirmation_pending` (`toolConfirmationPending`) on `statusLine` payloads as a
+    `PermissionRequest` hook so `Attention::Ask` lights up when `agy` reports a pending confirmation.
+- **Stage AGY3 (daemon/proxy E2E built on `windows/agy-haetty-agy-step3`; windowed scripts open)**:
+  - End-to-end daemon/CLI integration test `crates/haetty-gui/tests/agy.rs` (fake `agy` exercising `hook --agy-hooks`
+    `--print` / `--install` / `--uninstall`, `agy-status-line` default-off and enabled `--settings` injection,
+    `hook --agy` `{}` stdout, `statusline --agy` with `tool_confirmation_pending`, in-memory `edit_file` diff view with
+    no `agy-session-*.json` state file, `rootConversationId` top-level conversation switch and `invoke_subagent` sidebar
+    tree, project-`.agents`-only `GetToolset`, idle-`agy` message-send refusal, and `bin/agy` shell proxy rules).
   - Windowed E2E scripts `scripts/e2e/agy.sh` (registered in `run-all.sh` on `kramers`) and
-    `scripts/e2e/windows/agy.ps1` (quiet desktop).
-  - Optional: probe whether `agy` exposes a live permission-wait field in `statusLine` or local server state to drive
-    `Attention::Ask` and `input_held` without scraping.
+    `scripts/e2e/windows/agy.ps1` (quiet desktop) remain open.
 - **Stage AGY4 (for Claude Code / `kramers` + person's review)**:
   - With the person's approval, add `crates/haetty-agy/src/report.rs`, `crates/haetty-agy/src/settings.rs` and
     `crates/haetty-agy/src/proxy.rs` to `tools/protected-paths` in a standalone `"protected area, approved (...)"`

@@ -46,7 +46,14 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   messages between sessions could be typed into an idle `agy`.
 - New setting `agy-status-line` (off by default): only with it do `agy` tabs start with a `--settings` that adds haetty's
   status line. The Tools section reads the project's `.agents` only, nothing under `~/.gemini`.
-- Windows: unit and library tests verified; Linux gate, E2E scripts and AGY2–AGY4 remain for `kramers` / Claude Code.
+- Orchestrator workers and end-to-end tests (`windows/agy-haetty-agy-step3`, record
+  `docs/history/2026-12-27-windows-agy-step3.md`): `worker-command = agy` passes `tasks::at_once_allowed` unless bypass
+  flags (`--yolo`, `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, `--sandbox=false`)
+  are present, `coord::worker_env` strips inherited `HAETTY_AGY_*` variables before applying `agy-status-line`, saved
+  `agy` tabs strip `--conversation` as well as `--resume`, `statusline --agy` maps `tool_confirmation_pending` to
+  `Attention::Ask`, and `crates/haetty-gui/tests/agy.rs` verifies the full daemon and shell-proxy lifecycle.
+- Windows: unit, library and `tests/agy.rs` end-to-end tests verified; Linux gate, windowed E2E scripts and AGY4 remain
+  for `kramers` / Claude Code.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
