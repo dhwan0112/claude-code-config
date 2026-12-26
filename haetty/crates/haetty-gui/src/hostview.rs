@@ -14,6 +14,7 @@ pub enum Key {
     Ping(String),
     Run(Change),
     Forward { host: String, forward: crate::forward::Forward },
+    Transfer { host: String, send: bool },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,13 +230,13 @@ impl HostView {
             }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
             Row::Keys if self.tailnet.is_some() => (
-                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · /: filter · Esc"
+                "Enter: connect · c: connect and run claude · f: forward a port · s: send · g: get · p: ping · u: up/down · x: exit node · /: filter · Esc"
                     .into(),
                 true,
                 false,
             ),
             Row::Keys => {
-                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · /: filter · Esc".into(), true, false)
+                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · s: send · g: get · /: filter · Esc".into(), true, false)
             }
             Row::Gap => (String::new(), false, false),
             Row::Text(t) => (format!("  {t}"), true, false),
@@ -442,6 +443,13 @@ impl HostView {
                     Key::Stay
                 }
             },
+            "s" | "g" => match self.host().map(|h| h.name.clone()) {
+                Some(host) if crate::hostrun::host_ok(&host) => Key::Transfer { host, send: key == "s" },
+                _ => {
+                    self.note = Some("s sends files to a host and g gets them: choose a host row first".into());
+                    Key::Stay
+                }
+            },
             "enter" | "c" => match self.host() {
                 Some(h) => Key::Connect { host: h.clone(), claude: key == "c" },
                 None => Key::Stay,
@@ -571,6 +579,18 @@ mod tests {
         assert_eq!(v.key("enter", None, 20), Key::Stay, "a bad spec runs nothing");
         assert_eq!(v.key("escape", None, 20), Key::Stay);
         assert_eq!(v.command_line(), "Enter runs: ssh pauli", "Esc leaves the forward");
+    }
+
+    #[test]
+    fn s_sends_to_and_g_gets_from_the_selected_host() {
+        let mut v = view();
+        assert!(texts(&v)[1].contains("s: send · g: get"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.key("s", Some("s"), 20), Key::Transfer { host: "pauli".into(), send: true });
+        v.key("down", None, 20);
+        assert_eq!(v.key("g", Some("g"), 20), Key::Transfer { host: "work".into(), send: false });
+        v.key("/", Some("/"), 20);
+        assert_eq!(v.key("s", Some("s"), 20), Key::Stay, "s is typed while filtering");
+        assert_eq!(v.filter, "s");
     }
 
     #[test]

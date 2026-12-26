@@ -21,6 +21,7 @@ impl Win {
         view.sudo = self.tailscale_sudo;
         view.ts_hosts = self.ts_last.clone();
         self.host_view = Some(view);
+        self.transfers.view = None;
         log::info!("hosts: opened");
         self.conn_view = None;
         self.proc_view = None;
@@ -111,7 +112,7 @@ impl Win {
         let Some(v) = self.host_view.as_mut() else { return false };
         v.note = None;
         let key = match text {
-            Some(t @ ("/" | "c" | "f" | "q" | "j" | "k" | "p" | "u" | "x")) if !v.typing => t.to_string(),
+            Some(t @ ("/" | "c" | "f" | "g" | "q" | "j" | "k" | "p" | "s" | "u" | "x")) if !v.typing => t.to_string(),
             _ => chord.key.clone(),
         };
         match v.key(&key, text, area.saturating_sub(3)) {
@@ -156,6 +157,10 @@ impl Win {
                         }
                     }
                 }
+            }
+            hostview::Key::Transfer { host, send } => {
+                self.transfer_open(Some(&host), send, vec![]);
+                return true;
             }
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {

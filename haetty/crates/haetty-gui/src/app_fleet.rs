@@ -29,6 +29,7 @@ impl Win {
     pub(super) fn open_fleet(&mut self) {
         self.conn_view = None;
         self.host_view = None;
+        self.transfers.view = None;
         self.session_view = None;
         self.lesson_view = None;
         self.agent_view = None;
