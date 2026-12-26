@@ -134,7 +134,7 @@ pub struct App {
     fonts: Option<Fonts>,
     win: Option<Win>,
     pub exit_code: i32,
-    pub restart: Option<(haetty_update::layout::Form, Option<String>, u32)>,
+    pub restart: Option<crate::updater::Restart>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -3760,9 +3760,18 @@ impl ApplicationHandler<UserEvent> for App {
         if let Some(win) = self.win.as_mut() {
             if let Some(previous) = win.restart_req.take() {
                 let form = win.updater.form.clone();
-                let daemon = win.client.daemon_pid;
+                let daemon_pid = win.client.daemon_pid;
+                let release_protocol =
+                    previous.as_ref().and_then(|_| win.updater.release.as_ref().map(|r| r.manifest.protocol));
+                let others = if release_protocol.is_some() {
+                    let live = win.client.list_sessions().unwrap_or_default();
+                    let mine: Vec<&str> = win.tabs.iter().map(|t| t.session.id.as_str()).collect();
+                    crate::updater::other_sessions(&mine, &live)
+                } else {
+                    0
+                };
                 close_window(win, el);
-                self.restart = Some((form, previous, daemon));
+                self.restart = Some(crate::updater::Restart { form, previous, daemon_pid, release_protocol, others });
             }
         }
     }

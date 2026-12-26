@@ -321,7 +321,10 @@
 - **Restart.** Installing changes nothing running: the window and the daemon keep their version. Restart now saves
   the tabs, closes the window like its close button (the sessions end; Claude Code tabs resume from the saved set),
   waits up to 15 s for the daemon's idle exit (it exits 10 s after its last session and window — no new daemon
-  message), and starts the new version detached. Not restarted: the new version starts with the next start after the
+  message), and starts the new version detached. If the daemon still runs after the 15 s and the release's protocol
+  differs from the running one, the new version is not started (it would end at once and be rolled back): the running
+  version starts again with the note "the new version waits: N session(s) still run" (a versioned install; the link
+  keeps pointing at the new version, nothing is rolled back or ended). Not restarted: the new version starts with the next start after the
   daemon's idle exit. A new window that meets an older daemon (protocol mismatch) says
   "old daemon still running N session(s)" (asked through the version before's own `status --json`) and ends nothing.
 - **Start guard.** An install writes `update/pending` in the state folder. The new version's first start is

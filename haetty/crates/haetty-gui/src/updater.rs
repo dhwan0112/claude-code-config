@@ -319,14 +319,74 @@ pub fn launcher(form: &Form) -> PathBuf {
     }
 }
 
-pub fn restart_after_close(form: &Form, previous: Option<String>, daemon_pid: u32) {
+pub struct Restart {
+    pub form: Form,
+    pub previous: Option<String>,
+    pub daemon_pid: u32,
+    pub release_protocol: Option<u32>,
+    pub others: usize,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum AfterWait {
+    StartNew,
+    KeepRunning { sessions: usize },
+}
+
+pub fn after_wait(release_protocol: Option<u32>, daemon_running: bool, sessions: usize) -> AfterWait {
+    match release_protocol {
+        Some(p) if daemon_running && p != haetty_proto::wire::VERSION => AfterWait::KeepRunning { sessions },
+        _ => AfterWait::StartNew,
+    }
+}
+
+pub fn other_sessions(mine: &[&str], live: &[haetty_proto::SessionInfo]) -> usize {
+    live.iter().filter(|s| !mine.contains(&s.id.as_str())).count()
+}
+
+pub fn waiting_note(sessions: usize) -> String {
+    format!("the new version waits: {sessions} session(s) still run")
+}
+
+fn start_running_again(form: &Form, sessions: usize) -> bool {
+    let Form::Versioned { opt, current, .. } = form else { return false };
+    let exe = opt.join(current).join(layout::exe_name());
+    if !exe.exists() {
+        return false;
+    }
+    let note = waiting_note(sessions);
+    log::warn!(
+        "restart: the daemon still runs with another protocol; {current} started again, the update stays ready: {note}"
+    );
+    state::set_note(&dir(), &note);
+    match std::process::Command::new(&exe).process_group_if_unix().spawn() {
+        Ok(c) => {
+            log::info!("restart: {current} started again (pid {})", c.id());
+            true
+        }
+        Err(e) => {
+            log::error!("restart: {current} did not start again: {e}");
+            false
+        }
+    }
+}
+
+pub fn restart_after_close(r: Restart) {
+    let Restart { form, previous, daemon_pid, release_protocol, others } = r;
+    let form = &form;
     let deadline = Instant::now() + Duration::from_secs(15);
     let daemon = crate::wait::PidWatch::new(daemon_pid);
     while Instant::now() < deadline && !daemon.ended().unwrap_or(true) {
         std::thread::sleep(Duration::from_millis(250));
     }
-    if !daemon.ended().unwrap_or(true) {
-        log::warn!("restart: the daemon {daemon_pid} still runs after 15 s (another window?); starting anyway");
+    let running = !daemon.ended().unwrap_or(true);
+    if running {
+        log::warn!("restart: the daemon {daemon_pid} still runs after 15 s (another window?)");
+    }
+    if let AfterWait::KeepRunning { sessions } = after_wait(release_protocol, running, others) {
+        if start_running_again(form, sessions) {
+            return;
+        }
     }
     let exe = launcher(form);
     let new_name = std::fs::read_to_string(state::pending_path(&dir()))
@@ -439,7 +499,7 @@ pub fn still_running(new_protocol: u32, mine: &[&str], live: &[haetty_proto::Ses
 
 #[cfg(test)]
 mod tests {
-    use super::still_running;
+    use super::{after_wait, other_sessions, still_running, waiting_note, AfterWait};
     use haetty_proto::{SessionInfo, SessionState};
 
     fn session(id: &str, attached: u32, state: SessionState) -> SessionInfo {
@@ -454,6 +514,29 @@ mod tests {
             session("worker", 0, SessionState::Running),
             session("held", 0, SessionState::Held),
         ]
+    }
+
+    #[test]
+    fn another_protocol_with_the_daemon_still_running_keeps_the_new_version_waiting() {
+        let next = haetty_proto::wire::VERSION + 1;
+        assert_eq!(after_wait(Some(next), true, 3), AfterWait::KeepRunning { sessions: 3 });
+        assert_eq!(after_wait(Some(next), true, 0), AfterWait::KeepRunning { sessions: 0 });
+    }
+
+    #[test]
+    fn the_new_version_starts_when_the_daemon_is_gone_the_protocol_is_the_same_or_unknown() {
+        let next = haetty_proto::wire::VERSION + 1;
+        assert_eq!(after_wait(Some(next), false, 3), AfterWait::StartNew);
+        assert_eq!(after_wait(Some(haetty_proto::wire::VERSION), true, 3), AfterWait::StartNew);
+        assert_eq!(after_wait(Some(haetty_proto::wire::VERSION), false, 0), AfterWait::StartNew);
+        assert_eq!(after_wait(None, true, 3), AfterWait::StartNew);
+    }
+
+    #[test]
+    fn the_note_names_the_count_of_sessions_not_this_windows() {
+        assert_eq!(other_sessions(&["mine-1", "mine-2"], &live()), 3);
+        assert_eq!(other_sessions(&["mine-1", "mine-2"], &live()[..2]), 0);
+        assert_eq!(waiting_note(3), "the new version waits: 3 session(s) still run");
     }
 
     #[test]

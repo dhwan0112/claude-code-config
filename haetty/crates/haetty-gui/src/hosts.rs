@@ -804,6 +804,7 @@ mod tests {
             ("titlebar.rs", "run", "Linux only"),
             ("updater.rs", "relaunch", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "restart_after_close", "haetty.exe, a program with a window of its own"),
+            ("updater.rs", "start_running_again", "haetty.exe, a program with a window of its own"),
             ("updater.rs", "old_daemon_note", "haetty.exe, a program with a window of its own, its output read"),
         ];
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

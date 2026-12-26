@@ -6,6 +6,8 @@ Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the pro
 is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
 candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
 
+**Fixed: Restart now no longer ends in a rollback while sessions keep the old daemon up.** After "Restart now" the window waits 15 s for the daemon; if it still runs and the release's protocol differs, the new version is not started. The running version starts again with the note "the new version waits: N session(s) still run" and the update stays installed and ready (nothing is ended, nothing rolled back). The same protocol restarts as before; a daemon kept up only by `tailnet-listen` is not named yet (waiting item 29).
+
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
   your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
