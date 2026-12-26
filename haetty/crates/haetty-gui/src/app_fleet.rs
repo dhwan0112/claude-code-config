@@ -404,6 +404,7 @@ impl Win {
                 remote_id: s.id.clone(),
                 ts: String::new(),
                 pane: 0,
+                width: None,
             };
             if self.open_saved_remote(&saved) {
                 self.close_fleet();

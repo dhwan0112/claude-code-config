@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+**Tab widths** (stage TABW, design/21, record `docs/history/2026-12-26-tabwidth.md`; not on `main` yet).
+- Tab sets have a 13th column, the tab's width set by hand (empty: automatic), restored with the set. 0.12.3 and older
+  read such a file as before and ignore the column; an older haetty that saves the set again drops the widths.
+
 ## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
 
 Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`

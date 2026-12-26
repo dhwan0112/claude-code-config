@@ -522,8 +522,10 @@ selection-foreground = #141414
 A tab set is a file `tabs/<NAME>.tsv` in the state directory (Linux
 `$XDG_STATE_HOME/haetty`, default `~/.local/state/haetty`; Windows
 `%LOCALAPPDATA%\haetty`). Per tab it stores the name, folder, program,
-arguments, Claude Code session id and whether it was active; never
-environment variables.
+arguments, Claude Code session id, whether it was active, its pane and
+a width set by hand (empty: automatic); never environment variables. A
+haetty before this one reads such a file and ignores the width, but drops
+it when it saves the set again.
 
 | Set | Written | Opened |
 |---|---|---|

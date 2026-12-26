@@ -232,7 +232,11 @@ The window's side of the tab widths (design/21; the rules are `tabwidth.rs`).
 - `window_widths` (empty while split) and `pane_widths` are what the rows are drawn with and what `titlebar::hit` and
   `pane_press` test, so a press always lands on the tab drawn under it.
 - `tab_max`: `tabwidth::DEFAULT_MAX` through `clamp_max` until the setting `tab-max-width` exists.
-- `Tab::width`: a manual width (`None` = automatic); nothing sets it yet.
+- `Tab::width`: a manual width (`None` = automatic), saved in tab sets (`SavedTab::width`). Only a restore sets it so
+  far: `restore_width(before, width)` gives it to the tab just opened (when `tabs` grew past `before`) and saves
+  `last`; `open_saved` calls it for a local row and `open_saved_remote` for a remote placeholder (the placeholder's
+  `Tab` is kept when its session is attached). `restore_attached_widths(previous, live)` gives the widths of the
+  `last` rows that `tabsets::matched` paired with running sessions to the tabs `start_tabs` reattached.
 
 ### `crates/haetty-gui/src/app_sidebar.rs`
 
@@ -1078,7 +1082,7 @@ A tab's own name (Ctrl+Shift+R), kept per session in the state directory (`tab-n
 Tab sets (after ccx's `savetabs.sh`): the window's tabs as a file in the state directory, `tabs/<NAME>.tsv`. One line per tab in order, tab-separated:
 
 ```text
-name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts  pane
+name  cwd  program  args  claude_session_id  active  custom  claude_args  host  remote_session  ts  pane  width
 ```
 
 - `custom` 1: the name was given by the person. `claude_args`: the arguments a `claude` typed in a shell tab was started with, kept for resuming it (`haetty_cc::launch::kept`). `host` and `remote_session` (`remote_id`): a tab of another machine's daemon and its session there (stage R2). `ts`: the device's Tailscale address when that host was reached through the tailnet (stage TS); a reopen tries that way first. Older files lack the columns after `active`.
@@ -1087,6 +1091,10 @@ name  cwd  program  args  claude_session_id  active  custom  claude_args  host  
 - `last` follows the open tabs; when a window starts, `rotate_last` makes `last` into `previous` and its tabs are reopened after the requested one (config `restore-tabs = false` or `--restore-tabs false` turns that off).
 - Environment variables are never stored (DESIGN.md §3.6).
 - `pane` (stage MV1): the tab's pane, 0 or 1; a split window marks the active tab of each pane, so its file has two `active` rows; a missing or bad value reads as 0. A window split in two writes a `#layout` line after the header (`panes::Panes::layout_line`): `save_with` / `load_with` / `layout_of` carry it, `rotate_last` keeps it in `previous`. Readers before MV1 skip `#` lines and read columns by index, so they open such a file as one pane with every tab.
+- `width` (stage TABW, design/21 §21.7): the tab's manual width (`Tab::width`), empty for automatic. `parse` reads it
+  by position (`f.get(12)`); a missing column, a value that is not a `u16`, or one below `tabwidth::MIN` reads as
+  `None`. Readers before it read the first twelve columns and ignore it; when such a haetty saves the set again the
+  widths are gone.
 - `CLOSED` (`closed`) holds closed tabs for "Reopen a closed tab", newest first, at most `CLOSED_MAX`; `push_closed` replaces an older entry for the same conversation, `remove_closed` drops a reopened one.
 - `save` writes atomically (temporary file and rename); an unchanged body is not rewritten.
 - `not_live` (DESIGN.md §3.8): the saved tabs not running in the daemon. A Claude Code tab is live when a live session has its conversation id; any other tab when a live session runs the same program with the same arguments (resume requests aside) in the same folder. Each live session counts for one saved tab.

@@ -118,10 +118,14 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
   host (the name keeps up to 4 cells, as before). The host is shown whole, or cut to at least three cells and `…`
   (`tabwidth::host_cells`, `HOST_CUT` = 5 with its space); with less room it is left out and its room goes to the name,
   never a bare `…` (scene h showed "5 kim… …").
-- **Tab sets**: the widths are not saved on the branch. Proposal (feature 3): a 13th column `width` in the tab set TSV
-  (`tabsets::format_with`/`parse`), empty for automatic, else the manual width. Compatible both ways: `parse` reads
-  columns by position with `f.get(n)` and defaults, so 0.12.3 reads a 13-column file and ignores the column, and the
-  new parser reads a 12-column file as automatic; only an older haetty that saves the set again drops the widths.
+- **Tab sets** (built on `haetty/tabwidth-algo`): a 13th column `width` in the tab set TSV (`tabsets::format_with` /
+  `parse`), empty for automatic, else the manual width (`Tab::width` ↔ `SavedTab::width`). Every set carries it:
+  `last` (the autosave), `previous`, `saved` and `closed`. Restoring sets `Tab::width` on the tab a row opens (a local
+  tab, a remote tab's placeholder, which keeps it when its session is attached) and on a running session that a
+  `last` row matched at start; a value that is not a number, or is below 6 or above 65535, reads as automatic.
+  Compatible both ways: `parse` reads columns by position with `f.get(n)` and defaults, so 0.12.3 reads a 13-column
+  file and ignores the column, and the new parser reads a 12-column (or shorter) file as automatic; only an older
+  haetty that saves the set again drops the widths (its `last` autosave rewrites the file at the next change).
   Recommended, because a set restores the person's layout (panes are saved there too).
 - **Narrow windows**: the same rule; below `6 × n` cells the tabs overflow as before.
 
@@ -143,5 +147,6 @@ feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, acti
    8 and 14 tabs in 100 columns, long Hangul and Latin names (the default 60 and max 40), two panes, 50 and 48 columns
    (plain) and a folded pane in 50, manual widths.
 2. `tab-max-width`: 12–120, default 60 (§21.4; 40 was the first proposal).
-3. Saving manual widths in tab sets as a 13th column (§21.7).
+3. Saving manual widths in tab sets as a 13th column (§21.7; built on `haetty/tabwidth-algo`, so declining it means
+   dropping that commit).
 4. The stability rule of §21.5 (recommended) or a grow-only width that follows titles at once.

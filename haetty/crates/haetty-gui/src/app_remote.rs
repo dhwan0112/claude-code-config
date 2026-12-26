@@ -523,8 +523,10 @@ impl Win {
             return false;
         }
         let spec = saved_spec(t, &self.cfg.ssh_host(&t.host));
+        let before = self.tabs.len();
         match self.placeholder(&t.host, spec, id) {
             Ok(()) => {
+                self.restore_width(before, t.width);
                 if target.is_some() {
                     let k = self.link_at(&t.host);
                     self.links[k].ts = target;

@@ -17,6 +17,7 @@ pub struct SavedTab {
     pub remote_id: String,
     pub ts: String,
     pub pane: u8,
+    pub width: Option<u16>,
 }
 
 pub const CLOSED: &str = "closed";
@@ -78,7 +79,7 @@ pub fn format(name: &str, tabs: &[SavedTab]) -> String {
 
 pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> String {
     let mut s = format!(
-        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address, pane (0 or 1)\n",
+        "# haetty tabs \"{name}\": {} tab(s). Columns: name, folder, program, args (U+001F-separated), Claude Code session id, active, custom name, claude's arguments (U+001F-separated), host, remote session, tailnet address, pane (0 or 1), width (empty: automatic)\n",
         tabs.len()
     );
     if let Some(l) = layout {
@@ -88,7 +89,7 @@ pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> Strin
         let args: Vec<String> = t.args.iter().map(|a| esc(a)).collect();
         let claude_args: Vec<String> = t.claude_args.iter().map(|a| esc(a)).collect();
         s.push_str(&format!(
-            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             esc(&t.name),
             esc(&t.cwd),
             esc(&t.program),
@@ -100,7 +101,8 @@ pub fn format_with(name: &str, tabs: &[SavedTab], layout: Option<&str>) -> Strin
             esc(&t.host),
             esc(&t.remote_id),
             esc(&t.ts),
-            u8::from(t.pane == 1)
+            u8::from(t.pane == 1),
+            t.width.map(|w| w.to_string()).unwrap_or_default()
         ));
     }
     s
@@ -131,9 +133,14 @@ pub fn parse(text: &str) -> Vec<SavedTab> {
                 remote_id: f.get(9).map(|h| unesc(h)).unwrap_or_default(),
                 ts: f.get(10).map(|h| unesc(h)).unwrap_or_default(),
                 pane: f.get(11).and_then(|p| p.trim().parse::<u8>().ok()).filter(|p| *p <= 1).unwrap_or(0),
+                width: f.get(12).and_then(|w| parse_width(w)),
             })
         })
         .collect()
+}
+
+fn parse_width(w: &str) -> Option<u16> {
+    w.trim().parse::<u16>().ok().filter(|w| usize::from(*w) >= crate::tabwidth::MIN)
 }
 
 pub fn layout_of(text: &str) -> Option<String> {
@@ -242,6 +249,7 @@ mod tests {
             remote_id: if name.starts_with("two") { "19aa-3".into() } else { String::new() },
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
             pane: u8::from(name.starts_with("two")),
+            width: name.starts_with("two").then_some(44),
         }
     }
 
@@ -271,6 +279,7 @@ mod tests {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         };
         let resume = format!("claude --dangerously-skip-permissions --resume {id}");
         assert_eq!(shell_resume(&tab, &projects, true), Some((work.clone(), resume)));
@@ -361,6 +370,7 @@ mod tests {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         };
         let saved = vec![
             tab("claude", "/p", "aaa"),
@@ -432,8 +442,8 @@ mod tests {
     fn the_pane_column_round_trips_and_the_header_names_it() {
         let tabs = vec![t("one", false), t("two", true), SavedTab { pane: 1, ..t("three", false) }];
         let text = format("last", &tabs);
-        assert!(text.lines().next().unwrap().ends_with("tailnet address, pane (0 or 1)"));
-        assert!(text.lines().nth(1).unwrap().ends_with("\t0"));
+        assert!(text.lines().next().unwrap().ends_with("tailnet address, pane (0 or 1), width (empty: automatic)"));
+        assert!(text.lines().nth(1).unwrap().ends_with("\t0\t"));
         assert_eq!(parse(&text).iter().map(|t| t.pane).collect::<Vec<_>>(), [0, 1, 1]);
         assert_eq!(parse(&text), tabs);
     }
@@ -448,6 +458,55 @@ mod tests {
             assert_eq!(parse(&eleven.replace('\n', &format!("\t{bad}\n")))[0].pane, 0, "{bad:?}");
         }
         assert_eq!(parse(&eleven.replace('\n', "\t1\n"))[0].pane, 1);
+    }
+
+    #[test]
+    fn manual_widths_round_trip_and_automatic_ones_stay_empty() {
+        let tabs = vec![
+            t("one", false),
+            SavedTab { width: Some(30), ..t("two", true) },
+            SavedTab { width: Some(u16::MAX), ..t("three", false) },
+        ];
+        let text = format("last", &tabs);
+        let lines: Vec<&str> = text.lines().skip(1).collect();
+        assert!(lines.iter().all(|l| l.split('\t').count() == 13), "{text}");
+        assert!(lines[0].ends_with("\t0\t") && lines[1].ends_with("\t1\t30"), "{text}");
+        assert_eq!(parse(&text), tabs);
+        assert_eq!(parse(&text).iter().map(|t| t.width).collect::<Vec<_>>(), [None, Some(30), Some(u16::MAX)]);
+        let d = haetty_testkit::run_dir("tabsets-width");
+        save_with(&d, "last", &tabs, Some(LAYOUT)).unwrap();
+        assert_eq!(rotate_last(&d), (tabs.clone(), Some(LAYOUT.to_string())));
+        assert_eq!(load(&d, "previous").unwrap(), tabs);
+        push_closed(&d, tabs[1].clone()).unwrap();
+        assert_eq!(load(&d, CLOSED).unwrap()[0].width, Some(30), "a closed tab keeps its width");
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_file_without_the_width_column_reads_as_automatic_and_garbage_too() {
+        let twelve = "n\t/p\tclaude\t\tsid\t1\t0\t\tme@h\tr1\t100.64.0.2\t1\n";
+        let old = parse(twelve);
+        assert_eq!((old[0].width, old[0].pane, old[0].host.as_str()), (None, 1, "me@h"));
+        assert_eq!(parse("n\t/p\tclaude\t\tsid\t1\n")[0].width, None);
+        for bad in ["", "x", "-1", "0", "5", "70000", "3.5", "1e2"] {
+            assert_eq!(parse(&twelve.replace('\n', &format!("\t{bad}\n")))[0].width, None, "{bad:?}");
+        }
+        assert_eq!(parse(&twelve.replace('\n', "\t6\n"))[0].width, Some(6));
+        assert_eq!(parse(&twelve.replace('\n', "\t 40 \n"))[0].width, Some(40));
+        let later = parse(&twelve.replace('\n', "\t40\tfuture\n"));
+        assert_eq!((later[0].width, later[0].pane), (Some(40), 1), "a column after it is ignored");
+    }
+
+    #[test]
+    fn an_older_reader_by_position_sees_the_same_twelve_columns() {
+        let tabs = vec![SavedTab { width: Some(30), ..t("two", true) }];
+        let text = format("last", &tabs);
+        let line = text.lines().nth(1).unwrap();
+        let f: Vec<&str> = line.split('\t').collect();
+        let auto = format("last", &[SavedTab { width: None, ..tabs[0].clone() }]);
+        let g: Vec<&str> = auto.lines().nth(1).unwrap().split('\t').collect();
+        assert_eq!(f[..12], g[..12], "the first twelve columns do not depend on the width");
+        assert_eq!((f[11], f[12], g[12]), ("1", "30", ""));
     }
 
     #[test]

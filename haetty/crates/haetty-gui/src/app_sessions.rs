@@ -204,6 +204,7 @@ impl Win {
                     remote_id: sid.clone(),
                     ts: String::new(),
                     pane: 0,
+                    width: None,
                 };
                 if self.open_saved_remote(&t) {
                     Ok(())
@@ -288,6 +289,7 @@ impl Win {
             remote_id: String::new(),
             ts: String::new(),
             pane: 0,
+            width: None,
         }
     }
 
