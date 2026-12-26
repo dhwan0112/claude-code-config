@@ -2,6 +2,8 @@ use super::{Row, Step};
 use haetty_json::Json;
 use haetty_proto::wire::ProgramState;
 
+pub const EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"];
+
 pub const ROWS: &[Row] = &[
     ("SessionStart", "", "Waiting"),
     ("PreInvocation", "", "Working"),
@@ -13,6 +15,129 @@ pub const ROWS: &[Row] = &[
     ("Stop", "otherwise (continuationActive)", "Working"),
 ];
 
-pub fn step(_prev: Option<ProgramState>, _event: &str, _json: &Json) -> Step {
-    Step::Keep
+fn non_empty(v: Option<&Json>) -> bool {
+    match v {
+        None | Some(Json::Null) | Some(Json::Bool(false)) => false,
+        Some(Json::Str(s)) => !s.is_empty(),
+        Some(Json::Arr(a)) => !a.is_empty(),
+        Some(Json::Obj(o)) => !o.is_empty(),
+        Some(_) => true,
+    }
+}
+
+pub fn step(_prev: Option<ProgramState>, event: &str, json: &Json) -> Step {
+    match event {
+        "SessionStart" => Step::Set(ProgramState::Waiting),
+        "PreInvocation" | "PreToolUse" | "PostToolUse" | "PostInvocation" => Step::Set(ProgramState::Working),
+        "Stop" => {
+            if non_empty(json.get("error")) {
+                Step::Set(ProgramState::Error)
+            } else if json.get("fullyIdle").and_then(Json::bool) == Some(true) {
+                Step::Set(ProgramState::Done)
+            } else {
+                Step::Set(ProgramState::Working)
+            }
+        }
+        _ => Step::Keep,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(prev: Option<ProgramState>, event: &str, payload: &str) -> Step {
+        step(prev, event, &Json::parse(payload).unwrap())
+    }
+
+    #[test]
+    fn every_documented_event_has_a_row_and_a_step() {
+        for event in EVENTS {
+            assert!(ROWS.iter().any(|(e, _, _)| e == event), "{event}");
+            let payload = format!(r#"{{"hookEventName":"{event}","conversationId":"c1","fullyIdle":true}}"#);
+            assert_ne!(run(None, event, &payload), Step::Keep, "{event}");
+        }
+        for (event, _, _) in ROWS {
+            assert!(EVENTS.contains(event), "{event}");
+        }
+    }
+
+    #[test]
+    fn session_start_waits() {
+        let p = r#"{"hookEventName":"SessionStart","conversationId":"c1","cwd":"/w"}"#;
+        assert_eq!(run(None, "SessionStart", p), Step::Set(ProgramState::Waiting));
+    }
+
+    #[test]
+    fn invocations_and_tools_work() {
+        let pre = r#"{"hookEventName":"PreInvocation","invocationNum":1,"initialNumSteps":0}"#;
+        let post = r#"{"hookEventName":"PostInvocation","invocationNum":1}"#;
+        let tool = r#"{"hookEventName":"PreToolUse","toolCall":{"id":"t","name":"run_command","args":{}},"stepIdx":2}"#;
+        let done = r#"{"hookEventName":"PostToolUse","toolCall":{"id":"t","name":"run_command","args":{}},"result":"ok","error":""}"#;
+        for (event, payload) in
+            [("PreInvocation", pre), ("PostInvocation", post), ("PreToolUse", tool), ("PostToolUse", done)]
+        {
+            for prev in [None, Some(ProgramState::Waiting), Some(ProgramState::Done)] {
+                assert_eq!(run(prev, event, payload), Step::Set(ProgramState::Working), "{event}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tool_error_in_post_tool_use_is_not_a_program_error() {
+        let p = r#"{"hookEventName":"PostToolUse","error":"exit 1"}"#;
+        assert_eq!(run(Some(ProgramState::Working), "PostToolUse", p), Step::Set(ProgramState::Working));
+    }
+
+    #[test]
+    fn stop_with_an_error_is_an_error() {
+        for e in [r#""boom""#, r#"{"message":"x"}"#, "true", "1"] {
+            let p = format!(r#"{{"hookEventName":"Stop","error":{e},"fullyIdle":true}}"#);
+            assert_eq!(run(Some(ProgramState::Working), "Stop", &p), Step::Set(ProgramState::Error), "{e}");
+        }
+    }
+
+    #[test]
+    fn stop_with_an_empty_error_is_not_an_error() {
+        for e in [r#""""#, "null", "false", "{}", "[]"] {
+            let p = format!(r#"{{"hookEventName":"Stop","error":{e},"fullyIdle":true}}"#);
+            assert_eq!(run(Some(ProgramState::Working), "Stop", &p), Step::Set(ProgramState::Done), "{e}");
+        }
+    }
+
+    #[test]
+    fn stop_fully_idle_is_done() {
+        let p = r#"{"hookEventName":"Stop","executionNum":3,"terminationReason":"completed","fullyIdle":true,"continuationActive":false}"#;
+        assert_eq!(run(Some(ProgramState::Working), "Stop", p), Step::Set(ProgramState::Done));
+    }
+
+    #[test]
+    fn stop_not_fully_idle_keeps_working() {
+        let p = r#"{"hookEventName":"Stop","fullyIdle":false,"continuationActive":true}"#;
+        assert_eq!(run(Some(ProgramState::Working), "Stop", p), Step::Set(ProgramState::Working));
+        let bare = r#"{"hookEventName":"Stop"}"#;
+        assert_eq!(run(Some(ProgramState::Done), "Stop", bare), Step::Set(ProgramState::Working));
+        let text = r#"{"hookEventName":"Stop","fullyIdle":"true"}"#;
+        assert_eq!(run(None, "Stop", text), Step::Set(ProgramState::Working));
+    }
+
+    #[test]
+    fn unknown_events_keep_the_state() {
+        for event in ["UserPromptSubmit", "Notification", "PermissionRequest", "SessionEnd", ""] {
+            assert_eq!(run(Some(ProgramState::Working), event, "{}"), Step::Keep, "{event}");
+        }
+    }
+
+    #[test]
+    fn agy_never_asks() {
+        let payloads = [
+            r#"{"tool_confirmation_pending":true,"agent_state":"tool_use"}"#,
+            r#"{"toolCall":{"name":"run_command"},"fullyIdle":false}"#,
+        ];
+        for event in EVENTS {
+            for p in payloads {
+                assert_ne!(run(None, event, p), Step::Set(ProgramState::Asking), "{event}");
+            }
+        }
+    }
 }

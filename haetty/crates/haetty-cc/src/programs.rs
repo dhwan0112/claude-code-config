@@ -140,13 +140,21 @@ mod tests {
     }
 
     #[test]
+    fn next_routes_agy_hooks_to_its_table() {
+        let idle = Json::parse(r#"{"hookEventName":"Stop","fullyIdle":true}"#).unwrap();
+        assert_eq!(
+            next(ProgramKind::Agy, ProgramSource::Hooks, Some(ProgramState::Working), "Stop", &idle),
+            Step::Set(ProgramState::Done)
+        );
+        assert_eq!(next(ProgramKind::Agy, ProgramSource::Events, None, "Stop", &idle), Step::Keep);
+    }
+
+    #[test]
     fn the_stubs_keep_the_state() {
         let json = Json::parse(r#"{"hookEventName":"Stop"}"#).unwrap();
-        for (kind, source) in [
-            (ProgramKind::Agy, ProgramSource::Hooks),
-            (ProgramKind::Codex, ProgramSource::Hooks),
-            (ProgramKind::OpenCode, ProgramSource::Events),
-        ] {
+        for (kind, source) in
+            [(ProgramKind::Codex, ProgramSource::Hooks), (ProgramKind::OpenCode, ProgramSource::Events)]
+        {
             assert_eq!(next(kind, source, Some(ProgramState::Working), "Stop", &json), Step::Keep);
         }
     }

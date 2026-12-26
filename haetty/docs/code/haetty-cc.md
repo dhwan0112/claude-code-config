@@ -174,12 +174,15 @@ The pure tables that turn what agy, OpenCode and Codex report into a `ProgramSta
 - `Step` is `Set(ProgramState)`, `Clear` or `Keep`. `next(kind, source, prev, event, json)` dispatches: source `Osc` reads `event` as OSC 7501's state name (`json` may carry `kind`) for any program; `Hooks` goes to `agy::step` or `codex::step`; `Events` goes to `opencode::step`; any other pair is `Keep`.
 - `osc_step(ProgramStatus)`: idle is Waiting, working is Working, blocked (any kind) is Asking, done is Done, error is Error, clear is Clear. `OSC_ROWS` prints it.
 - `event_name(json)` reads `hook_event_name` (Codex) or `hookEventName` (agy); an empty or non-string value is `None`.
-- Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). In the skeleton the three `step` functions return `Keep`; the tracks fill them.
-- Tests: the OSC mapping, the event name spellings, non-empty tables, the stubs.
+- Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). `agy::step` is filled in; `codex::step` and `opencode::step` still return `Keep` (the other tracks fill them).
+- Tests: the OSC mapping, the event name spellings, non-empty tables, `next` reaching agy's table (and not agy's for another source), the two stubs.
 
 ### `crates/haetty-cc/src/programs/agy.rs`
 
-Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark. `step` is a stub (`Keep`) in the skeleton.
+Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark.
+
+- `EVENTS` lists the six documented events; `step(prev, event, json)` is the table in code. `error` counts when it is a non-empty string, array or object, `true` or a number (an empty string, `null`, `false`, `{}` and `[]` do not); `fullyIdle` counts only as the JSON boolean `true` (the string `"true"` does not). Any other event name (`UserPromptSubmit`, `Notification`, `PermissionRequest`, `SessionEnd`) is `Keep`. `prev` is not read: every row is a plain result, so a repeated state changes nothing.
+- Tests (fake payloads in agy's camelCase): every event in `EVENTS` has a row and a step and every row names an event in `EVENTS`; SessionStart; the four Working events from any previous state; a tool's own `error` in PostToolUse is not a program error; Stop with an error of each shape, with an empty one, `fullyIdle` true, `fullyIdle` false, absent and a string; unknown events; no payload ever gives Asking (the status line's `tool_confirmation_pending` is ignored).
 
 ### `crates/haetty-cc/src/programs/codex.rs`
 
