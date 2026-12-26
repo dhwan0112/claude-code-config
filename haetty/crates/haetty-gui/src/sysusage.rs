@@ -906,6 +906,34 @@ pub fn clamp_interval(ms: u64) -> Duration {
     Duration::from_millis(ms.clamp(INTERVAL_MIN_MS, INTERVAL_MAX_MS))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub position: crate::config::SysbarPosition,
+    pub interval: Duration,
+}
+
+pub fn plan(cfg: &crate::config::Config) -> Option<Plan> {
+    cfg.sysbar.then(|| Plan { position: cfg.sysbar_position, interval: clamp_interval(cfg.sysbar_interval_ms) })
+}
+
+pub fn steer<F>(runner: &mut Option<Runner>, plan: Option<Plan>, start: F)
+where
+    F: FnOnce(Duration) -> std::io::Result<Runner>,
+{
+    match (plan, runner.as_mut()) {
+        (None, _) => *runner = None,
+        (Some(p), Some(r)) => {
+            if r.interval() != p.interval {
+                r.set_interval(p.interval);
+            }
+        }
+        (Some(p), None) => match start(p.interval) {
+            Ok(r) => *runner = Some(r),
+            Err(e) => log::warn!("sysusage: no measuring thread: {e}"),
+        },
+    }
+}
+
 enum Msg {
     Visible(bool),
     Interval(Duration),
@@ -914,6 +942,7 @@ enum Msg {
 pub struct Runner {
     tx: Option<Sender<Msg>>,
     thread: Option<JoinHandle<()>>,
+    interval: Duration,
 }
 
 impl Runner {
@@ -926,15 +955,20 @@ impl Runner {
         let thread = std::thread::Builder::new()
             .name("haetty-sysusage".into())
             .spawn(move || run(source, interval, visible, &rx, &send))?;
-        Ok(Runner { tx: Some(tx), thread: Some(thread) })
+        Ok(Runner { tx: Some(tx), thread: Some(thread), interval })
     }
 
     pub fn set_visible(&self, visible: bool) {
         self.send(Msg::Visible(visible));
     }
 
-    pub fn set_interval(&self, interval: Duration) {
+    pub fn set_interval(&mut self, interval: Duration) {
+        self.interval = interval;
         self.send(Msg::Interval(interval));
+    }
+
+    pub fn interval(&self) -> Duration {
+        self.interval
     }
 
     fn send(&self, msg: Msg) {
@@ -1237,7 +1271,7 @@ mod tests {
 
     #[test]
     fn interval_changes_while_running() {
-        let r = rig(Duration::from_secs(3600), true, usize::MAX);
+        let mut r = rig(Duration::from_secs(3600), true, usize::MAX);
         haetty_testkit::wait_until("the first two reads", LIMIT, || count(&r.reads) >= 2);
         std::thread::sleep(Duration::from_millis(100));
         assert_eq!(count(&r.reads), 2, "an hour's interval: no third read yet");
@@ -1253,6 +1287,55 @@ mod tests {
         drop(runner);
         assert_eq!(Arc::strong_count(&token), 1, "the thread has ended and dropped its source");
         assert_eq!(Arc::strong_count(&sent), 1, "and its send closure");
+    }
+
+    #[test]
+    fn the_plan_follows_the_settings() {
+        use crate::config::{Config, SysbarPosition};
+        let mut c = Config::default();
+        assert_eq!(plan(&c), Some(Plan { position: SysbarPosition::Right, interval: Duration::from_millis(1000) }));
+        c.set("sysbar-position", "left").unwrap();
+        c.set("sysbar-interval", "200").unwrap();
+        assert_eq!(plan(&c), Some(Plan { position: SysbarPosition::Left, interval: Duration::from_millis(200) }));
+        c.sysbar_interval_ms = 5;
+        assert_eq!(plan(&c).map(|p| p.interval), Some(Duration::from_millis(INTERVAL_MIN_MS)));
+        c.set("sysbar", "off").unwrap();
+        assert_eq!(plan(&c), None);
+    }
+
+    #[test]
+    fn steer_starts_retimes_and_stops_the_runner() {
+        let on =
+            |ms| Some(Plan { position: crate::config::SysbarPosition::Right, interval: Duration::from_millis(ms) });
+        let (reads, token) = (Arc::new(AtomicUsize::new(0)), Arc::new(()));
+        let mut runner = None;
+        let mut starts = 0;
+        let mut start = |interval| {
+            starts += 1;
+            let fake = Fake {
+                reads: Arc::clone(&reads),
+                pauses: Arc::default(),
+                change_at: usize::MAX,
+                _token: Arc::clone(&token),
+            };
+            Runner::start(fake, interval, true, |_| {})
+        };
+        steer(&mut runner, None, &mut start);
+        assert!(runner.is_none() && Arc::strong_count(&token) == 1, "off: no thread");
+        steer(&mut runner, on(3_600_000), &mut start);
+        haetty_testkit::wait_until("the first reads", LIMIT, || count(&reads) >= 2);
+        steer(&mut runner, on(3_600_000), &mut start);
+        steer(&mut runner, on(1), &mut start);
+        assert_eq!(runner.as_ref().map(Runner::interval), Some(Duration::from_millis(1)));
+        haetty_testkit::wait_until("reads at the new interval", LIMIT, || count(&reads) >= 6);
+        steer(&mut runner, None, &mut start);
+        assert!(runner.is_none());
+        assert_eq!(Arc::strong_count(&token), 1, "turned off: the thread is joined and its source dropped");
+        let at = count(&reads);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(count(&reads), at, "off: no reads");
+        drop(start);
+        assert_eq!(starts, 1, "one thread for the whole time it was on");
     }
 
     #[cfg(not(windows))]

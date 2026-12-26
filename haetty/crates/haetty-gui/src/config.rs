@@ -43,6 +43,12 @@ pub enum SettingsButton {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SysbarPosition {
+    Right,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffViewSetting {
     Auto,
     Split,
@@ -91,6 +97,9 @@ pub struct Config {
     pub sidebar_width: u16,
     pub sidebar_min_cols: u16,
     pub pane_min_cols: u16,
+    pub sysbar: bool,
+    pub sysbar_position: SysbarPosition,
+    pub sysbar_interval_ms: u64,
     pub sidebar_agents: bool,
     pub sidebar_files: bool,
     pub sidebar_workers: bool,
@@ -160,6 +169,9 @@ impl Default for Config {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: crate::panes::MIN_COLS_DEFAULT,
+            sysbar: true,
+            sysbar_position: SysbarPosition::Right,
+            sysbar_interval_ms: 1000,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -400,6 +412,42 @@ pub const SETTINGS: &[Setting] = &[
         line: "The narrowest a pane may be beside another (Ctrl+Shift+\\ splits the window).",
         group: Group::Window,
         when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sysbar",
+        kind: Kind::Choice(&["on", "off"]),
+        default: "on",
+        default_note: None,
+        doc: "`on` / `off` — the machine's CPU, RAM and graphics-card load (every card in a cell of its own, as taskbar-usage on Windows) in a place of its own at the window's bottom (`sysbar-position`; the person 2026-12-26, design/23); not drawn yet: the place waits for the person's approval of a picture, so for now neither value changes the screen; `off` will mean no measuring thread and no reads",
+        line: "CPU, RAM and graphics-card load at the window's bottom (not drawn yet).",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sysbar-position",
+        kind: Kind::Choice(&["right", "left"]),
+        default: "right",
+        default_note: None,
+        doc: "`right` / `left` — the bottom corner that load bar keeps for itself, covering none of the terminal, the status row, the hints, the ⚙ button, the narrow-window mark or the sidebar (design/23); not drawn yet",
+        line: "Which bottom corner the load bar keeps: right or left (not drawn yet).",
+        group: Group::Window,
+        when: When::Live,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "sysbar-interval",
+        kind: num(200.0, 60000.0, 100.0, true, true),
+        default: "1000",
+        default_note: None,
+        doc: "milliseconds (200–60000, as taskbar-usage): how often that load is measured while the window is visible; nothing is measured while it is hidden",
+        line: "How often the load bar measures, in milliseconds (200–60000).",
+        group: Group::Window,
+        when: When::Live,
         panel: true,
         cli: true,
     },
@@ -1577,6 +1625,11 @@ impl Config {
             "sidebar-width" => self.sidebar_width = int() as u16,
             "sidebar-min-cols" => self.sidebar_min_cols = int() as u16,
             "pane-min-cols" => self.pane_min_cols = int() as u16,
+            "sysbar" => self.sysbar = text() == "on",
+            "sysbar-position" => {
+                self.sysbar_position = if text() == "left" { SysbarPosition::Left } else { SysbarPosition::Right }
+            }
+            "sysbar-interval" => self.sysbar_interval_ms = int(),
             "sidebar-agents" => self.sidebar_agents = flag(),
             "sidebar-files" => self.sidebar_files = flag(),
             "sidebar-workers" => self.sidebar_workers = flag(),
@@ -1758,6 +1811,13 @@ impl Config {
             "sidebar-width" => self.sidebar_width.to_string(),
             "sidebar-min-cols" => self.sidebar_min_cols.to_string(),
             "pane-min-cols" => self.pane_min_cols.to_string(),
+            "sysbar" => (if self.sysbar { "on" } else { "off" }).into(),
+            "sysbar-position" => match self.sysbar_position {
+                SysbarPosition::Right => "right",
+                SysbarPosition::Left => "left",
+            }
+            .into(),
+            "sysbar-interval" => self.sysbar_interval_ms.to_string(),
             "sidebar-agents" => b(self.sidebar_agents),
             "sidebar-files" => b(self.sidebar_files),
             "sidebar-workers" => b(self.sidebar_workers),
@@ -2273,6 +2333,53 @@ mod tests {
     }
 
     #[test]
+    fn sysbar_settings_parse_reject_round_trip_and_reload() {
+        let d = Config::default();
+        assert_eq!((d.sysbar, d.sysbar_position, d.sysbar_interval_ms), (true, SysbarPosition::Right, 1000));
+        let keys = ["sysbar", "sysbar-position", "sysbar-interval"];
+        assert_eq!(keys.map(|k| d.value(k)), [Some("on".into()), Some("right".into()), Some("1000".into())]);
+        let mut c = Config::default();
+        for (k, v) in [("sysbar", "on"), ("sysbar-position", "right"), ("sysbar-interval", "1000")] {
+            c.set(k, v).unwrap();
+        }
+        assert_eq!(c, Config::default(), "the defaults written out read back as the defaults");
+        for (k, v) in [("sysbar", "off"), ("sysbar-position", "left"), ("sysbar-interval", "200")] {
+            c.set(k, v).unwrap();
+            assert_eq!(c.value(k).as_deref(), Some(v), "{k}");
+        }
+        assert_eq!((c.sysbar, c.sysbar_position, c.sysbar_interval_ms), (false, SysbarPosition::Left, 200));
+        c.set("sysbar-interval", "60000").unwrap();
+        for bad in ["199", "60001", "1.5", "fast", "-1", ""] {
+            assert!(c.set("sysbar-interval", bad).unwrap_err().starts_with("invalid value"), "{bad:?}");
+        }
+        for (k, bad) in
+            [("sysbar", "yes"), ("sysbar", "true"), ("sysbar-position", "bottom-left"), ("sysbar-position", "")]
+        {
+            assert!(c.set(k, bad).unwrap_err().starts_with("invalid value"), "{k} {bad:?}");
+        }
+        assert_eq!(
+            (c.sysbar, c.sysbar_position, c.sysbar_interval_ms),
+            (false, SysbarPosition::Left, 60000),
+            "a rejected value changes nothing"
+        );
+        for key in keys {
+            let s = Setting::find(key).unwrap();
+            assert!(s.when == When::Live && s.group == Group::Window && s.panel && s.cli, "{key}");
+        }
+        let mut text = String::from("font-size = 12\n");
+        for (k, v) in [("sysbar", "off"), ("sysbar-position", "left"), ("sysbar-interval", "5000")] {
+            text = crate::config_edit::edit_text(&text, k, Some(v));
+        }
+        let mut read = Config::default();
+        assert!(read.apply_file(&text, &mut crate::keymap::Keymap::default()).is_empty(), "{text}");
+        assert_eq!((read.sysbar, read.sysbar_position, read.sysbar_interval_ms), (false, SysbarPosition::Left, 5000));
+        let back = crate::config_edit::edit_text(&text, "sysbar-position", Some("right"));
+        let mut again = read.clone();
+        again.apply_file(&back, &mut crate::keymap::Keymap::default());
+        assert_eq!(again.sysbar_position, SysbarPosition::Right, "a reread file changes the typed value");
+    }
+
+    #[test]
     fn settings_table_and_parser_agree() {
         let mut seen = std::collections::HashSet::new();
         let mut c = Config::default();
@@ -2419,6 +2526,9 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            sysbar: true,
+            sysbar_position: SysbarPosition::Right,
+            sysbar_interval_ms: 1000,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
@@ -2500,6 +2610,9 @@ mod tests {
             sidebar_width: 42,
             sidebar_min_cols: 121,
             pane_min_cols: 80,
+            sysbar: true,
+            sysbar_position: SysbarPosition::Right,
+            sysbar_interval_ms: 1000,
             sidebar_agents: true,
             sidebar_files: true,
             sidebar_workers: true,
