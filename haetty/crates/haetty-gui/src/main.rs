@@ -69,6 +69,8 @@ mod shells;
 mod shells_windows;
 mod sidebar;
 mod syntax;
+#[cfg(test)]
+mod sysusage;
 mod tabnames;
 mod tabsets;
 mod tailnet;
