@@ -31,17 +31,17 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 
 Stages:
 - **Next:** the person's order. Git screen G1–G5 done ([G3](history/2026-12-24-g3.md) links G1, G2; [G4](history/2026-12-25-g4.md),
-  [G5](history/2026-12-25-g5.md)); 0.13.0 next. Now PV ([STAGES](STAGES.md) "PV"): TV0, MV1, TV1's closing part done (the rest of TV1 with TV2), TV2, MW1. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 36.
+  [G5](history/2026-12-25-g5.md), both merged 2026-12-26). `main` is protocol 34 (G5; 33 kept for TV2's branch, never
+  released), so its next version is 0.13.0; 0.12.x fixes go on a branch `rel/0.12` from `haetty-v0.12.3` (or the
+  candidate `dfe581e`) by cherry-pick, never merged back (SELF-HOSTING "Releases"). Now PV ([STAGES](STAGES.md) "PV"):
+  TV0, MV1, TV1's closing part done (the rest of TV1 with TV2), TV2, MW1. Open for the person: 2, 3, 10, 11, 23, 26, 27, 29, 31, 36.
 - **Done:** every stage up to TS, then D29 (remote install's glibc check, `wait worker --host`'s version
   check; 2026-12-13), B29 (Linux builds for glibc 2.35), TM (protocol 29, 2026-12-14), REL10 (0.10.0, published 2026-12-17), NC (no comments in code, hooks off; 2026-12-16), D1 (2026-12-17; [record](history/2026-12-16-d1.md)), FC (2026-12-18, store; C open: [record](history/2026-12-18-fc.md)), F (timing tests: [record](history/2026-12-18-f-timing-tests.md)).
 - **Order** (stage bundle PQ, the person's text of 2026-11-21: [STAGES.md](STAGES.md), "PQ", its common rules and
   each stage's "Added in PQ"; PD and PT are under PQ). "Next stage" is the first one below that is not done; at a
   stage's end its line moves to "Done" (`docs/OPERATING.md`).
-  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): R0·R1, R2, T1·P-R1, R3, R4·R5, R6, R7, TS, TM
-     (done) → FL (done 2026-12-16) → R8, AD (done 2026-12-17; records [R8](history/2026-12-16-r8.md),
-     [AD](history/2026-12-16-ad.md); FL-1·2, R8-1…3 and AD-1 (2026-12-14) given) → D1 (done 2026-12-17; design/16
-     22–28, TM-1·2, item 29's build decided 2026-12-13; 30–32 design only). Content, tests, size: design/14 §14.9–§14.11,
-     design/15 §15.5; common rules and approvals: STAGES "PQ", "R, T and D". Not in the order: D2, J1–J5.
+  1.–8. **P7's and P8's implementation** (the person, 2026-12-05): all done up to D1 (2026-12-17); the full item is in
+     [history/handoff-sections.md](history/handoff-sections.md). Not in the order: D2, J1–J5.
   9. **P9:** its pieces are built and in 0.11.0 (`haetty merge`, `selection-esc`, the narrow-sidebar mark, the Code Mode
      check). Open: the Windows
      night-run items (`NOT-RUN (foreground)`, the hand-over) go to PW. Added 2026-12-04 (PW4 merge): behind the
