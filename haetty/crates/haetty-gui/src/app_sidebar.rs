@@ -513,11 +513,11 @@ impl Win {
                     }
                 }
             }
-            SidebarEvent::Hosts(list, tailnet) => self.hosts_read(list, tailnet),
+            SidebarEvent::Hosts(list, tailnet, config) => self.hosts_read(list, tailnet, config),
             SidebarEvent::Ping(name, text) => self.host_pinged(&name, text),
             SidebarEvent::TsTried(host, claude, target, tried) => self.ts_tried(host, claude, target, tried),
             SidebarEvent::Tailnet(t) => self.tailnet_read(t),
-            SidebarEvent::Devices(resolved, hosts) => self.devices_got(resolved, hosts),
+            SidebarEvent::Devices(epoch, resolved, hosts) => self.devices_got(epoch, resolved, hosts),
         }
         self.recompose();
     }

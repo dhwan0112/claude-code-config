@@ -24,6 +24,7 @@ pub(super) struct Devices {
     live: Vec<String>,
     used: HashMap<crate::panes::TabId, u64>,
     seq: u64,
+    epoch: u64,
 }
 
 impl Devices {
@@ -36,6 +37,22 @@ impl Devices {
     pub(super) fn left(&mut self, tab: crate::panes::TabId) {
         self.seq += 1;
         self.used.insert(tab, self.seq);
+    }
+
+    fn got(&mut self, epoch: u64, resolved: Vec<(String, Resolved)>, hosts: Vec<Host>) -> bool {
+        self.reading = false;
+        if epoch != self.epoch {
+            return false;
+        }
+        self.resolved = Some(resolved);
+        self.hosts = hosts;
+        true
+    }
+
+    fn hosts_read(&mut self, list: &[Host], config: Vec<(String, Resolved)>) {
+        self.epoch += 1;
+        self.resolved = Some(config);
+        self.hosts = list.to_vec();
     }
 }
 
@@ -103,6 +120,21 @@ fn tab_host(t: &Tab) -> Option<String> {
     }
 }
 
+fn stored(facts: &mut Vec<Facts>, al: &Aliases, store: &Store) -> (Vec<String>, Vec<(String, u64)>) {
+    let favourites = store.favourites.iter().map(|n| entry(facts, al, n).key.clone()).collect();
+    let recent = store.recent.iter().map(|(n, t)| (entry(facts, al, n).key.clone(), *t)).collect();
+    (favourites, recent)
+}
+
+fn pin_toggle(s: &mut Store, al: &Aliases, raw: &str) -> Option<(Facts, bool)> {
+    let f = al.canon(raw);
+    if f.key.is_empty() || f.name.trim().contains(char::is_whitespace) {
+        return None;
+    }
+    let pinned = s.toggle_by(&f.name, |stored| al.canon(stored).key == f.key);
+    Some((f, pinned))
+}
+
 fn entry<'f>(all: &'f mut Vec<Facts>, al: &Aliases, raw: &str) -> &'f mut Facts {
     let f = al.canon(raw);
     let at = match all.iter().position(|x| x.key == f.key) {
@@ -161,9 +193,8 @@ impl Win {
             return vec![];
         }
         let al = Aliases::new(&self.devices.hosts);
-        let facts = self.device_facts(&al);
-        let favourites: Vec<String> = self.devices.store.favourites.iter().map(|k| al.canon(k).key).collect();
-        let recent: Vec<(String, u64)> = self.devices.store.recent.iter().map(|(k, t)| (al.canon(k).key, *t)).collect();
+        let mut facts = self.device_facts(&al);
+        let (favourites, recent) = stored(&mut facts, &al, &self.devices.store);
         let table: &[_] = if self.cfg.sidebar_devices_grey { &devices::LOOK_GREY } else { &devices::LOOK };
         let input = Input {
             favourites: &favourites,
@@ -216,7 +247,8 @@ impl Win {
     pub(super) fn device_key(&mut self, key: &str, device: &str) {
         match key {
             "p" => {
-                let note = self.device_pin_note(device);
+                let name = self.device_name(device);
+                let note = self.device_pin_note(&name);
                 self.show_hint(note);
             }
             "c" => self.device_go(device, true),
@@ -229,16 +261,13 @@ impl Win {
     }
 
     pub(super) fn device_pin_note(&mut self, raw: &str) -> String {
-        let f = Aliases::new(&self.devices.hosts).canon(raw);
-        if f.key.is_empty() || f.key.contains(char::is_whitespace) {
-            return format!("{raw}: not a device name");
-        }
-        let mut pinned = false;
+        let al = Aliases::new(&self.devices.hosts);
+        let mut done = None;
         let saved = devicestore::update_at(&devicestore::file(), |s| {
-            let was = s.is_favourite(&f.key);
-            pinned = s.toggle(&f.key);
-            was != pinned
+            done = pin_toggle(s, &al, raw);
+            done.is_some()
         });
+        let Some((f, pinned)) = done else { return format!("{raw}: not a device name") };
         match saved {
             Ok(s) => {
                 self.devices.store = s;
@@ -272,17 +301,18 @@ impl Win {
 
     fn devices_note_live(&mut self) {
         let al = Aliases::new(&self.devices.hosts);
-        let live: Vec<String> = self.device_facts(&al).into_iter().filter(Facts::live).map(|f| f.key).collect();
-        let new: Vec<String> = live.iter().filter(|k| !self.devices.live.contains(k)).cloned().collect();
-        self.devices.live = live;
+        let live: Vec<Facts> = self.device_facts(&al).into_iter().filter(Facts::live).collect();
+        let new: Vec<String> =
+            live.iter().filter(|f| !self.devices.live.contains(&f.key)).map(|f| f.name.clone()).collect();
+        self.devices.live = live.into_iter().map(|f| f.key).collect();
         if new.is_empty() {
             return;
         }
         let now = unix_now();
         let noted = devicestore::update_at(&devicestore::file(), |s| {
             let mut changed = false;
-            for k in &new {
-                changed |= s.note_recent(k, now);
+            for n in &new {
+                changed |= s.note_recent(n, now);
             }
             changed
         });
@@ -321,10 +351,11 @@ impl Win {
 
     fn devices_read(&mut self, now: Instant) {
         let old = self.devices.resolved.clone();
+        let epoch = self.devices.epoch;
         let proxy = self.proxy.clone();
         let spawned = std::thread::Builder::new().name("haetty-devices".into()).spawn(move || {
             let (resolved, hosts) = read(old);
-            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Devices(resolved, hosts)));
+            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Devices(epoch, resolved, hosts)));
         });
         match spawned {
             Ok(_) => {
@@ -335,15 +366,17 @@ impl Win {
         }
     }
 
-    pub(super) fn devices_got(&mut self, resolved: Vec<(String, Resolved)>, hosts: Vec<Host>) {
-        self.devices.reading = false;
-        log::info!("devices: {} hosts read", hosts.len());
-        self.devices.resolved = Some(resolved);
-        self.devices.hosts = hosts;
+    pub(super) fn devices_got(&mut self, epoch: u64, resolved: Vec<(String, Resolved)>, hosts: Vec<Host>) {
+        let n = hosts.len();
+        if self.devices.got(epoch, resolved, hosts) {
+            log::info!("devices: {n} hosts read");
+        } else {
+            log::info!("devices: a read older than the Hosts screen's dropped");
+        }
     }
 
-    pub(super) fn devices_hosts_read(&mut self, list: &[Host]) {
-        self.devices.hosts = list.to_vec();
+    pub(super) fn devices_hosts_read(&mut self, list: &[Host], config: Vec<(String, Resolved)>) {
+        self.devices.hosts_read(list, config);
     }
 
     pub(super) fn transfer_open(&mut self, host: Option<&str>, send: bool, from: Vec<std::path::PathBuf>) {
@@ -419,6 +452,76 @@ mod tests {
         let other = al.canon("kim@dirac");
         assert_eq!((other.key.as_str(), other.name.as_str(), other.label.as_str()), ("dirac", "kim@dirac", "dirac"));
         assert_eq!(other.online, None);
+    }
+
+    #[test]
+    fn a_favourite_unpins_by_its_device_whatever_name_it_was_stored_under() {
+        let ts = vec![host("planck.tail1.ts.net", Source::Tailscale, Some("planck.tail1.ts.net"), Some(true))];
+        let none: Vec<Host> = vec![];
+        let mut s = Store::default();
+        let (f, pinned) = pin_toggle(&mut s, &Aliases::new(&none), "planck").unwrap();
+        assert!(pinned);
+        assert_eq!((f.key.as_str(), s.favourites.as_slice()), ("planck", ["planck".to_string()].as_slice()));
+        let al = Aliases::new(&ts);
+        let mut facts = vec![];
+        let (fav, _) = stored(&mut facts, &al, &s);
+        assert_eq!(fav, ["planck.tail1.ts.net"], "the row is the Tailscale device");
+        let (f, pinned) = pin_toggle(&mut s, &al, &fav[0]).unwrap();
+        assert!(!pinned, "p on that row unpins it");
+        assert_eq!(f.label, "planck");
+        assert!(s.favourites.is_empty(), "{:?}", s.favourites);
+        let mut by_hand = Store::parse("planck\nplanck.tail1.ts.net\nPLANCK.tail1.ts.net\n");
+        assert_eq!(by_hand.favourites.len(), 2);
+        assert_eq!(pin_toggle(&mut by_hand, &al, "planck.tail1.ts.net").map(|(_, p)| p), Some(false));
+        assert!(by_hand.favourites.is_empty(), "every name of the device goes");
+        assert!(pin_toggle(&mut by_hand, &al, "a b").is_none());
+        assert!(pin_toggle(&mut by_hand, &al, " ").is_none());
+    }
+
+    #[test]
+    fn a_device_reached_as_user_at_host_is_kept_and_connected_with_its_user() {
+        let none: Vec<Host> = vec![];
+        let al = Aliases::new(&none);
+        let mut s = Store::default();
+        let (f, pinned) = pin_toggle(&mut s, &al, "kim@dirac").unwrap();
+        assert!(pinned);
+        assert_eq!(f.key, "dirac");
+        assert_eq!(s.favourites, ["kim@dirac"]);
+        assert!(s.note_recent("kim@kdh02", 100));
+        let mut facts = vec![];
+        let (fav, recent) = stored(&mut facts, &al, &s);
+        assert_eq!(
+            (fav.as_slice(), recent.as_slice()),
+            (["dirac".to_string()].as_slice(), [("kdh02".to_string(), 100)].as_slice())
+        );
+        let input = Input { favourites: &fav, recent: &recent, recent_max: 3, now_s: 200, facts: &facts };
+        let rows = devices::select(&input, &devices::LOOK);
+        let named: Vec<(&str, &str, &str)> =
+            rows.iter().map(|d| (d.key.as_str(), d.name.as_str(), d.label.as_str())).collect();
+        assert_eq!(named, [("dirac", "kim@dirac", "dirac"), ("kdh02", "kim@kdh02", "kdh02")]);
+        let (_, pinned) = pin_toggle(&mut s, &al, "dirac").unwrap();
+        assert!(!pinned, "the row's key unpins the name with its user");
+        assert!(s.favourites.is_empty());
+    }
+
+    #[test]
+    fn a_hosts_screen_read_wins_over_a_devices_read_started_before_it() {
+        let mut d = Devices::default();
+        let first = d.epoch;
+        let fresh =
+            vec![("box".to_string(), Resolved { hostname: "pauli.tail1.ts.net".into(), ..Resolved::default() })];
+        let list = vec![host("box", Source::Both, Some("pauli.tail1.ts.net"), Some(true))];
+        d.reading = true;
+        d.hosts_read(&list, fresh.clone());
+        let stale = vec![host("box", Source::Ssh, None, None)];
+        assert!(!d.got(first, vec![("box".into(), Resolved::default())], stale.clone()));
+        assert!(!d.reading);
+        assert_eq!(d.hosts, list, "the older read is dropped");
+        assert_eq!(d.resolved.as_deref(), Some(fresh.as_slice()));
+        let again = resolve_with(vec!["box".into()], d.resolved.as_deref(), |_| None);
+        assert_eq!(again, fresh, "the next read reuses the Hosts screen's ssh -G answers");
+        assert!(d.got(d.epoch, again, list.clone()));
+        assert_eq!(d.hosts, list);
     }
 
     #[test]

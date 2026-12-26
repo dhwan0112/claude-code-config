@@ -10,6 +10,12 @@ pub struct Store {
     pub recent: Vec<(String, u64)>,
 }
 
+fn usable(name: &str) -> Option<&str> {
+    let n = name.trim();
+    let k = key(n);
+    (!k.is_empty() && !n.contains(char::is_whitespace)).then_some(n)
+}
+
 impl Store {
     pub fn parse(text: &str) -> Store {
         let mut s = Store::default();
@@ -22,9 +28,10 @@ impl Store {
                     }
                 }
                 [name] => {
-                    let k = key(name);
-                    if !k.is_empty() && !s.favourites.contains(&k) {
-                        s.favourites.push(k);
+                    if let Some(n) = usable(name) {
+                        if !s.is_favourite(n) {
+                            s.favourites.push(n.to_string());
+                        }
                     }
                 }
                 _ => {}
@@ -46,33 +53,29 @@ impl Store {
     }
 
     pub fn is_favourite(&self, name: &str) -> bool {
-        self.favourites.contains(&key(name))
+        let k = key(name);
+        self.favourites.iter().any(|f| key(f) == k)
     }
 
-    pub fn toggle(&mut self, name: &str) -> bool {
-        let k = key(name);
-        if k.is_empty() || k.contains(char::is_whitespace) {
+    pub fn toggle_by(&mut self, name: &str, same: impl Fn(&str) -> bool) -> bool {
+        let Some(n) = usable(name) else { return false };
+        let before = self.favourites.len();
+        self.favourites.retain(|f| !same(f));
+        if self.favourites.len() != before {
             return false;
         }
-        if let Some(i) = self.favourites.iter().position(|f| *f == k) {
-            self.favourites.remove(i);
-            false
-        } else {
-            self.favourites.push(k);
-            true
-        }
+        self.favourites.push(n.to_string());
+        true
     }
 
     pub fn note_recent(&mut self, name: &str, at: u64) -> bool {
-        let k = key(name);
-        if k.is_empty() || k.contains(char::is_whitespace) {
+        let Some(n) = usable(name) else { return false };
+        let k = key(n);
+        if self.recent.iter().any(|(m, t)| key(m) == k && *t >= at) {
             return false;
         }
-        if self.recent.iter().any(|(n, t)| *n == k && *t >= at) {
-            return false;
-        }
-        self.recent.retain(|(n, _)| *n != k);
-        self.recent.push((k, at));
+        self.recent.retain(|(m, _)| key(m) != k);
+        self.recent.push((n.to_string(), at));
         self.recent.sort_by_key(|(_, t)| std::cmp::Reverse(*t));
         self.recent.truncate(RECENT_KEPT);
         true
@@ -117,16 +120,25 @@ pub fn update_at(path: &Path, change: impl FnOnce(&mut Store) -> bool) -> std::i
 mod tests {
     use super::*;
 
+    impl Store {
+        fn toggle(&mut self, name: &str) -> bool {
+            let k = key(name);
+            self.toggle_by(name, |stored| key(stored) == k)
+        }
+    }
+
     #[test]
     fn favourites_in_order_and_recent_lines_read_back_as_written() {
         let s = Store::parse(
             "pauli\n\nKim@Dirac\n# a note\nrecent planck 1700000000\nrecent bad x\npauli\nrecent kdh02 1700000100\n",
         );
-        assert_eq!(s.favourites, ["pauli", "dirac"]);
+        assert_eq!(s.favourites, ["pauli", "Kim@Dirac"], "names are kept as connected, the user too");
         assert_eq!(s.recent, [("kdh02".to_string(), 1_700_000_100), ("planck".to_string(), 1_700_000_000)]);
         assert_eq!(Store::parse(&s.text()), s);
-        assert_eq!(s.text(), "pauli\ndirac\nrecent kdh02 1700000100\nrecent planck 1700000000\n");
+        assert_eq!(s.text(), "pauli\nKim@Dirac\nrecent kdh02 1700000100\nrecent planck 1700000000\n");
         assert!(s.is_favourite("kim@pauli"));
+        assert!(s.is_favourite("dirac"));
+        assert_eq!(Store::parse("dirac\nkim@dirac\n").favourites, ["dirac"], "one device once");
     }
 
     #[test]
@@ -137,15 +149,31 @@ mod tests {
         assert!(!s.toggle("Pauli"), "a second pin unpins");
         assert_eq!(s.favourites, ["dirac"]);
         assert!(!s.toggle(""), "no name, nothing pinned");
+        assert!(!s.toggle("kim@dirac"), "the same device with a user unpins it");
+        assert!(s.favourites.is_empty());
+        assert!(s.toggle(" kim@dirac "));
+        assert_eq!(s.favourites, ["kim@dirac"], "kept as connected, so a later connection keeps the user");
+        assert!(!s.toggle("a b"), "a name with a space cannot be a line of the file");
+        let mut two = Store {
+            favourites: vec!["planck".into(), "pauli".into(), "planck.tail1.ts.net".into()],
+            ..Store::default()
+        };
+        assert!(!two.toggle_by("planck.tail1.ts.net", |f| f.starts_with("planck")), "every name of the device unpins");
+        assert_eq!(two.favourites, ["pauli"]);
+        assert!(two.toggle_by("planck.tail1.ts.net", |f| f.starts_with("planck")));
+        assert_eq!(two.favourites, ["pauli", "planck.tail1.ts.net"]);
         assert!(s.note_recent("planck", 10));
         assert!(!s.note_recent("planck", 5), "an older time changes nothing");
         assert!(s.note_recent("planck", 20));
         assert_eq!(s.recent, [("planck".to_string(), 20)]);
+        assert!(s.note_recent("kim@planck", 30));
+        assert_eq!(s.recent, [("kim@planck".to_string(), 30)], "the newest name of the device is kept");
         for n in 0..30 {
             s.note_recent(&format!("h{n}"), 100 + n);
         }
         assert_eq!(s.recent.len(), RECENT_KEPT);
         assert_eq!(s.recent[0].0, "h29");
+        assert!(!s.recent.iter().any(|(n, _)| n.contains("planck")));
         let day = 86_400;
         let mut old = Store { recent: vec![("a".into(), 20 * day), ("b".into(), 2 * day)], ..Store::default() };
         assert!(old.forget_old(20 * day));

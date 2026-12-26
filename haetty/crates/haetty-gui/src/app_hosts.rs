@@ -32,20 +32,25 @@ impl Win {
         self.sidebar_focus = false;
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new().name("haetty-hosts".into()).spawn(move || {
-            let (list, tailnet) = hosts::read_with_tailnet();
-            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Hosts(list, tailnet)));
+            let (config, list, tailnet) = hosts::read_with_config();
+            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Hosts(list, tailnet, config)));
         });
         self.full = true;
         self.recompose();
     }
 
-    pub(super) fn hosts_read(&mut self, list: Vec<Host>, tailnet: Option<tailnet::Tailnet>) {
+    pub(super) fn hosts_read(
+        &mut self,
+        list: Vec<Host>,
+        tailnet: Option<tailnet::Tailnet>,
+        config: Vec<(String, hosts::Resolved)>,
+    ) {
         let installed = if tailnet.is_some() { "installed" } else { "not installed" };
         log::info!("hosts: {} rows (tailscale {installed})", list.len());
         if let Some(t) = &tailnet {
             log::info!("hosts: {}", tailnet::state_line(t));
         }
-        self.devices_hosts_read(&list);
+        self.devices_hosts_read(&list, config);
         if let Some(v) = self.host_view.as_mut() {
             v.set_hosts(list, tailnet.is_some());
             v.set_tailnet(tailnet);

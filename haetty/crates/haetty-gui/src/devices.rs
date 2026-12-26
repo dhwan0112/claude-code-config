@@ -41,8 +41,26 @@ impl DeviceState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Accent {
+    P2,
+    P9,
+}
+
+#[cfg(test)]
+impl Accent {
+    pub const ALL: [Accent; 2] = [Accent::P2, Accent::P9];
+
+    pub const fn index(self) -> usize {
+        match self {
+            Accent::P2 => 2,
+            Accent::P9 => 9,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tone {
-    Palette(u8),
+    Palette(Accent),
     Normal,
     Dim,
 }
@@ -59,16 +77,16 @@ const fn look(glyph: &'static str, tone: Tone, word: &'static str) -> Look {
 }
 
 pub const LOOK: [(DeviceState, Look); 6] = [
-    (DeviceState::Asks, look("●", Tone::Palette(9), "asks")),
-    (DeviceState::Dropped, look("●", Tone::Palette(9), "lost")),
-    (DeviceState::Connected, look("●", Tone::Palette(2), "connected")),
+    (DeviceState::Asks, look("●", Tone::Palette(Accent::P9), "asks")),
+    (DeviceState::Dropped, look("●", Tone::Palette(Accent::P9), "lost")),
+    (DeviceState::Connected, look("●", Tone::Palette(Accent::P2), "connected")),
     (DeviceState::Online, look("●", Tone::Normal, "online")),
     (DeviceState::Offline, look("●", Tone::Dim, "offline")),
     (DeviceState::Unknown, look("●", Tone::Dim, "")),
 ];
 
 pub const LOOK_GREY: [(DeviceState, Look); 6] = [
-    (DeviceState::Asks, look("●", Tone::Palette(9), "asks")),
+    (DeviceState::Asks, look("●", Tone::Palette(Accent::P9), "asks")),
     (DeviceState::Dropped, look("✗", Tone::Normal, "lost")),
     (DeviceState::Connected, look("●", Tone::Normal, "connected")),
     (DeviceState::Online, look("·", Tone::Dim, "online")),
@@ -320,16 +338,16 @@ mod tests {
     #[test]
     fn today_s_table_is_red_for_asks_and_dropped_green_for_connected_and_grey_otherwise() {
         let l = |s| look_of(&LOOK, s);
-        assert_eq!(l(DeviceState::Asks).tone, Tone::Palette(9));
-        assert_eq!(l(DeviceState::Dropped).tone, Tone::Palette(9));
-        assert_eq!(l(DeviceState::Connected).tone, Tone::Palette(2));
+        assert_eq!(l(DeviceState::Asks).tone, Tone::Palette(Accent::P9));
+        assert_eq!(l(DeviceState::Dropped).tone, Tone::Palette(Accent::P9));
+        assert_eq!(l(DeviceState::Connected).tone, Tone::Palette(Accent::P2));
         assert_eq!(l(DeviceState::Online).tone, Tone::Normal);
         assert_eq!(l(DeviceState::Offline).tone, Tone::Dim);
         assert_eq!(l(DeviceState::Unknown).tone, Tone::Dim);
         assert!(LOOK.iter().all(|(_, l)| l.glyph == "●"));
         let g = |s| look_of(&LOOK_GREY, s);
         assert_eq!((g(DeviceState::Connected).glyph, g(DeviceState::Connected).tone), ("●", Tone::Normal));
-        assert_eq!((g(DeviceState::Asks).glyph, g(DeviceState::Asks).tone), ("●", Tone::Palette(9)));
+        assert_eq!((g(DeviceState::Asks).glyph, g(DeviceState::Asks).tone), ("●", Tone::Palette(Accent::P9)));
         assert_eq!((g(DeviceState::Dropped).glyph, g(DeviceState::Dropped).tone), ("✗", Tone::Normal));
         for s in [DeviceState::Online, DeviceState::Offline, DeviceState::Unknown] {
             assert_eq!((g(s).glyph, g(s).tone), ("·", Tone::Dim), "{s:?}");

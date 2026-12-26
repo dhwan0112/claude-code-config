@@ -128,11 +128,11 @@ pub enum UserEvent {
 #[derive(Debug)]
 pub enum SidebarEvent {
     Record(String, Result<crate::agentview::Record, String>),
-    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>),
+    Hosts(Vec<crate::hosts::Host>, Option<crate::tailnet::Tailnet>, Vec<(String, crate::hosts::Resolved)>),
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
-    Devices(Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
+    Devices(u64, Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {

@@ -1,17 +1,14 @@
 use haetty_core::Rgb;
 
 use super::{section_title, Hit, Out, Section};
-use crate::devices::{counts, fit_row, Device, Fit, Tone};
+use crate::devices::{counts, fit_row, Accent, Device, Fit, Tone};
 use crate::ui::{width, Greys};
 
 pub fn tone(t: Tone, g: &Greys) -> Rgb {
     match t {
-        Tone::Palette(1) => g.removed,
-        Tone::Palette(2) => g.added,
-        Tone::Palette(3) => g.wait,
-        Tone::Palette(6) => g.number,
-        Tone::Palette(9) => g.ask,
-        Tone::Palette(_) | Tone::Normal => g.normal,
+        Tone::Palette(Accent::P2) => g.added,
+        Tone::Palette(Accent::P9) => g.ask,
+        Tone::Normal => g.normal,
         Tone::Dim => g.dim,
     }
 }
@@ -49,7 +46,7 @@ fn row(o: &mut Out, d: &Device) {
 #[cfg(test)]
 mod tests {
     use super::super::{draw, draw_with, Hit, Model, Section};
-    use crate::devices::{device, Device, Facts, Kind, LOOK, LOOK_GREY};
+    use crate::devices::{device, Accent, Device, Facts, Kind, Tone, LOOK, LOOK_GREY};
     use crate::ui::Greys;
     use haetty_core::{Cell, Rgb};
     use haetty_proto::wire::LogEvent;
@@ -59,6 +56,7 @@ mod tests {
         p[1] = Rgb { r: 200, g: 0, b: 0 };
         p[2] = Rgb { r: 0, g: 200, b: 0 };
         p[3] = Rgb { r: 200, g: 120, b: 0 };
+        p[6] = Rgb { r: 0, g: 160, b: 200 };
         p[9] = Rgb { r: 255, g: 60, b: 60 };
         Greys::new(Rgb { r: 206, g: 206, b: 206 }, Rgb { r: 20, g: 20, b: 20 }, &p)
     }
@@ -129,12 +127,14 @@ mod tests {
     }
 
     #[test]
-    fn no_device_draws_exactly_what_the_sidebar_drew_before() {
+    fn no_device_or_a_hidden_section_draws_no_devices_line_and_no_device_hit() {
         let g = greys();
         let l = log(12);
         for (w, h) in [(42, 30), (42, 9), (25, 12), (60, 40)] {
             let m = model(&l, &[], &[]);
-            assert_eq!(draw(&m, w, h, g), draw_with(&m, &[], w, h, g), "{w}x{h}");
+            let (rows, hits) = draw_with(&m, &[], w, h, g);
+            assert!(!text(&rows).iter().any(|t| t.contains("Devices")), "{w}x{h}");
+            assert!(hits.iter().all(|(_, h)| !matches!(h, Hit::Device(_) | Hit::Fold(Section::Devices))), "{w}x{h}");
         }
         let hidden = [Section::Devices];
         let m = model(&l, &[], &hidden);
@@ -214,6 +214,31 @@ mod tests {
         assert_eq!(dot("dirac"), ("·".into(), Some(g.dim)));
         let accents = [g.wait, g.added, g.removed];
         assert!(rows.iter().flatten().all(|c| !c.fg.is_some_and(|f| accents.contains(&f))), "grey but the question");
+    }
+
+    #[test]
+    fn every_tone_of_both_tables_is_its_own_palette_colour() {
+        let mut p = [Rgb { r: 0, g: 0, b: 0 }; 16];
+        for (i, c) in p.iter_mut().enumerate() {
+            *c = Rgb { r: 10 * i as u8 + 5, g: 3, b: 7 };
+        }
+        let g = Greys::new(Rgb { r: 206, g: 206, b: 206 }, Rgb { r: 20, g: 20, b: 20 }, &p);
+        for a in Accent::ALL {
+            assert_eq!(super::tone(Tone::Palette(a), &g), p[a.index()], "{a:?}");
+        }
+        let mut seen: Vec<(Tone, Rgb)> = vec![];
+        for (s, l) in LOOK.iter().chain(LOOK_GREY.iter()) {
+            let c = super::tone(l.tone, &g);
+            match l.tone {
+                Tone::Palette(a) => assert_eq!(c, p[a.index()], "{s:?}"),
+                Tone::Normal => assert_eq!(c, g.normal, "{s:?}"),
+                Tone::Dim => assert_eq!(c, g.dim, "{s:?}"),
+            }
+            seen.push((l.tone, c));
+        }
+        for (t, c) in &seen {
+            assert!(seen.iter().all(|(u, d)| t == u || c != d), "{t:?} shares its colour");
+        }
     }
 
     #[test]
