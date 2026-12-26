@@ -9,7 +9,7 @@ done
 if command -v Xvfb > /dev/null && [ -w /tmp/.X11-unix ]; then
   Xvfb :$n -screen 0 1600x1000x24 -dpi 96 -nolisten tcp > "$HAETTY_RUN/xvfb.log" 2>&1 &
   XP=$!
-  unset WAYLAND_DISPLAY; export DISPLAY=:$n WINIT_X11_SCALE_FACTOR=1
+  unset WAYLAND_DISPLAY; export DISPLAY=:$n HAETTY_XVFB=:$n WINIT_X11_SCALE_FACTOR=1
   for i in $(seq 1 20); do xdotool getdisplaygeometry > /dev/null 2>&1 && break; sleep 0.25; done
   "$@"; rc=$?
   kill $XP 2>/dev/null; haetty_reap 20 $XP; exit $rc
@@ -26,7 +26,7 @@ exec unshare -rm sh -c '
     LD_LIBRARY_PATH=$XNS_X/usr/lib/x86_64-linux-gnu $XNS_X/usr/bin/Xvfb :$XNS_N -screen 0 1600x1000x24 -dpi 96 -nolisten tcp -fp $XNS_X/usr/share/fonts/X11/misc > $XNS_RUN/xvfb.log 2>&1 &
     XP=$!
     unset WAYLAND_DISPLAY
-    export DISPLAY=:$XNS_N WINIT_X11_SCALE_FACTOR=1
+    export DISPLAY=:$XNS_N HAETTY_XVFB=:$XNS_N WINIT_X11_SCALE_FACTOR=1
     for i in 1 2 3 4 5 6 7 8 9 10 11 12; do xdotool getdisplaygeometry >/dev/null 2>&1 && break; sleep 0.25; done
     "$@"; rc=$?
     kill $XP 2>/dev/null; exit $rc
