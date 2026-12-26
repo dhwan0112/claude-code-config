@@ -291,6 +291,11 @@ fn numbered_dirs(dir: &Path, prefix: &str) -> Vec<PathBuf> {
 }
 
 #[cfg(not(windows))]
+const NVIDIA_GPUS: &str = "proc/driver/nvidia/gpus";
+#[cfg(not(windows))]
+const NVIDIA_NODE: &str = "nvidia:";
+
+#[cfg(not(windows))]
 enum Busy {
     Percent(PathBuf),
     Idle { files: Vec<PathBuf>, enable: Option<PathBuf> },
@@ -413,12 +418,27 @@ impl Sampler {
             .filter_map(|e| e.file_name().into_string().ok())
             .filter(|n| is_card_node(n))
             .collect();
+        nodes.extend(
+            std::fs::read_dir(self.root.join(NVIDIA_GPUS))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|e| e.file_name().into_string().ok())
+                .map(|slot| format!("{NVIDIA_NODE}{slot}")),
+        );
         nodes.sort();
         if nodes == self.nodes && !self.stale {
             return;
         }
         let mut old = std::mem::take(&mut self.cards);
-        let mut cards: Vec<Card> = nodes.iter().filter_map(|n| self.probe(n)).collect();
+        let mut cards: Vec<Card> = nodes.iter().filter(|n| is_card_node(n)).filter_map(|n| self.probe(n)).collect();
+        let without_drm: Vec<Card> = nodes
+            .iter()
+            .filter_map(|n| n.strip_prefix(NVIDIA_NODE))
+            .filter(|slot| !cards.iter().any(|c| c.slot == *slot))
+            .map(|slot| self.nvidia_card(slot))
+            .collect();
+        cards.extend(without_drm);
         for c in &mut cards {
             if let Some(o) = old.iter_mut().find(|o| o.node == c.node && o.slot == c.slot) {
                 c.prev = std::mem::take(&mut o.prev);
@@ -501,6 +521,30 @@ impl Sampler {
         })
     }
 
+    fn nvidia_card(&mut self, slot: &str) -> Card {
+        let pci = self.root.join("sys/bus/pci/devices").join(slot);
+        let device = read(&pci.join("device")).and_then(|t| hex16(&t));
+        let revision = read(&pci.join("revision")).and_then(|t| hex16(&t)).unwrap_or(0);
+        let name = match device {
+            Some(d) => self.name(0x10de, d, revision, "nvidia", slot),
+            None => short_name(&self.nvidia_info(slot).unwrap_or_else(|| "NVIDIA".to_string())),
+        };
+        Card {
+            node: format!("{NVIDIA_NODE}{slot}"),
+            slot: slot.to_string(),
+            name,
+            busy: Busy::Unknown,
+            runtime: pci.join("power/runtime_status"),
+            prev: Vec::new(),
+            prev_at: None,
+            slept: false,
+        }
+    }
+
+    fn nvidia_info(&self, slot: &str) -> Option<String> {
+        read(&self.root.join(NVIDIA_GPUS).join(slot).join("information")).and_then(|t| nvidia_model(&t))
+    }
+
     fn name(&mut self, vendor: u16, device: u16, revision: u16, driver: &str, slot: &str) -> String {
         if let Some(n) = self.names.get(&(vendor, device, revision)) {
             return n.clone();
@@ -509,13 +553,7 @@ impl Sampler {
         let full = (vendor == 0x1002)
             .then(|| file("usr/share/libdrm/amdgpu.ids").and_then(|t| amdgpu_ids_name(&t, device, revision)))
             .flatten()
-            .or_else(|| {
-                (driver == "nvidia")
-                    .then(|| {
-                        file(&format!("proc/driver/nvidia/gpus/{slot}/information")).and_then(|t| nvidia_model(&t))
-                    })
-                    .flatten()
-            })
+            .or_else(|| (driver == "nvidia").then(|| self.nvidia_info(slot)).flatten())
             .or_else(|| {
                 ["usr/share/misc/pci.ids", "usr/share/hwdata/pci.ids"]
                     .iter()
@@ -1539,6 +1577,47 @@ mod tests {
                     row("0000:7a:00.0", "780M", Some(1)),
                 ]
             );
+            haetty_testkit::remove_dir_all(&root);
+        }
+
+        #[test]
+        fn nvidia_cards_without_a_drm_node_are_listed_from_proc() {
+            let root = base("sysusage-nvproc");
+            intel(&root, 1000);
+            put(
+                &root,
+                "proc/driver/nvidia/gpus/0000:01:00.0/information",
+                "Model: \t\t NVIDIA GeForce RTX 4070 SUPER\n",
+            );
+            put(&root, "sys/bus/pci/devices/0000:01:00.0/device", "0x2783\n");
+            put(&root, "sys/bus/pci/devices/0000:01:00.0/power/runtime_status", "active\n");
+            let mut s = Sampler::with_root(root.clone());
+            let t = Instant::now();
+            assert_eq!(
+                short(&s.sample(t)),
+                [row("0000:00:02.0", "620", None), row("0000:01:00.0", "4070", None)],
+                "no nvidia_drm: listed from /proc, unreadable"
+            );
+            put(&root, "proc/driver/nvidia/gpus/0000:02:00.0/information", "Model: \t\t NVIDIA RTX A4000\n");
+            let more = s.sample(t + Duration::from_millis(1000));
+            assert_eq!(
+                short(&more)[2],
+                row("0000:02:00.0", "A4000", None),
+                "added later; no sysfs device: the /proc model"
+            );
+            put(&root, "sys/bus/pci/devices/0000:01:00.0/power/runtime_status", "suspended\n");
+            assert_eq!(short(&s.sample(t + Duration::from_millis(2000)))[1].2, Some(0), "suspended is 0");
+            card(&root, "card0", Some("0000:01:00.0"), "nvidia", "10de:2783", true);
+            card(&root, "card2", Some("0000:02:00.0"), "nvidia", "10de:24b0", false);
+            let with_drm = s.sample(t + Duration::from_millis(3000));
+            assert_eq!(
+                short(&with_drm).iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+                ["0000:00:02.0", "0000:01:00.0", "0000:02:00.0"],
+                "nvidia_drm loaded: one cell per card, also when its DRM node has no renderD"
+            );
+            std::fs::remove_dir_all(root.join("proc/driver/nvidia/gpus/0000:02:00.0")).expect("remove gpu");
+            std::fs::remove_dir_all(root.join("sys/class/drm/card2")).expect("remove node");
+            assert_eq!(s.sample(t + Duration::from_millis(4000)).gpus.len(), 2, "gone at the next sample");
             haetty_testkit::remove_dir_all(&root);
         }
 
