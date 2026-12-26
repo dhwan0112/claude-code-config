@@ -1,4 +1,3 @@
-#[cfg(not(windows))]
 use std::collections::HashMap;
 #[cfg(not(windows))]
 use std::path::{Path, PathBuf};
@@ -530,14 +529,369 @@ impl Sampler {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(any(windows, test))]
+pub const ADAPTER_RENDER: u32 = 1;
+#[cfg(any(windows, test))]
+pub const ADAPTER_SOFTWARE: u32 = 1 << 2;
+#[cfg(any(windows, test))]
+pub const ADAPTER_INDIRECT: u32 = 1 << 6;
+#[cfg(any(windows, test))]
+pub const ADAPTER_COMPUTE_ONLY: u32 = 1 << 11;
+
+#[cfg(any(windows, test))]
+pub fn join_luid(high: u32, low: u32) -> u64 {
+    (u64::from(high) << 32) | u64::from(low)
+}
+
+#[cfg(any(windows, test))]
+pub fn parse_instance(name: &str) -> Option<(u64, &str)> {
+    let (_, rest) = name.split_once("luid_0x")?;
+    let (high, rest) = rest.split_once("_0x")?;
+    let (low, rest) = rest.split_once('_')?;
+    let (_, kind) = rest.split_once("engtype_")?;
+    Some((join_luid(u32::from_str_radix(high, 16).ok()?, u32::from_str_radix(low, 16).ok()?), kind))
+}
+
+#[cfg(any(windows, test))]
+pub fn engine_loads<'a>(items: impl IntoIterator<Item = (&'a str, f64)>) -> HashMap<u64, u8> {
+    let mut sums: HashMap<(u64, &'a str), f64> = HashMap::new();
+    for (name, load) in items {
+        if let Some(key) = parse_instance(name) {
+            *sums.entry(key).or_insert(0.0) += load;
+        }
+    }
+    let mut busiest: HashMap<u64, f64> = HashMap::new();
+    for ((luid, _), load) in sums {
+        let e = busiest.entry(luid).or_insert(0.0);
+        *e = e.max(load);
+    }
+    busiest.into_iter().map(|(luid, load)| (luid, percent(load))).collect()
+}
+
+#[cfg(any(windows, test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Adapter {
+    pub luid: u64,
+    pub name: String,
+    pub flags: Option<u32>,
+    pub vendor: Option<u32>,
+    pub address: Option<(u32, u32, u32)>,
+}
+
+#[cfg(any(windows, test))]
+pub fn eligible(a: &Adapter) -> bool {
+    let shut = ADAPTER_SOFTWARE | ADAPTER_INDIRECT | ADAPTER_COMPUTE_ONLY;
+    a.flags.is_none_or(|f| f & ADAPTER_RENDER != 0 && f & shut == 0) && !a.vendor.is_some_and(is_virtual_vendor)
+}
+
+#[cfg(any(windows, test))]
+pub fn adapter_key(a: &Adapter) -> String {
+    match a.address {
+        Some((bus, dev, fun)) => format!("{bus:02x}:{dev:02x}.{fun:x}"),
+        None => format!("luid-{:x}", a.luid),
+    }
+}
+
+#[cfg(any(windows, test))]
+pub fn adapter_gpus(adapters: &[Adapter], loads: Option<&HashMap<u64, u8>>) -> Vec<Gpu> {
+    let mut shown: Vec<&Adapter> = adapters.iter().filter(|a| eligible(a)).collect();
+    shown.sort_by_key(|a| (a.address.is_none(), a.address, a.luid));
+    shown.dedup_by_key(|a| a.luid);
+    let mut gpus: Vec<Gpu> = shown
+        .iter()
+        .map(|a| {
+            let full = match a.name.trim() {
+                "" => a.vendor.and_then(vendor_name).unwrap_or("GPU"),
+                n => n,
+            };
+            Gpu {
+                key: adapter_key(a),
+                name: short_name(full),
+                percent: loads.map(|m| m.get(&a.luid).copied().unwrap_or(0)),
+            }
+        })
+        .collect();
+    number_duplicates(&mut gpus);
+    gpus
+}
+
+#[cfg(windows)]
+mod win {
+    use super::{adapter_gpus, engine_loads, join_luid, percent_used, Adapter, Gpu, Ticks};
+    use std::collections::HashMap;
+    use std::mem::{size_of, zeroed};
+    use windows_sys::Wdk::Graphics::Direct3D::{
+        D3DKMTCloseAdapter, D3DKMTEnumAdapters2, D3DKMTQueryAdapterInfo, D3DKMT_ADAPTERADDRESS, D3DKMT_ADAPTERINFO,
+        D3DKMT_ADAPTERREGISTRYINFO, D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2, D3DKMT_QUERYADAPTERINFO,
+        D3DKMT_QUERY_DEVICE_IDS, KMTQAITYPE_ADAPTERADDRESS, KMTQAITYPE_ADAPTERREGISTRYINFO, KMTQAITYPE_ADAPTERTYPE,
+        KMTQAITYPE_PHYSICALADAPTERDEVICEIDS, KMTQUERYADAPTERINFOTYPE,
+    };
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Performance::{
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+        PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_MORE_DATA,
+    };
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    use windows_sys::Win32::System::Threading::GetSystemTimes;
+
+    const NO_CAP_100: u32 = 0x8000;
+    const RETRY_READS: u32 = 10;
+    const ENUMERATE_EVERY: u32 = 10;
+    const MAX_ADAPTERS: usize = 32;
+
+    fn ticks(f: &FILETIME) -> u64 {
+        (u64::from(f.dwHighDateTime) << 32) | u64::from(f.dwLowDateTime)
+    }
+
+    pub fn cpu_ticks() -> Option<Ticks> {
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut idle, mut kernel, mut user) = (zero, zero, zero);
+        let ok = unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0;
+        ok.then(|| Ticks { idle: ticks(&idle), total: ticks(&kernel).saturating_add(ticks(&user)) })
+    }
+
+    pub fn ram() -> Option<u8> {
+        let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        let ok = unsafe { GlobalMemoryStatusEx(&mut m) } != 0;
+        if ok {
+            percent_used(m.ullTotalPhys, m.ullAvailPhys)
+        } else {
+            None
+        }
+    }
+
+    struct Query {
+        query: isize,
+        counter: isize,
+        buffer: Vec<u64>,
+    }
+
+    impl Query {
+        fn open() -> Option<Query> {
+            let mut q = Query { query: 0, counter: 0, buffer: Vec::new() };
+            let path = windows_sys::core::w!("\\GPU Engine(*)\\Utilization Percentage");
+            if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut q.query) } != 0 {
+                q.query = 0;
+                return None;
+            }
+            if unsafe { PdhAddEnglishCounterW(q.query, path, 0, &mut q.counter) } != 0 {
+                return None;
+            }
+            q.collect().then_some(q)
+        }
+
+        fn collect(&self) -> bool {
+            let status = unsafe { PdhCollectQueryData(self.query) };
+            status == 0
+        }
+
+        fn loads(&mut self) -> Option<HashMap<u64, u8>> {
+            if !self.collect() {
+                return None;
+            }
+            let mut count = 0u32;
+            let mut status = self.format(&mut count);
+            for _ in 0..3 {
+                let Err(bytes) = status else { break };
+                self.buffer.resize(bytes as usize / size_of::<u64>() + 1024, 0);
+                status = self.format(&mut count);
+            }
+            if status != Ok(true) {
+                return None;
+            }
+            let room = self.buffer.len() * size_of::<u64>() / size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+            let items = unsafe {
+                std::slice::from_raw_parts(
+                    self.buffer.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(),
+                    (count as usize).min(room),
+                )
+            };
+            let named: Vec<(String, f64)> = items
+                .iter()
+                .filter(|i| matches!(i.FmtValue.CStatus, PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA))
+                .map(|i| (wide(i.szName), unsafe { i.FmtValue.Anonymous.doubleValue }))
+                .collect();
+            Some(engine_loads(named.iter().map(|(n, v)| (n.as_str(), *v))))
+        }
+
+        fn format(&mut self, count: &mut u32) -> Result<bool, u32> {
+            let mut bytes = (self.buffer.len() * size_of::<u64>()) as u32;
+            let items = if self.buffer.is_empty() { std::ptr::null_mut() } else { self.buffer.as_mut_ptr().cast() };
+            let status = unsafe {
+                PdhGetFormattedCounterArrayW(self.counter, PDH_FMT_DOUBLE | NO_CAP_100, &mut bytes, count, items)
+            };
+            match status {
+                PDH_MORE_DATA => Err(bytes),
+                s => Ok(s == 0),
+            }
+        }
+    }
+
+    impl Drop for Query {
+        fn drop(&mut self) {
+            if self.query != 0 {
+                unsafe { PdhCloseQuery(self.query) };
+            }
+        }
+    }
+
+    fn wide(text: *const u16) -> String {
+        if text.is_null() {
+            return String::new();
+        }
+        let mut n = 0usize;
+        while unsafe { *text.add(n) } != 0 {
+            n += 1;
+        }
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, n) })
+    }
+
+    fn until_nul(text: &[u16]) -> String {
+        let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+        String::from_utf16_lossy(&text[..end])
+    }
+
+    fn adapter_info<T>(handle: u32, kind: KMTQUERYADAPTERINFOTYPE, out: &mut T) -> bool {
+        let mut q = D3DKMT_QUERYADAPTERINFO {
+            hAdapter: handle,
+            Type: kind,
+            pPrivateDriverData: (out as *mut T).cast(),
+            PrivateDriverDataSize: size_of::<T>() as u32,
+        };
+        unsafe { D3DKMTQueryAdapterInfo(&mut q) == 0 }
+    }
+
+    fn adapter(info: &D3DKMT_ADAPTERINFO) -> Adapter {
+        let h = info.hAdapter;
+        let mut raw = 0u32;
+        let flags = adapter_info(h, KMTQAITYPE_ADAPTERTYPE, &mut raw).then_some(raw);
+        let mut reg: D3DKMT_ADAPTERREGISTRYINFO = unsafe { zeroed() };
+        let name = if adapter_info(h, KMTQAITYPE_ADAPTERREGISTRYINFO, &mut reg) {
+            until_nul(&reg.AdapterString)
+        } else {
+            String::new()
+        };
+        let mut addr = D3DKMT_ADAPTERADDRESS { BusNumber: 0, DeviceNumber: 0, FunctionNumber: 0 };
+        let address = adapter_info(h, KMTQAITYPE_ADAPTERADDRESS, &mut addr).then_some((
+            addr.BusNumber,
+            addr.DeviceNumber,
+            addr.FunctionNumber,
+        ));
+        let mut ids: D3DKMT_QUERY_DEVICE_IDS = unsafe { zeroed() };
+        let vendor = adapter_info(h, KMTQAITYPE_PHYSICALADAPTERDEVICEIDS, &mut ids).then_some(ids.DeviceIds.VendorID);
+        unsafe { D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER { hAdapter: h }) };
+        Adapter {
+            luid: join_luid(info.AdapterLuid.HighPart as u32, info.AdapterLuid.LowPart),
+            name,
+            flags,
+            vendor,
+            address,
+        }
+    }
+
+    fn adapters() -> Option<Vec<Adapter>> {
+        let mut found: [D3DKMT_ADAPTERINFO; MAX_ADAPTERS] = unsafe { zeroed() };
+        let mut request = D3DKMT_ENUMADAPTERS2 { NumAdapters: MAX_ADAPTERS as u32, pAdapters: found.as_mut_ptr() };
+        if unsafe { D3DKMTEnumAdapters2(&mut request) } != 0 {
+            return None;
+        }
+        let n = (request.NumAdapters as usize).min(MAX_ADAPTERS);
+        Some(found[..n].iter().map(adapter).collect())
+    }
+
+    #[derive(Default)]
+    pub struct Gpus {
+        query: Option<Query>,
+        retry_in: u32,
+        adapters: Vec<Adapter>,
+        unknown: Vec<u64>,
+        enumerate_in: u32,
+        fresh: bool,
+    }
+
+    impl Gpus {
+        pub fn pause(&mut self) {
+            self.fresh = true;
+        }
+
+        pub fn read(&mut self) -> Vec<Gpu> {
+            let loads = self.loads();
+            let new_luid = loads.as_ref().is_some_and(|m| {
+                m.keys().any(|l| !self.adapters.iter().any(|a| a.luid == *l) && !self.unknown.contains(l))
+            });
+            if self.enumerate_in == 0 || new_luid {
+                if let Some(list) = adapters() {
+                    self.adapters = list;
+                }
+                self.unknown = loads
+                    .as_ref()
+                    .map(|m| m.keys().copied().filter(|l| !self.adapters.iter().any(|a| a.luid == *l)).collect())
+                    .unwrap_or_default();
+                self.enumerate_in = ENUMERATE_EVERY;
+            } else {
+                self.enumerate_in -= 1;
+            }
+            adapter_gpus(&self.adapters, loads.as_ref())
+        }
+
+        fn loads(&mut self) -> Option<HashMap<u64, u8>> {
+            let fresh = std::mem::replace(&mut self.fresh, false);
+            let Some(q) = self.query.as_mut() else {
+                if self.retry_in > 0 {
+                    self.retry_in -= 1;
+                } else {
+                    self.query = Query::open();
+                    if self.query.is_none() {
+                        self.retry_in = RETRY_READS;
+                    }
+                }
+                return None;
+            };
+            match q.loads() {
+                Some(m) if !fresh => Some(m),
+                Some(_) => None,
+                None => {
+                    self.query = None;
+                    self.retry_in = RETRY_READS;
+                    None
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub struct Sampler {
+    cpu: Option<Ticks>,
+    gpus: win::Gpus,
+}
+
+#[cfg(windows)]
+impl Sampler {
+    pub fn new() -> Self {
+        Sampler { cpu: None, gpus: win::Gpus::default() }
+    }
+
+    pub fn sample(&mut self, _now: Instant) -> Sample {
+        let ticks = win::cpu_ticks();
+        let cpu = self.cpu.zip(ticks).and_then(|(a, b)| cpu_percent(a, b));
+        self.cpu = ticks;
+        Sample { cpu, ram: win::ram(), gpus: self.gpus.read() }
+    }
+
+    pub fn pause(&mut self) {
+        self.cpu = None;
+        self.gpus.pause();
+    }
+}
+
 impl Default for Sampler {
     fn default() -> Self {
         Self::new()
     }
 }
 
-#[cfg(not(windows))]
 impl Source for Sampler {
     fn sample(&mut self, now: Instant) -> Sample {
         Sampler::sample(self, now)
@@ -1115,7 +1469,68 @@ mod tests {
         }
     }
 
-    #[cfg(not(windows))]
+    #[test]
+    fn windows_instance_names_give_luid_and_engine_type() {
+        let name = "pid_10860_luid_0x00000001_0x000140D2_phys_0_eng_2_engtype_Compute 0";
+        assert_eq!(parse_instance(name), Some((0x1_0001_40D2, "Compute 0")));
+        assert_eq!(parse_instance("_Total"), None);
+        assert_eq!(parse_instance("pid_1_luid_0xZZ_0x1_phys_0_eng_0_engtype_3D"), None);
+        assert_eq!(join_luid(1, 2), (1 << 32) | 2);
+    }
+
+    #[test]
+    fn windows_loads_sum_per_engine_type_then_take_the_busiest_type_per_card() {
+        let loads = engine_loads([
+            ("pid_1_luid_0x00000000_0x0000000A_phys_0_eng_0_engtype_3D", 20.0),
+            ("pid_2_luid_0x00000000_0x0000000A_phys_0_eng_0_engtype_3D", 15.0),
+            ("pid_1_luid_0x00000000_0x0000000A_phys_0_eng_1_engtype_Copy", 30.0),
+            ("pid_1_luid_0x00000000_0x0000000B_phys_0_eng_0_engtype_3D", 8.0),
+            ("pid_1_luid_0x00000000_0x0000000C_phys_0_eng_0_engtype_3D", 99.0),
+            ("pid_1_luid_0x00000000_0x0000000C_phys_0_eng_0_engtype_3D", 99.0),
+            ("_Total", 50.0),
+        ]);
+        assert_eq!((loads.get(&10), loads.get(&11), loads.get(&12)), (Some(&35), Some(&8), Some(&100)));
+        assert_eq!(loads.len(), 3);
+    }
+
+    fn adapter(luid: u64, name: &str, flags: Option<u32>, vendor: Option<u32>, bus: Option<u32>) -> Adapter {
+        Adapter { luid, name: name.into(), flags, vendor, address: bus.map(|b| (b, 0, 0)) }
+    }
+
+    #[test]
+    fn windows_adapters_are_filtered_ordered_and_named() {
+        let render = Some(ADAPTER_RENDER | 2);
+        let list = [
+            adapter(5, "AMD Radeon RX 7800 XT", render, Some(0x1002), Some(0x0a)),
+            adapter(6, "Microsoft Basic Render Driver", Some(ADAPTER_RENDER | ADAPTER_SOFTWARE), Some(0x1414), None),
+            adapter(7, "Intel(R) Arc(TM) B580 Graphics", render, Some(0x8086), Some(0x03)),
+            adapter(8, "Remote Display Adapter", Some(ADAPTER_RENDER | ADAPTER_INDIRECT), None, None),
+            adapter(9, "Microsoft Hyper-V Video", render, Some(0x1414), Some(0)),
+            adapter(10, "Intel(R) AI Boost", Some(ADAPTER_RENDER | ADAPTER_COMPUTE_ONLY), Some(0x8086), Some(0)),
+            adapter(11, "Microsoft Basic Display Adapter", Some(2), Some(0x1002), Some(0x7c)),
+            adapter(12, "AMD Radeon 780M Graphics", None, None, Some(0x7c)),
+            adapter(13, "", render, Some(0x10de), None),
+            adapter(14, "AMD Radeon RX 7800 XT", render, Some(0x1002), Some(0x0b)),
+            adapter(14, "AMD Radeon RX 7800 XT", render, Some(0x1002), Some(0x0b)),
+        ];
+        let loads: HashMap<u64, u8> = [(5, 40), (7, 3), (12, 77), (6, 90)].into_iter().collect();
+        let rows: Vec<(String, String, Option<u8>)> =
+            adapter_gpus(&list, Some(&loads)).into_iter().map(|g| (g.key, g.name, g.percent)).collect();
+        let row = |k: &str, n: &str, p: u8| (k.to_string(), n.to_string(), Some(p));
+        assert_eq!(
+            rows,
+            [
+                row("03:00.0", "B580", 3),
+                row("0a:00.0", "7800#1", 40),
+                row("0b:00.0", "7800#2", 0),
+                row("7c:00.0", "780M", 77),
+                row("luid-d", "NV", 0),
+            ]
+        );
+        assert!(adapter_gpus(&list, None).iter().all(|g| g.percent.is_none()), "no PDH reading: every card --");
+        assert!(adapter_gpus(&[], Some(&loads)).is_empty());
+    }
+
     #[test]
     fn this_machine_gives_a_sample() {
         let mut s = Sampler::new();
