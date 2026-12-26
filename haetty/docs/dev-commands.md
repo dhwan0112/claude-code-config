@@ -167,6 +167,19 @@ Items a stage could not check because they need Windows; the PC works through th
   on; the GUI scripts through `tools\windows-catchup.ps1` on an idle desktop; the editor server with a real Claude
   Code (`ide-integration = true`); `haetty send`/`ask` from cmd and PowerShell (through `haetty.cmd`: an `&` without
   spaces from PowerShell is cut, as for `claude`).
+- Stage SB (2026-12-26, branch `haetty/sysbar`; record `docs/history/2026-12-26-sysbar.md`, design/23):
+  - `cargo test -p haetty-gui --bin haetty sysusage::` on Windows: `this_machine_gives_a_sample` prints the real
+    sample. On KDH02 the three cards 780M, B580 and 7800 each in their own cell, in bus-address order; the Basic Render
+    Driver and remote or indirect display adapters not listed; check the D3DKMT adapter type bits (0 render, 2
+    software, 6 indirect, 11 compute only), each card's value against Task Manager's per-card GPU %, and the RAM %
+    against Task Manager's (Total − Avail, not `dwMemoryLoad`);
+  - how long the first `Sampler::sample` takes on the main thread (PDH query open, adapter enumeration): it decides
+    design/23 §23.9's first-sample way against its fallback;
+  - at the screen commit (SB1): the executable imports `pdh.dll` and the build-shape step accepts it (waiting item 72);
+  - Ctrl+Shift+Enter in a PowerShell tab whose folder is not home opens a second haetty window that takes the focus,
+    its tab in that folder; the same with `new-tab-folder = home` (home); from an empty pane (Ctrl+Shift+\ first) the
+    last active tab's folder; closing the second window leaves the first window's tab set as it was; the chord with a
+    Korean IME on.
 
 ## Short soak (candidate check, P1c)
 

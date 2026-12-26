@@ -179,3 +179,23 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: the cards in PCI address order (the same after every restart) or discrete cards first.
    - Recommended: PCI address order.
    - Follows: PCI order, as the measurement module sorts; discrete first, one sort key more.
+72. **The system bar: `pdh.dll` in the build-shape gate** (2026-12-26, record `history/2026-12-26-sysbar.md`, "Choices
+   made"; design/23 §23.13).
+   - Needed: your OK to add `pdh` to `dll_ok` in `tools/check-build-shape.sh` with a passing self-test in
+     `tools/test-check-docs.sh` (a gate change; the helper's edit was refused by the session's permission check).
+   - Recommended: add it in SB1's commit: PDH is how taskbar-usage reads each card's load, and the other way
+     (`D3DKMTQueryStatistics` in gdi32) costs about five times the CPU by taskbar-usage's measurement.
+   - Follows: OK, SB1 makes `haetty.exe` import `pdh.dll` and the gate accepts it; no, the Windows reader moves to
+     D3DKMT statistics before SB1.
+73. **The system bar: the mark for two cards of one name** (2026-12-26, record `history/2026-12-26-sysbar.md`).
+   - Needed: whether two cards of one model show as `7800#1` and `7800#2` (6 characters, PCI order) or with another
+     mark.
+   - Recommended: `#1`, `#2`.
+   - Follows: as built in `sysusage::number_duplicates`; another mark changes that function and the cell width the bar
+     reserves.
+74. **The new window's focus on Wayland and X11** (2026-12-26, record `history/2026-12-26-sysbar.md`).
+   - Needed: whether to add activation tokens later, so the window Ctrl+Shift+Enter opens always takes the focus
+     (without one, Wayland may open it unfocused, as Move tab to new window can); a Wayland session to check on.
+   - Recommended: later, as a phase of its own; not needed for the key to work.
+   - Follows: yes, the parent asks for a token on the key, starts the child when it arrives or after a short timeout
+     and hands it on in the child's environment; no, nothing changes.

@@ -32,6 +32,20 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
+**New: a new window in one key** (branch `haetty/sysbar`, the person 2026-12-26; record `docs/history/2026-12-26-sysbar.md`).
+- Ctrl+Shift+Enter (keybind action `new_window`, palette "New window") opens one more haetty window. Its one tab runs
+  the program a new tab would run and starts in the folder a new tab would get: the active tab's folder, or home with
+  `new-tab-folder = home`; a remote tab gives the window's start folder, and from an empty pane it uses the last active
+  tab's folder, as a new tab does.
+- The chord no longer reaches the program in the tab (`ESC[27;6;13~` legacy, `ESC[13;6u` kitty); Enter, Shift+Enter,
+  Ctrl+Enter and Alt+Enter still do. `keybind = ctrl+shift+enter=unbind` gives it back. In the palette and the settings
+  panel it stays their Enter.
+- Until several windows are saved (MW1), the new window's tab is not kept in a tab set: it is a window for one session,
+  like Move tab to new window. On Wayland the new window may open without focus.
+- Not drawn yet: the settings `sysbar = on | off` (default on), `sysbar-position = right | left` (default right) and
+  `sysbar-interval` (200 to 60000 ms, default 1000) exist for the coming CPU, RAM and graphics-card bar (design/23,
+  proposed); nothing is measured or shown until the person approves a picture.
+
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and

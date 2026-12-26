@@ -3,10 +3,12 @@
 **Status: proposed 2026-12-26, not approved.** A new screen element is a DESIGN §2 change: nothing here is on screen
 yet. Built so far, screen-independent: the bar's text layout (`crates/haetty-gui/src/sysbar.rs`) and the candidate
 pictures (`crates/haetty-gui/src/sysbarlook.rs`, an ignored dump test), both behind `#[cfg(test)] mod` lines in
-`main.rs`; the measurement module and the settings are on the measurement helper's branch of `haetty/sysbar`. The
-commit that puts the bar on screen, its DESIGN §2 text (§23.14) and its reference frames (§23.15) come only after the
-person approves a picture, in the person's own "DESIGN §2 change, approved" commit. Written on kramers, branch
-`haetty/sysbar-look` from `haetty/sysbar` = `main` `bec3449d` (protocol 34); facts about the code were read there.
+`main.rs`; the measurement module (`sysusage.rs`, also `#[cfg(test)]`) and the settings are on `haetty/sysbar` with
+them since 2026-12-27 (record `docs/history/2026-12-26-sysbar.md`), and `BarInput::from(&sysusage::Sample)` joins
+the two. The commit that puts the bar on screen, its DESIGN §2 text (§23.14) and its reference frames (§23.15) come
+only after the person approves a picture, in the person's own "DESIGN §2 change, approved" commit. Written on
+kramers, branch `haetty/sysbar-look` from `haetty/sysbar` = `main` `bec3449d` (protocol 34); facts about the code were
+read there.
 
 ## 23.1 The person's words
 
@@ -315,6 +317,8 @@ the same commit updates them.
 6. Merge order: after the measurement module and the new-window key (`haetty/sysbar`); MW1 (several windows, branch
    `haetty/mw1`) keeps one window per process, so each window samples on its own (N windows, N samplers); a shared
    sampler would need the daemon (a protocol change). design/21's strip (branch `haetty/layout`) is untouched by (가1).
+   The three helper branches were cherry-picked onto `haetty/sysbar` in the order measurement, new window, look; the
+   only conflicts were `main.rs`'s `#[cfg(test)] mod` lines and the `docs/code` sections, kept in name order.
 
 ## 23.17 Questions for the person
 
