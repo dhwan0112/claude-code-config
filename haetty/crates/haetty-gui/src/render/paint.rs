@@ -766,7 +766,7 @@ mod tests {
     }
 
     fn scene<'a>(s: &'a Snapshot, dirty: &'a [bool], focused: bool, pre: Option<&'a Preedit>) -> Scene<'a> {
-        Scene { snap: s, dirty, full: true, focused, preedit: pre, hover_link: None }
+        Scene { snap: s, dirty, full: true, focused, preedit: pre, hover_link: None, images: &[] }
     }
 
     fn render(p: &mut Painter, sc: &Scene) -> Canvas {
@@ -1128,7 +1128,7 @@ mod tests {
         let h = s.rows as i32 * m.cell_h + 2 * pad + 1;
         let mut cv = Canvas::new(w as u32, h as u32);
         let style = PaddingStyle { min: (pad as u32, pad as u32), balance: false, color, debug };
-        let sc = Scene { snap: s, dirty: &[], full: true, focused: true, preedit: None, hover_link: None };
+        let sc = Scene { snap: s, dirty: &[], full: true, focused: true, preedit: None, hover_link: None, images: &[] };
         for y in 0..s.rows {
             p.paint_row(&mut cv, (pad, pad), &sc, y, style);
         }

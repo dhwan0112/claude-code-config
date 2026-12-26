@@ -5,6 +5,7 @@ use std::rc::Rc;
 use winit::window::Window;
 
 use super::canvas::Canvas;
+use super::image::ImageState;
 use super::paint::Painter;
 use super::{CellMetrics, PaddingStyle, RenderError, Renderer, Scene, DEBUG_PADDING};
 use crate::geom::Layout;
@@ -21,6 +22,7 @@ pub struct SoftRenderer {
     padding: PaddingStyle,
     stale: bool,
     history: VecDeque<Option<Bands>>,
+    images: ImageState,
     dump: Option<std::path::PathBuf>,
 }
 
@@ -37,6 +39,7 @@ impl SoftRenderer {
             padding: PaddingStyle::default(),
             stale: true,
             history: VecDeque::new(),
+            images: ImageState::default(),
             dump: haetty_proto::product::env_os("DUMP_FRAME").map(Into::into),
         })
     }
@@ -134,7 +137,7 @@ impl Renderer for SoftRenderer {
             return Ok(());
         }
         let snap = scene.snap;
-        let full = scene.full || self.stale;
+        let full = scene.full || self.stale || self.images.layout_changed(scene.images);
         self.stale = false;
         let m = self.painter.metrics();
         let pad = self.padding;
@@ -164,6 +167,10 @@ impl Renderer for SoftRenderer {
         if snap.rows > 0 && row_dirty(last) {
             let (y0, hh) = self.painter.paint_vertical_padding(&mut self.canvas, origin, scene, false, pad);
             bands.push((y0.max(0) as u32, (y0 + hh).max(0) as u32));
+        }
+        if !scene.images.is_empty() || full {
+            let painted = bands.clone();
+            bands.extend(self.images.draw(&mut self.canvas, scene.images, snap.default_bg, &painted, full));
         }
         let bands: Bands = merge_bands(bands.into_iter().map(|(a, z)| (a.min(h), z.min(h))).collect());
         if !full && bands.is_empty() {

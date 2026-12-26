@@ -769,6 +769,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "haetty-desktop"
+version = "0.12.3"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "haetty-gui"
 version = "0.12.3"
 dependencies = [
@@ -777,6 +784,7 @@ dependencies = [
  "haetty-cc",
  "haetty-core",
  "haetty-daemon",
+ "haetty-desktop",
  "haetty-proto",
  "haetty-testkit",
  "haetty-update",

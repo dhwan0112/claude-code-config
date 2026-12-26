@@ -17,6 +17,7 @@ A commit that adds a source file, renames one, or changes its usage or contract 
 |---|---|
 | [haetty-cc.md](haetty-cc.md) | `crates/haetty-cc`: hooks, Claude Code state, transcripts, shell integration |
 | [haetty-core.md](haetty-core.md) | `crates/haetty-core`: sessions, engines, keys, OSC parsing |
+| [haetty-desktop.md](haetty-desktop.md) | `crates/haetty-desktop`: the remote desktop's wire types and picture canvas |
 | [haetty-daemon.md](haetty-daemon.md) | `crates/haetty-daemon`: the daemon, its event log, health, processes |
 | [haetty-gui.md](haetty-gui.md) | `crates/haetty-gui`: the window, its screens, the command line, the MCP server |
 | [haetty-headless.md](haetty-headless.md) | `crates/haetty-headless` |

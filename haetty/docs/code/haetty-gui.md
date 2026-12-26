@@ -303,6 +303,7 @@ Types and fields:
 - Diff layout (`diff-view`, DESIGN.md §13.4): `Auto` is side by side from `diff-split-cols` columns on, else stacked.
 - `RemoteShell`: the login shell of an SSH host that runs the command starting `haetty bridge` there (`ssh-host.NAME.shell`). `Posix` (default): sh, bash, zsh; Linux, macOS, an MSYS or Cygwin sshd. `Cmd`: Windows' own OpenSSH server without a `DefaultShell`. `PowerShell`: Windows PowerShell or PowerShell 7 as that server's `DefaultShell`.
 - `SshHost`: one host's settings (stage P6); empty means not set. `daemon` is `ssh-host.NAME.daemon = yes` (decision 17, default no): haetty may start `haetty bridge` there.
+- `SshHost::desktop` is `ssh-host.NAME.desktop = yes|no` (stage RD1, default no): the Hosts screen offers that host's desktop as a row (view only). It changes nothing by itself: no connection is made and nothing is captured until the person presses Enter on the row. `yes`, `true`, `1` and `no`, `false`, `0` parse; anything else is an error naming the key. File only, no panel entry.
 - `Config` fields worth knowing: `window_padding_x`/`y` are logical pixels; `scrollback_limit` is bytes (`haetty_core::SessionConfig::scrollback_limit`); `clear_hint` is the percent of `context_window` (tokens) past which a worker's tab shows a dim `/clear`, 0 is off; `minimum_contrast` is 1-21 (Ghostty's `minimum-contrast`, 1 = off); `font_size` is points, 4-96; `font_family` `None` is the platform's defaults (`font.rs`); `update_check` looks for a newer release once a day (DESIGN.md §3.17), `update_url` empty is the GitHub repository, `update_keep` is how many older versions stay beside the active one and the rollback target; `selection_word_chars` end a word for a double click besides whitespace; `selection_esc` (`SelectionEsc`: `clear` default, `clear-and-send`) is what Esc does with a selection; `program_status` (`program-status = on`) makes new tabs answer OSC 7501's probe and mark an SSH tab from its program's record (docs/upstream/rex-program-status.md §4); `shell_integration` (`shell-integration = auto`) keeps the `claude` proxy first on `PATH` in zsh and bash tabs (DESIGN.md §13.8); `ide_integration` makes haetty Claude Code's editor in new tabs (DESIGN.md §13.9); `observe_new_tabs` (DESIGN.md §6.1), `observe_workers` (§8.1) and `token_status` (§8.3); `worker_command` is the orchestrator's worker command (§8.1); `merge_gate` (`merge-gate`, file only, empty by default) is the command `haetty merge` runs before it fast-forwards; `engine` is the terminal engine of new tabs (DESIGN.md §10.4); `restore_claude` (`restore-claude = resume`) and `restore_claude_args` (`restore-claude-args = saved`) resume the conversation and its arguments in a restored shell tab; `tailnet` holds `tailnet-listen`, `tailnet-port`, `tailnet-allow`; `theme` is a name or a path (`theme::find`); `colors` are the colour keys in the order given.
 - `Group` order is the panel's order (DESIGN.md §2.4); `Updates` is first when a newer version is out, else last (`SettingsPanel::new`).
 - `Kind`: `Bool` takes `true/yes/1`, `false/no/0`. `Number` is in `min..=max`; outside it the file's value is clamped (as Ghostty does) or rejected; `int` allows whole numbers only; `_` separators are allowed (`scrollback-limit`); `step` is the panel's left/right step. `Text` is non-empty unless `empty_ok`. `Font` is a family the system has (empty: the platform's). `Theme` is a name (built in or in the themes folder) or a path. `Color` is `#rrggbb`, `rrggbb` or an X11 name (empty: the theme's). `Repeat` may repeat (`palette`, `keybind`): file only, not in the panel.
@@ -381,6 +382,15 @@ Which rows changed between two snapshots.
 
 - `dirty_rows`: per-row dirty flags for `next` relative to `prev`. Everything is dirty when there is no previous frame or the grid size or default colours changed. Rows holding the old or new cursor are dirty when the cursor moved or changed shape.
 - `merge` ORs `more` into `acc` (frames merged before a redraw happens).
+
+### `crates/haetty-gui/src/deskview.rs`
+
+What a desktop tab or pane shows besides the picture (stage RD1, design/22): the title and status lines. Dim text on the background only: no accent, no animation.
+
+- `DeskView::new(host)` starts `Opening`; the window sets `state` to `Consent`, `Showing` or `Closed(reason)` as the daemon reports. Control characters in the host name and the reason become spaces.
+- `title()` is `HOST desktop`. `status()` is `opening the desktop of HOST`, `waiting for the screen-sharing consent on HOST`, `the desktop of HOST closed: REASON` (`closed` alone for an empty reason), and `None` while `Showing`.
+- View only, always: no input reaches the machine. `key_pressed()` (the window calls it for any key that is not its own) turns on the dim hint `view only · RD1 sends no keys or mouse to HOST` once and returns `true` the first time, when a redraw is needed; `reserved_rows()` is 1 while the hint is on, so the picture's rectangle is the body minus that last row.
+- `draw(w, h, greys)` is the body: the status on row 0, the hint on row `h - 1`, everything else blank.
 
 ### `crates/haetty-gui/src/diffview.rs`
 
@@ -599,6 +609,7 @@ The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of `~/.ssh/config` and t
 - Enter connects in a new tab (the system's `ssh`); `c` connects and runs Claude Code there (`ssh-host.NAME.command` when set). Hosts with `ssh-host.NAME.daemon = yes` open a tab of their haetty on Enter (stage R2, `daemon_hosts`). `ts_hosts` are hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
 - With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state, when an offline device was last seen; `p` pings a device (`Ping`, a read off the UI thread; the answer goes to `HostView::pinged`, in its row); `u` arms `tailscale up` or `down`; `x` lists the exit nodes (`exits`; `back` is the host row selected when it opened). The armed command stands on the last row and only Enter runs it (`armed`). `sudo`: the last change said it needs root, so the next one is shown and run with `sudo` (Linux).
 - `set_tailnet(None)` means `tailscale` is not installed.
+- Desktop row (stage RD1, design/22): `desktop_hosts` (from `ssh-host.NAME.desktop = yes`) puts one more row, `Row::Desktop`, right under that host's row: `    desktop`, dim, selectable. Enter on it returns `Key::Desktop { host }` (the window opens the tab; this file opens nothing) and the last row says `Enter opens: the desktop of NAME in a tab (view only)`. `c`, `f` and `p` on that row do what they do with no host row selected (a note or nothing). The filter keeps the row with its host. Hosts without the setting get no row.
 
 ### `crates/haetty-gui/src/icon.rs`
 
@@ -923,6 +934,7 @@ Box drawing (U+2500–U+257F) and block elements (U+2580–U+259F) drawn procedu
 - Dashed lines are `(count, heavy, vertical)`. Quadrant bits: 1 upper-left, 2 upper-right, 4 lower-left, 8 lower-right.
 - Arms extend to cover the crossing stroke so joints have no gaps. Rounded corners ╭╮╯╰ are a quarter circle joining the centre lines with distance-based antialiasing; ╭ is canonical, the others mirror it.
 - Tests check that the leftmost and rightmost columns are lit on the same row, so lines in neighbouring cells join, and that ┌ meets ─ and │ at the same pixels.
+- Desktop scenes (stage RD1, not registered as reference frames): `desk_picture` draws a synthetic desktop (a panel, three windows, text-like blocks; never a real screen) at 1536x864; `desk_tab_scene` and `desk_pane_scene` compose the tab and the split-pane screens and return the cell rectangle where the picture goes; `render_pictures` is `render` plus the image layer. `desktop_scenes_put_the_picture_only_where_a_picture_is_shown` checks the geometry. `update_desktop_dumps` (`#[ignore]`) writes `rd1-desktop-{tab,tab-hint,opening,consent,closed,pane,hosts}-{wide,narrow}-{theme}.png` to `HAETTY_LOOK_DIR` for IBM 5153 CGA, haetty classic and IBM 5153 CGA (Black) with IBM Plex Mono; skipped without that font. Run: `HAETTY_LOOK_DIR=DIR tools/heavy.sh --label X -- cargo test -p haetty-gui --bin haetty update_desktop_dumps -- --ignored`.
 
 ### `crates/haetty-gui/src/render/canvas.rs`
 
@@ -937,6 +949,17 @@ A 0RGB pixel buffer (softbuffer's format) with clipped fills and blending. `set_
 - The table in `assets/themes/README.md` is the output of `cargo test -p haetty-gui contrast -- --nocapture`.
 - The test pins the figures the user quoted (Blue 1.85, Bright Black 2.21) and the selection case: `#141414` on the `#4e4e4e` fill-in.
 
+### `crates/haetty-gui/src/render/image.rs`
+
+The image layer (stage RD1, design/22): a `haetty_desktop::canvas::Canvas` (0RGB, row-major) drawn into a pixel rectangle of the window. The same code runs on Linux and Windows.
+
+- `Image { rect, picture, dirty, full }`: `rect` is in window pixels; `dirty` are the picture's pixel rectangles changed since the last frame; `full` asks for a complete redraw (a new picture). A picture whose pixel count is not `width * height` draws the background only.
+- `Scaler::new(fw, fh, rw, rh)` fits the picture in the rectangle keeping its aspect ratio, centred (`area` is x, y, width, height inside the rectangle); the rest is the letterbox in the theme background (`snap.default_bg`). `None` for any zero size. Tables `xs` and `ys` map a destination column or row to the source (`d * from / to`, floor); `ImageState` keeps one scaler per image and rebuilds it only when a size changes.
+- Scaling down by less than 2x, and every upscale, is nearest neighbour. At 2x or more (`k = min(fw / dw, fh / dh)` >= 2) each destination pixel is the rounded average of the `k x k` source block at its mapped position (clipped at the picture's edge).
+- `source_to_local` maps a dirty source rectangle to the columns and rows it can change in the rectangle (exact: a destination pixel is hit when its source block overlaps the rectangle). `ImageState::draw` redraws only those and returns their bands `[y0, y1)` in window rows for the renderer's damage. Rows the cells repainted (`painted`) are redrawn from the picture in the rectangle's full width, since the row painter clears the whole window width; `full` redraws everything.
+- A rectangle partly outside the canvas is clipped; an empty one draws nothing. Nothing here panics on a malformed picture or rectangle, and pixels are never logged.
+- Tests: exact pixels for 1:1, the 2:1 box average, nearest upscaling, the letterbox colour, the dirty-to-band mapping, repainting under cell rows, malformed input. `bench_full_and_one_tile` (`#[ignore]`, `-- --ignored --nocapture`) times a 1920x1200 picture in a 1280x800 rectangle, full and one 64 px tile.
+
 ### `crates/haetty-gui/src/render/mod.rs`
 
 Drawing. `Renderer` is what the window code talks to; the CPU backend (`soft::SoftRenderer`) paints with `paint::Painter` into a pixel buffer and hands it to softbuffer. Another backend (e.g. OpenGL) only has to implement the trait.
@@ -946,6 +969,7 @@ Drawing. `Renderer` is what the window code talks to; the CPU backend (`soft::So
 - `Preedit::cursor` is the caret inside `text` as a byte range; `None` draws no caret.
 - `PaddingStyle::debug` (`HAETTY_DEBUG_PADDING=1`) paints everything outside the grid red, to tell application padding from window-manager frames.
 - `set_look` takes the theme's renderer colours and `minimum-contrast` (a theme reload); `set_fonts` takes other fonts (`font-family` while running). Both make the next frame repaint everything.
+- `Scene::images` (stage RD1): pictures drawn over the cells, see `render/image.rs`; empty for every screen but a desktop.
 - `text_glyph` reports whether the fonts draw `c` as a single-colour text glyph (the settings button, DESIGN.md §2.4). `monospace_families` feeds the settings panel's list. `memory` is heap memory held, for the log.
 
 ### `crates/haetty-gui/src/render/paint.rs`
@@ -976,6 +1000,7 @@ CPU renderer: paints into an owned `Canvas` and copies it to a softbuffer surfac
 - The canvas is the back buffer and always holds the complete current frame. softbuffer's buffer is never assumed to hold the previous frame: its `age()` says how many frames old its contents are (0 = unknown), and the bands changed in that many frames are copied; everything when the age is unknown or older than the kept history. Only the current frame's bands are passed as damage to `present_with_damage`.
 - `HISTORY` (4) frames of damage are remembered, newest first; `None` in it is a full frame. `Bands` are vertical bands `[y0, y1)` covering the full window width.
 - `bands_to_copy(age, current, history)`: `None` means copy everything. Cases tested: age 0 or a full frame copies everything; age 1 copies the current damage; age 2 (Wayland double buffering) copies current plus previous; a history that reaches a full frame, or an age older than the history, copies everything.
+- Images (stage RD1): after the cell rows are painted, `ImageState::draw` blits `Scene::images`; its bands join the damage. A change in the list of images (count, rectangle or picture size) makes the frame full (`layout_changed`), so a vanished or moved picture is repainted by the cells.
 - `stale`: the contents must be redrawn completely (size, font or padding changed). Top and bottom padding follow the first and last row (extend). The optional `dump` path writes every frame as PPM (debugging), via a temporary file and rename so readers never see a half-written file.
 
 ### `crates/haetty-gui/src/run.rs`

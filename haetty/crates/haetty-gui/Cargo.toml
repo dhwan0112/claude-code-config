@@ -13,6 +13,7 @@ path = "src/main.rs"
 [dependencies]
 haetty-core.workspace = true
 haetty-proto.workspace = true
+haetty-desktop.workspace = true
 haetty-daemon.workspace = true
 haetty-cc.workspace = true
 haetty-update.workspace = true

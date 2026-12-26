@@ -3252,6 +3252,7 @@ impl Win {
             focused: self.focused,
             preedit: self.preedit.as_ref(),
             hover_link: self.link_hover.as_deref(),
+            images: &[],
         };
         let t0 = Instant::now();
         if let Err(e) = self.renderer.render(&scene) {
