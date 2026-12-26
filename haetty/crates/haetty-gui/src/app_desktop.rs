@@ -4,14 +4,17 @@ use std::time::{Duration, Instant};
 use haetty_core::Snapshot;
 use haetty_proto::desktop::{Rect as SourceRect, Source};
 use haetty_proto::{Desktop, DesktopState, Taken};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 
 use super::{now_ms, Tab, TabSpec, UserEvent, Win};
 use crate::bridges::{Link, State};
+use crate::deskinput::{Context, DeskInput, Geometry, Out, Scroll};
 use crate::deskview::{DeskView, State as ViewState};
 use crate::hosts::{self, Host};
+use crate::input::RawKey;
 use crate::panes;
 use crate::render::canvas::Rect;
-use crate::render::image::Image;
+use crate::render::image::{Image, Scaler};
 use crate::tsway::{self, First};
 use crate::ui::Greys;
 
@@ -31,6 +34,8 @@ pub(super) struct DeskTab {
     latency: Vec<u64>,
     logged: Instant,
     snapped: Option<DeskView>,
+    input: Option<DeskInput>,
+    geo: Option<(Rect, (u16, u16), Geometry)>,
 }
 
 impl DeskTab {
@@ -48,7 +53,29 @@ impl DeskTab {
             latency: Vec::new(),
             logged: now,
             snapped: None,
+            input: None,
+            geo: None,
         }
+    }
+
+    fn input_for(&mut self) -> Option<&mut DeskInput> {
+        if self.input.is_none() {
+            let id = self.handle.as_ref()?.id()?;
+            self.input = Some(DeskInput::new(&id, cfg!(windows), Instant::now()));
+        }
+        self.input.as_mut()
+    }
+
+    fn send(&self, outs: Vec<Out>) {
+        if let Some(h) = &self.handle {
+            for o in outs {
+                h.send_input(o.message());
+            }
+        }
+    }
+
+    fn armed(&self) -> bool {
+        self.input.as_ref().is_some_and(DeskInput::armed)
     }
 
     fn arrived(&mut self, t: Taken) {
@@ -216,6 +243,7 @@ impl Win {
                 Ok(h) => {
                     log::info!("desktop {short}: asked the daemon for the desktop");
                     d.handle = Some(h);
+                    d.input = None;
                 }
                 Err(e) => {
                     log::info!("desktop {short}: refused: {e}");
@@ -324,6 +352,7 @@ impl Win {
                 DesktopState::Open => d.shown = false,
             }
         }
+        self.desk_input_sync();
         changed
     }
 
@@ -396,11 +425,170 @@ impl Win {
                 d.report(now);
             }
             next = next.min_or(d.logged + LOG_EVERY);
+            if let Some(inp) = d.input.as_ref() {
+                for at in [inp.idle_at(), inp.flush_at()].into_iter().flatten() {
+                    next = next.min_or(at);
+                }
+            }
         }
+        self.desk_input_sync();
         if redo {
             self.recompose();
         }
         next
+    }
+
+    fn desk_ctx(&self, i: usize) -> Context {
+        let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+        let open = self.tabs[i]
+            .desktop
+            .as_ref()
+            .and_then(|d| d.handle.as_ref())
+            .is_some_and(|h| h.state() == DesktopState::Open);
+        Context {
+            enabled: open && self.cfg.ssh_host(&host).desktop_input,
+            focused: self.focused && i == self.active && !self.desk_covered(),
+        }
+    }
+
+    fn desk_drive(&mut self, i: usize, f: impl FnOnce(&mut DeskInput, &Context, Instant) -> Vec<Out>) -> bool {
+        let ctx = self.desk_ctx(i);
+        let now = Instant::now();
+        let Some(d) = self.tabs.get_mut(i).and_then(|t| t.desktop.as_mut()) else { return false };
+        let Some(inp) = d.input_for() else { return false };
+        let (was_asked, was_armed) = (inp.asked(), inp.armed());
+        let outs = f(inp, &ctx, now);
+        let sent = !outs.is_empty();
+        let note = if inp.armed() && !was_armed {
+            Some("input on · Ctrl+Shift+I to stop".to_string())
+        } else if !inp.asked() && was_asked {
+            Some(inp.strip().unwrap_or_else(|| "input off".to_string()))
+        } else {
+            None
+        };
+        d.send(outs);
+        if let Some(text) = note {
+            self.show_hint(text);
+        }
+        sent
+    }
+
+    pub(super) fn desk_raw_key(&mut self, raw: &RawKey) -> bool {
+        let i = self.active;
+        if !self.tabs[i].is_desktop() {
+            return false;
+        }
+        let mut consumed = false;
+        self.desk_drive(i, |inp, ctx, now| {
+            let r = inp.key(ctx, raw, false, now);
+            consumed = r.consumed;
+            r.out
+        });
+        consumed
+    }
+
+    pub(super) fn desk_commit(&mut self, text: &str) -> bool {
+        let i = self.active;
+        if !self.tabs[i].desktop.as_ref().is_some_and(DeskTab::armed) {
+            return false;
+        }
+        self.desk_drive(i, |inp, _, now| inp.commit(text, now));
+        true
+    }
+
+    fn desk_geometry(&mut self, i: usize) -> Option<Geometry> {
+        let rect = self.desk_places().into_iter().find(|(j, _)| *j == i)?.1;
+        let d = self.tabs[i].desktop.as_mut()?;
+        let size = d.handle.as_ref()?.size();
+        if let Some((r, s, g)) = d.geo {
+            if r == rect && s == size {
+                return Some(g);
+            }
+        }
+        let scaler = Scaler::new(
+            u32::from(size.0),
+            u32::from(size.1),
+            u32::try_from(rect.w).ok()?,
+            u32::try_from(rect.h).ok()?,
+        )?;
+        let g = Geometry { origin: (rect.x, rect.y), area: scaler.area(), picture: size };
+        d.geo = Some((rect, size, g));
+        Some(g)
+    }
+
+    fn desk_armed_here(&self) -> Option<usize> {
+        let i = self.active;
+        self.tabs.get(i)?.desktop.as_ref().is_some_and(DeskTab::armed).then_some(i)
+    }
+
+    pub(super) fn desk_moved(&mut self) {
+        let Some(i) = self.desk_armed_here() else { return };
+        let Some(g) = self.desk_geometry(i) else { return };
+        let (x, y) = (self.mouse.x, self.mouse.y);
+        self.desk_drive(i, |inp, _, now| inp.moved(&g, x, y, now));
+    }
+
+    pub(super) fn desk_button(&mut self, button: MouseButton, state: ElementState) -> bool {
+        let Some(i) = self.desk_armed_here() else { return false };
+        let Some(g) = self.desk_geometry(i) else { return false };
+        let at = (self.mouse.x, self.mouse.y);
+        self.desk_drive(i, |inp, _, now| inp.button(&g, button, state, at, now))
+    }
+
+    pub(super) fn desk_wheel(&mut self, delta: MouseScrollDelta) -> bool {
+        let Some(i) = self.desk_armed_here() else { return false };
+        let Some(g) = self.desk_geometry(i) else { return false };
+        let at = (self.mouse.x, self.mouse.y);
+        let scroll = match delta {
+            MouseScrollDelta::LineDelta(x, y) => Scroll::Lines(x, y),
+            MouseScrollDelta::PixelDelta(p) => Scroll::Pixels(p.x, p.y),
+        };
+        self.desk_drive(i, |inp, _, now| inp.wheel(&g, scroll, at, now))
+    }
+
+    pub(super) fn desk_input_sync(&mut self) {
+        for i in 0..self.tabs.len() {
+            if !self.tabs[i].desktop.as_ref().and_then(|d| d.input.as_ref()).is_some_and(DeskInput::asked) {
+                continue;
+            }
+            let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+            let setting = self.cfg.ssh_host(&host).desktop_input;
+            let (focused, here, split) = (self.focused, i == self.active, self.panes.is_split());
+            let covered = self.desk_covered();
+            let open = self.tabs[i]
+                .desktop
+                .as_ref()
+                .and_then(|d| d.handle.as_ref())
+                .is_some_and(|h| h.state() == DesktopState::Open);
+            self.desk_drive(i, |inp, _, now| {
+                let mut outs = Vec::new();
+                outs.extend(inp.tick(now));
+                if !open {
+                    outs.extend(inp.link_changed());
+                } else if !setting {
+                    outs.extend(inp.setting_off());
+                } else if !focused {
+                    outs.extend(inp.focus_lost());
+                } else if !here && split {
+                    outs.extend(inp.pane_changed());
+                } else if !here {
+                    outs.extend(inp.tab_changed());
+                } else if covered {
+                    outs.extend(inp.pane_changed());
+                }
+                outs
+            });
+            self.desk_answers(i);
+        }
+    }
+
+    fn desk_answers(&mut self, i: usize) {
+        let Some(st) =
+            self.tabs[i].desktop.as_ref().and_then(|d| d.handle.as_ref()).and_then(Desktop::take_input_state)
+        else {
+            return;
+        };
+        self.desk_drive(i, |inp, _, now| inp.answer(&st, now));
     }
 
     pub(super) fn desk_close(&mut self, i: usize) {

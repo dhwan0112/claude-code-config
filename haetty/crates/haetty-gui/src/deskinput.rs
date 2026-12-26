@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use haetty_desktop::input::{unicode_keysym, Arm, Button, InputState, Key, Pointer, Wheel, MAX_WHEEL, NOTCH};
 use haetty_desktop::wire::DeskId;
+use haetty_proto::wire::ClientMsg;
 use winit::event::{ElementState, MouseButton};
 use winit::keyboard::{KeyCode, ModifiersState, NamedKey};
 
@@ -19,6 +20,18 @@ pub enum Out {
     Pointer(Pointer),
     Button(Button),
     Wheel(Wheel),
+}
+
+impl Out {
+    pub fn message(self) -> ClientMsg {
+        match self {
+            Out::Arm(m) => ClientMsg::DesktopInput(m),
+            Out::Key(m) => ClientMsg::DesktopKey(m),
+            Out::Pointer(m) => ClientMsg::DesktopPointer(m),
+            Out::Button(m) => ClientMsg::DesktopButton(m),
+            Out::Wheel(m) => ClientMsg::DesktopWheel(m),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -521,18 +534,33 @@ impl DeskInput {
         }
     }
 
+    #[cfg(test)]
     pub fn phase(&self) -> Phase {
         self.phase
+    }
+
+    pub fn idle_at(&self) -> Option<Instant> {
+        (self.phase != Phase::Off).then_some(self.activity + IDLE)
+    }
+
+    pub fn flush_at(&self) -> Option<Instant> {
+        self.pending.and(self.sent_at).map(|t| t + MOVE_INTERVAL)
+    }
+
+    pub fn asked(&self) -> bool {
+        self.phase != Phase::Off
     }
 
     pub fn armed(&self) -> bool {
         self.phase == Phase::On
     }
 
+    #[cfg(test)]
     pub fn waiting(&self) -> bool {
         self.waiting
     }
 
+    #[cfg(test)]
     pub fn notice(&self) -> Option<&Reason> {
         self.notice.as_ref()
     }
@@ -796,7 +824,14 @@ impl DeskInput {
         let Some(sym) = keysym(k) else { return Keyed::default() };
         let code = k.code.map_or(0, evdev);
         let id = if code != 0 { Id::Code(code) } else { Id::Sym(sym) };
-        if self.keys.len() >= MAX_HELD && !self.keys.iter().any(|h| h.id == id) {
+        let held = self.keys.iter().any(|h| h.id == id);
+        if k.repeat {
+            if held {
+                self.activity = now;
+            }
+            return Keyed { out: Vec::new(), consumed: held };
+        }
+        if self.keys.len() >= MAX_HELD && !held {
             return Keyed::default();
         }
         let mut out = self.drop_synth(k.mods, None);
@@ -1108,17 +1143,22 @@ mod tests {
     }
 
     #[test]
-    fn a_held_key_repeats_as_presses_and_one_release() {
+    fn a_held_key_is_one_press_and_one_release_because_the_display_repeats_it() {
         let now = t0();
         let mut d = armed(now);
         let mut a = letter(KeyCode::KeyA, "a", ModifiersState::empty());
         d.key(&CTX, &a, false, now);
         a.repeat = true;
-        let r = d.key(&CTX, &a, false, now);
-        assert_eq!(keys(&r.out), vec![(0x61, 30, true)]);
+        let r = d.key(&CTX, &a, false, now + Duration::from_secs(1));
+        assert!(r.out.is_empty() && r.consumed, "a repeat is swallowed and sends nothing");
         let r = d.key(&CTX, &up(a), false, now);
         assert_eq!(keys(&r.out), vec![(0x61, 30, false)]);
         assert!(d.focus_lost().len() == 1, "nothing is left to release");
+        let mut stray = letter(KeyCode::KeyB, "b", ModifiersState::empty());
+        stray.repeat = true;
+        let mut d = armed(now);
+        let r = d.key(&CTX, &stray, false, now);
+        assert!(r.out.is_empty() && !r.consumed, "a repeat of a key that was never sent is not sent");
     }
 
     #[test]
@@ -1365,6 +1405,45 @@ mod tests {
             }
         }
         assert!(seen > 50);
+    }
+
+    #[test]
+    fn the_wake_times_are_the_idle_end_and_the_next_pointer_slot() {
+        let now = t0();
+        let g = geo((1536, 864), (0, 0), (1536, 864));
+        let mut d = DeskInput::new("d1", false, now);
+        assert_eq!((d.idle_at(), d.flush_at(), d.asked()), (None, None, false));
+        d.toggle(&CTX, now);
+        d.answer(&InputState::Granted, now);
+        assert_eq!((d.idle_at(), d.asked()), (Some(now + IDLE), true));
+        d.moved(&g, 5.5, 5.5, now);
+        d.moved(&g, 9.5, 9.5, now + Duration::from_millis(2));
+        assert_eq!(d.flush_at(), Some(now + MOVE_INTERVAL));
+        d.tick(now + MOVE_INTERVAL);
+        assert_eq!(d.flush_at(), None);
+    }
+
+    #[test]
+    fn every_payload_becomes_its_own_wire_message() {
+        let now = t0();
+        let mut d = armed(now);
+        let g = geo((1536, 864), (0, 0), (1536, 864));
+        let mut outs = d.key(&CTX, &letter(KeyCode::KeyA, "a", ModifiersState::empty()), false, now).out;
+        outs.extend(d.button(&g, MouseButton::Left, ElementState::Pressed, (10.0, 10.0), now));
+        outs.extend(d.wheel(&g, Scroll::Lines(0.0, 1.0), (10.0, 10.0), now));
+        outs.extend(d.focus_lost());
+        let names: Vec<&str> = outs
+            .into_iter()
+            .map(|o| match o.message() {
+                ClientMsg::DesktopInput(_) => "input",
+                ClientMsg::DesktopKey(_) => "key",
+                ClientMsg::DesktopPointer(_) => "pointer",
+                ClientMsg::DesktopButton(_) => "button",
+                ClientMsg::DesktopWheel(_) => "wheel",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(names, ["key", "pointer", "button", "wheel", "key", "button", "input"]);
     }
 
     #[test]
