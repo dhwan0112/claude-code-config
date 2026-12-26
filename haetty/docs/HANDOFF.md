@@ -4,8 +4,6 @@ What the next session needs: the current state, order of stages, PW list, open d
 decides. Finished stages, dated progress: [history/](history/), one record per stage (CLAUDE.md lists what
 else to read and when).
 
-> **In progress:** stage REL123 (branch `haetty/REL123`, worktree `~/projects/claude-code-config-wt/REL123`). Remaining: candidate commit, candidate check, record, commands
-
 ## 1. Current state
 
 - **Version `haetty-v0.12.2` = `3303be1`** (protocol 32 as 0.12.1 = `f5df5c2`, 0.12.0 = `fa01b30`; 0.11.0 = `d420be3`,
