@@ -421,6 +421,21 @@ haetty's gesture is also spared the prompt, as sign 1 was.
   worker thread while the window's thread pumps messages, with a cancellation id and a self-cancel after 75 s. A
   check without the PIN showed WebAuthn API version 9 and a Yubico FIDO device plugged in. Part B is to be run again
   with `-Part B`.
+- The WebAuthN operational log (read only) shows the order:
+  - the first run's MakeCredential started and never ended until its process was stopped;
+  - the second run's call failed with "a remote procedure call is already in progress on this thread"
+    (`0x6FF`, RPC_S_CALL_IN_PROGRESS);
+  - a third run, started from conhost with the old test program, also waited with no lasting window (the person saw
+    one "짧게 떴다 없어지긴함").
+  Only the test's own leftover processes were stopped, by their process id.
+- A self-test without a PIN, with the new test program (it starts MakeCredential, looks at the windows after 6 s and
+  cancels at 8 s), from a session's background process and from a new conhost window, each time showed:
+  - Windows' security window (`CredentialUIBroker.exe`, class `Credential Dialog Xaml Host`), visible, owned by the
+    test window and in front;
+  - the call ending with `NotAllowedError` 384–388 ms after the cancel;
+  - no test credential left.
+  It was not run in a haetty tab, which would mean typing into the stable haetty. The test now also stops an earlier
+  run's leftover test program at start, cancels the request on Ctrl+C, and retries once after `0x800706ff`.
 
 **For the implementation** (KC1), from this: haetty's window passes its own top-level `HWND` to every WebAuthn call
 (never a console window, which may be a hidden ConPTY one). It makes the call off the thread that runs the window's
