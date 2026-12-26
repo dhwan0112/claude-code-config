@@ -89,8 +89,8 @@ Stages:
   - DF2: reference frames `diff-dock`, `diff-dock-stacked`, `diff-dock-narrow`, `diff-dock-haetty-classic`,
     `diff-dock-ibm-5153-cga`, `diff-dock-ibm-5153-cga-black` (new); `diff-dock.ps1` with DF3's live tree.
   - AR4: the Hosts screen's `f` with `ssh.exe`; frames `hosts-overlay`, `hosts-ts-row` changed (keys line).
-  - FP: Plex installed? Then [re-record](history/2026-12-25-fp.md#re-recording-on-other-branches). Glyph variants:
-    [five checks](history/2026-12-26-fp-draw.md#windows-items).
+  - FP: Plex installed? Then [re-record](history/2026-12-25-fp.md#re-recording-on-other-branches). Drawn marks:
+    re-record 33 frames, four checks ([list](history/2026-12-26-fp-draw.md#windows-items)).
 
 **On hold** (no point moves): the differences to the newest Ghostty (F2), the default engine, H2, slow memory growth;
 since PH (2026-11-17) the terminal itself — engine, soaks, look polish, release tools — gets defect fixes only.
