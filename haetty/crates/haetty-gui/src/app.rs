@@ -3682,6 +3682,7 @@ impl ApplicationHandler<UserEvent> for App {
                             sidebar: win.sidebar_press,
                             dragging: win.sel.as_ref().is_some_and(|s| s.dragging),
                             middle_selection: win.sel_middle,
+                            program_held: win.held.contains(&b),
                         };
                         let route = release(b, armed, win.overlay());
                         if b == MouseButton::Left {

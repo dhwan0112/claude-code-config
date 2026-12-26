@@ -96,8 +96,12 @@ fn is_state_glyph(c: char) -> bool {
         )
 }
 
+pub fn cell_width(c: char) -> usize {
+    crate::text_width(c).max(1)
+}
+
 pub fn width(s: &str) -> usize {
-    s.chars().map(crate::text_width).sum()
+    s.chars().map(cell_width).sum()
 }
 
 pub fn fit_left(s: &str, w: usize) -> String {
@@ -107,7 +111,7 @@ pub fn fit_left(s: &str, w: usize) -> String {
     let mut out: Vec<char> = vec![];
     let mut used = 0;
     for c in s.chars().rev() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -125,7 +129,7 @@ pub fn fit(s: &str, w: usize) -> String {
     let mut out = String::new();
     let mut used = 0;
     for c in s.chars() {
-        let cw = crate::text_width(c);
+        let cw = cell_width(c);
         if used + cw + 1 > w {
             break;
         }
@@ -139,7 +143,7 @@ pub fn fit(s: &str, w: usize) -> String {
 pub fn put(row: &mut [Cell], x: usize, text: &str, fg: Rgb, bg: Rgb, bold: bool) -> usize {
     let mut x = x;
     for c in text.chars() {
-        let w = crate::text_width(c).max(1);
+        let w = cell_width(c);
         if x + w > row.len() {
             break;
         }
@@ -1174,6 +1178,40 @@ mod tests {
         let end = put(&mut row, 0, "a한글", FG, BG, false);
         assert_eq!(end, 5);
         assert_eq!((row[1].width, row[2].width), (Width::Wide, Width::Spacer));
+    }
+
+    #[test]
+    fn fit_counts_a_zero_width_character_as_the_cell_put_draws_it_in() {
+        let marks = "e\u{301}".repeat(6);
+        assert_eq!(width(&marks), 12);
+        assert_eq!(width(&marks), crate::tabwidth::cells(&marks));
+        let cut = fit(&marks, 8);
+        assert_eq!(cut, format!("{}e…", "e\u{301}".repeat(3)));
+        let mut row = vec![Cell::default(); 9];
+        assert_eq!(put(&mut row, 0, &cut, FG, BG, false), 8);
+        assert_eq!(width(&fit_left(&marks, 8)), 8);
+    }
+
+    #[test]
+    fn a_squeezed_tab_with_combining_marks_ends_in_an_ellipsis_before_its_pad() {
+        let g = Greys::from(FG, BG);
+        let name = "e\u{301}".repeat(6);
+        let tab = TabView {
+            name: &name,
+            exited: false,
+            attention: Attention::None,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: Some("pauli".into()),
+        };
+        let tabs = [tab];
+        assert!(crate::tabwidth::needs(&tabs, 0)[0] > 12);
+        let row = tab_bar(&Bar { tabs: &tabs, widths: vec![12], active: 0 }, 20, g);
+        assert_eq!(row[10].text, "…", "{:?}", row.iter().map(|c| c.text.as_str()).collect::<Vec<_>>());
+        assert_eq!(row[11].text, "", "the trailing pad stays blank");
+        assert!(row[12..].iter().all(|c| c.text.is_empty()), "nothing past the tab");
     }
 
     #[test]

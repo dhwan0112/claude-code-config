@@ -9,13 +9,16 @@ change and waits for the person's approval of the scenes, so no reference frame 
   Hangul counts two cells), and the rest of the row stays empty. When the row is short the widest tabs give way
   first, so short names stay whole; below 6 cells a tab, the tabs past the row's end are cut off as before. Two panes
   lay out each pane's row over its own width. A host that does not fit whole shows at least three letters and `…`,
-  or gives its room to the name.
+  or gives its room to the name. A name with combining marks or other zero-width characters (a decomposed Hangul or
+  accented path) is cut with `…` before the tab's edge like any other; before, such characters counted no cell when
+  a text was cut, so it ran over the tab's last cell, here and in the other cut texts (settings, git screen, lists).
 - Widths change only on your acts: opening, closing or moving a tab, a split, a resize, a rename, the observe toggle,
   a new maximum, a width you set; switching tabs only widens. A program's new title or a mark never moves a tab (the
   name is cut with `…` until your next act).
 - New setting **`tab-max-width`**: the widest an automatic tab grows, 12–120 columns, default 60. In the settings
-  panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once; a value outside
-  12–120 is refused with the range.
+  panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once. A value outside
+  12–120 is refused: the settings panel names the range, the file skips the line and the command line ends, both with
+  `invalid value "200" for tab-max-width`. "Reload config" reports a changed `tab-max-width` as a change.
 - Mouse: drag a tab's right edge (its last blank cell and the next tab's first; the pointer becomes a column-resize
   arrow) to give the tab a width of its own, live while you drag, from 6 columns to the whole row; double-click the
   edge to make it automatic again. In the integrated title bar, in each pane's tab row, for local and remote tabs

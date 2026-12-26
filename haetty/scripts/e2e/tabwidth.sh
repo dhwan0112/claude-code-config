@@ -98,6 +98,14 @@ at $(( RX + W1 + 5 - 1 )); xdotool click --repeat 2 --delay 120 1; sleep 0.8
 [ "$(logged 'tab width: tab 2 automatic (double click)')" = 1 ] && ok "(B) a double click on delta's edge: automatic again" || bad "(B) double" "$(grep 'tab width:' $W/gui.log | tail -3)"
 press_at $(( RX + 3 ))
 typ R2; scr "$T2" | grep -q R2 && ok "(B) a press on delta's body selects it and focuses the right pane" || bad "(B) select" "$(scr "$T2" | tail -2)"
+key ctrl+shift+Left; key ctrl+shift+t; name foxtrot
+T4=$(sid 4)
+[ -n "$T4" ] && ok "(C) the left pane has two tabs too, so both panes' rows share the first line" || bad "(C) left tabs" "sessions '$T4'"
+shot panes-both
+g0=$(logged 'tab width: grip')
+drag $(( RX + W1 - 1 )) 3
+[ "$(logged 'tab width: grip')" -gt "$g0" ] && [ "$(grep -cE "tab width: tab [0-9]+ manual $(( W1 + 3 )) \(mouse\)" $W/gui.log)" = 1 ] && ok "(C) the right pane's grip still works beside the left pane's row: delta manual $(( W1 + 3 ))" || bad "(C) right grip" "$(grep 'tab width:' $W/gui.log | tail -3)"
+typ F1; scr "$T4" | grep -q F1 && ok "(C) the focus stayed in the left pane" || bad "(C) focus" "$(scr "$T4" | tail -2)"
 stop
 grep -E 'tab width:' $W/gui.log | grep -qiE 'alpha|bravo|charlie|delta|echo' && bad "log" "a tab name in a tab width line" || ok "no tab name in the tab width lines"
 echo "TOTAL tabwidth.sh: $P passed, $F failed"

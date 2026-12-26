@@ -216,7 +216,7 @@ The window's side of the settings (stage PS, DESIGN.md §2.4, §3.16): the setti
 
 - Changes that resize the grid (font, padding) reach the sessions after the person stopped for `RESIZE_QUIET` (150 ms; `settle_relayout`).
 - `change_setting`: a font the system lacks is refused before anything is written; then the config file is written, then applied. The log gets only the key, never the typed value. What is in effect is the file as it is now (`config::reread`), since other lines may have changed elsewhere.
-- `apply_config` applies `config::When::Live` settings: colours, `minimum-contrast`, fonts, padding, the settings button, the status panel's numbers, and `tab-max-width` (its `recompose` measures the tab rows again, `app_tabs.rs`).
+- `apply_config` applies `config::When::Live` settings: colours, `minimum-contrast`, fonts, padding, the settings button, the status panel's numbers, and `tab-max-width` (its `recompose` measures the tab rows again, `app_tabs.rs`). It returns whether anything shown changed (the theme, the metrics, or `live_changed`: the settings button, the status panel's numbers, notifications, `tab-max-width`), which Reload reports.
 - The settings button sits in the last cell of the window: a Claude Code tab's status row or the docked sidebar's corner (always shown), else over the last screen cell of another tab while the pointer is near.
 - Updates (stage PU, DESIGN.md §2.4, §3.17): an update action runs only when the person chooses it in the panel. Keys and clicks reach the panel only through `settings_key` / `settings_click`; no IPC message, command line or program input does (`update_effect`). `update_tick`: a new version is confirmed after 20 s up, and the check is daily.
 
@@ -245,8 +245,10 @@ The window's side of the tab widths (design/21; the rules are `tabwidth.rs`).
   `Tab` is kept when its session is attached). `restore_attached_widths(previous, live)` gives the widths of the
   `last` rows that `tabsets::matched` paired with running sessions to the tabs `start_tabs` reattached.
 - Mouse sizing (design/21 §21.6): `grip_under` is the tab whose grip (`tabwidth::grip` over the row's widths and span)
-  is under the pointer, none while an overlay is open (`Win::overlay`), at an integrated window edge, or on a window row
-  with fewer than two tabs. `tab_resize_press` (the first check of a left press after the edges) starts a `Resize::Drag`
+  is under the pointer, none while an overlay is open (`Win::overlay`), at an integrated window edge, under the
+  sidebar (docked or overlaid, from `top()`: `sidebar_click`'s own area, which it would otherwise take from a pane's
+  row reaching under the overlay), or on a window row with fewer than two tabs. The row is the one whose line and
+  columns hold the pointer (`row_under`): two side-by-side panes' rows share a line. `tab_resize_press` (the first check of a left press after the edges) starts a `Resize::Drag`
   from the width shown, or on a double press (`mouse_route::Clicks`, `Spot::Boundary(uid)`) sets the width to `None` and
   holds the press (`Resize::Held`); it never selects, drags the window or moves the pane focus. `tab_resize_motion`
   (every pointer move, before anything else) sets `Tab::width` to `tabwidth::dragged` and recomposes when it changed;
@@ -820,7 +822,9 @@ First start under the new name (haetty, formerly ccterm): when the old config fi
 
 Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press after a tab grip, and a grip and a button are never armed together): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
 - `Armed.tab_resize` (a tab resize running, `app_tabs.rs`): the left release is `Release::TabResize` (the resize
-  ends), any other button's `Release::DuringResize` (ignored, as its press was).
+  ends), any other button's `Release::DuringResize` (ignored, as its press was), except a button the program got the
+  press of before the resize (`Armed.program_held`, `Win::held`): its release is `Release::Program`, so `held` and the
+  program both see it end.
 - `Clicks::press(at, pos, spot, slop)`: whether this press is the second of a double press: the same `Spot` (`Empty`,
   the integrated title bar's free space; `Boundary(uid)`, a tab's grip), within `DOUBLE` (400 ms) and `slop` pixels.
   The title bar (maximize) and the grips (automatic width) share one, so a double press across two spots is none.
@@ -1128,7 +1132,8 @@ name  cwd  program  args  claude_session_id  active  custom  claude_args  host  
 ### `crates/haetty-gui/src/tabwidth.rs`
 
 The widths of the tabs in a tab row (design/21). Pure functions, no window code.
-- `cells`: a string's cells as `ui::put` draws it (a wide character 2, a zero-width one 1).
+- `cells`: a string's cells as `ui::put` draws it (a wide character 2, a zero-width one 1): `ui::width`, which
+  `ui::fit` cuts by too.
 - `natural(tab, index, active)`: 1 pad, `N `, 2 cells per mark (`marks(tab, active)`: `◦`, `✉`, `†`, and the `●`/`?`
   slot while the tab waits or asks and is not active, `attention_shown`, which `ui::tab_bar` draws by too), the
   name, ` host`, ` /clear` when marked, 1 pad. `needs(tabs, active)` for a row, `active` its active tab's index.
@@ -1138,7 +1143,8 @@ The widths of the tabs in a tab row (design/21). Pure functions, no window code.
   their width within `MIN` and `cols`. When that fits the row it is the result (the rest stays empty); else
   water-filling: the automatic tabs' common ceiling is lowered until the sum fits, the leftover cells go one each to
   the capped tabs missing the fewest cells first (ties from the left), so the row is filled exactly; manual tabs shrink only when the automatic ones are at
-  `MIN`; with every tab at `MIN` the row overflows and tabs past its end are cut off.
+  `MIN`, or when the manual widths alone pass the row (a row of manual tabs only included: they are water-filled into
+  `cols`); with every tab at `MIN` the row overflows and tabs past its end are cut off.
 - `tab_at(widths, col)`, `boundary_at(widths, col)`: the tab at a column; the tab whose right edge's two pad cells
   (its last, the next one's first; after the last tab the first free cell) hold the column. `grip(widths, span, col)`:
   `boundary_at` for a column inside the row's span only.
@@ -1238,7 +1244,10 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - Exceptions: Claude Code's attention marks (theme colour 3 waiting for you, colour 9 `?` asks you, after ccx), usage near a limit in the status row (the same two), and the diff view's tints (colours 2 and 1).
 - `Greys::new`: `fg`/`bg` are the screen's default colours, `palette` is the theme's 0-15. `wait` is colour 3 (amber `●`, usage 80 % and over), `ask` is colour 9 (`?`, usage 95 % and over), `added`/`removed` are colours 2 and 1.
 - `tab_name`: Claude Code prefixes its title with a state glyph and a space ("✳ Claude Code", a Braille spinner while it works); one leading symbol plus a space is dropped. Empty gives the program's file name.
-- `fit_left`: cut at the start with `…` when longer than `w` cells.
+- `cell_width`: the cells `put` gives a character: 2 for a wide one, 1 for any other, a zero-width one (a combining
+  mark, ZWJ, VS16, a Hangul medial or final jamo) included. `width`, `fit` and `fit_left` count with it, so a cut text
+  never runs past `w` cells when drawn (`tabwidth::cells` is `width`).
+- `fit`, `fit_left`: cut at the end or the start with `…` when longer than `w` cells.
 - `put`: wide characters take two cells; clipped at the row end; returns the column after the text.
 - `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the tab, before its trailing pad, once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
 - `Bar { tabs, widths, active }`: a tab row and the cells of each tab (`tabwidth::layout`); `Bar::auto` (tests) lays
