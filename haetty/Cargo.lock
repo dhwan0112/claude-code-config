@@ -760,13 +760,16 @@ dependencies = [
  "crossbeam-channel",
  "haetty-cc",
  "haetty-core",
+ "haetty-desktop",
  "haetty-proto",
  "haetty-pty",
  "haetty-testkit",
  "libc",
+ "libloading",
  "log",
  "postcard",
  "windows-sys 0.59.0",
+ "x11rb",
 ]
 
 [[package]]

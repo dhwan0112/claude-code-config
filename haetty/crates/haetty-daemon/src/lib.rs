@@ -1,4 +1,5 @@
 mod corrections;
+mod desktop;
 mod gitq;
 mod health;
 mod ide;
@@ -85,6 +86,7 @@ enum Ev {
     Session(SessionId, SessionEvent),
     Ide(SessionId, ide::IdeEv),
     Opencode(opencode::Msg),
+    Desktop(String, desktop::DeskEv),
 }
 
 const MAX_HELD: usize = 8;
@@ -386,6 +388,7 @@ pub fn run_gated(
         stops_path: cfg.state_dir.join(messages::STOPS_FILE),
         hourly: messages::load_hours(&cfg.state_dir.join(messages::HOURS_FILE), now_ms()),
         hours_path: cfg.state_dir.join(messages::HOURS_FILE),
+        desktops: desktop::Desks::new(&cfg.state_dir),
     };
     d.event("daemon_start", "", &[("pid", &std::process::id().to_string())]);
     d.run(rx, cfg.idle_exit);
@@ -571,6 +574,7 @@ struct Daemon {
     stops_path: PathBuf,
     hourly: messages::Hours,
     hours_path: PathBuf,
+    desktops: desktop::Desks,
 }
 
 impl Daemon {
@@ -762,6 +766,7 @@ impl Daemon {
                 if let Some(c) = self.clients.remove(&id) {
                     log::info!("client {id} ({}) gone", c.name);
                 }
+                self.desktops.gone(id);
                 for ask in self.book.asks_of_client(id) {
                     let _ = self.cancel_message(ask, "asker_gone");
                 }
@@ -771,6 +776,7 @@ impl Daemon {
             Ev::Session(sid, e) => self.session_event(sid, e),
             Ev::Ide(sid, e) => self.ide_event(sid, e),
             Ev::Opencode(m) => self.opencode_msg(m),
+            Ev::Desktop(desk, e) => self.desktop_event(&desk, e),
         }
     }
 
