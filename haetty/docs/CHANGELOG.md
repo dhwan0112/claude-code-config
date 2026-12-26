@@ -1,5 +1,35 @@
 # Changelog
 
+## After 0.13.0, on `main`, not released: IBM Plex as the default font, drawn marks (stage FP)
+
+No protocol change. A changed default that you see, so under SELF-HOSTING "How often, and which number" the release
+that carries it is a minor (`0.n.0`); it is not in the 0.13.0 candidate, which is `main` with TV2 and MW1. Records
+`docs/history/2026-12-25-fp.md`, `docs/history/2026-12-26-fp-draw.md`.
+
+**Changed: IBM Plex Mono is the default font** (stage FP, the person's Q14 of 2026-12-24: "폰트는 항상 ibm plex계열로").
+- With no `font-family` written, haetty uses IBM Plex Mono when it is installed, on Linux and Windows; without it, the
+  defaults of before (Linux DejaVu Sans Mono, Noto Sans Mono, …; Windows Cascadia Mono, Consolas, …).
+- Characters the main font lacks come first from IBM Plex Sans KR when it is installed: Hangul, and also symbols such
+  as ≡ ★ ※ ①, CJK punctuation and fullwidth forms. The fallback list of before follows it.
+- A written `font-family` is used as written and tried first, as before. Its Hangul and missing symbols now also come
+  from IBM Plex Sans KR when that is installed.
+- Plex Mono's line is taller than DejaVu Sans Mono's, so the same rows and columns make a taller window: at the 11 pt
+  default a cell is 9×19 px instead of 9×17, at 13 pt 10×23 instead of 10×20; the width is unchanged.
+- Nothing is bundled: Plex comes from your system (Debian/Ubuntu `fonts-ibm-plex` has Plex Mono but not Plex Sans KR).
+  A machine with neither face looks exactly as before.
+
+**Changed: ○ ◌ ● □ ▸ ▾ ⚙ are drawn in the cell, ✓ fits it** (the person's choice (가) of 2026-12-26). Plex Mono lacks
+these marks; they are now drawn like box drawing, on the cell's own frame: ○ a ring that meets ─ on both sides, ● a
+disc, ◌ the ring in eight dashes, □ a square outline, ▸ ▾ filled triangles, ⚙ eight teeth around a hole. ✓ is centred
+on its ink and shrunk only where it is wider than the cell. Only a one-cell mark in text presentation is drawn.
+
+**Fixed: bold Hangul from a fallback font stays inside its row.** Synthetic bold could draw it one pixel above the
+cell; such glyphs are now drawn slightly smaller where needed.
+
+Linux reference frames: all re-recorded in Plex and then for the drawn marks, under the person's approval of a
+font-only re-record (2026-12-25); the frames `main` gained after FP's base are re-recorded the same way before FP
+lands. Windows: unverified; the 33 Windows frames the drawn marks change are not re-recorded (waiting item 81).
+
 ## Unreleased (branch `haetty/tabwidth`, not on `main`): tab widths
 
 **New: tab widths** (stage TABW, the person 2026-12-26: "세 가지 다 만들어줘", build all three; design/21). Record
