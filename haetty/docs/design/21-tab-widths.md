@@ -1,9 +1,9 @@
 # 21. Tab widths: automatic, a maximum, the mouse
 
-**Status: proposal, 2026-12-26, branch `haetty/tabwidth` (stage TABW) from `main` `dfe581e`. The automatic width and
-its shared core are built on the branch, the mouse and palette sizing (§21.6) on `haetty/tabwidth-mouse`; the look of
-the tab row is a DESIGN §2 change and waits for the person's approval of the scenes (§21.9), so no reference frame is
-updated.** The person's request, 2026-12-26 14:13 KST:
+**Status: approved, 2026-12-26, branch `haetty/tabwidth` (stage TABW), rebased onto `main` `bec3449`, not on `main`.
+All three features are built on the branch. The person approved the scenes and answered §21.9 as built (waiting items
+56–60, record "The person's answers"); the look of the tab row is DESIGN §2.1's "Tab widths" paragraph and its 20
+reference frames are recorded.** The person's request, 2026-12-26 14:13 KST:
 "탭 사이즈 조절 기능 없냐" (is there no way to size tabs), and 14:24: "세 가지 다 만들어줘" (build all three:
 automatic width, a maximum width setting, sizing by mouse). Record:
 [history/2026-12-26-tabwidth.md](../history/2026-12-26-tabwidth.md).
@@ -188,4 +188,7 @@ scarce (§3.11) and the mouse is the main way.
 6. The palette's `Tab wider`, `Tab narrower` and `Tab width: automatic` (§21.6, "The keyboard"): palette-only,
    4 cells a step, no default chord.
 
-The questions are items 56 to 60 of [waiting-for-person.md](../waiting-for-person.md).
+The questions were items 56 to 60 of [waiting-for-person.md](../waiting-for-person.md). Answered 2026-12-26, all as
+built: the scenes approved (maximum 60), 60 kept, the rule of §21.5 kept, the 13th column kept (whichever of this
+branch and `haetty/mw1` merges second moves its column to the 14th), no free cells kept for the drag, the three
+palette actions kept.
