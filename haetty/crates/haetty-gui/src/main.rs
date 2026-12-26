@@ -956,7 +956,10 @@ fn main() {
             if let Ok(text) = std::fs::read_to_string(&path) {
                 c.apply_file(&text, &mut keymap::Keymap::default());
             }
-            std::process::exit(transferrun::cli(&t, &c))
+            #[cfg(windows)]
+            windows_console(false);
+            let stdin = std::io::stdin();
+            std::process::exit(transferrun::cli(&t, &c, &mut stdin.lock()))
         }
         Command::RemoteTailnetSetup => {
             init_log(None);

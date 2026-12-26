@@ -2086,7 +2086,7 @@ impl Win {
             Action::Copy => self.copy_selection(app_select::Target::Clipboard),
             Action::Paste => {
                 if let Some(text) = self.clipboard.get() {
-                    if (origin == Origin::Human && self.transfer_text(&text))
+                    if (origin == Origin::Human && self.transfer_paste(&text))
                         || self.tab().exited.is_some()
                         || self.sidebar_keys()
                         || self.view_blocks(true)
@@ -3487,6 +3487,7 @@ impl ApplicationHandler<UserEvent> for App {
         let Some(win) = self.win.as_mut() else { return };
         if let Some(code) = win.quit.take() {
             self.exit_code = code;
+            win.transfers_end();
             el.exit();
             return;
         }

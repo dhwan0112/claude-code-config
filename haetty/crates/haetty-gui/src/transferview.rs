@@ -32,6 +32,7 @@ pub struct Row {
     pub meter: Meter,
     pub started: Option<Instant>,
     pub ended: Option<Instant>,
+    pub retry: bool,
 }
 
 impl Row {
@@ -48,7 +49,12 @@ impl Row {
             meter: Meter::default(),
             started: None,
             ended: None,
+            retry: false,
         }
+    }
+
+    pub fn can_retry(&self) -> bool {
+        self.retry && matches!(self.state, State::Failed(_))
     }
 
     pub fn active(&self) -> bool {
@@ -110,7 +116,8 @@ impl Row {
                 let n = self.total.unwrap_or(self.meter.done).max(self.meter.done);
                 format!("{} {} in {}", self.dir.done(), transfer::size(n), transfer::elapsed(self.secs(now)))
             }
-            State::Failed(why) => format!("failed: {why} · t: try in a tab"),
+            State::Failed(why) if self.retry => format!("failed: {why} · t: try in a tab"),
+            State::Failed(why) => format!("failed: {why}"),
             State::Cancelled(Some(part)) => format!("cancelled · a part of {part} may be left in {}", self.place()),
             State::Cancelled(None) => "cancelled".into(),
         }
@@ -179,11 +186,23 @@ pub enum Key {
     Host(String),
 }
 
+pub fn latin(text: &str) -> &str {
+    match text {
+        "ㅛ" => "y",
+        "ㅜ" => "n",
+        "ㅌ" => "x",
+        "ㅅ" => "t",
+        _ => text,
+    }
+}
+
 pub struct TransferView {
     pub dir: Dir,
     pub host: Option<String>,
     pub hosts: Vec<String>,
+    pub form: bool,
     picking: usize,
+    pick_scroll: usize,
     pub from: String,
     pub to: String,
     pub field: Field,
@@ -191,7 +210,7 @@ pub struct TransferView {
     pub recent_remote: Vec<String>,
     recall: Option<usize>,
     pub tool: String,
-    pub question: Option<String>,
+    pub question: Option<(String, &'static str)>,
     pub note: Option<String>,
     rows: Vec<Row>,
     selected: usize,
@@ -206,7 +225,9 @@ impl TransferView {
             dir,
             host,
             hosts,
+            form: true,
             picking: 0,
+            pick_scroll: 0,
             from: String::new(),
             to: String::new(),
             field: Field::From,
@@ -224,6 +245,7 @@ impl TransferView {
 
     pub fn list_only(rows: Vec<Row>) -> TransferView {
         let mut v = TransferView::new(Dir::Send, None, vec![]);
+        v.form = false;
         v.field = Field::List;
         v.set_rows(rows);
         v
@@ -303,12 +325,13 @@ impl TransferView {
         self.field = match self.field {
             Field::From => Field::To,
             Field::To if !self.rows.is_empty() => Field::List,
-            Field::To | Field::List if self.host.is_some() => Field::From,
+            Field::To | Field::List if self.host.is_some() || self.form => Field::From,
             _ => Field::List,
         };
     }
 
     pub fn key(&mut self, key: &str, text: Option<&str>, height: usize) -> Key {
+        let text = text.map(latin);
         if self.question.is_some() {
             return match (key, text) {
                 (_, Some("y" | "Y")) => Key::Answer(true),
@@ -322,10 +345,12 @@ impl TransferView {
                 "escape" => Key::Close,
                 "down" => {
                     self.picking = (self.picking + 1).min(self.hosts.len().saturating_sub(1));
+                    self.pick_follow(height);
                     Key::Stay
                 }
                 "up" => {
                     self.picking = self.picking.saturating_sub(1);
+                    self.pick_follow(height);
                     Key::Stay
                 }
                 "tab" if !self.rows.is_empty() => {
@@ -378,9 +403,18 @@ impl TransferView {
             }
             (_, Field::List) => match (text, self.rows.get(self.selected)) {
                 (Some("x"), Some(r)) if r.active() => Key::Cancel(r.id),
-                (Some("t"), Some(r)) if matches!(r.state, State::Failed(_)) => Key::Try(r.id),
+                (Some("t"), Some(r)) if r.can_retry() => Key::Try(r.id),
                 _ => Key::Stay,
             },
+        }
+    }
+
+    fn pick_follow(&mut self, height: usize) {
+        let room = height.saturating_sub(3).max(1);
+        if self.picking < self.pick_scroll {
+            self.pick_scroll = self.picking;
+        } else if self.picking >= self.pick_scroll + room {
+            self.pick_scroll = self.picking + 1 - room;
         }
     }
 
@@ -416,13 +450,17 @@ impl TransferView {
     }
 
     fn command_line(&self) -> String {
+        if let Some((_, keys)) = &self.question {
+            return keys.to_string();
+        }
         if self.picking() {
             return "the devices of the SSH config and of the open tabs".into();
         }
         match self.field {
             Field::List => match self.rows.get(self.selected) {
                 Some(r) if r.active() => "x: cancel this one".into(),
-                Some(r) if matches!(r.state, State::Failed(_)) => "t: try it in a tab, where ssh can ask".into(),
+                Some(r) if r.can_retry() => "t: try it in a tab, where ssh can ask".into(),
+                _ if self.form => "Tab: back to the form".into(),
                 _ => String::new(),
             },
             _ if self.recents().is_empty() => {
@@ -439,7 +477,7 @@ impl TransferView {
         let head = if gap >= 2 { format!("{left}{}{keys}", " ".repeat(gap)) } else { left };
         out.push((head, 2));
         match (&self.question, &self.note) {
-            (Some(q), _) => out.push((q.clone(), 2)),
+            (Some((q, keys)), _) => out.push((format!("{q} · {keys}"), 2)),
             (None, Some(n)) => out.push((n.clone(), 1)),
             _ => out.push((String::new(), 0)),
         }
@@ -447,7 +485,7 @@ impl TransferView {
             if self.hosts.is_empty() {
                 out.push(("  no device: none in the SSH config and no SSH tab open".into(), 1));
             }
-            for (i, h) in self.hosts.iter().enumerate() {
+            for (i, h) in self.hosts.iter().enumerate().skip(self.pick_scroll) {
                 out.push((
                     format!("{} {h}", if i == self.picking { "›" } else { " " }),
                     u8::from(i == self.picking) * 2,
@@ -549,6 +587,7 @@ mod tests {
         done.ended = Some(now);
         let mut bad = Row::new(3, Dir::Get, "kdh02", "C:/Users/kim/b.bin", "~/in/");
         bad.state = State::Failed("Permission denied (publickey)".into());
+        bad.retry = true;
         v.set_rows(vec![running_at(1, now), done, bad]);
         let t = texts(&v, now);
         assert!(
@@ -602,8 +641,40 @@ mod tests {
         assert_eq!(v.key("y", Some("y"), 20), Key::Answer(true));
         assert_eq!(v.key("n", Some("n"), 20), Key::Answer(false));
         assert_eq!(v.key("escape", None, 20), Key::Back);
+        assert_eq!(v.key("", Some("ㅛ"), 20), Key::Answer(true), "y typed with the Korean layout on");
+        assert_eq!(v.key("", Some("ㅜ"), 20), Key::Answer(false));
+        let rows = v.draw_at(40, 10, greys(), Instant::now());
+        let last: String =
+            rows[9].iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
+        assert_eq!(last.trim(), "y: create it · Esc: back", "the keys stay on the command line in a narrow window");
         v.question = None;
         assert_eq!(v.key("escape", None, 20), Key::Close);
+    }
+
+    #[test]
+    fn the_device_picker_scrolls_and_tab_goes_from_the_list_back_to_it() {
+        let hosts: Vec<String> = (0..40).map(|i| format!("host{i:02}")).collect();
+        let mut v = TransferView::new(Dir::Send, None, hosts);
+        for _ in 0..30 {
+            v.key("down", None, 12);
+        }
+        let t = texts(&v, Instant::now());
+        let shown: Vec<&String> = t.iter().skip(2).take(9).collect();
+        assert!(shown.iter().any(|l| l.as_str() == "› host30"), "{t:?}");
+        assert_eq!(v.key("enter", None, 12), Key::Host("host30".into()));
+        for _ in 0..30 {
+            v.key("up", None, 12);
+        }
+        assert_eq!(texts(&v, Instant::now())[2], "› host00");
+        v.set_rows(vec![running(1)]);
+        assert_eq!(v.key("tab", None, 12), Key::Stay);
+        assert_eq!(v.field, Field::List);
+        assert!(texts(&v, Instant::now())[0].starts_with("Transfers"));
+        assert_eq!(v.key("tab", None, 12), Key::Stay);
+        assert!(v.picking(), "Tab leads back to the picker of a form");
+        let mut l = TransferView::list_only(vec![running(1)]);
+        l.key("tab", None, 12);
+        assert_eq!(l.field, Field::List, "the list alone has no form to go back to");
     }
 
     #[test]
@@ -611,7 +682,10 @@ mod tests {
         let mut v = view();
         let mut bad = running(4);
         bad.state = State::Failed("the login was refused".into());
-        v.set_rows(vec![running(3), bad]);
+        bad.retry = true;
+        let mut gone = running(5);
+        gone.state = State::Failed("not on pauli: ~/x".into());
+        v.set_rows(vec![running(3), bad, gone]);
         v.key("tab", None, 20);
         v.key("tab", None, 20);
         assert_eq!(v.field, Field::List);
@@ -620,6 +694,11 @@ mod tests {
         v.key("down", None, 20);
         assert_eq!(v.key("t", Some("t"), 20), Key::Try(4));
         assert_eq!(v.key("x", Some("x"), 20), Key::Stay, "x is for a running row");
+        v.key("down", None, 20);
+        assert_eq!(v.key("t", Some("t"), 20), Key::Stay, "a missing source is not tried again");
+        assert!(texts(&v, Instant::now())[8].ends_with("failed: not on pauli: ~/x"), "{:?}", texts(&v, Instant::now()));
+        v.key("up", None, 20);
+        assert_eq!(v.key("", Some("ㅅ"), 20), Key::Try(4), "the Korean layout's t");
         assert!(!v.type_text("x"), "the list takes no text");
         v.key("tab", None, 20);
         assert_eq!(v.field, Field::From);

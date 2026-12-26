@@ -140,6 +140,19 @@ fn transfer(s: &Sshd, dir: &Path, path: &str, args: &[&str]) -> (i32, String, St
 }
 
 #[cfg(unix)]
+fn transfer_answering(s: &Sshd, dir: &Path, path: &str, args: &[&str], answers: &str) -> (i32, String, String) {
+    let mut c = haetty(s, dir, path, args);
+    c.stdin(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    std::io::Write::write_all(child.stdin.as_mut().unwrap(), answers.as_bytes()).unwrap();
+    drop(child.stdin.take());
+    let Output { status, stdout, stderr } = haetty_testkit::output_within(child, LIMIT, "haetty transfer --ask");
+    let (out, err) = (String::from_utf8_lossy(&stdout).into_owned(), String::from_utf8_lossy(&stderr).into_owned());
+    println!("haetty transfer {} <<< {answers:?}: {:?}\n{out}{err}", args.join(" "), status.code());
+    (status.code().unwrap_or(-1), out, err)
+}
+
+#[cfg(unix)]
 fn read(p: impl AsRef<Path>) -> String {
     std::fs::read_to_string(p.as_ref()).unwrap_or_else(|e| panic!("{}: {e}", p.as_ref().display()))
 }
@@ -216,6 +229,37 @@ fn send_get_keep_replace_create(tool: &str, path: &str) {
     let (code, _, err) = transfer(&sshd, &dir, path, &["get", "test-t", s(&r.join("nothing-here")), s(&g)]);
     assert_eq!(code, 1);
     assert!(err.contains("not on test-t:"), "{err}");
+
+    let spaced = r.join("my runs");
+    std::fs::create_dir_all(&spaced).unwrap();
+    let (code, _, _) = transfer(&sshd, &dir, path, &["send", "test-t", s(&c), s(&spaced)]);
+    assert_eq!(code, 0, "a remote folder with a space");
+    assert_eq!(read(spaced.join("c.txt")), "c");
+    let (code, _, _) =
+        transfer(&sshd, &dir, path, &["get", "test-t", s(&spaced.join("c.txt")), s(&dir.join("got2")), "--create"]);
+    assert_eq!(code, 0);
+    assert_eq!(read(dir.join("got2/c.txt")), "c");
+
+    std::fs::write(&a, "asked").unwrap();
+    let d = src.join("d.txt");
+    std::fs::write(&d, "d").unwrap();
+    let (code, _, err) = transfer_answering(&sshd, &dir, path, &["send", "--ask", "test-t", s(&a), s(&r)], "\n");
+    assert_eq!(code, 3, "Enter stops: {err}");
+    assert_eq!(read(r.join("a.txt")), "new");
+    let (code, out, _) =
+        transfer_answering(&sshd, &dir, path, &["send", "--ask", "test-t", s(&a), s(&d), s(&r)], "n\n");
+    assert_eq!(code, 0);
+    assert!(out.contains("1 of 2 exist in") && out.lines().last().unwrap() == "sent", "{out}");
+    assert_eq!(read(r.join("a.txt")), "new", "n keeps it");
+    assert_eq!(read(r.join("d.txt")), "d", "and copies the rest");
+    let (code, _, _) = transfer_answering(&sshd, &dir, path, &["send", "--ask", "test-t", s(&a), s(&r)], "y\n");
+    assert_eq!(code, 0);
+    assert_eq!(read(r.join("a.txt")), "asked", "y replaces it");
+    let fresh = r.join("asked-for");
+    let (code, out, _) = transfer_answering(&sshd, &dir, path, &["send", "--ask", "test-t", s(&a), s(&fresh)], "y\n");
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("does not exist: create it?") && out.contains("created test-t:"), "{out}");
+    assert_eq!(read(fresh.join("a.txt")), "asked");
     haetty_testkit::remove_dir_all(&dir);
 }
 
@@ -302,6 +346,36 @@ fn sigterm_ends_a_large_transfer_and_its_children_within_ten_seconds() {
     assert!(err.contains("cancelled"), "{err}");
     haetty_testkit::wait_until("rsync and its ssh ended", Duration::from_secs(5), || listed.iter().all(|p| !alive(*p)));
     assert!(!r.join("big.bin").exists(), "nothing arrived");
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn sigterm_during_the_check_ends_its_ssh_and_exits_as_cancelled() {
+    let dir = haetty_testkit::run_dir("transfer-cancel-check");
+    let Some(sshd) = sshd(&dir) else { return };
+    let src = sources(&dir);
+    let wrapped = dir.join("slow");
+    std::fs::create_dir_all(&wrapped).unwrap();
+    let pids = dir.join("pids");
+    haetty_testkit::executable_script(
+        wrapped.join("ssh"),
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *\"echo end\"*) echo $$ > {}; exec sleep 60 ;; esac\nexec {} \"$@\"\n",
+            pids.display(),
+            found("ssh").display()
+        ),
+    );
+    let path = format!("{}:{}", wrapped.display(), std::env::var("PATH").unwrap_or_default());
+    let mut child = haetty(&sshd, &dir, &path, &["send", "test-t", s(&src.join("a.txt")), s(&dir)]).spawn().unwrap();
+    let check: u32 = haetty_testkit::wait_for("the check's ssh started", Duration::from_secs(30), || {
+        std::fs::read_to_string(&pids).ok()?.trim().parse().ok()
+    });
+    let t0 = Instant::now();
+    assert!(Command::new("kill").args(["-s", "TERM", &child.id().to_string()]).status().unwrap().success());
+    let code = ended(&mut child, Duration::from_secs(5));
+    assert_eq!(code, Some(143), "cancelled within 5 s, not after the check's 32 s: {:?}", t0.elapsed());
+    haetty_testkit::wait_until("the check's ssh ended", Duration::from_secs(5), || !alive(check));
     haetty_testkit::remove_dir_all(&dir);
 }
 

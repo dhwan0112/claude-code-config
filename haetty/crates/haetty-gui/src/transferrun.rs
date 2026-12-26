@@ -1,8 +1,7 @@
-use std::io::Read;
+use std::io::{BufRead, Read, Write};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use haetty_pty::{ChildProcess, CommandSpec, PtySize};
@@ -13,6 +12,8 @@ use crate::transfer::{self, Answer, Meter, Reader, Tool};
 pub const CONNECT_SECS: u64 = 8;
 pub const GRACE: Duration = Duration::from_secs(3);
 pub const EVERY: Duration = Duration::from_millis(250);
+pub const BEAT: Duration = Duration::from_secs(1);
+const ASKED: Duration = Duration::from_secs(600);
 const POLL: Duration = Duration::from_millis(20);
 const DRAIN: Duration = Duration::from_millis(500);
 const COLS: u16 = 200;
@@ -22,6 +23,7 @@ const ROWS: u16 = 24;
 pub enum Event {
     Checked(u64, Result<Answer, String>),
     Created(u64, Result<(), String>),
+    Sized(u64, u64),
     Progress(u64, Meter),
     Ended(u64, End),
     Settled(u64),
@@ -41,40 +43,128 @@ fn guard(program: &str) {
     }
 }
 
-pub fn ssh_args(host: &str, remote: &str) -> Vec<String> {
+pub fn ssh_args(host: &str, remote: &str, batch: bool) -> Vec<String> {
     let mut a = crate::hosts::config_args();
-    a.extend(["-oBatchMode=yes".to_string(), format!("-oConnectTimeout={CONNECT_SECS}"), "-T".into(), "--".into()]);
+    if batch {
+        a.push("-oBatchMode=yes".into());
+    }
+    a.extend([format!("-oConnectTimeout={CONNECT_SECS}"), "-T".into(), "--".into()]);
     a.push(host.to_string());
     a.push(remote.to_string());
     a
 }
 
-pub fn ask(host: &str, remote: &str) -> Result<String, String> {
+type Exit = (bool, Option<u32>);
+
+fn read_all(r: Option<impl Read + Send + 'static>, which: usize, tx: mpsc::Sender<(usize, Vec<u8>)>) {
+    let Some(mut r) = r else { return };
+    let _ = std::thread::Builder::new().name("haetty-transfer-ask".into()).spawn(move || {
+        let mut kept = vec![];
+        let _ = r.by_ref().take(1 << 20).read_to_end(&mut kept);
+        let _ = std::io::copy(&mut r, &mut std::io::sink());
+        let _ = tx.send((which, kept));
+    });
+}
+
+fn run_cancellable(
+    mut c: Command,
+    who: &str,
+    limit: Duration,
+    cancel: &AtomicBool,
+) -> Result<(i32, String, String), String> {
+    let mut child = c.spawn().map_err(|e| format!("{who}: {e}"))?;
+    let (tx, rx) = mpsc::channel();
+    read_all(child.stdout.take(), 0, tx.clone());
+    read_all(child.stderr.take(), 1, tx);
+    let t0 = Instant::now();
+    let code = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st.code().unwrap_or(-1),
+            Ok(None) if cancel.load(Ordering::SeqCst) || t0.elapsed() >= limit => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if cancel.load(Ordering::SeqCst) {
+                    return Err("cancelled".into());
+                }
+                return Err(format!("{who}: no answer in {} s", limit.as_secs()));
+            }
+            Ok(None) => std::thread::sleep(POLL),
+            Err(e) => return Err(format!("{who}: {e}")),
+        }
+    };
+    let mut parts = [vec![], vec![]];
+    let until = Instant::now() + DRAIN;
+    for _ in 0..2 {
+        match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok((i, b)) => parts[i] = b,
+            Err(_) => break,
+        }
+    }
+    let [out, err] = parts;
+    Ok((code, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&err).into_owned()))
+}
+
+pub fn ask(host: &str, remote: &str, batch: bool, cancel: &AtomicBool) -> Result<String, String> {
     if !crate::hostrun::host_ok(host) {
         return Err(format!("{host:?} is not a host name"));
     }
     guard("ssh");
     let mut c = Command::new("ssh");
-    c.args(ssh_args(host, remote)).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    c.args(ssh_args(host, remote, batch)).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     crate::hosts::without_console_window(&mut c);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let limit = Duration::from_secs(CONNECT_SECS * 4);
-    let a = crate::remote_install::run_limited(c, host, None, limit)?;
-    if a.code == 0 {
-        return Ok(a.out);
+    let limit = if batch { Duration::from_secs(CONNECT_SECS * 4) } else { ASKED };
+    let (code, out, err) = run_cancellable(c, host, limit, cancel)?;
+    if code == 0 {
+        return Ok(out);
     }
-    let lines: Vec<String> = a.err.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
-    Err(transfer::failure(u32::try_from(a.code).ok(), &lines))
+    let lines: Vec<String> = err.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+    Err(transfer::failure(u32::try_from(code).ok(), &lines))
 }
 
-pub fn check(host: &str, shell: RemoteShell, base: Option<&str>, paths: &[String]) -> Result<Answer, String> {
+pub fn check(
+    host: &str,
+    shell: RemoteShell,
+    base: Option<&str>,
+    paths: &[String],
+    batch: bool,
+    cancel: &AtomicBool,
+) -> Result<Answer, String> {
     let cmd = transfer::check_command(shell, base, paths)?;
-    let out = ask(host, &cmd)?;
+    let _ = versions();
+    let out = ask(host, &cmd, batch, cancel)?;
     transfer::parse_answer(&out).ok_or_else(|| format!("{host}: the check gave no answer"))
 }
 
-pub fn create(host: &str, shell: RemoteShell, dest: &str) -> Result<(), String> {
-    ask(host, &transfer::mkdir_command(shell, dest)?).map(|_| ())
+pub fn create(host: &str, shell: RemoteShell, dest: &str, batch: bool, cancel: &AtomicBool) -> Result<(), String> {
+    ask(host, &transfer::mkdir_command(shell, dest)?, batch, cancel).map(|_| ())
+}
+
+fn tool_words(program: &str, arg: &str) -> Option<String> {
+    guard(program);
+    let mut c = Command::new(program);
+    c.arg(arg).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::hosts::without_console_window(&mut c);
+    let (_, out, err) = run_cancellable(c, program, Duration::from_secs(5), &AtomicBool::new(false)).ok()?;
+    Some(format!("{out}{err}"))
+}
+
+pub fn versions() -> transfer::Versions {
+    static SEEN: OnceLock<transfer::Versions> = OnceLock::new();
+    *SEEN.get_or_init(|| {
+        if cfg!(test) {
+            return transfer::Versions::default();
+        }
+        let v = transfer::Versions {
+            openssh: tool_words("ssh", "-V").and_then(|t| transfer::openssh_version(&t)),
+            rsync: crate::hosts::on_path("rsync")
+                .then(|| tool_words("rsync", "--version"))
+                .flatten()
+                .and_then(|t| transfer::rsync_version(&t)),
+        };
+        log::info!("transfers: OpenSSH {:?}, rsync {:?} here", v.openssh, v.rsync);
+        v
+    })
 }
 
 fn options() -> haetty_core::PtyOptions {
@@ -92,16 +182,60 @@ fn options() -> haetty_core::PtyOptions {
 }
 
 #[cfg(unix)]
-fn signal(child: &dyn ChildProcess, kill: bool) {
-    if let Some(pid) = child.pid().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
+fn signal_group(pid: Option<u32>, kill: bool) {
+    if let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 1) {
         let sig = if kill { libc::SIGKILL } else { libc::SIGTERM };
         unsafe { libc::kill(-pid, sig) };
     }
 }
 
-#[cfg(windows)]
-fn signal(child: &mut dyn ChildProcess) {
-    let _ = child.kill();
+trait Watched {
+    fn poll(&mut self) -> Result<Option<Exit>, ()>;
+    fn signal(&mut self, kill: bool);
+}
+
+struct OnPty(Box<dyn ChildProcess>);
+
+impl Watched for OnPty {
+    fn poll(&mut self) -> Result<Option<Exit>, ()> {
+        match self.0.try_wait() {
+            Ok(Some(st)) => Ok(Some((st.success(), st.code))),
+            Ok(None) => Ok(None),
+            Err(_) => Err(()),
+        }
+    }
+
+    fn signal(&mut self, kill: bool) {
+        #[cfg(unix)]
+        signal_group(self.0.pid(), kill);
+        #[cfg(windows)]
+        {
+            let _ = kill;
+            let _ = self.0.kill();
+        }
+    }
+}
+
+struct OnPipes(std::process::Child);
+
+impl Watched for OnPipes {
+    fn poll(&mut self) -> Result<Option<Exit>, ()> {
+        match self.0.try_wait() {
+            Ok(Some(st)) => Ok(Some((st.success(), st.code().and_then(|c| u32::try_from(c).ok())))),
+            Ok(None) => Ok(None),
+            Err(_) => Err(()),
+        }
+    }
+
+    fn signal(&mut self, kill: bool) {
+        #[cfg(unix)]
+        signal_group(Some(self.0.id()), kill);
+        #[cfg(windows)]
+        {
+            let _ = kill;
+            let _ = self.0.kill();
+        }
+    }
 }
 
 #[derive(Default)]
@@ -129,14 +263,110 @@ impl Text {
     }
 }
 
+struct Meterer {
+    out: Reader,
+    text: Text,
+    sent: Option<Instant>,
+    since: Instant,
+    fresh: bool,
+}
+
+impl Meterer {
+    fn new(tool: Tool) -> Meterer {
+        Meterer { out: Reader::new(tool), text: Text::default(), sent: None, since: Instant::now(), fresh: false }
+    }
+
+    fn feed(&mut self, b: &[u8], on: &mut dyn FnMut(&Meter)) {
+        self.fresh |= self.out.feed(&self.text.take(b));
+        if self.fresh && self.sent.is_none_or(|t| t.elapsed() >= EVERY) {
+            self.send(on);
+        }
+    }
+
+    fn beat(&mut self, on: &mut dyn FnMut(&Meter)) {
+        if self.sent.unwrap_or(self.since).elapsed() >= BEAT {
+            self.send(on);
+        }
+    }
+
+    fn send(&mut self, on: &mut dyn FnMut(&Meter)) {
+        on(&self.out.meter());
+        self.sent = Some(Instant::now());
+        self.fresh = false;
+    }
+}
+
+fn supervise(
+    rx: &mpsc::Receiver<Vec<u8>>,
+    child: &mut dyn Watched,
+    cancel: &AtomicBool,
+    m: &mut Meterer,
+    on: &mut dyn FnMut(&Meter),
+) -> (Option<Exit>, bool) {
+    let mut asked: Option<Instant> = None;
+    let mut killed = false;
+    let status = loop {
+        match rx.recv_timeout(POLL) {
+            Ok(b) => m.feed(&b, on),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(POLL),
+        }
+        m.beat(on);
+        match child.poll() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {}
+            Err(()) => break None,
+        }
+        if !cancel.load(Ordering::SeqCst) {
+            continue;
+        }
+        match asked {
+            None => {
+                child.signal(false);
+                asked = Some(Instant::now());
+            }
+            Some(t) if !killed && t.elapsed() >= GRACE => {
+                child.signal(true);
+                killed = true;
+            }
+            _ => {}
+        }
+    };
+    (status, asked.is_some())
+}
+
+fn drain(rx: &mpsc::Receiver<Vec<u8>>, m: &mut Meterer, on: &mut dyn FnMut(&Meter)) {
+    let until = Instant::now() + DRAIN;
+    while let Ok(b) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        m.feed(&b, on);
+    }
+}
+
+fn ending(m: &mut Meterer, on: &mut dyn FnMut(&Meter), status: Option<Exit>, cancelled: bool) -> End {
+    if m.out.finish() || m.fresh {
+        on(&m.out.meter());
+    }
+    if cancelled {
+        return End::Cancelled;
+    }
+    match status {
+        Some((true, _)) => End::Done,
+        Some((false, code)) => End::Failed(transfer::failure(code, m.out.tail())),
+        None => End::Failed(transfer::failure(None, m.out.tail())),
+    }
+}
+
 pub fn run(program: &str, args: &[String], tool: Tool, cancel: &AtomicBool, mut on: impl FnMut(&Meter)) -> End {
     guard(program);
     let spec = CommandSpec::new(program).args(args.iter()).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
     let spawned = match haetty_pty::spawn(&spec, PtySize::cells(COLS, ROWS), &options()) {
         Ok(s) => s,
-        Err(e) => return End::Failed(format!("{program}: {e}")),
+        Err(e) => {
+            log::warn!("transfers: no terminal for {program} ({e}): it runs on pipes, without its meter");
+            return run_piped(program, args, tool, cancel, &mut on);
+        }
     };
-    let haetty_pty::Spawned { mut reader, writer, control, mut child } = spawned;
+    let haetty_pty::Spawned { mut reader, writer, control, child } = spawned;
     let (tx, rx) = mpsc::channel::<Vec<u8>>();
     let pump = std::thread::Builder::new().name("haetty-transfer-out".into()).spawn(move || {
         let mut buf = [0u8; 8192];
@@ -146,60 +376,11 @@ pub fn run(program: &str, args: &[String], tool: Tool, cancel: &AtomicBool, mut 
             }
         }
     });
-    let mut out = Reader::new(tool);
-    let mut text = Text::default();
-    let mut sent: Option<Instant> = None;
-    let mut fresh = false;
-    let mut feed = |b: &[u8], out: &mut Reader, on: &mut dyn FnMut(&Meter)| {
-        fresh |= out.feed(&text.take(b));
-        if fresh && sent.is_none_or(|t| t.elapsed() >= EVERY) {
-            on(&out.meter());
-            sent = Some(Instant::now());
-            fresh = false;
-        }
-    };
-    let mut asked: Option<Instant> = None;
-    let mut killed = false;
-    let status = loop {
-        match rx.recv_timeout(POLL) {
-            Ok(b) => feed(&b, &mut out, &mut on),
-            Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {}
-        }
-        match child.try_wait() {
-            Ok(Some(st)) => break Some(st),
-            Ok(None) => {}
-            Err(_) => break None,
-        }
-        if !cancel.load(Ordering::SeqCst) {
-            if pump.is_err() {
-                std::thread::sleep(POLL);
-            }
-            continue;
-        }
-        #[cfg(unix)]
-        match asked {
-            None => {
-                signal(child.as_ref(), false);
-                asked = Some(Instant::now());
-            }
-            Some(t) if !killed && t.elapsed() >= GRACE => {
-                signal(child.as_ref(), true);
-                killed = true;
-            }
-            _ => {}
-        }
-        #[cfg(windows)]
-        if asked.is_none() {
-            signal(child.as_mut());
-            asked = Some(Instant::now());
-            killed = true;
-        }
-    };
-    let status = status.or_else(|| child.wait().ok());
-    let until = Instant::now() + DRAIN;
-    while let Ok(b) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
-        feed(&b, &mut out, &mut on);
-    }
+    let mut m = Meterer::new(tool);
+    let mut child = OnPty(child);
+    let (status, cancelled) = supervise(&rx, &mut child, cancel, &mut m, &mut on);
+    let status = status.or_else(|| child.0.wait().ok().map(|st| (st.success(), st.code)));
+    drain(&rx, &mut m, &mut on);
     drop(control);
     drop(writer);
     if let Ok(p) = pump {
@@ -208,18 +389,42 @@ pub fn run(program: &str, args: &[String], tool: Tool, cancel: &AtomicBool, mut 
             std::thread::sleep(POLL);
         }
     }
-    if out.finish() || fresh {
-        on(&out.meter());
-    }
-    let _ = killed;
-    if asked.is_some() {
-        return End::Cancelled;
-    }
-    match status {
-        Some(st) if st.success() => End::Done,
-        Some(st) => End::Failed(transfer::failure(st.code, out.tail())),
-        None => End::Failed(transfer::failure(None, out.tail())),
-    }
+    ending(&mut m, &mut on, status, cancelled)
+}
+
+fn pipe_out(r: Option<impl Read + Send + 'static>, tx: mpsc::Sender<Vec<u8>>) {
+    let Some(mut r) = r else { return };
+    let _ = std::thread::Builder::new().name("haetty-transfer-out".into()).spawn(move || {
+        let mut buf = [0u8; 8192];
+        while let Ok(n @ 1..) = r.read(&mut buf) {
+            if tx.send(buf[..n].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+fn run_piped(program: &str, args: &[String], tool: Tool, cancel: &AtomicBool, on: &mut dyn FnMut(&Meter)) -> End {
+    guard(program);
+    let mut c = Command::new(program);
+    c.args(args).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::hosts::without_console_window(&mut c);
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    let mut child = match c.spawn() {
+        Ok(ch) => OnPipes(ch),
+        Err(e) => return End::Failed(format!("{program}: {e}")),
+    };
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    pipe_out(child.0.stdout.take(), tx.clone());
+    pipe_out(child.0.stderr.take(), tx);
+    let mut m = Meterer::new(tool);
+    let (status, cancelled) = supervise(&rx, &mut child, cancel, &mut m, on);
+    let status =
+        status.or_else(|| child.0.wait().ok().map(|st| (st.success(), st.code().and_then(|c| u32::try_from(c).ok()))));
+    drain(&rx, &mut m, on);
+    ending(&mut m, on, status, cancelled)
 }
 
 pub struct Job {
@@ -283,9 +488,94 @@ fn catch_signals() {
 pub const REFUSED: i32 = 3;
 pub const CANCELLED: i32 = 143;
 
-pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
+fn reply(input: &mut dyn BufRead, question: &str) -> String {
+    print!("{question} ");
+    let _ = std::io::stdout().flush();
+    let mut line = String::new();
+    let _ = input.read_line(&mut line);
+    if !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+        println!();
+    }
+    line.trim().to_ascii_lowercase()
+}
+
+fn stopped<T>(r: Result<T, String>) -> Result<T, i32> {
+    match r {
+        _ if STOP.load(Ordering::SeqCst) => {
+            eprintln!("cancelled");
+            Err(CANCELLED)
+        }
+        Ok(v) => Ok(v),
+        Err(e) => {
+            eprintln!("failed: {e}");
+            Err(1)
+        }
+    }
+}
+
+fn run_here(plan: &transfer::Plan) -> i32 {
+    let (program, args) = transfer::command(plan, &crate::hosts::config_args(), false);
+    println!("{}", transfer::line(&program, &args));
+    guard(&program);
+    let mut c = Command::new(&program);
+    c.args(&args);
+    crate::hosts::without_console_window(&mut c);
+    let mut child = match c.spawn() {
+        Ok(ch) => ch,
+        Err(e) => {
+            eprintln!("failed: {program}: {e}");
+            return 1;
+        }
+    };
+    let mut asked: Option<Instant> = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) if asked.is_some() => {
+                eprintln!("cancelled");
+                return CANCELLED;
+            }
+            Ok(Some(st)) if st.success() => {
+                println!("{}", plan.dir.done());
+                return 0;
+            }
+            Ok(Some(st)) => {
+                eprintln!(
+                    "failed: {program} ended with {}",
+                    st.code().map_or("a signal".into(), |c| format!("exit {c}"))
+                );
+                return 1;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("failed: {e}");
+                return 1;
+            }
+        }
+        if STOP.load(Ordering::SeqCst) {
+            match asked {
+                None => {
+                    #[cfg(unix)]
+                    if let Ok(pid) = i32::try_from(child.id()) {
+                        unsafe { libc::kill(pid, libc::SIGTERM) };
+                    }
+                    #[cfg(windows)]
+                    let _ = child.kill();
+                    asked = Some(Instant::now());
+                }
+                Some(t) if t.elapsed() >= GRACE => {
+                    let _ = child.kill();
+                }
+                _ => {}
+            }
+        }
+        std::thread::sleep(POLL);
+    }
+}
+
+pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config, input: &mut dyn BufRead) -> i32 {
     catch_signals();
-    let shell = cfg.ssh_host(&c.host).shell;
+    let shell = transfer::shell_of(cfg, &c.host);
+    let batch = !c.ask;
     let home = transfer::home();
     let local = |p: &str| transfer::local(p, home.as_deref()).to_string_lossy().into_owned();
     let (from, to) = match c.dir {
@@ -301,22 +591,15 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
     }
     let names: Vec<String> = from.iter().map(|f| transfer::name_of(f)).collect();
     let checked = match c.dir {
-        transfer::Dir::Send => check(&c.host, shell, Some(&to), &names),
-        transfer::Dir::Get => check(&c.host, shell, None, &from),
+        transfer::Dir::Send => check(&c.host, shell, Some(&to), &names, batch, &STOP),
+        transfer::Dir::Get => check(&c.host, shell, None, &from, batch, &STOP),
     };
-    let answer = match checked {
+    let answer = match stopped(checked) {
         Ok(a) => a,
-        Err(e) => {
-            eprintln!("failed: {e}");
-            return 1;
-        }
+        Err(code) => return code,
     };
-    if STOP.load(Ordering::SeqCst) {
-        eprintln!("cancelled");
-        return CANCELLED;
-    }
-    let tool =
-        transfer::choose(c.tool.unwrap_or(cfg.transfer_tool), crate::hosts::on_path("rsync"), shell, answer.rsync);
+    let setting = c.tool.unwrap_or(cfg.transfer_tool);
+    let tool = transfer::choose(setting, transfer::rsync_here(crate::hosts::on_path("rsync")), shell, answer.rsync);
     println!("tool: {}", tool.name());
     let next = match c.dir {
         transfer::Dir::Send => transfer::send_next(&answer, &from),
@@ -329,6 +612,8 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
         to: to.clone(),
         tool,
         names: transfer::Names::Replace,
+        shell,
+        versions: versions(),
     };
     let place = transfer::place(&plan);
     match next {
@@ -337,14 +622,15 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
             eprintln!("not on {}: {}", c.host, m.join(", "));
             return 1;
         }
-        transfer::Next::Create if c.create => {
+        transfer::Next::Create
+            if c.create || (c.ask && reply(input, &format!("{place} does not exist: create it? [y/N]")) == "y") =>
+        {
             let made = match c.dir {
-                transfer::Dir::Send => create(&c.host, shell, &to),
+                transfer::Dir::Send => create(&c.host, shell, &to, batch, &STOP),
                 transfer::Dir::Get => std::fs::create_dir_all(&to).map_err(|e| format!("{to}: {e}")),
             };
-            if let Err(e) = made {
-                eprintln!("failed: {e}");
-                return 1;
+            if let Err(code) = stopped(made) {
+                return code;
             }
             println!("created {place}");
         }
@@ -354,6 +640,21 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
         }
         transfer::Next::Replace { have, .. } if c.keep => plan.names = transfer::Names::Keep(have),
         transfer::Next::Replace { .. } if c.replace => {}
+        transfer::Next::Replace { have, of } if c.ask => {
+            let q = format!(
+                "{} of {of} exist in {place}: {} · y: replace them, n: keep them and copy the rest, Enter: stop",
+                have.len(),
+                have.join(", ")
+            );
+            match reply(input, &q).as_str() {
+                "y" => {}
+                "n" => plan.names = transfer::Names::Keep(have),
+                _ => {
+                    eprintln!("nothing was copied");
+                    return REFUSED;
+                }
+            }
+        }
         transfer::Next::Replace { have, of } => {
             eprintln!(
                 "{} of {of} exist in {place}: {} (--replace replaces them, --keep keeps them and copies the rest)",
@@ -363,10 +664,17 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
             return REFUSED;
         }
     }
+    if let Err(e) = transfer::remote_ok(&plan) {
+        eprintln!("failed: {e}");
+        return 1;
+    }
     let sources = transfer::sources(&plan);
     if sources.is_empty() {
         println!("nothing to copy: every name exists in {place}");
         return 0;
+    }
+    if c.ask {
+        return run_here(&plan);
     }
     let (program, args) = transfer::command(&plan, &crate::hosts::config_args(), true);
     let mut row = crate::transferview::Row::new(0, c.dir, &c.host, &transfer::join_words(&c.from), &c.to);
@@ -389,8 +697,12 @@ pub fn cli(c: &transfer::Cli, cfg: &crate::config::Config) -> i32 {
         }
         End::Failed(why) => {
             eprintln!("failed: {why}");
-            let (p, a) = transfer::command(&plan, &crate::hosts::config_args(), false);
-            eprintln!("in a terminal, where ssh can ask: {}", transfer::line(&p, &a));
+            let decided: Vec<&str> = [(c.keep, "--keep"), (c.replace, "--replace"), (c.create, "--create")]
+                .into_iter()
+                .filter_map(|(on, w)| on.then_some(w))
+                .collect();
+            let words = transfer::cli_words(&plan, Some(setting), &decided);
+            eprintln!("in a terminal, where ssh can ask: haetty {}", transfer::line("", &words).trim_start());
             1
         }
         End::Cancelled => {
@@ -418,7 +730,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "a unit test reached the real ssh")]
     fn unit_tests_cannot_reach_the_real_ssh() {
-        let _ = check("pauli", RemoteShell::Posix, Some("~"), &[]);
+        let _ = check("pauli", RemoteShell::Posix, Some("~"), &[], true, &AtomicBool::new(false));
     }
 
     #[cfg(unix)]
@@ -494,10 +806,72 @@ mod tests {
 
     #[test]
     fn the_check_s_ssh_has_batch_mode_a_connect_time_and_the_config() {
-        let a = ssh_args("pauli", "echo end");
+        let a = ssh_args("pauli", "echo end", true);
         let n = a.len();
         assert_eq!(a[n - 6..], ["-oBatchMode=yes", "-oConnectTimeout=8", "-T", "--", "pauli", "echo end"]);
         assert_eq!(a[..n - 6], crate::hosts::config_args()[..]);
-        assert!(ask("-oProxyCommand=x", "true").is_err());
+        let t = ssh_args("pauli", "echo end", false);
+        assert!(!t.iter().any(|w| w.contains("BatchMode")), "in a tab ssh may ask: {t:?}");
+        assert!(ask("-oProxyCommand=x", "true", true, &AtomicBool::new(false)).is_err());
+        assert_eq!(versions(), transfer::Versions::default(), "unit tests run no ssh -V");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_waiting_question_ends_when_it_is_cancelled() {
+        let mut c = Command::new("sh");
+        c.args(["-c", "sleep 30"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let flag = Arc::new(AtomicBool::new(false));
+        let f2 = flag.clone();
+        let t0 = Instant::now();
+        let t = std::thread::spawn(move || run_cancellable(c, "sh", Duration::from_secs(60), &f2));
+        std::thread::sleep(Duration::from_millis(200));
+        flag.store(true, Ordering::SeqCst);
+        assert_eq!(t.join().unwrap(), Err("cancelled".into()));
+        assert!(t0.elapsed() < Duration::from_secs(5), "{:?}", t0.elapsed());
+        let mut c = Command::new("sh");
+        c.args(["-c", "echo out; echo err >&2; exit 4"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        assert_eq!(
+            run_cancellable(c, "sh", Duration::from_secs(20), &AtomicBool::new(false)),
+            Ok((4, "out\n".into(), "err\n".into()))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_quiet_tool_still_reports_every_second_so_the_elapsed_time_moves() {
+        let mut seen = 0;
+        let end = run("sh", &sh("sleep 2.3"), Tool::Scp, &AtomicBool::new(false), |_| seen += 1);
+        assert_eq!(end, End::Done);
+        assert!((2..=4).contains(&seen), "{seen} reports in 2.3 s");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn without_a_terminal_the_tool_runs_on_pipes_and_is_cancelled_the_same_way() {
+        let script =
+            "printf '1,000  10%%  1.00MB/s  0:00:01\\r'; printf '2,000  100%%  1.00MB/s  0:00:01\\n'; echo 'warn' >&2";
+        let mut last = Meter::default();
+        let end = run_piped("sh", &sh(script), Tool::Rsync, &AtomicBool::new(false), &mut |m| last = m.clone());
+        assert_eq!(end, End::Done);
+        assert_eq!((last.done, last.pct), (2000, Some(100)));
+        let end =
+            run_piped("sh", &sh("echo 'no such file' >&2; exit 23"), Tool::Rsync, &AtomicBool::new(false), &mut |_| {});
+        assert_eq!(end, End::Failed("no such file".into()));
+        let flag = Arc::new(AtomicBool::new(false));
+        let f2 = flag.clone();
+        let t = std::thread::spawn(move || run_piped("sh", &sh("sleep 30 & wait"), Tool::Scp, &f2, &mut |_| {}));
+        std::thread::sleep(Duration::from_millis(300));
+        let t0 = Instant::now();
+        flag.store(true, Ordering::SeqCst);
+        assert_eq!(t.join().unwrap(), End::Cancelled);
+        assert!(t0.elapsed() < GRACE + Duration::from_secs(2), "{:?}", t0.elapsed());
+        assert_eq!(
+            run_piped("/no/such/program", &[], Tool::Scp, &AtomicBool::new(false), &mut |_| {}),
+            End::Failed("/no/such/program: No such file or directory (os error 2)".into())
+        );
     }
 }

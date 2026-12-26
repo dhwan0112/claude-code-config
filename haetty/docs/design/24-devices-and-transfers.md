@@ -119,19 +119,22 @@ questions and answers):
  recent ~/runs/  ~/inbox/  /scratch/kim/
  ─
  ↑ ~/data/run-12 → pauli:~/runs/        45%  120 MB of 266 MB  21 MB/s  0:07
- ✓ ~/a.txt → dirac:~/                   sent 12 KB · 14:02
+ ✓ ~/a.txt → dirac:~/                   sent 12 KB in 0:02
  ✗ ~/b.bin → kdh02:C:/Users/kim/        failed: Permission denied (publickey) · t: try in a tab
 ```
 
 - Two fields, `from` and `to`, typed (IME and paste go to the focused field), with the recent folders of that field
-  (↑/↓ while the field is empty, or Tab through them). A remote folder is remembered per host; local folders once.
+  (↑/↓ while the field is empty; Tab moves between the fields and the list, so it does not step through them). A done
+  row says how long it took (`sent 12 KB in 0:02`), not the time of day: the crate has no local clock yet (DV2 review,
+  2026-12-27). A remote folder is remembered per host; local folders once.
   Up to 8 each, in the state file `transfers`.
 - Enter starts it. Before any byte moves, one check (§24.3.2); a question about existing names goes on the reserved
   line.
 - The list below shows every transfer of this window run: `↑` send, `↓` get, `✓` done, `✗` failed, `–` cancelled.
   `x` on a running one cancels it (`x` again within 3 s is not needed: it ends at once, §24.3.3). `t` on a failed
-  one opens a plain tab that runs the same command, where ssh can ask the person (§24.3.4). Esc closes the overlay;
-  transfers go on and show in the Devices row.
+  one opens a plain tab that runs `haetty transfer … --ask` for it, where ssh can ask the person (§24.3.4); a failure a
+  second try cannot change (a source that is not there) offers no `t`. Esc closes the overlay; transfers go on and show
+  in the Devices row (until DV1 is merged: an end shows on the hint line while the overlay is closed).
 
 ### 24.3.1 Which tool
 
@@ -159,7 +162,7 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
   them, copy the rest · Esc: back`. `y` replaces files of the same name (inside a folder too, rsync and scp both
   merge into an existing folder and remove nothing); `n` keeps them (rsync `--ignore-existing`; scp leaves those names
   out); Esc changes nothing. With rsync, `y` also lists how many files inside folders would be replaced (`--dry-run
-  --itemize-changes`, counted, not shown) when it can.
+  --itemize-changes`, counted, not shown) when it can: not built in DV2 yet, `y` names only the top-level names.
 - `DEST` is missing: `pauli:~/runs does not exist · y: create it · Esc: back` (`mkdir -p` in the same way; nothing else
   is created).
 
@@ -167,7 +170,8 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
 
 - The tool runs as a child of the window under a pseudo-terminal of haetty's own PTY layer (`haetty-pty`, ConPTY on
   Windows), because scp prints its meter only to a terminal; rsync's `--info=progress2` and scp's meter are parsed from
-  that output (`\r`-separated). Where the PTY cannot be used, the row shows the elapsed time without a percentage.
+  that output (`\r`-separated). Where the PTY cannot be used, the tool runs on pipes and the row shows the elapsed time
+  without a percentage (rsync's percentage still reads).
 - Cancel (`x`): Linux, SIGTERM to the child's process group, SIGKILL after 3 s, then the child is waited for; Windows,
   the PTY's job ends the tree. Only the unreaped child is signalled (never by name, RULES #19). The row says `cancelled
   · a part of NAME may be left in DEST` when scp was running (rsync removes its temporary file on SIGTERM).
@@ -179,8 +183,11 @@ For a get the same check runs locally with `std::fs`, and the remote names come 
 ### 24.3.4 Passwords and keys
 
 haetty never sees one. The background run uses `-oBatchMode=yes`: when the host needs a password, an OTP or a new host
-key, ssh refuses at once and the row says why with `t: try in a tab`; `t` opens a plain tab that runs exactly the shown
-command without `BatchMode`, where ssh asks the person and the tool's own meter shows. Agent forwarding, keys and
+key, ssh refuses at once and the row says why with `t: try in a tab`; `t` opens a plain tab that runs `haetty transfer
+send|get --ask … HOST FROM… TO` with the row's paths and the answers already given: its check and the tool run
+without `BatchMode`, so ssh asks the person there, existing names and a missing folder are asked about on that
+terminal (the check runs again, so nothing is replaced unasked even when the first check never ran), and the tool's own
+meter shows. Running "the shown command" as it is would replace names no check compared (DV2 review, 2026-12-27). Agent forwarding, keys and
 `ControlMaster` stay the person's ssh config.
 
 ### 24.3.5 Dropping files on the window
@@ -204,6 +211,8 @@ Rendered from the real drawing functions (`sidebar::draw`, the transfer form's `
 in IBM Plex Mono 13 pt, three themes, wide (160×40, sidebar 42) and narrow (100×30, overlay sidebar), plus a short window
 (the space steps of §24.2) and the form's states (typing, the overwrite question, running, failed). They are candidates
 for the person, not reference frames. The command is in the record and in `docs/code/haetty-gui.md` (`deviceslook.rs`).
+The transfer form's states are not rendered on the DV2 branch yet (`transferview::draw` gives the rows; the renders
+come with DV1's `deviceslook.rs` at the merge).
 
 ## 24.6 How the code is laid out (so the layout can change easily)
 

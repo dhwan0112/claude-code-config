@@ -88,6 +88,91 @@ pub struct Plan {
     pub to: String,
     pub tool: Tool,
     pub names: Names,
+    pub shell: RemoteShell,
+    pub versions: Versions,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Versions {
+    pub openssh: Option<(u32, u32)>,
+    pub rsync: Option<(u32, u32, u32)>,
+}
+
+fn numbers(t: &str) -> impl Iterator<Item = u32> + '_ {
+    t.split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty()).filter_map(|n| n.parse().ok())
+}
+
+pub fn openssh_version(text: &str) -> Option<(u32, u32)> {
+    let rest = &text[text.find("OpenSSH_")? + "OpenSSH_".len()..];
+    let rest = rest.strip_prefix("for_Windows_").unwrap_or(rest);
+    if !rest.starts_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let mut n = numbers(rest.split([' ', ',']).next()?);
+    Some((n.next()?, n.next()?))
+}
+
+pub fn rsync_version(text: &str) -> Option<(u32, u32, u32)> {
+    let first = text.lines().next()?;
+    let rest = first.strip_prefix("rsync")?.trim_start().strip_prefix("version")?.trim_start();
+    let word = rest.split_whitespace().next()?.trim_start_matches('v');
+    let mut n = numbers(word);
+    Some((n.next()?, n.next()?, n.next().unwrap_or(0)))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteArg {
+    Plain,
+    Quoted,
+    Checked,
+}
+
+pub fn remote_arg(tool: Tool, shell: RemoteShell, v: Versions) -> RemoteArg {
+    match (tool, v.rsync, v.openssh) {
+        (Tool::Rsync, Some(r), _) if r >= (3, 2, 4) => RemoteArg::Plain,
+        (Tool::Rsync, Some(_), _) => RemoteArg::Quoted,
+        (Tool::Scp, _, Some(o)) if o >= (8, 7) => RemoteArg::Plain,
+        (Tool::Scp, _, Some(_)) if shell == RemoteShell::Posix => RemoteArg::Quoted,
+        _ => RemoteArg::Checked,
+    }
+}
+
+pub fn scp_needs_sftp_flag(v: Versions) -> bool {
+    v.openssh.is_some_and(|o| ((8, 7)..(9, 0)).contains(&o))
+}
+
+fn shell_sign(c: char, shell: RemoteShell) -> bool {
+    c.is_whitespace()
+        || match shell {
+            RemoteShell::Posix => "'\"\\$`;&|<>()*?[]{}!#^".contains(c),
+            RemoteShell::Cmd | RemoteShell::PowerShell => "\"'$`;&|<>()^%".contains(c),
+        }
+}
+
+pub fn remote_paths(plan: &Plan) -> Vec<String> {
+    match plan.dir {
+        Dir::Send => vec![plan.to.clone()],
+        Dir::Get => sources(plan),
+    }
+}
+
+pub fn remote_ok(plan: &Plan) -> Result<(), String> {
+    if remote_arg(plan.tool, plan.shell, plan.versions) != RemoteArg::Checked {
+        return Ok(());
+    }
+    match remote_paths(plan).into_iter().find(|p| p.chars().any(|c| shell_sign(c, plan.shell))) {
+        Some(p) => Err(format!(
+            "{}:{p}: this {} hands the name to the shell there, which would split or expand it: \
+             rename it, or use OpenSSH 8.7 or rsync 3.2.4 or newer here",
+            plan.host,
+            plan.tool.name()
+        )),
+        None => Ok(()),
+    }
+}
+
+pub fn rsync_here(on_path: bool) -> bool {
+    on_path && !cfg!(windows)
 }
 
 pub fn choose(setting: ToolSetting, local_rsync: bool, shell: RemoteShell, remote_rsync: bool) -> Tool {
@@ -117,7 +202,7 @@ pub fn local(p: &str, home: Option<&Path>) -> PathBuf {
 }
 
 pub const USAGE: &str =
-    "usage: haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep | --replace] [--create]";
+    "usage: haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep | --replace] [--create] [--ask]";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cli {
@@ -129,6 +214,7 @@ pub struct Cli {
     pub keep: bool,
     pub replace: bool,
     pub create: bool,
+    pub ask: bool,
 }
 
 pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
@@ -137,7 +223,7 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
         Some("get") => Dir::Get,
         _ => return Err(USAGE.into()),
     };
-    let (mut words, mut tool, mut keep, mut replace, mut create) = (vec![], None, false, false, false);
+    let (mut words, mut tool, mut keep, mut replace, mut create, mut ask) = (vec![], None, false, false, false, false);
     let mut it = args[1..].iter();
     let mut plain = false;
     while let Some(a) = it.next() {
@@ -147,6 +233,7 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
             "--keep" => keep = true,
             "--replace" => replace = true,
             "--create" => create = true,
+            "--ask" => ask = true,
             "--tool" => {
                 let v = it.next().ok_or("--tool needs auto, rsync or scp")?;
                 tool = Some(ToolSetting::parse(v).ok_or_else(|| format!("--tool {v}: auto, rsync or scp"))?);
@@ -170,7 +257,61 @@ pub fn parse_cli(args: &[String]) -> Result<Cli, String> {
         return Err(format!("{host:?} is not a host name"));
     }
     let to = words.pop().unwrap_or_default();
-    Ok(Cli { dir, host, from: words, to, tool, keep, replace, create })
+    Ok(Cli { dir, host, from: words, to, tool, keep, replace, create, ask })
+}
+
+pub fn cli_words(plan: &Plan, setting: Option<ToolSetting>, decided: &[&str]) -> Vec<String> {
+    let mut w = vec!["transfer".to_string(), plan.dir.verb().into(), "--ask".into()];
+    if let Some(t) = setting {
+        w.extend(["--tool".to_string(), t.name().into()]);
+    }
+    w.extend(decided.iter().map(|d| d.to_string()));
+    w.push("--".into());
+    w.push(plan.host.clone());
+    w.extend(plan.from.iter().cloned());
+    w.push(plan.to.clone());
+    w
+}
+
+const WHO_OR_WHERE: &str = "bBFiIJloOpPS";
+const WITH_VALUE: &str = "BbcDEeFIiJLlmOoPpQRSWw";
+
+pub fn tab_destination(program: &str, args: &[String]) -> Option<String> {
+    let host = crate::hosts::host_of(program, args)?;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let Some(opts) = a.strip_prefix('-').filter(|o| !o.is_empty() && *a != "--") else { break };
+        for (i, c) in opts.char_indices() {
+            if WHO_OR_WHERE.contains(c) {
+                return None;
+            }
+            if WITH_VALUE.contains(c) {
+                if i + c.len_utf8() == opts.len() {
+                    it.next();
+                }
+                break;
+            }
+        }
+    }
+    Some(host)
+}
+
+pub fn devices(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in names.into_iter().filter(|n| crate::hostrun::host_ok(n)) {
+        let short = crate::hosts::short(&n).to_string();
+        match out.iter().position(|o| crate::hosts::short(o).eq_ignore_ascii_case(&short)) {
+            Some(i) if n.contains('@') && !out[i].contains('@') => out[i] = n,
+            Some(_) => {}
+            None => out.push(n),
+        }
+    }
+    out
+}
+
+pub fn shell_of(cfg: &crate::config::Config, host: &str) -> RemoteShell {
+    let name = if cfg.ssh_hosts.contains_key(host) { host } else { crate::hosts::short(host) };
+    cfg.ssh_host(name).shell
 }
 
 pub fn home() -> Option<PathBuf> {
@@ -200,6 +341,17 @@ fn trimmed(p: &str) -> &str {
     }
 }
 
+pub fn local_arg(p: &str) -> String {
+    let b = p.as_bytes();
+    let drive = cfg!(windows) && b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic();
+    let colon = p.find(':').is_some_and(|c| p.find(['/', '\\']).is_none_or(|s| c < s));
+    if colon && !drive && !p.starts_with(['/', '\\']) {
+        format!("./{p}")
+    } else {
+        p.to_string()
+    }
+}
+
 fn into_dir(p: &str) -> String {
     if p.is_empty() || p.ends_with(['/', '\\']) {
         p.to_string()
@@ -213,26 +365,29 @@ pub fn sources(plan: &Plan) -> Vec<String> {
         Names::Keep(k) if plan.tool == Tool::Scp => k,
         _ => &[],
     };
-    plan.from.iter().filter(|f| !kept.contains(&name_of(f))).map(|f| trimmed(f).to_string()).collect()
+    plan.from
+        .iter()
+        .filter(|f| !kept.iter().any(|k| k.trim_end_matches(['/', '\\']) == name_of(f)))
+        .map(|f| trimmed(f).to_string())
+        .collect()
 }
 
 fn rsync_word(a: &str) -> String {
-    let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
+    let plain = !a.is_empty() && !a.chars().any(|c| c.is_whitespace() || matches!(c, '\'' | '"'));
     if plain {
         a.to_string()
-    } else if !a.contains('\'') {
-        format!("'{a}'")
     } else {
-        format!("\"{}\"", a.replace('\\', "\\\\").replace('"', "\\\""))
+        format!("'{}'", a.replace('\'', "''"))
     }
 }
 
 pub fn command(plan: &Plan, config: &[String], batch: bool) -> (String, Vec<String>) {
     let srcs = sources(plan);
-    let remote = |p: &str| format!("{}:{p}", plan.host);
+    let quoted = remote_arg(plan.tool, plan.shell, plan.versions) == RemoteArg::Quoted;
+    let remote = |p: &str| format!("{}:{}", plan.host, if quoted && !p.is_empty() { path_word(p) } else { p.into() });
     let (from, to): (Vec<String>, String) = match plan.dir {
-        Dir::Send => (srcs, remote(&into_dir(&plan.to))),
-        Dir::Get => (srcs.iter().map(|s| remote(s)).collect(), into_dir(&plan.to)),
+        Dir::Send => (srcs.iter().map(|s| local_arg(s)).collect(), remote(&into_dir(&plan.to))),
+        Dir::Get => (srcs.iter().map(|s| remote(s)).collect(), local_arg(&into_dir(&plan.to))),
     };
     let mut args: Vec<String> = vec![];
     match plan.tool {
@@ -250,6 +405,9 @@ pub fn command(plan: &Plan, config: &[String], batch: bool) -> (String, Vec<Stri
         }
         Tool::Scp => {
             args.extend(["-r", "-p"].map(String::from));
+            if scp_needs_sftp_flag(plan.versions) {
+                args.push("-s".into());
+            }
             args.extend(config.iter().cloned());
             if batch {
                 args.push("-oBatchMode=yes".into());
@@ -468,17 +626,29 @@ pub fn next(dest_exists: bool, have: Vec<String>, of: usize, missing: Vec<String
     }
 }
 
+fn shown_name(name: String, folder: bool) -> String {
+    if folder {
+        format!("{name}/")
+    } else {
+        name
+    }
+}
+
 pub fn send_next(answer: &Answer, from: &[String]) -> Next {
-    let names: Vec<String> = from.iter().map(|f| name_of(f)).collect();
+    let names: Vec<String> = from.iter().map(|f| shown_name(name_of(f), Path::new(f).is_dir())).collect();
     let have = answer.have.iter().filter_map(|&i| names.get(i).cloned()).collect();
     next(answer.dir, have, names.len(), vec![])
 }
 
 pub fn get_next(answer: &Answer, from: &[String], dest: &Path) -> Next {
     let missing = (0..from.len()).filter(|i| !answer.have.contains(i)).map(|i| from[i].clone()).collect();
-    let names: Vec<String> = from.iter().map(|f| name_of(f)).collect();
-    let have = names.iter().filter(|n| std::fs::symlink_metadata(dest.join(n)).is_ok()).cloned().collect();
-    next(dest.is_dir(), have, names.len(), missing)
+    let have = from
+        .iter()
+        .map(|f| dest.join(name_of(f)))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok())
+        .map(|p| shown_name(name_of(&p.to_string_lossy()), p.is_dir()))
+        .collect::<Vec<_>>();
+    next(dest.is_dir(), have, from.len(), missing)
 }
 
 pub fn missing_local(from: &[String]) -> Vec<String> {
@@ -494,21 +664,46 @@ pub fn place(plan: &Plan) -> String {
     }
 }
 
-pub fn question(next: &Next, place: &str) -> Option<String> {
+pub const REPLACE_KEYS: &str = "y: replace them · n: keep them, copy the rest · Esc: back";
+pub const CREATE_KEYS: &str = "y: create it · Esc: back";
+
+fn cut(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        let tail: String = s.chars().rev().take(n - 1).collect::<Vec<_>>().into_iter().rev().collect();
+        format!("…{tail}")
+    }
+}
+
+pub fn question(next: &Next, place: &str) -> Option<(String, &'static str)> {
+    let place = cut(place, 40);
     match next {
         Next::Replace { have, of } => {
-            let mut list: Vec<String> = have.iter().take(3).cloned().collect();
+            let mut list: Vec<String> = have.iter().take(3).map(|n| cut(n, 24)).collect();
             if have.len() > 3 {
                 list.push("…".into());
             }
-            Some(format!(
-                "{} of {of} exist in {place} ({}) · y: replace them · n: keep them, copy the rest · Esc: back",
-                have.len(),
-                list.join(", ")
-            ))
+            Some((format!("{} of {of} exist in {place} ({})", have.len(), list.join(", ")), REPLACE_KEYS))
         }
-        Next::Create => Some(format!("{place} does not exist · y: create it · Esc: back")),
+        Next::Create => Some((format!("{place} does not exist"), CREATE_KEYS)),
         _ => None,
+    }
+}
+
+pub fn escape_tail(text: &str) -> usize {
+    let Some(at) = text.rfind('\u{1b}') else { return text.len() };
+    let rest = &text[at + 1..];
+    let done = match rest.chars().next() {
+        None => false,
+        Some('[') => rest[1..].chars().any(|d| ('@'..='~').contains(&d)),
+        Some(']') => rest.contains('\u{7}'),
+        Some(_) => true,
+    };
+    if done || text.len() - at > 256 {
+        text.len()
+    } else {
+        at
     }
 }
 
@@ -611,10 +806,13 @@ pub fn scp_line(l: &str) -> Option<(String, u8, u64, Option<u64>)> {
 #[derive(Clone, Debug)]
 pub struct Reader {
     tool: Tool,
+    raw: String,
     pending: String,
     meter: Meter,
     files_done: u64,
-    current: Option<(String, u64)>,
+    current: Option<(String, u64, u8)>,
+    closed: bool,
+    last_meter: bool,
     tail: Vec<String>,
 }
 
@@ -622,16 +820,33 @@ const TAIL: usize = 20;
 
 impl Reader {
     pub fn new(tool: Tool) -> Reader {
-        Reader { tool, pending: String::new(), meter: Meter::default(), files_done: 0, current: None, tail: vec![] }
+        Reader {
+            tool,
+            raw: String::new(),
+            pending: String::new(),
+            meter: Meter::default(),
+            files_done: 0,
+            current: None,
+            closed: false,
+            last_meter: false,
+            tail: vec![],
+        }
     }
 
     pub fn feed(&mut self, text: &str) -> bool {
-        self.pending.push_str(&strip_escapes(text));
+        self.raw.push_str(text);
+        let at = escape_tail(&self.raw);
+        let whole: String = self.raw.drain(..at).collect();
+        self.pending.push_str(&strip_escapes(&whole));
         let mut changed = false;
         while let Some(at) = self.pending.find(['\r', '\n']) {
             let seg: String = self.pending[..at].to_string();
+            let line_end = self.pending[at..].starts_with('\n');
             self.pending.drain(..=at);
             changed |= self.segment(&seg);
+            if line_end && self.last_meter {
+                self.closed = true;
+            }
         }
         if self.pending.len() > 4096 {
             let seg = std::mem::take(&mut self.pending);
@@ -641,6 +856,8 @@ impl Reader {
     }
 
     pub fn finish(&mut self) -> bool {
+        let raw = std::mem::take(&mut self.raw);
+        self.pending.push_str(&strip_escapes(&raw));
         let seg = std::mem::take(&mut self.pending);
         self.segment(&seg)
     }
@@ -659,16 +876,20 @@ impl Reader {
             }
             Tool::Scp => {
                 if let Some((file, pct, size, rate)) = scp_line(s) {
-                    if let Some((_, n)) = self.current.as_ref().filter(|(f, _)| *f != file) {
+                    let next = |(f, n, p): &(String, u64, u8)| *f != file || size < *n || pct < *p;
+                    if let Some((_, n, _)) = self.current.as_ref().filter(|c| self.closed || next(c)) {
                         self.files_done += n;
                     }
-                    self.current = Some((file.clone(), size));
+                    self.closed = false;
+                    self.last_meter = true;
+                    self.current = Some((file.clone(), size, pct));
                     self.meter =
                         Meter { done: self.files_done + size, pct: Some(pct), rate, file: Some(name_of(&file)) };
                     return true;
                 }
             }
         }
+        self.last_meter = false;
         if self.tail.len() == TAIL {
             self.tail.remove(0);
         }
@@ -747,7 +968,13 @@ mod tests {
             to: "~/runs".into(),
             tool,
             names,
+            shell: RemoteShell::Posix,
+            versions: modern(),
         }
+    }
+
+    fn modern() -> Versions {
+        Versions { openssh: Some((10, 2)), rsync: Some((3, 4, 1)) }
     }
 
     fn cfg() -> Vec<String> {
@@ -809,7 +1036,127 @@ mod tests {
         let mut p2 = plan(Dir::Send, Tool::Rsync, Names::Replace);
         p2.to = String::new();
         assert_eq!(command(&p2, &[], true).1.last().unwrap(), "pauli:", "an empty folder is the home folder");
-        assert_eq!(rsync_word("it's here"), "\"it's here\"");
+        assert_eq!(rsync_word("it's here"), "'it''s here'");
+        assert_eq!(rsync_word("C:\\Users\\O'Neil\\cfg"), "'C:\\Users\\O''Neil\\cfg'");
+        assert_eq!(rsync_word("a\"b"), "'a\"b'");
+        assert_eq!(rsync_word("C:\\cfg"), "C:\\cfg", "rsync's -e takes a backslash as it is");
+    }
+
+    fn rsync_split(cmd: &str) -> Vec<String> {
+        let (mut out, mut cur, mut quote, mut started) = (vec![], String::new(), None::<char>, false);
+        let mut it = cmd.chars().peekable();
+        while let Some(c) = it.next() {
+            match quote {
+                Some(q) if c == q && it.peek() == Some(&q) => {
+                    it.next();
+                    cur.push(q);
+                }
+                Some(q) if c == q => quote = None,
+                Some(_) => cur.push(c),
+                None if c == '\'' || c == '"' => {
+                    quote = Some(c);
+                    started = true;
+                }
+                None if c == ' ' => {
+                    if started {
+                        out.push(std::mem::take(&mut cur));
+                        started = false;
+                    }
+                }
+                None => {
+                    cur.push(c);
+                    started = true;
+                }
+            }
+        }
+        if started {
+            out.push(cur);
+        }
+        out
+    }
+
+    #[test]
+    fn rsync_s_e_words_split_back_to_the_config_path_as_rsync_splits_them() {
+        for path in ["/run dir/ssh_config", "C:\\Users\\O'Neil\\cfg", "a\"b'c\\d", "plain"] {
+            let config = vec!["-F".to_string(), path.to_string()];
+            let (_, a) = command(&plan(Dir::Send, Tool::Rsync, Names::Replace), &config, true);
+            let e = &a[a.iter().position(|x| x == "-e").unwrap() + 1];
+            assert_eq!(rsync_split(e), ["ssh", "-F", path, "-oBatchMode=yes"], "{e}");
+        }
+    }
+
+    #[test]
+    fn a_local_name_with_a_colon_is_not_taken_for_a_host() {
+        assert_eq!(local_arg("notes:v2.txt"), "./notes:v2.txt");
+        assert_eq!(local_arg("/data/a:b"), "/data/a:b");
+        assert_eq!(local_arg("dir/a:b"), "dir/a:b");
+        assert_eq!(local_arg("plain.txt"), "plain.txt");
+        assert_eq!(local_arg("C:\\x\\y.txt"), if cfg!(windows) { "C:\\x\\y.txt" } else { "./C:\\x\\y.txt" });
+        let mut p = plan(Dir::Send, Tool::Rsync, Names::Replace);
+        p.from = vec!["notes:v2.txt".into()];
+        assert_eq!(command(&p, &[], true).1[5..], ["--", "./notes:v2.txt", "pauli:~/runs/"]);
+        let mut g = plan(Dir::Get, Tool::Scp, Names::Replace);
+        g.to = "in:box".into();
+        assert_eq!(command(&g, &[], true).1.last().unwrap(), "./in:box/");
+    }
+
+    #[test]
+    fn this_machine_s_rsync_is_used_only_off_windows() {
+        assert_eq!(rsync_here(true), !cfg!(windows), "Windows paths start with a drive letter rsync reads as a host");
+        assert!(!rsync_here(false));
+    }
+
+    #[test]
+    fn versions_are_read_from_the_tools_own_words() {
+        assert_eq!(openssh_version("OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026"), Some((10, 2)));
+        assert_eq!(openssh_version("OpenSSH_8.9p1 Ubuntu-3ubuntu0.10, OpenSSL 3.0.2 15 Mar 2022"), Some((8, 9)));
+        assert_eq!(openssh_version("OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2"), Some((8, 1)));
+        assert_eq!(openssh_version("Dropbear v2022.83"), None);
+        assert_eq!(rsync_version("rsync  version 3.5.2  protocol version 33\nCopyright"), Some((3, 5, 2)));
+        assert_eq!(rsync_version("rsync  version v3.2.3  protocol version 31"), Some((3, 2, 3)));
+        assert_eq!(rsync_version("openrsync: protocol version 29"), None);
+    }
+
+    #[test]
+    fn remote_names_are_quoted_for_old_tools_and_refused_where_that_cannot_work() {
+        let v = |o: Option<(u32, u32)>, r: Option<(u32, u32, u32)>| Versions { openssh: o, rsync: r };
+        use RemoteShell::*;
+        assert_eq!(remote_arg(Tool::Rsync, Posix, v(None, Some((3, 2, 4)))), RemoteArg::Plain);
+        assert_eq!(remote_arg(Tool::Rsync, Posix, v(None, Some((3, 2, 3)))), RemoteArg::Quoted);
+        assert_eq!(remote_arg(Tool::Rsync, Posix, v(None, None)), RemoteArg::Checked);
+        assert_eq!(remote_arg(Tool::Scp, Cmd, v(Some((9, 0)), None)), RemoteArg::Plain);
+        assert_eq!(remote_arg(Tool::Scp, Posix, v(Some((8, 7)), None)), RemoteArg::Plain);
+        assert_eq!(remote_arg(Tool::Scp, Posix, v(Some((8, 6)), None)), RemoteArg::Quoted);
+        assert_eq!(remote_arg(Tool::Scp, Cmd, v(Some((8, 1)), None)), RemoteArg::Checked);
+        assert_eq!(remote_arg(Tool::Scp, Posix, v(None, None)), RemoteArg::Checked);
+        assert!(scp_needs_sftp_flag(v(Some((8, 9)), None)));
+        assert!(!scp_needs_sftp_flag(v(Some((9, 0)), None)) && !scp_needs_sftp_flag(v(Some((8, 6)), None)));
+
+        let mut p = plan(Dir::Send, Tool::Scp, Names::Replace);
+        p.to = "~/my runs".into();
+        assert_eq!(command(&p, &[], true).1.last().unwrap(), "pauli:~/my runs/", "OpenSSH 9 copies over SFTP");
+        p.versions = v(Some((8, 9)), None);
+        let a = command(&p, &[], true).1;
+        assert_eq!((a[2].as_str(), a.last().unwrap().as_str()), ("-s", "pauli:~/my runs/"), "8.9 is asked for SFTP");
+        p.versions = v(Some((8, 1)), None);
+        assert_eq!(command(&p, &[], true).1.last().unwrap(), "pauli:\"$HOME\"/'my runs/'");
+        assert!(remote_ok(&p).is_ok());
+        p.shell = Cmd;
+        p.to = "C:/Users/Kim Donghwan/in".into();
+        let e = remote_ok(&p).unwrap_err();
+        assert!(e.starts_with("pauli:C:/Users/Kim Donghwan/in: this scp hands the name to the shell there"), "{e}");
+        p.to = "C:\\Users\\kim\\in".into();
+        assert!(remote_ok(&p).is_ok(), "a backslash is a plain sign on a Windows host");
+        let mut g = plan(Dir::Get, Tool::Rsync, Names::Replace);
+        g.from = vec!["~/a b.txt".into(), "/x/$(id)".into()];
+        g.versions = v(None, Some((3, 1, 3)));
+        assert_eq!(command(&g, &[], true).1[6..8], ["pauli:\"$HOME\"/'a b.txt'", "pauli:'/x/$(id)'"]);
+        g.versions = v(None, None);
+        assert!(remote_ok(&g).unwrap_err().starts_with("pauli:~/a b.txt: this rsync"));
+        g.to = String::new();
+        g.dir = Dir::Send;
+        g.versions = v(None, Some((3, 1, 3)));
+        assert_eq!(command(&g, &[], true).1.last().unwrap(), "pauli:", "the home folder stays empty");
     }
 
     #[test]
@@ -834,6 +1181,7 @@ mod tests {
                                 "--ignore-existing",
                                 "-r",
                                 "-p",
+                                "-s",
                                 "-F",
                                 "-oBatchMode=yes",
                             ];
@@ -972,17 +1320,16 @@ mod tests {
     fn questions_name_the_place_and_the_keys() {
         let p = plan(Dir::Send, Tool::Rsync, Names::Replace);
         let q = question(
-            &Next::Replace { have: vec!["run-12".into(), "a.txt".into(), "b".into(), "c".into()], of: 5 },
+            &Next::Replace { have: vec!["run-12/".into(), "a.txt".into(), "b".into(), "c".into()], of: 5 },
             &place(&p),
         );
-        assert_eq!(
-            q.as_deref(),
-            Some("4 of 5 exist in pauli:~/runs (run-12, a.txt, b, …) · y: replace them · n: keep them, copy the rest · Esc: back")
-        );
-        assert_eq!(
-            question(&Next::Create, "pauli:~/runs").as_deref(),
-            Some("pauli:~/runs does not exist · y: create it · Esc: back")
-        );
+        assert_eq!(q, Some(("4 of 5 exist in pauli:~/runs (run-12/, a.txt, b, …)".into(), REPLACE_KEYS)));
+        assert_eq!(question(&Next::Create, "pauli:~/runs"), Some(("pauli:~/runs does not exist".into(), CREATE_KEYS)));
+        let long = format!("{}.dat", "x".repeat(60));
+        let (q, _) =
+            question(&Next::Replace { have: vec![long], of: 1 }, &format!("pauli:/{}", "d/".repeat(40))).unwrap();
+        assert!(q.chars().count() < 90, "long names and places are cut from the left: {q}");
+        assert!(q.contains("(…xxxxxxx") && q.contains(".dat)"), "{q}");
         assert_eq!(question(&Next::Start, "x"), None);
         let mut g = plan(Dir::Get, Tool::Scp, Names::Replace);
         g.to = "/home/kim/in/".into();
@@ -1037,6 +1384,46 @@ mod tests {
     }
 
     #[test]
+    fn files_of_the_same_name_one_after_the_other_are_all_counted() {
+        let mut r = Reader::new(Tool::Scp);
+        r.feed("OUTCAR   50%  500KB 500.0KB/s   00:01 ETA\rOUTCAR  100% 1000KB   1.0MB/s   00:01    \r\n");
+        r.feed("OUTCAR   10%  100KB 100.0KB/s   00:09 ETA\r");
+        assert_eq!(r.meter().done, 1100 * 1024, "a line after the end of a file starts the next file");
+        r.feed("OUTCAR  100% 1000KB   1.0MB/s   00:01    \r\nOUTCAR  100%   20KB   1.0MB/s   00:00    \r\n");
+        assert_eq!(r.meter().done, 2020 * 1024);
+        let mut c = Reader::new(Tool::Scp);
+        c.feed("\u{1b}[1;1HOUTCAR   90%  900KB  1.0MB/s   00:01 ETA\u{1b}[K");
+        c.feed("\u{1b}[1;1HOUTCAR    5%   50KB  1.0MB/s   00:01 ETA\u{1b}[K");
+        assert_eq!(c.meter().done, 950 * 1024, "without line ends, a smaller amount is the next file");
+        let mut k = Reader::new(Tool::Scp);
+        k.feed("Warning: Permanently added 'x' to the list of known hosts.\r\n");
+        k.feed("a  50%  5KB  1.0KB/s  00:05 ETA\r");
+        k.feed("note\r\na  60%  6KB  1.0KB/s  00:04 ETA\r");
+        assert_eq!(k.meter().done, 6 * 1024, "a line between two meters of one file does not end it");
+    }
+
+    #[test]
+    fn an_escape_split_between_two_reads_is_held_until_it_ends() {
+        let mut r = Reader::new(Tool::Scp);
+        r.feed("\u{1b}[1;1");
+        r.feed("Hx.bin   7%  70MB  7.0MB/s   01:30 ETA\u{1b}]0;sc");
+        r.feed("p\u{7}\r");
+        assert_eq!(r.meter().file.as_deref(), Some("x.bin"));
+        assert!(r.tail().is_empty(), "{:?}", r.tail());
+        assert_eq!(escape_tail("ab\u{1b}"), 2);
+        assert_eq!(escape_tail("ab\u{1b}[3"), 2);
+        assert_eq!(escape_tail("ab\u{1b}[3m"), 6);
+        assert_eq!(escape_tail("ab\u{1b}]0;t\u{7}"), 8);
+        assert_eq!(escape_tail("ab\u{1b}]0;t\u{1b}"), 7, "the ST's ESC is held");
+        assert_eq!(escape_tail("abc"), 3);
+        let long = format!("\u{1b}]0;{}", "t".repeat(300));
+        assert_eq!(escape_tail(&long), long.len(), "an escape that never ends is not held for ever");
+        let mut f = Reader::new(Tool::Rsync);
+        f.feed("1,000  10%  1.00MB/s  0:00:01\u{1b}[");
+        assert!(f.finish(), "finish reads what was held");
+    }
+
+    #[test]
     fn the_failure_line_names_ssh_s_reason_or_the_tool_s_last_line() {
         let t = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(
@@ -1071,8 +1458,10 @@ mod tests {
                 keep: true,
                 replace: false,
                 create: false,
+                ask: false,
             }
         );
+        assert!(parse_cli(&a("get dirac /x /in --ask")).unwrap().ask);
         let g = parse_cli(&a("get dirac /x /in --replace --create --tool=scp")).unwrap();
         assert_eq!(
             (g.dir, g.from.clone(), g.to.as_str(), g.tool, g.replace, g.create),
@@ -1085,6 +1474,58 @@ mod tests {
         assert!(parse_cli(&a("send pauli /a /b --tool ftp")).is_err());
         assert!(parse_cli(&a("send pauli /a /b --delete")).unwrap_err().starts_with("unknown option --delete"));
         assert!(parse_cli(&a("send -oProxyCommand=x /a /b")).is_err());
+    }
+
+    #[test]
+    fn try_in_a_tab_runs_the_command_line_word_that_checks_again_and_asks() {
+        let mut p = plan(Dir::Get, Tool::Rsync, Names::Replace);
+        p.from = vec!["-odd".into(), "~/a b".into()];
+        p.to = "/home/kim/in".into();
+        let w = cli_words(&p, Some(ToolSetting::Rsync), &["--replace"]);
+        assert_eq!(
+            w,
+            [
+                "transfer",
+                "get",
+                "--ask",
+                "--tool",
+                "rsync",
+                "--replace",
+                "--",
+                "pauli",
+                "-odd",
+                "~/a b",
+                "/home/kim/in"
+            ]
+        );
+        let c = parse_cli(&w[1..]).unwrap();
+        assert_eq!(
+            (c.dir, c.host.as_str(), c.from.clone(), c.to.as_str()),
+            (Dir::Get, "pauli", p.from.clone(), "/home/kim/in")
+        );
+        assert!(c.ask && c.replace && !c.keep && c.tool == Some(ToolSetting::Rsync));
+        let w = cli_words(&p, None, &[]);
+        assert_eq!(w[..4], ["transfer", "get", "--ask", "--"]);
+    }
+
+    #[test]
+    fn the_device_list_keeps_who_logs_in_and_counts_a_device_once() {
+        let v = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(tab_destination("ssh", &v(&["root@box"])).as_deref(), Some("root@box"));
+        assert_eq!(
+            tab_destination("/usr/bin/ssh", &v(&["-t", "-L", "8080:x:80", "kim@box", "ls"])).as_deref(),
+            Some("kim@box")
+        );
+        assert_eq!(tab_destination("ssh", &v(&["-p", "2222", "box"])), None, "a port of its own: not this device");
+        assert_eq!(tab_destination("ssh", &v(&["-l", "alice", "box"])), None);
+        assert_eq!(tab_destination("ssh", &v(&["-oUser=alice", "box"])), None);
+        assert_eq!(tab_destination("ssh", &v(&["-Jjump", "box"])), None);
+        assert_eq!(tab_destination("ssh", &v(&["-A", "--", "box"])).as_deref(), Some("box"));
+        assert_eq!(tab_destination("zsh", &v(&[])), None);
+        assert_eq!(
+            devices(v(&["pauli", "dirac", "kim@pauli", "Dirac", "root@pauli", "box", "-oProxyCommand=x", "a b"])),
+            ["kim@pauli", "dirac", "box"]
+        );
     }
 
     #[test]

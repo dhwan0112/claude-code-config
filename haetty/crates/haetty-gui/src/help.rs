@@ -140,13 +140,17 @@ pub const SUBS: &[Sub] = &[
     },
     Sub {
         name: "transfer",
-        usage: "haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep | --replace] [--create]",
-        about: "moves files and folders to (send) or from (get) HOST with the system's rsync or scp, as the window's transfer form does: one `ssh -oBatchMode=yes HOST` first checks whether TO is a folder, which of the names exist there and whether rsync is on the host's PATH; existing names are never replaced without --replace or --keep (it prints them and exits 3), a missing TO is created only with --create (exit 3 otherwise); then rsync (`-a --info=progress2`, both ends have it and `ssh-host.HOST.shell` is posix) or scp (`-r -p`) runs with BatchMode, under a terminal of its own, printing a progress line up to four times a second and the result; no option that deletes is ever passed; exit 0 when done, 1 when failed, 143 when ended by SIGTERM or SIGINT (the tool is ended first)",
+        usage: "haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep | --replace] [--create] [--ask]",
+        about: "moves files and folders to (send) or from (get) HOST with the system's rsync or scp, as the window's transfer form does: one `ssh -oBatchMode=yes HOST` first checks whether TO is a folder, which of the names exist there and whether rsync is on the host's PATH; existing names are never replaced without --replace or --keep (it prints them and exits 3), a missing TO is created only with --create (exit 3 otherwise); then rsync (`-a --info=progress2`, both ends have it and `ssh-host.HOST.shell` is posix) or scp (`-r -p`) runs with BatchMode, under a terminal of its own, printing a progress line up to four times a second and the result; no option that deletes is ever passed; a remote name with a space or a shell sign is quoted for an rsync older than 3.2.4 or an scp older than OpenSSH 8.7 (scp 8.7 to 8.9 gets `-s`), and refused where that cannot work; exit 0 when done, 1 when failed, 143 when ended by SIGTERM or SIGINT, also during the check (the tool is ended first)",
         options: &[
             ("--tool", "auto (default: the transfer-tool setting), rsync or scp"),
             ("--keep", "keep the names that exist; copy the rest (rsync --ignore-existing; scp leaves those names out)"),
             ("--replace", "replace the files whose names exist (folders are merged; nothing is removed)"),
             ("--create", "create TO when it does not exist (mkdir -p)"),
+            (
+                "--ask",
+                "for a terminal (the window's `t: try in a tab`): ssh runs without BatchMode, so it may ask for a password or a host key; existing names and a missing TO are asked about on the terminal; the tool runs on the terminal with its own meter",
+            ),
         ],
     },
     Sub {

@@ -1112,10 +1112,11 @@ never writes it, never handles a key, password or passphrase, never turns on age
   `ssh-host.NAME.shell` is `posix`, setting `transfer-tool`) or `scp` (`-r -p`) runs in the background under a
   terminal of haetty's own, at most `transfer-parallel` (default 2) at once, with no option that deletes. `x`
   cancels one, Esc closes the form while transfers go on; a failed one (a password, an OTP or a new host key that
-  BatchMode refuses) offers `t`, which runs the same command in a plain tab where ssh can ask you. Files dropped on
+  BatchMode refuses) offers `t`, which runs `haetty transfer … --ask` for it in a plain tab, where ssh can ask you and
+  the names that exist are asked about again. Files dropped on
   the window (Windows, X11) open the send form with them filled in; Wayland has no drops in winit 0.30, so the form
   and the palette are the way there. `haetty transfer send|get HOST FROM... TO [--tool auto|rsync|scp] [--keep |
-  --replace] [--create]` does the same from a command line.
+  --replace] [--create] [--ask]` does the same from a command line.
 - **Per host** (config file only): `ssh-host.NAME.dir = ~/work` (the remote folder a connection opens in),
   `ssh-host.NAME.command = claude --model sonnet` (what `c` runs; default `claude`).
 - **The remote daemon** (from 0.8.0, being built: stages R0–R2): `ssh HOST haetty bridge` carries haetty's daemon

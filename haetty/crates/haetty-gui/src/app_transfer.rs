@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use super::{TabSpec, UserEvent, Win};
-use crate::config::RemoteShell;
 use crate::keymap::Chord;
-use crate::transfer::{self, Dir, Names, Next, Plan, Tool};
+use crate::transfer::{self, Dir, Names, Next, Plan, Tool, ToolSetting};
 use crate::transferrun::{self, End, Event, Job};
 use crate::transferstore::{self, Recent};
 use crate::transferview::{Key, Row, State, TransferView, SHOWN_AFTER};
@@ -14,9 +14,9 @@ const GATHER: Duration = Duration::from_millis(300);
 
 struct Pending {
     plan: Plan,
-    shell: RemoteShell,
     next: Next,
-    check_failed: bool,
+    checked: bool,
+    decided: Vec<&'static str>,
 }
 
 #[derive(Default)]
@@ -44,20 +44,26 @@ impl Transfers {
 
 impl Win {
     fn transfer_hosts(&self) -> Vec<String> {
-        let mut hosts: Vec<String> = self.cfg.ssh_hosts.keys().cloned().collect();
-        for t in &self.tabs {
-            if let Some(h) = t.host_label() {
-                if !hosts.iter().any(|x| x.eq_ignore_ascii_case(&h)) {
-                    hosts.push(h);
-                }
-            }
-        }
-        hosts
+        let config = crate::hosts::config_path().map(|p| crate::hosts::config_hosts(&p)).unwrap_or_default();
+        let tabs = self.tabs.iter().filter_map(|t| match &t.remote {
+            Some(r) => Some(r.host.clone()),
+            None => transfer::tab_destination(&t.spec.program, &t.spec.args),
+        });
+        transfer::devices(config.into_iter().chain(self.cfg.ssh_hosts.keys().cloned()).chain(tabs))
+    }
+
+    fn transfer_visible(&self) -> bool {
+        self.transfers.view.is_some()
+    }
+
+    fn transfer_area(&self) -> usize {
+        self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize
     }
 
     fn transfer_tool_word(&self, host: &str) -> String {
-        let shell = self.cfg.ssh_host(host).shell;
-        match transfer::known_before_check(self.cfg.transfer_tool, crate::hosts::on_path("rsync"), shell) {
+        let shell = transfer::shell_of(&self.cfg, host);
+        let here = transfer::rsync_here(crate::hosts::on_path("rsync"));
+        match transfer::known_before_check(self.cfg.transfer_tool, here, shell) {
             Some(t) => t.name().into(),
             None => "rsync or scp".into(),
         }
@@ -84,7 +90,7 @@ impl Win {
         v.question = self.transfer_question();
     }
 
-    fn transfer_question(&self) -> Option<String> {
+    fn transfer_question(&self) -> Option<(String, &'static str)> {
         let id = *self.transfers.asking.first()?;
         let p = self.transfers.plans.get(&id)?;
         transfer::question(&p.next, &transfer::place(&p.plan))
@@ -131,20 +137,43 @@ impl Win {
     }
 
     pub(super) fn transfer_text(&mut self, text: &str) -> bool {
-        let Some(v) = self.transfers.view.as_mut().filter(|v| v.typing()) else { return false };
-        v.type_text(text);
-        self.full = true;
-        self.recompose();
+        let area = self.transfer_area();
+        let Some(v) = self.transfers.view.as_mut() else { return false };
+        if v.typing() {
+            v.type_text(text);
+            self.full = true;
+            self.recompose();
+            return true;
+        }
+        let key = v.key("", Some(text), area);
+        self.transfer_do(key);
+        self.transfer_refresh();
+        true
+    }
+
+    pub(super) fn transfer_paste(&mut self, text: &str) -> bool {
+        let Some(v) = self.transfers.view.as_mut() else { return false };
+        if v.type_text(text) {
+            self.full = true;
+            self.recompose();
+        }
         true
     }
 
     pub(super) fn transfer_key(&mut self, chord: &Chord, text: Option<&str>) -> bool {
-        let area = self.grid.rows.saturating_sub(self.top() + self.status_rows()) as usize;
+        let area = self.transfer_area();
         let Some(v) = self.transfers.view.as_mut() else { return false };
         v.note = None;
         let key = if chord.ctrl || chord.alt || chord.sup { "" } else { chord.key.as_str() };
         let text = text.filter(|_| !chord.ctrl && !chord.alt && !chord.sup);
-        match v.key(key, text, area) {
+        let key = v.key(key, text, area);
+        self.transfer_do(key);
+        self.transfer_refresh();
+        true
+    }
+
+    fn transfer_do(&mut self, key: Key) {
+        match key {
             Key::Stay => {}
             Key::Close => self.transfers.view = None,
             Key::Host(h) => {
@@ -173,8 +202,6 @@ impl Win {
             Key::Cancel(id) => self.transfer_cancel(id),
             Key::Try(id) => self.transfer_try(id),
         }
-        self.transfer_refresh();
-        true
     }
 
     fn transfer_note(&mut self, text: String) {
@@ -207,7 +234,7 @@ impl Win {
                 return self.transfer_note(format!("not here: {}", missing.join(", ")));
             }
         }
-        let shell = self.cfg.ssh_host(&host).shell;
+        let shell = transfer::shell_of(&self.cfg, &host);
         let names: Vec<String> = from.iter().map(|f| transfer::name_of(f)).collect();
         let base = match dir {
             Dir::Send => Some(dest.clone()),
@@ -219,11 +246,20 @@ impl Win {
         }
         let id = self.transfers.next;
         self.transfers.next += 1;
-        let tool = transfer::known_before_check(self.cfg.transfer_tool, crate::hosts::on_path("rsync"), shell);
-        let plan =
-            Plan { dir, host: host.clone(), from, to: dest, tool: tool.unwrap_or(Tool::Scp), names: Names::Replace };
+        let here = transfer::rsync_here(crate::hosts::on_path("rsync"));
+        let tool = transfer::known_before_check(self.cfg.transfer_tool, here, shell);
+        let plan = Plan {
+            dir,
+            host: host.clone(),
+            from,
+            to: dest,
+            tool: tool.unwrap_or(Tool::Scp),
+            names: Names::Replace,
+            shell,
+            versions: transfer::Versions::default(),
+        };
         self.transfers.rows.push(Row::new(id, dir, &host, &from_text, &to));
-        self.transfers.plans.insert(id, Pending { plan, shell, next: Next::Start, check_failed: false });
+        self.transfers.plans.insert(id, Pending { plan, next: Next::Start, checked: false, decided: vec![] });
         let recent = self.transfers.recent();
         let (locals, remotes): (Vec<String>, Vec<String>) = match dir {
             Dir::Send => (words.iter().filter_map(|w| transfer::parent_text(w)).collect(), vec![to.clone()]),
@@ -248,38 +284,40 @@ impl Win {
         log::info!("transfers: {} {}: the check started", dir.verb(), crate::hosts::short(&host));
         let proxy = self.proxy.clone();
         let spawned = std::thread::Builder::new().name("haetty-transfer-check".into()).spawn(move || {
-            let r = transferrun::check(&host, shell, base.as_deref(), &paths);
+            let r = transferrun::check(&host, shell, base.as_deref(), &paths, true, &AtomicBool::new(false));
             let _ = proxy.send_event(UserEvent::Transfer(Event::Checked(id, r)));
         });
         if let Err(e) = spawned {
-            self.transfer_ended(id, End::Failed(e.to_string()));
+            self.transfer_fail(id, e.to_string(), false);
         }
     }
 
     fn transfer_answer(&mut self, yes: bool) {
         let Some(id) = self.transfers.asking.first().copied() else { return };
-        let Some(p) = self.transfers.plans.get(&id) else { return };
+        let Some(p) = self.transfers.plans.get_mut(&id) else { return };
         match (&p.next, yes) {
             (Next::Create, true) => {
+                p.decided.push("--create");
                 self.transfers.asking.remove(0);
-                let (host, shell, dir, dest) = (p.plan.host.clone(), p.shell, p.plan.dir, p.plan.to.clone());
+                let (host, shell, dir, dest) = (p.plan.host.clone(), p.plan.shell, p.plan.dir, p.plan.to.clone());
                 if let Some(r) = self.transfers.row(id) {
                     r.state = State::Creating;
                 }
                 let proxy = self.proxy.clone();
                 let spawned = std::thread::Builder::new().name("haetty-transfer-mkdir".into()).spawn(move || {
                     let r = match dir {
-                        Dir::Send => transferrun::create(&host, shell, &dest),
+                        Dir::Send => transferrun::create(&host, shell, &dest, true, &AtomicBool::new(false)),
                         Dir::Get => std::fs::create_dir_all(&dest).map_err(|e| format!("{dest}: {e}")),
                     };
                     let _ = proxy.send_event(UserEvent::Transfer(Event::Created(id, r)));
                 });
                 if let Err(e) = spawned {
-                    self.transfer_ended(id, End::Failed(e.to_string()));
+                    self.transfer_fail(id, e.to_string(), false);
                 }
             }
             (Next::Replace { have, .. }, _) => {
                 let names = if yes { Names::Replace } else { Names::Keep(have.clone()) };
+                p.decided.push(if yes { "--replace" } else { "--keep" });
                 self.transfers.asking.remove(0);
                 self.transfer_queue(id, names);
             }
@@ -291,15 +329,20 @@ impl Win {
         let Some(p) = self.transfers.plans.get_mut(&id) else { return };
         p.plan.names = names;
         let plan = p.plan.clone();
+        if let Err(e) = transfer::remote_ok(&plan) {
+            return self.transfer_fail(id, e, false);
+        }
         let sources = transfer::sources(&plan);
-        let total = match plan.dir {
-            Dir::Send => Some(sources.iter().map(|f| transfer::local_size(std::path::Path::new(f))).sum()),
-            Dir::Get => None,
-        };
         let empty = sources.is_empty();
+        if plan.dir == Dir::Send && !empty && (matches!(plan.names, Names::Replace) || plan.tool == Tool::Scp) {
+            let proxy = self.proxy.clone();
+            let _ = std::thread::Builder::new().name("haetty-transfer-size".into()).spawn(move || {
+                let n = sources.iter().map(|f| transfer::local_size(std::path::Path::new(f))).sum();
+                let _ = proxy.send_event(UserEvent::Transfer(Event::Sized(id, n)));
+            });
+        }
         if let Some(r) = self.transfers.row(id) {
             r.tool = Some(plan.tool);
-            r.total = total.filter(|_| matches!(plan.names, Names::Replace) || plan.tool == Tool::Scp);
             if empty {
                 r.state = State::Done;
                 r.total = Some(0);
@@ -331,7 +374,7 @@ impl Win {
                         r.started = Some(Instant::now());
                     }
                 }
-                Err(e) => self.transfer_ended(id, End::Failed(e.to_string())),
+                Err(e) => self.transfer_fail(id, e.to_string(), true),
             }
         }
     }
@@ -346,22 +389,19 @@ impl Win {
     }
 
     fn transfer_try(&mut self, id: u64) {
+        if !self.transfers.rows.iter().any(|r| r.id == id && r.can_retry()) {
+            return;
+        }
         let Some(p) = self.transfers.plans.get(&id) else { return };
-        let (program, args) = if p.check_failed {
-            let base = (p.plan.dir == Dir::Send).then(|| p.plan.to.clone());
-            let paths: Vec<String> = match p.plan.dir {
-                Dir::Send => p.plan.from.iter().map(|f| transfer::name_of(f)).collect(),
-                Dir::Get => p.plan.from.clone(),
-            };
-            let Ok(check) = transfer::check_command(p.shell, base.as_deref(), &paths) else { return };
-            let mut a = crate::hosts::config_args();
-            a.extend(["-T".to_string(), "--".into(), p.plan.host.clone(), check]);
-            ("ssh".to_string(), a)
-        } else {
-            transfer::command(&p.plan, &crate::hosts::config_args(), false)
-        };
-        let line = transfer::line(&program, &args);
-        let spec = TabSpec { program, args, name: Some(line), custom: true, plain: true, ..TabSpec::default() };
+        let setting = p.checked.then_some(match p.plan.tool {
+            Tool::Rsync => ToolSetting::Rsync,
+            Tool::Scp => ToolSetting::Scp,
+        });
+        let args = transfer::cli_words(&p.plan, setting, &p.decided);
+        let name = format!("haetty transfer {} {}", p.plan.dir.verb(), crate::hosts::short(&p.plan.host));
+        let program =
+            std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|_| "haetty".into());
+        let spec = TabSpec { program, args, name: Some(name), custom: true, plain: true, ..TabSpec::default() };
         match self.open_spec(spec) {
             Ok(()) => {
                 log::info!("transfers: tried again in a new tab");
@@ -369,6 +409,13 @@ impl Win {
             }
             Err(e) => self.transfer_note(format!("not run: {e}")),
         }
+    }
+
+    fn transfer_fail(&mut self, id: u64, why: String, retry: bool) {
+        if let Some(r) = self.transfers.row(id) {
+            r.retry = retry;
+        }
+        self.transfer_ended(id, End::Failed(why));
     }
 
     fn transfer_ended(&mut self, id: u64, end: End) {
@@ -387,8 +434,15 @@ impl Win {
             };
             r.ended = Some(Instant::now());
             let (verb, host) = (r.dir.verb(), r.host.clone());
+            let shown = match &r.state {
+                State::Failed(why) => format!("{verb} failed: {why} · Transfers in the palette"),
+                _ => r.right(Instant::now()),
+            };
             let word = self.transfer_word(&host).unwrap_or_default();
             log::info!("transfers: {verb} {} ended: {word}", crate::hosts::short(&host));
+            if !self.transfer_visible() && !self.shutting_down {
+                self.show_hint(format!("{}: {shown}", crate::hosts::short(&host)));
+            }
         }
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new().name("haetty-transfer-shown".into()).spawn(move || {
@@ -401,27 +455,56 @@ impl Win {
     pub(super) fn transfer_event(&mut self, ev: Event) {
         match ev {
             Event::Checked(id, r) => self.transfer_checked(id, r),
-            Event::Created(id, Ok(())) => {
+            Event::Created(id, r) => {
                 if self.transfers.row(id).is_some_and(|r| r.state == State::Creating) {
-                    self.transfer_queue(id, Names::Replace);
+                    match r {
+                        Ok(()) => self.transfer_queue(id, Names::Replace),
+                        Err(e) => self.transfer_fail(id, e, true),
+                    }
                 }
             }
-            Event::Created(id, Err(e)) => self.transfer_ended(id, End::Failed(e)),
+            Event::Sized(id, n) => {
+                if let Some(r) = self.transfers.row(id).filter(|r| r.active()) {
+                    r.total = Some(n);
+                }
+                if !self.transfer_visible() {
+                    return;
+                }
+            }
             Event::Progress(id, m) => {
                 if let Some(r) = self.transfers.row(id) {
                     r.meter = m;
                 }
+                if !self.transfer_visible() {
+                    return;
+                }
             }
+            Event::Ended(id, End::Failed(why)) => self.transfer_fail(id, why, true),
             Event::Ended(id, end) => self.transfer_ended(id, end),
             Event::Settled(gen) => {
                 if gen == self.transfers.drop_gen && !self.transfers.dropped.is_empty() {
                     let paths = std::mem::take(&mut self.transfers.dropped);
-                    self.transfer_open(None, true, paths);
+                    self.transfer_drop(paths);
                 }
             }
-            Event::Expired => {}
+            Event::Expired => {
+                if !self.transfer_visible() {
+                    return;
+                }
+            }
         }
         self.transfer_refresh();
+    }
+
+    fn transfer_drop(&mut self, paths: Vec<PathBuf>) {
+        let Some(v) = self.transfers.view.as_mut().filter(|v| v.form && v.dir == Dir::Send) else {
+            return self.transfer_open(None, true, paths);
+        };
+        let words: Vec<String> = paths.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+        let added = transfer::join_words(&words);
+        v.from = if v.from.trim().is_empty() { added } else { format!("{} {added}", v.from.trim_end()) };
+        v.note = Some(format!("{} dropped: added to from", words.len()));
+        log::info!("transfers: {} dropped path(s) added to the open send form", words.len());
     }
 
     fn transfer_checked(&mut self, id: u64, r: Result<transfer::Answer, String>) {
@@ -430,17 +513,14 @@ impl Win {
         }
         let answer = match r {
             Ok(a) => a,
-            Err(e) => {
-                if let Some(p) = self.transfers.plans.get_mut(&id) {
-                    p.check_failed = true;
-                }
-                return self.transfer_ended(id, End::Failed(e));
-            }
+            Err(e) => return self.transfer_fail(id, e, true),
         };
-        let local_rsync = crate::hosts::on_path("rsync");
+        let local_rsync = transfer::rsync_here(crate::hosts::on_path("rsync"));
         let setting = self.cfg.transfer_tool;
         let Some(p) = self.transfers.plans.get_mut(&id) else { return };
-        p.plan.tool = transfer::choose(setting, local_rsync, p.shell, answer.rsync);
+        p.plan.tool = transfer::choose(setting, local_rsync, p.plan.shell, answer.rsync);
+        p.plan.versions = transferrun::versions();
+        p.checked = true;
         p.next = match p.plan.dir {
             Dir::Send => transfer::send_next(&answer, &p.plan.from),
             Dir::Get => transfer::get_next(&answer, &p.plan.from, std::path::Path::new(&p.plan.to)),
@@ -454,7 +534,7 @@ impl Win {
         }
         match next {
             Next::Start => self.transfer_queue(id, Names::Replace),
-            Next::Missing(m) => self.transfer_ended(id, End::Failed(format!("not on {host}: {}", m.join(", ")))),
+            Next::Missing(m) => self.transfer_fail(id, format!("not on {host}: {}", m.join(", ")), false),
             Next::Create | Next::Replace { .. } => {
                 if let Some(r) = self.transfers.row(id) {
                     r.state = State::Asking;
