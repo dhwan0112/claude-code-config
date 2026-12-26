@@ -230,7 +230,7 @@ impl HostView {
             }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
             Row::Keys if self.tailnet.is_some() => (
-                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · *: pin · /: filter · Esc"
+                "Enter: connect · c: connect and run claude · f: forward a port · *: pin · p: ping · u: up/down · x: exit node · /: filter · Esc"
                     .into(),
                 true,
                 false,
@@ -564,6 +564,17 @@ mod tests {
         v.key("/", Some("/"), 20);
         assert_eq!(v.key("*", Some("*"), 20), Key::Stay, "typing a filter takes the star as text");
         assert_eq!(v.filter, "*");
+        let shown = |v: &HostView, w: usize| fit(&v.lines(w - 4)[1].0, w - 4);
+        assert!(shown(&view(), 100).contains("*: pin"), "{}", shown(&view(), 100));
+        let mut ts = view();
+        ts.set_tailnet(Some(crate::tailnet::Tailnet::default()));
+        assert!(shown(&ts, 100).contains("u: up/down"), "the tailnet keys line: {}", shown(&ts, 100));
+        assert!(shown(&ts, 100).contains("*: pin"), "{}", shown(&ts, 100));
+        assert_eq!(
+            shown(&ts, 60),
+            "Enter: connect · c: connect and run claude · f: forward…",
+            "the 60 columns of the reference frames"
+        );
     }
 
     #[test]

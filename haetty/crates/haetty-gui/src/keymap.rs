@@ -183,7 +183,7 @@ impl Action {
             Action::Sessions => "Sessions (every Claude Code conversation: open, continue, fork)".into(),
             Action::Connections => "Connections (Claude Code's MCP servers, skills, hooks; haetty's own server)".into(),
             Action::Hosts => "SSH: connect (the hosts of ~/.ssh/config and Tailscale)".into(),
-            Action::DevicesPin => "Devices: pin or unpin…".into(),
+            Action::DevicesPin => "Devices: pin or unpin this tab's device".into(),
             Action::Processes => "Processes (of this tab's session; x ends the selected one)".into(),
             Action::Fleet => "Fleet (every machine's sessions and workers; who waits for you)".into(),
             Action::Git => "Git (repositories, their log and diffs; read only)".into(),
