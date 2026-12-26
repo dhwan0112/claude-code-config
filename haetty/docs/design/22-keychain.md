@@ -337,7 +337,9 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
   - a community page reports that it does not work with `ed25519-sk`.
   Until then, the remote sudo of §22.4 is filled from the Windows PC's store.
 - **D7, decided:** a request not confirmed within 2 minutes is refused (§22.4 point 7).
-- **D8, open: touch alone or PIN and touch at each use.** KC0 showed that Windows asks for the PIN at every use of a
+- **D8, decided 2026-12-26: PIN and touch for every use** ("네, 셋 다 진행"). Whether an assertion without
+  `hmac-secret` can be a touch alone is tested at KC1's check (KC0 B8). The earlier text follows.
+  **Touch alone or PIN and touch at each use.** KC0 showed that Windows asks for the PIN at every use of a
   YubiKey with a PIN, even when the request discourages it (§22.14, B6 and B7). Recommended now: (a) PIN and touch for
   every use: one a day for listed commands (D9), one per confirmed unlisted sudo. (b) A sudo touch without
   `hmac-secret` is untested and needs one more short run.
@@ -350,7 +352,8 @@ The YubiKey the person has replaces "until a YubiKey" in point 2.
     day's first touch and keeps that key in the window's memory for the day (R5), so listed commands then run without
     a gesture.
   - (c) sudoers `NOPASSWD` lines on each host, root-owned, written by the person.
-- **D10, open (new): does locking the screen end the day's check?** Recommended: no (§22.4, "What ends the day").
+- **D10, decided 2026-12-26: no, a lock does not end the day's check** ("네, 셋 다 진행"). The question was:
+  **does locking the screen end the day's check?** Recommended: no (§22.4, "What ends the day").
 
 ## 22.13 Remaining risks
 
@@ -512,7 +515,9 @@ event loop, gives each call a cancellation id, and cancels it when the line of �
 wait of D7. A call from `haetty sudo` or any command line goes through the window; the command line never calls
 WebAuthn itself.
 
-**The implementation stages** (none started; each needs the person's go):
+**The implementation stages** (KC1 approved and built on `windows/2026-12-26-keychain-kc1`, see
+[history/2026-12-27-windows-kc1.md](../history/2026-12-27-windows-kc1.md). Its rows sit in the Advanced group, and its
+pictures wait for the person's look. KC2 and later stages each need the person's go):
 
 | Stage | What | Protected areas it changes | The person approves | Tests |
 |---|---|---|---|---|
