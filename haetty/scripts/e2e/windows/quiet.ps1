@@ -1,0 +1,112 @@
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class QuietDesk {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct SI { public int cb; public string lpReserved; public string lpDesktop; public string lpTitle; public int dwX; public int dwY; public int dwXSize; public int dwYSize; public int dwXCountChars; public int dwYCountChars; public int dwFillAttribute; public int dwFlags; public short wShowWindow; public short cbReserved2; public IntPtr lpReserved2; public IntPtr hStdInput; public IntPtr hStdOutput; public IntPtr hStdError; }
+  [StructLayout(LayoutKind.Sequential)] struct PI { public IntPtr hProcess; public IntPtr hThread; public int dwProcessId; public int dwThreadId; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, StringBuilder cmd, IntPtr pa, IntPtr ta, bool inherit, uint flags, IntPtr env, string cwd, ref SI si, out PI pi);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateDesktopW(string name, IntPtr device, IntPtr mode, uint flags, uint access, IntPtr sa);
+  static IntPtr desk = IntPtr.Zero;
+  public static int Start(string line, string cwd, string desktop, uint flags) {
+    SI si = new SI(); si.cb = Marshal.SizeOf(typeof(SI));
+    if (!string.IsNullOrEmpty(desktop)) {
+      if (desk == IntPtr.Zero) desk = CreateDesktopW(desktop, IntPtr.Zero, IntPtr.Zero, 0, 0x10000000, IntPtr.Zero);
+      if (desk == IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+      si.lpDesktop = "WinSta0\\" + desktop;
+    }
+    PI pi;
+    if (!CreateProcessW(null, new StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x400 | flags, IntPtr.Zero, cwd, ref si, out pi)) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return pi.dwProcessId;
+  }
+}
+"@
+function Quiet-Line([string[]]$Words) { ($Words | ForEach-Object { if ($_ -eq "" -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ' }
+function Quiet-Desktop { "haetty-e2e-quiet-$PID" }
+function Start-Quiet([string[]]$Words, [string]$Cwd) {
+    $p = Get-Process -Id ([QuietDesk]::Start((Quiet-Line $Words), $Cwd, (Quiet-Desktop), 0))
+    Write-Host "INFO quiet: the window runs on the desktop $(Quiet-Desktop), never the one in use; the desktop in use gets no key or pointer input"
+    $p
+}
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+public static class QuietKeys {
+  delegate bool EnumProc(IntPtr w, IntPtr l);
+  [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr OpenDesktopW(string name, uint flags, bool inherit, uint access);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetThreadDesktop(IntPtr desk);
+  [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desk);
+  [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desk, EnumProc f, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr w);
+  [StructLayout(LayoutKind.Sequential)] struct RC { public int l; public int t; public int r; public int b; }
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr w, out RC r);
+  static bool Drawn(IntPtr w) { RC r; return IsWindowVisible(w) && GetClientRect(w, out r) && r.r >= 200 && r.b >= 100; }
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr w, out uint pid);
+  [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll", SetLastError = true)] static extern bool AttachThreadInput(uint a, uint b, bool on);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool SetKeyboardState(byte[] s);
+  [DllImport("user32.dll", SetLastError = true)] static extern bool PostMessageW(IntPtr w, uint m, IntPtr wp, IntPtr lp);
+  [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SendMessageTimeoutW(IntPtr w, uint m, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr r);
+  [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint c, uint t);
+  static bool Extended(int vk) { return vk >= 0x21 && vk <= 0x28 || vk == 0x2D || vk == 0x2E; }
+  static string Post(string desktop, int pid, int[] mods, int[] keys, int holdMs) {
+    IntPtr desk = OpenDesktopW(desktop, 0, false, 0x10000000);
+    if (desk == IntPtr.Zero) return "OpenDesktop error " + Marshal.GetLastWin32Error();
+    if (!SetThreadDesktop(desk)) { string e = "SetThreadDesktop error " + Marshal.GetLastWin32Error(); CloseDesktop(desk); return e; }
+    List<IntPtr> found = new List<IntPtr>();
+    EnumDesktopWindows(desk, delegate(IntPtr w, IntPtr l) { uint p; GetWindowThreadProcessId(w, out p); if (p == (uint)pid && Drawn(w)) found.Add(w); return true; }, IntPtr.Zero);
+    if (found.Count != 1) return found.Count + " drawn windows of process " + pid + " on the quiet desktop";
+    IntPtr win = found[0];
+    uint owner; uint tid = GetWindowThreadProcessId(win, out owner);
+    uint me = GetCurrentThreadId();
+    if (!AttachThreadInput(me, tid, true)) return "AttachThreadInput error " + Marshal.GetLastWin32Error();
+    try {
+      foreach (int vk in keys) {
+        byte[] s = new byte[256];
+        foreach (int m in mods) { s[m] = 0x80; if (m == 0x10) s[0xA0] = 0x80; if (m == 0x11) s[0xA2] = 0x80; }
+        if (!SetKeyboardState(s)) return "SetKeyboardState error " + Marshal.GetLastWin32Error();
+        long sc = ((long)MapVirtualKeyW((uint)vk, 0) << 16) | (Extended(vk) ? 1L << 24 : 0L);
+        if (!PostMessageW(win, 0x100, new IntPtr(vk), new IntPtr(1L | sc))) return "PostMessage error " + Marshal.GetLastWin32Error();
+        Thread.Sleep(holdMs);
+        IntPtr r;
+        if (SendMessageTimeoutW(win, 0, IntPtr.Zero, IntPtr.Zero, 2, 5000, out r) == IntPtr.Zero) return "the window does not answer";
+        SetKeyboardState(new byte[256]);
+        PostMessageW(win, 0x101, new IntPtr(vk), new IntPtr(1L | sc | (1L << 30) | (1L << 31)));
+        Thread.Sleep(15);
+      }
+    } finally { SetKeyboardState(new byte[256]); AttachThreadInput(me, tid, false); }
+    return "";
+  }
+  public static string Send(string desktop, int pid, int[] mods, int[] keys, int holdMs) {
+    string r = "no answer";
+    Thread t = new Thread(delegate() { try { r = Post(desktop, pid, mods, keys, holdMs); } catch (Exception e) { r = e.GetType().Name + ": " + e.Message; } });
+    t.IsBackground = true; t.Start(); t.Join();
+    return r;
+  }
+}
+"@
+$script:QuietVk = @{ enter = 0x0D; esc = 0x1B; space = 0x20; left = 0x25; up = 0x26; right = 0x27; down = 0x28; tab = 0x09; backspace = 0x08; "]" = 0xDD; "[" = 0xDB; "/" = 0xBF; "-" = 0xBD; "." = 0xBE }
+function Quiet-Vk([string]$Name) {
+    if ($script:QuietVk.ContainsKey($Name)) { return $script:QuietVk[$Name] }
+    if ($Name -match '^[a-zA-Z0-9]$') { return [int][char]$Name.ToUpperInvariant() }
+    throw "quiet.ps1: no key named '$Name'"
+}
+function Quiet-Chord([int]$ProcessId, [string]$Chord, [int]$WaitMs = 400) {
+    $parts = $Chord -split '\+'
+    $mods = @($parts | Select-Object -SkipLast 1 | ForEach-Object { switch ($_) { "ctrl" { 0x11 } "shift" { 0x10 } default { throw "quiet.ps1: no modifier '$_'" } } })
+    $r = [QuietKeys]::Send((Quiet-Desktop), $ProcessId, [int[]]$mods, [int[]]@(Quiet-Vk $parts[-1]), 40)
+    if ($r) { throw "quiet.ps1: ${Chord}: $r" }
+    Start-Sleep -Milliseconds $WaitMs
+}
+function Quiet-Type([int]$ProcessId, [string]$Text, [int]$WaitMs = 300) {
+    foreach ($c in $Text.ToCharArray()) {
+        $k = if ($c -eq ' ') { "space" } else { "$c" }
+        Quiet-Chord $ProcessId $(if ([char]::IsUpper($c)) { "shift+$k" } else { $k }) 0
+    }
+    Start-Sleep -Milliseconds $WaitMs
+}
