@@ -60,9 +60,9 @@ fn bar(t: &Theme, spec: &Spec, cols: u16, focused: bool) -> Vec<Cell> {
         })
         .collect();
     if focused {
-        ui::tab_bar(&tabs, spec.active, cols as usize, g)
+        ui::tab_bar(&ui::Bar::auto(&tabs, spec.active, cols as usize), cols as usize, g)
     } else {
-        ui::tab_bar_dim(&tabs, spec.active, cols as usize, g)
+        ui::tab_bar_dim(&ui::Bar::auto(&tabs, spec.active, cols as usize), cols as usize, g)
     }
 }
 
