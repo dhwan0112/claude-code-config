@@ -154,7 +154,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    for your answer, grey off or not connected.
    - Needed: (a) whether that reading is final; (b) whether a green dot may show on an idle screen, which DESIGN §2.2
      forbids today ("Idle screen shows no accent colour"), or the grey-only variant (`●` normal connected, colour 9
-     only for asks, `✗` dropped, `·` off; one table, `devices::LOOK`); (c) colour 9 or colour 1 for red.
+     only for asks, `✗` dropped, `·` off), built too as the setting `sidebar-devices-colors = grey` (table
+     `devices::LOOK_GREY`; the pictures show both); (c) colour 9 or colour 1 for red.
    - Follows: (a)–(c) as built make a "DESIGN §2 change, approved" commit with §30.7's sentences and the new frames;
      the grey variant changes the table and the same sentences without the green.
 87. **DV1 and DV2 into `main`** (2026-12-27, branch `haetty/devices`). Needed: your look at the pictures (the record names
