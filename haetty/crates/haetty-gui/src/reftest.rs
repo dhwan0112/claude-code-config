@@ -1568,9 +1568,15 @@ fn reference_frames() {
 
     let mut painter = Painter::new(fonts, PX);
     painter.set_look(Look::of(&theme()));
-    let mut failures = vec![];
+    let mut frames = vec![];
     for (name, snap, preedit, hover) in scenes() {
-        let cv = render(&mut painter, &snap, preedit.as_ref(), hover);
+        frames.push((name.to_string(), render(&mut painter, &snap, preedit.as_ref(), hover)));
+    }
+    let desk = desktop_frames(&mut painter, DESK_COLS, DESK_ROWS);
+    frames.extend(desk.into_iter().map(|(n, cv)| (format!("desk-{n}"), cv)));
+    painter.set_look(Look::of(&theme()));
+    let mut failures = vec![];
+    for (name, cv) in frames {
         let (w, h) = (cv.width, cv.height);
         let actual_png = out.join(format!("{name}-actual.png"));
         let _ = std::fs::write(&actual_png, png_wh(w, h, &rgba(&cv.pixels)));
@@ -3325,8 +3331,12 @@ fn every_scene_has_a_windows_frame_or_a_line_in_pw() {
     let pw = pw_list(&handoff);
     assert!(pw.contains("windows/"), "HANDOFF has no PW list:\n{pw}");
     let scenes = scenes();
-    let missing =
-        without_windows_frame(scenes.iter().map(|s| s.0), |n| windows.join(format!("{n}.ccrf")).is_file(), &pw);
+    let desk = desktop_scene_names();
+    let missing = without_windows_frame(
+        scenes.iter().map(|s| s.0).chain(desk.iter().map(String::as_str)),
+        |n| windows.join(format!("{n}.ccrf")).is_file(),
+        &pw,
+    );
     assert!(
         missing.is_empty(),
         "scenes without a Windows reference frame ({}): {missing:?}. A new scene fails the Windows gate until the \
@@ -3414,7 +3424,8 @@ enum DeskLook {
 
 fn desk_view(look: DeskLook) -> crate::deskview::DeskView {
     use crate::deskview::State;
-    let mut v = crate::deskview::DeskView::new("pauli");
+    let host = if matches!(look, DeskLook::Consent) { "kramers" } else { "pauli" };
+    let mut v = crate::deskview::DeskView::new(host);
     match look {
         DeskLook::Opening => {}
         DeskLook::Consent => v.state = State::Consent,
@@ -3536,6 +3547,47 @@ fn desktop_scenes_put_the_picture_only_where_a_picture_is_shown() {
     assert_eq!(last.trim(), "Enter opens: the desktop of pauli in a tab (view only)");
 }
 
+const DESK_THEMES: [(&str, &str); 3] =
+    [("IBM 5153 CGA", "cga"), ("haetty classic", "classic"), ("IBM 5153 CGA (Black)", "black")];
+
+const DESK_COLS: u16 = 60;
+const DESK_ROWS: u16 = 18;
+
+fn desktop_scene_names() -> Vec<String> {
+    let scenes = ["tab", "tab-hint", "opening", "consent", "closed", "pane", "hosts"];
+    DESK_THEMES.iter().flat_map(|(_, slug)| scenes.iter().map(move |s| format!("desk-{s}-{slug}"))).collect()
+}
+
+fn desktop_frames(painter: &mut Painter, cols: u16, rows: u16) -> Vec<(String, Canvas)> {
+    let picture = desk_picture(1536, 864);
+    let mut out = vec![];
+    for (theme_name, slug) in DESK_THEMES {
+        let t = Theme::builtin(theme_name).expect("built in");
+        let g = Greys::new(t.foreground, t.background, &t.palette);
+        painter.set_look(Look::of(&t));
+        for (name, look) in [
+            ("tab", DeskLook::Showing),
+            ("tab-hint", DeskLook::Hinted),
+            ("opening", DeskLook::Opening),
+            ("consent", DeskLook::Consent),
+            ("closed", DeskLook::Closed),
+        ] {
+            let (snap, rect) = desk_tab_scene(&t, cols, rows, look);
+            let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
+            out.push((format!("{name}-{slug}"), render_pictures(painter, &snap, None, None, &pics)));
+        }
+        let (snap, rect) = desk_pane_scene(&t, cols + 1, rows);
+        let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
+        out.push((format!("pane-{slug}"), render_pictures(painter, &snap, None, None, &pics)));
+        let s = screen_in(&t, cols, rows, &["$ ", ""], Some((2, 0)));
+        let view = desk_hosts_view();
+        let settings = Some((view.draw(cols as usize, rows as usize, g), None));
+        let c = Compose { cols, rows, settings, ..compose(&s, &t.palette) };
+        out.push((format!("hosts-{slug}"), render(painter, &c.build(), None, None)));
+    }
+    out
+}
+
 const GLYPH_LINES: [&str; 13] = [
     "● a1a1  Parse the new header",
     "○─┐ b2b2  Merge branch 'task-6'",
@@ -3606,46 +3658,14 @@ fn update_desktop_dumps() {
     let Some(dir) = haetty_proto::product::env_os("LOOK_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(Some("IBM Plex Mono")) else { return };
     let mut painter = Painter::new(fonts, PX);
-    let picture = desk_picture(1536, 864);
-    for (theme_name, slug) in [
-        ("IBM 5153 CGA", "ibm-5153-cga"),
-        ("haetty classic", "haetty-classic"),
-        ("IBM 5153 CGA (Black)", "ibm-5153-cga-black"),
-    ] {
-        let t = Theme::builtin(theme_name).expect("built in");
-        let g = Greys::new(t.foreground, t.background, &t.palette);
-        painter.set_look(Look::of(&t));
-        let save = |name: String, cv: &Canvas| {
-            std::fs::write(dir.join(name), png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
-        };
-        for (size, cols, rows) in [("wide", 110u16, 26u16), ("narrow", 60u16, 18u16)] {
-            for (name, look) in [
-                ("tab", DeskLook::Showing),
-                ("tab-hint", DeskLook::Hinted),
-                ("opening", DeskLook::Opening),
-                ("consent", DeskLook::Consent),
-                ("closed", DeskLook::Closed),
-            ] {
-                let (snap, rect) = desk_tab_scene(&t, cols, rows, look);
-                let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
-                let cv = render_pictures(&mut painter, &snap, None, None, &pics);
-                save(format!("rd1-desktop-{name}-{size}-{slug}.png"), &cv);
-            }
-            let pane_cols = if size == "wide" { 111 } else { 61 };
-            let (snap, rect) = desk_pane_scene(&t, pane_cols, rows);
-            let pics: Vec<_> = rect.iter().map(|r| (*r, &picture)).collect();
-            let cv = render_pictures(&mut painter, &snap, None, None, &pics);
-            save(format!("rd1-desktop-pane-{size}-{slug}.png"), &cv);
-            let s = screen_in(&t, cols, rows, &["$ ", ""], Some((2, 0)));
-            let view = desk_hosts_view();
-            let c = Compose {
-                cols,
-                rows,
-                settings: Some((view.draw(cols as usize, rows as usize, g), None)),
-                ..compose(&s, &t.palette)
-            };
-            let cv = render(&mut painter, &c.build(), None, None);
-            save(format!("rd1-desktop-hosts-{size}-{slug}.png"), &cv);
+    for (size, cols, rows) in [("wide", 110u16, 26u16), ("narrow", DESK_COLS, DESK_ROWS)] {
+        for (name, cv) in desktop_frames(&mut painter, cols, rows) {
+            let (scene, slug) = DESK_THEMES
+                .iter()
+                .find_map(|(_, slug)| name.strip_suffix(&format!("-{slug}")).map(|scene| (scene.to_string(), *slug)))
+                .expect("a theme slug");
+            let file = dir.join(format!("rd1-desktop-{scene}-{size}-{slug}.png"));
+            std::fs::write(file, png_wh(cv.width, cv.height, &rgba(&cv.pixels))).unwrap();
         }
     }
 }

@@ -477,7 +477,7 @@ What a desktop tab or pane shows besides the picture (stage RD1, design/22): the
 
 - `DeskView::new(host)` starts `Opening`; the window sets `state` to `Consent`, `Showing` or `Closed(reason)` as the daemon reports. Control characters in the host name and the reason become spaces.
 - `title()` is `HOST desktop`. `status()` is `opening the desktop of HOST`, `waiting for the screen-sharing consent on HOST`, `the desktop of HOST closed: REASON` (`closed` alone for an empty reason), and `None` while `Showing`.
-- View only, always: no input reaches the machine. `key_pressed()` (the window calls it for any key that is not its own) turns on the dim hint `view only · RD1 sends no keys or mouse to HOST` once and returns `true` the first time, when a redraw is needed; `reserved_rows()` is 1 while the hint is on, so the picture's rectangle is the body minus that last row.
+- View only, always: no input reaches the machine. `key_pressed()` (the window calls it for any key that is not its own) turns on the dim hint `view only · sends no keys or mouse to HOST` once and returns `true` the first time, when a redraw is needed; `reserved_rows()` is 1 while the hint is on, so the picture's rectangle is the body minus that last row.
 - `draw(w, h, greys)` is the body: the status on row 0, the hint on row `h - 1`, everything else blank.
 
 ### `crates/haetty-gui/src/diffview.rs`
