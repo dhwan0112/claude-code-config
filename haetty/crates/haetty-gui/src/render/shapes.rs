@@ -14,15 +14,9 @@ pub struct Symbols {
 }
 
 impl Symbols {
+    #[cfg(test)]
     pub const FONT: Symbols = Symbols { circles: false, arrows: false, gear: false, fit: false };
     pub const DRAW: Symbols = Symbols { circles: true, arrows: true, gear: true, fit: true };
-
-    pub fn named(name: Option<&str>) -> Symbols {
-        match name {
-            Some("draw") => Symbols::DRAW,
-            _ => Symbols::FONT,
-        }
-    }
 
     pub fn drawn(self, c: char) -> bool {
         match c {
@@ -271,10 +265,7 @@ mod tests {
     }
 
     #[test]
-    fn symbols_by_name() {
-        assert_eq!(Symbols::named(None), Symbols::FONT);
-        assert_eq!(Symbols::named(Some("font")), Symbols::FONT);
-        assert_eq!(Symbols::named(Some("draw")), Symbols::DRAW);
+    fn what_each_set_draws_and_fits() {
         assert!(Symbols::DRAW.drawn('○') && !Symbols::FONT.drawn('○'));
         assert!(Symbols::DRAW.fitted('✓') && !Symbols::DRAW.fitted('⚙') && !Symbols::DRAW.fitted('▸'));
         let font_gear = Symbols { gear: false, ..Symbols::DRAW };
