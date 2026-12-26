@@ -48,7 +48,7 @@ impl DeskView {
     }
 
     pub fn hint(&self) -> Option<String> {
-        self.hint.then(|| format!("view only · RD1 sends no keys or mouse to {}", self.host))
+        self.hint.then(|| format!("view only · sends no keys or mouse to {}", self.host))
     }
 
     pub fn reserved_rows(&self) -> u16 {
@@ -110,7 +110,7 @@ mod tests {
         assert_eq!((v.hint(), v.reserved_rows()), (None, 0));
         assert!(v.key_pressed(), "the first key asks for a redraw");
         assert!(!v.key_pressed(), "the hint is shown once");
-        assert_eq!(v.hint().as_deref(), Some("view only · RD1 sends no keys or mouse to pauli"));
+        assert_eq!(v.hint().as_deref(), Some("view only · sends no keys or mouse to pauli"));
         assert_eq!(v.reserved_rows(), 1);
         assert_eq!(v.state, State::Opening);
     }
@@ -122,7 +122,7 @@ mod tests {
         let g = greys();
         let rows = v.draw(60, 6, g);
         assert_eq!(line(&rows, 0), "opening the desktop of pauli");
-        assert_eq!(line(&rows, 5), "view only · RD1 sends no keys or mouse to pauli");
+        assert_eq!(line(&rows, 5), "view only · sends no keys or mouse to pauli");
         for r in [0, 5] {
             assert!(rows[r].iter().filter(|c| !c.text.is_empty()).all(|c| c.fg == Some(g.dim) && c.bg == Some(g.bg)));
         }
