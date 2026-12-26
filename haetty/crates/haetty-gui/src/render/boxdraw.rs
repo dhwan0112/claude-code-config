@@ -78,7 +78,7 @@ fn thickness(weight: u8, light: i32) -> i32 {
     }
 }
 
-fn centred(len: i32, t: i32) -> i32 {
+pub(super) fn centred(len: i32, t: i32) -> i32 {
     (len - t) / 2
 }
 
