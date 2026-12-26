@@ -91,6 +91,14 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
      row warns before), or wait longer.
    - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
+37. **T4 of item 27: how to tell that a merge left the Linux binaries unchanged** (2026-12-27, record `history/2026-12-27-decision-27.md`, "What was built, and T4").
+   - Needed: the table's judge, "comparing the Linux binaries' hash", never matches: the binaries carry the commit and
+     the build date. Options: (a) a build of its own with `HAETTY_BUILD_COMMIT` and `SOURCE_DATE_EPOCH` fixed, compared
+     by hash (a few minutes a merge; saves 30 when it hits); (b) judge by the changed paths instead (only `.ps1`,
+     `cfg(windows)`-only code and documents), which sees less than a hash; (c) drop T4, since T3 already skips run-all
+     for documents commits after a checked merge.
+   - Follows: (a) or (b) is a small stage in `scripts/e2e/run-all.sh` with its self-test and RULES #22; (c) changes
+     nothing. Until then run-all runs on every merge as now.
 31. **The git screen after G1** (2026-12-24, stage G1, `design/19-git-screen.md`, record `history/2026-12-24-g1.md`).
    - Done: G1 approved (DESIGN §2, G1's scope) and built with §19.9's recommendations: the installed `git`, the
      repositories of tabs, tasks and `git-repos`, read only, no credential.
