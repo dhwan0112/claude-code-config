@@ -91,7 +91,7 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      the update ready (no rollback, nothing ended), with a unit test of the decision. Other options: leave it (the new
      row warns before), or wait longer.
    - Follows: yes, a small stage in `updater.rs` with its test and a CHANGELOG line; no, nothing changes.
-37. **T4 of item 27: how to tell that a merge left the Linux binaries unchanged** (2026-12-27, record `history/2026-12-27-decision-27.md`, "What was built, and T4").
+66. **T4 of item 27: how to tell that a merge left the Linux binaries unchanged** (2026-12-27, record `history/2026-12-27-decision-27.md`, "What was built, and T4").
    - Needed: the table's judge, "comparing the Linux binaries' hash", never matches: the binaries carry the commit and
      the build date. Options: (a) a build of its own with `HAETTY_BUILD_COMMIT` and `SOURCE_DATE_EPOCH` fixed, compared
      by hash (a few minutes a merge; saves 30 when it hits); (b) judge by the changed paths instead (only `.ps1`,
