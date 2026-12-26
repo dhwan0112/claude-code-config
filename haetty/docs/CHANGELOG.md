@@ -1,9 +1,21 @@
 # Changelog
 
-## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3, detached remote tabs
+## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
-Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
-"MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
+**Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
+here; neither `haetty-proto` nor `haetty-daemon` has a change since `haetty-v0.12.2`). **The number is the person's
+0.12.x exception**, the one 0.12.2 was cut under (2026-12-25, record `docs/history/2026-12-25-rel122.md`): 0.13.0 comes
+when G1 to G5 of the Git screen are all on `main`, and until then what is finished goes out as 0.12.x; G4 and G5 are
+not on `main`. Under SELF-HOSTING "Releases" alone, default chords that haetty now takes before the program
+(Ctrl+Shift+\, Ctrl+Shift+-, Ctrl+Shift+arrows, Ctrl+Shift+Alt+arrows, Ctrl+Shift+X) are a changed default you see,
+and two panes with G3 a bundle of features, so the rule would give 0.13.0; the rule itself is unchanged. What a patch
+promises holds: no setting or command is removed or renamed (one setting, `pane-min-cols`, and twelve actions are
+added), no written setting changes its meaning, and 0.12.2's state files read as before (a tab set without the pane
+column opens as one pane). 0.12.3 windows, commands and hooks talk to a running 0.12.2 daemon and the other way round,
+so it installs while 0.12.2 runs. This is `main` after `haetty-v0.12.2` up to `2bde57b`: MV1 (two panes, left out of
+0.12.2 by the person's choice "MV1 없이 지금 (권장)"), G3 and TV1's closing part. Records
+`docs/history/2026-12-26-rel123.md`, `docs/history/2026-12-24-mv1.md`, `docs/history/2026-12-24-g3.md`,
+`docs/history/2026-12-25-tv1-close.md`.
 
 **New: two panes in one window** (stage MV1, the person's Q6–Q8 and Q15 of 2026-12-24; design/20 §20.4; DESIGN §2
 change approved within Q15). Record `docs/history/2026-12-24-mv1.md`.
@@ -36,7 +48,47 @@ list attaches it again. The palette action **End session on host** (no default k
 not put on the reopen list. Local tabs close as before. No protocol, setting or state-file change. Record
 `docs/history/2026-12-25-tv1-close.md`.
 
-## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
+**Not in this version.** Several windows (MW1), TV2 (protocol 33) and the rest of TV1 (`tailnet-discover`, the
+`NAME=STABLEID` form of `tailnet-allow`, `tailnet-found.json`; with TV2 for 0.13.0), the Git screen's G4 and G5 (for
+0.13.0), all on their branches. Windows branches not merged: `windows/2026-12-24-wincheck` (the fixes under "Known
+problems", the seven Windows Git frames, the quiet daemon scripts; waiting item 36), `windows/2026-12-25-mv1` (MV1's
+Windows check, `panes.ps1`, the twelve Windows pane frame candidates), `windows/2026-12-25-layout`,
+`windows/2026-12-24-keychain` (design 22, a draft); as 0.12.2 named: `windows/2026-12-18-tn`, `-19-sshlink`,
+`-19-choices`, `-19-intoff`, `-20-icon`; never `windows/2026-12-20-shell`. A restart that waits for the old daemon
+(waiting item 29).
+
+**Linux: verified** (kramers): each stage's checks in its record (MV1, G3, TV1's closing part: the gate, check-range
+and run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-26-rel123.md`).
+
+**Windows: verified** (the Windows PC, 2026-12-25, on MV1's branch before G3 and TV1's closing part, not on this
+commit; record `docs/history/2026-12-25-windows-mv1.md` on `windows/2026-12-25-mv1`): `haetty/mv1` `55cd9b7` builds in
+release, `cargo test -p haetty-gui` 714 passed and 3 failed (the two Git tests that `windows/2026-12-24-wincheck` fixes
+and the reference frame test, below), `panes.ps1` 24 passed with that branch's start fix (21 passed, 3 failed without
+it).
+
+**Windows: unverified:** a Windows build and test run of this commit itself; G3 (pull, push, merge, rebase and the
+conflict view with `git.exe`, CRLF conflicts; no Windows twin of `git.sh`); the pane chords with the Korean IME, and the
+pane cases that need keys (no twin of `panes.sh`); closing a remote tab and End session on host from a Windows window;
+the in-app update from 0.12.2; everything 0.12.2 listed as unverified. The list: `docs/history/2026-12-26-rel123.md`,
+"Windows".
+
+**Known problems:**
+- *Windows, found after 0.12.2:* right after the window opens, winit delivers the size of another grid and then the
+  asked one, so the first tabs (or the restored tabs of a two-pane set) get two resizes before their program has drawn;
+  fixed on `windows/2026-12-25-mv1` and `windows/2026-12-24-wincheck`, not in this version.
+- *Windows, found after 0.12.2:* two haetty processes writing `dispatch.json` at once can lose one change while the
+  lock file is being deleted (about once in 200 runs of the two-writer test under load); fixed on
+  `windows/2026-12-24-wincheck`, not in this version.
+- *Windows:* the reference frame test fails for nine Git frames (0.12.2's seven, whose Windows frames are on
+  `windows/2026-12-24-wincheck`, and G3's `git-conflicts`, `git-conflict`) and MV1's twelve pane frames, which exist for
+  Linux only in this version (MV1's Windows candidates wait for the person's approval).
+- *Windows, carried from 0.12.2:* the Git screen shows a repository found through one of its worktrees as `\\?\C:\...`;
+  fixed on `windows/2026-12-24-wincheck`, not in this version.
+- *Rolling back to 0.12.2:* `pane-min-cols`, once written, is reported there as unknown and skipped, and a two-pane tab
+  set opens as one pane; a `keybind` to a new action is skipped the same way.
+- *Carried from 0.12.2:* every known problem listed there stands.
+
+## 0.12.2 (2026-12-25; published 2026-12-25): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 
 **Protocol 32, the same as 0.12.1** (`VERSION` in `crates/haetty-proto/src/wire.rs` is unchanged, `haetty-proto` has
 no change since `haetty-v0.12.1`). **The number is an exception the person made** (2026-12-25): under SELF-HOSTING

@@ -158,3 +158,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      check of 0.12.2 stays valid), or merge it now and check a new 0.12.2 candidate (about 2 h more), or leave it.
    - Follows: the first, a merge stage (gate, `check-range --tip-only`, run-all) and a 0.12.3 candidate; the second, the
      same before the tag, replacing this candidate; the third, nothing.
+   - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
+     the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
+     for Windows (CHANGELOG 0.12.3, "Known problems").

@@ -11,6 +11,8 @@ else to read and when).
 - **Version `haetty-v0.12.2` = `3303be1`** (protocol 32 as 0.12.1 = `f5df5c2`, 0.12.0 = `fa01b30`; 0.11.0 = `d420be3`,
   protocol 31; builds need glibc 2.35 at most): tag and GitHub release published by the person (2026-12-25 10:33 UTC,
   "Latest"; read 2026-12-26). Record: [history/2026-12-25-rel122.md](history/2026-12-25-rel122.md).
+- **Candidate 0.12.3** (protocol 32; MV1, G3, TV1's closing part; the person's 0.12.x exception): candidate check
+  next; tag, release, stable are the person's ([history/2026-12-26-rel123.md](history/2026-12-26-rel123.md)).
 - **Stable:** kramers has **v0.11.0 (`d420be3`)** active (`~/.local/bin/haetty` → `0.11.0-d420be317e76`, no
   `0.12.0-*` folder, read 2026-12-23); the Windows PC has 0.12.0 active (`history/2026-12-23-windows-check.md`). Rollback:
   `tools/install-stable.sh --activate 0.9.0-4abb43c82562`. The 0.8.0 window and daemon of 2026-12-07 still run.
