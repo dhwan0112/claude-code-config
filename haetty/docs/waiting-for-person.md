@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 in `history/2026-12-24-mv1.md`; 27 in `history/2026-12-27-decision-27.md`.
 
 ## Open
 
@@ -80,17 +80,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      ccx stops being the recovery path).
    - Follows: the list, as you change it, goes into OPERATING as the 1.0.0 rule, and its open rows become stages in
      HANDOFF's order; until then nothing holds a release.
-27. **A faster candidate check for frequent releases** (2026-12-23, record `history/2026-12-22-rel12.md`, "Proposals").
-   - Measured: a candidate check takes 70 to 75 min (run-all 30 to 35, soaks 20, install 5, release 4 to 6,
-     check-range 7 to 10), each gated commit 8 to 12 min; the tip is built three times and run-all repeats on
-     unchanged code.
-   - T1 (a documents-only commit skips the build steps of the gate) is answered by the person's rule 3 of 2026-12-24
-     (`history/2026-12-24-check-rules.md`; `c.sh` changed the same day). Needed: yes or no to each of T2 (the commit's own
-     gate pass counts for the candidate check's tip), T3 (run-all and the soaks reuse a same-day pass of the same code),
-     T4 (a merge that leaves the Linux binaries unchanged skips run-all), T5 (the install self-test installs the dry
-     run's archive), and to the `tools/release.sh` refusal of a patch version whose protocol changed (RULES #177).
-   - Follows: each yes is a small stage of its own that changes the named script, its self-test and RULES; each no
-     changes nothing. Until then every check runs as now.
 29. **Restart into a new protocol while the old daemon runs** (2026-12-23, stage REL121, `history/2026-12-23-rel121.md`).
    - Built (no decision needed): before an update the panel names what keeps the daemon up (sessions in other windows,
      sessions without a window), Download takes a second press, Restart's first press selects Later. Nothing is ended.
