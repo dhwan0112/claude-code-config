@@ -1,6 +1,6 @@
 # Changelog
 
-## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3, detached remote tabs
+## After 0.12.2, on `main`, not released: two panes in one window, the Git screen's G3 and G4, detached remote tabs
 
 Protocol 32 as 0.12.2. Not in the 0.12.2 candidate: the person chose to cut it without MV1 (2026-12-25,
 "MV1 없이 지금 (권장)"; `docs/history/2026-12-25-rel122.md`).
@@ -35,6 +35,17 @@ with the hint `detached · still runs on HOST`, and ask nothing first; the sessi
 list attaches it again. The palette action **End session on host** (no default key) ends it. A detached remote tab is
 not put on the reopen list. Local tabs close as before. No protocol, setting or state-file change. Record
 `docs/history/2026-12-25-tv1-close.md`.
+
+**New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
+- `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
+  your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to
+  its issues, `s` to the next hub remote, `r` reads again. Nothing is read until one of these keys is pressed. Enter
+  opens the item in the browser (only a link on that hub). `C` checks a pull or merge request out into `hub-pr-N` or
+  `hub-mr-N` after `y`, never forced and not while the repository has changes. `n` opens a tab running `gh pr create`
+  or `glab mr create`. haetty never reads gh's or glab's configuration or login and runs no `auth` command; a missing
+  tool or login is a line on the screen.
+- github.com and gitlab.com are known; other hosts are named in the new file-only settings **`git-github-hosts`** and
+  **`git-gitlab-hosts`** (comma-separated). The repositories' keys line now names `H: hubs`. No protocol change.
 
 ## 0.12.2 (2026-12-25, candidate): a 0.12.x by the person's decision, not the 0.13.0 of the rule
 

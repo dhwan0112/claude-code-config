@@ -795,6 +795,7 @@ mod tests {
         let not_hidden = [
             ("app.rs", "notify", "notify-send, Linux only"),
             ("coord.rs", "window_command", "haetty.exe, a program with a window of its own"),
+            ("githubs.rs", "terminate", "kill, Unix only: the process group of a gh or glab past its time limit"),
             ("links.rs", "open", "the program the tests name in HAETTY_LINK_OPENER"),
             ("links.rs", "open_default", "xdg-open, not on Windows"),
             ("mcp.rs", "admin", "the real claude, started on the person's answer to a question on the command line"),

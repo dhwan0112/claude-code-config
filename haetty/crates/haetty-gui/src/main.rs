@@ -25,6 +25,7 @@ mod forward;
 mod geom;
 mod gitconflict;
 mod gitgraph;
+mod githubs;
 mod gitops;
 mod gitpatch;
 mod gitrepos;

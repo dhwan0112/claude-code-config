@@ -913,6 +913,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         ("git-hunk", crate::gitscreen::tests::hunk_sample(), &git_wide),
         ("git-branches", crate::gitscreen::tests::branches_sample(), &git_wide),
         ("git-conflicts", crate::gitscreen::tests::conflicts_sample(), &git_wide),
+        ("git-hub", crate::gitscreen::tests::hubs_sample(), &git_wide),
     ];
     for (name, v, s) in git_views.iter() {
         let rows = v.draw(s.cols as usize, s.rows as usize, g);

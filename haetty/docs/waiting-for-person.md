@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 35 in `history/2026-12-24-mv1.md`.
 
 ## Open
 
@@ -110,30 +110,8 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Needed: (c) where G4's GitLab part is checked (`glab` is not installed on the Windows PC). A later message of
      2026-12-24 answers it (pauli where possible, stopping at any login; not G4's start): it goes into the decision
      record after G2.
-   - Follows: (c) G4's GitLab part is checked on pauli, where glab 1.141.0 was installed on the person's request of
-     2026-12-24 (item 33 (c)).
-33. **G4 of the git screen (hubs): the approval of its frames and its open choices** (2026-12-24, the person's
-   instruction of 2026-12-24 to build G4 and G5 now, `design/19-git-screen.md` §19.8; branch `haetty/G4` on top of
-   `haetty/G3`).
-   - Built meanwhile on the branch, with the recommendations below: `H` in the repository list opens a Hubs column (pull
-     or merge requests and issues of the repository's GitHub and GitLab remotes through `gh` and `glab` `--json`, never
-     an API from haetty, never an `auth` command); Enter opens the item in the browser, `C` checks out after `y`, `n`
-     opens `gh pr create` / `glab mr create` in a tab.
-   - Needed: (a) G4 as a DESIGN §2 change with its frames: `git-hub` new; `git-list` and `git-narrow` change (the
-     repository keys line names `H: hubs`, shortened to `w: trees`, `d: diff`). The message of 2026-12-24 limits
-     protected areas to what is already approved, so the branch keeps the keys line and the frames as they are and the
-     DESIGN §2 entry unwritten until this is answered (recommended: yes, §19.8's G4 scope).
-     (b) Open choices, built as recommended: open items only, the newest 30, drafts marked; issues in the same column
-     (`i`); hosts other than github.com and gitlab.com named in two file-only settings `git-github-hosts` and
-     `git-gitlab-hosts` (gh's and glab's own host files are never read); checkout on a thread after `y`; the list read
-     on `H`, `i`, `s`, `r` only, never on a timer; no detail pane (no `view`); create only pull and merge requests.
-     (c) A GitLab login: glab 1.141.0 is installed on pauli (`~/.local/bin/glab`, the release's checksum matched, no
-     sudo; 2026-12-24). Public projects need no login: `glab mr list` and `glab issue list` with `--output json` were
-     read from gitlab.com there. A private project answers `404 Not Found` without a login. No test needs a login; if
-     you want a private project checked, run on pauli yourself `glab auth login --hostname gitlab.com` with a token of
-     scope `read_api` (`read_repository` too for checkout); haetty and Claude never see it.
-   - Follows: (a) yes: one commit with the approval phrase adds the keys line, the frames and the DESIGN §2 entry, then
-     G4 merges after G3. No: G4 stays on its branch. (b) each answer changes only that part.
+   - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
+     2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
 34. **G5 of the git screen (remote repositories): the approval of its protocol, frames and choices** (2026-12-24, the
    same instruction, `design/19-git-screen.md` §19.6, §19.8; branch `haetty/G5` on top of `haetty/G3`).
    - Built meanwhile on the branch: `Query::GetGit { dir, op }` answered by the remote machine's daemon for the
