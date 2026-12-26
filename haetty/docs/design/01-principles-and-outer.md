@@ -73,6 +73,18 @@ away. Functions stay; what changes is when they are visible.
   dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
+  **Tab widths** (stage TABW, 2026-12-26; the person's waiting items 56–60, design/21): each tab in a tab row is as
+  wide as its number, marks, name, host and `/clear` hint need (a wide character counts two cells), at most
+  `tab-max-width` (60) columns, and the rest of the row stays empty; when the row is short the widest tabs give way
+  first, never below 6 cells, and the tabs past the row's end are cut off as before. Each pane's row is laid out over
+  its own width. Widths are measured again only on the person's acts (a tab opened, closed or moved, a split, a
+  resize, a rename, the observe toggle, a new maximum, a width set by hand); switching tabs only widens, and a
+  program's title or a mark never moves a tab (the name is cut with `…` until the next act). Dragging a tab's right
+  edge (its last cell and the next tab's first) gives it a width of its own, a double press there makes it automatic
+  again, and the pointer is the column-resize cursor over that edge; the tab's body still selects it and the free row
+  still drags and maximizes the window. Reference frames `tabs`, `integrated-tabs`, `ssh-tab-lost`, the six
+  `remote-tab-*`, `processes-list`, `processes-sidebar` and `panes-two`, `panes-rows`, `panes-narrow` (those three in each of the three themes)
+  changed.
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
