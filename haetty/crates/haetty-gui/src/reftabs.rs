@@ -103,7 +103,7 @@ struct Row<'a> {
 }
 
 fn widths(r: &Row, span: usize) -> Vec<usize> {
-    tabwidth::layout(&tabwidth::needs(r.tabs), span, tabwidth::clamp_max(r.max), r.fixed)
+    tabwidth::layout(&tabwidth::needs(r.tabs, r.active), span, tabwidth::clamp_max(r.max), r.fixed)
 }
 
 fn bar(rule: Rule, r: &Row, span: usize, g: Greys, focused: bool) -> Vec<Cell> {
@@ -243,13 +243,15 @@ fn update_tab_width_dumps() {
         ("a-one-tab-integrated", 120, row(&one, 0, &none), true),
         ("b-two-tabs", 120, row(&two, 0, &none), false),
         ("b-two-tabs-integrated", 120, row(&two, 0, &none), true),
+        ("b-two-tabs-active-waits", 120, row(&two, 1, &none), false),
         ("c-six-marks", 120, row(&six, 0, &none), false),
         ("c-six-marks-integrated", 120, row(&six, 0, &none), true),
         ("d-shrink-8-in-100", 100, row(&over[..8], 0, &none), false),
         ("d-overflow-14-in-100", 100, row(&over, 0, &none), false),
         ("e-long-names", 120, row(&long, 1, &none), false),
-        ("e-long-names-max-60", 120, Row { max: 60, ..row(&long, 1, &none) }, false),
+        ("e-long-names-max-40", 120, Row { max: 40, ..row(&long, 1, &none) }, false),
         ("g-narrow-50", 50, row(&narrow, 0, &none), false),
+        ("g-narrow-48", 48, row(&narrow, 0, &none), false),
         ("h-manual-widths", 120, row(&six, 0, &manual_fixed), false),
     ];
     let mut shots: Vec<(String, Snapshot)> = vec![];

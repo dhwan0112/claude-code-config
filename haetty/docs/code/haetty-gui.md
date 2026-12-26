@@ -226,7 +226,8 @@ The window's side of the tab widths (design/21; the rules are `tabwidth.rs`).
 - `TabWidths`: one `tabwidth::Memo` for the window's tab row and one per pane (`Win.tab_widths`).
 - `measure_tabs` runs at the start of every `recompose`: it builds each row's `tabwidth::Shape` (tab uids in order,
   the person's names, observe flags, manual widths `Tab::width`, the row's span, `tab_max`) and the fresh natural
-  widths, and updates that row's memo. The span is the integrated title bar's tab range, the window's columns, or a
+  widths (told the row's active tab: `Win::active` for the window's row, the pane's `active` for a pane's row, the
+  index `ui::Bar` is drawn with), and updates that row's memo. The span is the integrated title bar's tab range, the window's columns, or a
   pane's columns minus the folded `N/2` mark and a gap. A row that is not shown has its memo cleared.
 - `window_widths` (empty while split) and `pane_widths` are what the rows are drawn with and what `titlebar::hit` and
   `pane_press` test, so a press always lands on the tab drawn under it.
@@ -899,7 +900,7 @@ HAETTY_LOOK_DIR=dir cargo test -p haetty-gui --bin haetty update_tab_width_dumps
 - `update_tailnet_dumps`: `docs/look/t1-*.png` (stage T1·P-R1), the Hosts screen with Tailscale's line wide and narrow, armed, its exit-node list with the command Enter runs (wide), and SSH tabs marked from OSC 7501, in the three themes.
 - `update_hosts_dumps`: `docs/look/p6-*.png` (stage P6), the Hosts screen wide and narrow, and an SSH tab whose connection dropped, in the three themes.
 - `update_lessons_dumps`: `docs/look/pl-*.png` (stage PL), the correction mark, the Lessons section and a summary line, the note line and the Lessons overlay, wide and narrow, in the three themes; with PT's message marks (the tab's `✉`, the sidebar's `messages` line).
-- `update_tab_width_dumps` (`reftabs.rs`, a child module of `reftest`, stage TABW, design/21): `tw-<scene>-now.png` and `tw-<scene>-new.png` for each tab-row scene, the row as origin/main drew it (`old_bar`: an equal share `(cols / n).clamp(6, 32)` and the old host and `/clear` rules, kept only here for the comparison) and as `tabwidth::layout` draws it: one tab with the integrated title bar, two tabs, six tabs with every mark, a host and the `/clear` hint (plain and integrated), 8 and 14 tabs in 100 columns, long Hangul and Latin names (default max and max 60), two panes, 50 columns (plain and a folded pane with `2/2`), manual widths. Default theme, 3 rows (4 for panes). The candidates for the person's approval of §21.9; no reference frame.
+- `update_tab_width_dumps` (`reftabs.rs`, a child module of `reftest`, stage TABW, design/21): `tw-<scene>-now.png` and `tw-<scene>-new.png` for each tab-row scene, the row as origin/main drew it (`old_bar`: an equal share `(cols / n).clamp(6, 32)` and the old host and `/clear` rules, kept only here for the comparison) and as `tabwidth::layout` draws it: one tab with the integrated title bar, two tabs (and the waiting one active, `b-two-tabs-active-waits`), six tabs with every mark, a host and the `/clear` hint (plain and integrated), 8 and 14 tabs in 100 columns, long Hangul and Latin names (default max 60 and max 40), two panes, 50 and 48 columns (plain) and a folded pane with `2/2` in 50, manual widths. Default theme, 3 rows (4 for panes). The candidates for the person's approval of §21.9; no reference frame.
 - Sample builders: `hosts_ts_sample` (a machine in both sources, one from the config, one offline device), `connections_sample` (servers in three scopes, counts, two hook events), `sessions_sample`, `sessions_hosts_sample` (stage R4, design/14 §14.7: a host with an open link and one whose last list is shown `as of` its time), and the tab builders `remote_tab_parts`, `remote_tab_marked`, `remote_sidebar_parts` (stage R3), `ssh_tab_parts`, `ssh_status_parts`.
 - The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
 - Stage G5: the scenes `git-remote` (a host header, three repositories of it, one a worktree, their states and the selected one's log) and `git-remote-down` (the same host with the link lost: dimmed rows, `as of`, the header's line), both from `gitscreen::tests` and in the Git screen's wide size, greys only. The existing Git scenes are unchanged.
@@ -1094,16 +1095,19 @@ name  cwd  program  args  claude_session_id  active  custom  claude_args  host  
 
 The widths of the tabs in a tab row (design/21). Pure functions, no window code.
 - `cells`: a string's cells as `ui::put` draws it (a wide character 2, a zero-width one 1).
-- `natural(tab, index)`: 1 pad, `N `, 2 cells per mark (`marks`: `◦`, `✉`, `†`, and the `●`/`?` slot while the tab
-  waits or asks), the name, ` host`, ` /clear` when marked, 1 pad. `needs` for a row.
+- `natural(tab, index, active)`: 1 pad, `N `, 2 cells per mark (`marks(tab, active)`: `◦`, `✉`, `†`, and the `●`/`?`
+  slot while the tab waits or asks and is not active, `attention_shown`, which `ui::tab_bar` draws by too), the
+  name, ` host`, ` /clear` when marked, 1 pad. `needs(tabs, active)` for a row, `active` its active tab's index.
+- `host_cells(host, room)`: the cells of the ` host` suffix a tab draws: all of them when they fit `room`, else `room`
+  when that holds `HOST_CUT` (5: a space, three cells, `…`), else 0 (the room goes to the name).
 - `layout(needs, cols, max, fixed)`: automatic tabs want their need within `MIN` (6) and `max`, manual ones (`fixed`)
   their width within `MIN` and `cols`. When that fits the row it is the result (the rest stays empty); else
   water-filling: the automatic tabs' common ceiling is lowered until the sum fits, the leftover cells go one each to
-  the capped tabs from the left, so the row is filled exactly; manual tabs shrink only when the automatic ones are at
+  the capped tabs missing the fewest cells first (ties from the left), so the row is filled exactly; manual tabs shrink only when the automatic ones are at
   `MIN`; with every tab at `MIN` the row overflows and tabs past its end are cut off.
 - `tab_at(widths, col)`, `boundary_at(widths, col)`: the tab at a column; the tab whose right edge's two pad cells
   (its last, the next one's first) hold the column (tests only until the mouse sizing uses it).
-- `DEFAULT_MAX` (40), `MAX_LOW`..`MAX_HIGH` (12..120, `clamp_max`): the maximum's default and range.
+- `DEFAULT_MAX` (60), `MAX_LOW`..`MAX_HIGH` (12..120, `clamp_max`): the maximum's default and range.
 - `Memo::update(shape, active, fresh)`: the stability rule. A changed `Shape` (tabs, order, the person's names,
   observe flags, manual widths, span, maximum) takes the fresh needs; a changed active tab only widens the
   remembered needs; anything else (a program's title, the marks) keeps them. Returns and keeps the widths.
@@ -1198,10 +1202,10 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `tab_name`: Claude Code prefixes its title with a state glyph and a space ("✳ Claude Code", a Braille spinner while it works); one leading symbol plus a space is dropped. Empty gives the program's file name.
 - `fit_left`: cut at the start with `…` when longer than `w` cells.
 - `put`: wide characters take two cells; clipped at the row end; returns the column after the text.
-- `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the share once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
+- `TabView`: `observed` is a dim `◦` (observe-only readers may see the tab, DESIGN.md §6.1); `clear` is a dim `/clear` at the right end of the tab, before its trailing pad, once a worker's context passed `clear-hint` (a hint only); `mail` is a dim `✉` (messages wait for the tab's turn to end, stage PT); `console_host` is a dim `†` (Windows: the tab runs in Windows' own console host because the shipped ConPTY could not be used, stage PW) from the first frame to the last; `host` is an SSH tab's host, dim, after the name (stage P6).
 - `Bar { tabs, widths, active }`: a tab row and the cells of each tab (`tabwidth::layout`); `Bar::auto` (tests) lays
   the tabs out at the default maximum without memory.
-- `tab_bar`: ` 1 name ` per tab in its width (the rest of the row blank), all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only. The `/clear` hint needs room for it and a name.
+- `tab_bar`: ` 1 name ` per tab in its width (the rest of the row blank), all on the terminal's background (no band, no separator). The active tab's text is in the foreground colour and the renderer underlines its whole share with a thin line of that colour (`CellFlags::TAB_ACTIVE`); other tabs are dim. No accent colour except the attention marks. An exited tab stays dimmed even when active (DESIGN §3.10). The attention mark shows on other tabs only (`tabwidth::attention_shown`). The `/clear` hint needs room for it and a name. The host is drawn whole, cut to three cells and `…`, or left out (`tabwidth::host_cells`).
 - `tab_bar_dim` (stage MV1): the tab row of a pane without the focus: every label dim and not bold; the active tab keeps its underline (dim).
 - Panes (stage MV1): `Compose.panes: Vec<PaneArea>` and `Compose.sep`. Empty `panes` is the one-pane path, unchanged. Otherwise each `PaneArea { rect, bar, more, screen, status, focused }` is drawn at its rect (absolute in the composed grid): its tab row (`bar`, with `more` such as `1/2` dim at its right end), its program's screen clipped to the rect, its status row; a pane with no screen shows `EMPTY_PANE` in the dim grey on its first row. The output cursor is the focused pane's, translated; the other pane's cursor cell gets `CellFlags::HOLLOW_CURSOR`. `sep` is a `│` column or a `─` row in the dim grey (`HAETTY_UI`). The caller passes no window tab bar or status row then, except the integrated title row.
 - `Palette` modes:

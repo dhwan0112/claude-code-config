@@ -4,30 +4,45 @@ use crate::panes::TabId;
 use crate::ui::TabView;
 
 pub const MIN: usize = 6;
-pub const DEFAULT_MAX: usize = 40;
+pub const DEFAULT_MAX: usize = 60;
 pub const MAX_LOW: usize = 12;
 pub const MAX_HIGH: usize = 120;
 pub const HINT: &str = " /clear";
 pub const MARK: usize = 2;
+pub const HOST_CUT: usize = 5;
 
 pub fn cells(s: &str) -> usize {
     s.chars().map(|c| crate::text_width(c).max(1)).sum()
 }
 
-pub fn marks(t: &TabView) -> usize {
-    let attention = matches!(t.attention, Attention::Wait | Attention::Ask);
+pub fn attention_shown(attention: Attention, active: bool) -> bool {
+    !active && matches!(attention, Attention::Wait | Attention::Ask)
+}
+
+pub fn marks(t: &TabView, active: bool) -> usize {
+    let attention = attention_shown(t.attention, active);
     [t.observed, t.mail, t.console_host, attention].iter().filter(|m| **m).count() * MARK
 }
 
-pub fn natural(t: &TabView, index: usize) -> usize {
+pub fn natural(t: &TabView, index: usize, active: bool) -> usize {
     let number = cells(&(index + 1).to_string()) + 1;
     let host = t.host.as_deref().map_or(0, |h| 1 + cells(h));
     let hint = if t.clear { cells(HINT) } else { 0 };
-    1 + number + marks(t) + cells(t.name) + host + hint + 1
+    1 + number + marks(t, active) + cells(t.name) + host + hint + 1
 }
 
-pub fn needs(tabs: &[TabView]) -> Vec<usize> {
-    tabs.iter().enumerate().map(|(i, t)| natural(t, i)).collect()
+pub fn needs(tabs: &[TabView], active: usize) -> Vec<usize> {
+    tabs.iter().enumerate().map(|(i, t)| natural(t, i, i == active)).collect()
+}
+
+pub fn host_cells(host: usize, room: usize) -> usize {
+    if host <= room {
+        host
+    } else if room >= HOST_CUT {
+        room
+    } else {
+        0
+    }
 }
 
 pub fn clamp_max(max: usize) -> usize {
@@ -85,15 +100,11 @@ fn fill(out: &mut [usize], idx: &[usize], room: usize) {
             hi = mid - 1;
         }
     }
-    let mut left = room - sum_at(lo, out);
-    for &i in idx {
-        if out[i] > lo {
-            out[i] = lo;
-            if left > 0 {
-                out[i] += 1;
-                left -= 1;
-            }
-        }
+    let left = room - sum_at(lo, out);
+    let mut capped: Vec<usize> = idx.iter().copied().filter(|&i| out[i] > lo).collect();
+    capped.sort_by_key(|&i| out[i]);
+    for (k, &i) in capped.iter().enumerate() {
+        out[i] = lo + usize::from(k < left);
     }
 }
 
@@ -163,8 +174,8 @@ impl Memo {
 }
 
 #[cfg(test)]
-pub fn auto(tabs: &[TabView], cols: usize) -> Vec<usize> {
-    layout(&needs(tabs), cols, DEFAULT_MAX, &[])
+pub fn auto(tabs: &[TabView], active: usize, cols: usize) -> Vec<usize> {
+    layout(&needs(tabs, active), cols, DEFAULT_MAX, &[])
 }
 
 #[cfg(test)]
@@ -197,18 +208,18 @@ mod tests {
 
     #[test]
     fn the_natural_width_counts_pads_number_marks_name_host_and_hint() {
-        assert_eq!(natural(&tv("zsh"), 0), 1 + 2 + 3 + 1);
-        assert_eq!(natural(&tv("zsh"), 9), 1 + 3 + 3 + 1, "two digits");
+        assert_eq!(natural(&tv("zsh"), 0, false), 1 + 2 + 3 + 1);
+        assert_eq!(natural(&tv("zsh"), 9, false), 1 + 3 + 3 + 1, "two digits");
         let mut t = tv("vim");
         t.observed = true;
         t.mail = true;
         t.console_host = true;
         t.attention = Attention::Ask;
-        assert_eq!(natural(&t, 0), 1 + 2 + 8 + 3 + 1);
+        assert_eq!(natural(&t, 0, false), 1 + 2 + 8 + 3 + 1);
         t = tv("kim@pauli: ~/src");
         t.host = Some("pauli ts".into());
         t.clear = true;
-        assert_eq!(natural(&t, 0), 1 + 2 + 16 + 9 + 7 + 1);
+        assert_eq!(natural(&t, 0, false), 1 + 2 + 16 + 9 + 7 + 1);
     }
 
     #[test]
@@ -216,7 +227,7 @@ mod tests {
         assert_eq!(cells("한글"), 4);
         assert_eq!(cells("탭 폭"), 5);
         assert_eq!(cells("a\u{301}"), 2, "a zero-width mark still takes the cell put() draws it in");
-        assert_eq!(natural(&tv("한국어 이름"), 0), 1 + 2 + 11 + 1);
+        assert_eq!(natural(&tv("한국어 이름"), 0, false), 1 + 2 + 11 + 1);
     }
 
     #[test]
@@ -227,13 +238,13 @@ mod tests {
     #[test]
     fn two_tabs_with_room_get_their_own_widths() {
         let tabs = [tv("zsh"), tv("a longer name of a tab")];
-        assert_eq!(auto(&tabs, 120), vec![7, 26]);
+        assert_eq!(auto(&tabs, 0, 120), vec![7, 26]);
     }
 
     #[test]
     fn six_tabs_that_fit_are_not_stretched() {
         let tabs = [tv("a"), tv("bb"), tv("ccc"), tv("claude"), tv("cargo build"), tv("vim")];
-        let w = auto(&tabs, 120);
+        let w = auto(&tabs, 0, 120);
         assert_eq!(w, vec![6, 6, 7, 10, 15, 7]);
         assert!(w.iter().sum::<usize>() < 120);
     }
@@ -241,7 +252,7 @@ mod tests {
     #[test]
     fn the_max_caps_a_long_name() {
         let long = "x".repeat(100);
-        assert_eq!(layout(&[natural(&tv(&long), 0)], 200, DEFAULT_MAX, &[]), vec![DEFAULT_MAX]);
+        assert_eq!(layout(&[natural(&tv(&long), 0, false)], 200, DEFAULT_MAX, &[]), vec![DEFAULT_MAX]);
         assert_eq!(layout(&[104], 200, 80, &[]), vec![80]);
         assert_eq!(layout(&[104], 200, 2, &[]), vec![MIN], "the max is never below the minimum");
     }
@@ -251,6 +262,54 @@ mod tests {
         assert_eq!(layout(&[10, 30, 20], 50, DEFAULT_MAX, &[]), vec![10, 20, 20]);
         assert_eq!(layout(&[10, 30, 20], 40, DEFAULT_MAX, &[]), vec![10, 15, 15]);
         assert_eq!(layout(&[8, 40, 40, 40], 60, DEFAULT_MAX, &[]), vec![8, 18, 17, 17], "leftover cells go left first");
+    }
+
+    #[test]
+    fn the_default_max_shows_a_long_title_whole_while_there_is_room() {
+        let latin = tv("Investigate why the e2e soak drops frames on Wayland");
+        let hangul = tv("회귀 시험 정리와 탭 폭 자동 조절 설계 검토");
+        let need = [natural(&latin, 0, false), natural(&hangul, 1, false)];
+        assert_eq!(need, [56, 46]);
+        assert_eq!(layout(&need, 120, DEFAULT_MAX, &[]), need, "whole with room to spare");
+        assert_eq!(layout(&need, 120, 40, &[]), [40, 40], "the old default cut both");
+        assert_eq!(layout(&need, 90, DEFAULT_MAX, &[]), [45, 45], "short of room they still give way");
+    }
+
+    #[test]
+    fn the_attention_slot_counts_only_where_it_is_drawn() {
+        let mut waiting = tv("Claude Code");
+        waiting.attention = Attention::Wait;
+        assert_eq!(natural(&waiting, 1, false), 1 + 2 + 2 + 11 + 1);
+        assert_eq!(natural(&waiting, 1, true), 1 + 2 + 11 + 1, "the active tab draws no mark");
+        let mut asking = tv("vim");
+        asking.attention = Attention::Ask;
+        let tabs = [tv("zsh"), waiting, asking];
+        assert_eq!(needs(&tabs, 1), [7, 15, 9]);
+        assert_eq!(needs(&tabs, 2), [7, 17, 7]);
+        assert_eq!(needs(&tabs, 9), [7, 17, 9], "an active index past the row marks every tab");
+        for active in 0..3 {
+            assert_eq!(marks(&tabs[1], active == 1), if active == 1 { 0 } else { MARK });
+        }
+    }
+
+    #[test]
+    fn a_host_is_whole_cut_to_three_cells_and_an_ellipsis_or_left_out() {
+        assert_eq!(host_cells(6, 10), 6, "whole");
+        assert_eq!(host_cells(6, 6), 6, "whole, exactly");
+        assert_eq!(host_cells(9, 5), 5, "a space, three cells and the ellipsis");
+        assert_eq!(host_cells(9, 4), 0, "less than that is left out");
+        assert_eq!(host_cells(6, 2), 0, "never a bare ellipsis");
+        assert_eq!(host_cells(0, 0), 0);
+    }
+
+    #[test]
+    fn leftover_cells_go_first_to_the_tabs_missing_the_fewest() {
+        assert_eq!(layout(&[7, 15, 15, 14], 48, DEFAULT_MAX, &[]), [7, 14, 13, 14], "the tab one short is whole");
+        assert_eq!(layout(&[7, 15, 15, 14], 50, DEFAULT_MAX, &[]), [7, 15, 14, 14], "ties go left first");
+        assert_eq!(layout(&[30, 12, 21, 40], 60, DEFAULT_MAX, &[]), [16, 12, 16, 16]);
+        assert_eq!(layout(&[30, 12, 20, 40], 61, DEFAULT_MAX, &[]), [16, 12, 17, 16]);
+        let fixed = [Some(20), Some(13), None];
+        assert_eq!(layout(&[9, 9, 9], 31, DEFAULT_MAX, &fixed), [12, 13, MIN], "manual tabs too");
     }
 
     #[test]
@@ -281,10 +340,10 @@ mod tests {
     #[test]
     fn long_hangul_names_shrink_by_cells_not_characters() {
         let tabs = [tv("한글로 된 아주 긴 탭 이름입니다"), tv("짧은 이름")];
-        let needs = needs(&tabs);
+        let needs = needs(&tabs, 0);
         assert_eq!(needs, vec![1 + 2 + 31 + 1, 1 + 2 + 9 + 1]);
-        assert_eq!(auto(&tabs, 120), needs);
-        assert_eq!(auto(&tabs, 40), vec![27, 13]);
+        assert_eq!(auto(&tabs, 0, 120), needs);
+        assert_eq!(auto(&tabs, 0, 40), vec![27, 13]);
     }
 
     #[test]
@@ -376,6 +435,7 @@ mod tests {
     #[test]
     fn the_allowed_max_range() {
         assert_eq!((clamp_max(0), clamp_max(40), clamp_max(500)), (MAX_LOW, 40, MAX_HIGH));
+        assert_eq!(clamp_max(DEFAULT_MAX), 60);
         const { assert!(MAX_LOW <= DEFAULT_MAX && DEFAULT_MAX <= MAX_HIGH && MIN < MAX_LOW) };
     }
 }

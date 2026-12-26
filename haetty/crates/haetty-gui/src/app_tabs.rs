@@ -13,7 +13,7 @@ impl Win {
         tabwidth::clamp_max(tabwidth::DEFAULT_MAX)
     }
 
-    fn bar_shape(&self, idx: &[usize], span: usize) -> (Shape, Vec<usize>) {
+    fn bar_shape(&self, idx: &[usize], active: usize, span: usize) -> (Shape, Vec<usize>) {
         let names: Vec<String> = idx.iter().map(|&i| self.tabs[i].name()).collect();
         let views: Vec<TabView> = idx.iter().zip(&names).map(|(&i, n)| self.tab_view(i, n)).collect();
         let shape = Shape {
@@ -24,7 +24,7 @@ impl Win {
             span,
             max: self.tab_max(),
         };
-        (shape, tabwidth::needs(&views))
+        (shape, tabwidth::needs(&views, active))
     }
 
     pub(super) fn measure_tabs(&mut self) {
@@ -33,7 +33,7 @@ impl Win {
             let span = if self.integrated { self.title_layout().tabs.len() } else { self.grid.cols as usize };
             let idx: Vec<usize> = (0..self.tabs.len()).collect();
             let active = self.tabs.get(self.active).map(|t| t.uid);
-            let (shape, fresh) = self.bar_shape(&idx, span);
+            let (shape, fresh) = self.bar_shape(&idx, self.active, span);
             self.tab_widths.window.update(shape, active, &fresh);
             return;
         }
@@ -49,7 +49,7 @@ impl Win {
             let span = (placed.rect.cols as usize).saturating_sub(reserve);
             let idx: Vec<usize> = pane.tabs.iter().filter_map(|u| self.index_of(*u)).collect();
             let active = pane.tabs.get(pane.active).copied();
-            let (shape, fresh) = self.bar_shape(&idx, span);
+            let (shape, fresh) = self.bar_shape(&idx, pane.active, span);
             self.tab_widths.panes[slot].update(shape, active, &fresh);
         }
     }

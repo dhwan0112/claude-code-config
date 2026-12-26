@@ -21,11 +21,13 @@ character such as Hangul counts 2, a zero-width character 1 because `ui::put` gi
     1 pad + "N " + marks + name + " host" + " /clear" + 1 pad
 
 - marks: 2 cells each for `◦` (observable), `✉` (messages waiting), `†` (Windows' own console host) and the `●`/`?`
-  slot when the tab's attention is Wait or Ask at the moment it is measured (§21.5);
+  slot when the tab's attention is Wait or Ask at the moment it is measured (§21.5) and the tab is not its row's
+  active tab: the row draws that mark on inactive tabs only (`tabwidth::attention_shown`, the one rule for both);
 - ` host`: a remote or SSH tab's host as `ui::tab_bar` draws it (`pauli`, `pauli ts`);
 - ` /clear`: 7 cells when the tab carries the clear mark.
 
-`ui::tab_bar` draws in exactly that order; a name that has its natural width is never cut.
+`ui::tab_bar` draws in exactly that order, the hint before the trailing pad; a name that has its natural width is
+never cut, and both pads stay blank.
 
 ## 21.3 The layout of a row (water-filling)
 
@@ -37,7 +39,8 @@ character such as Hangul counts 2, a zero-width character 1 because `ui::put` gi
    stretched to fill it, so the free part of an integrated title bar stays a place to drag the window.
 3. Otherwise the widest tabs shrink first: a common ceiling is lowered until the sum fits (water-filling over the
    automatic tabs). Integer rounding is deterministic: the ceiling is the largest that fits, and the cells left over
-   go one each to the capped tabs from the left. The row is then filled exactly.
+   go one each to the capped tabs that miss the fewest cells first (ties from the left), so a tab one cell short of
+   its need is whole before a tab short by more gets a cell it cannot use whole. The row is then filled exactly.
 4. When the automatic tabs at 6 each still do not fit beside the manual ones, they stay at 6 and the manual ones are
    water-filled down (never below 6). When every tab at 6 does not fit, every tab is 6 and the tabs past the row's
    end are cut off, as before (no scrolling; the active tab can be past the end, as before).
@@ -49,9 +52,13 @@ one. It is also the rule that moves the fewest tabs when one name changes.
 ## 21.4 The maximum
 
 The cap of an automatic tab. Proposed setting (feature 2): `tab-max-width`, named like `sidebar-width` and
-`sidebar-min-cols`; columns, **12–120, default 40**. Twelve is the narrowest that still shows "N " and a few letters
-of a name with a mark; 120 is a wide monitor's whole row; 40 shows a typical Claude Code conversation title
-("Fix the tab bar's hit test in panes") whole while six such tabs still fit a 240-column window. Config file, settings
+`sidebar-min-cols`; columns, **12–120, default 60**. Twelve is the narrowest that still shows "N " and a few letters
+of a name with a mark; 120 is a wide monitor's whole row; 60 shows a long Claude Code conversation title or a Hangul
+title ("Investigate why the e2e soak drops frames on Wayland", 56 cells as a tab) whole while four such tabs still
+fit a 240-column window. The person's rule from the scene review: widen when there is room, shrink only when the row
+is short; at 40 such titles were cut with 17 cells of the row free (scene e), at 60 they showed whole, and a short
+row still shrinks them by water-filling (§21.3), so a larger cap costs nothing when the row is full. The default
+was 40 in the first proposal; the person may still choose 40 (scene `e-long-names-max-40`). Config file, settings
 panel and `--tab-max-width` on the command line, applied at once (`When::Now`): a new maximum is a structural change
 (§21.5) and the next frame measures again. On the branch it is the constant `tabwidth::DEFAULT_MAX` through
 `Win::tab_max`; `tabwidth::clamp_max` holds the range.
@@ -108,7 +115,9 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
   one pane the `N/2` mark at the row's right end gets its width and a gap reserved, so no tab is drawn under it.
   `app_panes::pane_press` selects by `tabwidth::tab_at` over the same widths the row was drawn with.
 - **Remote and SSH tabs**: the host is part of the natural width; when the row is short the name gives way before the
-  host (the name keeps up to 4 cells, as before).
+  host (the name keeps up to 4 cells, as before). The host is shown whole, or cut to at least three cells and `…`
+  (`tabwidth::host_cells`, `HOST_CUT` = 5 with its space); with less room it is left out and its room goes to the name,
+  never a bare `…` (scene h showed "5 kim… …").
 - **Tab sets**: the widths are not saved on the branch. Proposal (feature 3): a 13th column `width` in the tab set TSV
   (`tabsets::format_with`/`parse`), empty for automatic, else the manual width. Compatible both ways: `parse` reads
   columns by position with `f.get(n)` and defaults, so 0.12.3 reads a 13-column file and ignores the column, and the
@@ -118,8 +127,9 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
 
 ## 21.8 Code
 
-`crates/haetty-gui/src/tabwidth.rs` (pure, unit-tested): `cells`, `marks`, `natural`, `needs`, `layout`, `tab_at`,
-`boundary_at` (built under `cfg(test)` until feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
+`crates/haetty-gui/src/tabwidth.rs` (pure, unit-tested): `cells`, `attention_shown`, `marks`, `natural`, `needs`
+(each told which tab is active), `host_cells`, `layout`, `tab_at`, `boundary_at` (built under `cfg(test)` until
+feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
 `ui::tab_bar_dim` and `titlebar::row` draw; `titlebar::hit` and `app_panes::pane_press` take the same widths.
 `ui::tab_share` is gone. Usage: `docs/code/haetty-gui.md`, sections `tabwidth.rs`, `app_tabs.rs`, `ui.rs`,
 `titlebar.rs`, `app_panes.rs`.
@@ -129,8 +139,9 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
 1. The scenes (one tab with the title bar, 2 tabs, 6 tabs, overflow, a long Hangul name, two panes) beside today's
    rows: the look of the tab row is DESIGN §2. Reference frames are recorded only after that approval. The
    candidates come from `update_tab_width_dumps` (`reftabs.rs`): one tab with the title bar, 2 tabs (plain and
-   integrated), 6 tabs with every mark, a host and `/clear` (plain and integrated), 8 and 14 tabs in 100 columns,
-   long Hangul and Latin names (max 40 and 60), two panes, 50 columns (plain and a folded pane), manual widths.
-2. `tab-max-width`: 12–120, default 40 (§21.4).
+   integrated, and with the waiting tab active), 6 tabs with every mark, a host and `/clear` (plain and integrated),
+   8 and 14 tabs in 100 columns, long Hangul and Latin names (the default 60 and max 40), two panes, 50 and 48 columns
+   (plain) and a folded pane in 50, manual widths.
+2. `tab-max-width`: 12–120, default 60 (§21.4; 40 was the first proposal).
 3. Saving manual widths in tab sets as a 13th column (§21.7).
 4. The stability rule of §21.5 (recommended) or a grow-only width that follows titles at once.
