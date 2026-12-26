@@ -130,9 +130,11 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      `/var/tmp/haetty-tabwidth/look-algo/sheet/` (`overview.png` and one sheet per scene, after the scene-review fixes;
      the first round is in `/var/tmp/haetty-tabwidth/look/sheet/`). `reftest::reference_frames` fails on the 20 scenes
      with a tab row until then (tabs, integrated-tabs, ssh-tab-lost, six remote-tab-*, processes-list,
-     processes-sidebar, panes-two/rows/narrow in three themes).
-   - Follows: yes: the 20 frames are recorded in one commit "DESIGN §2 change, approved" with the §2 entry, then the
-     branch can merge (after the gate, check-range and run-all). Changes asked: the scenes are made again first. No:
+     processes-sidebar, panes-two/rows/narrow in three themes). Because of that failure the pre-push hook (its unit
+     tests) refused `git push -u origin haetty/tabwidth` on 2026-12-26: the branch is on kramers only (worktree
+     `~/projects/claude-code-config-wt/TABW`), not on `origin`.
+   - Follows: yes: the 20 frames are recorded in one commit "DESIGN §2 change, approved" with the §2 entry, the branch
+     is pushed, then it can merge (after the gate, check-range and run-all). Changes asked: the scenes are made again first. No:
      the branch stays unmerged.
 57. **Tab widths: the default of `tab-max-width`, 60 or 40** (2026-12-26, stage TABW, design/21 §21.4, §21.9 item 2).
    - Built: 12–120, default 60 (raised from the first proposal's 40 after the scene review: at 40 long titles were cut
