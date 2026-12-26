@@ -183,7 +183,13 @@ Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart i
 
 ### `crates/haetty-cc/src/programs/codex.rs`
 
-Codex hooks (`hook_event_name`). `ROWS` as decided: SessionStart is Waiting; UserPromptSubmit, PreToolUse, PostToolUse, PreModelRequest, PreCompact and PostCompact are Working; PermissionRequest is Asking; PostModelRequest with `status = failed` marks the turn failed and stays Working; Stop is Error after a failed request in that turn, else Done; Interrupt is Waiting; SessionEnd clears; SubagentStart and SubagentStop keep the state. `step` is a stub (`Keep`) in the skeleton.
+Codex hooks (`hook_event_name`, snake_case stdin; rows from the Codex hooks documentation, `map-codex-docs.md` §3). `EVENTS` lists the 14 documented events; a test checks `ROWS` names exactly those.
+
+- `ROWS`: SessionStart is Waiting; UserPromptSubmit, PreToolUse, PostToolUse, PreModelRequest, PreCompact and PostCompact are Working (and leave Asking); PermissionRequest is Asking (it fires only when Codex is about to ask, and the next tool event ends the asking); PostModelRequest with `status = failed` stays Working but marks the turn failed; Stop is Error after a failed request in that turn, else Done; Interrupt is Waiting; SessionEnd is Clear; SubagentStart and SubagentStop are Keep, so a subagent never ends the main turn. Any other event, and a payload with no event name, is Keep.
+- `CodexTurn { failed: bool }` is the only memory: whether a main-thread model request failed in the current turn. `codex_step(&mut CodexTurn, prev, event, json) -> Step` is the real function. The daemon's `program_report` keeps one `CodexTurn` per Codex session (created with `CodexTurn::default()` when the session gets its first Codex report, dropped with the session) and calls `codex_step(&mut turn, prev_state, event, &json)` for each `codex:EVENT` report, then applies the `Step` as for any program. An empty `event` falls back to `hook_event_name` in the JSON. `failed` is set by a failed PostModelRequest without `agent_id` (a subagent's failure is not the main turn's) and cleared by UserPromptSubmit, Stop, Interrupt, SessionStart and SessionEnd.
+- `step(prev, event, json)` is the stateless form `programs::next` calls: it uses a fresh `CodexTurn`, so it never reports Error. The daemon must call `codex_step`.
+- Only the state is kept: the prompt, tool input, tool response and last assistant message in the payload are never read.
+- Tests: unit tests in the file (each event alone, sequences, failure scope, subagents, unknown event, malformed JSON, `ROWS` completeness); `crates/haetty-cc/tests/codex_hooks.rs` runs the fake payloads in `tests/data/codex-hooks/` (one per event, plus `PostModelRequest-failed.json`) through the same function.
 
 ### `crates/haetty-cc/src/programs/opencode.rs`
 

@@ -140,13 +140,17 @@ mod tests {
     }
 
     #[test]
+    fn next_routes_codex_hooks_to_the_codex_table() {
+        let json = Json::parse(r#"{"hook_event_name":"Stop"}"#).unwrap();
+        let got = next(ProgramKind::Codex, ProgramSource::Hooks, Some(ProgramState::Working), "Stop", &json);
+        assert_eq!(got, Step::Set(ProgramState::Done));
+    }
+
+    #[test]
     fn the_stubs_keep_the_state() {
         let json = Json::parse(r#"{"hookEventName":"Stop"}"#).unwrap();
-        for (kind, source) in [
-            (ProgramKind::Agy, ProgramSource::Hooks),
-            (ProgramKind::Codex, ProgramSource::Hooks),
-            (ProgramKind::OpenCode, ProgramSource::Events),
-        ] {
+        for (kind, source) in [(ProgramKind::Agy, ProgramSource::Hooks), (ProgramKind::OpenCode, ProgramSource::Events)]
+        {
             assert_eq!(next(kind, source, Some(ProgramState::Working), "Stop", &json), Step::Keep);
         }
     }
