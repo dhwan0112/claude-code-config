@@ -301,6 +301,7 @@ pub fn alive(pid: u32) -> bool {
 const LOCK_WAIT: std::time::Duration =
     if cfg!(test) { std::time::Duration::from_secs(1) } else { std::time::Duration::from_secs(15) };
 const LOCK_STALE: std::time::Duration = std::time::Duration::from_secs(60);
+const DENIED_WAIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 struct SetLock(PathBuf);
 
@@ -317,6 +318,10 @@ fn stale_lock(text: &str, age: Option<std::time::Duration>, alive: &dyn Fn(u32) 
     }
 }
 
+fn held_while_deleted(e: &io::Error) -> bool {
+    cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied
+}
+
 fn lock(dir: &Path) -> io::Result<SetLock> {
     lock_with(dir, &alive)
 }
@@ -326,6 +331,7 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
     std::fs::create_dir_all(dir)?;
     let p = dir.join(".lock");
     let end = std::time::Instant::now() + LOCK_WAIT;
+    let mut denied: Option<std::time::Instant> = None;
     loop {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&p) {
             Ok(mut f) => {
@@ -333,6 +339,7 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
                 return Ok(SetLock(p));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                denied = None;
                 let text = std::fs::read_to_string(&p).unwrap_or_default();
                 let age = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
                 let unchanged = || std::fs::read_to_string(&p).unwrap_or_default() == text;
@@ -344,6 +351,12 @@ fn lock_with(dir: &Path, alive: &dyn Fn(u32) -> bool) -> io::Result<SetLock> {
                     return Err(io::Error::other(format!("tab sets are locked by process {}", text.trim())));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e)
+                if held_while_deleted(&e)
+                    && denied.get_or_insert_with(std::time::Instant::now).elapsed() < DENIED_WAIT =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(10));
             }
             Err(e) => return Err(e),
         }
@@ -2044,6 +2057,28 @@ mod tests {
         assert_eq!(names(&load(&d, CLOSED).unwrap()), ["two", "one"]);
         remove_closed(&d, &load(&d, CLOSED).unwrap()[0]).unwrap();
         assert_eq!(names(&load(&d, CLOSED).unwrap()), ["one"]);
+        haetty_testkit::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_set_lock_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        assert_eq!(held_while_deleted(&io::Error::from(io::ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+
+    #[test]
+    fn writers_that_take_the_lock_in_turn_never_fail() {
+        let d = haetty_testkit::run_dir("winset-lock-turns");
+        std::fs::create_dir_all(&d).unwrap();
+        let failed: Vec<String> = std::thread::scope(|s| {
+            let writers: Vec<_> = (0..4)
+                .map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&d).err().map(|e| e.to_string())).collect::<Vec<_>>()))
+                .collect();
+            writers.into_iter().flat_map(|w| w.join().unwrap()).collect()
+        });
+        assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());
+        assert!(!d.join(".lock").exists());
         haetty_testkit::remove_dir_all(&d);
     }
 
