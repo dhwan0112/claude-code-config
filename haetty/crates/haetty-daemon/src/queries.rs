@@ -29,6 +29,7 @@ pub struct Seen {
     pub claude_session: String,
     pub edited: Vec<String>,
     pub pid: Option<u32>,
+    pub agy: bool,
 }
 
 pub struct Job {
@@ -120,7 +121,7 @@ fn answer(shared: &Shared, job: &Job) -> Answer {
         (Query::GetToolset { session }, Some(s)) => Answer::Toolset {
             session: session.clone(),
             folder: s.folder.clone(),
-            toolset: Box::new(toolset_of(&s.folder)),
+            toolset: Box::new(toolset_of(&s.folder, s.agy)),
         },
         (Query::GetGitDiff { session, scope }, Some(s)) => match git(s, scope) {
             Ok(result) => Answer::GitDiff { session: session.clone(), scope: scope.clone(), result },
@@ -213,13 +214,18 @@ fn lossy(p: &Path) -> PathBuf {
     PathBuf::from(p.to_string_lossy().into_owned())
 }
 
-fn toolset_of(folder: &str) -> Toolset {
+fn toolset_of(folder: &str, agy: bool) -> Toolset {
     let dir = Path::new(folder);
-    let mut t = match toolset::Places::from_env() {
-        Some(places) => toolset::scan(&places, dir),
-        None => Toolset { root: toolset::project_root(dir), ..Toolset::default() },
+    let mut t = if agy {
+        let mut t = Toolset { root: toolset::project_root(dir), ..Toolset::default() };
+        haetty_agy::toolset::merge_into(&mut t, dir);
+        t
+    } else {
+        match toolset::Places::from_env() {
+            Some(places) => toolset::scan(&places, dir),
+            None => Toolset { root: toolset::project_root(dir), ..Toolset::default() },
+        }
     };
-    haetty_agy::toolset::merge_into(&mut t, dir);
     t.root = lossy(&t.root);
     t.unreadable = t.unreadable.iter().map(|p| lossy(p)).collect();
     t.servers.truncate(MAX_SERVERS);

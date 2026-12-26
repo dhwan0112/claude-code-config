@@ -89,9 +89,25 @@ fn up_to<'a>(dir: &'a Path, root: &'a Path) -> Vec<&'a Path> {
     out
 }
 
+fn home_dir() -> Option<PathBuf> {
+    let set = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if cfg!(windows) {
+        set("USERPROFILE").or_else(|| set("HOME"))
+    } else {
+        set("HOME").or_else(|| set("USERPROFILE"))
+    }
+}
+
 pub fn merge_into(t: &mut Toolset, dir: &Path) {
+    merge_into_with_home(t, dir, home_dir().as_deref());
+}
+
+pub fn merge_into_with_home(t: &mut Toolset, dir: &Path, home: Option<&Path>) {
     let root = haetty_cc::toolset::project_root(dir);
     for anc in up_to(dir, &root) {
+        if home.is_some_and(|h| haetty_proto::paths::same_folder_spelling(anc, h)) {
+            continue;
+        }
         let base = anc.join(".agents");
         t.skills = t.skills.saturating_add(skills_in(&base.join("skills")));
         t.plugins = t.plugins.saturating_add(plugins_in(&base.join("plugins")));
@@ -141,6 +157,10 @@ mod tests {
         assert_eq!(t.servers.len(), 1);
         assert_eq!((t.servers[0].name.as_str(), t.servers[0].scope), ("local-db", Scope::Project));
         assert!(!format!("{t:?}").contains("never"));
+
+        let mut at_home = Toolset { root: dir.clone(), ..Toolset::default() };
+        merge_into_with_home(&mut at_home, &dir, Some(&dir));
+        assert_eq!(at_home.skills, 0, "a tab opened in the home folder does not read ~/.agents");
         haetty_testkit::remove_dir_all(&dir);
     }
 }

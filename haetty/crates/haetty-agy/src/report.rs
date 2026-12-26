@@ -14,6 +14,26 @@ const SNAPSHOT_BUDGET: Duration = Duration::from_millis(150);
 const DIAL: Duration = Duration::from_millis(50);
 const MAX_STDIN: u64 = 16 << 20;
 
+const CLAUDE_ENV_MARKERS: &[&str] = &[
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_CHILD_SESSION",
+    "CLAUDE_CODE_MESSAGING_SOCKET",
+    "CLAUDE_CODE_MESSAGING_TOKEN",
+    "CLAUDE_CODE_BRIDGE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SESSION_ATTENDED",
+    "CLAUDE_PID",
+];
+
+pub fn inside_claude_code() -> bool {
+    inside_claude_env(|k| std::env::var_os(k))
+}
+
+fn inside_claude_env(mut get: impl FnMut(&str) -> Option<std::ffi::OsString>) -> bool {
+    CLAUDE_ENV_MARKERS.iter().any(|k| get(k).is_some_and(|v| !v.is_empty()))
+}
+
 pub enum Kind {
     Hook(String),
     StatusLine,
@@ -44,6 +64,9 @@ pub fn main(kind: Kind) -> ! {
     let Some(session) = product::env("SESSION_ID").filter(|s| !s.is_empty()) else {
         finish_hook(is_hook);
     };
+    if inside_claude_code() {
+        finish_hook(is_hook);
+    }
     let deadline = match &kind {
         Kind::Hook(e) if is_synchronous(e) => SYNC_DEADLINE,
         _ => DEADLINE,
@@ -118,4 +141,19 @@ fn timed_snapshot(event: &str, input: &str) -> Option<haetty_proto::wire::PreSna
         })
         .ok()?;
     rx.recv_timeout(SNAPSHOT_BUDGET).ok().flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsString;
+
+    #[test]
+    fn ignores_reports_when_a_claude_code_child_marker_is_set() {
+        assert!(!inside_claude_env(|_| None));
+        assert!(!inside_claude_env(|k| (k == "CLAUDECODE").then(|| OsString::from(""))));
+        for key in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID", "CLAUDE_PID"] {
+            assert!(inside_claude_env(|k| (k == key).then(|| OsString::from("1"))), "{key}");
+        }
+    }
 }

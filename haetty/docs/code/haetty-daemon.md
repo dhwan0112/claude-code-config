@@ -142,7 +142,7 @@ The processes of one session (stage TM, design/16 §16.5): read only when a clie
 
 ### `crates/haetty-daemon/src/queries.rs`
 
-The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of this machine read for a client, on a few threads of their own so the main loop never waits for a disk, a transcript or `git`. The main loop checks the role and the session and hands over what it knows of the session (`Seen`: its folder, its Claude Code and the files it edited); the answer goes straight to the client's writer.
+The answers to `ClientMsg::Query` (stage R3, design/14 §14.6): the files of this machine read for a client, on a few threads of their own so the main loop never waits for a disk, a transcript or `git`. The main loop checks the role and the session and hands over what it knows of the session (`Seen`: its folder, its Claude Code, the files it edited, and whether it runs `agy`); the answer goes straight to the client's writer.
 
 - For an observe-only client, `visible` lists the sessions it may see; task records and conversations are filtered by them.
 - `Pool::ask` hands the job to a worker (started with the first one); a full queue is answered `busy` at once. `forget` ends following a closed session's transcript.

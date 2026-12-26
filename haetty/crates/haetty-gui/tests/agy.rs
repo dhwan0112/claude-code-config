@@ -8,11 +8,12 @@ use std::time::{Duration, Instant};
 use common::*;
 use haetty_proto::paths::Endpoint;
 use haetty_proto::query::{Answer, Query};
-use haetty_proto::wire::{Attention, CreateSpec, Grid, SessionInfo};
-use haetty_proto::Client;
+use haetty_proto::wire::{Attention, ClientMsg, CreateSpec, Grid, MessageState, Secret, SessionInfo};
+use haetty_proto::{Client, Role};
 
 const T: Duration = Duration::from_secs(15);
 const AGY: &str = if cfg!(windows) { "agy.exe" } else { "agy" };
+const CLAUDE: &str = if cfg!(windows) { "claude.exe" } else { "claude" };
 
 fn json_esc(p: &Path) -> String {
     p.to_string_lossy().replace('\\', r"\\")
@@ -63,12 +64,12 @@ fn agy_statusline(dir: &Path, ep: &Endpoint, session: &str, json: &str) {
     assert!(out.status.success() && out.stderr.is_empty(), "statusline --agy: {out:?}");
 }
 
-fn make_fake_agy(dir: &Path, out_file: &Path) -> PathBuf {
-    let fake_dir = dir.join("fake-bin");
+fn make_fake_bin(dir: &Path, sub: &str, name: &str, out_file: &Path) -> PathBuf {
+    let fake_dir = dir.join(sub);
     std::fs::create_dir_all(&fake_dir).unwrap();
     #[cfg(unix)]
     {
-        let exe = fake_dir.join(AGY);
+        let exe = fake_dir.join(name);
         let script = format!(
             "#!/bin/sh\n{{ echo \"proxied=${{HAETTY_AGY_PROXIED-}}\"; for a in \"$@\"; do echo \"arg=$a\"; done; }} > '{}'\nexec sleep 60\n",
             out_file.display()
@@ -78,7 +79,7 @@ fn make_fake_agy(dir: &Path, out_file: &Path) -> PathBuf {
     }
     #[cfg(windows)]
     {
-        let exe = fake_dir.join(AGY);
+        let exe = fake_dir.join(name);
         let script = format!(
             "$o = @(\"proxied=$env:HAETTY_AGY_PROXIED\")\n\
              foreach ($a in $args) {{ $o += \"arg=$a\" }}\n\
@@ -89,6 +90,10 @@ fn make_fake_agy(dir: &Path, out_file: &Path) -> PathBuf {
         haetty_testkit::fake::named(&exe, &script);
         exe
     }
+}
+
+fn make_fake_agy(dir: &Path, out_file: &Path) -> PathBuf {
+    make_fake_bin(dir, "fake-bin", AGY, out_file)
 }
 
 fn wait_for_args(out_file: &Path) -> Vec<String> {
@@ -502,5 +507,173 @@ fn shell_proxy_for_agy_injects_settings_only_on_interactive_conversations_when_e
     let got: Vec<&str> = rec.iter().filter_map(|l| l.strip_prefix("arg=")).collect();
     assert_eq!(got, ["--model", "carbon"], "non-tty run must not receive --settings");
 
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn agy_hook_with_env(dir: &Path, ep: &Endpoint, session: &str, event: &str, json: &str, extra: &[(&str, &str)]) {
+    let mut c = Command::new(bin());
+    c.args(["hook", "--agy", event])
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_SOCKET", &ep.0)
+        .env("HAETTY_STATE_DIR", dir.join("state"))
+        .env("HAETTY_SESSION_ID", session)
+        .env("CLAUDE_CONFIG_DIR", dir.join("claude"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in extra {
+        c.env(k, v);
+    }
+    #[cfg(unix)]
+    c.env("XDG_RUNTIME_DIR", dir.join("rt"));
+    let mut child = c.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(json.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stdout == b"{}\n" && out.stderr.is_empty(), "{out:?}");
+}
+
+fn agy_statusline_with_env(dir: &Path, ep: &Endpoint, session: &str, json: &str, extra: &[(&str, &str)]) {
+    let mut c = Command::new(bin());
+    c.args(["statusline", "--agy"])
+        .env("HAETTY_INSTANCE", "dev")
+        .env("HAETTY_SOCKET", &ep.0)
+        .env("HAETTY_STATE_DIR", dir.join("state"))
+        .env("HAETTY_SESSION_ID", session)
+        .env("CLAUDE_CONFIG_DIR", dir.join("claude"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in extra {
+        c.env(k, v);
+    }
+    #[cfg(unix)]
+    c.env("XDG_RUNTIME_DIR", dir.join("rt"));
+    let mut child = c.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(json.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success() && out.stderr.is_empty(), "{out:?}");
+}
+
+#[test]
+fn agy_inside_a_claude_tab_never_alters_claude_state_and_toolset_isolates_tabs_and_home() {
+    let dir = haetty_testkit::run_dir("agy-isolation");
+    let home = dir.join("home");
+    let claude_cfg = home.join(".claude");
+    let ws = dir.join("workspace");
+    std::fs::create_dir_all(home.join(".agents").join("skills").join("home-skill")).unwrap();
+    std::fs::write(home.join(".agents").join("skills").join("home-skill").join("SKILL.md"), "# home\n").unwrap();
+    std::fs::create_dir_all(&claude_cfg).unwrap();
+    std::fs::create_dir_all(ws.join(".agents").join("skills").join("proj-skill")).unwrap();
+    std::fs::write(ws.join(".agents").join("skills").join("proj-skill").join("SKILL.md"), "# proj\n").unwrap();
+
+    let ep = endpoint(&dir, "agy-iso");
+    let _daemon = daemon_env(
+        &dir,
+        &ep,
+        &[],
+        &[("HOME", home.as_os_str()), ("USERPROFILE", home.as_os_str()), ("CLAUDE_CONFIG_DIR", claude_cfg.as_os_str())],
+    );
+    let gui = connect(&ep, "gui");
+
+    let cc_out = dir.join("cc-args.txt");
+    let fake_claude = make_fake_bin(&dir, "fake-cc", CLAUDE, &cc_out);
+    let claude_sid = gui.create(spec_for(&fake_claude, &ws, vec![])).unwrap();
+    let _ = wait_for_args(&cc_out);
+
+    let rep = Client::connect(&ep, Role::Report, "cc-hook").unwrap();
+    for (i, (ev, body)) in [
+        ("SessionStart", r#"{"session_id":"cc-root-1","source":"startup"}"#),
+        ("UserPromptSubmit", r#"{"session_id":"cc-root-1"}"#),
+        ("PermissionRequest", r#"{"session_id":"cc-root-1","tool_name":"Bash"}"#),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        rep.send(&ClientMsg::Hook {
+            session: Some(claude_sid.clone()),
+            event: ev.into(),
+            json: Secret(body.into()),
+            ts_ms: 100 + i as u64,
+            snapshot: None,
+        })
+        .unwrap();
+    }
+    assert!(rep.sync(T));
+    assert!(gui.sync(T));
+    assert_eq!(info(&gui, &claude_sid).claude_session, "cc-root-1");
+    assert_eq!(info(&gui, &claude_sid).attention, Attention::Ask);
+
+    gui.set_receive(&claude_sid, true).unwrap();
+    assert!(gui.sync(T));
+    let msg_id = gui.send_message(None, "", Some(&claude_sid), false, "queued-for-claude").unwrap().unwrap();
+    let before_msgs = gui.messages(Some(&claude_sid)).unwrap();
+    assert_eq!(before_msgs.iter().find(|m| m.id == msg_id).map(|m| m.state), Some(MessageState::Queued));
+
+    let agy_id = "dddddddd-1111-4222-8333-eeeeeeeeeeee";
+    let agy_start = format!(
+        r#"{{"conversationId":"{agy_id}","rootConversationId":"{agy_id}","cwd":"{}","modelName":"Gemini Carbon"}}"#,
+        json_esc(&ws)
+    );
+    let agy_turn = format!(
+        r#"{{"conversationId":"{agy_id}","rootConversationId":"{agy_id}","cwd":"{}","invocationNum":0}}"#,
+        json_esc(&ws)
+    );
+    let agy_stop = format!(
+        r#"{{"conversationId":"{agy_id}","rootConversationId":"{agy_id}","cwd":"{}","fullyIdle":true}}"#,
+        json_esc(&ws)
+    );
+    let agy_sl = format!(
+        r#"{{"session_id":"{agy_id}","cwd":"{}","model":{{"display_name":"Gemini Carbon (High)"}}}}"#,
+        json_esc(&ws)
+    );
+
+    for extra in [&[("CLAUDECODE", "1")][..], &[][..]] {
+        agy_hook_with_env(&dir, &ep, &claude_sid, "SessionStart", &agy_start, extra);
+        agy_hook_with_env(&dir, &ep, &claude_sid, "PreInvocation", &agy_turn, extra);
+        agy_statusline_with_env(&dir, &ep, &claude_sid, &agy_sl, extra);
+        agy_hook_with_env(&dir, &ep, &claude_sid, "Stop", &agy_stop, extra);
+        assert!(gui.sync(T));
+        let now = info(&gui, &claude_sid);
+        assert_eq!(now.claude_session, "cc-root-1", "extra={extra:?}");
+        assert_eq!(now.attention, Attention::Ask, "agy Stop inside Claude tab never clears asking: extra={extra:?}");
+        assert_ne!(gui.claude_state(&claude_sid).unwrap().model, "Gemini Carbon", "extra={extra:?}");
+        let msgs = gui.messages(Some(&claude_sid)).unwrap();
+        assert_eq!(
+            msgs.iter().find(|m| m.id == msg_id).map(|m| m.state),
+            Some(MessageState::Queued),
+            "queued message never pasted into Claude permission card: extra={extra:?}"
+        );
+    }
+
+    match gui.ask(Query::GetToolset { session: claude_sid.clone() }, T).unwrap() {
+        Answer::Toolset { toolset, .. } => {
+            assert_eq!(toolset.skills, 0, "Claude tab never receives agy .agents counts: {toolset:?}");
+        }
+        other => panic!("Claude GetToolset: {other:?}"),
+    }
+
+    let agy_ws_out = dir.join("agy-ws-args.txt");
+    let fake_agy_ws = make_fake_bin(&dir, "fake-agy-ws", AGY, &agy_ws_out);
+    let agy_ws_sid = gui.create(spec_for(&fake_agy_ws, &ws, vec![])).unwrap();
+    let _ = wait_for_args(&agy_ws_out);
+    match gui.ask(Query::GetToolset { session: agy_ws_sid }, T).unwrap() {
+        Answer::Toolset { toolset, .. } => {
+            assert_eq!(toolset.skills, 1, "agy tab in project reads project .agents: {toolset:?}");
+        }
+        other => panic!("agy project GetToolset: {other:?}"),
+    }
+
+    let agy_home_out = dir.join("agy-home-args.txt");
+    let fake_agy_home = make_fake_bin(&dir, "fake-agy-home", AGY, &agy_home_out);
+    let agy_home_sid = gui.create(spec_for(&fake_agy_home, &home, vec![])).unwrap();
+    let _ = wait_for_args(&agy_home_out);
+    match gui.ask(Query::GetToolset { session: agy_home_sid }, T).unwrap() {
+        Answer::Toolset { toolset, .. } => {
+            assert_eq!(toolset.skills, 0, "agy tab opened in home folder does not read ~/.agents: {toolset:?}");
+        }
+        other => panic!("agy home GetToolset: {other:?}"),
+    }
+
+    close_sessions(&gui);
     haetty_testkit::remove_dir_all(&dir);
 }

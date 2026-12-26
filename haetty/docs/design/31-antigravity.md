@@ -89,14 +89,20 @@ queries:
     settings rule in `CLAUDE.md`.
 - **`--settings` has a switch of its own**: `agy-status-line`, off by default, for `haetty agy` tabs and the `bin/agy`
   proxy alike. Hooks work without it; with neither, an `agy` tab shows nothing but its program.
-- **Only the project's `.agents`** goes into the Tools section, nothing under `~/.gemini`.
+- **Only the project's `.agents`** goes into the Tools section of `agy` tabs, nothing under `~/.gemini`, nothing when
+  a tab is opened directly in the home folder (`~/.agents`), and never on Claude Code tabs.
+- **No cross-reporting into Claude Code tabs**: `haetty-agy::report` exits immediately with `{}` when any Claude Code
+  child marker (`CLAUDECODE`, `CLAUDE_CODE_*`, `CLAUDE_PID`) is present in the environment, and the daemon also drops
+  any `haetty_agy`-marked report arriving for a session that runs Claude Code (`Sess::runs_claude`), so an `agy -p`
+  invoked by Claude Code never alters a Claude tab's `asking` state or releases a queued message.
 - **Subagents and new conversations, without a state file**: `rootConversationId` tells a new top-level conversation
   from a subagent, and the result of `invoke_subagent` links a child to its call, role, model and worktree isolation.
   Child tool calls carry `agent_id` and map `Path` / `CommandLine` / `query`, so the sidebar's **Agents** section shows
   live tool names, targets, call counts and elapsed time.
 - **No typing into `agy`**: messages between sessions go only to Claude Code. A send to a session that runs `agy` is
-  refused, and one already queued waits. `agy` has no end-of-session hook, so after it ends in a shell tab the tab still
-  looks idle and the text would reach the shell.
+  refused (including when `Pick::Message` runs `Tab::send_worker_message` before `orch::send`), and one already queued
+  waits. `agy` has no end-of-session hook, so after it ends in a shell tab the tab still looks idle and the text would
+  reach the shell.
 - **Memory only**: commands, file names and file contents from hooks live in the daemon's memory, never in a file or
   the event log.
 - **File edits and diffs**:

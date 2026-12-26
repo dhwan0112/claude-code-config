@@ -51,7 +51,10 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   flags (`--yolo`, `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, `--sandbox=false`)
   are present, `coord::worker_env` strips inherited `HAETTY_AGY_*` variables before applying `agy-status-line`, saved
   `agy` tabs strip `--conversation` as well as `--resume`, `statusline --agy` maps `tool_confirmation_pending` to
-  `Attention::Ask`, and `crates/haetty-gui/tests/agy.rs` verifies the full daemon and shell-proxy lifecycle.
+  `Attention::Ask`, an `agy -p` run inside a Claude Code tab never alters the Claude tab's state, `Pick::Message`
+  re-checks `runs_agy` before `orch::send`, `GetToolset` isolates `.agents` counts to `agy` tabs and skips `~/.agents`
+  when a tab opens in the home folder, and `crates/haetty-gui/tests/agy.rs` verifies the full daemon and shell-proxy
+  lifecycle.
 - Windows: unit, library and `tests/agy.rs` end-to-end tests verified; Linux gate, windowed E2E scripts and AGY4 remain
   for `kramers` / Claude Code.
 

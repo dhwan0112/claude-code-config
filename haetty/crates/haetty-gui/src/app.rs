@@ -252,6 +252,13 @@ impl Tab {
             || self.claude.as_ref().is_some_and(|c| haetty_agy::launch::reported_args(&c.launch_args.0).is_some())
     }
 
+    fn send_worker_message(&self, text: &str) -> Result<(), String> {
+        if self.runs_agy() {
+            return Err("not in an agy tab: haetty types messages only into Claude Code".into());
+        }
+        orch::send(&self.session.handle, self.claude.as_deref(), text).map_err(|h| h.reason().to_string())
+    }
+
     fn learn_claude_folder(&mut self) {
         let Some(c) = self.claude.as_deref() else { return };
         if self.remote.is_some()
@@ -3113,9 +3120,7 @@ impl Win {
                     }
                     Some(Pick::Message(text)) => {
                         let id = self.tab().task.as_ref().map(|(id, _)| id.clone()).unwrap_or_default();
-                        let t = self.tab();
-                        let r = orch::send(&t.session.handle, t.claude.as_deref(), &text);
-                        match r {
+                        match self.tab().send_worker_message(&text) {
                             Ok(()) => {
                                 log::info!(
                                     "orchestrator: message to worker {id} sent ({} chars)",
@@ -3123,9 +3128,9 @@ impl Win {
                                 );
                                 self.show_hint(format!("sent to worker {id}"));
                             }
-                            Err(h) => {
-                                log::info!("orchestrator: message to worker {id} held: {h:?}");
-                                self.show_hint(format!("not sent: {}", h.reason()));
+                            Err(why) => {
+                                log::info!("orchestrator: message to worker {id} held: {why}");
+                                self.show_hint(format!("not sent: {why}"));
                             }
                         }
                         return;
@@ -4276,5 +4281,42 @@ mod tests {
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
         let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
         assert_eq!(tab(far).task_in(&tasks), None);
+    }
+
+    #[test]
+    fn worker_message_send_refuses_an_agy_tab_even_after_the_palette_opened() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ClaudeInfo, Secret};
+        use haetty_proto::RemoteSession;
+
+        let direct = Tab::new(
+            RemoteSession::unreachable("s-agy"),
+            TabSpec { program: "agy".into(), ..TabSpec::default() },
+            GridSize::new(80, 24),
+            false,
+            None,
+        );
+        assert_eq!(
+            direct.send_worker_message("continue").unwrap_err(),
+            "not in an agy tab: haetty types messages only into Claude Code"
+        );
+
+        let mut proxied = Tab::new(
+            RemoteSession::unreachable("s-sh"),
+            TabSpec { program: "bash".into(), ..TabSpec::default() },
+            GridSize::new(80, 24),
+            false,
+            None,
+        );
+        proxied.claude = Some(std::sync::Arc::new(ClaudeInfo {
+            via_proxy: true,
+            launch_args: Secret(vec!["agy".into(), "--model".into(), "carbon".into()]),
+            ..ClaudeInfo::default()
+        }));
+        assert_eq!(
+            proxied.send_worker_message("continue").unwrap_err(),
+            "not in an agy tab: haetty types messages only into Claude Code"
+        );
     }
 }

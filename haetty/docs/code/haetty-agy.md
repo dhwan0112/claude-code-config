@@ -53,6 +53,10 @@ tab becomes an integrated agent tab.
 - `panic` hook is empty (nothing written to `stderr`). Never starts a daemon.
 - `SYNC_DEADLINE` (250 ms) bounds `PreToolUse` (with `SNAPSHOT_BUDGET` 150 ms for `translate::snapshot_for` on
   `edit_file` and `write_file`); `DEADLINE` (1000 ms) bounds all other hooks and the status line.
+- `inside_claude_code`: exits immediately (writing `{}\n` for hooks) when any Claude Code child-environment marker
+  (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_CODE_*`, `CLAUDE_PID`) is non-empty, so an `agy -p` run inside a
+  Claude Code tab sends nothing to the daemon (the daemon also refuses `haetty_agy` payloads on `Sess::runs_claude`
+  sessions).
 - On `Kind::StatusLine`, when `tool_confirmation_pending` (or `toolConfirmationPending`) is `true`, emits a synthetic
   `PermissionRequest` hook marked `haetty_agy` after `ClientMsg::StatusLine` so the session enters `Attention::Ask`.
 - Keeps no state between two hooks: each event is translated from its own input. The daemon still sweeps
@@ -98,10 +102,12 @@ The `--settings` JSON given to `agy` tabs and the `hooks.json` entry for `agy`'s
 
 ### `crates/haetty-agy/src/toolset.rs`
 
-Reads `agy` customizations for a tab's folder into `haetty_proto::query::Toolset` (`Query::GetToolset`):
+Reads `agy` customizations for an `agy` tab's folder into `haetty_proto::query::Toolset` (`Query::GetToolset`):
 `.agents/skills/*/SKILL.md`, `.agents/plugins/*/plugin.json`, active hook event names in `.agents/hooks.json`, and MCP
-server names and transports from `.agents/mcp_config.json`, from the tab's folder up to the project's root. Reads
-nothing under `~/.gemini`. Keeps no command lines, URLs, headers or environment values.
+server names and transports from `.agents/mcp_config.json`, from the tab's folder up to the project's root, skipping
+any directory matching the user's home folder (`HOME` / `USERPROFILE`) so opening a tab in `~` never reads `~/.agents`.
+Reads nothing under `~/.gemini`, and is never merged into non-`agy` tabs. Keeps no command lines, URLs, headers or
+environment values.
 
 ### `crates/haetty-agy/src/translate.rs`
 

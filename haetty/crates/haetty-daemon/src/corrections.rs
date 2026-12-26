@@ -44,6 +44,9 @@ impl Daemon {
     pub(crate) fn corrections(&mut self, sid: &str, event: &str, json: &str, ts_ms: u64) {
         let Ok(mut j) = Json::parse(json) else { return };
         let Some(s) = self.sessions.get_mut(sid) else { return };
+        if haetty_agy::translate::is_ours(&j) && s.runs_claude() {
+            return;
+        }
         let Some(cl) = s.claude.as_mut() else { return };
         haetty_agy::translate::complete(event, &mut j, cl);
         let found = s.signals.hook(event, &j, ts_ms, &read_small);

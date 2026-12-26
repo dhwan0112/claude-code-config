@@ -252,8 +252,14 @@ impl Sess {
         self.claude.as_ref().is_some_and(Claude::input_held)
     }
 
-    fn runs_agy(&self) -> bool {
-        self.agy || haetty_agy::settings::is_agy(&self.info.program)
+    pub(crate) fn runs_agy(&self) -> bool {
+        self.agy
+            || haetty_agy::settings::is_agy(&self.info.program)
+            || haetty_agy::launch::reported_args(&self.launch_args).is_some()
+    }
+
+    pub(crate) fn runs_claude(&self) -> bool {
+        !self.runs_agy() && (settings::is_claude(&self.info.program) || self.claude.is_some())
     }
 
     fn bypass(&self) -> bool {
@@ -855,6 +861,7 @@ impl Daemon {
             claude_session: claude.map(|c| c.info.claude_session.clone()).unwrap_or_default(),
             edited: claude.map(|c| c.patches().1.into_iter().map(|p| p.path).collect()).unwrap_or_default(),
             pid: s.info.pid,
+            agy: s.runs_agy(),
         })
     }
 
@@ -954,6 +961,17 @@ impl Daemon {
         what: &str,
     ) {
         let Some(sid) = session else { return };
+        let mut j = match Json::parse(json) {
+            Ok(j) => j,
+            Err(e) => {
+                log::warn!("{what} for {sid}: payload is not JSON ({} bytes): {e}", json.len());
+                return;
+            }
+        };
+        let from_agy = haetty_agy::translate::is_ours(&j);
+        if from_agy && self.sessions.get(&sid).is_some_and(Sess::runs_claude) {
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(&sid).filter(|s| s.proxy && s.claude.is_none()) {
             let mut cl = Claude::default();
             cl.info.via_proxy = true;
@@ -965,14 +983,7 @@ impl Daemon {
             log::debug!("{what} for session {sid}, which has no Claude Code integration");
             return;
         };
-        let mut j = match Json::parse(json) {
-            Ok(j) => j,
-            Err(e) => {
-                log::warn!("{what} for {sid}: payload is not JSON ({} bytes): {e}", json.len());
-                return;
-            }
-        };
-        *agy = haetty_agy::translate::is_ours(&j);
+        *agy = from_agy;
         haetty_agy::translate::complete(what, &mut j, cl);
         let attention = cl.info.attention;
         let line = log_line(what, &j, &cl.info);
@@ -1211,6 +1222,11 @@ impl Daemon {
 
     fn note_mode(&mut self, sid: &str, json: &str) {
         if !json.contains("\"permission_mode\"") {
+            return;
+        }
+        if self.sessions.get(sid).is_some_and(Sess::runs_claude)
+            && Json::parse(json).ok().is_some_and(|j| haetty_agy::translate::is_ours(&j))
+        {
             return;
         }
         let Some(mode) = haetty_cc::msg::permission_mode(json) else { return };
@@ -1653,7 +1669,7 @@ impl Daemon {
             claude: None,
             settings_file: None,
             agy_settings_file: None,
-            agy: false,
+            agy: haetty_agy::settings::is_agy(&spec.program),
             proxy: false,
             launch_args: vec![],
             ide: None,
