@@ -86,12 +86,12 @@ away. Functions stay; what changes is when they are visible.
   `remote-tab-*`, `processes-list`, `processes-sidebar` and `panes-two`, `panes-rows`, `panes-narrow` (those three in each of the three themes)
   changed.
 - The git strip and the sidebar's panel (stage LY, DESIGN §2 change, approved by the person 2026-12-25, waiting
-  items 36–42; design/21; both `off` until the person turns them on): with `git-strip = auto` a strip at the window's
+  items 36–42; design/25; both `off` until the person turns them on): with `git-strip = auto` a strip at the window's
   left shows the active tab's commit graph in the dim grey, `git-strip-width` (12) columns with its line, graph only,
   or `git-strip-wide-width` (40) with short ids and subjects; the person chooses narrow or wide (Ctrl+Shift+[ / ], or
   a drag of its line, one resize on release) and hides it (Ctrl+Shift+B, kept per user). It shows only while the chat
   keeps 80 columns (two column panes: 80 each, 161) and the sidebar is docked or hidden by the person; as the window
-  narrows it loses its subjects, then hides, before the diff dock, the sidebar and the panes (design/21 §21.3); its
+  narrows it loses its subjects, then hides, before the diff dock, the sidebar and the panes (design/25 §25.3); its
   width never follows the graph. A click on a commit opens the Git screen there. With `sidebar-panel = on` the
   sidebar's bottom `sidebar-panel-rows` (14) rows, under a dim line, are a panel showing one view the person chooses
   for the window (Ctrl+Shift+J): Workflow (default: a goal line and the steps as a tree; Enter opens its graph over
@@ -482,7 +482,7 @@ away. Functions stay; what changes is when they are visible.
   (E5, as above).
 - No sounds, pop-ups or animations in haetty's own cells. Notifications: tab marker, and an OS
   notification only when the window is unfocused. One exception the person chooses (stage LY5, approved 2026-12-25,
-  design/21 §21.5.5): a program view of the sidebar's panel exists only when the person's own config file names its
+  design/25 §25.5.5): a program view of the sidebar's panel exists only when the person's own config file names its
   command (`panel-view.NAME.command`, file only) and runs only after the person's Enter on a line showing that
   command. Its cells are that program's, drawn as it sends them like a tab's terminal (§2.5), so they may move; the
   panel's title row, its line and every other cell stay haetty's. The program cannot sound (BEL ignored), notify
