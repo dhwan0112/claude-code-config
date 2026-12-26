@@ -4,6 +4,7 @@ mod health;
 mod ide;
 mod log_file;
 mod messages;
+pub mod opencode;
 mod procs;
 mod queries;
 mod roles;
@@ -80,6 +81,7 @@ enum Ev {
     Gone(ClientId),
     Session(SessionId, SessionEvent),
     Ide(SessionId, ide::IdeEv),
+    Opencode(opencode::Msg),
 }
 
 const MAX_HELD: usize = 8;
@@ -290,6 +292,15 @@ pub fn run_with(cfg: Config, settings: Option<tailnet::Provider>) -> io::Result<
 }
 
 pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option<Policy>) -> io::Result<()> {
+    run_programs(cfg, settings, policy, None)
+}
+
+pub fn run_programs(
+    cfg: Config,
+    settings: Option<tailnet::Provider>,
+    policy: Option<Policy>,
+    opencode_events: Option<opencode::Provider>,
+) -> io::Result<()> {
     let listener = Listener::bind(&cfg.endpoint)?;
     std::fs::create_dir_all(&cfg.state_dir)?;
     let log = EventLog::open(&cfg.state_dir.join("events.log"))?;
@@ -306,6 +317,10 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
     let atx = tx.clone();
     let ids = Arc::new(AtomicU64::new(1));
     let tailnet = settings.map(|s| tailnet::start(s, tx.clone(), ids.clone()));
+    let opencode = opencode_events.map(|p| {
+        let otx = tx.clone();
+        opencode::start(p, Arc::new(move |m| otx.send(Ev::Opencode(m)).is_ok()))
+    });
     std::thread::Builder::new().name("haetty-accept".into()).spawn(move || loop {
         match listener.accept() {
             Ok(s) => {
@@ -342,6 +357,7 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         git_folders: gitq::Folders::default(),
         ending: procs::Escalation::default(),
         tailnet,
+        _opencode: opencode,
         policy,
         relays: Vec::new(),
         stops: messages::load_stops(&cfg.state_dir.join(messages::STOPS_FILE)),
@@ -521,6 +537,7 @@ struct Daemon {
     git_folders: gitq::Folders,
     ending: procs::Escalation,
     tailnet: Option<tailnet::Handle>,
+    _opencode: Option<opencode::Handle>,
     policy: Option<Policy>,
     relays: Vec<(String, ClientId)>,
     stops: BTreeSet<String>,
@@ -716,7 +733,53 @@ impl Daemon {
             Ev::Msg(id, m) => self.message(id, m),
             Ev::Session(sid, e) => self.session_event(sid, e),
             Ev::Ide(sid, e) => self.ide_event(sid, e),
+            Ev::Opencode(m) => self.opencode_msg(m),
         }
+    }
+
+    fn opencode_msg(&mut self, m: opencode::Msg) {
+        match m {
+            opencode::Msg::Status(s) => {
+                match s {
+                    opencode::Status::Password => log::warn!("{}", s.text()),
+                    _ => log::info!("{}", s.text()),
+                }
+                self.event("opencode", "", &[("status", s.text())]);
+            }
+            opencode::Msg::Event(envelope) => self.opencode_event(&envelope),
+        }
+    }
+
+    fn opencode_event(&mut self, envelope: &Json) {
+        use haetty_cc::programs::opencode as table;
+        let Some(kind) = table::event_type(envelope).filter(|k| table::relevant(k)) else { return };
+        let Some(dir) = table::directory(envelope) else { return };
+        let owned: Vec<(SessionId, String, Vec<procs::Proc>)> = self
+            .sessions
+            .iter()
+            .filter(|(_, s)| s.claude.is_none() && opencode::same_folder(&s.info.cwd, dir))
+            .filter_map(|(id, s)| Some((id.clone(), s.info.cwd.clone(), procs::list(s.info.pid?, id, false))))
+            .collect();
+        let candidates: Vec<opencode::Candidate> =
+            owned.iter().map(|(id, cwd, procs)| opencode::Candidate { id, cwd, procs }).collect();
+        let Some(sid) = opencode::pick(dir, &candidates).map(str::to_string) else { return };
+        let prev = self.sessions.get(&sid).and_then(|s| s.info.program_mark).map(|m| m.state);
+        let step = table::step(prev, kind, envelope);
+        self.opencode_mark(&sid, step);
+    }
+
+    fn opencode_mark(&mut self, sid: &str, step: haetty_cc::programs::Step) {
+        use haetty_cc::programs::Step;
+        let state = match step {
+            Step::Set(state) => state.word(),
+            Step::Clear => "clear",
+            Step::Keep => return,
+        };
+        self.event(
+            "program",
+            sid,
+            &[("program", ProgramKind::OpenCode.name()), ("state", state), ("source", ProgramSource::Events.name())],
+        );
     }
 
     fn ide_event(&mut self, sid: SessionId, e: ide::IdeEv) {
