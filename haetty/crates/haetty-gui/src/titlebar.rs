@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use haetty_core::{Cell, Rgb};
 
-use crate::ui::{self, Greys, TabView};
+use crate::ui::{self, Bar, Greys};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -185,43 +185,38 @@ pub enum Hit {
     Empty,
 }
 
-pub fn hit(t: &TitleLayout, col: usize, tabs: usize) -> Hit {
+pub fn hit(t: &TitleLayout, col: usize, widths: &[usize]) -> Hit {
     if let Some((b, _)) = t.buttons.iter().find(|(_, r)| r.contains(&col)) {
         return Hit::Button(*b);
     }
-    if tabs >= 2 && t.tabs.contains(&col) {
-        let share = ui::tab_share(t.tabs.len(), tabs);
-        let i = (col - t.tabs.start) / share;
-        if i < tabs {
+    if widths.len() >= 2 && t.tabs.contains(&col) {
+        if let Some(i) = crate::tabwidth::tab_at(widths, col - t.tabs.start) {
             return Hit::Tab(i);
         }
     }
     Hit::Empty
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn row(
-    tabs: &[TabView],
-    active: usize,
-    cols: usize,
-    g: Greys,
-    title: &str,
-    b: &ButtonLayout,
-    hover: Option<Button>,
-    maximized: bool,
-) -> Vec<Cell> {
-    let t = layout(cols, b);
+pub struct Chrome<'a> {
+    pub title: &'a str,
+    pub buttons: &'a ButtonLayout,
+    pub hover: Option<Button>,
+    pub maximized: bool,
+}
+
+pub fn row(bar: &Bar, cols: usize, g: Greys, c: &Chrome) -> Vec<Cell> {
+    let t = layout(cols, c.buttons);
     let mut row = vec![Cell { fg: Some(g.dim), bg: Some(g.bg), ..Default::default() }; cols];
     let w = t.tabs.len();
-    if tabs.len() >= 2 {
-        let bar = ui::tab_bar(tabs, active, w, g);
-        row[t.tabs.clone()].clone_from_slice(&bar);
+    if bar.tabs.len() >= 2 {
+        let drawn = ui::tab_bar(bar, w, g);
+        row[t.tabs.clone()].clone_from_slice(&drawn);
     } else if w > 2 {
-        ui::put(&mut row[t.tabs.clone()], 1, &ui::fit(title, w - 2), g.dim, g.bg, false);
+        ui::put(&mut row[t.tabs.clone()], 1, &ui::fit(c.title, w - 2), g.dim, g.bg, false);
     }
     for (k, r) in &t.buttons {
-        let fg: Rgb = if hover == Some(*k) { g.strong } else { g.dim };
-        ui::put(&mut row[r.clone()], 1, k.glyph(maximized), fg, g.bg, false);
+        let fg: Rgb = if c.hover == Some(*k) { g.strong } else { g.dim };
+        ui::put(&mut row[r.clone()], 1, k.glyph(c.maximized), fg, g.bg, false);
     }
     row
 }
@@ -246,6 +241,7 @@ pub fn edge_at(x: f64, y: f64, w: u32, h: u32, border: f64) -> Option<winit::win
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::TabView;
     use haetty_proto::wire::Attention;
     use winit::window::ResizeDirection as D;
 
@@ -289,16 +285,24 @@ mod tests {
         let t = layout(60, &b);
         assert_eq!(t.tabs, 0..50, "three buttons of 3 cells and a gap on the right");
         assert_eq!(t.buttons[2], (Button::Close, 57..60));
-        assert_eq!(hit(&t, 58, 3), Hit::Button(Button::Close));
-        assert_eq!(hit(&t, 51, 3), Hit::Button(Button::Minimize));
-        assert_eq!(hit(&t, 50, 3), Hit::Empty, "the gap");
-        assert_eq!(hit(&t, 0, 3), Hit::Tab(0));
-        assert_eq!(hit(&t, 20, 3), Hit::Tab(1), "share 16");
-        assert_eq!(hit(&t, 49, 3), Hit::Empty, "past the last tab");
-        assert_eq!(hit(&t, 5, 1), Hit::Empty, "one tab: the title is empty space (drag)");
+        let three = [16, 16, 16];
+        assert_eq!(hit(&t, 58, &three), Hit::Button(Button::Close));
+        assert_eq!(hit(&t, 51, &three), Hit::Button(Button::Minimize));
+        assert_eq!(hit(&t, 50, &three), Hit::Empty, "the gap");
+        assert_eq!(hit(&t, 0, &three), Hit::Tab(0));
+        assert_eq!(hit(&t, 20, &three), Hit::Tab(1));
+        assert_eq!(hit(&t, 49, &three), Hit::Empty, "past the last tab");
+        let narrow = [7, 9, 12];
+        assert_eq!(
+            (hit(&t, 6, &narrow), hit(&t, 7, &narrow), hit(&t, 27, &narrow)),
+            (Hit::Tab(0), Hit::Tab(1), Hit::Tab(2))
+        );
+        assert_eq!(hit(&t, 28, &narrow), Hit::Empty, "the free rest of the row drags the window");
+        assert_eq!(hit(&t, 5, &[40]), Hit::Empty, "one tab: the title is empty space (drag)");
         let left = layout(60, &ButtonLayout::parse("close:").unwrap());
         assert_eq!((left.tabs.clone(), left.buttons.clone()), (4..60, vec![(Button::Close, 0..3)]));
-        assert_eq!(hit(&left, 4, 2), Hit::Tab(0));
+        assert_eq!(hit(&left, 4, &[10, 10]), Hit::Tab(0));
+        assert_eq!(hit(&left, 14, &[10, 10]), Hit::Tab(1), "columns count from the start of the tab span");
         let none = layout(60, &ButtonLayout::none());
         assert_eq!((none.tabs, none.buttons.len()), (0..60, 0));
     }
@@ -317,7 +321,8 @@ mod tests {
             host: None,
         }];
         let b = ButtonLayout::default();
-        let r = row(&one, 0, 40, g, "haetty", &b, Some(Button::Close), false);
+        let c = Chrome { title: "haetty", buttons: &b, hover: Some(Button::Close), maximized: false };
+        let r = row(&Bar::auto(&one, 0, 40), 40, g, &c);
         let text: String = r.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
         assert!(text.starts_with(" haetty") && text.trim_end().ends_with("–  □  ×"), "{text:?}");
         assert!(r.iter().all(|c| c.bg == Some(g.bg)), "one background, no band");
@@ -339,7 +344,8 @@ mod tests {
                 host: None,
             },
         ];
-        let r = row(&two, 1, 40, g, "x", &b, None, true);
+        let c = Chrome { title: "x", buttons: &b, hover: None, maximized: true };
+        let r = row(&Bar::auto(&two, 1, 40), 40, g, &c);
         let text: String = r.iter().map(|c| if c.text.is_empty() { " ".into() } else { c.text.clone() }).collect();
         assert!(text.contains("1 bash") && text.contains("2 vim") && text.contains('■'), "{text:?}");
         assert!(r.iter().all(|c| c.fg.is_some_and(|f| f.r == f.g && f.g == f.b)), "greys only");
