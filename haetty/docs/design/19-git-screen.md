@@ -29,10 +29,10 @@ pull and merge requests, in a tab. The Git screen's keys line names `H: hubs`.
 **G5 built** (2026-12-25, stage G5, [record](../history/2026-12-25-g5.md)): the person approved G5 as a DESIGN §2 change
 with its protocol change and the frames `git-remote` and `git-remote-down`, and waiting item 34 (b) and (c) as
 recommended. The query is `Query::GetGit { dir, op }` (protocol 34; G5 goes to `main` before TV2, so 33 stays
-reserved for TV2's unreleased branch and is never released), answered by the remote machine's
+reserved for TV2's unreleased branch and is never released, and the rebased TV2 joins 34), answered by the remote machine's
 daemon for the repositories listed there, to a `Control` link only; the window shows them under a header row of each
 host it is already connected to (the screen never starts a connection). Choices (item 34 (b), (c)): the protocol takes
-the next free number and one minor (0.13.0) carries it with TV2; remote Git is read only (a write would run the other
+the next free number and one minor (0.13.0) carries it with TV2 (TV2 then joined 34, record `history/2026-12-24-tv2.md`); remote Git is read only (a write would run the other
 machine's hooks from a network message); fetch and pull run in a new tab on that machine, push is not offered; with the
 link down the rows stay, dimmed with `as of`; `GetGit` is refused to any role but `Control`. Details:
 [code/haetty-daemon.md](../code/haetty-daemon.md) (`gitq.rs`), [code/haetty-gui.md](../code/haetty-gui.md)
