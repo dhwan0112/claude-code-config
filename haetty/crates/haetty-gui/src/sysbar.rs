@@ -29,6 +29,16 @@ pub struct BarInput {
     pub gpus: Vec<Card>,
 }
 
+impl From<&crate::sysusage::Sample> for BarInput {
+    fn from(s: &crate::sysusage::Sample) -> BarInput {
+        BarInput {
+            cpu: s.cpu,
+            ram: s.ram,
+            gpus: s.gpus.iter().map(|g| Card::new(&g.key, &g.name, g.percent)).collect(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Right,
@@ -743,5 +753,18 @@ mod tests {
         assert!(none.settle(&BarInput { gpus: vec![], ..sample() }));
         assert!(!none.settle(&sample()));
         assert_eq!((none.cells(), none.unshown(&sample())), (2, 3));
+    }
+
+    #[test]
+    fn a_measured_sample_becomes_the_bars_input_field_for_field() {
+        use crate::sysusage::{Gpu, Sample};
+        let gpu = |key: &str, name: &str, percent| Gpu { key: key.into(), name: name.into(), percent };
+        let measured = Sample {
+            cpu: Some(12),
+            ram: Some(48),
+            gpus: vec![gpu(IGPU, "780M", Some(3)), gpu(ARC, "B580", Some(71)), gpu(RADEON, "7800", None)],
+        };
+        assert_eq!(BarInput::from(&measured), sample());
+        assert_eq!(BarInput::from(&Sample { cpu: None, ram: None, gpus: vec![] }), BarInput::default());
     }
 }

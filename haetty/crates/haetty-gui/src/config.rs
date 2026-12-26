@@ -420,7 +420,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Choice(&["on", "off"]),
         default: "on",
         default_note: None,
-        doc: "`on` / `off` — the machine's CPU, RAM and graphics-card load (every card in a cell of its own, as taskbar-usage on Windows) in a place of its own at the window's bottom (`sysbar-position`; the person 2026-12-26, design/23); not drawn yet: the place waits for the person's approval of a picture, so for now neither value changes the screen; `off` will mean no measuring thread and no reads",
+        doc: "`on` / `off` — the machine's CPU, RAM and graphics-card load (every card in a cell of its own, as taskbar-usage on Windows) in a place of its own at the window's bottom (`sysbar-position`, design/23); not drawn yet: the place waits for the person's approval of a picture, so for now neither value changes the screen; `off` will mean no measuring thread and no reads",
         line: "CPU, RAM and graphics-card load at the window's bottom (not drawn yet).",
         group: Group::Window,
         when: When::Live,

@@ -1072,7 +1072,7 @@ The system bar's text layout (design/23 §23.3; `#[cfg(test)] mod` until the scr
 measurement, no drawing beyond cells.
 
 - `BarInput { cpu, ram, gpus: [Card { key, name, percent }] }`: the bar's own input (`None` = unreadable); the
-  measurement module's `Sample` converts to it (`key` is `Gpu.key`, the PCI address or adapter key, stable while the
+  measurement module's `Sample` converts to it field for field through `BarInput::from(&sysusage::Sample)` (`key` is `Gpu.key`, the PCI address or adapter key, stable while the
   card stays; `name` may change when a card of the same model comes or goes). `Card::new(key, name, percent)`.
 - `Slots::freeze(&input)`: each card's key and its name at that moment, in input order, one slot per key (two cards
   of one name keep two slots); taken at the person's acts (resize, setting change, Ctrl+Shift+S, restart). A value is
@@ -1098,7 +1098,7 @@ measurement, no drawing beyond cells.
   (`tone_colour`); never an accent colour.
 - Tests: `cargo test -p haetty-gui --bin haetty sysbar::` (widths constant across values on every form, side and width,
   the ladder thresholds, both sides' places, a plug and an unplug, a rename by a plug or an unplug, two cards of one
-  model, the first sample settling the slots once, greys only at 100 %).
+  model, the first sample settling the slots once, a `Sample` converted field for field, greys only at 100 %).
 
 ### `crates/haetty-gui/src/sysbarlook.rs`
 
