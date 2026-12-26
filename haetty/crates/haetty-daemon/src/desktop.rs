@@ -9,6 +9,8 @@ mod portal;
 mod source;
 #[cfg(target_os = "linux")]
 mod x11;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) mod xtest;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

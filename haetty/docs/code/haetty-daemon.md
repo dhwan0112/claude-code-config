@@ -99,6 +99,15 @@ The one gate every desktop input message passes (stage RD2, design/23 sections 2
 - `take_counts()` returns and clears the number of events passed, refusals and dropped keys: counts only, never a keysym or a coordinate (RULES #11). `Msg` and `Verdict` print no keysym or coordinate in `Debug`.
 - Not here yet (phase B): the `lib.rs` hookup (`any_session_input_held()` reading `Sess::input_held()` and the busy flag of Claude Code's state), the `roles.rs` arms, the answers on the wire and the event-log lines.
 
+### `crates/haetty-daemon/src/desktop/xtest.rs`
+
+The X11 injector (Linux only): XTEST through x11rb's `RustConnection` (features `shm`, `damage`, `xfixes`, `xtest`). `Xtest::open(display)` connects to the display it is given (never to `DISPLAY` by itself), checks that the XTEST extension answers and reads the keyboard map; a missing extension or an unreachable display is an error.
+
+- Keys: the keysym is looked up in the server's core keyboard map, which is reloaded when a `MappingNotify` arrives. First the physical key (`code + 8`, the evdev to X offset) if column 0 or 1 holds the keysym, then any keycode with it in column 0 or 1, then a spare keycode (all columns empty) that is bound to the keysym with `ChangeKeyboardMapping` for as long as the key is down and emptied again on release (the way `xdotool` types a character outside the layout; clients get two `MappingNotify`), else the key is not made (`Ok(false)`). A key in column 1 gets a Shift press around it unless a Shift the person holds is already down; the Shift is released with the last key that needed it. A modifier the person sends is pressed as its own key.
+- Limit: only columns 0 and 1 (the first group) are read, because the XKB group needs the `xkb` feature of x11rb, which this crate does not enable; with a second group in use a keysym that exists only in the first group's columns would be pressed in the wrong group. The spare-keycode path does not depend on the group.
+- Pointer: `MotionNotify` with absolute root coordinates; the screen is the root window, so a position from the picture goes through unchanged. Buttons are XTEST button presses (1, 2, 3, 8, 9). The wheel adds 1/120 notch units and presses buttons 4/5 (up/down) and 6/7 (left/right) once per whole notch, at most 16 per message, keeping the remainder.
+- The test starts Xvfb on a free display chosen with `-displayfd`, runs an x11rb client with a window that selects key and button events, injects through `Xtest` and through a `Gate`, and stops Xvfb by its PID with `kill -TERM`. It never reads `DISPLAY`. Without an `Xvfb` binary it prints a skip line and passes.
+
 ### `crates/haetty-daemon/src/gitq.rs`
 
 `Query::GetGit` (stage G5, protocol 34; design/19 §19.6): the git questions of a window about repositories of this machine, by folder. Everything is read only and the window never chooses a git argument.
