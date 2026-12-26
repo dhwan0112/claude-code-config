@@ -46,6 +46,13 @@ struct BarRow {
     active: Option<TabId>,
 }
 
+fn row_under(rows: Vec<BarRow>, col: u16, row: u16, window_row: bool) -> Option<(BarRow, usize)> {
+    rows.into_iter().find_map(|r| {
+        let at = col.checked_sub(r.x)? as usize;
+        (r.y == row && at < r.span && (r.slot.is_some() || window_row)).then_some((r, at))
+    })
+}
+
 pub(super) fn width_after(a: Action, shown: usize, span: usize) -> Option<Option<u16>> {
     match a {
         Action::TabWider => Some(Some(tabwidth::stepped(shown, true, span))),
@@ -175,9 +182,12 @@ impl Win {
             return None;
         }
         let (col, row) = self.pointer();
-        let r = self.bar_rows().into_iter().find(|r| r.y == row && (r.slot.is_some() || self.tabs.len() >= 2))?;
+        if self.sidebar_cols().is_some_and(|(x0, _)| col >= x0 && row >= self.top()) {
+            return None;
+        }
+        let (r, at) = row_under(self.bar_rows(), col, row, self.tabs.len() >= 2)?;
         let widths = self.row_widths(r.slot);
-        let i = tabwidth::grip(widths, r.span, col.checked_sub(r.x)? as usize)?;
+        let i = tabwidth::grip(widths, r.span, at)?;
         Some(Grip { uid: *r.uids.get(i)?, base: widths[i], span: r.span })
     }
 
@@ -274,6 +284,27 @@ impl Win {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(slot: Option<usize>, y: u16, x: u16, span: usize) -> BarRow {
+        BarRow { slot, y, x, span, uids: vec![], active: None }
+    }
+
+    #[test]
+    fn the_row_under_the_pointer_is_chosen_by_its_columns_too() {
+        let side = || vec![row(Some(0), 0, 0, 99), row(Some(1), 0, 100, 100)];
+        let slot = |col, y| row_under(side(), col, y, true).map(|(r, at)| (r.slot, at));
+        assert_eq!(slot(10, 0), Some((Some(0), 10)), "the left pane's row");
+        assert_eq!(slot(110, 0), Some((Some(1), 10)), "the right pane's row on the same line");
+        assert_eq!(slot(99, 0), None, "the divider between them");
+        assert_eq!(slot(200, 0), None, "past the right row");
+        assert_eq!(slot(110, 1), None, "another line");
+        let stacked = vec![row(Some(0), 0, 0, 80), row(Some(1), 6, 0, 80)];
+        assert_eq!(row_under(stacked, 5, 6, true).map(|(r, _)| r.slot), Some(Some(1)));
+        let window = || vec![row(None, 0, 3, 50)];
+        assert_eq!(row_under(window(), 10, 0, true).map(|(r, at)| (r.slot, at)), Some((None, 7)));
+        assert!(row_under(window(), 10, 0, false).is_none(), "one tab and no row of tabs");
+        assert!(row_under(window(), 2, 0, true).is_none(), "left of the integrated tab range");
+    }
 
     #[test]
     fn the_palette_actions_set_the_active_tab_s_width() {
