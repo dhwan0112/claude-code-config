@@ -72,7 +72,7 @@ as the Hosts screen matches them (`hosts::short`, lower case; a config host that
 
 **Favourites, and the automatic suggestion (the person asked for an opinion).** Pinned and unpinned only by the person:
 `p` on a selected device row (Ctrl+Shift+E, then ↑/↓), `*` on a Hosts screen row, and the palette's `Devices: pin or
-unpin…`. Kept in the state directory's file `devices` (one name per line, in order; `recent NAME UNIX_SECONDS`
+unpin this tab's device`. Kept in the state directory's file `devices` (one name per line, in order; `recent NAME UNIX_SECONDS`
 lines for (3)). **Opinion: suggest, do not pin.** The recent devices of (3) are the suggestion: they show without being
 pinned, drop out by themselves after 14 days or when 3 newer ones push them out, and `p` makes one a favourite. Pinning
 automatically would move rows by itself and keep devices the person stopped using. `sidebar-devices-recent = 0` turns

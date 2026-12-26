@@ -401,11 +401,17 @@ pub fn read_all() -> Vec<Host> {
 }
 
 pub fn read_with_tailnet() -> (Vec<Host>, Option<crate::tailnet::Tailnet>) {
+    let (_, list, tailnet) = read_with_config();
+    (list, tailnet)
+}
+
+pub fn read_with_config() -> (Vec<(String, Resolved)>, Vec<Host>, Option<crate::tailnet::Tailnet>) {
     let names = config_path().map(|p| config_hosts(&p)).unwrap_or_default();
     let config: Vec<(String, Resolved)> =
         names.into_iter().map(|n| (n.clone(), resolve(&n).unwrap_or_default())).collect();
     let (devices, tailnet) = tailscale_status();
-    (merge(&config, &devices), tailnet)
+    let list = merge(&config, &devices);
+    (config, list, tailnet)
 }
 
 fn quote(s: &str) -> String {

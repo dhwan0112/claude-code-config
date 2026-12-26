@@ -32,19 +32,25 @@ impl Win {
         self.sidebar_focus = false;
         let proxy = self.proxy.clone();
         let _ = std::thread::Builder::new().name("haetty-hosts".into()).spawn(move || {
-            let (list, tailnet) = hosts::read_with_tailnet();
-            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Hosts(list, tailnet)));
+            let (config, list, tailnet) = hosts::read_with_config();
+            let _ = proxy.send_event(UserEvent::Sidebar(SidebarEvent::Hosts(list, tailnet, config)));
         });
         self.full = true;
         self.recompose();
     }
 
-    pub(super) fn hosts_read(&mut self, list: Vec<Host>, tailnet: Option<tailnet::Tailnet>) {
+    pub(super) fn hosts_read(
+        &mut self,
+        list: Vec<Host>,
+        tailnet: Option<tailnet::Tailnet>,
+        config: Vec<(String, hosts::Resolved)>,
+    ) {
         let installed = if tailnet.is_some() { "installed" } else { "not installed" };
         log::info!("hosts: {} rows (tailscale {installed})", list.len());
         if let Some(t) = &tailnet {
             log::info!("hosts: {}", tailnet::state_line(t));
         }
+        self.devices_hosts_read(&list, config);
         if let Some(v) = self.host_view.as_mut() {
             v.set_hosts(list, tailnet.is_some());
             v.set_tailnet(tailnet);
@@ -111,7 +117,7 @@ impl Win {
         let Some(v) = self.host_view.as_mut() else { return false };
         v.note = None;
         let key = match text {
-            Some(t @ ("/" | "c" | "f" | "q" | "j" | "k" | "p" | "u" | "x")) if !v.typing => t.to_string(),
+            Some(t @ ("/" | "c" | "f" | "q" | "j" | "k" | "p" | "u" | "x" | "*")) if !v.typing => t.to_string(),
             _ => chord.key.clone(),
         };
         match v.key(&key, text, area.saturating_sub(3)) {
@@ -158,6 +164,12 @@ impl Win {
                 }
             }
             hostview::Key::Close => self.host_view = None,
+            hostview::Key::Pin(name) => {
+                let note = self.device_pin_note(&name);
+                if let Some(v) = self.host_view.as_mut() {
+                    v.note = Some(note);
+                }
+            }
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {
                 Ok(Started::Tab) => self.host_view = None,
                 Ok(Started::Trying) => {
@@ -175,6 +187,25 @@ impl Win {
         self.full = true;
         self.recompose();
         true
+    }
+
+    pub(super) fn connect_named(&mut self, name: &str, claude: bool) {
+        let host = self.devices.hosts.iter().find(|h| h.name == name).cloned().unwrap_or_else(|| Host {
+            name: name.to_string(),
+            source: hosts::Source::Ssh,
+            address: String::new(),
+            remote_command: false,
+            online: None,
+            tailscale_ssh: None,
+            last_seen: None,
+            device: None,
+            ts_ip: None,
+        });
+        match self.connect(&host, claude) {
+            Ok(Started::Tab) => {}
+            Ok(Started::Trying) => self.show_hint(format!("trying {} on the tailnet…", hosts::short(name))),
+            Err(e) => self.show_hint(format!("not connected: {e}")),
+        }
     }
 
     fn connect(&mut self, host: &Host, claude: bool) -> Result<Started, String> {
@@ -229,11 +260,10 @@ impl Win {
         };
         match opened {
             Ok(()) => self.host_view = None,
-            Err(e) => {
-                if let Some(v) = self.host_view.as_mut() {
-                    v.note = Some(format!("not connected: {e}"));
-                }
-            }
+            Err(e) => match self.host_view.as_mut() {
+                Some(v) => v.note = Some(format!("not connected: {e}")),
+                None => self.show_hint(format!("not connected: {e}")),
+            },
         }
         self.full = true;
         self.recompose();
