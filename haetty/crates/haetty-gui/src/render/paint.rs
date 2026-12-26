@@ -6,6 +6,7 @@ use swash::zeno::{Angle, Format, Transform};
 
 use super::boxdraw;
 use super::canvas::{mix, Canvas, Rect};
+use super::shapes::{self, Symbols};
 use super::{CellMetrics, PaddingStyle, Preedit, Scene, DEBUG_PADDING};
 use crate::config::PaddingColor;
 use crate::font::{Fonts, Presentation, Style};
@@ -79,6 +80,8 @@ pub struct Painter {
     glyphs: HashMap<GlyphKey, Option<Raster>>,
     fits: HashMap<(usize, u16, u8, bool), Fit>,
     face_scales: HashMap<usize, Option<f32>>,
+    symbols: Symbols,
+    ceil_width: bool,
     m: Metrics,
 }
 
@@ -91,6 +94,8 @@ impl Painter {
             glyphs: HashMap::new(),
             fits: HashMap::new(),
             face_scales: HashMap::new(),
+            symbols: Symbols::FONT,
+            ceil_width: false,
             m: zero(),
         };
         p.set_px(px);
@@ -99,6 +104,21 @@ impl Painter {
 
     pub fn set_look(&mut self, look: Look) {
         self.look = look;
+    }
+
+    pub fn set_symbols(&mut self, symbols: Symbols) {
+        if symbols != self.symbols {
+            self.symbols = symbols;
+            self.fits.clear();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn set_ceil_width(&mut self, ceil: bool) {
+        self.ceil_width = ceil;
+        let px = self.m.px;
+        self.m.px = 0.0;
+        self.set_px(px);
     }
 
     pub fn memory(&self) -> String {
@@ -146,7 +166,7 @@ impl Painter {
         let gm = font.glyph_metrics(&[]).scale(px);
         let zero_glyph = font.charmap().map('0');
         let adv = if zero_glyph != 0 { gm.advance_width(zero_glyph) } else { fm.average_width };
-        let cell_w = adv.round().max(1.0) as i32;
+        let cell_w = if self.ceil_width { adv.ceil() } else { adv.round() }.max(1.0) as i32;
         let cell_h = (fm.ascent + fm.descent + fm.leading).round().max(1.0) as i32;
         let baseline = (fm.ascent + fm.leading / 2.0).round() as i32;
         let stroke = fm.stroke_size.round().max(1.0) as i32;
@@ -307,8 +327,16 @@ impl Painter {
         if boxdraw::draw(cv, first, rect, self.m.stroke, fg) {
             return;
         }
-        let zwj = text.contains('\u{200d}');
         let pres = Presentation::of(text);
+        if pres == Presentation::Text
+            && span == 1
+            && self.symbols.drawn(first)
+            && chars.clone().all(|c| c == '\u{fe0e}')
+            && shapes::draw(cv, first, rect, self.m.stroke, fg)
+        {
+            return;
+        }
+        let zwj = text.contains('\u{200d}');
         self.draw_char(cv, first, rect, span, style, pres, fg);
         if !zwj {
             for c in chars.filter(|c| !matches!(*c as u32, 0xFE00..=0xFE0F | 0x200C | 0x200D)) {
@@ -376,6 +404,7 @@ impl Painter {
         }
         let f = match self.wide_fallback_fit(face, glyph, span, c, bold) {
             Some(f) => f,
+            None if span == 1 && self.symbols.fitted(c) => self.symbol_fit(face, glyph, bold),
             None => self.plain_fit(face, glyph, span),
         };
         self.fits.insert((face, glyph, span, bold), f);
@@ -406,6 +435,24 @@ impl Painter {
             }
         };
         Some(Fit { px, dx })
+    }
+
+    fn symbol_fit(&mut self, face: usize, glyph: u16, bold: bool) -> Fit {
+        let m = self.m;
+        let cell_w = m.cell_w as f32;
+        let mut px = m.px;
+        for _ in 0..3 {
+            let f = self.ink(face, glyph, px, bold).map_or(1.0, |ink| overflow_factor(ink, cell_w, m));
+            if f >= 1.0 {
+                break;
+            }
+            px *= f * 0.995;
+        }
+        let dx = match self.ink(face, glyph, px, bold) {
+            Some(ink) => ((cell_w - ink.w as f32) / 2.0).round() as i32 - ink.left,
+            None => 0,
+        };
+        Fit { px, dx }
     }
 
     fn face_scale(&mut self, face: usize) -> Option<f32> {
@@ -1234,5 +1281,83 @@ mod tests {
         }
         assert_ne!(cv.get(6, 6), red);
         assert_ne!(cv.get(6 + 2 * m.cell_w - 1, 6 + 2 * m.cell_h - 1), red);
+    }
+
+    #[test]
+    fn symbols_stay_inside_their_cell_at_every_size_and_scale() {
+        let Some(mut p) = painter() else { return };
+        let bgp = super::super::canvas::pack(BG);
+        let font_check = |p: &mut Painter| {
+            p.set_px(13.0 * 96.0 / 72.0);
+            let cell_w = p.metrics().cell_w;
+            placed(p, '✓', 1).map(|(_, b)| (b.x, b.x + b.w, cell_w))
+        };
+        p.set_symbols(Symbols::FONT);
+        eprintln!("font ✓ at 13 pt: ink x {:?} (from, to, cell width)", font_check(&mut p));
+        for pt in [11.0f64, 13.0, 14.0] {
+            for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                let m = p.metrics();
+                for c in ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'] {
+                    if let Some((face, b)) = placed(&mut p, c, 1) {
+                        let out = b.x < 0 || b.x + b.w > m.cell_w || b.y < 0 || b.y + b.h > m.cell_h;
+                        eprintln!(
+                            "font {c} at {pt} pt x{scale}: {} ink x {}..{} y {}..{} in {}x{}{}",
+                            p.fonts.face(face).name,
+                            b.x,
+                            b.x + b.w,
+                            b.y,
+                            b.y + b.h,
+                            m.cell_w,
+                            m.cell_h,
+                            if out { " CLIPPED" } else { "" }
+                        );
+                    }
+                }
+            }
+        }
+        p.set_ceil_width(true);
+        for pt in [11.0f64, 13.0, 14.0] {
+            for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                let ink = placed(&mut p, '✓', 1).map(|(_, b)| (b.x, b.x + b.w));
+                eprintln!("ceil, unfitted ✓ at {pt} pt x{scale}: ink x {ink:?} of {}", p.metrics().cell_w);
+            }
+        }
+        p.set_ceil_width(false);
+        let draw = Symbols::DRAW;
+        for symbols in [draw, Symbols { gear: false, ..draw }, Symbols { arrows: false, gear: false, ..draw }] {
+            p.set_symbols(symbols);
+            for pt in [11.0f64, 13.0, 14.0] {
+                for scale in [1.0f64, 1.25, 1.5, 2.0] {
+                    p.set_px((pt * 96.0 / 72.0 * scale) as f32);
+                    let m = p.metrics();
+                    for c in ['○', '◌', '●', '□', '▸', '▾', '⚙', '✓'] {
+                        let at = format!("{c} at {pt} pt x{scale} ({}x{}, {symbols:?})", m.cell_w, m.cell_h);
+                        if !symbols.drawn(c) {
+                            let Some((face, b)) = placed(&mut p, c, 1) else { continue };
+                            let face = p.fonts.face(face).name.clone();
+                            assert!(
+                                b.x >= 0 && b.x + b.w <= m.cell_w && b.y >= 0 && b.y + b.h <= m.cell_h,
+                                "{at}: {face} ink x {}..{} y {}..{}",
+                                b.x,
+                                b.x + b.w,
+                                b.y,
+                                b.y + b.h
+                            );
+                            let (left, right) = (b.x, m.cell_w - b.x - b.w);
+                            assert!((left - right).abs() <= 1, "{at}: {face} margins {left}/{right}");
+                        }
+                        let mut s = snap(3, 1);
+                        set(&mut s, 1, 0, Cell { text: c.to_string(), ..Default::default() });
+                        let dirty = [true];
+                        let cv = render(&mut p, &scene(&s, &dirty, false, None));
+                        let side = |x: i32| count(&cv, Rect::new(x, 0, m.cell_w, m.cell_h), |px| px != bgp);
+                        assert_eq!(side(0) + side(2 * m.cell_w), 0, "{at}: ink beside its cell");
+                        assert!(side(m.cell_w) > 0, "{at}: no ink");
+                    }
+                }
+            }
+        }
     }
 }

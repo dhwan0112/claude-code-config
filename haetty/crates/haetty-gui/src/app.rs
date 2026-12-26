@@ -31,6 +31,7 @@ use crate::input::{self, RawKey, Wheel};
 use crate::keymap::{Action, Chord, Keymap};
 use crate::links;
 use crate::render::paint::{Look, Painter};
+use crate::render::shapes::Symbols;
 use crate::render::soft::SoftRenderer;
 use crate::render::{PaddingStyle, Preedit, Renderer, Scene};
 use crate::tabsets::{self, SavedTab};
@@ -519,6 +520,7 @@ impl App {
         let theme = self.opts.theme.clone();
         let look = Look { min_contrast: self.opts.config.minimum_contrast, ..Look::of(&theme) };
         painter.set_look(look);
+        painter.set_symbols(Symbols::named(haetty_proto::product::env("SYMBOLS").as_deref()));
         let pad0 = self.padding(scale0);
         #[cfg(windows)]
         let ws = crate::config::WindowSystem::Windows;

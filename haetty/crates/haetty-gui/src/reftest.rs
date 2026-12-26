@@ -8,6 +8,7 @@ use crate::font::Fonts;
 use crate::geom::Layout;
 use crate::render::canvas::{pack, unpack, Canvas};
 use crate::render::paint::{Look, Painter};
+use crate::render::shapes::Symbols;
 use crate::render::{PaddingStyle, Preedit, Scene};
 use crate::ui::{self, Compose, Greys, TabView};
 
@@ -2754,13 +2755,16 @@ fn png_file(dir: &Path, name: &str, w: u32, h: u32, pixels: &[u32]) {
     write(&dir.join(format!("{name}.png")), &png_wh(w, h, &rgba(pixels)));
 }
 
-fn glyph_dumps(painter: &mut Painter, dir: &Path) {
+fn glyph_dumps(painter: &mut Painter, dir: &Path, with_scenes: bool) {
     std::fs::create_dir_all(dir).expect("create glyph dump dir");
     painter.set_look(Look::of(&theme()));
     let scene = glyph_scene();
+    let mut cells = String::new();
     for pt in [11.0f64, 13.0, 14.0] {
         for scale in [1.0f64, 1.25, 1.5, 2.0] {
             painter.set_px((pt * 96.0 / 72.0 * scale) as f32);
+            let m = painter.metrics();
+            cells.push_str(&format!("{pt} pt x{scale}: px {:.3}, cell {}x{}\n", m.px, m.cell_w, m.cell_h));
             let cv = render(painter, &scene, None, None);
             let name = format!("glyphs-{pt}pt-x{scale}");
             png_file(dir, &name, cv.width, cv.height, &cv.pixels);
@@ -2768,7 +2772,11 @@ fn glyph_dumps(painter: &mut Painter, dir: &Path) {
             png_file(dir, &format!("{name}-zoom"), w, h, &z);
         }
     }
+    write(&dir.join("cells.txt"), cells.as_bytes());
     painter.set_px(PX);
+    if !with_scenes {
+        return;
+    }
     for (name, snap, preedit, hover) in scenes() {
         if !(0..snap.rows).any(|y| snap.row_text(y).contains(GLYPHS)) {
             continue;
@@ -2784,6 +2792,17 @@ fn update_glyph_dumps() {
     let Some(dir) = haetty_proto::product::env_os("GLYPH_DIR").map(PathBuf::from) else { return };
     let Ok(fonts) = Fonts::load(None) else { return };
     let mut painter = Painter::new(fonts, PX);
-    glyph_dumps(&mut painter, &dir);
+    let draw = Symbols::DRAW;
+    for (name, symbols, ceil) in [
+        ("font", Symbols::FONT, false),
+        ("draw", draw, false),
+        ("draw-arrows-font", Symbols { arrows: false, ..draw }, false),
+        ("draw-gear-font", Symbols { gear: false, ..draw }, false),
+        ("draw-check-ceil", Symbols { fit: false, ..draw }, true),
+    ] {
+        painter.set_symbols(symbols);
+        painter.set_ceil_width(ceil);
+        glyph_dumps(&mut painter, &dir.join(name), matches!(name, "font" | "draw"));
+    }
     println!("reftest: glyph dumps in {}", dir.display());
 }

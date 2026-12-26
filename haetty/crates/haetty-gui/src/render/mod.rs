@@ -2,6 +2,7 @@ pub mod boxdraw;
 pub mod canvas;
 pub mod contrast;
 pub mod paint;
+pub mod shapes;
 pub mod soft;
 
 use haetty_core::{Rgb, Snapshot};
