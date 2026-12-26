@@ -124,3 +124,58 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
+62. **The system bar: which candidate** (2026-12-26, `design/23-sysbar.md` §23.4, §23.18; pictures in
+   `/home/kim/m4/sysbar-look/`, `sb-<candidate>-<right|left>-<scene>-<theme>.png`).
+   - Needed: (가1) a dedicated last row of the whole window, (가2) a last row of the chat column merged into the Claude
+     Code status row, or (나) the sidebar's bottom rows (right) or the git strip's bottom rows (left), else (가1); one
+     picture approved.
+   - Recommended: (가1), on the right by default and the same on the left: one rule for every tab (one row shorter),
+     hints and link targets get a home, the sidebar's footer and the ⚙ keep their places.
+   - Follows: stage SB1 (§23.16) with the DESIGN §2 text of §23.14 and the frames of §23.15 in your "DESIGN §2 change,
+     approved" commit; another candidate, the same stage built on that candidate's rules.
+63. **The system bar: one line or two** (2026-12-26, design/23 §23.7; `sb-ga1-right-forms-*.png`).
+   - Needed: the one-line form (label beside value, 52 columns for five cells, one row) or the two-line form (label
+     above value as taskbar-usage's default, 29 columns, two rows).
+   - Recommended: one line; the two-line form costs every tab a second row.
+   - Follows: one line, as drawn; two lines, `Form::Two` in the row and two reserved rows.
+64. **The system bar: on by default** (2026-12-26, design/23 §23.12).
+   - Needed: confirm `sysbar = on` as the default, as you asked, knowing it makes every session one row shorter.
+   - Recommended: on (your request).
+   - Follows: on, nothing to change; off, the bar shows only after `sysbar = on`.
+65. **The system bar: the default side** (2026-12-26, your change of the same day; design/23 §23.12).
+   - Needed: confirm `sysbar-position = right` as the default (as you asked), with `left` as the other value, applied
+     while running.
+   - Recommended: right.
+   - Follows: right, as built; left, only the default changes.
+66. **The system bar: a card plugged in or removed** (2026-12-26, design/23 §23.9; `sb-ga1-*-hot-*.png`).
+   - Needed: the cells frozen until your next act (a removed card shows `--`, a new one appears after a resize, a
+     setting change or a restart), or a new card shown at once at the bar's outer end (moving only the hint place's
+     bound).
+   - Recommended: frozen until the next act (nothing moves on an event).
+   - Follows: frozen, as built in `Slots`; at once, `Slots` follows the measurement's card list.
+67. **The system bar: which machine** (2026-12-26, design/23 §23.10).
+   - Needed: whether the bar always shows the machine the window runs on, or later the active remote tab's host.
+   - Recommended: this machine; the remote host needs a daemon query, which is a protocol change, and ssh tabs without
+     a daemon cannot give the values.
+   - Follows: this machine, nothing more; the remote host, a stage of its own with a protocol change.
+68. **The system bar: the narrowest windows** (2026-12-26, design/23 §23.8; `sb-ga1-*-ladder-*.png`).
+   - Needed: what yields when the window cannot hold the bar's values-only form and a 24-column hint place (under 52
+     columns with five cells): the hint place (a hint is drawn over the row above while it shows), the bar (it
+     vanishes while a hint shows), or a second reserved row.
+   - Recommended: the hint place yields.
+   - Follows: as drawn; otherwise `Bar::yielded` is read the other way in SB1.
+69. **The system bar on Wayland while hidden** (2026-12-26, design/23 §23.11).
+   - Needed: winit reports neither occlusion nor minimising on Wayland, so the sampler keeps reading at its interval
+     while the window is covered or minimised there; keep that, or pause it on focus loss on Wayland only.
+   - Recommended: keep sampling (about one small read per second); pausing on focus loss would make the bar show `--`
+     each time the window regains focus.
+   - Follows: keep, nothing to change; pause, a Wayland-only rule in SB1.
+70. **The system bar: display-only adapters** (2026-12-26, design/23 §23.3; the measurement survey's open decision 1).
+   - Needed: whether physical adapters that only drive a display (a server's BMC adapter such as ast or mgag200, the
+     Windows Basic Display Adapter on a card without its driver) get a cell.
+   - Recommended: excluded, as virtual adapters are.
+   - Follows: excluded, in the measurement module's filter; included, they show with their names (often `--`).
+71. **The system bar: the card order** (2026-12-26, design/23 §23.3; the measurement survey's open decision 2).
+   - Needed: the cards in PCI address order (the same after every restart) or discrete cards first.
+   - Recommended: PCI address order.
+   - Follows: PCI order, as the measurement module sorts; discrete first, one sort key more.
