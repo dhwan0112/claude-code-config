@@ -70,6 +70,10 @@ mod shells_windows;
 mod sidebar;
 mod syntax;
 #[cfg(test)]
+mod sysbar;
+#[cfg(test)]
+mod sysbarlook;
+#[cfg(test)]
 mod sysusage;
 mod tabnames;
 mod tabsets;

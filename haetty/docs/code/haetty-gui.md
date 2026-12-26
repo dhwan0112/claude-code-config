@@ -1066,6 +1066,51 @@ The syntax scanner of the diff overlay (stage DF1, design/17 §17.2.3 way (i)); 
 - `line_states(lang, text)`: the state at the start of each line (`\r` before a line break ignored); empty for `None`.
 - Colours: `Greys::syntax(class)` (`ui.rs`): keyword colour 3, string colour 2, number colour 6, comment the dim grey, type the strong grey; a unit test asks 4:1 of the first four on the plain, added and removed backgrounds of each built-in theme.
 
+### `crates/haetty-gui/src/sysbar.rs`
+
+The system bar's text layout (design/23 §23.3; `#[cfg(test)] mod` until the screen uses it, stage SB1); pure, no
+measurement, no drawing beyond cells.
+
+- `BarInput { cpu, ram, gpus: [(name, percent)] }`: the bar's own input (`None` = unreadable); the measurement module's
+  sample converts to it.
+- `Slots::freeze(&input)`: the card names in input order, duplicates once; taken only at the person's acts (first
+  frame, resize, setting change, Ctrl+Shift+S, restart). Between acts a removed card keeps its cell (`--`) and a new
+  card is not shown; `unshown(&input)` counts the new ones, `cells()` is 2 + the cards.
+- `Room { cols, keep, tail }`: the row's width, the neighbour's minimum (the hint place or the status items; 0 = none)
+  and the columns kept at the row's right end (the ⚙: `GEAR_TAIL` 2). `Room::row(cols)` is (가1)'s row (`HINT_MIN` 24,
+  tail 2), `Room::alone(cols)` a region of its own.
+- `lay(&input, &slots, room, form, side) -> Bar`: `Form::One` (label beside value), `Form::Two` (label above value,
+  each column the wider of the two), `Form::Stack` (one cell per row, for the git strip). Values are 4 columns,
+  right-aligned (`value_text`: `100%`, `  3%`, `  --`). The rung (`Wide` gap 2, `Tight` gap 1, `Short` labels `C`/`R`
+  and names cut to their digits by `short_label`, `Bare` values only with a dim `│`) is the first that fits
+  `width + 1 + keep + tail <= cols` (`rung_for`), from the slots only. None fits: `yielded` (the neighbour gives up its
+  place) at `Bare`; wider than the free columns: `clipped`, cut with a dim `…`.
+- `Side::Right` puts the bar at the free columns' right end (`x0 = cols - tail - width`), the neighbour's `place()`
+  left of it; `Side::Left` at column 0, the place right of it up to the tail. `place()` is `None` when `keep` is 0 or
+  the neighbour yielded. `span()`, `row_text(row)`, `values()` (cells with a value or `--`).
+- `paint(row, cells, greys, bg)` writes only `span()`: labels, `--` and separators dim, values normal
+  (`tone_colour`); never an accent colour.
+- Tests: `cargo test -p haetty-gui --bin haetty sysbar::` (widths constant across values on every form, side and width,
+  the ladder thresholds, both sides' places, a plug and an unplug, greys only at 100 %).
+
+### `crates/haetty-gui/src/sysbarlook.rs`
+
+The system bar's candidate pictures (design/23 §23.6; `#[cfg(test)] mod`). Full windows built from `main`'s drawing
+functions (program screens like the reference tests', `sidebar::draw`, `ui::status_row_gear`, `ui::tab_bar`, two
+panes, the diff dock, `Compose::build`), then the bar's cells painted in per candidate: `Used::Row` (가1),
+`Used::Chat` and `Used::Merged` (가2), `Used::Block` and `Used::Strip` (나, a fake git strip of dim lanes). `render`,
+`png` (a Sub filter and a fixed-Huffman run-length deflate), `crc32` and `adler32` are its own copies, so `reftest.rs`
+and `refpanes.rs` stay untouched.
+
+- `update_sysbar_dumps` (ignored; returns unless `HAETTY_LOOK_DIR` is set) writes
+  `sb-<ga1|ga2|na>-<right|left>-<scene>-<theme>.png` for the three themes in IBM Plex Mono 13 pt (asserts the family
+  is installed) and prints one line per scene (session sizes, rung, span, hint, ⚙ and ▐ cells):
+  `HAETTY_LOOK_DIR=/home/kim/m4/sysbar-look cargo test -p haetty-gui --bin haetty sysbarlook::update_sysbar_dumps -- --ignored --nocapture`
+  through `tools/heavy.sh`.
+- Tests without fonts: every scene keeps the bar whole, its text exact, its cells haetty's and grey, the ⚙, ▐ and the
+  hint off it; the session sizes of each candidate; the ⚙, ▐ and the sidebar's footer in the bottom-right corner; a plug
+  changes no cell until the act.
+
 ### `crates/haetty-gui/src/sysusage.rs`
 
 The machine's CPU, RAM and graphics-card load for the planned bar at the window's bottom right or bottom left (`sysbar-position`; the person 2026-12-26, design/23, not on screen yet). Screen-independent: no drawing, no window code, no sudo, no external program. Declared `#[cfg(test)] mod sysusage;` in `main.rs` (the LY0 way) until the commit that puts the bar on screen, so the binary does not contain it yet.
