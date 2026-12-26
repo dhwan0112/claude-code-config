@@ -1679,7 +1679,8 @@ Orchestrator tasks (DESIGN.md §8.1): one file `tasks/<id>.task` per task in the
 - A task file from before the optional answers has them blank.
 - `create_by` takes the lock file `.lock` of the tasks folder (created new with the holder's pid, taken over after
   60 s or at once when that pid has ended (stage OQ1), waited for up to 15 s; pid 0, this process's pid or an
-  unreadable file is never taken over early) across the count of tasks made from outside, the id, the worktree and
+  unreadable file is never taken over early; on Windows, creating it while its owner deletes it gives "access denied"
+  (`held_while_deleted`), which is tried again for up to 1 s) across the count of tasks made from outside, the id, the worktree and
   the save, and writes `by` in the record. The id (stage OQ1) is the next number after the records' highest that has
   no leftover branch `task/tN-*` and no leftover folder `<repo>-tasks/tN-*` (`free_id`, at most `LEFTOVER_SKIP` 100
   tried), so a branch left by a killed creator (its `git worktree add` finished after it died) is skipped instead of

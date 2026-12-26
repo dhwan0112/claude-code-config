@@ -133,6 +133,7 @@ fn git(top: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 
 const LOCK_STALE: Duration = Duration::from_secs(60);
 const LOCK_WAIT: Duration = Duration::from_secs(15);
+const DENIED_WAIT: Duration = Duration::from_secs(1);
 
 pub struct Lock(PathBuf);
 
@@ -147,11 +148,16 @@ fn holder_ended(path: &Path) -> bool {
     pid.is_some_and(|p| p != 0 && p != std::process::id() && matches!(crate::wait::pid_ended(p), Ok(true)))
 }
 
+fn held_while_deleted(e: &io::Error) -> bool {
+    cfg!(windows) && e.kind() == io::ErrorKind::PermissionDenied
+}
+
 pub fn lock(dir: &Path) -> Result<Lock, String> {
     use std::io::Write as _;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(".lock");
     let end = Instant::now() + LOCK_WAIT;
+    let mut denied: Option<Instant> = None;
     loop {
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {
             Ok(mut f) => {
@@ -159,6 +165,7 @@ pub fn lock(dir: &Path) -> Result<Lock, String> {
                 return Ok(Lock(path));
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+                denied = None;
                 let old = std::fs::metadata(&path)
                     .and_then(|m| m.modified())
                     .ok()
@@ -171,6 +178,9 @@ pub fn lock(dir: &Path) -> Result<Lock, String> {
                 } else {
                     std::thread::sleep(Duration::from_millis(50));
                 }
+            }
+            Err(e) if held_while_deleted(&e) && denied.get_or_insert_with(Instant::now).elapsed() < DENIED_WAIT => {
+                std::thread::sleep(Duration::from_millis(10));
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -442,6 +452,26 @@ mod tests {
         let l = lock(&dir).unwrap();
         drop(l);
         assert!(!p.exists());
+    }
+
+    #[test]
+    fn a_task_lock_being_deleted_is_busy_on_windows_and_nothing_else_is() {
+        assert_eq!(held_while_deleted(&io::Error::from(io::ErrorKind::PermissionDenied)), cfg!(windows));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::NotFound)));
+        assert!(!held_while_deleted(&io::Error::from(io::ErrorKind::AlreadyExists)));
+    }
+
+    #[test]
+    fn task_makers_that_take_the_lock_in_turn_never_fail() {
+        let dir = haetty_testkit::run_dir("tasks-lock-turns").join("tasks");
+        let failed: Vec<String> = std::thread::scope(|s| {
+            let makers: Vec<_> =
+                (0..4).map(|_| s.spawn(|| (0..300).filter_map(|_| lock(&dir).err()).collect::<Vec<_>>())).collect();
+            makers.into_iter().flat_map(|m| m.join().unwrap()).collect()
+        });
+        assert!(failed.is_empty(), "{} of 1200: {:?}", failed.len(), failed.first());
+        assert!(!dir.join(".lock").exists());
+        haetty_testkit::remove_dir_all(dir.parent().unwrap());
     }
 
     #[test]
