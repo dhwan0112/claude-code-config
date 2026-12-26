@@ -287,7 +287,7 @@ Needed only for the Windows PC as a listener (F10):
 | Change | Protected / §2 | Protocol |
 |---|---|---|
 | TV0: `Attach` of a remote Observe client limited to observable sessions | IPC role checks (`roles.rs`) | none (behaviour) |
-| `Role::View`, its row in `Daemon::message`, its refusal of every input in `Daemon::input` | IPC role checks; the permission-prompt path (View can never answer) | new role value, protocol 33 |
+| `Role::View`, its row in `Daemon::message`, its refusal of every input in `Daemon::input` | IPC role checks; the permission-prompt path (View can never answer) | new role value, protocol 33 (34 with G5 since the rebase onto `main`) |
 | Allow entries with a right and a `StableID` pin; `Refused: view only`; `deny` closing live connections | the new listener boundary (TS-3's area) | the refusal text only |
 | Discovery on screen open (§20.3.3 (iii)); Fleet and session browser opening tailnet links | design/14 §14.14.5 and design/16 §16.3 rules | none |
 | Close = detach for another device's session; `End session on HOST` | none protected; a behaviour change | none |
@@ -502,7 +502,7 @@ A new bundle **PV**, after G2 and before G3 (the person, Q13):
 2. **MV1**: the approved first step; no protocol, no network, gives the person two machines side by side at once
    (with today's Hosts screen Enter in each pane).
 3. **TV1**: the person's main ask (from Windows, see and open kramers' and pauli's sessions), no protocol.
-4. **TV2**: view and input rights, protocol 33; a minor version.
+4. **TV2**: view and input rights, protocol 33 (34 with G5 since the rebase onto `main`, 2026-12-26); a minor version.
 5. **MW1**: several windows that come back as they were.
 6. **MV2**, **TV3**, **MW2**: in that order, each on the person's word after using the one before.
 7. **TS-W**: on the Windows PC whenever it runs PW work; it does not block 1–6 (F10).

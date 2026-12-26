@@ -1242,6 +1242,19 @@ mod tests {
         Hello { magic: [u8; 4], version: u32, role: Role, name: String },
     }
 
+    #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+    enum RoleOfG5 {
+        Control,
+        Observe,
+        Report,
+        Task,
+    }
+
+    #[derive(Serialize, Deserialize, Debug, PartialEq)]
+    enum HelloOfG5 {
+        Hello { magic: [u8; 4], version: u32, role: RoleOfG5, name: String, via: Via },
+    }
+
     #[test]
     fn hellos_of_both_versions_read_as_their_version_so_each_side_refuses_the_other() {
         let mut old = vec![];
@@ -1279,7 +1292,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2 (33) and G5 ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33) and G5 with TV2 ({VERSION}) refuse each other"
             );
         }
 
@@ -1295,8 +1308,40 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_g5_is_34() {
+    fn the_protocol_of_g5_and_tv2_is_34() {
         assert_eq!(VERSION, 34);
+    }
+
+    #[test]
+    fn view_is_the_last_role_so_a_g5_peer_reads_every_older_role_alike_and_refuses_a_view_hello() {
+        let pairs = [
+            (Role::Control, RoleOfG5::Control),
+            (Role::Observe, RoleOfG5::Observe),
+            (Role::Report, RoleOfG5::Report),
+            (Role::Task, RoleOfG5::Task),
+        ];
+        for (now, g5) in pairs {
+            assert_eq!(postcard::to_stdvec(&now).unwrap(), postcard::to_stdvec(&g5).unwrap(), "{now:?}");
+            let mut buf = vec![];
+            let hello =
+                ClientMsg::Hello { magic: MAGIC, version: VERSION, role: now, name: "gui".into(), via: Via::Direct };
+            write_msg(&mut buf, &hello).unwrap();
+            let read = read_msg::<HelloOfG5>(&mut &buf[..]).unwrap();
+            assert_eq!(
+                read,
+                HelloOfG5::Hello { magic: MAGIC, version: VERSION, role: g5, name: "gui".into(), via: Via::Direct }
+            );
+        }
+        assert_eq!(postcard::to_stdvec(&Role::View).unwrap(), [4]);
+        let mut buf = vec![];
+        let view =
+            ClientMsg::Hello { magic: MAGIC, version: VERSION, role: Role::View, name: "gui".into(), via: Via::Direct };
+        write_msg(&mut buf, &view).unwrap();
+        assert!(read_msg::<HelloOfG5>(&mut &buf[..]).is_err(), "a G5 daemon cannot take View for another role");
+        assert_eq!(
+            read_hello(&mut &buf[..]).unwrap(),
+            HelloRead::Hello { role: Role::View, name: "gui".into(), via: Via::Direct }
+        );
     }
 
     #[test]

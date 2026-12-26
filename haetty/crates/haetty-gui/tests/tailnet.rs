@@ -995,6 +995,77 @@ fn the_observe_mode_admits_a_view_client_which_sees_every_session_and_refuses_co
     drop(rig.welcomed("127.0.0.13", Role::View));
 }
 
+fn listed_repo(name: &str) -> PathBuf {
+    let repo = haetty_testkit::run_dir(name).join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "first"]);
+    std::fs::canonicalize(&repo).unwrap()
+}
+
+#[test]
+fn a_view_client_over_the_tailnet_gets_no_git_answer_for_a_listed_repository_and_a_control_client_does() {
+    use haetty_proto::query::{Answer, GitOp, GitReply, Query};
+    let repo = listed_repo("ts-view-git-repo");
+    let dir = repo.to_string_lossy().into_owned();
+    let mut plan = Plan::new("ts-view-git");
+    plan.config = format!("{RIGHTS}git-repos = {dir}\n");
+    plan.daemon_env = vec![("GIT_CONFIG_NOSYSTEM", "1"), ("GIT_CONFIG_GLOBAL", "/dev/null")];
+    let rig = start(plan);
+    rig.listening();
+    let ask = |c: &Client, dir: &str, op: GitOp| {
+        let q = Query::GetGit { dir: dir.into(), op };
+        c.ask(q.clone(), Duration::from_secs(20)).unwrap_or_else(|e| panic!("{q:?}: {e}"))
+    };
+    let s = rig.dial("127.0.0.13");
+    s.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    let view = Client::over(Stream::tcp(s).unwrap(), Role::View, "view").unwrap();
+    assert_eq!(view.role, Role::View);
+    for (d, op) in [
+        ("", GitOp::Repos),
+        (dir.as_str(), GitOp::Status),
+        (dir.as_str(), GitOp::Log),
+        (dir.as_str(), GitOp::Branches),
+        (dir.as_str(), GitOp::Tree),
+    ] {
+        match ask(&view, d, op.clone()) {
+            Answer::Refused { query, why } => {
+                assert_eq!(query.name(), "GetGit");
+                assert_eq!(why, "needs the control role", "{op:?}");
+            }
+            other => panic!("a View client over the tailnet got a git answer for {op:?}: {other:?}"),
+        }
+    }
+    assert!(!rig.log().contains("denied Query as View"), "Query itself is in View's set:\n{}", rig.log());
+    let control = rig.over("127.0.0.14");
+    match ask(&control, &dir, GitOp::Status) {
+        Answer::Git { result: Ok(GitReply::Text(t)), .. } => {
+            assert!(String::from_utf8_lossy(&t.0).contains("branch.head main"))
+        }
+        other => panic!("a Control client of an input entry gets the listed repository's status: {other:?}"),
+    }
+    match ask(&control, "", GitOp::Repos) {
+        Answer::Git { result: Ok(GitReply::Repos(found)), .. } => assert_eq!(found.len(), 1, "{found:?}"),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn a_control_client_over_the_tailnet_types_answers_creates_resizes_and_closes() {
     let rig = start(Plan::new("ts-control-works"));

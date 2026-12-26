@@ -1,9 +1,10 @@
 # Changelog
 
-## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
+## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
-is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
+is 0.13.0 (33 stays the number of TV2's unreleased branch and is never released; TV2 joined 34 when it was rebased onto
+G5, record `docs/history/2026-12-24-tv2.md`). Neither G4 nor G5 is in the 0.12.3
 candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
 
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
@@ -32,7 +33,7 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
-**Protocol 33** (0.12.x speaks 32; TV2 adds the role `View`). A window or command of this section and a 0.12.x daemon
+**Protocol 34** (0.12.x speaks 32; G5 adds `GetGit`, TV2 the role `View`). A window or command of this section and a 0.12.x daemon
 refuse each other, both ways (decision 18: the versions match exactly), so update every machine whose daemon your
 windows reach together with the windows.
 
