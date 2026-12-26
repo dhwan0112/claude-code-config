@@ -1118,6 +1118,9 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
 #[path = "refpanes.rs"]
 mod refpanes;
 
+#[path = "reftabs.rs"]
+mod reftabs;
+
 const SELECT_LINES: [&str; 6] = [
     "$ echo 안녕하세요 hello-world",
     "안녕하세요 hello-world",

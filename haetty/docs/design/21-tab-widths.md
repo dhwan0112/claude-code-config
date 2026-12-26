@@ -127,7 +127,10 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
 ## 21.9 What the person decides
 
 1. The scenes (one tab with the title bar, 2 tabs, 6 tabs, overflow, a long Hangul name, two panes) beside today's
-   rows: the look of the tab row is DESIGN §2. Reference frames are recorded only after that approval.
+   rows: the look of the tab row is DESIGN §2. Reference frames are recorded only after that approval. The
+   candidates come from `update_tab_width_dumps` (`reftabs.rs`): one tab with the title bar, 2 tabs (plain and
+   integrated), 6 tabs with every mark, a host and `/clear` (plain and integrated), 8 and 14 tabs in 100 columns,
+   long Hangul and Latin names (max 40 and 60), two panes, 50 columns (plain and a folded pane), manual widths.
 2. `tab-max-width`: 12–120, default 40 (§21.4).
 3. Saving manual widths in tab sets as a 13th column (§21.7).
 4. The stability rule of §21.5 (recommended) or a grow-only width that follows titles at once.

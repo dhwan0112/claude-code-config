@@ -889,6 +889,7 @@ HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_connections_dumps -- -
 HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_tailnet_dumps -- --ignored
 HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_hosts_dumps -- --ignored
 HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ignored
+HAETTY_LOOK_DIR=dir cargo test -p haetty-gui --bin haetty update_tab_width_dumps -- --ignored
 ```
 
 - `update_mark_dumps` (stage PU, U5): two ways a window with shell tabs only could show a newer version: (a) the palette's "Updates" (built), (b) a dim `↑` at the right end of the tab bar (a mock, not built).
@@ -898,6 +899,7 @@ HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ign
 - `update_tailnet_dumps`: `docs/look/t1-*.png` (stage T1·P-R1), the Hosts screen with Tailscale's line wide and narrow, armed, its exit-node list with the command Enter runs (wide), and SSH tabs marked from OSC 7501, in the three themes.
 - `update_hosts_dumps`: `docs/look/p6-*.png` (stage P6), the Hosts screen wide and narrow, and an SSH tab whose connection dropped, in the three themes.
 - `update_lessons_dumps`: `docs/look/pl-*.png` (stage PL), the correction mark, the Lessons section and a summary line, the note line and the Lessons overlay, wide and narrow, in the three themes; with PT's message marks (the tab's `✉`, the sidebar's `messages` line).
+- `update_tab_width_dumps` (`reftabs.rs`, a child module of `reftest`, stage TABW, design/21): `tw-<scene>-now.png` and `tw-<scene>-new.png` for each tab-row scene, the row as origin/main drew it (`old_bar`: an equal share `(cols / n).clamp(6, 32)` and the old host and `/clear` rules, kept only here for the comparison) and as `tabwidth::layout` draws it: one tab with the integrated title bar, two tabs, six tabs with every mark, a host and the `/clear` hint (plain and integrated), 8 and 14 tabs in 100 columns, long Hangul and Latin names (default max and max 60), two panes, 50 columns (plain and a folded pane with `2/2`), manual widths. Default theme, 3 rows (4 for panes). The candidates for the person's approval of §21.9; no reference frame.
 - Sample builders: `hosts_ts_sample` (a machine in both sources, one from the config, one offline device), `connections_sample` (servers in three scopes, counts, two hook events), `sessions_sample`, `sessions_hosts_sample` (stage R4, design/14 §14.7: a host with an open link and one whose last list is shown `as of` its time), and the tab builders `remote_tab_parts`, `remote_tab_marked`, `remote_sidebar_parts` (stage R3), `ssh_tab_parts`, `ssh_status_parts`.
 - The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
 - Stage G5: the scenes `git-remote` (a host header, three repositories of it, one a worktree, their states and the selected one's log) and `git-remote-down` (the same host with the link lost: dimmed rows, `as of`, the header's line), both from `gitscreen::tests` and in the Git screen's wide size, greys only. The existing Git scenes are unchanged.
