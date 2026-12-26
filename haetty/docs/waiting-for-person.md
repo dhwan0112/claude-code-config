@@ -149,3 +149,18 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
      (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
    - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
+72. **The Devices section's colours** (2026-12-27, stage DV1, `design/24-devices-and-transfers.md` §24.2, §24.7, record
+   `history/2026-12-27-dv.md`). Built as you read them: green (colour 2) connected, red (colour 9) dropped or waiting
+   for your answer, grey off or not connected.
+   - Needed: (a) whether that reading is final; (b) whether a green dot may show on an idle screen, which DESIGN §2.2
+     forbids today ("Idle screen shows no accent colour"), or the grey-only variant (`●` normal connected, colour 9
+     only for asks, `✗` dropped, `·` off; one table, `devices::LOOK`); (c) colour 9 or colour 1 for red.
+   - Follows: (a)–(c) as built make a "DESIGN §2 change, approved" commit with §24.7's sentences and the new frames;
+     the grey variant changes the table and the same sentences without the green.
+73. **DV1 and DV2 into `main`** (2026-12-27, branch `haetty/devices`). Needed: your look at the pictures (the record names
+   the folder and the command) and the word for the DESIGN §2 sentences of design/24 §24.7 and the reference frames.
+   Follows: a merge stage (rebase on `main`, gate, `check-range --tip-only`, run-all) and the frames registered then.
+74. **Dropping files on Wayland** (2026-12-27, stage DV2, design/24 §24.3.5). winit 0.30 has no drops on Wayland
+   (kramers' GNOME session); Windows and X11 have them. Recommended: the form's `from` field there, and a drop of our own
+   only if you use drops on kramers often. Follows: "keep" changes nothing; "add" proposes a small stage with the
+   Wayland data device.
