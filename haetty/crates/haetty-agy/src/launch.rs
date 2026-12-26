@@ -100,6 +100,18 @@ pub fn kept(args: &[String]) -> Vec<String> {
     out
 }
 
+pub const PROGRAM: &str = "agy";
+
+pub fn reported(args: &[String]) -> Vec<String> {
+    let mut out = vec![PROGRAM.to_string()];
+    out.extend(kept(args));
+    out
+}
+
+pub fn reported_args(saved: &[String]) -> Option<&[String]> {
+    saved.split_first().filter(|(first, _)| *first == PROGRAM).map(|(_, rest)| rest)
+}
+
 pub fn resume_line(args: &[String], id: &str) -> String {
     resume_line_for(LineShell::Posix, args, id)
 }
@@ -138,5 +150,7 @@ mod tests {
             resume_line(&kept(&args), "abc-123"),
             "agy --model 'Gemini Carbon (Medium)' --effort high --resume abc-123"
         );
+        assert_eq!(reported_args(&reported(&args)), Some(kept(&args).as_slice()));
+        assert_eq!(reported_args(&kept(&args)), None, "claude's arguments never start with a program");
     }
 }

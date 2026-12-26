@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "haetty's Antigravity CLI (agy) integration: settings, hook/status-line reporters, transcript and toolset readers"
+description = "haetty's Antigravity CLI (agy) integration: settings, hook/status-line reporters and toolset reader"
 
 [dependencies]
 haetty-cc.workspace = true

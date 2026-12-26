@@ -1,181 +1,69 @@
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
-
+use haetty_cc::Claude;
 use haetty_proto::wire::{PreSnapshot, WireHunk};
 
 use crate::json::{obj, s, Json};
 
-const MAX_PENDING_AGENTS: usize = 32;
-const MAX_SUBAGENTS: usize = 200;
-const MAX_EDIT_BASES: usize = 32;
-const TAIL_BYTES: u64 = 256 << 10;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct PendingAgent {
-    pub call_id: String,
-    pub kind: String,
-    pub role: String,
-    pub model: String,
-    pub worktree: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SubMeta {
-    pub id: String,
-    pub kind: String,
-    pub role: String,
-    pub model: String,
-    pub worktree: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EditBase {
-    pub call_id: String,
-    pub path: String,
-    pub before: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SessionTrack {
-    pub root_id: String,
-    pub transcript_path: String,
-    pub pending_agents: Vec<PendingAgent>,
-    pub subagents: Vec<SubMeta>,
-    pub edit_bases: Vec<EditBase>,
-}
-
-impl SessionTrack {
-    pub fn to_json(&self) -> Json {
-        let pending = self
-            .pending_agents
-            .iter()
-            .map(|p| {
-                obj([
-                    ("call_id", s(&p.call_id)),
-                    ("kind", s(&p.kind)),
-                    ("role", s(&p.role)),
-                    ("model", s(&p.model)),
-                    ("worktree", Json::Bool(p.worktree)),
-                ])
-            })
-            .collect();
-        let subs = self
-            .subagents
-            .iter()
-            .map(|a| {
-                obj([
-                    ("id", s(&a.id)),
-                    ("kind", s(&a.kind)),
-                    ("role", s(&a.role)),
-                    ("model", s(&a.model)),
-                    ("worktree", Json::Bool(a.worktree)),
-                ])
-            })
-            .collect();
-        let bases = self
-            .edit_bases
-            .iter()
-            .map(|b| obj([("call_id", s(&b.call_id)), ("path", s(&b.path)), ("before", s(&b.before))]))
-            .collect();
-        obj([
-            ("root_id", s(&self.root_id)),
-            ("transcript_path", s(&self.transcript_path)),
-            ("pending_agents", Json::Arr(pending)),
-            ("subagents", Json::Arr(subs)),
-            ("edit_bases", Json::Arr(bases)),
-        ])
-    }
-
-    pub fn from_json(j: &Json) -> SessionTrack {
-        let str_of = |v: &Json, k: &str| v.get(k).and_then(Json::str).unwrap_or_default().to_string();
-        let pending_agents = j
-            .get("pending_agents")
-            .and_then(Json::arr)
-            .map(|a| {
-                a.iter()
-                    .map(|p| PendingAgent {
-                        call_id: str_of(p, "call_id"),
-                        kind: str_of(p, "kind"),
-                        role: str_of(p, "role"),
-                        model: str_of(p, "model"),
-                        worktree: p.get("worktree").and_then(Json::bool).unwrap_or(false),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let subagents = j
-            .get("subagents")
-            .and_then(Json::arr)
-            .map(|a| {
-                a.iter()
-                    .map(|p| SubMeta {
-                        id: str_of(p, "id"),
-                        kind: str_of(p, "kind"),
-                        role: str_of(p, "role"),
-                        model: str_of(p, "model"),
-                        worktree: p.get("worktree").and_then(Json::bool).unwrap_or(false),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let edit_bases = j
-            .get("edit_bases")
-            .and_then(Json::arr)
-            .map(|a| {
-                a.iter()
-                    .map(|b| EditBase {
-                        call_id: str_of(b, "call_id"),
-                        path: str_of(b, "path"),
-                        before: str_of(b, "before"),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        SessionTrack {
-            root_id: str_of(j, "root_id"),
-            transcript_path: str_of(j, "transcript_path"),
-            pending_agents,
-            subagents,
-            edit_bases,
-        }
-    }
-
-    pub fn load(path: &Path) -> SessionTrack {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|t| Json::parse(&t).ok())
-            .map(|j| Self::from_json(&j))
-            .unwrap_or_default()
-    }
-
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-        let bytes = self.to_json().to_string();
-        write_private(&tmp, bytes.as_bytes())?;
-        if let Err(e) = std::fs::rename(&tmp, path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e);
-        }
-        Ok(())
-    }
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write as _;
-    let mut o = std::fs::OpenOptions::new();
-    o.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.mode(0o600);
-    }
-    o.open(path)?.write_all(bytes)?;
-    #[cfg(windows)]
-    let _ = haetty_proto::transport::owner_only(path);
-    Ok(())
-}
+const MARK: &str = "haetty_agy";
 
 pub type OutHook = (String, Json, Option<PreSnapshot>);
+
+struct Speaker {
+    root: String,
+    sub: Option<String>,
+}
+
+impl Speaker {
+    fn of(j: &Json) -> Option<Speaker> {
+        let id = text(j, &["conversationId"]);
+        if id.is_empty() {
+            return None;
+        }
+        let root = text(j, &["rootConversationId"]);
+        if root.is_empty() || root == id {
+            return Some(Speaker { root: id, sub: None });
+        }
+        Some(Speaker { root, sub: Some(id) })
+    }
+
+    fn event(&self) -> Json {
+        let mut ev = obj([(MARK, Json::Bool(true))]);
+        match &self.sub {
+            Some(id) => ev.set("agent_id", s(id)),
+            None => ev.set("session_id", s(&self.root)),
+        }
+        ev
+    }
+
+    fn tool(&self, tool: &str, call_id: &str, input: Json) -> Json {
+        let mut ev = self.event();
+        ev.set("tool_name", s(tool));
+        ev.set("tool_use_id", s(call_id));
+        ev.set("tool_input", input);
+        ev
+    }
+}
+
+pub fn is_ours(j: &Json) -> bool {
+    j.get(MARK).and_then(Json::bool) == Some(true)
+}
+
+pub fn complete(event: &str, j: &mut Json, cl: &Claude) {
+    if !is_ours(j) {
+        return;
+    }
+    let agent = text(j, &["agent_id"]);
+    if !agent.is_empty() && j.get("agent_type").is_none() {
+        if let Some(w) = cl.info.workers.iter().find(|w| w.id == agent) {
+            j.set("agent_type", s(&w.kind));
+        }
+    }
+    if event == "PostToolUse" && haetty_cc::edit::is_edit_tool(&text(j, &["tool_name"])) {
+        let id = text(j, &["tool_use_id"]);
+        if let Some(p) = cl.patches().1.iter().find(|p| !id.is_empty() && p.id == id) {
+            j.set("tool_response", obj([("structuredPatch", hunks_json(&p.hunks))]));
+        }
+    }
+}
 
 fn text(j: &Json, path: &[&str]) -> String {
     j.at(path).and_then(Json::str).unwrap_or_default().to_string()
@@ -189,25 +77,39 @@ pub fn is_agy_edit_tool(name: &str) -> bool {
     matches!(name, "edit_file" | "write_file")
 }
 
-pub fn pre_snapshot(input: &str) -> Option<PreSnapshot> {
+fn appends(args: &Json) -> bool {
+    args.get("Append").or_else(|| args.get("append")).and_then(Json::bool).unwrap_or(false)
+}
+
+pub fn snapshot_for(event: &str, input: &str) -> Option<PreSnapshot> {
     let j = Json::parse(input).ok()?;
     let tool = j.at(&["toolCall", "name"]).and_then(Json::str)?;
     if !is_agy_edit_tool(tool) {
         return None;
     }
     let args = j.at(&["toolCall", "args"])?;
-    let path = edit_path(args)?;
-    Some(haetty_cc::edit::snapshot(path))
+    let wanted = event == "PreToolUse" || (event == "PostToolUse" && tool == "write_file" && appends(args));
+    if !wanted {
+        return None;
+    }
+    Some(haetty_cc::edit::snapshot(edit_path(args)?))
 }
 
-fn translate_edit_tool(tool: &str, args: &Json, before: Option<&str>) -> Option<(&'static str, Json)> {
+fn translate_edit_tool(event: &str, tool: &str, args: &Json, on_disk: Option<&str>) -> Option<(&'static str, Json)> {
     let path = edit_path(args)?;
     match tool {
         "write_file" => {
             let content = args.get("Content").or_else(|| args.get("content")).and_then(Json::str)?;
-            let append = args.get("Append").or_else(|| args.get("append")).and_then(Json::bool).unwrap_or(false);
-            let full = if append { format!("{}{content}", before.unwrap_or_default()) } else { content.to_string() };
-            Some(("Write", obj([("file_path", s(path)), ("content", s(full))])))
+            let full = match (appends(args), event) {
+                (false, _) => Some(content.to_string()),
+                (true, "PreToolUse") => on_disk.map(|b| format!("{b}{content}")),
+                (true, _) => on_disk.filter(|now| now.ends_with(content)).map(str::to_string),
+            };
+            let mut input = obj([("file_path", s(path))]);
+            if let Some(full) = full {
+                input.set("content", s(full));
+            }
+            Some(("Write", input))
         }
         "edit_file" => {
             if let Some(edits) = args.get("Edits").or_else(|| args.get("edits")).and_then(Json::arr) {
@@ -263,300 +165,112 @@ fn generic_tool_input(args: Option<&Json>) -> Json {
     obj([])
 }
 
-fn ensure_subagent(track: &mut SessionTrack, conv_id: &str, model_hint: &str) -> (SubMeta, Vec<OutHook>) {
-    if let Some(existing) = track.subagents.iter().find(|a| a.id == conv_id).cloned() {
-        return (existing, vec![]);
+fn agent_input(args: Option<&Json>) -> Json {
+    let arg = |k: &str| args.and_then(|a| a.get(k)).and_then(Json::str).unwrap_or_default();
+    let role = arg("Role");
+    let kind = [role, arg("TypeName"), "subagent"].into_iter().find(|v| !v.is_empty()).unwrap_or_default();
+    let mut input = obj([("subagent_type", s(kind)), ("description", s(role))]);
+    if matches!(arg("Workspace"), "branch" | "share") {
+        input.set("isolation", s("worktree"));
     }
-    let pending = if !track.pending_agents.is_empty() { Some(track.pending_agents.remove(0)) } else { None };
-    let (call_id, kind, role, mut model, worktree) = match pending {
-        Some(p) => (p.call_id, p.kind, p.role, p.model, p.worktree),
-        None => (String::new(), "subagent".to_string(), String::new(), String::new(), false),
-    };
-    if model.is_empty() || model == "inherit" || model == "auto" {
-        model = model_hint.to_string();
-    }
-    let display_kind = if !role.is_empty() {
-        role.clone()
-    } else if !kind.is_empty() {
-        kind.clone()
-    } else {
-        "subagent".to_string()
-    };
-    let meta = SubMeta {
-        id: conv_id.to_string(),
-        kind: display_kind.clone(),
-        role: role.clone(),
-        model: model.clone(),
-        worktree,
-    };
-    if track.subagents.len() >= MAX_SUBAGENTS {
-        track.subagents.remove(0);
-    }
-    track.subagents.push(meta.clone());
-
-    let mut out = vec![(
-        "SubagentStart".to_string(),
-        obj([("session_id", s(&track.root_id)), ("agent_id", s(conv_id)), ("agent_type", s(&display_kind))]),
-        None,
-    )];
-    if !call_id.is_empty() {
-        let mut ti = obj([("subagent_type", s(&display_kind)), ("description", s(&role))]);
-        if worktree {
-            ti.set("isolation", s("worktree"));
-        }
-        let mut tr = obj([("agentId", s(conv_id)), ("status", s("async_launched"))]);
-        if !model.is_empty() {
-            tr.set("resolvedModel", s(&model));
-        }
-        out.push((
-            "PostToolUse".to_string(),
-            obj([
-                ("session_id", s(&track.root_id)),
-                ("tool_name", s("Agent")),
-                ("tool_use_id", s(&call_id)),
-                ("tool_input", ti),
-                ("tool_response", tr),
-            ]),
-            None,
-        ));
-    }
-    (meta, out)
+    input
 }
 
-pub fn hook(track: &mut SessionTrack, event: &str, j: &Json, snapshot: Option<PreSnapshot>) -> Vec<OutHook> {
-    let conv_id = text(j, &["conversationId"]);
-    let tp = text(j, &["transcriptPath"]);
-    let model = text(j, &["modelName"]);
-    if conv_id.is_empty() {
-        return vec![];
-    }
-    if track.root_id.is_empty()
-        || (event == "SessionStart" && track.pending_agents.is_empty() && track.root_id == conv_id)
-    {
-        track.root_id = conv_id.clone();
-        if !tp.is_empty() {
-            track.transcript_path = tp.clone();
-        }
-    }
-    let is_root = conv_id == track.root_id;
-    if is_root && !tp.is_empty() {
-        track.transcript_path = tp.clone();
-    }
-    let mut out: Vec<OutHook> = vec![];
-    let sub_meta = if !is_root {
-        let (m, started) = ensure_subagent(track, &conv_id, &model);
-        out.extend(started);
-        Some(m)
-    } else {
-        None
-    };
+fn launched_ids(result: &str) -> Vec<String> {
+    result
+        .split("\"conversationId\"")
+        .skip(1)
+        .filter_map(|rest| rest.trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?.split('"').next())
+        .filter(|id| crate::resume::valid_id(id))
+        .map(str::to_string)
+        .collect()
+}
 
-    match event {
-        "SessionStart" if is_root => {
-            track.pending_agents.clear();
-            track.subagents.clear();
-            track.edit_bases.clear();
-            out.push((
-                "SessionStart".into(),
-                obj([
-                    ("session_id", s(&track.root_id)),
-                    ("transcript_path", s(&track.transcript_path)),
-                    ("source", s("startup")),
-                ]),
-                None,
-            ));
+fn launched(who: &Speaker, call_id: &str, j: &Json, args: Option<&Json>) -> Vec<OutHook> {
+    let input = agent_input(args);
+    let asked = args.and_then(|a| a.get("Model")).and_then(Json::str).unwrap_or_default();
+    let model = if matches!(asked, "" | "inherit" | "auto") { text(j, &["modelName"]) } else { asked.to_string() };
+    let mut out = vec![];
+    for id in launched_ids(&text(j, &["result"])) {
+        let start =
+            obj([(MARK, Json::Bool(true)), ("agent_id", s(&id)), ("agent_type", s(text(&input, &["subagent_type"])))]);
+        out.push(("SubagentStart".to_string(), start, None));
+        let mut response = obj([("agentId", s(&id)), ("status", s("async_launched"))]);
+        if !model.is_empty() {
+            response.set("resolvedModel", s(&model));
         }
-        "SessionStart" => {}
-        "PreInvocation" if is_root => {
-            let inv = j.get("invocationNum").and_then(Json::num).unwrap_or(0.0) as u64;
-            if inv == 0 {
-                out.push((
-                    "UserPromptSubmit".into(),
-                    obj([("session_id", s(&track.root_id)), ("transcript_path", s(&track.transcript_path))]),
-                    None,
-                ));
-            }
-        }
-        "PreToolUse" => {
-            let call_id = text(j, &["toolCall", "id"]);
-            let tool = text(j, &["toolCall", "name"]);
-            let args = j.at(&["toolCall", "args"]);
-            if tool == "invoke_subagent" {
-                let role = args.and_then(|a| a.get("Role")).and_then(Json::str).unwrap_or_default().to_string();
-                let kind = args.and_then(|a| a.get("TypeName")).and_then(Json::str).unwrap_or("subagent").to_string();
-                let sub_model = args.and_then(|a| a.get("Model")).and_then(Json::str).unwrap_or_default().to_string();
-                let ws = args.and_then(|a| a.get("Workspace")).and_then(Json::str).unwrap_or_default();
-                let worktree = matches!(ws, "branch" | "share");
-                if track.pending_agents.len() >= MAX_PENDING_AGENTS {
-                    track.pending_agents.remove(0);
-                }
-                let display_kind = if !role.is_empty() { role.clone() } else { kind.clone() };
-                track.pending_agents.push(PendingAgent {
-                    call_id: call_id.clone(),
-                    kind,
-                    role: role.clone(),
-                    model: sub_model,
-                    worktree,
-                });
-                let mut ti = obj([("subagent_type", s(&display_kind)), ("description", s(&role))]);
-                if worktree {
-                    ti.set("isolation", s("worktree"));
-                }
-                let mut ev = obj([
-                    ("session_id", s(&track.root_id)),
-                    ("tool_name", s("Agent")),
-                    ("tool_use_id", s(&call_id)),
-                    ("tool_input", ti),
-                ]);
-                if let Some(sm) = &sub_meta {
-                    ev.set("agent_id", s(&sm.id));
-                    ev.set("agent_type", s(&sm.kind));
-                }
-                out.push(("PreToolUse".into(), ev, None));
-            } else if is_agy_edit_tool(&tool) {
-                let before = snapshot.as_ref().and_then(haetty_cc::edit::base).map(str::to_string);
-                if let (Some(args), Some((cc_tool, ti))) =
-                    (args, args.and_then(|a| translate_edit_tool(&tool, a, before.as_deref())))
-                {
-                    if let (Some(b), Some(p)) = (&before, edit_path(args)) {
-                        if !call_id.is_empty() && !haetty_cc::edit::looks_secret(p) {
-                            if track.edit_bases.len() >= MAX_EDIT_BASES {
-                                track.edit_bases.remove(0);
-                            }
-                            track.edit_bases.push(EditBase {
-                                call_id: call_id.clone(),
-                                path: p.to_string(),
-                                before: b.clone(),
-                            });
-                        }
-                    }
-                    let mut ev = obj([
-                        ("session_id", s(&track.root_id)),
-                        ("tool_name", s(cc_tool)),
-                        ("tool_use_id", s(&call_id)),
-                        ("tool_input", ti),
-                    ]);
-                    if let Some(sm) = &sub_meta {
-                        ev.set("agent_id", s(&sm.id));
-                        ev.set("agent_type", s(&sm.kind));
-                    }
-                    out.push(("PreToolUse".into(), ev, snapshot));
-                }
-            } else {
-                let mut ev = obj([
-                    ("session_id", s(&track.root_id)),
-                    ("tool_name", s(&tool)),
-                    ("tool_use_id", s(&call_id)),
-                    ("tool_input", generic_tool_input(args)),
-                ]);
-                if let Some(sm) = &sub_meta {
-                    ev.set("agent_id", s(&sm.id));
-                    ev.set("agent_type", s(&sm.kind));
-                }
-                out.push((haetty_cc::settings::PRE_ALL.into(), ev, None));
-            }
-        }
-        "PostToolUse" => {
-            let call_id = text(j, &["toolCall", "id"]);
-            let tool = text(j, &["toolCall", "name"]);
-            let args = j.at(&["toolCall", "args"]);
-            let failed = j.get("error").and_then(Json::str).is_some_and(|e| !e.is_empty());
-            if tool == "invoke_subagent" {
-                if failed {
-                    track.pending_agents.retain(|p| p.call_id != call_id);
-                    let role = args.and_then(|a| a.get("Role")).and_then(Json::str).unwrap_or("subagent");
-                    let mut ev = obj([
-                        ("session_id", s(&track.root_id)),
-                        ("tool_name", s("Agent")),
-                        ("tool_use_id", s(&call_id)),
-                        ("tool_input", obj([("subagent_type", s(role)), ("description", s(role))])),
-                    ]);
-                    if let Some(sm) = &sub_meta {
-                        ev.set("agent_id", s(&sm.id));
-                        ev.set("agent_type", s(&sm.kind));
-                    }
-                    out.push(("PostToolUseFailure".into(), ev, None));
-                }
-            } else if is_agy_edit_tool(&tool) {
-                let kept =
-                    track.edit_bases.iter().position(|b| b.call_id == call_id).map(|i| track.edit_bases.remove(i));
-                if failed {
-                    let mut ev = obj([
-                        ("session_id", s(&track.root_id)),
-                        ("tool_name", s("Edit")),
-                        ("tool_use_id", s(&call_id)),
-                    ]);
-                    if let Some(sm) = &sub_meta {
-                        ev.set("agent_id", s(&sm.id));
-                        ev.set("agent_type", s(&sm.kind));
-                    }
-                    out.push(("PostToolUseFailure".into(), ev, None));
-                } else if let Some((cc_tool, ti)) =
-                    args.and_then(|a| translate_edit_tool(&tool, a, kept.as_ref().map(|b| b.before.as_str())))
-                {
-                    let mut ev = obj([
-                        ("session_id", s(&track.root_id)),
-                        ("tool_name", s(cc_tool)),
-                        ("tool_use_id", s(&call_id)),
-                        ("tool_input", ti.clone()),
-                    ]);
-                    if let Some(b) = kept {
-                        if let Some(after) = haetty_cc::edit::apply_edit(cc_tool, &ti, Some(&b.before)) {
-                            let hunks = haetty_cc::patch::hunks_of(&b.before, &after);
-                            if !hunks.is_empty() {
-                                ev.set("tool_response", obj([("structuredPatch", hunks_json(&hunks))]));
-                            }
-                        }
-                    }
-                    if let Some(sm) = &sub_meta {
-                        ev.set("agent_id", s(&sm.id));
-                        ev.set("agent_type", s(&sm.kind));
-                    }
-                    out.push(("PostToolUse".into(), ev, None));
-                }
-            } else {
-                let name = if failed { "PostToolUseFailure" } else { "PostToolUse" };
-                let mut ev = obj([
-                    ("session_id", s(&track.root_id)),
-                    ("tool_name", s(&tool)),
-                    ("tool_use_id", s(&call_id)),
-                    ("tool_input", generic_tool_input(args)),
-                ]);
-                if let Some(sm) = &sub_meta {
-                    ev.set("agent_id", s(&sm.id));
-                    ev.set("agent_type", s(&sm.kind));
-                }
-                out.push((name.into(), ev, None));
-            }
-        }
-        "Stop" if is_root => {
-            let reason = text(j, &["terminationReason"]);
-            let kind = if reason == "ERROR" { "StopFailure" } else { "Stop" };
-            let fully_idle = j.get("fullyIdle").and_then(Json::bool).unwrap_or(true);
-            let mut ev = obj([("session_id", s(&track.root_id)), ("transcript_path", s(&track.transcript_path))]);
-            if !fully_idle {
-                ev.set("background_tasks", Json::Arr(vec![obj([("id", s("bg"))])]));
-            }
-            if let Some(last) = last_planner_text(Path::new(&track.transcript_path)) {
-                ev.set("last_assistant_message", s(last));
-            }
-            out.push((kind.into(), ev, None));
-        }
-        "Stop" => {
-            if let Some(sm) = sub_meta {
-                let mut ev =
-                    obj([("session_id", s(&track.root_id)), ("agent_id", s(&sm.id)), ("agent_type", s(&sm.kind))]);
-                if !tp.is_empty() {
-                    if let Some(last) = last_planner_text(Path::new(&tp)) {
-                        ev.set("last_assistant_message", s(last));
-                    }
-                }
-                out.push(("SubagentStop".into(), ev, None));
-            }
-        }
-        _ => {}
+        let mut ev = who.tool("Agent", call_id, input.clone());
+        ev.set("tool_response", response);
+        out.push(("PostToolUse".to_string(), ev, None));
     }
     out
+}
+
+pub fn hook(event: &str, j: &Json, snapshot: Option<PreSnapshot>) -> Vec<OutHook> {
+    let Some(who) = Speaker::of(j) else { return vec![] };
+    let call_id = text(j, &["toolCall", "id"]);
+    let tool = text(j, &["toolCall", "name"]);
+    let args = j.at(&["toolCall", "args"]);
+    let failed = j.get("error").and_then(Json::str).is_some_and(|e| !e.is_empty());
+    let turn_starts = event == "PreInvocation" && j.get("invocationNum").and_then(Json::num).unwrap_or(0.0) == 0.0;
+    let on_disk = snapshot.as_ref().and_then(haetty_cc::edit::base);
+    let one = |name: &str, ev: Json| vec![(name.to_string(), ev, None)];
+
+    match (event, &who.sub) {
+        ("SessionStart", None) => {
+            let mut ev = who.event();
+            ev.set("source", s("startup"));
+            one("SessionStart", ev)
+        }
+        ("PreInvocation", None) if turn_starts => one("UserPromptSubmit", who.event()),
+        ("SessionStart", Some(_)) => one("SubagentStart", subagent_event(&who)),
+        ("PreInvocation", Some(_)) if turn_starts => one("SubagentStart", subagent_event(&who)),
+        ("Stop", Some(_)) => one("SubagentStop", who.event()),
+        ("Stop", None) => {
+            let mut ev = who.event();
+            if j.get("fullyIdle").and_then(Json::bool) == Some(false) {
+                ev.set("background_tasks", Json::Arr(vec![obj([("id", s("bg"))])]));
+            }
+            one(if text(j, &["terminationReason"]) == "ERROR" { "StopFailure" } else { "Stop" }, ev)
+        }
+        ("PreToolUse", _) if tool == "invoke_subagent" => {
+            one("PreToolUse", who.tool("Agent", &call_id, agent_input(args)))
+        }
+        ("PreToolUse", _) if is_agy_edit_tool(&tool) => {
+            let Some((name, input)) = args.and_then(|a| translate_edit_tool(event, &tool, a, on_disk)) else {
+                return vec![];
+            };
+            vec![("PreToolUse".to_string(), who.tool(name, &call_id, input), snapshot)]
+        }
+        ("PreToolUse", _) => one(haetty_cc::settings::PRE_ALL, who.tool(&tool, &call_id, generic_tool_input(args))),
+        ("PostToolUse", _) if tool == "invoke_subagent" => {
+            if failed {
+                one("PostToolUseFailure", who.tool("Agent", &call_id, agent_input(args)))
+            } else {
+                launched(&who, &call_id, j, args)
+            }
+        }
+        ("PostToolUse", _) if is_agy_edit_tool(&tool) => {
+            if failed {
+                return one("PostToolUseFailure", who.tool("Edit", &call_id, obj([])));
+            }
+            match args.and_then(|a| translate_edit_tool(event, &tool, a, on_disk)) {
+                Some((name, input)) => one("PostToolUse", who.tool(name, &call_id, input)),
+                None => vec![],
+            }
+        }
+        ("PostToolUse", _) => {
+            let name = if failed { "PostToolUseFailure" } else { "PostToolUse" };
+            one(name, who.tool(&tool, &call_id, generic_tool_input(args)))
+        }
+        _ => vec![],
+    }
+}
+
+fn subagent_event(who: &Speaker) -> Json {
+    let mut ev = who.event();
+    ev.set("agent_type", s("subagent"));
+    ev
 }
 
 pub fn split_model_effort(display: &str) -> (String, String) {
@@ -577,12 +291,13 @@ pub fn split_model_effort(display: &str) -> (String, String) {
     (trimmed.to_string(), String::new())
 }
 
-pub fn statusline(j: &Json, transcript_hint: Option<&Path>) -> Json {
+pub fn statusline(j: &Json) -> Json {
     let sid = text(j, &["session_id"]);
     let raw_model =
         j.at(&["model", "display_name"]).or_else(|| j.at(&["model", "id"])).and_then(Json::str).unwrap_or_default();
     let (model, effort) = split_model_effort(raw_model);
-    let mut out = obj([("session_id", s(&sid)), ("model", obj([("display_name", s(&model))]))]);
+    let mut out =
+        obj([(MARK, Json::Bool(true)), ("session_id", s(&sid)), ("model", obj([("display_name", s(&model))]))]);
     if !effort.is_empty() {
         out.set("effort", obj([("level", s(&effort))]));
     }
@@ -592,153 +307,137 @@ pub fn statusline(j: &Json, transcript_hint: Option<&Path>) -> Json {
     if let Some(est) = j.at(&["cost", "estimated"]).or_else(|| j.at(&["cost", "total_cost_usd"])).and_then(Json::num) {
         out.set("cost", obj([("total_cost_usd", Json::Num(est))]));
     }
-    if let Some(ratio) = transcript_hint.and_then(latest_cache_hit_ratio) {
-        out.set("prompt_cache", obj([("hit_ratio", Json::Num(ratio)), ("warm", Json::Bool(ratio > 0.0))]));
-    }
     out
-}
-
-pub fn last_planner_text(path: &Path) -> Option<String> {
-    let tail = read_tail(path, TAIL_BYTES)?;
-    let mut found = None;
-    for line in tail.lines() {
-        let Ok(j) = Json::parse(line) else { continue };
-        if j.get("type").and_then(Json::str) == Some("PLANNER_RESPONSE") {
-            if let Some(c) = j.get("content").and_then(Json::str).filter(|c| !c.trim().is_empty()) {
-                found = Some(c.to_string());
-            }
-        }
-    }
-    found
-}
-
-fn latest_cache_hit_ratio(path: &Path) -> Option<f64> {
-    let tail = read_tail(path, TAIL_BYTES)?;
-    let mut latest = None;
-    for line in tail.lines() {
-        let Ok(j) = Json::parse(line) else { continue };
-        if j.get("type").and_then(Json::str) != Some("PLANNER_RESPONSE") {
-            continue;
-        }
-        let inp = j.get("input_tokens").and_then(Json::num).unwrap_or(0.0);
-        let cache = j.get("cache_read_tokens").and_then(Json::num).unwrap_or(0.0);
-        let total = inp + cache;
-        if total > 0.0 {
-            latest = Some(cache / total);
-        }
-    }
-    latest
-}
-
-fn read_tail(path: &Path, max: u64) -> Option<String> {
-    let mut f = std::fs::File::open(path).ok()?;
-    let len = f.metadata().ok()?.len();
-    let cut = len > max;
-    if cut {
-        f.seek(SeekFrom::Start(len - max)).ok()?;
-    }
-    let mut buf = Vec::new();
-    f.take(max).read_to_end(&mut buf).ok()?;
-    let s = String::from_utf8_lossy(&buf).into_owned();
-    if cut {
-        Some(s.split_once('\n').map_or_else(String::new, |(_, r)| r.to_string()))
-    } else {
-        Some(s)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use haetty_cc::Claude;
-    use haetty_proto::wire::{Attention, Secret, SnapStatus};
+    use haetty_proto::wire::Attention;
+
+    const KID: &str = "6d1b7a52-0c1e-4e0f-9f55-3b1f0a7c2d11";
+    const KID2: &str = "6d1b7a52-0c1e-4e0f-9f55-3b1f0a7c2d12";
 
     fn j(t: &str) -> Json {
         Json::parse(t).unwrap()
     }
 
+    fn feed(cl: &mut Claude, event: &str, input: &str, ts: u64) {
+        for (ev, mut payload, snap) in hook(event, &j(input), snapshot_for(event, input)) {
+            complete(&ev, &mut payload, cl);
+            cl.hook(&ev, &payload, ts, snap);
+        }
+    }
+
+    fn of(id: &str, root: &str, rest: &str) -> String {
+        format!(
+            r#"{{"conversationId":"{id}","rootConversationId":"{root}","transcriptPath":"/t/transcript_full.jsonl","modelName":"carbon"{rest}}}"#
+        )
+    }
+
     #[test]
-    fn drives_claude_state_for_turns_edits_patches_and_subagents() {
-        let mut track = SessionTrack::default();
+    fn a_second_top_level_conversation_is_a_new_session_not_a_subagent() {
         let mut cl = Claude::default();
+        feed(&mut cl, "SessionStart", &of("a-1", "a-1", ""), 10);
+        feed(&mut cl, "PreInvocation", &of("a-1", "a-1", r#","invocationNum":0"#), 20);
+        feed(&mut cl, "Stop", &of("a-1", "a-1", r#","fullyIdle":true"#), 30);
+        assert_eq!((cl.info.claude_session.as_str(), cl.info.turns), ("a-1", 1));
 
-        let start =
-            j(r#"{"conversationId":"root-1","transcriptPath":"/tmp/t.jsonl","modelName":"Gemini Carbon (Medium)"}"#);
-        for (ev, payload, snap) in hook(&mut track, "SessionStart", &start, None) {
-            cl.hook(&ev, &payload, 10, snap);
-        }
-        assert_eq!(cl.info.claude_session, "root-1");
-
-        let pre_inv = j(r#"{"conversationId":"root-1","transcriptPath":"/tmp/t.jsonl","invocationNum":0}"#);
-        for (ev, payload, snap) in hook(&mut track, "PreInvocation", &pre_inv, None) {
-            cl.hook(&ev, &payload, 20, snap);
-        }
+        feed(&mut cl, "SessionStart", &of("b-2", "b-2", ""), 40);
+        assert_eq!(cl.info.claude_session, "b-2");
+        assert!(cl.info.workers.is_empty());
+        feed(&mut cl, "PreInvocation", &of("b-2", "b-2", r#","invocationNum":0"#), 50);
         assert!(cl.info.busy);
+        feed(&mut cl, "Stop", &of("b-2", "b-2", r#","fullyIdle":true"#), 60);
+        assert_eq!((cl.info.busy, cl.info.turns, cl.info.attention), (false, 2, Attention::Wait));
+        assert!(cl.info.workers.is_empty());
+    }
 
-        let snap = PreSnapshot {
-            path: "/repo/src/lib.rs".into(),
-            status: SnapStatus::Copied,
-            text: Secret(Some("fn a() {\n    1\n}\n".into())),
-        };
-        let pre_edit = j(
-            r#"{"conversationId":"root-1","toolCall":{"id":"call-1","name":"edit_file","args":{"Path":"/repo/src/lib.rs","Target":"    1","Replacement":"    2"}}}"#,
+    #[test]
+    fn a_child_conversation_is_a_subagent_of_the_call_that_started_it() {
+        let mut cl = Claude::default();
+        feed(&mut cl, "SessionStart", &of("a-1", "a-1", ""), 10);
+        let call = r#","toolCall":{"id":"c1","name":"invoke_subagent","args":{"Prompt":"p","Role":"Note Reader","TypeName":"research","Workspace":"branch"}}"#;
+        feed(&mut cl, "PreToolUse", &of("a-1", "a-1", call), 20);
+        let done = format!(
+            r#"{call},"error":"","result":"Created the following subagent:\n{{\n  \"conversationId\":  \"{KID}\",\n  \"logAbsoluteUri\":  \"file:///x\"\n}}\nWait.""#
         );
-        for (ev, payload, sn) in hook(&mut track, "PreToolUse", &pre_edit, Some(snap)) {
-            cl.hook(&ev, &payload, 30, sn);
-        }
-        assert_eq!(cl.patches().1.len(), 1);
-        assert!(!cl.patches().1[0].done);
+        feed(&mut cl, "PostToolUse", &of("a-1", "a-1", &done), 30);
+        feed(&mut cl, "SessionStart", &of(KID, "a-1", ""), 40);
+        let w = &cl.info.workers[0];
+        assert_eq!((cl.info.workers.len(), w.id.as_str(), w.kind.as_str()), (1, KID, "Note Reader"));
+        assert_eq!((w.model.as_str(), w.worktree, w.background), ("carbon", true, true));
+        assert_eq!(cl.info.claude_session, "a-1");
 
-        let post_edit = j(
-            r#"{"conversationId":"root-1","toolCall":{"id":"call-1","name":"edit_file","args":{"Path":"/repo/src/lib.rs","Target":"    1","Replacement":"    2"}}}"#,
-        );
-        for (ev, payload, sn) in hook(&mut track, "PostToolUse", &post_edit, None) {
-            cl.hook(&ev, &payload, 40, sn);
-        }
-        assert_eq!(cl.info.files.len(), 1);
-        assert_eq!((cl.info.files[0].added, cl.info.files[0].removed), (1, 1));
-        assert!(cl.patches().1[0].done);
-        let edit_view = cl.last_edit().unwrap();
-        assert_eq!(edit_view.after.0, "fn a() {\n    2\n}\n");
-
-        let pre_sub = j(
-            r#"{"conversationId":"root-1","toolCall":{"id":"sub-call-1","name":"invoke_subagent","args":{"Role":"Crate Reader","TypeName":"research","Model":"flash","Workspace":"branch"}}}"#,
-        );
-        for (ev, payload, sn) in hook(&mut track, "PreToolUse", &pre_sub, None) {
-            cl.hook(&ev, &payload, 50, sn);
-        }
-
-        let child_tool = j(
-            r#"{"conversationId":"child-1","modelName":"Gemini Helium","toolCall":{"id":"c1","name":"read_file","args":{"Path":"/repo/Cargo.toml"}}}"#,
-        );
-        for (ev, payload, sn) in hook(&mut track, "PreToolUse", &child_tool, None) {
-            cl.hook(&ev, &payload, 60, sn);
-        }
-        assert_eq!(cl.info.workers.len(), 1);
-        assert_eq!(cl.info.workers[0].id, "child-1");
-        assert_eq!(cl.info.workers[0].kind, "Crate Reader");
-        assert_eq!(cl.info.workers[0].tool, "read_file");
-        assert_eq!(cl.info.workers[0].target, "Cargo.toml");
-        assert!(cl.info.workers[0].worktree);
-
-        for (ev, payload, sn) in hook(&mut track, "PostToolUse", &child_tool, None) {
-            cl.hook(&ev, &payload, 70, sn);
-        }
+        let read = r#","toolCall":{"id":"c2","name":"read_file","args":{"Path":"/repo/Cargo.toml"}}"#;
+        feed(&mut cl, "PreToolUse", &of(KID, "a-1", read), 50);
+        assert_eq!((cl.info.workers[0].tool.as_str(), cl.info.workers[0].target.as_str()), ("read_file", "Cargo.toml"));
+        feed(&mut cl, "PostToolUse", &of(KID, "a-1", read), 60);
         assert_eq!(cl.info.workers[0].calls, 1);
+        feed(&mut cl, "Stop", &of(KID, "a-1", r#","fullyIdle":true"#), 70);
+        assert_eq!((cl.info.workers[0].ended_ms, cl.info.turns), (Some(70), 0));
 
-        let child_stop = j(r#"{"conversationId":"child-1","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#);
-        for (ev, payload, sn) in hook(&mut track, "Stop", &child_stop, None) {
-            cl.hook(&ev, &payload, 80, sn);
-        }
-        assert!(cl.info.workers[0].ended_ms.is_some());
+        feed(&mut cl, "SessionStart", &of("b-2", "b-2", ""), 80);
+        feed(&mut cl, "Stop", &of(KID, "a-1", r#","fullyIdle":true"#), 90);
+        assert_eq!(cl.info.claude_session, "b-2", "a late event of an old child does not switch back");
+        assert!(cl.info.workers.is_empty());
+    }
 
-        let root_stop = j(r#"{"conversationId":"root-1","terminationReason":"NO_TOOL_CALL","fullyIdle":true}"#);
-        for (ev, payload, sn) in hook(&mut track, "Stop", &root_stop, None) {
-            cl.hook(&ev, &payload, 90, sn);
+    #[test]
+    fn every_id_in_the_launch_result_is_taken() {
+        let two = format!(
+            r#"Created: [{{"conversationId": "{KID}"}}, {{"conversationId":"{KID2}"}}] {{"conversationId": 3}} {{"conversationId":"--x"}}"#
+        );
+        assert_eq!(launched_ids(&two), [KID, KID2]);
+        assert!(launched_ids("nothing").is_empty());
+    }
+
+    #[test]
+    fn edits_and_appends_get_their_diff_from_the_daemon_memory() {
+        let dir = haetty_testkit::run_dir("agy-edit");
+        let file = dir.join("lib.rs");
+        let path = s(file.to_str().unwrap()).to_string();
+        std::fs::write(&file, "a\n1\n").unwrap();
+        let mut cl = Claude::default();
+        feed(&mut cl, "SessionStart", &of("a-1", "a-1", ""), 10);
+
+        let edit = format!(
+            r#","toolCall":{{"id":"e1","name":"edit_file","args":{{"Path":{path},"Target":"1","Replacement":"2"}}}}"#
+        );
+        feed(&mut cl, "PreToolUse", &of("a-1", "a-1", &edit), 20);
+        assert!(!cl.patches().1[0].done);
+        std::fs::write(&file, "a\n2\n").unwrap();
+        for (_, payload, _) in hook("PostToolUse", &j(&of("a-1", "a-1", &edit)), None) {
+            assert!(payload.get("tool_response").is_none(), "the reporter has no earlier content to send");
         }
-        assert!(!cl.info.busy);
-        assert_eq!(cl.info.turns, 1);
-        assert_eq!(cl.info.attention, Attention::Wait);
+        feed(&mut cl, "PostToolUse", &of("a-1", "a-1", &edit), 30);
+        let patch = cl.patches().1[0].clone();
+        assert!(patch.done);
+        assert_eq!(patch.hunks[0].lines, [" a", "-1", "+2"]);
+        assert_eq!(cl.last_edit().unwrap().after.0, "a\n2\n");
+
+        let more = format!(
+            r#","toolCall":{{"id":"e2","name":"write_file","args":{{"Path":{path},"Content":"3\n","Append":true}}}}"#
+        );
+        feed(&mut cl, "PreToolUse", &of("a-1", "a-1", &more), 40);
+        std::fs::write(&file, "a\n2\n3\n").unwrap();
+        feed(&mut cl, "PostToolUse", &of("a-1", "a-1", &more), 50);
+        let v = cl.last_edit().unwrap();
+        assert_eq!((v.before.0.as_str(), v.after.0.as_str()), ("a\n2\n", "a\n2\n3\n"));
+        assert_eq!((v.meta.added, v.meta.removed), (1, 0));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_event_names_a_transcript() {
+        for event in ["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"] {
+            for id in ["a-1", KID] {
+                let input = of(id, "a-1", r#","invocationNum":0,"toolCall":{"id":"c","name":"run_command","args":{}}"#);
+                for (_, payload, _) in hook(event, &j(&input), None) {
+                    assert!(!payload.to_string().contains("transcript"), "{event} {id}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -746,7 +445,7 @@ mod tests {
         let raw = j(
             r#"{"session_id":"s-9","model":{"display_name":"Gemini Carbon (High)"},"context_window":{"used_percentage":37,"context_window_size":1048576},"cost":{"estimated":0.045}}"#,
         );
-        let mapped = statusline(&raw, None);
+        let mapped = statusline(&raw);
         let mut cl = Claude::default();
         assert!(cl.statusline(&mapped, 100));
         assert_eq!(cl.info.claude_session, "s-9");
@@ -755,29 +454,5 @@ mod tests {
         assert_eq!(cl.info.context_pct, Some(37.0));
         assert_eq!(cl.info.context_size, Some(1048576));
         assert_eq!(cl.info.cost_usd, Some(0.045));
-    }
-
-    #[test]
-    fn session_track_round_trips_through_json() {
-        let t = SessionTrack {
-            root_id: "r1".into(),
-            transcript_path: "/x/transcript.jsonl".into(),
-            pending_agents: vec![PendingAgent {
-                call_id: "c1".into(),
-                kind: "research".into(),
-                role: "Reader".into(),
-                model: "flash".into(),
-                worktree: true,
-            }],
-            subagents: vec![SubMeta {
-                id: "s1".into(),
-                kind: "Reader".into(),
-                role: "Reader".into(),
-                model: "flash".into(),
-                worktree: false,
-            }],
-            edit_bases: vec![EditBase { call_id: "e1".into(), path: "/a.rs".into(), before: "hi".into() }],
-        };
-        assert_eq!(SessionTrack::from_json(&t.to_json()), t);
     }
 }

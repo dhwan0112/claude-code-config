@@ -33,14 +33,19 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   core.fsmonitor=false` (RULES #179); no setting is new.
 
 **New: Antigravity CLI (`agy`) sidebar, status row and diff integration — stage AGY1** (branch
-`windows/agy-haetty-agy`, `docs/design/23-antigravity.md`, record `docs/history/2026-12-27-windows-agy.md`).
+`windows/agy-haetty-agy`, `docs/design/31-antigravity.md`, record `docs/history/2026-12-27-windows-agy.md`).
 - `crates/haetty-agy` brings `agy` tabs (`haetty agy` and `agy` typed in a shell tab) onto the same sidebar, status
-  row, diff overlay/dock, `AgentView`, token counter, `Tools` section, session browser index and `--resume` tab
-  restoration as Claude Code tabs, without changing wire protocol 34 or touching any file in `tools/protected-paths`.
+  row, diff overlay/dock, `Tools` section and `--resume` tab restoration as Claude Code tabs, without changing wire protocol 34 or touching any file in `tools/protected-paths`.
 - `haetty hook --agy EVENT` (`haetty-headless agy-hook EVENT` on Windows) always answers `{}` on `stdout` as `agy`'s
   protojson hook contract requires and translates `agy` lifecycle, `invoke_subagent` and `edit_file`/`write_file`
   events into `Role::Report` messages; `haetty hook --agy-hooks [--print | --install | --uninstall]` prints or
   installs (with a `.bak` backup) the `"haetty"` block in `~/.gemini/config/hooks.json`.
+- Fixed on `windows/2026-12-27-agy-fix` (record `docs/history/2026-12-27-windows-agy-fix.md`): a new conversation in the
+  same tab was shown as a subagent; file contents were written to `agy-session-*.json`; `agy`'s transcripts and
+  conversation list are no longer read, so an `agy` tab has no token totals and no subagent record;
+  messages between sessions could be typed into an idle `agy`.
+- New setting `agy-status-line` (off by default): only with it do `agy` tabs start with a `--settings` that adds haetty's
+  status line. The Tools section reads the project's `.agents` only, nothing under `~/.gemini`.
 - Windows: unit and library tests verified; Linux gate, E2E scripts and AGY2–AGY4 remain for `kramers` / Claude Code.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision

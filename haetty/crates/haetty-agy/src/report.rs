@@ -1,5 +1,4 @@
 use std::io::{Read, Write};
-use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use haetty_proto::paths::Endpoint;
@@ -7,7 +6,7 @@ use haetty_proto::wire::{ClientMsg, Secret};
 use haetty_proto::{product, Client, Role};
 
 use crate::json::Json;
-use crate::translate::{self, SessionTrack};
+use crate::translate;
 
 pub const DEADLINE: Duration = Duration::from_millis(1000);
 pub const SYNC_DEADLINE: Duration = Duration::from_millis(250);
@@ -37,19 +36,6 @@ fn finish_hook(is_hook: bool) -> ! {
     std::process::exit(0);
 }
 
-pub fn state_file(run_dir: &std::path::Path, session: &str) -> PathBuf {
-    run_dir.join(format!("agy-session-{session}.json"))
-}
-
-fn session_run_dir(ep: &Endpoint) -> Option<PathBuf> {
-    #[cfg(unix)]
-    if let Some(dir) = ep.0.parent().filter(|d| !d.as_os_str().is_empty()) {
-        return Some(dir.to_path_buf());
-    }
-    let _ = ep;
-    haetty_proto::paths::private_dir().ok()
-}
-
 pub fn main(kind: Kind) -> ! {
     std::panic::set_hook(Box::new(|_| {}));
     let is_hook = matches!(kind, Kind::Hook(_));
@@ -74,24 +60,18 @@ pub fn main(kind: Kind) -> ! {
 fn run(kind: Kind, session: String, ts_ms: u64, end: Instant) -> Option<()> {
     let ep = Endpoint::default_for_user().ok()?;
     let client = Client::connect_with(&ep, Role::Report, "agy-hook", DIAL).ok()?;
-    let run_dir = session_run_dir(&ep)?;
-    let track_path = state_file(&run_dir, &session);
     let mut input = String::new();
     std::io::stdin().lock().take(MAX_STDIN).read_to_string(&mut input).ok()?;
     let parsed = Json::parse(&input).ok()?;
     match kind {
         Kind::StatusLine => {
-            let track = SessionTrack::load(&track_path);
-            let tp = (!track.transcript_path.is_empty()).then(|| std::path::Path::new(&track.transcript_path));
-            let mapped = translate::statusline(&parsed, tp);
+            let mapped = translate::statusline(&parsed);
             let msg = ClientMsg::StatusLine { session: Some(session), json: Secret(mapped.to_string()), ts_ms };
             client.send(&msg).ok()?;
         }
         Kind::Hook(event) => {
-            let snapshot = if event == "PreToolUse" { timed_snapshot(&input) } else { None };
-            let mut track = SessionTrack::load(&track_path);
-            let hooks = translate::hook(&mut track, &event, &parsed, snapshot);
-            let _ = track.save(&track_path);
+            let snapshot = if event.ends_with("ToolUse") { timed_snapshot(&event, &input) } else { None };
+            let hooks = translate::hook(&event, &parsed, snapshot);
             for (i, (ev_name, payload, snap)) in hooks.into_iter().enumerate() {
                 let msg = ClientMsg::Hook {
                     session: Some(session.clone()),
@@ -107,13 +87,13 @@ fn run(kind: Kind, session: String, ts_ms: u64, end: Instant) -> Option<()> {
     client.sync(end.saturating_duration_since(Instant::now())).then_some(())
 }
 
-fn timed_snapshot(input: &str) -> Option<haetty_proto::wire::PreSnapshot> {
+fn timed_snapshot(event: &str, input: &str) -> Option<haetty_proto::wire::PreSnapshot> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let input = input.to_string();
+    let (event, input) = (event.to_string(), input.to_string());
     std::thread::Builder::new()
         .name("haetty-agy-snapshot".into())
         .spawn(move || {
-            let _ = tx.send(translate::pre_snapshot(&input));
+            let _ = tx.send(translate::snapshot_for(&event, &input));
         })
         .ok()?;
     rx.recv_timeout(SNAPSHOT_BUDGET).ok().flatten()

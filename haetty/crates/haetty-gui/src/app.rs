@@ -247,6 +247,11 @@ impl Tab {
         pwd.or_else(|| self.spec.cwd.clone())
     }
 
+    fn runs_agy(&self) -> bool {
+        haetty_agy::settings::is_agy(&self.spec.program)
+            || self.claude.as_ref().is_some_and(|c| haetty_agy::launch::reported_args(&c.launch_args.0).is_some())
+    }
+
     fn learn_claude_folder(&mut self) {
         let Some(c) = self.claude.as_deref() else { return };
         if self.remote.is_some()
@@ -263,7 +268,7 @@ impl Tab {
         if self.claude_folder.as_ref().is_some_and(settled) {
             return;
         }
-        let found = haetty_cc::resume::transcript_folder(path).or_else(|| haetty_agy::resume::transcript_folder(path));
+        let found = haetty_cc::resume::transcript_folder(path);
         self.claude_folder = Some((c.transcript.clone(), len, found));
     }
 
@@ -1316,10 +1321,8 @@ impl Win {
                     continue;
                 }
                 if agy_tab {
-                    if haetty_agy::resume::transcript_exists(&t.claude_session) {
+                    if haetty_agy::resume::valid_id(&t.claude_session) {
                         args = haetty_agy::resume::resume_args(&args, &t.claude_session);
-                    } else {
-                        log::info!("tab set: no agy transcript for {:?}; starting a new conversation", t.name);
                     }
                 } else if haetty_cc::resume::transcript_exists(&t.cwd, &t.claude_session) {
                     args = haetty_cc::resume::resume_args(&args, &t.claude_session);
@@ -1401,7 +1404,9 @@ impl Win {
     fn session_env(&self, program: &str) -> Vec<(String, String)> {
         let inherited: Vec<(String, String)> =
             std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
-        crate::config::child_env(inherited, self.saving_mode && haetty_cc::settings::is_claude(program))
+        let mut env = crate::config::child_env(inherited, self.saving_mode && haetty_cc::settings::is_claude(program));
+        haetty_agy::settings::set_status_line(&mut env, self.cfg.agy_status_line);
+        env
     }
 
     fn start_cwd(&self) -> Option<String> {
@@ -2187,6 +2192,8 @@ impl Win {
             Action::MessageWorker => {
                 if self.tab().task.is_none() {
                     self.show_hint("not a worker tab (palette: New task)".into());
+                } else if self.tab().runs_agy() {
+                    self.show_hint("not in an agy tab: haetty types messages only into Claude Code".into());
                 } else if let Err(h) = orch::ready(self.tab().claude.as_deref()) {
                     self.show_hint(format!("not now: {}", h.reason()));
                 } else {
@@ -2504,6 +2511,8 @@ impl Win {
             if self.notifications {
                 let body = if now == Attention::Ask {
                     "Claude Code asks you something"
+                } else if self.tabs[i].runs_agy() {
+                    "agy is waiting for you"
                 } else {
                     "Claude Code is waiting for you"
                 };

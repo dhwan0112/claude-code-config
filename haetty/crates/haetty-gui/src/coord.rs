@@ -385,6 +385,7 @@ pub fn spec(
         std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))).collect();
     let mut env = worker_env(inherited, cfg.saving_mode && haetty_cc::settings::is_claude(program));
     env.retain(|(k, _)| k != crate::msgcli::COORDINATOR_ENV);
+    haetty_agy::settings::set_status_line(&mut env, cfg.agy_status_line);
     if let Some(c) = coordinator {
         env.push((crate::msgcli::COORDINATOR_ENV.into(), c.into()));
     }

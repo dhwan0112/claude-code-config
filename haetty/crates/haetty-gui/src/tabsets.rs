@@ -212,15 +212,13 @@ pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(S
 }
 
 pub fn agy_shell_resume(t: &SavedTab, with_args: bool) -> Option<(String, String)> {
-    let tp = haetty_agy::resume::transcript_path(&t.claude_session).filter(|p| p.is_file())?;
-    let folder = if !t.cwd.is_empty() && Path::new(&t.cwd).is_dir() {
-        t.cwd.clone()
-    } else {
-        haetty_agy::resume::transcript_folder(&tp)?
-    };
-    let args = if with_args { t.claude_args.as_slice() } else { &[] };
+    let saved = haetty_agy::launch::reported_args(&t.claude_args)?;
+    if !Path::new(&t.cwd).is_dir() {
+        return None;
+    }
+    let args = if with_args { saved } else { &[] };
     let shell = haetty_cc::launch::LineShell::of(&t.program);
-    Some((folder, haetty_agy::launch::resume_line_for(shell, args, &t.claude_session)))
+    Some((t.cwd.clone(), haetty_agy::launch::resume_line_for(shell, args, &t.claude_session)))
 }
 
 pub fn rotate_last(dir: &Path) -> (Vec<SavedTab>, Option<String>) {
@@ -255,6 +253,26 @@ mod tests {
             ts: if name.starts_with("two") { "100.64.0.2".into() } else { String::new() },
             pane: u8::from(name.starts_with("two")),
         }
+    }
+
+    #[test]
+    fn a_shell_tab_resumes_agy_only_when_its_saved_arguments_name_agy() {
+        let dir = haetty_testkit::run_dir("agy-tab");
+        let args: Vec<String> = ["--model", "carbon"].map(String::from).to_vec();
+        let mut tab = SavedTab {
+            program: "bash".into(),
+            cwd: dir.display().to_string(),
+            claude_args: haetty_agy::launch::reported(&args),
+            ..t("one", true)
+        };
+        let id = tab.claude_session.clone();
+        let line = |r: Option<(String, String)>| r.map(|(_, l)| l);
+        assert_eq!(line(agy_shell_resume(&tab, true)), Some(format!("agy --model carbon --resume {id}")));
+        assert_eq!(line(agy_shell_resume(&tab, false)), Some(format!("agy --resume {id}")));
+        assert_eq!(parse(&format("x", std::slice::from_ref(&tab))), [tab.clone()]);
+        tab.claude_args = args;
+        assert_eq!(agy_shell_resume(&tab, true), None);
+        haetty_testkit::remove_dir_all(&dir);
     }
 
     #[test]

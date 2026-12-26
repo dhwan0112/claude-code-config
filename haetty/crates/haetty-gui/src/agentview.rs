@@ -21,9 +21,6 @@ pub struct Record {
 
 pub fn transcript_of(transcript: &str, id: &str) -> Option<PathBuf> {
     let t = Path::new(transcript);
-    if haetty_agy::resume::is_agy_transcript(t) {
-        return haetty_agy::resume::subagent_transcript_of(transcript, id);
-    }
     let stem = t.file_stem()?.to_str()?;
     if !haetty_cc::resume::valid_id(stem) || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
     {
@@ -42,18 +39,6 @@ fn time_of(j: &Json) -> String {
 }
 
 pub fn parse(text: &str, cut: bool) -> Record {
-    if haetty_agy::transcript::is_agy_jsonl(text) {
-        let a = haetty_agy::transcript::parse_agent_record(text, cut);
-        return Record {
-            prompt: a.prompt,
-            calls: a.calls,
-            errors: a.errors,
-            last: a.last,
-            tokens_in: a.tokens_in,
-            tokens_out: a.tokens_out,
-            cut,
-        };
-    }
     let mut r = Record { cut, ..Default::default() };
     for line in text.lines() {
         let Ok(j) = Json::parse(line) else { continue };

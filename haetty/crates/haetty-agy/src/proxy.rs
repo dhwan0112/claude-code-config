@@ -33,7 +33,6 @@ const PASS_FLAGS: &[&str] = &["-p", "--print", "--prompt", "--hub", "-v", "--ver
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pass {
-    Off,
     Recursion,
     NotTerminal,
     NonInteractive(String),
@@ -44,10 +43,7 @@ pub fn is_proxy_argv0(argv0: &std::ffi::OsStr) -> bool {
     Path::new(argv0).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("agy"))
 }
 
-pub fn decide(args: &[String], have_settings: bool, proxied: bool, stdout_tty: bool) -> Result<(), Pass> {
-    if !have_settings {
-        return Err(Pass::Off);
-    }
+pub fn decide(args: &[String], proxied: bool, stdout_tty: bool) -> Result<(), Pass> {
     if proxied {
         return Err(Pass::Recursion);
     }
@@ -158,22 +154,19 @@ pub fn main(args: Vec<String>) -> ! {
     };
     let settings_file = std::env::var_os(SETTINGS_ENV).map(PathBuf::from).filter(|p| p.is_file());
     let proxied = std::env::var_os(PROXIED_ENV).is_some();
-    let args = match (&settings_file, decide(&args, settings_file.is_some(), proxied, std::io::stdout().is_terminal()))
-    {
-        (Some(base), Ok(())) => {
+    let conversation = decide(&args, proxied, std::io::stdout().is_terminal()).is_ok();
+    if conversation {
+        report_args(&args);
+    }
+    let args = match settings_file.filter(|_| conversation) {
+        Some(base) => {
             let cwd = std::env::current_dir().ok();
-            match with_settings(&args, base, cwd.as_deref(), std::process::id()) {
-                Ok(a) => {
-                    report_args(&args);
-                    a
-                }
-                Err(e) => {
-                    eprintln!("haetty: {e}; agy starts without haetty's integration");
-                    args
-                }
-            }
+            with_settings(&args, &base, cwd.as_deref(), std::process::id()).unwrap_or_else(|e| {
+                eprintln!("haetty: {e}; agy starts without haetty's status line");
+                args
+            })
         }
-        _ => args,
+        None => args,
     };
     let mut cmd = std::process::Command::new(&real);
     cmd.args(&args).env("PATH", &path).env(PROXIED_ENV, "1");
@@ -218,7 +211,7 @@ fn report_args(args: &[String]) {
     let Ok(ep) = Endpoint::default_for_user() else { return };
     let dial = std::time::Duration::from_millis(50);
     let Ok(c) = Client::connect_with(&ep, Role::Report, "agy-proxy", dial) else { return };
-    if c.send(&ClientMsg::ClaudeArgs { session, args: Secret(crate::launch::kept(args)) }).is_ok() {
+    if c.send(&ClientMsg::ClaudeArgs { session, args: Secret(crate::launch::reported(args)) }).is_ok() {
         let _ = c.sync(std::time::Duration::from_millis(500));
     }
 }
@@ -233,16 +226,15 @@ mod tests {
 
     #[test]
     fn decides_when_to_inject_for_agy() {
-        assert_eq!(decide(&v(&[]), true, false, true), Ok(()));
-        assert_eq!(decide(&v(&["--model", "carbon", "--effort", "high"]), true, false, true), Ok(()));
-        assert_eq!(decide(&v(&["--resume", "abc"]), true, false, true), Ok(()));
-        assert_eq!(decide(&v(&[]), false, false, true), Err(Pass::Off));
-        assert_eq!(decide(&v(&[]), true, true, true), Err(Pass::Recursion));
-        assert_eq!(decide(&v(&[]), true, false, false), Err(Pass::NotTerminal));
-        assert_eq!(decide(&v(&["-p", "hi"]), true, false, true), Err(Pass::NonInteractive("-p".into())));
-        assert_eq!(decide(&v(&["--hub"]), true, false, true), Err(Pass::NonInteractive("--hub".into())));
-        assert_eq!(decide(&v(&["plugin", "list"]), true, false, true), Err(Pass::Subcommand("plugin".into())));
-        assert_eq!(decide(&v(&["mcp", "list"]), true, false, true), Err(Pass::Subcommand("mcp".into())));
-        assert_eq!(decide(&v(&["--", "-p"]), true, false, true), Ok(()));
+        assert_eq!(decide(&v(&[]), false, true), Ok(()));
+        assert_eq!(decide(&v(&["--model", "carbon", "--effort", "high"]), false, true), Ok(()));
+        assert_eq!(decide(&v(&["--resume", "abc"]), false, true), Ok(()));
+        assert_eq!(decide(&v(&[]), true, true), Err(Pass::Recursion));
+        assert_eq!(decide(&v(&[]), false, false), Err(Pass::NotTerminal));
+        assert_eq!(decide(&v(&["-p", "hi"]), false, true), Err(Pass::NonInteractive("-p".into())));
+        assert_eq!(decide(&v(&["--hub"]), false, true), Err(Pass::NonInteractive("--hub".into())));
+        assert_eq!(decide(&v(&["plugin", "list"]), false, true), Err(Pass::Subcommand("plugin".into())));
+        assert_eq!(decide(&v(&["mcp", "list"]), false, true), Err(Pass::Subcommand("mcp".into())));
+        assert_eq!(decide(&v(&["--", "-p"]), false, true), Ok(()));
     }
 }

@@ -3,7 +3,6 @@ use std::path::{Path, PathBuf};
 use haetty_proto::query::{Scope, Server, Toolset};
 
 use crate::json::Json;
-use crate::resume::Places;
 
 const HOOK_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"];
 
@@ -35,7 +34,7 @@ fn plugins_in(dir: &Path) -> usize {
     rd.flatten().filter(|e| e.path().join("plugin.json").is_file()).count()
 }
 
-fn servers_of(root: &Json, scope: Scope, out: &mut Vec<Server>) {
+fn servers_of(root: &Json, out: &mut Vec<Server>) {
     let map = root.get("mcpServers").or(Some(root));
     let Some(Json::Obj(m)) = map else { return };
     for (name, v) in m {
@@ -45,7 +44,7 @@ fn servers_of(root: &Json, scope: Scope, out: &mut Vec<Server>) {
         if v.get("command").is_none() && v.get("url").is_none() && v.get("serverUrl").is_none() {
             continue;
         }
-        if out.iter().any(|s| s.name == *name && s.scope == scope) {
+        if out.iter().any(|s| s.name == *name && s.scope == Scope::Project) {
             continue;
         }
         let transport = match v.get("type").and_then(Json::str) {
@@ -53,7 +52,7 @@ fn servers_of(root: &Json, scope: Scope, out: &mut Vec<Server>) {
             None if v.get("url").is_some() || v.get("serverUrl").is_some() => "http".into(),
             None => "stdio".into(),
         };
-        out.push(Server { name: name.clone(), scope, transport });
+        out.push(Server { name: name.clone(), scope: Scope::Project, transport });
     }
 }
 
@@ -90,30 +89,17 @@ fn up_to<'a>(dir: &'a Path, root: &'a Path) -> Vec<&'a Path> {
     out
 }
 
-pub fn merge_into(t: &mut Toolset, places: &Places, dir: &Path) {
+pub fn merge_into(t: &mut Toolset, dir: &Path) {
     let root = haetty_cc::toolset::project_root(dir);
     for anc in up_to(dir, &root) {
-        for dot in [".agents", ".agent"] {
-            let base = anc.join(dot);
-            t.skills = t.skills.saturating_add(skills_in(&base.join("skills")));
-            t.plugins = t.plugins.saturating_add(plugins_in(&base.join("plugins")));
-            if let Some(j) = read_json(&base.join("hooks.json"), &mut t.unreadable) {
-                hooks_of(&j, &mut t.hooks);
-            }
-            if let Some(j) = read_json(&base.join("mcp_config.json"), &mut t.unreadable) {
-                servers_of(&j, Scope::Project, &mut t.servers);
-            }
+        let base = anc.join(".agents");
+        t.skills = t.skills.saturating_add(skills_in(&base.join("skills")));
+        t.plugins = t.plugins.saturating_add(plugins_in(&base.join("plugins")));
+        if let Some(j) = read_json(&base.join("hooks.json"), &mut t.unreadable) {
+            hooks_of(&j, &mut t.hooks);
         }
-    }
-    t.skills = t.skills.saturating_add(skills_in(&places.agents_dir.join("skills")));
-    t.skills = t.skills.saturating_add(skills_in(&places.config_dir.join("skills")));
-    t.plugins = t.plugins.saturating_add(plugins_in(&places.config_dir.join("plugins")));
-    if let Some(j) = read_json(&places.config_dir.join("hooks.json"), &mut t.unreadable) {
-        hooks_of(&j, &mut t.hooks);
-    }
-    for mcp_path in [places.config_dir.join("mcp_config.json"), places.agy_dir.join("mcp_config.json")] {
-        if let Some(j) = read_json(&mcp_path, &mut t.unreadable) {
-            servers_of(&j, Scope::User, &mut t.servers);
+        if let Some(j) = read_json(&base.join("mcp_config.json"), &mut t.unreadable) {
+            servers_of(&j, &mut t.servers);
         }
     }
 }
@@ -121,12 +107,10 @@ pub fn merge_into(t: &mut Toolset, places: &Places, dir: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::OsString;
 
     #[test]
-    fn scans_agy_skills_plugins_hooks_and_mcp_names_without_reading_secrets() {
+    fn reads_only_the_projects_agents_folder_and_keeps_no_secrets() {
         let dir = haetty_testkit::run_dir("agy-toolset");
-        let home = dir.join("home");
         let repo = dir.join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(repo.join(".agents/skills/my-skill")).unwrap();
@@ -143,14 +127,15 @@ mod tests {
             r#"{"mcpServers":{"local-db":{"command":"db","env":{"SECRET":"never"}}}}"#,
         )
         .unwrap();
-        std::fs::create_dir_all(home.join(".agents/skills/global-skill")).unwrap();
-        std::fs::write(home.join(".agents/skills/global-skill/SKILL.md"), "# global\n").unwrap();
+        for outside in [dir.join(".agents/skills/global"), dir.join(".gemini/config/skills/global")] {
+            std::fs::create_dir_all(&outside).unwrap();
+            std::fs::write(outside.join("SKILL.md"), "# global\n").unwrap();
+        }
+        std::fs::write(dir.join(".gemini/config/hooks.json"), r#"{"x":{"Stop":[{"command":"x"}]}}"#).unwrap();
 
-        let places =
-            Places::of(None, None, Some(OsString::from(&home)), Some(OsString::from(&home)), cfg!(windows)).unwrap();
         let mut t = Toolset { root: repo.clone(), ..Toolset::default() };
-        merge_into(&mut t, &places, &repo);
-        assert_eq!(t.skills, 2);
+        merge_into(&mut t, &repo.join("src"));
+        assert_eq!(t.skills, 1);
         assert_eq!(t.plugins, 1);
         assert_eq!(t.hooks, vec![("SessionStart".into(), 1), ("PreToolUse".into(), 1)]);
         assert_eq!(t.servers.len(), 1);

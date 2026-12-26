@@ -129,6 +129,7 @@ struct Sess {
     claude: Option<Claude>,
     settings_file: Option<PathBuf>,
     agy_settings_file: Option<PathBuf>,
+    agy: bool,
     proxy: bool,
     launch_args: Vec<String>,
     ide: Option<ide::Server>,
@@ -249,6 +250,10 @@ impl Sess {
 
     fn input_held(&self) -> bool {
         self.claude.as_ref().is_some_and(Claude::input_held)
+    }
+
+    fn runs_agy(&self) -> bool {
+        self.agy || haetty_agy::settings::is_agy(&self.info.program)
     }
 
     fn bypass(&self) -> bool {
@@ -788,7 +793,6 @@ impl Daemon {
                 if let Some(s) = self.sessions.get_mut(&sid) {
                     s.info.state = SessionState::Exited { code: st.code };
                     s.drop_settings_file();
-                    let _ = std::fs::remove_file(haetty_agy::report::state_file(&self.run_dir, &sid));
                     had_ide = s.ide.take().is_some();
                     summary = s.lat.summary();
                 }
@@ -957,17 +961,19 @@ impl Daemon {
             s.claude = Some(cl);
             self.event("claude_started", &sid, &[("via", "proxy")]);
         }
-        let Some(cl) = self.sessions.get_mut(&sid).and_then(|s| s.claude.as_mut()) else {
+        let Some((cl, agy)) = self.sessions.get_mut(&sid).and_then(|s| Some((s.claude.as_mut()?, &mut s.agy))) else {
             log::debug!("{what} for session {sid}, which has no Claude Code integration");
             return;
         };
-        let j = match Json::parse(json) {
+        let mut j = match Json::parse(json) {
             Ok(j) => j,
             Err(e) => {
                 log::warn!("{what} for {sid}: payload is not JSON ({} bytes): {e}", json.len());
                 return;
             }
         };
+        *agy = haetty_agy::translate::is_ours(&j);
+        haetty_agy::translate::complete(what, &mut j, cl);
         let attention = cl.info.attention;
         let line = log_line(what, &j, &cl.info);
         let changed = apply(cl, &j);
@@ -1034,6 +1040,9 @@ impl Daemon {
         if let Some(to) = n.to.as_deref() {
             if !self.sessions.get(to).is_some_and(|s| s.receive) {
                 return Err(format!("session {to} does not receive messages"));
+            }
+            if self.sessions.get(to).is_some_and(Sess::runs_agy) {
+                return Err(format!("session {to} runs agy, and haetty types messages only into Claude Code"));
             }
         }
         let (from, to, ask, bytes) = (n.from.clone(), n.to.clone(), n.ask, n.text.len().to_string());
@@ -1361,7 +1370,7 @@ impl Daemon {
     fn deliver(&mut self, sid: &str) {
         loop {
             let Some(s) = self.sessions.get(sid) else { return };
-            if !s.receive || s.input_held() || s.held.is_some() || s.session.live().is_none() {
+            if !s.receive || s.runs_agy() || s.input_held() || s.held.is_some() || s.session.live().is_none() {
                 return;
             }
             let Some(m) = self.book.next_for(sid) else { return };
@@ -1445,7 +1454,10 @@ impl Daemon {
     }
 
     fn agy_args(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<String>, PathBuf)> {
-        if !spec.claude_integration || !haetty_agy::settings::is_agy(&spec.program) {
+        if !spec.claude_integration
+            || !haetty_agy::settings::is_agy(&spec.program)
+            || !haetty_agy::settings::wants_status_line(&spec.env)
+        {
             return None;
         }
         let (rest, user) = haetty_agy::settings::split_user_settings(&spec.args);
@@ -1482,15 +1494,14 @@ impl Daemon {
             log::error!("session {id}: {}: {e}", path.display());
             return None;
         }
-        let agy_ours = haetty_agy::settings::ours(&safe_exe);
-        let agy_path = self.run_dir.join(format!("agy-settings-{id}.json"));
-        let agy_file = match write_private(&agy_path, agy_ours.to_string().as_bytes()) {
-            Ok(()) => Some(agy_path),
-            Err(e) => {
-                log::warn!("session {id}: {}: {e}", agy_path.display());
-                None
-            }
-        };
+        let agy_file = haetty_agy::settings::wants_status_line(&spec.env).then(|| {
+            let p = self.run_dir.join(format!("agy-settings-{id}.json"));
+            write_private(&p, haetty_agy::settings::ours(&safe_exe).to_string().as_bytes())
+                .map_err(|e| log::warn!("session {id}: {}: {e}", p.display()))
+                .ok()
+                .map(|()| p)
+        });
+        let agy_file = agy_file.flatten();
         let base = spec_path(&spec.env, cfg!(windows)).map(std::ffi::OsString::from);
         let base = base.or_else(|| std::env::var_os("PATH")).unwrap_or_default();
         let mut parts = vec![dir.clone()];
@@ -1501,9 +1512,8 @@ impl Daemon {
             (haetty_cc::proxy::DIR_ENV.to_string(), dir.to_string_lossy().into_owned()),
             (haetty_cc::proxy::SETTINGS_ENV.to_string(), path.to_string_lossy().into_owned()),
         ];
-        if let Some(ap) = &agy_file {
-            env.push((haetty_agy::proxy::SETTINGS_ENV.to_string(), ap.to_string_lossy().into_owned()));
-        }
+        let agy_value = agy_file.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        env.push((haetty_agy::proxy::SETTINGS_ENV.to_string(), agy_value));
         let own = |k: &str| {
             spec.env
                 .iter()
@@ -1613,7 +1623,10 @@ impl Daemon {
                     (Some((_, p)), _, _) => (Some(Claude::default()), Some(p), None),
                     (None, Some((_, ap)), _) => (Some(Claude::default()), None, Some(ap)),
                     (None, None, Some(pe)) => (None, Some(pe.cc_file), pe.agy_file),
-                    (None, None, None) => (None, None, None),
+                    (None, None, None) => {
+                        let agy_tab = spec.claude_integration && haetty_agy::settings::is_agy(&spec.program);
+                        (agy_tab.then(Claude::default), None, None)
+                    }
                 };
                 Ok(Launched { session, claude, settings_file, agy_settings_file, proxy: is_proxy, ide })
             }
@@ -1640,6 +1653,7 @@ impl Daemon {
             claude: None,
             settings_file: None,
             agy_settings_file: None,
+            agy: false,
             proxy: false,
             launch_args: vec![],
             ide: None,
@@ -1750,7 +1764,6 @@ impl Daemon {
         }
         if let Some(mut s) = self.sessions.remove(session) {
             s.drop_settings_file();
-            let _ = std::fs::remove_file(haetty_agy::report::state_file(&self.run_dir, session));
             if let Some(f) = s.lat.summary() {
                 self.log_latency(session, f);
             }
@@ -1906,6 +1919,9 @@ fn log_line(what: &str, j: &Json, info: &haetty_proto::wire::ClaudeInfo) -> Opti
         }
         "SubagentStop" if info.workers.iter().any(|w| w.id == s(&["agent_id"])) => {
             Some(("agent_end", vec![("agent", agent()), ("id", id8())]))
+        }
+        "PostToolUse" if haetty_cc::edit::is_edit_tool(&s(&["tool_name"])) && haetty_agy::translate::is_ours(j) => {
+            Some(("edit", vec![("agent", agent())]))
         }
         "PostToolUse" if haetty_cc::edit::is_edit_tool(&s(&["tool_name"])) => {
             Some(("edit", vec![("agent", agent()), ("file", haetty_cc::agents::target(j.get("tool_input")))]))

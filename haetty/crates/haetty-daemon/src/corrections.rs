@@ -42,9 +42,10 @@ pub(crate) fn caught(book: &lessons::Book, text: &str) -> Vec<(String, String)> 
 
 impl Daemon {
     pub(crate) fn corrections(&mut self, sid: &str, event: &str, json: &str, ts_ms: u64) {
-        let Ok(j) = Json::parse(json) else { return };
+        let Ok(mut j) = Json::parse(json) else { return };
         let Some(s) = self.sessions.get_mut(sid) else { return };
         let Some(cl) = s.claude.as_mut() else { return };
+        haetty_agy::translate::complete(event, &mut j, cl);
         let found = s.signals.hook(event, &j, ts_ms, &read_small);
         let mut changed = false;
         if let Some(c) = found.into_iter().last() {
@@ -58,7 +59,8 @@ impl Daemon {
         let mark = cl.info.correction.clone().filter(|_| changed);
         if let Some(c) = &mark {
             let lines = c.lines.map(|(a, b)| format!("{a}-{b}")).unwrap_or_default();
-            self.event("correction", sid, &[("kind", &c.kind), ("file", &c.file), ("lines", &lines)]);
+            let file = if haetty_agy::translate::is_ours(&j) { "" } else { c.file.as_str() };
+            self.event("correction", sid, &[("kind", &c.kind), ("file", file), ("lines", &lines)]);
         }
         if changed {
             self.push_claude(sid);

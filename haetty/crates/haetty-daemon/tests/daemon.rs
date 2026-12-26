@@ -899,3 +899,36 @@ fn corrections_reach_the_claude_state_an_edit_is_found_by_its_id_and_a_named_che
     ctl.close(&id).unwrap();
     haetty_testkit::remove_dir_all(&dir);
 }
+
+#[cfg(windows)]
+#[test]
+fn an_agy_tab_gets_a_settings_file_only_with_its_own_switch() {
+    let dir = tmp("agy-switch");
+    let (ep, _daemon) = start(&dir, Duration::from_secs(60));
+    let ctl = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let mut sp = integrated(&dir);
+    let fake = dir.join(r"bin\agy.exe");
+    haetty_testkit::fake::named(&fake, "Start-Sleep 30\n");
+    sp.program = fake.to_string_lossy().into_owned();
+    let settings = |id: &str| dir.join("rt").join(format!("agy-settings-{id}.json"));
+    let off = ctl.create(sp.clone()).unwrap();
+    assert!(!settings(&off).exists(), "off by default");
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    rep.send(&ClientMsg::Hook {
+        session: Some(off.clone()),
+        event: "SessionStart".into(),
+        json: Secret(r#"{"haetty_agy":true,"session_id":"a-1","source":"startup"}"#.into()),
+        ts_ms: 1,
+        snapshot: None,
+    })
+    .unwrap();
+    assert!(rep.sync(Duration::from_secs(5)));
+    assert_eq!(ctl.claude_state(&off).unwrap().claude_session, "a-1", "its hooks still count");
+    haetty_agy::settings::set_status_line(&mut sp.env, true);
+    let on = ctl.create(sp).unwrap();
+    assert!(settings(&on).is_file());
+    for id in [off, on] {
+        ctl.close(&id).unwrap();
+    }
+    haetty_testkit::remove_dir_all(&dir);
+}

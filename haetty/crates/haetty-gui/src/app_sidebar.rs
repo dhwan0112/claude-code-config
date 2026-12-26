@@ -438,7 +438,9 @@ impl Win {
         let Some(info) = self.tab().claude.clone() else { return };
         let Some(agent) = info.workers.iter().find(|a| a.id == id).cloned() else { return };
         let path = agentview::transcript_of(&info.transcript, id);
+        let agy = self.tab().runs_agy();
         let note = match &path {
+            None if agy => Some("no record: haetty does not read agy's conversation files".to_string()),
             Some(_) => Some("reading the record…".to_string()),
             None => Some("no record: the agent's transcript is not known yet".to_string()),
         };

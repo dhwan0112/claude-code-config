@@ -9,7 +9,7 @@ pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
     let mut words = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(String::from_utf8_lossy);
     let base = |w: &str| w.rsplit(['/', '\\']).next().unwrap_or(w).to_ascii_lowercase();
     let Some(first) = words.next() else { return false };
-    if matches!(base(&first).as_str(), "claude" | "claude.exe" | "agy" | "agy.exe") {
+    if matches!(base(&first).as_str(), "claude" | "claude.exe") {
         return true;
     }
     base(&first).starts_with("node") && words.next().is_some_and(|w| w.contains("@anthropic-ai/claude-code"))
@@ -40,6 +40,7 @@ mod tests {
         assert!(is_claude_cmdline(b"/home/u/.local/bin/claude\0"));
         assert!(is_claude_cmdline(b"/usr/bin/node\0/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js\0"));
         assert!(!is_claude_cmdline(b"vim\0claude.md\0"));
+        assert!(!is_claude_cmdline(b"/home/u/.local/bin/agy\0"), "agy is not a Claude Code without its hooks");
         assert!(!is_claude_cmdline(b"ssh\0host\0claude\0"), "claude inside ssh is out of scope (P6)");
         assert!(!is_claude_cmdline(b""));
     }

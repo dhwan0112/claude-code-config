@@ -374,11 +374,13 @@ impl Win {
         let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
         let size = self.grid_for_tab(i);
         let spec = &self.tabs[i].spec;
+        let mut env = vec![];
+        haetty_agy::settings::set_status_line(&mut env, self.cfg.agy_status_line);
         let create = CreateSpec {
             program: spec.program.clone(),
             args: spec.args.clone(),
             cwd: spec.cwd.clone(),
-            env: vec![],
+            env,
             size: size.into(),
             scrollback_limit: self.scrollback_limit as u64,
             default_fg: super::rgb(self.theme.foreground),

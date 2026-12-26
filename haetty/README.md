@@ -279,7 +279,7 @@ theme list shows each theme as you move over it; Esc goes back to the theme you 
 click reaches the program.
 
 Each row shows the value, a dim `•` when it differs from the default, and a dim **next start** when it applies only
-from the next start: `decorations`, `engine`, `scrollback-limit`, `restore-tabs`, `claude-integration`, `shell-integration`,
+from the next start: `decorations`, `engine`, `scrollback-limit`, `restore-tabs`, `claude-integration`, `agy-status-line`, `shell-integration`,
 `observe-new-tabs`. Everything else in the panel applies at once — colours and theme, `minimum-contrast`, the font
 family and size, the padding, the settings button, notifications and the sidebar's numbers. A change that cannot
 be made (a font the system does not have, a number out of range, a read-only file) keeps the old value and says why in
@@ -402,6 +402,7 @@ keybind = ctrl+shift+n=new_tab
 | `inline-diff` | `split` / `unified` — Claude Code's edit blocks: split: haetty redraws a block side by side in place when it matches an edit the hooks reported (the program and its output do not change); unified: as Claude Code draws them | `split` |
 | `inline-diff-min-cols` | columns (40–400): the program area's width from which `inline-diff = split` redraws edit blocks | `110` |
 | `claude-integration` | `true` / `false` — hooks and status line in Claude Code tabs | `true` |
+| `agy-status-line` | `true` / `false` — new Antigravity CLI (`agy`) tabs, and `agy` in shell tabs, start with a `--settings` that adds haetty's status line (model, context, cost); needs `claude-integration` | `false` |
 | `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |

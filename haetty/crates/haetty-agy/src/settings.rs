@@ -8,6 +8,19 @@ const FLAT_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "Stop"];
 const TOOL_EVENTS: &[&str] = &["PreToolUse", "PostToolUse"];
 const HOOK_TIMEOUT: f64 = 5.0;
 
+pub const STATUS_LINE_ENV: &str = "HAETTY_AGY_STATUS_LINE";
+
+pub fn set_status_line(env: &mut Vec<(String, String)>, on: bool) {
+    env.retain(|(k, _)| k != STATUS_LINE_ENV);
+    if on {
+        env.push((STATUS_LINE_ENV.into(), "1".into()));
+    }
+}
+
+pub fn wants_status_line(env: &[(String, String)]) -> bool {
+    env.iter().any(|(k, v)| k == STATUS_LINE_ENV && v == "1")
+}
+
 pub fn is_agy(program: &str) -> bool {
     let base = program.rsplit(['/', '\\']).next().unwrap_or(program).to_ascii_lowercase();
     matches!(base.as_str(), "agy" | "agy.exe" | "agy.cmd" | "agy.bat")
@@ -130,10 +143,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_status_line_is_asked_for_only_by_the_switch_and_not_by_an_inherited_value() {
+        let mut env = vec![("PATH".to_string(), "/bin".to_string())];
+        assert!(!wants_status_line(&env));
+        set_status_line(&mut env, true);
+        set_status_line(&mut env, true);
+        assert!(wants_status_line(&env));
+        assert_eq!(env.len(), 2);
+        set_status_line(&mut env, false);
+        assert_eq!(env, [("PATH".to_string(), "/bin".to_string())]);
+    }
+
+    #[test]
     fn recognizes_agy_and_leaves_other_names_out() {
         assert!(is_agy("agy"));
         assert!(is_agy("/usr/local/bin/agy"));
-        assert!(is_agy(r"C:\Users\denny\bin\AGY.EXE"));
+        assert!(is_agy(r"C:\tools\bin\AGY.EXE"));
         assert!(is_agy("agy.cmd"));
         assert!(!is_agy("agy-helper"));
         assert!(!is_agy("claude"));

@@ -19,14 +19,7 @@ pub fn projects_dir() -> Option<PathBuf> {
 pub fn read_index() -> (Index, Refresh, Duration) {
     let t = Instant::now();
     let mut idx = Index::load(&index_file());
-    let mut st = projects_dir().map(|p| idx.refresh(&p)).unwrap_or_default();
-    if let Some(brain) = haetty_agy::resume::brain_dir() {
-        let agy_st = haetty_agy::convo::refresh(&mut idx, &brain);
-        st.files += agy_st.files;
-        st.read += agy_st.read;
-        st.reread += agy_st.reread;
-        st.bytes += agy_st.bytes;
-    }
+    let st = projects_dir().map(|p| idx.refresh(&p)).unwrap_or_default();
     if let Err(e) = idx.save(&index_file()) {
         log::warn!("sessions: the index was not saved: {e}");
     }

@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 
 use crate::json::Json;
-use crate::resume::Places;
 use crate::settings;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,8 +23,9 @@ pub fn parse_args(args: &[String]) -> Result<Action, String> {
 }
 
 pub fn hooks_path() -> Result<PathBuf, String> {
-    let p = Places::from_env().ok_or_else(|| "cannot resolve user home directory for ~/.gemini/config".to_string())?;
-    Ok(p.config_dir.join("hooks.json"))
+    let p = crate::resume::config_dir()
+        .ok_or_else(|| "cannot resolve user home directory for ~/.gemini/config".to_string())?;
+    Ok(p.join("hooks.json"))
 }
 
 pub fn apply_at(action: Action, path: &Path, hook_exe: &str) -> Result<String, String> {

@@ -102,6 +102,7 @@ pub struct Config {
     pub saving_mode: bool,
     pub context_window: u64,
     pub claude_integration: bool,
+    pub agy_status_line: bool,
     pub shell_integration: bool,
     pub ide_integration: bool,
     pub program_status: bool,
@@ -171,6 +172,7 @@ impl Default for Config {
             saving_mode: false,
             context_window: 200_000,
             claude_integration: true,
+            agy_status_line: false,
             shell_integration: true,
             ide_integration: false,
             program_status: false,
@@ -770,6 +772,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`true` / `false` — hooks and status line in Claude Code tabs",
         line: "haetty's observing hooks and status line in Claude Code tabs.",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "agy-status-line",
+        kind: BOOL,
+        default: "false",
+        default_note: None,
+        doc: "`true` / `false` — new Antigravity CLI (`agy`) tabs, and `agy` in shell tabs, start with a `--settings` that adds haetty's status line (model, context, cost); needs `claude-integration`",
+        line: "haetty's status line in Antigravity CLI (agy) tabs, added with --settings.",
         group: Group::Claude,
         when: When::NextStart,
         panel: true,
@@ -1601,6 +1615,7 @@ impl Config {
             "saving-mode" => self.saving_mode = flag(),
             "context-window" => self.context_window = int(),
             "claude-integration" => self.claude_integration = flag(),
+            "agy-status-line" => self.agy_status_line = flag(),
             "shell-integration" => self.shell_integration = text() == "auto",
             "ide-integration" => self.ide_integration = flag(),
             "program-status" => self.program_status = text() == "on",
@@ -1776,6 +1791,7 @@ impl Config {
             "inline-diff-min-cols" => self.inline_min_cols.to_string(),
             "engine" => self.engine.name().into(),
             "claude-integration" => b(self.claude_integration),
+            "agy-status-line" => b(self.agy_status_line),
             "shell-integration" => (if self.shell_integration { "auto" } else { "off" }).into(),
             "ide-integration" => b(self.ide_integration),
             "program-status" => (if self.program_status { "on" } else { "off" }).into(),
@@ -2430,6 +2446,7 @@ mod tests {
             saving_mode: false,
             context_window: 200_000,
             claude_integration: true,
+            agy_status_line: false,
             shell_integration: true,
             ide_integration: false,
             program_status: false,
@@ -2479,7 +2496,7 @@ mod tests {
             "# mine\r\nwindow-padding = 8\r\nwindow-padding-y = 3\r\nwindow-padding-balance = no\r\n\
              window-padding-color = background\r\ndecorations = \"integrated\"\r\nscrollback-limit = 4_000_000\r\n\
              restore-tabs = 0\r\nobserve-new-tabs = yes\r\ntoken-status = 1\r\nclear-hint = 0\r\n\
-             context-window = 1000000\r\nsaving-mode = true\r\nclaude-integration = false\r\n\
+             context-window = 1000000\r\nsaving-mode = true\r\nclaude-integration = false\r\nagy-status-line = true\r\n\
              worker-command =  claude --model opus \r\nnew-tab-program = pwsh -NoLogo\r\nmerge-gate = cargo test --workspace\r\nnotifications = false\r\ntheme = haetty classic\r\n\
              palette = 1=#ff0000\r\nbackground = 102030\r\nminimum-contrast = 40\r\nengine = native\r\n",
         );
@@ -2510,6 +2527,7 @@ mod tests {
             saving_mode: true,
             context_window: 1_000_000,
             claude_integration: false,
+            agy_status_line: true,
             shell_integration: true,
             worker_command: "claude --model opus".into(),
             new_tab_program: "pwsh -NoLogo".into(),

@@ -364,6 +364,26 @@ fn a_message_to_a_session_that_asks_waits_and_is_not_refused() {
     until_state(&gui, id, MessageState::Delivered);
 }
 
+#[test]
+fn a_message_is_never_typed_into_a_session_that_runs_agy() {
+    let dir = tmp("agy");
+    let ep = start(&dir, &table(&[("kramers", Mode::Both, true)]));
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let x = gui.create(fake_claude(&dir, &[])).unwrap();
+    let (k, _rx) = relay(&ep, "kramers");
+    hook(&rep, &x, "UserPromptSubmit", r#"{"haetty_agy":true,"session_id":"a-1"}"#);
+    hook(&rep, &x, "Stop", r#"{"haetty_agy":true,"session_id":"a-1"}"#);
+    let id = k.relay_in("kramers", "t3", &x, false, 1, "while agy is idle").unwrap().unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(state_of(&gui, id).state, MessageState::Queued, "an idle agy is not an idle Claude Code");
+    let refused = gui.send_message(None, "me", Some(&x), false, "hello").unwrap().unwrap_err();
+    assert!(refused.contains("runs agy"), "{refused}");
+    hook(&rep, &x, "UserPromptSubmit", "{}");
+    hook(&rep, &x, "Stop", "{}");
+    until_state(&gui, id, MessageState::Delivered);
+}
+
 fn bridged(ep: &Endpoint) -> haetty_proto::transport::Stream {
     use haetty_proto::transport::{dial, Dial};
     use haetty_proto::wire::{read_msg, write_msg, DaemonMsg, Via, MAGIC, VERSION};

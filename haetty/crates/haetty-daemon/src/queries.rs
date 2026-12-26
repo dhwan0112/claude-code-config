@@ -45,7 +45,6 @@ struct Shared {
     state_dir: PathBuf,
     index: Mutex<Option<Index>>,
     trackers: Mutex<HashMap<String, Tracker>>,
-    agy_trackers: Mutex<HashMap<String, haetty_agy::transcript::Tracker>>,
     proc_reads: AtomicU64,
     git: gitq::Cache,
 }
@@ -61,7 +60,6 @@ impl Pool {
             state_dir,
             index: Mutex::new(None),
             trackers: Mutex::new(HashMap::new()),
-            agy_trackers: Mutex::new(HashMap::new()),
             proc_reads: AtomicU64::new(0),
             git: gitq::Cache::default(),
         };
@@ -90,12 +88,8 @@ impl Pool {
     }
 
     pub fn forget(&self, session: &str) {
-        let prefix = format!("{session}\t");
         if let Ok(mut t) = self.shared.trackers.lock() {
-            t.retain(|k, _| !k.starts_with(&prefix));
-        }
-        if let Ok(mut t) = self.shared.agy_trackers.lock() {
-            t.retain(|k, _| !k.starts_with(&prefix));
+            t.retain(|k, _| !k.starts_with(&format!("{session}\t")));
         }
     }
 }
@@ -181,14 +175,7 @@ fn conversations(shared: &Shared, since: u64, visible: Option<&[Seen]>) -> Answe
     let file = shared.state_dir.join("conversations.idx");
     let mut guard = shared.index.lock().unwrap_or_else(|p| p.into_inner());
     let idx = guard.get_or_insert_with(|| Index::load(&file));
-    let mut st = haetty_cc::resume::claude_dir().map(|d| idx.refresh(&d.join("projects"))).unwrap_or_default();
-    if let Some(brain) = haetty_agy::resume::brain_dir() {
-        let agy_st = haetty_agy::convo::refresh(idx, &brain);
-        st.files += agy_st.files;
-        st.read += agy_st.read;
-        st.reread += agy_st.reread;
-        st.bytes += agy_st.bytes;
-    }
+    let st = haetty_cc::resume::claude_dir().map(|d| idx.refresh(&d.join("projects"))).unwrap_or_default();
     if st.read > 0 || st.reread > 0 {
         if let Err(e) = idx.save(&file) {
             log::warn!("query ListConversations: the index was not saved: {e}");
@@ -232,9 +219,7 @@ fn toolset_of(folder: &str) -> Toolset {
         Some(places) => toolset::scan(&places, dir),
         None => Toolset { root: toolset::project_root(dir), ..Toolset::default() },
     };
-    if let Some(agy_places) = haetty_agy::resume::Places::from_env() {
-        haetty_agy::toolset::merge_into(&mut t, &agy_places, dir);
-    }
+    haetty_agy::toolset::merge_into(&mut t, dir);
     t.root = lossy(&t.root);
     t.unreadable = t.unreadable.iter().map(|p| lossy(p)).collect();
     t.servers.truncate(MAX_SERVERS);
@@ -363,18 +348,7 @@ fn lessons_of(state_dir: &Path, folder: &str, known: u64) -> Option<Box<Lessons>
 }
 
 fn tokens_of(shared: &Shared, s: &Seen) -> Option<TokenTotals> {
-    let cc_path = haetty_cc::resume::transcript_path(&s.folder, &s.claude_session);
-    if cc_path.as_ref().is_none_or(|p| !p.is_file()) {
-        if let Some(agy_path) = haetty_agy::resume::transcript_path(&s.claude_session).filter(|p| p.is_file()) {
-            let mut map = shared.agy_trackers.lock().unwrap_or_else(|p| p.into_inner());
-            let key = format!("{}\t{}", s.id, s.claude_session);
-            map.retain(|k, _| !k.starts_with(&format!("{}\t", s.id)) || *k == key);
-            let t = map.entry(key).or_insert_with(|| haetty_agy::transcript::Tracker::new(agy_path));
-            let _ = t.refresh();
-            return Some(t.summary().into());
-        }
-    }
-    let path = cc_path?;
+    let path = haetty_cc::resume::transcript_path(&s.folder, &s.claude_session)?;
     let mut map = shared.trackers.lock().unwrap_or_else(|p| p.into_inner());
     let key = format!("{}\t{}", s.id, s.claude_session);
     map.retain(|k, _| !k.starts_with(&format!("{}\t", s.id)) || *k == key);

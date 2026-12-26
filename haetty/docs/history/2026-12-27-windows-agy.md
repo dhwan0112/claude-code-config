@@ -1,8 +1,11 @@
 # Stage AGY1 on Windows: `haetty-agy` crate and sidebar integration (2026-12-27)
 
 Moves NORTH-STAR points 1 (the sidebar and side-by-side diffs beside the chat), 3 (many agent jobs at once) and 4
-(working with other tools). Design: [../design/23-antigravity.md](../design/23-antigravity.md). Branch:
+(working with other tools). Design: [../design/31-antigravity.md](../design/31-antigravity.md). Branch:
 `windows/agy-haetty-agy` in dedicated worktree `wt-agy`, branched from `origin/main` `bec3449`.
+
+Later the same day [2026-12-27-windows-agy-fix.md](2026-12-27-windows-agy-fix.md) removed what this record says about
+`SessionTrack`, `agy-session-*.json`, `transcript`, `convo`, `AgentView`, `GetTokens` and `ListConversations`.
 
 ## Request and scope
 
@@ -13,7 +16,7 @@ handing off heavy follow-up stages to Claude Code (`cc`).
 
 ## What was built (AGY1)
 
-1. **`docs/design/23-antigravity.md` and `docs/DESIGN.md` (§23)**:
+1. **`docs/design/31-antigravity.md` and `docs/DESIGN.md` (§31)**:
    - Documented `agy`'s verified CLI flags (`--settings`, `--resume`, `-p`/`--print`, subcommands), `statusLine`
      `stdin` JSON (`session_id`, `model`, `context_window`, `cost.estimated`), `hooks.json` protojson contract (`{}`
      required on `stdout`), subagent `conversationId` inheritance, and `brain/<id>/.system_generated/logs/transcript.jsonl`
