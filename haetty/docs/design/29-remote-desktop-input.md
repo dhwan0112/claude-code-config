@@ -1,36 +1,36 @@
-# 23. Keyboard and mouse to a shown desktop (RD2)
+# 29. Keyboard and mouse to a shown desktop (RD2)
 
-**Status: approved by the person on 2026-12-27, all thirteen questions of §23.12 as recommended** (their words in
+**Status: approved by the person on 2026-12-27, all thirteen questions of §29.12 as recommended** (their words in
 [history/2026-12-27-rd2.md](../history/2026-12-27-rd2.md)). Written on `haetty/rd1` beside RD1 as a proposal; built on
-`haetty/rd2`. The approval covers the protected areas of §23.9 and nothing beyond them: a change outside that list stops
-and asks first. The DESIGN §2 sentences and frames of §23.6 are still shown to the person before they are registered.
-Stage text: [STAGES.md](../STAGES.md) "RD". Predecessor: [design/22](22-remote-desktops.md) (RD0, the way (b), RD1
+`haetty/rd2`. The approval covers the protected areas of §29.9 and nothing beyond them: a change outside that list stops
+and asks first. The DESIGN §2 sentences and frames of §29.6 are still shown to the person before they are registered.
+Stage text: [STAGES.md](../STAGES.md) "RD". Predecessor: [design/22](28-remote-desktops.md) (RD0, the way (b), RD1
 view only); the decisions before RD1: [history/2026-12-27-rd-decisions.md](../history/2026-12-27-rd-decisions.md).
 
-Numbering: 22 is RD0, 23 is the next free file (design/21 is on `haetty/tabwidth`).
+Numbering: this was written as design 23, beside RD0 (now design 28); the person's numbering table of 2026-12-27 makes it design 29 (the table: 22 keychain, 23 system bar, 24 tab width, 25 and 26 layout, 27 orch, 28 and 29 remote desktops and input, 30 device list, 31 agy).
 
 What RD2 is: while a desktop is shown in a tab or a pane (RD1), the person can turn on "input" for that desk and then
 type and move the mouse in it. Keys and pointer events travel the existing link to the daemon on the machine shown,
 which injects them into that machine's desktop (X11: XTEST; Wayland/GNOME: the RemoteDesktop portal). RD2 adds no
 clipboard (RD3), no resizing of the remote screen (RD3), no touch, no pen, no gamepad.
 
-## 23.1 What exists (read 2026-12-27 in the worktree of `haetty/rd1`, read only)
+## 29.1 What exists (read 2026-12-27 in the worktree of `haetty/rd1`, read only)
 
 | What | Where | RD2 uses it as |
 |---|---|---|
-| Roles `Control, Observe, Report, Task, View`; `allowed(m, role)` ends with `(_, Observe \| View) => false, (_, Control) => true`, so a new `ClientMsg` that is in no earlier arm is Control-only without an edit | `crates/haetty-daemon/src/roles.rs:10-37` (protected) | the base of §23.2; an explicit arm is still proposed (§23.9) |
+| Roles `Control, Observe, Report, Task, View`; `allowed(m, role)` ends with `(_, Observe \| View) => false, (_, Control) => true`, so a new `ClientMsg` that is in no earlier arm is Control-only without an edit | `crates/haetty-daemon/src/roles.rs:10-37` (protected) | the base of §29.2; an explicit arm is still proposed (§29.9) |
 | `Daemon::message` ends in a catch-all that sends any other message to `Daemon::input`, which returns silently for a variant it does not know | `roles.rs:274-285` | a new Desktop input variant would be allowed for Control and do nothing until an arm is added |
-| The input hold: `Sess::input_held()` is `Claude::input_held()`, true while `info.asking` (a permission dialog is open, or was answered and its turn has not ended); a `Program`-origin write is refused while it holds, a `Human` one is not | `crates/haetty-daemon/src/lib.rs:245`, `crates/haetty-cc/src/state.rs:53`, `roles.rs:320-326` (protected) | the signal of §23.5; RD2 only reads it |
-| Origins of input: `Origin::Human` and `Origin::Program`; RULES #14 (remote parties never answer permission prompts), #153 (tailnet input held to `Human` during a permission wait), #164 (a message from another machine is program input only), #172 (the daemon cannot tell the person's click from the window's own act, so the window is where the rule lives) | `docs/RULES.md` | the window-side rule of §23.4 |
-| Tailnet rights: an allow entry carries `view` or `input`; `Right::View` admits only `Role::View`, `Right::Input` admits Control or View; `tailnet-listen = observe` admits Observe and View only | `crates/haetty-daemon/src/tailnet.rs:131-145`, `tailnet/listener.rs`; design/20 §20.3.4 | §23.2 |
-| `haetty bridge --observe` forces `Role::Observe`; a bridge copies bytes both ways so new messages pass unchanged | `crates/haetty-proto/src/bridge.rs:53-121` | §23.2 |
+| The input hold: `Sess::input_held()` is `Claude::input_held()`, true while `info.asking` (a permission dialog is open, or was answered and its turn has not ended); a `Program`-origin write is refused while it holds, a `Human` one is not | `crates/haetty-daemon/src/lib.rs:245`, `crates/haetty-cc/src/state.rs:53`, `roles.rs:320-326` (protected) | the signal of §29.5; RD2 only reads it |
+| Origins of input: `Origin::Human` and `Origin::Program`; RULES #14 (remote parties never answer permission prompts), #153 (tailnet input held to `Human` during a permission wait), #164 (a message from another machine is program input only), #172 (the daemon cannot tell the person's click from the window's own act, so the window is where the rule lives) | `docs/RULES.md` | the window-side rule of §29.4 |
+| Tailnet rights: an allow entry carries `view` or `input`; `Right::View` admits only `Role::View`, `Right::Input` admits Control or View; `tailnet-listen = observe` admits Observe and View only | `crates/haetty-daemon/src/tailnet.rs:131-145`, `tailnet/listener.rs`; design/20 §20.3.4 | §29.2 |
+| `haetty bridge --observe` forces `Role::Observe`; a bridge copies bytes both ways so new messages pass unchanged | `crates/haetty-proto/src/bridge.rs:53-121` | §29.2 |
 | RD1 (design/22, `docs/history/2026-12-27-rd-decisions.md`): `DesktopOpen`, `DesktopNext`, `DesktopClose`, `DesktopOpened`, `DesktopUpdate`, `DesktopClosed` (protocol 35); ScreenCast-only portal session with `persist_mode = 2`, token in `state_dir/desktop-portal-token`; X11 through x11rb | the brief and `crates/haetty-desktop` | RD2 adds to them |
-| Free Ctrl+Shift letters: used are T W P C V D S R E O K F X (close pane), digits; DESIGN §3.11's table | `docs/design/03-inner-identity-keys-product.md` §3.11 | §23.4 proposes `Ctrl+Shift+I`, to be re-checked when built |
+| Free Ctrl+Shift letters: used are T W P C V D S R E O K F X (close pane), digits; DESIGN §3.11's table | `docs/design/03-inner-identity-keys-product.md` §3.11 | §29.4 proposes `Ctrl+Shift+I`, to be re-checked when built |
 
-## 23.2 Who may send input
+## 29.2 Who may send input
 
 1. **Only `Role::Control`.** `Observe`, `View`, `Report` and `Task` never send a Desktop input message and never receive
-   a Desktop input answer. Today's `allowed()` already gives that by default (§23.1); RD2 adds the explicit arm so
+   a Desktop input answer. Today's `allowed()` already gives that by default (§29.1); RD2 adds the explicit arm so
    that the denial does not depend on a default that a later edit of the Control arm could change, and a test walks
    every message (the `roles_view.rs` walk) so that no future role gets it by accident.
 2. **Over the tailnet only from an `/input` entry.** `Right::Input` admits Control; `Right::View` admits only View, so a
@@ -48,16 +48,16 @@ clipboard (RD3), no resizing of the remote screen (RD3), no touch, no pen, no ga
    tool has a way to name it. `haetty` the command line gets no `desktop-key` command.
 5. **A local process of the shown machine** (an agent in a haetty session there) can speak the protocol as Control over
    the local socket or its own `haetty bridge`. It cannot send a Desktop message with any effect while a permission
-   question of its machine is open (§23.5), and without `desktop-input = on` (§23.7) none at all.
+   question of its machine is open (§29.5), and without `desktop-input = on` (§29.7) none at all.
 
-## 23.3 When input is allowed (the window's side)
+## 29.3 When input is allowed (the window's side)
 
 Input is **off** when a desk opens. It is on only while all of these hold, checked by the window for every event it
 would send:
 
 1. The person armed it for this desk with a key in the window: `Ctrl+Shift+I` (toggle; the second press disarms),
    proposed because Ctrl+Shift is the window's shortcut family (§3.11) and the letter is free; or a click on the
-   dim `input` word of the pane's strip (§23.6). Arming is never done by an event, a program, a message or a setting.
+   dim `input` word of the pane's strip (§29.6). Arming is never done by an event, a program, a message or a setting.
 2. The desktop pane has the window's keyboard focus (the window is focused, this tab is the active tab, this pane is
    the focused pane) and the event is a real key or mouse event of the window, after the person pressed the arm
    chord in this window during this focus (the person pressed a key in that window).
@@ -65,8 +65,8 @@ would send:
    Ctrl+Shift family, Ctrl+Tab, Ctrl+PageUp/PageDown, Alt+1..9, Ctrl+, , the palette, the keybind table. They are
    never sent to the remote desktop. So the remote desktop cannot receive those chords and cannot get the system's
    (Windows key, Alt+Tab, Ctrl+Alt+Del), which the window system keeps; this is said in the help line. Plain Ctrl+letter chords do go to the desktop.
-4. The link is a Control link of a host whose `ssh-host.NAME.desktop-input` is `yes` (§23.7).
-5. The daemon has answered `Granted` for this desk (§23.5, §23.8) and has not answered `Refused` since.
+4. The link is a Control link of a host whose `ssh-host.NAME.desktop-input` is `yes` (§29.7).
+5. The daemon has answered `Granted` for this desk (§29.5, §29.8) and has not answered `Refused` since.
 
 **Disarmed at once, with no automatic re-arming**, when: the window loses the focus; the tab or pane stops being the
 focused one; the desk's link drops or reconnects; the daemon answers `Refused`; the setting of (4) turns off. Before
@@ -78,9 +78,9 @@ Rate: pointer motion is coalesced in the window to the latest position at most 1
 wheel are never dropped or merged. The daemon refuses more than 2000 input messages in a second from one client with
 `Refused { reason: "too many" }` and disarms (a runaway client must not be a keyboard flood).
 
-## 23.4 What travels, and how the keys and the pointer are mapped
+## 29.4 What travels, and how the keys and the pointer are mapped
 
-### 23.4.1 Keys
+### 29.4.1 Keys
 
 `DesktopKey { desk, keysym: u32, code: u16, down: bool }`. `keysym` is an X11 keysym of what the person means
 (`0x01000000 | codepoint` for a character without a named keysym, the X11 rule for Unicode keysyms); `code` is the
@@ -104,7 +104,7 @@ ButtonPress, ButtonRelease, MotionNotify; the XTEST extension is checked at open
   as its own key event, so (b)'s extra Shift never fights it: the daemon tracks the modifiers it holds and releases
   only its own.
 - The daemon records every key it pressed and not released, and releases all of them when the client disarms, the
-  link drops, the desk closes, the daemon refuses, or the setting turns off (§23.8). No key can stay stuck because a
+  link drops, the desk closes, the daemon refuses, or the setting turns off (§29.8). No key can stay stuck because a
   window crashed.
 
 Wayland/GNOME on the machine shown (RemoteDesktop portal): `NotifyKeyboardKeysym(session, {}, keysym, state)`;
@@ -112,13 +112,13 @@ the compositor maps the keysym with its own keymap, so (a)–(d) above are the c
 shortcut the daemon calls `NotifyKeyboardKeycode` with the evdev `code` when `code != 0` and the person's key is a
 modifier or a chord member (Ctrl, Alt, Super held), and `NotifyKeyboardKeysym` otherwise. Whether Mutter's keysym path
 picks the right group for a Korean layout on kramers is not documented and is one of the portal test's checks
-(§23.10).
+(§29.10).
 
 IME: Windows' IME composes Hangul on the viewing side. RD2 sends the committed text only: each committed character as
 a Unicode keysym, down then up; no composition state, no preedit string, and the Hangul/Hanja keys are sent as keys
 (`Hangul` 0xff31) for a machine that has its own IME. (Question 7.)
 
-### 23.4.2 Pointer: from the scaled pane to the remote screen
+### 29.4.2 Pointer: from the scaled pane to the remote screen
 
 The pane draws the received picture (`Canvas`, `width × height` in the stream's coordinates) scaled by `s` into the
 pane's rectangle of the window, centred with an empty border (RD1: "scaled to fit"). The two measures that matter on
@@ -155,7 +155,7 @@ y_remote = floor((y_window - pane_y - border_y) / s)      0 <= y_remote < height
 - The viewer's own cursor stays the operating system's, so the pointer the person moves is never late; RD1's drawn
   remote cursor shows where the remote cursor is. (If both disturb, a later choice; not an RD2 blocker.)
 
-## 23.5 The permission question: the risk, and the rule
+## 29.5 The permission question: the risk, and the rule
 
 haetty never answers a permission question of Claude Code; only a key the person pressed in the window answers one
 (CLAUDE.md "Not deleted"; RULES #14, #153). The desktop path is the first way keys reach another machine without going
@@ -177,7 +177,7 @@ sessions has `input_held()`**, that is, from the moment a Claude Code permission
 followed its answer has ended, the same span the program-origin refusal already uses. The refusal is
 `DaemonMsg::Denied { what: "desktop key while a permission dialog is open or was answered and its turn has not ended" }`
 (the existing wording pattern) plus `DesktopInputState { Refused }`, an event-log line `desktop_input_refused`
-with the session id and no content, and the daemon releases every key it holds (§23.4.1).
+with the session id and no content, and the daemon releases every key it holds (§29.4.1).
 - Check, in the daemon, in the one function that every Desktop input message passes before it reaches the injector:
   `any_session_input_held()` over the `sessions` map, read on the daemon's own thread (the input path is the owner
   thread, `Daemon::message`), at each message, no cache; it is also run when a session's `asking` turns true, which
@@ -185,13 +185,13 @@ with the session id and no content, and the daemon releases every key it holds (
 - The refusal is not a Claude Code decision and answers nothing: it only withholds the person's input from the
   desktop.
 
-**R2 (no way for a program to send).** Per §23.2 (4): one window function builds the messages; no origin claim exists
+**R2 (no way for a program to send).** Per §29.2 (4): one window function builds the messages; no origin claim exists
 to forge; the daemon accepts Desktop input only from `Role::Control` and only when its machine's `desktop-input` is
-`on` (§23.7) and the desk is armed. Together with R1 an agent cannot answer its own question with the daemon, and cannot
+`on` (§29.7) and the desk is armed. Together with R1 an agent cannot answer its own question with the daemon, and cannot
 use a persisted portal consent as a keyboard: it would need the machine's setting on, a Control link, and no question
 open in the machine's daemon, and it would act while its own sessions are running, not asking.
 
-**R3 (type-ahead and re-arming).** When R1 refuses, the window disarms (§23.3) and does **not** re-arm when the question
+**R3 (type-ahead and re-arming).** When R1 refuses, the window disarms (§29.3) and does **not** re-arm when the question
 ends; the person arms again with the chord. So keys typed before and during the question cannot arrive after it; and the
 answer to a question is given where the question's own tab is (a haetty tab of that session, where `Origin::Human` and
 the existing rules apply), not through the desktop.
@@ -212,7 +212,7 @@ Why not (ii) as the main rule: on Wayland the daemon cannot read which window ha
 machine; a rule that works on one of the two machines is not a rule. Why not refuse the whole desktop whenever haetty
 runs there: haetty runs on both machines all the time.
 
-## 23.6 How it is shown (DESIGN §2 terms; new element, so a DESIGN §2 change and frames first)
+## 29.6 How it is shown (DESIGN §2 terms; new element, so a DESIGN §2 change and frames first)
 
 Everything dim, no accent colour, no sound, no new glyph the font may lack (IBM Plex only):
 - **Tab title**: while armed, the tab gets the dim word `input` after its title (the pattern of the dim `✉`, `◦`,
@@ -230,11 +230,11 @@ Everything dim, no accent colour, no sound, no new glyph the font may lack (IBM 
 - DESIGN §2 sentences and three-theme reference frames for the armed, refused and consent-waiting strips come to the
   person first, as for RD1; registered only after approval ("DESIGN §2 change, approved").
 
-## 23.7 How it is turned off
+## 29.7 How it is turned off
 
 | Level | How | Who | Default |
 |---|---|---|---|
-| This desk | `Ctrl+Shift+I` again, and every automatic disarming of §23.3 | the person in the window | off at open |
+| This desk | `Ctrl+Shift+I` again, and every automatic disarming of §29.3 | the person in the window | off at open |
 | This host, on the viewing machine | `ssh-host.NAME.desktop-input = yes\|no` in the viewing window's config, file only, like `ssh-host.NAME.daemon`; `no` hides the arm chord and the strip's offer | the person on the viewing side | `no` |
 | The shown machine | the daemon's `desktop-input = on\|off` (file only; read by the daemon, re-read at most every 2 s by the file's change time, and on each arm request, so turning it `off` takes effect within seconds: release all keys, answer `Refused`, close the input part of the session; the capture goes on) | **only the machine's owner**, by editing that machine's own config; no message changes it, no window, no CLI over the link, no MCP tool | `off` |
 | The portal, on GNOME | the screen-sharing indicator in GNOME's top bar: Stop ends the session (and the portal's `Closed` signal is handled by dropping input and the capture; the restore token is deleted so a new start asks again); Settings (the portal's permission store) can remove the grant (a restore that fails asks again) | the person at the shown machine | — |
@@ -244,7 +244,7 @@ Both settings must be on for input: viewer's `ssh-host.NAME.desktop-input = yes`
 `desktop-input = on`. A forgotten remote setting therefore never gives a window input to a machine whose owner did not
 say so, and the owner's `off` wins over any window.
 
-## 23.8 The portal on Wayland/GNOME: one session for the picture and the input
+## 29.8 The portal on Wayland/GNOME: one session for the picture and the input
 
 RD1's session is ScreenCast only. RD2 needs one session that carries both, because absolute pointer motion is given relative to a
 ScreenCast stream of that same session:
@@ -268,7 +268,7 @@ must not be used with a RemoteDesktop session.** What follows:
    (shown when the request asked for persistence; the person must tick it, or the restore token is not kept), and
    "Allow Clipboard Access" (hidden unless the clipboard was asked, which RD2 does not do). The wording is GNOME 50's
    source as of `main`; kramers' installed version was not compared, and the person reads the real dialog at the
-   first run (§23.10).
+   first run (§29.10).
 3. **Restore token semantics**: single-use; each `Start` returns a new token that replaces the old (RD1 already writes
    it atomically, mode 0600). A token from RD1's ScreenCast-only session does **not** restore a combined session (a
    different kind of session), so **the first RD2 start asks once more at kramers** (the person clicks Share with the
@@ -290,18 +290,18 @@ must not be used with a RemoteDesktop session.** What follows:
    libdbus, no dev headers installed), because libei has no run-time library on the machines (RULES #7 lets only libc,
    libm, libgcc_s, ld-linux, libdl, libpthread, librt be linked, so libei would have to be dlopen'ed, and the EI
    protocol is a stateful binary protocol with device regions, big for the gain). The `Notify*` path is
-   documented and works in Mutter as far as known; the portal test (§23.10) is what proves it on kramers. If it fails
+   documented and works in Mutter as far as known; the portal test (§29.10) is what proves it on kramers. If it fails
    on kramers, Question 9's fallback applies.
 7. **X11 needs no portal**: XTEST on the display RD1's X11 source opened; no dialog; the owner's `desktop-input = on` is
-   the only consent, which is why the X11 case relies more on §23.5 and §23.7.
+   the only consent, which is why the X11 case relies more on §29.5 and §29.7.
 
-## 23.9 What is never done, and the protected areas that change
+## 29.9 What is never done, and the protected areas that change
 
 Never in RD2:
 - No clipboard (RD3). The portal's `clipboard_enabled` is not requested; the dialog's clipboard switch stays hidden.
 - No input to a haetty session through the desktop path as a shortcut around the session's own input path, which keeps
   its origin rules: the pane is a picture of a desktop; sessions are typed to in their own tabs.
-- No answer to a permission question (R1..R3, §23.5); haetty never answers one.
+- No answer to a permission question (R1..R3, §29.5); haetty never answers one.
 - No key or pointer from a program, a command, the MCP server, the relay, a message from another machine (RULES #164),
   a script or a test of the real session; no input without the arm chord of this desk in this window; no input over
   a View or Observe link, or through `bridge --observe`.
@@ -317,7 +317,7 @@ Protected areas that change (CLAUDE.md "Protected areas", RULES #23, #176; each 
 
 | Path | What changes | Why it is protected |
 |---|---|---|
-| `crates/haetty-daemon/src/roles.rs` (listed in `tools/protected-paths`) | `allowed()` gets explicit arms: the Desktop input variants are `Control` only, all other roles denied; `Daemon::message` gets arms that send them to the desktop input module before the catch-all `input =>` arm (which would otherwise ignore them); the refusal of §23.5 R1 is called from there | the IPC role checks (`Daemon::message`) |
+| `crates/haetty-daemon/src/roles.rs` (listed in `tools/protected-paths`) | `allowed()` gets explicit arms: the Desktop input variants are `Control` only, all other roles denied; `Daemon::message` gets arms that send them to the desktop input module before the catch-all `input =>` arm (which would otherwise ignore them); the refusal of §29.5 R1 is called from there | the IPC role checks (`Daemon::message`) |
 | `crates/haetty-daemon/src/desktop/input.rs` (new) | the one function every input message passes: setting check, `Control`, armed desk, R1's check, key-state tracking and release, the rate limit, the XTEST injector call; a unit test that no other module calls the injector | the input hold and the permission-question path |
 | `crates/haetty-daemon/src/desktop/portal_input.rs` (new) | the RemoteDesktop session, `SelectDevices`, the `Notify*` calls, the second token file, the `Closed` handling | the portal consent |
 | `crates/haetty-daemon/src/lib.rs` (not listed) | the read-only `any_session_input_held()` and the new `Ev` arm; the part that reads `input_held` is flagged in the commit message, `Sess::input_held` itself is unchanged | the hold is read here; flagged, not newly listed |
@@ -328,12 +328,12 @@ Protected areas that change (CLAUDE.md "Protected areas", RULES #23, #176; each 
 itself): `crates/haetty-daemon/src/desktop/input.rs`, `crates/haetty-daemon/src/desktop/portal_input.rs`,
 `crates/haetty-gui/src/deskinput.rs`. Also proposed (the person's file, so a proposal only): one sentence in
 CLAUDE.md's protected-area list ("desktop input: who may send it and what stops it"), and a RULES row for the rules of
-§23.2 and §23.5 with its enforcement (the tests of §23.10).
+§29.2 and §29.5 with its enforcement (the tests of §29.10).
 
 Not changed: `crates/haetty-cc/src/report.rs`, `state.rs`, `settings.rs`, `proxy.rs` (no edit), the stable install
 files, the shared runtime directory (the new token file is in the state directory, as RD1's).
 
-## 23.10 Wire messages, and tests
+## 29.10 Wire messages, and tests
 
 **Messages**, appended at the **end** of `ClientMsg` and `DaemonMsg` (postcard variant indices); the protocol number is
 the next free one at the merge (35 if RD1 takes it, 36 if RD1 is already merged; nothing claims 36 today):
@@ -389,7 +389,7 @@ or Task client gets `Denied`. Version tests: the two in `wire.rs` that list the 
    side's key events (IME commit, the Windows key, Alt+Tab) on KDH02 ("Windows unverified" per RULES #121, added to the
    Windows check list).
 
-## 23.11 Size and risks
+## 29.11 Size and risks
 
 - Size: about 1200 lines (daemon 500 with the XKB mapping; portal input 250; window 300; wire and roles 150) plus tests
   of about the same size; no new dependency (x11rb's `xtest` and `xkb` features are in the same crate RD1 uses; the
@@ -401,18 +401,18 @@ or Task client gets `Denied`. Version tests: the two in `wire.rs` that list the 
 - Not run or read in this session: no portal call, no key sent, no X server touched; kramers' and pauli's layouts, the
   GNOME indicator's wording and the Mutter source were not read.
 
-## 23.12 Questions for the person (answered 2026-12-27: all as recommended)
+## 29.12 Questions for the person (answered 2026-12-27: all as recommended)
 
 The person's answer, item by item, is in [history/2026-12-27-rd2.md](../history/2026-12-27-rd2.md). Question 9 stays
 open until the portal input test on kramers; Question 12's sentences are proposals only.
 
-1. **Approve RD2 as a protected-area change?** Needed: a yes or no to §23.9's list (roles.rs arms, the input module,
+1. **Approve RD2 as a protected-area change?** Needed: a yes or no to §29.9's list (roles.rs arms, the input module,
    the portal input module, the window's one builder, `tools/protected-paths` additions, DESIGN §2). Recommendation: yes,
-   after reading §23.2, §23.5 and §23.7. Follows: no input code is written before the answer; with a yes, the commits
+   after reading §29.2, §29.5 and §29.7. Follows: no input code is written before the answer; with a yes, the commits
    say "protected area, approved (...)" with your words, and the strip's frames come to you first.
 2. **The permission rule (R1 and R3):** refuse all desktop input on the shown machine while any of its sessions has an
    open permission question or its turn has not ended, and never re-arm by itself? Recommendation: yes. Follows:
-   `desktop/input.rs` implements R1, tests of §23.10 (3); with a no or a looser rule I write the rule you choose and the
+   `desktop/input.rs` implements R1, tests of §29.10 (3); with a no or a looser rule I write the rule you choose and the
    test, and say the risk in the commit.
 3. **The residual cases (R4):** accept that a permission question of another instance on the same machine, or of a
    remote session shown in a window on the shown machine, is not covered? Recommendation: accept now; add the
@@ -423,7 +423,7 @@ open until the portal input test on kramers; Question 12's sentences are proposa
    kramers and pauli yourself when you want input. Follows: nothing is on for you until you edit the two files (I do not
    edit your config files).
 5. **Arming and disarming:** `Ctrl+Shift+I` toggles; every focus, tab, pane or link change disarms and needs the chord
-   again. Alternative: keep armed across a window focus change. Recommendation: the strict version (§23.3). Follows:
+   again. Alternative: keep armed across a window focus change. Recommendation: the strict version (§29.3). Follows:
    the chord's clash check against DESIGN §3.11 when built; a different letter if you prefer.
 6. **How it is shown:** a dim `input` word on the tab, a dim strip text and a dim frame line, no accent colour.
    Recommendation: yes. Follows: DESIGN §2 sentences and three-theme frames (IBM Plex) shown to you before they are
@@ -439,8 +439,8 @@ open until the portal input test on kramers; Question 12's sentences are proposa
    on kramers matters most. Follows: the stage splits (RD2a X11, RD2b Wayland).
 10. **The one more click at kramers:** the combined session cannot reuse RD1's token, so after RD2 is installed you press
     Share once on kramers with "Allow Remote Interaction" and "Remember This Selection" on. Acceptable?
-    Recommendation: yes (it is the portal's rule, §23.8). Follows: a line in the start commands.
-11. **The protocol number:** the next free at merge (§23.10); RD1's 35 and RD2's 36 if both merge in that order, or one
+    Recommendation: yes (it is the portal's rule, §29.8). Follows: a line in the start commands.
+11. **The protocol number:** the next free at merge (§29.10); RD1's 35 and RD2's 36 if both merge in that order, or one
     number if they merge together. Recommendation: separate numbers (a dev window can still test RD1 alone). Follows:
     version tests renamed at the merge.
 12. **CLAUDE.md and RULES:** may I propose one sentence in CLAUDE.md's protected areas and a RULES row for desktop input?
@@ -449,7 +449,7 @@ open until the portal input test on kramers; Question 12's sentences are proposa
 13. **Auto-off after idle:** disarm after 10 minutes without a key or a click in the pane (recommended: a keyboard left
     on in a remote desktop is a risk), or never. Follows: one timer in the window and the strip text `input off · idle`.
 
-## 23.13 Sources
+## 29.13 Sources
 
 Read in this session (2026-12-27):
 - xdg-desktop-portal RemoteDesktop (version 2): https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.RemoteDesktop.html
@@ -474,7 +474,7 @@ Named from knowledge of the specifications, not fetched in this session (to be r
 - X11 core protocol (`GetKeyboardMapping`, `ChangeKeyboardMapping`, `MappingNotify`, keysym encoding of Unicode as
   `0x01000000 + code point`): https://www.x.org/releases/X11R7.7/doc/xproto/x11protocol.html.
 - XKB protocol (groups, levels, `GetMap`, `GetState`): https://www.x.org/releases/current/doc/kbproto/xkbproto.html.
-- libei and the EI protocol (not used by this design; the alternative in §23.8 (6)): https://gitlab.freedesktop.org/libinput/libei.
+- libei and the EI protocol (not used by this design; the alternative in §29.8 (6)): https://gitlab.freedesktop.org/libinput/libei.
 - Linux evdev button and key codes (`linux/input-event-codes.h`): https://github.com/torvalds/linux/blob/master/include/uapi/linux/input-event-codes.h.
-- Why `xdotool` binds a spare keycode for characters outside the layout (the method of §23.4.1 (c), implemented from
+- Why `xdotool` binds a spare keycode for characters outside the layout (the method of §29.4.1 (c), implemented from
   the protocol, no code taken): https://github.com/jordansissel/xdotool.
