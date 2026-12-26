@@ -1496,6 +1496,47 @@ or with TV2's; G5 took 34 on 2026-12-25, so MW2 takes the next free number) need
 for `Resize`). FP: `font-family` defaults to IBM Plex Mono with today's fallback list; kramers has Plex installed, so
 every Linux reference frame changes: the before and after frames go to the person first.
 
+## RD. The desktops of the person's Linux machines in a tab: RD0 → RD1 → RD2 → RD3 (point 2; the person's text of 2026-12-26)
+
+**Problem** (the person, 2026-12-26): from the Windows PC, the remote desktops of the Linux laptops are too slow, each
+machine needs a different program, and each opens a window of its own.
+
+**Goal:** a haetty tab or a pane of a split (MV1) shows the desktop of kramers (Ubuntu 26.04) or pauli (Xubuntu) and
+lets the person work on it. Choosing a machine on the Hosts screen opens it; nothing opens on an event.
+
+**Constraints**
+- RULES #5: no webview, no wgpu, no general UI framework; the desktop is drawn by haetty's own renderer.
+- One executable per platform: nothing to install beside haetty on the viewing side; on the machine shown, at most
+  what the chosen way needs and RD0 names.
+- No credentials handled (NORTH-STAR, "Conditions that stay"): haetty never asks for, stores or passes a password,
+  a key or a token of a remote desktop server; a login is that server's own or the machine's.
+- RULES #3: viewing from Linux works too, or a fallback is written down and tested before RD1 is merged.
+- Input to another machine's desktop (keyboard, mouse, clipboard) is a **new protected area**: nothing of it is built
+  before the person approves its rules (who may send input, from which role and link, how it is seen and stopped).
+
+**RD0. Survey and measurements (documents only).** A record in `docs/history/` and a design file in `docs/design/`;
+no code, nothing installed or turned on on either machine without the person's word, the measurements read only.
+- For each of kramers and pauli: the session type (Wayland or X11, the desktop and its version), the remote desktop
+  servers present and on, and why today's remote desktop is slow (codec, resolution, scaling, the path: tailnet
+  direct or relayed, bandwidth, CPU on both ends).
+- Two candidates, compared on latency (input to screen), bandwidth for a still and a moving desktop, CPU on both
+  ends, the executable's size added, Windows and Linux viewing, Wayland and X11, and what each needs on the machine
+  shown:
+  - (a) a Rust RDP or VNC client in haetty that attaches to a remote desktop server already on the machine (its
+    crates checked against RULES #5, the licence list and one executable);
+  - (b) the haetty daemon there captures the screen itself (PipeWire's screen cast portal on Wayland, the X server
+    on X11) and sends it over the existing tailnet or bridge link (a protocol change).
+- One recommendation with its reasons, the size and risks of RD1–RD3, the protocol number it would need, and the
+  questions for the person in `waiting-for-person.md`.
+
+**RD1. View only.** The chosen way in a tab and in a pane, opened from the Hosts screen; no input reaches the machine.
+**RD2. Keyboard and mouse** (only after the protected-area approval above). **RD3. Clipboard, resizing, several
+machines at once.** RD1 starts only after the person approves RD0's result; each stage brings its DESIGN §2 sentences
+and new reference frames to the person first.
+
+**Order:** after the PV stages already decided (TV1 … MW2, FP, TS-W), before PW. Whether RD comes earlier is the
+person's choice.
+
 ## PW. Windows catch-up (last)
 
 After all other stages. Inputs: the branches `checks/windows-2026-11-17` (its record's "For kramers": the fixes
