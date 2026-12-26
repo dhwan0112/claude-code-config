@@ -181,6 +181,7 @@ struct Tab {
     patches: app_inline::TabPatches,
     remote: Option<app_remote::Remote>,
     program_status: Option<haetty_core::ProgramStatus>,
+    program_mark: Option<haetty_proto::wire::ProgramMark>,
 }
 
 impl Tab {
@@ -226,6 +227,7 @@ impl Tab {
             patches: Default::default(),
             remote,
             program_status: None,
+            program_mark: None,
         }
     }
 
@@ -291,7 +293,23 @@ impl Tab {
         self.claude.as_ref().map_or(Attention::None, |c| c.attention)
     }
 
+    fn program_mark(&self) -> Option<haetty_proto::wire::ProgramMark> {
+        self.program_mark.filter(|_| self.claude.is_none() && self.exited.is_none())
+    }
+
+    fn program_label(&self) -> Option<&'static str> {
+        self.program_mark().map(|m| m.program.short())
+    }
+
+    fn program_lead(&self) -> Option<(String, Attention)> {
+        let m = self.program_mark()?;
+        Some((format!("{} · {} · {}", m.program.name(), m.state.word(), m.source.name()), m.state.attention()))
+    }
+
     fn mark(&self) -> Attention {
+        if let Some(m) = self.program_mark() {
+            return m.state.attention();
+        }
         if self.claude.is_some() || self.remote.is_some() || self.host_label().is_none() || self.exited.is_some() {
             return self.attention();
         }
@@ -440,6 +458,7 @@ struct Win {
     shell_integration: bool,
     ide_integration: bool,
     program_status: bool,
+    programs: bool,
     restore_claude: bool,
     restore_claude_args: bool,
     notifications: bool,
@@ -697,6 +716,7 @@ impl App {
             shell_integration: self.opts.config.shell_integration,
             ide_integration: self.opts.config.ide_integration,
             program_status: self.opts.config.program_status,
+            programs: self.opts.config.programs,
             restore_claude: self.opts.config.restore_claude,
             restore_claude_args: self.opts.config.restore_claude_args,
             notifications: self.opts.config.notifications,
@@ -1201,9 +1221,14 @@ impl Win {
         let added = self.add_tab(s.id.clone(), spec, size, integrated);
         self.clear_slot();
         added?;
+        let programs = self.programs;
         if let Some(t) = self.tabs.iter_mut().find(|t| t.session.id == s.id) {
             t.observable = s.observable;
             t.console_host = s.system_console_host();
+            if programs {
+                t.session.handle.seed_program_mark(s.program_mark);
+                t.program_mark = s.program_mark;
+            }
         }
         if let Some(t) = self.tabs.iter().find(|t| t.session.id == s.id) {
             t.session.handle.set_colors(TermColors::of(&self.theme));
@@ -1426,7 +1451,7 @@ impl Win {
             shell_integration: self.shell_integration,
             ide_integration: self.ide_integration && !spec.plain,
             engine: self.engine.name().into(),
-            program_status: self.program_status,
+            program_status: self.program_status || self.programs,
         };
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
@@ -2436,6 +2461,12 @@ impl Win {
                 self.save_last();
             }
         }
+        let program = if self.programs { self.tabs[i].session.handle.program_mark() } else { None };
+        if program != self.tabs[i].program_mark {
+            self.tabs[i].program_mark = program;
+            log::debug!("tab {}: program mark {:?}", i + 1, program.map(|m| (m.program.name(), m.state.word())));
+            self.recompose();
+        }
         if i == self.active {
             self.select_follow();
             self.ide_sync();
@@ -2543,6 +2574,7 @@ impl Win {
                     mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
                     console_host: t.console_host,
                     host: t.bar_host(),
+                    program: t.program_label(),
                 })
                 .collect();
             if self.integrated {
@@ -4194,6 +4226,7 @@ mod tests {
         let asking = &src[src.find("    fn asking(&self) -> bool {").unwrap()..];
         let asking = &asking[..asking.find("\n    }\n").unwrap()];
         assert!(!asking.contains("program_status"), "the input hold never reads a program's record");
+        assert!(!asking.contains("program_mark"), "the input hold never reads a program's state either");
         assert!(!after_edit_allowed(true, false, Attention::None, true));
     }
 
@@ -4249,5 +4282,44 @@ mod tests {
         assert_eq!(tab(None).task_in(&tasks), Some(("t1".to_string(), "fix".to_string())));
         let far = Some(Remote { host: "pauli".into(), live: true, known: true, ts: false });
         assert_eq!(tab(far).task_in(&tasks), None);
+    }
+
+    #[test]
+    fn a_program_mark_gives_a_tab_its_mark_label_and_lead_line_but_never_the_input_hold() {
+        use super::{Tab, TabSpec};
+        use haetty_core::GridSize;
+        use haetty_proto::wire::{ProgramKind, ProgramMark, ProgramSource, ProgramState};
+        use haetty_proto::RemoteSession;
+        let tab = |state: Option<ProgramState>, kind| {
+            let mut t =
+                Tab::new(RemoteSession::unreachable("s1"), TabSpec::default(), GridSize::new(80, 24), false, None);
+            t.program_mark =
+                state.map(|state| ProgramMark { program: kind, state, source: ProgramSource::Hooks, since_ms: 1 });
+            t
+        };
+        let cases = [
+            (ProgramState::Working, Attention::None),
+            (ProgramState::Waiting, Attention::Wait),
+            (ProgramState::Asking, Attention::Ask),
+            (ProgramState::Done, Attention::Wait),
+            (ProgramState::Error, Attention::Wait),
+        ];
+        for (state, mark) in cases {
+            let t = tab(Some(state), ProgramKind::Codex);
+            assert_eq!(t.mark(), mark, "{state:?}");
+            assert_eq!(t.program_label(), Some("cx"));
+            assert_eq!(t.attention(), Attention::None, "the Claude attention stays as it was");
+            assert!(!t.asking(), "{state:?}: the input hold is Claude's alone");
+        }
+        let t = tab(Some(ProgramState::Asking), ProgramKind::Codex);
+        assert_eq!(t.program_lead(), Some(("codex · asks · hooks".to_string(), Attention::Ask)));
+        for (kind, short) in [(ProgramKind::Agy, "agy"), (ProgramKind::OpenCode, "oc"), (ProgramKind::Codex, "cx")] {
+            assert_eq!(tab(Some(ProgramState::Done), kind).program_label(), Some(short));
+        }
+        let none = tab(None, ProgramKind::Agy);
+        assert_eq!((none.mark(), none.program_label(), none.program_lead()), (Attention::None, None, None));
+        let mut gone = tab(Some(ProgramState::Asking), ProgramKind::Agy);
+        gone.exited = Some(Some(0));
+        assert_eq!((gone.mark(), gone.program_label()), (Attention::None, None), "an exited tab shows nothing");
     }
 }

@@ -272,6 +272,12 @@ pub const SUBS: &[Sub] = &[
         options: &[],
     },
     Sub {
+        name: "program-hook",
+        usage: "haetty program-hook PROGRAM [EVENT]",
+        about: "run by agy or Codex for their hooks, when `programs = on` (reads stdin, never prints)",
+        options: &[],
+    },
+    Sub {
         name: "statusline",
         usage: "haetty statusline",
         about: "run by Claude Code for its status line (never prints)",
@@ -370,7 +376,7 @@ pub fn completions(shell: &str) -> Option<String> {
             format!(
                 "#compdef haetty\n# haetty completion for zsh. Save it as _haetty in a folder of $fpath, or load it with\n\
                  #   eval \"$(haetty completions zsh)\"   (after compinit, e.g. in ~/.zshrc)\n\
-                 _haetty() {{\n  local -a w\n  if (( CURRENT == 2 )); then\n    w=({})\n  else\n    case $words[2] in\n{cases}    *) w=({}) ;;\n    esac\n  fi\n  compadd -- $w\n  [[ $words[2] == (completions|status|events|screen|daemon|install-desktop|hook|statusline) ]] || _files\n}}\n\
+                 _haetty() {{\n  local -a w\n  if (( CURRENT == 2 )); then\n    w=({})\n  else\n    case $words[2] in\n{cases}    *) w=({}) ;;\n    esac\n  fi\n  compadd -- $w\n  [[ $words[2] == (completions|status|events|screen|daemon|install-desktop|hook|program-hook|statusline) ]] || _files\n}}\n\
                  if [[ $zsh_eval_context[-1] == loadautofunc ]]; then\n  _haetty \"$@\"\nelse\n  compdef _haetty haetty\nfi\n",
                 top_words().join(" "),
                 gui_words().join(" ")

@@ -57,6 +57,7 @@ fn bar(t: &Theme, spec: &Spec, cols: u16, focused: bool) -> Vec<Cell> {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
         })
         .collect();
     if focused {
@@ -91,6 +92,7 @@ fn sidebar_panel(t: &Theme, rows: u16) -> Vec<Vec<Cell>> {
         host: None,
         bridged: false,
         status_only: false,
+        program: None,
         processes: None,
     };
     crate::sidebar::draw(&m, DOCK_SIDEBAR as usize, rows as usize, g).0

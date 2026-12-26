@@ -5,6 +5,7 @@ mod ide;
 mod log_file;
 mod messages;
 mod procs;
+mod programs;
 mod queries;
 mod roles;
 pub mod tailnet;
@@ -681,7 +682,7 @@ impl Daemon {
             text: Secret(snap.text()),
             cursor: snap.cursor.map(|k| (k.x, k.y)),
             claude,
-            program_mark: None,
+            program_mark: s.info.program_mark,
         };
         self.reply(c, DaemonMsg::Screen(Box::new(view)));
     }
@@ -790,7 +791,9 @@ impl Daemon {
                 }
                 let code = st.code.map(|c| c.to_string()).unwrap_or_default();
                 self.event("session_exited", &sid, &[("code", &code)]);
+                self.program_exited(&sid);
             }
+            SessionEvent::ProgramStatus(p) => self.program_osc(&sid, *p),
             SessionEvent::Title(t) => {
                 if let Some(s) = self.sessions.get_mut(&sid) {
                     s.info.title.clone_from(t);
@@ -938,6 +941,10 @@ impl Daemon {
         what: &str,
     ) {
         let Some(sid) = session else { return };
+        if what.contains(':') {
+            self.program_report(&sid, what, json, now_ms());
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(&sid).filter(|s| s.proxy && s.claude.is_none()) {
             let mut cl = Claude::default();
             cl.info.via_proxy = true;

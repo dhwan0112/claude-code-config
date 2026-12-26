@@ -108,6 +108,7 @@ Setup and files:
 - `process_folder`: the working folder of a session's program when the session names none (Linux: `/proc/PID/cwd`).
 - `Daemon` fields: `proxy_dir` (`<run dir>/bin`, `None` when it could not be made), `zsh_dir` (`<run dir>/zsh` with haetty's `.zshenv`, DESIGN.md §13.8; `None` when it could not be made, and on Windows), `health` (the hourly line, `GetHealth`), `book` (messages between sessions, stage PT, DESIGN.md §8.6), `queries` (answers to `Query` off the main loop, stage R3), `tailnet` (the listener's manager, stage TS; it stops when the daemon does).
 - `spec_path`: a tab's own `PATH` among the variables its spec carries: on Windows by the name in any case (cmd, PowerShell and Explorer hand their children `Path`), elsewhere by its exact bytes.
+- Programs (stage programs): `claude_report` sends a report whose name has a `:` to `programs::program_report` and returns; `session_event` hands `SessionEvent::ProgramStatus` to `program_osc` and an exit to `program_exited` (see `programs.rs`).
 
 ### `crates/haetty-daemon/src/log_file.rs`
 
@@ -139,6 +140,14 @@ The processes of one session (stage TM, design/16 §16.5): read only when a clie
 - Windows: the session's job object.
 - A command line is read only for the client that may see it and goes into no log.
 - An end request sends `Term` for the first request on a process and `Kill` for a second within `END_WINDOW`.
+
+### `crates/haetty-daemon/src/programs.rs`
+
+The state of tabs running agy, OpenCode or Codex (stage programs; `haetty_cc::programs` holds the tables, the shared model is in `docs/code/haetty-proto.md`). Read only: it never touches `Claude`, `ClaudeInfo.attention` or `asking`, the input hold, a write to a PTY or a message.
+
+- `program_report(sid, what, json, now)`: `claude_report` hands it every report whose name has a `:` (`agy:Stop`, `codex:PermissionRequest`; the Claude events never have one) before anything Claude-related happens, so no `Claude::default()`, no proxy branch and no `push_claude`. `roles.rs` has already run `note_mode` on the JSON; a session with no `claude` gets its `hook_mode` set back to `None`, so a program's `permission_mode` never changes the message-delivery bypass judgement. Only `agy` and `codex` are hook programs: another prefix, a payload that is not JSON and an unknown session are logged at debug or warn and ignored. The event name is the text after the `:`, or `hook_event_name` / `hookEventName` of the JSON when it is empty.
+- `program_osc(sid, status)`: an OSC 7501 record (`SessionEvent::ProgramStatus`, only from a tab created with `program_status`) with `app=opencode` stores a mark for a session that has no `claude`; another app or none stores nothing, except that `state=clear` clears an OSC mark whatever its app. `program_exited`: the exit of the program clears the mark (the tab's end is the only end of agy's).
+- `apply_program`: a `Step::Set` keeps `since_ms` when the program, state and source are the same (so repeating a state is not a change); a change updates `SessionInfo.program_mark`, writes the event-log line `program` (`program=agy state=working source=hooks`; `state=clear` when it goes), and sends `DaemonMsg::Program { session, mark }` to every client attached to the session. `ListSessions` carries the mark through `s.info.clone()` and `GetScreen` fills `ScreenView.program_mark`.
 
 ### `crates/haetty-daemon/src/queries.rs`
 
@@ -241,6 +250,16 @@ IPC fuzzing (stage S4): raw connections send bad length prefixes, broken postcar
 
 - The session's program takes typed control characters as plain input and never reads it (`stty -isig raw`; Windows PowerShell with `TreatControlCAsInput`). The raw connections are the Unix socket's, on Windows the named pipe's (a second thread reads, as a pipe read has no timeout).
 - Cases: huge, over-the-cap (32 MiB), zero and short length prefixes; wrong magic, old and future versions (refused with a reason); random bodies as the first frame and after a valid `Hello`; unknown message kinds and truncated frames; valid messages for the live session with mutated payloads (the variant byte is kept, so no `Create` or `Close` is ever made up); extreme sizes through a proper client (refused or clamped, never a panic); a valid client still works end to end.
+
+### `crates/haetty-daemon/tests/programs.rs`
+
+The states of agy, OpenCode and Codex tabs against a real daemon, with `Role::Report` clients sending fake hook payloads (no real program, nothing started but `sleep` and shell scripts).
+
+- An agy sequence (SessionStart, PreInvocation, PreToolUse, PostToolUse, Stop with `fullyIdle` false, true and an `error`) reaches `ListSessions`, an observer's `GetScreen`, an attached client's copy and the event log (`program` lines, one per change); the event name is read from the JSON when the prefix has none; the same state again is not a change.
+- A payload that is not JSON, a prefix that is not a hook program and an unknown session change nothing.
+- A `codex:PermissionRequest`-shaped report never sets Claude's attention or asking and never creates a Claude in a proxy shell tab (Unix: the same event without the prefix does, as the control).
+- A program's `permission_mode` leaves the bypass judgement as it was (a relayed message is still taken), while Claude's own report with it is read as before, and a session with no Claude forgets a mode a hook set.
+- OSC 7501 `app=opencode` in a local tab with `program_status`: working, asking, clear are stored, logged and sent; another app and a record with no app store nothing; the program's exit clears the mark; a Claude Code tab (Unix) stores none.
 
 ### `crates/haetty-daemon/tests/queries.rs`
 

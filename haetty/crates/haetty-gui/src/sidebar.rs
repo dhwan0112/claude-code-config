@@ -1,5 +1,5 @@
 use haetty_core::{Cell, Rgb};
-use haetty_proto::wire::{ClaudeInfo, LogEvent, Worker};
+use haetty_proto::wire::{Attention, ClaudeInfo, LogEvent, Worker};
 
 use crate::ui::{blank, fit, fit_left, put, width, Greys};
 
@@ -104,6 +104,7 @@ pub struct Model<'a> {
     pub host: Option<&'a str>,
     pub bridged: bool,
     pub status_only: bool,
+    pub program: Option<(&'a str, Attention)>,
     pub processes: Option<(&'a str, Option<&'a str>)>,
 }
 
@@ -497,6 +498,14 @@ fn shell_lead(o: &mut Out, m: &Model) {
         o.line(0, &[(b, g.dim, false)], None, None);
     }
     git_line(o, m);
+    if let Some((text, attention)) = m.program {
+        let color = match attention {
+            Attention::Ask => g.ask,
+            Attention::None => g.normal,
+            Attention::Wait => g.dim,
+        };
+        o.line(0, &[(text, color, attention == Attention::Ask)], None, None);
+    }
     if m.unintegrated {
         o.gap();
         o.line(0, &[("claude is running without", g.normal, false)], None, None);
@@ -678,6 +687,7 @@ mod tests {
             host: None,
             bridged: false,
             status_only: false,
+            program: None,
             processes: None,
         }
     }
@@ -720,6 +730,31 @@ mod tests {
             updated_ms: 58_000,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_program_tab_has_one_lead_line_with_an_accent_only_when_it_asks() {
+        let g = greys();
+        let lead = |line: &str, attention| {
+            let mut m = model(None, 0);
+            m.program = Some((line, attention));
+            let (rows, _) = draw(&m, 42, 20, g);
+            let at = rows.iter().position(|r| r.iter().map(|c| c.text.as_str()).collect::<String>().contains(line));
+            (
+                text(&rows),
+                at.map(|y| rows[y].iter().find(|c| c.text == line.chars().next().unwrap().to_string()).cloned()),
+            )
+        };
+        let (shown, cell) = lead("codex · asks · hooks", Attention::Ask);
+        assert!(shown.contains("codex · asks · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.ask));
+        let (shown, cell) = lead("agy · waits · hooks", Attention::Wait);
+        assert!(shown.contains("agy · waits · hooks"), "{shown}");
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.dim), "no accent on idle");
+        let (_, cell) = lead("oc · working · osc", Attention::None);
+        assert_eq!(cell.flatten().and_then(|c| c.fg), Some(g.normal));
+        let (plain, _) = draw(&model(None, 0), 42, 20, g);
+        assert!(!text(&plain).contains("hooks"), "{}", text(&plain));
     }
 
     #[test]

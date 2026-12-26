@@ -338,6 +338,7 @@ impl Win {
             mail: t.claude.as_ref().is_some_and(|c| c.messages.queued > 0),
             console_host: t.console_host,
             host: t.bar_host(),
+            program: t.program_label(),
         }
     }
 

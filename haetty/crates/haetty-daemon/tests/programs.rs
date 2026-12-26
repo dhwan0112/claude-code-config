@@ -1,0 +1,387 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use haetty_cc::msg::Mode;
+use haetty_daemon::{Config, HostPolicy};
+use haetty_proto::paths::Endpoint;
+use haetty_proto::wire::{
+    Attention, ClientMsg, CreateSpec, Grid, Origin, ProgramKind, ProgramSource, ProgramState, Secret, SessionInfo,
+    SessionState,
+};
+use haetty_proto::{Client, ObserverClient, Role};
+use haetty_testkit::platform::{os, shell};
+
+type Table = Arc<Mutex<HashMap<String, HostPolicy>>>;
+
+fn tmp(name: &str) -> PathBuf {
+    haetty_testkit::run_dir(&format!("programs-{name}"))
+}
+
+fn start_with(dir: &Path, table: Table) -> Endpoint {
+    let ep = Endpoint(haetty_testkit::platform::endpoint_path(dir));
+    let cfg = Config {
+        endpoint: ep.clone(),
+        state_dir: dir.join("state"),
+        run_dir: dir.join("rt"),
+        idle_exit: Some(Duration::from_secs(60)),
+        health_every: haetty_daemon::HEALTH_EVERY,
+    };
+    let policy: haetty_daemon::Policy = Box::new(move |h| table.lock().unwrap().get(h).copied().unwrap_or_default());
+    let _ = haetty_daemon::spawn_full(cfg, None, Some(policy));
+    let end = Instant::now() + Duration::from_secs(30);
+    while Client::connect(&ep, Role::Observe, "probe").is_err() {
+        assert!(Instant::now() < end, "daemon did not come up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    ep
+}
+
+fn start(dir: &Path) -> Endpoint {
+    start_with(dir, Arc::new(Mutex::new(HashMap::new())))
+}
+
+fn spec(script: &str) -> CreateSpec {
+    let (program, args) = shell(script);
+    CreateSpec {
+        program,
+        args,
+        cwd: None,
+        env: vec![],
+        size: Grid { cols: 40, rows: 8, cell_width: 9, cell_height: 18 },
+        scrollback_limit: 1_000_000,
+        default_fg: [200, 200, 200],
+        default_bg: [20, 20, 20],
+        palette: vec![],
+        cursor_color: None,
+        claude_integration: false,
+        shell_integration: false,
+        ide_integration: false,
+        program_status: false,
+        engine: String::new(),
+    }
+}
+
+fn sleeper() -> CreateSpec {
+    spec(os("sleep 60", "Start-Sleep 60"))
+}
+
+fn report(rep: &Client, session: &str, event: &str, json: &str) {
+    rep.send(&ClientMsg::Hook {
+        session: Some(session.to_string()),
+        event: event.into(),
+        json: Secret(json.into()),
+        ts_ms: 1,
+        snapshot: None,
+    })
+    .unwrap();
+    assert!(rep.sync(Duration::from_secs(5)));
+}
+
+fn info(c: &Client, id: &str) -> SessionInfo {
+    c.list_sessions().unwrap().into_iter().find(|s| s.id == id).unwrap()
+}
+
+fn mark_of(c: &Client, id: &str) -> Option<(ProgramKind, ProgramState, ProgramSource)> {
+    info(c, id).program_mark.map(|m| (m.program, m.state, m.source))
+}
+
+fn until_mark(c: &Client, id: &str, want: Option<(ProgramKind, ProgramState, ProgramSource)>) {
+    haetty_testkit::wait_until(&format!("the mark {want:?}"), Duration::from_secs(20), || mark_of(c, id) == want);
+}
+
+fn events(dir: &Path) -> String {
+    std::fs::read_to_string(dir.join("state/events.log")).unwrap_or_default()
+}
+
+fn program_lines(dir: &Path) -> Vec<String> {
+    events(dir).lines().filter(|l| l.split('\t').nth(2) == Some("program")).map(String::from).collect()
+}
+
+const AGY: ProgramKind = ProgramKind::Agy;
+const HOOKS: ProgramSource = ProgramSource::Hooks;
+
+#[test]
+fn an_agy_sequence_reaches_the_list_the_screen_the_log_and_an_attached_client() {
+    let dir = tmp("agy");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    gui.set_observable(&id, true).unwrap();
+    let attached = gui.attach(&id, None).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let mut obs = ObserverClient::connect(&ep, "screen").unwrap();
+    assert_eq!(mark_of(&gui, &id), None, "no mark before a report");
+
+    let steps: [(&str, &str, ProgramState); 7] = [
+        (
+            "agy:SessionStart",
+            r#"{"hookEventName":"SessionStart","conversationId":"c1","cwd":"/w"}"#,
+            ProgramState::Waiting,
+        ),
+        ("agy:PreInvocation", r#"{"hookEventName":"PreInvocation","invocationNum":1}"#, ProgramState::Working),
+        (
+            "agy:PreToolUse",
+            r#"{"hookEventName":"PreToolUse","toolCall":{"name":"run_command"}}"#,
+            ProgramState::Working,
+        ),
+        (
+            "agy:PostToolUse",
+            r#"{"hookEventName":"PostToolUse","toolCall":{"name":"run_command"},"error":""}"#,
+            ProgramState::Working,
+        ),
+        ("agy:Stop", r#"{"hookEventName":"Stop","fullyIdle":false,"continuationActive":true}"#, ProgramState::Working),
+        ("agy:Stop", r#"{"hookEventName":"Stop","fullyIdle":true}"#, ProgramState::Done),
+        ("agy:Stop", r#"{"hookEventName":"Stop","error":"quota"}"#, ProgramState::Error),
+    ];
+    for (event, json, state) in steps {
+        report(&rep, &id, event, json);
+        assert_eq!(mark_of(&gui, &id), Some((AGY, state, HOOKS)), "{event} {json}");
+    }
+    let seen = obs.screen(&id).unwrap().program_mark.expect("the screen carries the mark");
+    assert_eq!((seen.program, seen.state, seen.source), (AGY, ProgramState::Error, HOOKS));
+    assert!(seen.since_ms > 0);
+    haetty_testkit::wait_until("the attached client's copy", Duration::from_secs(20), || {
+        attached.handle.program_mark().map(|m| m.state) == Some(ProgramState::Error)
+    });
+
+    report(&rep, &id, "agy:", r#"{"hookEventName":"PreInvocation"}"#);
+    assert_eq!(mark_of(&gui, &id).map(|m| m.1), Some(ProgramState::Working), "the event name read from the JSON");
+
+    let kept = info(&gui, &id).program_mark.unwrap();
+    report(&rep, &id, "agy:PreToolUse", "{}");
+    assert_eq!(info(&gui, &id).program_mark, Some(kept), "the same state again changes nothing, not even its time");
+
+    let lines = program_lines(&dir);
+    let states: Vec<String> = lines
+        .iter()
+        .map(|l| l.split('\t').skip(3).find_map(|f| f.strip_prefix("state=")).unwrap_or("?").to_string())
+        .collect();
+    assert_eq!(states, ["waits", "working", "done", "error", "working"].map(String::from), "{lines:?}");
+    assert!(lines.iter().all(|l| l.contains("program=agy") && l.contains("source=hooks")), "{lines:?}");
+
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_report_that_is_not_json_or_names_no_program_changes_nothing() {
+    let dir = tmp("junk");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    report(&rep, &id, "agy:PreInvocation", "not json");
+    report(&rep, &id, "gemini:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    report(&rep, &id, "opencode:PreInvocation", r#"{"hookEventName":"PreInvocation"}"#);
+    report(&rep, &id, "agy:Unheard", "{}");
+    report(&rep, "no-such-session", "agy:PreInvocation", "{}");
+    assert_eq!(mark_of(&gui, &id), None);
+    assert!(program_lines(&dir).is_empty());
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn proxy_shell() -> CreateSpec {
+    let mut sp = spec(os("exec sleep 60", "Start-Sleep 60"));
+    sp.claude_integration = true;
+    sp
+}
+
+#[test]
+fn a_program_report_never_sets_claude_attention_or_asking_or_creates_a_claude_in_a_proxy_tab() {
+    let dir = tmp("proxy");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let id = gui.create(proxy_shell()).unwrap();
+    let attached = gui.attach(&id, None).unwrap();
+
+    let ask = r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash","permission_mode":"default"}"#;
+    for event in ["codex:PermissionRequest", "codex:Stop", "agy:PreToolUse", "codex:"] {
+        report(&rep, &id, event, ask);
+        let i = info(&gui, &id);
+        assert_eq!((i.attention, i.busy, i.turns), (Attention::None, false, 0), "{event}");
+        assert!(i.claude_session.is_empty() && i.report.is_none(), "{event}");
+        assert!(attached.handle.claude().is_none(), "{event}: no Claude was created");
+    }
+    assert!(gui.sync(Duration::from_secs(5)));
+    assert!(attached.handle.claude().is_none());
+    assert!(!events(&dir).contains("claude_started"), "no Claude started");
+    assert!(!events(&dir).lines().any(|l| l.split('\t').nth(2) == Some("attention")));
+
+    #[cfg(unix)]
+    {
+        let other = gui.create(proxy_shell()).unwrap();
+        report(&rep, &other, "PermissionRequest", ask);
+        assert_eq!(info(&gui, &other).attention, Attention::Ask, "the same event without a prefix is Claude's");
+        assert!(events(&dir).contains("claude_started"));
+        gui.close(&other).unwrap();
+    }
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_program_payload_with_permission_mode_leaves_the_bypass_judgement_as_it_was() {
+    let dir = tmp("bypass");
+    let table: Table = Arc::new(Mutex::new(HashMap::from([(
+        "kramers".to_string(),
+        HostPolicy { mode: Mode::Receive, bypass: false },
+    )])));
+    let ep = start_with(&dir, table);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    let relay = Client::connect(&ep, Role::Control, "relay").unwrap();
+    relay.relay("kramers", true).unwrap();
+    assert!(relay.sync(Duration::from_secs(5)));
+    let send = || relay.relay_in("kramers", "t3", &id, false, 1, "hi").unwrap();
+    let bypass = r#"{"hookEventName":"PreToolUse","permission_mode":"bypassPermissions"}"#;
+
+    assert!(send().is_ok(), "a session that asks takes the message");
+    report(&rep, &id, "agy:PreToolUse", bypass);
+    report(&rep, &id, "codex:PreToolUse", bypass);
+    assert!(send().is_ok(), "a program's permission_mode is not the session's mode");
+
+    report(&rep, &id, "PreToolUse", bypass);
+    assert!(send().unwrap_err().contains("without permission questions"), "Claude's own report is read as before");
+    report(&rep, &id, "agy:PreToolUse", r#"{"hookEventName":"PreToolUse","permission_mode":"default"}"#);
+    assert!(send().is_ok(), "a session with no Claude forgets a mode a hook set");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn osc(state: &str) -> String {
+    format!("state={state}")
+}
+
+#[test]
+fn an_osc_7501_record_of_opencode_in_a_local_tab_is_stored_logged_and_cleared() {
+    let dir = tmp("osc");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let unix = format!(
+        "echo ready; read a; printf '\\033]7501;{w}:app=opencode\\007'; read b; \
+         printf '\\033]7501;{b}:kind=permission:app=opencode\\007'; read c; printf '\\033]7501;{c}:app=opencode\\007'; \
+         read d; printf '\\033]7501;{w}:app=brew\\007\\033]7501;{d}\\007'; echo ended; sleep 60",
+        w = osc("working"),
+        b = osc("blocked"),
+        c = osc("clear"),
+        d = osc("done"),
+    );
+    let windows = format!(
+        "'ready'; $null = [Console]::ReadLine(); $e = [char]27; $b = [char]7; \
+         [Console]::Write(\"$e]7501;{w}:app=opencode$b\"); $null = [Console]::ReadLine(); \
+         [Console]::Write(\"$e]7501;{b}:kind=permission:app=opencode$b\"); $null = [Console]::ReadLine(); \
+         [Console]::Write(\"$e]7501;{c}:app=opencode$b\"); $null = [Console]::ReadLine(); \
+         [Console]::Write(\"$e]7501;{w}:app=brew$b$e]7501;{d}$b\"); 'ended'; Start-Sleep 60",
+        w = osc("working"),
+        b = osc("blocked"),
+        c = osc("clear"),
+        d = osc("done"),
+    );
+    let mut sp = spec(os(&unix, &windows));
+    sp.program_status = true;
+    let id = gui.create(sp).unwrap();
+    let s = gui.attach(&id, None).unwrap();
+    wait_text(&s, "ready");
+    let go = || {
+        s.handle.paste(Origin::Human, "go");
+        s.handle.key(Origin::Human, haetty_core::KeyInput::parse("Enter").unwrap());
+    };
+    let osc_mark = |state| Some((ProgramKind::OpenCode, state, ProgramSource::Osc));
+    go();
+    until_mark(&gui, &id, osc_mark(ProgramState::Working));
+    go();
+    until_mark(&gui, &id, osc_mark(ProgramState::Asking));
+    haetty_testkit::wait_until("the client's copy", Duration::from_secs(20), || {
+        s.handle.program_mark().map(|m| m.state) == Some(ProgramState::Asking)
+    });
+    go();
+    until_mark(&gui, &id, None);
+    haetty_testkit::wait_until("the client's copy to clear", Duration::from_secs(20), || {
+        s.handle.program_mark().is_none()
+    });
+    go();
+    wait_text(&s, "ended");
+    assert_eq!(mark_of(&gui, &id), None, "another app, and a record with no app, store nothing");
+
+    let lines = program_lines(&dir);
+    let states: Vec<&str> =
+        lines.iter().filter_map(|l| l.split('\t').skip(3).find_map(|f| f.strip_prefix("state="))).collect();
+    assert_eq!(states, ["working", "asks", "clear"], "{lines:?}");
+    assert!(lines.iter().all(|l| l.contains("program=opencode") && l.contains("source=osc")), "{lines:?}");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+fn wait_text(s: &haetty_proto::RemoteSession, text: &str) {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Ok(haetty_core::SessionEvent::Wakeup) = s.events.recv_timeout(Duration::from_millis(100)) {
+            let snap = s.handle.snapshot().unwrap();
+            if (0..snap.rows).any(|y| snap.row_text(y).trim() == text) {
+                return;
+            }
+        }
+        assert!(Instant::now() < end, "timed out waiting for {text}");
+    }
+}
+
+#[test]
+fn the_mark_goes_when_the_program_exits() {
+    let dir = tmp("exit");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let unix = "printf '\\033]7501;state=working:app=opencode\\007'; sleep 4";
+    let windows = "$e = [char]27; [Console]::Write(\"$e]7501;state=working:app=opencode$([char]7)\"); Start-Sleep 4";
+    let mut sp = spec(os(unix, windows));
+    sp.program_status = true;
+    let id = gui.create(sp).unwrap();
+    until_mark(&gui, &id, Some((ProgramKind::OpenCode, ProgramState::Working, ProgramSource::Osc)));
+    haetty_testkit::wait_until("the program to end", Duration::from_secs(30), || {
+        matches!(info(&gui, &id).state, SessionState::Exited { .. })
+    });
+    assert_eq!(mark_of(&gui, &id), None, "an exited tab has no state");
+    assert!(program_lines(&dir).last().is_some_and(|l| l.contains("state=clear")));
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
+    let dir = tmp("claude-tab");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let fake = dir.join("bin/claude");
+    std::fs::create_dir_all(fake.parent().unwrap()).unwrap();
+    haetty_testkit::executable_script(
+        &fake,
+        "#!/bin/sh\nprintf '\\033]7501;state=working:app=opencode\\007'\nexec sleep 60\n",
+    );
+    let mut sp = spec("");
+    sp.program = fake.to_string_lossy().into_owned();
+    sp.args = vec![];
+    sp.claude_integration = true;
+    sp.program_status = true;
+    let id = gui.create(sp).unwrap();
+    let s = gui.attach(&id, None).unwrap();
+    let end = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < end {
+        let _ = s.events.recv_timeout(Duration::from_millis(100));
+    }
+    assert_eq!(mark_of(&gui, &id), None);
+    assert!(program_lines(&dir).is_empty());
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.13.0 from G5 on (protocol 34), on `main`, not released: the Git screen's G4 and G5
+## 0.13.0 from G5 on (protocol 34, 35 with the programs), on `main`, not released: the Git screen's G4 and G5
 
 Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the protocol, so the next version on `main`
 is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
@@ -31,6 +31,25 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   version line as the machine's header (**update haetty on that machine** to 0.13, protocol 34).
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
+
+**New: the state of agy, OpenCode and Codex tabs** (the person 2026-12-27; protocol 35; setting `programs`, default `off`).
+- With `programs = on`, a tab running one of these programs shows its state (`working`, `waits`, `asks`, `done`,
+  `error`): the short name (`agy`, `oc`, `cx`) dim before the tab's name in the tab bar, the `●` and `?` marks on the
+  tabs not in front, a lead line in the sidebar (`codex · asks · hooks`), a row in `haetty fleet`, its JSON (`program`)
+  and the MCP `fleet` tool (asking rows are in "Waiting for you"), and `haetty wait event SESSION --stop|--permission`.
+  New tabs answer OSC 7501's probe when it is on.
+- agy: `haetty program-hook agy` is the command for agy's hooks (SessionStart, PreInvocation, PostInvocation,
+  PreToolUse, PostToolUse, Stop), which you add to `~/.gemini/config/hooks.json` yourself (README, "Other agent
+  programs"); haetty never writes it. agy has no hook for a permission question, so an agy tab never asks. `haetty
+  program-hook PROGRAM [EVENT]` takes `agy` and `codex`, prints nothing, always exits 0 and does nothing unless
+  `programs = on`. OpenCode's OSC 7501 records (`app=opencode`) are stored for tabs that are not Claude Code tabs.
+- The daemon keeps the state in `SessionInfo.program_mark` and `ScreenView.program_mark` (kept in the list for a
+  window that attaches later) and sends `DaemonMsg::Program`; each change is a `program` line in the event log. It
+  never touches Claude Code's state, its attention, its input hold or the delivery of messages (a program's
+  `permission_mode` is not the tab's). Nothing is answered, sent or relayed to another program, and no login, token or
+  password is read.
+- Not in this step: Codex's and OpenCode's event tables (the daemon keeps their state unchanged until they are
+  filled), and notifications for these tabs (the taskbar flash and `notify-send` stay for Claude Code tabs).
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 

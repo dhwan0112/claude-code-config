@@ -39,6 +39,7 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
   - A thread reaps the daemon when it ends.
 - `Spawned` is a started bridge command and the tail (last 4096 bytes) of its standard error. `Spawned::over` takes a command somebody else started (Windows: the PTY layer, on a console of its own, where ssh asks its questions). `Spawned::why` gives a failed `Hello` in the remote's words: its refusal, or, when the command ended before answering, its last standard-error line (ssh's own message).
 - `version_refusal` is what the bridge answers a `Hello` of another protocol version with (design/14 §14.8).
+- Programs (protocol 35): the attached session's mirror keeps the last `ProgramMark` (`DaemonMsg::Program` sets it and wakes the client); `RemoteHandle::program_mark()` reads it and `seed_program_mark(mark)` sets it from a `SessionInfo` when a window reattaches (the daemon sends no `Program` on `Attach`; the list carries it).
 
 ### `crates/haetty-proto/src/observer.rs`
 

@@ -57,6 +57,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - Docked diff (stage DF2): with `diff-dock = auto` the diff key docks the view when `dock_width(window, sidebar, diff-split-cols)` fits: at least `DOCK_MIN_PROGRAM` (80) program columns and `diff-split-cols` panel columns; the panel takes half of what the sidebar leaves, kept between those. `dock_cols` is its width while a docked diff is open (0 otherwise, also when the window got too narrow: then the view draws as the overlay); `side_cols` = sidebar + dock is what the one-pane grid (`grid_for_tab`), the pointer's program area and link hover subtract; while split `dock_cols` is 0 and the diff key opens the overlay over the focused pane. `drop_diff` closes any diff and relayouts only if a dock was open (the diff key, a tab switch, the settings panel). Unfocused, keys, IME text and clicks go to the program; the wheel over the panel scrolls it. `focus_diff` (Ctrl+Shift+G) gives it the keyboard; `diff_keys` reads `dock_keys(focus, asking, attention)` before every key (protected area: only a read) and drops the focus when Claude Code asks; `attention_changed` drops it the moment a question arrives on the active tab; Esc in a focused dock gives the keyboard back without closing. Editor proposals wait while a dock is open. Live (stage DF3): `dock_tick` refreshes a docked panel when the tab's `patch_gen` or file count changed and every 3 s (`DOCK_EVERY`); last edit and this turn are read again only on a change, the git views are asked without waiting (`ask_tab`, answered in `dock_answer`) and replace the view only when its content changed, keeping the shown file and the scroll. Nothing is asked while no panel is docked.
 - `UiState`: the sidebar's window state in the `ui` file of the state directory, `key = value` (stage PH). The status panel's old keys `status-panel` and `status-panel-width` are not read; the sidebar shows by default.
 - Observe-only readers (DESIGN.md §6.1): the daemon keeps the `observable` flag; the window keeps a copy for the tab bar. `observe-new-tabs` makes new tabs observable.
+- Programs (stage programs): with `programs = on` (`Win.programs`) `Tab.program_mark` is the daemon's `ProgramMark` of a tab, read from the attached session in `refresh` (`DaemonMsg::Program`) and seeded from the session list when a window reattaches. `Tab::mark()` returns the mark's attention (Asking is `?`, Waiting, Done and Error are `●`, Working none) for a tab with no Claude state and no exit; `program_label()` is the short name (`agy`, `oc`, `cx`) the tab bar draws, `program_lead()` the sidebar line (`codex · asks · hooks`). New local tabs get `CreateSpec.program_status` when `programs` or `program-status` is on. `asking()` and the input hold never read the program mark (`an_osc_7501_record_is_a_mark_only` greps for it); notifications (`attention_changed`) stay Claude-only.
 
 ### `crates/haetty-gui/src/app_conn.rs`
 
@@ -228,6 +229,7 @@ The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows 
 - A left press on the sidebar is the sidebar's (a fold, an agent's record, a worker's tab, a file's diff) and never reaches the program.
 - Workers rows come from the orchestrator's tasks. For other machines the state comes from that daemon's sessions as last read; an unreachable host keeps it, marked. Ids and state words are logged when a task's state changes, never titles.
 - "All agents" (stage PH, H3): every tab's agents in one palette list, tabs waiting for the person first (longest-waiting at the top), then the others in tab order; Enter goes to the line's tab.
+- `program`: a tab with a program mark passes its lead line and attention to the sidebar model.
 
 ### `crates/haetty-gui/src/bridges.rs`
 
@@ -326,6 +328,7 @@ Tests check:
 - `CCTERM_*` is not read (since K3b): `CCTERM_CONFIG_DIR` does not move the config file, `HAETTY_CONFIG_DIR` does.
 - Themes: a file in `<config>/themes` by name (its bad line reported), by relative path, unknown falls back with a message; colour lines before `theme =` still override.
 - A window started inside tmux does not give its tabs that terminal's variables (R2's candidate check: an SSH tab got `tmux-256color`).
+- `programs` (`off`/`on`, default `off`, group Claude, next start, panel and CLI): tabs running agy, OpenCode or Codex show their state. `programs_on()` reads the config file (for `haetty program-hook`). The README's setting table is generated from `SETTINGS` (`HAETTY_UPDATE_README=1 cargo test -p haetty-gui config_table`).
 
 ### `crates/haetty-gui/src/config_edit.rs`
 
@@ -689,6 +692,7 @@ haetty daemon
 haetty status [--json | --screen ID]
 haetty install-desktop
 haetty hook EVENT        (run by Claude Code)
+haetty program-hook PROGRAM [EVENT]   (run by agy or Codex, when `programs = on`)
 haetty statusline        (run by Claude Code)
 ```
 
@@ -707,6 +711,7 @@ haetty statusline        (run by Claude Code)
 - Windows AppUserModelID is `io.github.dhwan0112.haetty` (a dev instance `....haetty.dev`), so the taskbar groups haetty windows and keeps a pinned icon whatever path the executable runs from. Set before any window exists.
 
 Tests check: argument parsing of `wait`, `run`, `log`, `--version`; reserved subcommand names are errors as the first word, also after options and with arguments, but a program again after `--`; near misses (`claude`, `statusx`, `Status`, `gui2`, `./run`) stay programs; errors are not mistaken for usage or version output (those exit 0).
+- `haetty program-hook PROGRAM [EVENT]` (stage programs; `HOOK_PROGRAMS` is `agy` and `codex`): run by those programs' hooks. Another program, or `programs` not `on` in the config file, exits 0 without connecting; otherwise it calls `haetty_cc::report::main(Kind::Hook("PROGRAM:EVENT"))`, the observe-only reporter of `haetty hook` (no output, exit 0, the 1 s deadline, `HAETTY_SESSION_ID` required). An EVENT that is not a plain word (letters, digits, `.`, `_`, `-`, at most 64) is sent empty, so the daemon reads the name from the JSON (`hook_event_name` / `hookEventName`). It is in `SUBCOMMANDS`, `IMPLEMENTED` and `help.rs`; `tests/program_hook.rs` runs it.
 
 ### `crates/haetty-gui/src/mcp.rs`
 
@@ -811,6 +816,7 @@ The Fleet overlay's model (stage FL, DESIGN.md §2.1, design/16 §16.3). Pure: n
 - `plan(now_ms, up)` / `done` / `next_ms`: the asking schedule. `EVERY_MS` 2000, `GIVE_UP_MS` 5000. A host with a question out is asked nothing more; the order is tasks, sessions, then one process count for each running row. A host not in `up` has its queue dropped. A test-only counter (`ASKED`) counts the questions planned.
 - `Row::id` is `task:ID` for a task row, else the session id, so a selection survives a task getting its session. `set_machines` drops process counts of rows that ended, are gone or sit on a machine that is not live.
 - `json`, `file_text`, `from_file` (`HEARTBEAT_MS` 30000, `FRESH_MS` 75000): `{"hosts":[{"name","host","state","as_of","protocol","workers":[{"session","task","title","state","why","cwd"}],"more"}],"waiting":[{"host","session","task","title","state"}]}`; the file form is one machine with its `as_of` in ms.
+- Programs (stage programs): a running session with a program mark and no Claude state is a row like a Claude session (`is_claude` includes it): Asking is `Asks`, Working `Running`, Waiting `NoReport` ("idle"), Done `Verified` ("done"), Error `Blocked` (`program_state`); a Claude state wins over a mark. `Row.program` is the program's name (`codex`); `row_json` adds `"program":"codex"` only then (a Claude row's JSON is unchanged), the host file keeps it, and the text and `plain` views add ` · codex` after the title. "Waiting for you" includes the asking program rows (it lists `Asks` and `NeedsReview`). `app_fleet.rs`, `fleetcli.rs` and the MCP `fleet` tool take the rows from `fleetview::rows` and need no change of their own.
 
 ### `crates/haetty-gui/src/panes.rs`
 
@@ -887,6 +893,7 @@ HAETTY_LOOK_DIR=docs/look cargo test -p haetty-gui update_lessons_dumps -- --ign
 - Sample builders: `hosts_ts_sample` (a machine in both sources, one from the config, one offline device), `connections_sample` (servers in three scopes, counts, two hook events), `sessions_sample`, `sessions_hosts_sample` (stage R4, design/14 §14.7: a host with an open link and one whose last list is shown `as of` its time), and the tab builders `remote_tab_parts`, `remote_tab_marked`, `remote_sidebar_parts` (stage R3), `ssh_tab_parts`, `ssh_status_parts`.
 - The PNG writer `png_wh` makes uncompressed RGBA PNGs (stored deflate blocks) for people to look at, so size does not matter.
 - Stage G5: the scenes `git-remote` (a host header, three repositories of it, one a worktree, their states and the selected one's log) and `git-remote-down` (the same host with the link lost: dimmed rows, `as of`, the header's line), both from `gitscreen::tests` and in the Git screen's wide size, greys only. The existing Git scenes are unchanged.
+- `update_programs_dumps` (`#[ignore]`; `HAETTY_LOOK_DIR=dir cargo test -p haetty-gui update_programs_dumps -- --ignored`): `programs-working|waits|asks|done|error-<theme>.png` (a tab bar with a shell tab and an agy, an OpenCode and a Codex tab in that state, the sidebar's lead line) and `programs-all-<theme>.png` for the three built-in themes, from made-up data. No `.ccrf`, no scene, nothing under `tests/reference/`.
 
 ### `crates/haetty-gui/src/relay.rs`
 
@@ -1041,6 +1048,7 @@ The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the r
 - Model fields: `root` is the folder as given (file paths under it are shown relative to it); `unintegrated` means `claude` runs in the tab without haetty's integration (stage PH, H1); `proxy_missing` (Windows, stage PW, W4): the daemon's proxy folder (`<run dir>\bin`, `haetty_daemon::Config::default_for_user`) has no `claude.exe`, so shell tabs have no `claude` proxy (`proxy_missing_in`; judged by what the daemon made, not by the window's own folder: a window started from a build's `deps` copy has no `haetty-headless.exe` beside it while the daemon's has; `ProxySeen` keeps only "found", so a folder the daemon makes after the window's first draw is seen, and once found the window does not look again); shown only while the tab has no `claude` (`proxy_warning`); `host`, `bridged`, `status_only` (stages P6, R2, T1·P-R1) describe SSH and bridged tabs, the last meaning marks come from OSC 7501; `selected` is the keyboard selection, an index into the returned hits, drawn as `›` before the row.
 - The footer takes the last rows when the height allows; its last part keeps its room and earlier parts are cut on the left. In the Agents section a detail is cut from the left, so a file name's end stays; the tool's name stays.
 - `short_model`: `claude-haiku-5-5` becomes `haiku`. `inbox` is the inbox line of a Claude Code tab (stage PT). `git_line` shows a shell tab's git changes only inside a repository.
+- `Model.program` (`(text, attention)`): a program tab's lead line under the folder, branch and git lines of a shell tab; the accent colour only when it asks (idle and done are dim, working normal).
 
 ### `crates/haetty-gui/src/syntax.rs`
 
@@ -1188,6 +1196,7 @@ Everything haetty draws itself, as cells (DESIGN.md §1.3, §2): the tab bar, th
 - `link_row`: the target over a whole row, dim, shown before it can be opened (Ctrl+click) since text and target may differ. `note` (why a click did not open it) follows the target, which keeps its width or half the row when longer.
 - `hint`: one short hint over the bottom row, right-aligned, dim (§2.2: no pop-ups).
 - `Compose`: `top` chrome rows (tab bar) above the tab's screen, then overlays. The cursor moves with the screen; while the palette is open it sits in the query line. `diff` hides the cursor. Cells that are the program's come from the screen; every other cell is haetty's and gets `CellFlags::HAETTY_UI`, including cells the palette and hints changed. Over a program's cell a button keeps the background.
+- `TabView.program` (the short name of a program tab): drawn dim before the tab's name, only when the tab has room (6 more columns than its label); every other `TabView` has `None`, so no existing frame changes.
 
 ### `crates/haetty-gui/src/updatecli.rs`
 
@@ -1242,6 +1251,7 @@ haetty wait worker ID|any [--until STATES]
 - File, process and screen waits look again every 200 ms (`POLL`). Event waits are streamed by the daemon as events are written, so they never read the event log again; `watch_events` uses cursor `u64::MAX` so nothing written before now is sent.
 - `Cond::parse`: the command line has no `--timeout` in it (the caller takes it out).
 - `FileText`: reads the file piece by piece as it grows; keeps the last `text` bytes as `tail` because a match may start there; a file replaced or truncated is read again from the start; `complete_len` holds back bytes of a UTF-8 character the writer has not finished.
+- Program sessions (stage programs): `event SESSION --stop|--permission` accepts a session with no Claude state but a `ScreenView.program_mark`. `--permission` is met at once when it asks now, else by the next `program` log event with `state=asks`; `--stop` by the next `waits`, `done` or `error` after a `working` (a `working` event, or the state when the wait started). `program_hit` is that rule, `wait_events` takes its `working` flag; a Claude session passes `None` and is judged by `event_hit` as before. A session with neither is refused with exit 1.
 
 ### `crates/haetty-gui/tests/bridge.rs`
 
@@ -1367,6 +1377,14 @@ The permission question reaches the daemon before Claude Code can show its dialo
 ### `crates/haetty-gui/tests/procs.rs`
 
 Linux only. The processes of a session (stage TM, design/16 §16.5) against a real daemon: the tree and the marker find a child that left the tree; Observe gets only observable sessions and no command line; `EndProcess` is the person's alone, checked again by the daemon, SIGTERM first and SIGKILL on a second request.
+
+### `crates/haetty-gui/tests/program_hook.rs`
+
+`haetty program-hook` as a process, with the config file in a test folder (`HAETTY_CONFIG_DIR`), an isolated home and, where needed, a real daemon.
+
+- It prints nothing and exits 0 with no session id, an unknown session, no or one argument, an unknown program (`gemini`, `claude`), a payload that is not JSON or empty, an event that is not a word, `programs` off and absent, and with no daemon.
+- With `programs = on` a report of `agy` reaches the session list as its mark (and one with an empty event, the name read from the JSON); `gemini`, `opencode` and a call with no tab change nothing; with `programs = off` the daemon is told nothing.
+- `haetty program-hook --help` prints its usage.
 
 ### `crates/haetty-gui/tests/proxy.rs`
 

@@ -41,6 +41,7 @@ haetty screen [--json] SESSION                       (observable tabs only)
 haetty install-desktop
 haetty completions bash|zsh|fish|powershell
 haetty hook EVENT        (run by Claude Code)
+haetty program-hook PROGRAM [EVENT]   (run by agy or Codex, when `programs = on`)
 haetty statusline        (run by Claude Code)
 ```
 
@@ -48,7 +49,7 @@ haetty statusline        (run by Claude Code)
   `powershell.exe -NoLogo`, else `%COMSPEC%`, else `cmd.exe`; `new-tab-program` changes it); `haetty claude` runs a program directly. `haetty gui ...`
   is the same as `haetty ...`.
 - Subcommands must be the first word. The names `gui`, `daemon`, `status`,
-  `events`, `screen`, `install-desktop`, `completions`, `hook`, `statusline` are subcommands, and `run` and
+  `events`, `screen`, `install-desktop`, `completions`, `hook`, `program-hook`, `statusline` are subcommands, and `run` and
   `headless` are reserved (they end with "not implemented yet", exit code 2).
   To run a program with one of these names, put it after `--`:
   `haetty -- status`.
@@ -405,6 +406,7 @@ keybind = ctrl+shift+n=new_tab
 | `shell-integration` | `auto` / `off` — a zsh or bash shell tab started without arguments keeps haetty's `claude` first on `PATH` after your own startup files ran ([Claude Code integration](#claude-code-integration)); `off`, or `claude-integration = false`, leaves the shell alone | `auto` |
 | `ide-integration` | `true` / `false` — haetty acts as Claude Code's editor in new Claude Code tabs: an Edit or Write it asks about also shows in the diff overlay, answered with `a` (accept) or `d` (reject). Unofficial protocol, may break with any Claude Code release ([Claude Code integration](#claude-code-integration)); needs `claude-integration` | `false` |
 | `program-status` | `on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers | `off` |
+| `programs` | `on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read | `off` |
 | `worker-command` | the orchestrator's worker: a program and its arguments, space-separated; quote a word with spaces (DESIGN.md §8.1), never the whole value: `worker-command = claude --model opus`, `worker-command = "/opt/my tools/claude" --model opus`; `"claude --model opus"` is one program name, and starting a worker then says so in one line | `claude` |
 | `merge-gate` | the check `haetty merge TASK` runs in the task's worktree after the rebase and before the fast-forward: a program and its arguments, space-separated and quoted like `worker-command` (no shell: no `&&`, pipes or `$VARIABLES`; for those name a script), e.g. `merge-gate = cargo test --workspace`. Its exit status decides: 0 goes on to the fast-forward, any other leaves the base branch where it was and the task's branch rebased. Empty runs no gate (file only) | no gate |
 | `ssh-host.NAME.dir` | the folder a connection to the SSH host NAME (as the Hosts screen names it) opens in (file only, one line per host) | the remote login folder |
@@ -817,6 +819,69 @@ names the tab and says that Claude Code is waiting or asks something; never
 session content. `notifications = false` turns off the `notify-send`
 notification; the taskbar/urgency hint stays.
 
+### Other agent programs (agy, OpenCode, Codex)
+
+haetty can show what a tab running **agy** (Google's Antigravity CLI), **OpenCode** or **Codex** is doing, the way it
+shows a Claude Code tab's turn: the tab bar gets the program's short name (`agy`, `oc`, `cx`) before the tab's name and
+the usual `●` (waits for you: idle, done or error) or `?` (asks you) mark on the tabs that are not in front; the
+sidebar's top has one line such as `codex · asks · hooks` (program, state, where it was read from); `haetty fleet`, its
+screen and the MCP `fleet` tool list the tab like a Claude Code session (asks = asks you, working = working, waits =
+idle, done = done, error = blocked, with `program` in the JSON); and `haetty wait event SESSION --stop` or
+`--permission` work for it. The states are `working`, `waits`, `asks`, `done` and `error`.
+
+It is **off** by default. Turn it on with `programs = on` in the config file (or the settings panel; it applies to
+tabs opened after the next start). haetty only reads: it never answers a permission question of another program, never
+sends a key, a paste or a prompt to it, never relays a model, and never reads or moves a login, token or password. The
+lines in the programs' own config files are yours to add by hand; haetty never writes or injects them. A tab that runs
+Claude Code keeps Claude Code's own state, and the input hold (the held keys while Claude Code asks) is Claude Code's
+alone: a program's state never holds, sends or answers anything. Notifications (the taskbar flash, `notify-send`) are
+still for Claude Code tabs only.
+
+#### agy
+
+agy has hooks, and `haetty program-hook agy` is the command they run (it is the same observe-only reporter as
+`haetty hook`: it reads the hook's JSON on standard input, prints nothing, always exits 0, and does nothing unless
+`programs = on` and the command runs inside a haetty tab). Add this to **`~/.gemini/config/hooks.json`** (your global
+file; or `<project>/.agents/hooks.json` for one project), merging it with what the file already has:
+
+```json
+{
+  "haetty": {
+    "SessionStart": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PreInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PostInvocation": [{ "type": "command", "command": "haetty program-hook agy" }],
+    "PreToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "PostToolUse": [{ "matcher": "*", "hooks": [{ "type": "command", "command": "haetty program-hook agy" }] }],
+    "Stop": [{ "type": "command", "command": "haetty program-hook agy" }]
+  }
+}
+```
+
+agy lists the hooks it loaded with `/hooks`. The command is found through `PATH`: on Windows agy runs it with
+`cmd.exe`, so `haetty.exe` must be on `PATH` or the command must carry its absolute path (a path with spaces in double
+quotes, the quotes written `\"` inside the JSON string). Without a `HAETTY_SESSION_ID` (agy started outside a haetty
+tab) the command does nothing. That agy's hook commands inherit the tab's environment is what agy's documentation
+suggests but does not state; it is not confirmed with a real agy yet.
+
+What shows: `SessionStart` is `waits`; `PreInvocation`, `PreToolUse`, `PostToolUse` and `PostInvocation` are `working`;
+`Stop` is `error` when it carries a non-empty `error`, `done` when `fullyIdle` is true, and `working` otherwise (agy
+continues by itself: `continuationActive`). **agy has no asking state here:** it has no hook for a permission question
+(its status line knows one, but the status line also carries your account's email and quota, so haetty does not use
+it), so an agy tab never shows `?`, and `haetty wait event SESSION --permission` never ends on one. agy has no hook for
+its end: the state goes when the tab's program exits.
+
+What is never read: agy's transcript, conversations, settings and login files under `~/.gemini`, its status line, the
+prompt and the tool arguments in the hook's JSON (only the event's name and the `error` and `fullyIdle` fields are
+looked at, and nothing is stored but the state, its time and where it came from).
+
+#### Codex: see below
+
+Not written yet.
+
+#### OpenCode: see below
+
+Not written yet.
+
 ### Orchestrator: tasks and workers
 
 A *task* is one piece of work you hand to one Claude Code *worker*. haetty
@@ -1052,11 +1117,11 @@ the log. Delete the `runs/` folder when you no longer need the logs.
 `haetty wait` waits for one thing and prints one line: `pid PID` (a process ends); `file PATH --contains TEXT` (the file
 has the text, counting from its start); `file PATH --changed` (the file appears, or its size or time changes);
 `screen SESSION --contains TEXT`; `event SESSION --stop` or `--permission` (an observable tab's turn ends, or it waits
-for a permission answer); and `worker ID|any [--until STATE,...]` (an orchestrator worker's state changes; above). It exits 0 when the condition holds, 124 when `--timeout` (600 seconds by default) passes first,
+for a permission answer; for a tab of agy, OpenCode or Codex with `programs = on`, its state reaches `waits`, `done` or `error` after it was `working`, or `asks`); and `worker ID|any [--until STATE,...]` (an orchestrator worker's state changes; above). It exits 0 when the condition holds, 124 when `--timeout` (600 seconds by default) passes first,
 and 3 when the tab is not observable: the same rule as `haetty screen` and `haetty events`. Waiting never answers a
 permission prompt.
 
-An event wait counts only what comes after it starts, so start it before the prompt is sent (`--permission` counts at once when the tab is asking now). `--stop` also counts a turn that ended with an error (`StopFailure`). A tab without Claude Code's integration is refused with exit 1, and a session that exits or is closed ends the wait with exit 1.
+An event wait counts only what comes after it starts, so start it before the prompt is sent (`--permission` counts at once when the tab is asking now). `--stop` also counts a turn that ended with an error (`StopFailure`). A tab with neither Claude Code's integration nor a program state is refused with exit 1; a program tab's `--permission` counts at once when it is asking now, and its `--stop` counts the next `waits`, `done` or `error` after a `working`. A session that exits or is closed ends the wait with exit 1.
 
 ### Observing a tab (read-only)
 

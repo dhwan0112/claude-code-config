@@ -105,6 +105,7 @@ pub struct Config {
     pub shell_integration: bool,
     pub ide_integration: bool,
     pub program_status: bool,
+    pub programs: bool,
     pub copy_on_select: CopyOnSelect,
     pub selection_clear_on_typing: bool,
     pub selection_esc: SelectionEsc,
@@ -174,6 +175,7 @@ impl Default for Config {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,
@@ -806,6 +808,18 @@ pub const SETTINGS: &[Setting] = &[
         default_note: None,
         doc: "`on` / `off` — new tabs answer the Program Status Protocol (OSC 7501) that Claude Code 2.1.295 and later asks about; an SSH tab to a host without haetty's daemon then gets its `●` and `?` marks from the program's own reports. Observation only: nothing is answered, held or run because of them. Claude Code leaves its status glyph out of the title when the terminal answers",
         line: "SSH tabs get their marks from the program's OSC 7501 reports (observation only).",
+        group: Group::Claude,
+        when: When::NextStart,
+        panel: true,
+        cli: true,
+    },
+    Setting {
+        key: "programs",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`on` / `off` — tabs running agy, OpenCode or Codex show their state (working, waits, asks, done, error) in the tab bar, the sidebar, Fleet and `haetty wait event`. agy and Codex report it through `haetty program-hook PROGRAM`, a hook line you add to the program's own config by hand ([Other agent programs](#other-agent-programs-agy-opencode-codex)); OpenCode reports it through OSC 7501 (`app=opencode`), which new tabs answer when this is on. Observation only: nothing is answered, sent, held or run because of a state, and no program's login, token or password is read",
+        line: "Tabs running agy, OpenCode or Codex show their state (observation only).",
         group: Group::Claude,
         when: When::NextStart,
         panel: true,
@@ -1604,6 +1618,7 @@ impl Config {
             "shell-integration" => self.shell_integration = text() == "auto",
             "ide-integration" => self.ide_integration = flag(),
             "program-status" => self.program_status = text() == "on",
+            "programs" => self.programs = text() == "on",
             "copy-on-select" => {
                 self.copy_on_select = match text().as_str() {
                     "false" => CopyOnSelect::Off,
@@ -1779,6 +1794,7 @@ impl Config {
             "shell-integration" => (if self.shell_integration { "auto" } else { "off" }).into(),
             "ide-integration" => b(self.ide_integration),
             "program-status" => (if self.program_status { "on" } else { "off" }).into(),
+            "programs" => (if self.programs { "on" } else { "off" }).into(),
             "copy-on-select" => match self.copy_on_select {
                 CopyOnSelect::Off => "false",
                 CopyOnSelect::Primary => "true",
@@ -2013,6 +2029,10 @@ pub fn file_path() -> std::path::PathBuf {
 
 pub fn file_mtime() -> Option<std::time::SystemTime> {
     std::fs::metadata(file_path()).and_then(|m| m.modified()).ok()
+}
+
+pub fn programs_on() -> bool {
+    reread(&[]).0.programs
 }
 
 pub fn reread(settings: &[(String, String)]) -> (Config, Vec<String>) {
@@ -2433,6 +2453,7 @@ mod tests {
             shell_integration: true,
             ide_integration: false,
             program_status: false,
+            programs: false,
             copy_on_select: CopyOnSelect::Primary,
             selection_clear_on_typing: true,
             selection_esc: SelectionEsc::Clear,

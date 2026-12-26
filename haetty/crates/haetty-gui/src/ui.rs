@@ -188,6 +188,7 @@ pub struct TabView<'a> {
     pub mail: bool,
     pub console_host: bool,
     pub host: Option<String>,
+    pub program: Option<&'static str>,
 }
 
 pub fn tab_share(cols: usize, n: usize) -> usize {
@@ -241,7 +242,14 @@ fn tab_bar_in(tabs: &[TabView], active: usize, cols: usize, g: Greys, focused: b
             cx = put(&mut row[..end], cx, m, color, bg, true);
         }
         let hint = if t.clear && end.saturating_sub(cx) >= 10 { " /clear" } else { "" };
-        let room = end.saturating_sub(cx + 1 + hint.len());
+        let mut room = end.saturating_sub(cx + 1 + hint.len());
+        if let Some(lead) = t.program.map(|p| format!("{p} ")) {
+            let width = lead.chars().count();
+            if room >= width + 6 {
+                cx = put(&mut row[..end], cx, &lead, g.dim, bg, false);
+                room -= width;
+            }
+        }
         let host = t.host.as_deref().map(|h| format!(" {h}")).unwrap_or_default();
         let hw = host.chars().count().min(room.saturating_sub(4));
         cx = put(&mut row[..end], cx, &fit(t.name, room - hw), fg, bg, bold);
@@ -1182,6 +1190,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "two",
@@ -1192,6 +1201,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1214,6 +1224,7 @@ mod tests {
             mail: false,
             console_host: false,
             host: Some(crate::tsway::host_mark("pauli", ts)),
+            program: None,
         };
         let text = |row: &[Cell]| -> String {
             row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
@@ -1229,6 +1240,35 @@ mod tests {
     }
 
     #[test]
+    fn a_program_tab_has_its_dim_short_name_before_the_name_and_none_without() {
+        let g = Greys::from(FG, BG);
+        let tab = |program, attention| TabView {
+            name: "build",
+            exited: false,
+            attention,
+            observed: false,
+            clear: false,
+            mail: false,
+            console_host: false,
+            host: None,
+            program,
+        };
+        let text = |row: &[Cell]| -> String {
+            row.iter().map(|c| if c.text.is_empty() { " " } else { c.text.as_str() }).collect()
+        };
+        let plain = tab_bar(&[tab(None, Attention::None)], 0, 30, g);
+        assert!(text(&plain).starts_with(" 1 build"), "{:?}", text(&plain));
+        let row = tab_bar(&[tab(Some("cx"), Attention::None), tab(Some("oc"), Attention::Ask)], 1, 40, g);
+        let t = text(&row);
+        assert!(t.starts_with(" 1 cx build"), "{t:?}");
+        assert!(t.contains("2 ? oc build") || t.contains("oc build"), "{t:?}");
+        let at = t.find("cx").unwrap();
+        assert!(row.iter().skip(at).take(2).all(|c| c.fg == Some(g.dim)), "dim, not an accent colour");
+        let narrow = tab_bar(&[tab(Some("agy"), Attention::None)], 0, 8, g);
+        assert!(!text(&narrow).contains("agy"), "no room for the label: {:?}", text(&narrow));
+    }
+
+    #[test]
     fn a_tab_in_windows_own_console_host_has_one_dim_mark_and_other_tabs_none() {
         let g = Greys::from(FG, BG);
         let tab = |name, console_host| TabView {
@@ -1240,6 +1280,7 @@ mod tests {
             mail: false,
             console_host,
             host: None,
+            program: None,
         };
         let plain = tab_bar(&[tab("one", false), tab("two", false)], 0, 40, g);
         let marked = tab_bar(&[tab("one", false), tab("two", true)], 0, 40, g);
@@ -1268,6 +1309,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "two",
@@ -1278,6 +1320,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 40, g);
@@ -1451,6 +1494,7 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
         };
         let bar = tab_bar(&[tv("a"), tv("b")], 1, 4, g);
         let out = Compose {
@@ -1546,6 +1590,7 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
         };
         let tabs = [tv(label), tv("z")];
         if focused {
@@ -1750,6 +1795,7 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
         };
         let marked = text(&tab_bar(std::slice::from_ref(&tab), 0, 40, g));
         assert!(marked.contains("/clear"), "{marked}");
@@ -1769,6 +1815,7 @@ mod tests {
             mail: false,
             console_host: false,
             host: None,
+            program: None,
         };
         let row = tab_bar(&[tv("one"), tv("two"), tv("three")], 1, 60, g);
         assert!(row.iter().all(|c| c.bg == Some(g.bg)), "no band: the terminal's background everywhere");
@@ -1793,6 +1840,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "b",
@@ -1803,6 +1851,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "c",
@@ -1813,6 +1862,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
         ];
         let row = tab_bar(&tabs, 0, 60, g);
@@ -1835,6 +1885,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "b",
@@ -1845,6 +1896,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
             TabView {
                 name: "c",
@@ -1855,6 +1907,7 @@ mod tests {
                 mail: false,
                 console_host: false,
                 host: None,
+                program: None,
             },
         ];
         let mut seen = vec![];

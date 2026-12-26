@@ -84,6 +84,7 @@ impl Win {
         .collect();
         let tokens = self.token_line_of(tab);
         let host = tab.host_label();
+        let lead = tab.program_lead();
         let lessons = self.lessons_model();
         let procs = self.procs_line();
         let m = sidebar::Model {
@@ -108,6 +109,7 @@ impl Win {
             host: host.as_deref(),
             bridged: tab.remote.is_some(),
             status_only: tab.remote.is_none() && tab.program_status.is_some(),
+            program: lead.as_ref().map(|(t, a)| (t.as_str(), *a)),
             processes: procs.as_ref().map(|(c, a)| (c.as_str(), a.as_deref())),
         };
         let (mut rows, hits) = sidebar::draw(&m, w, h, g);
