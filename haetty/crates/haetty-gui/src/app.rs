@@ -566,8 +566,19 @@ impl App {
         };
         #[cfg(not(all(unix, not(target_os = "macos"))))]
         let buttons = titlebar::ButtonLayout::none();
-        let foot = crate::sysbar_place::reserved(self.opts.config.sysbar);
-        let requested_grid = GridSize::new(self.opts.cols, self.opts.rows + u16::from(integrated) + foot);
+        let ui_state = load_ui_state();
+        let panel_width = ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80);
+        let sysbar = app_sysbar::Sysbar::start(&self.opts.config, &self.proxy);
+        let asked = self.opts.rows + u16::from(integrated);
+        let docked = crate::sidebar::docked_cols(
+            self.opts.cols,
+            self.opts.config.sidebar_auto,
+            self.opts.config.sidebar_min_cols,
+            panel_width,
+            ui_state.shown,
+        );
+        let foot = sysbar.reserved(&self.opts.config, self.opts.cols, asked, docked);
+        let requested_grid = GridSize::new(self.opts.cols, asked + foot);
         let (w, h) = Layout { cell: painter.cell_metrics(), padding: pad0.min, balance: pad0.balance }
             .window_size(requested_grid.cols, requested_grid.rows);
         log::info!(
@@ -625,7 +636,6 @@ impl App {
             cmd.args.iter().map(|a| a.to_string_lossy().into_owned()).collect(),
         );
         let clipboard = Clipboard::new(&window);
-        let ui_state = load_ui_state();
         let mut win = Win {
             window,
             renderer,
@@ -709,7 +719,7 @@ impl App {
             notifications: self.opts.config.notifications,
             observe_new_tabs: self.opts.config.observe_new_tabs,
             sidebar_shown: ui_state.shown,
-            panel_width: ui_state.width.unwrap_or(self.opts.config.sidebar_width).clamp(24, 80),
+            panel_width,
             sidebar_overlay: false,
             folded: ui_state.folded,
             sidebar_hits: vec![],
@@ -757,7 +767,7 @@ impl App {
             gear_press: false,
             previewing: false,
             pending_relayout: None,
-            sysbar: app_sysbar::Sysbar::start(&self.opts.config, &self.proxy),
+            sysbar,
             updater: {
                 let proxy = self.proxy.clone();
                 crate::updater::Updater::start(

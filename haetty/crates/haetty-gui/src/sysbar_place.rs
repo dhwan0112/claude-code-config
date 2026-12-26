@@ -29,8 +29,10 @@ pub struct Place {
     at: At,
 }
 
-pub fn reserved(on: bool) -> u16 {
-    u16::from(on)
+pub fn reserved(ask: Ask, slots: &Slots) -> u16 {
+    let want = sysbar::rows_for(Form::One, slots, Room::row(ask.cols as usize)) as u16;
+    let body = |n: u16| place(Ask { rows: ask.rows.saturating_add(n), ..ask }, slots).body();
+    (0..=want).rev().find(|&n| body(n) == ask.rows).or_else(|| (0..=want).find(|&n| body(n) > ask.rows)).unwrap_or(0)
 }
 
 fn block_room(sidebar: u16) -> Room {
@@ -294,7 +296,6 @@ mod tests {
             }
         }
         assert_eq!(at(80, 1, true, Side::Right).foot(), 0, "a one-row window keeps its row for the session");
-        assert_eq!((reserved(true), reserved(false)), (1, 0));
     }
 
     #[test]
@@ -452,6 +453,52 @@ mod tests {
             let l = at(cols, rows, true, Side::Left);
             assert_eq!(r.body(), l.body(), "without the sidebar the side never changes a size");
         }
+    }
+
+    #[test]
+    fn the_start_reserves_what_the_placement_takes_so_the_first_session_keeps_its_rows() {
+        let mut input = kdh02(None, None, None);
+        for (key, name) in [("0000:09:00.0", "A770"), ("0000:0a:00.0", "4090"), ("0000:00:02.0", "620")] {
+            input.gpus.push(Card::new(key, name, None));
+        }
+        let six = Slots::freeze(&input);
+        for slots in [slots(), six] {
+            for side in SIDES {
+                for (cols, rows) in GRIDS.into_iter().chain([(40, 24), (160, 1), (160, 2), (80, 2)]) {
+                    for sidebar in [0, docked(cols)] {
+                        for on in [true, false] {
+                            let ask = Ask { cols, rows, on, side, sidebar };
+                            let k = reserved(ask, &slots);
+                            let p = place(Ask { rows: rows + k, ..ask }, &slots);
+                            assert_eq!(
+                                p.body(),
+                                rows,
+                                "{cols}x{rows} {side:?} {sidebar} {on}: the first session's rows"
+                            );
+                            assert_eq!(
+                                k,
+                                p.foot(),
+                                "{cols}x{rows} {side:?} {sidebar} {on}: the window adds the bar's rows"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        let ask = |cols, sidebar, on| Ask { cols, rows: 40, on, side: Side::Right, sidebar };
+        assert_eq!(reserved(ask(160, SIDEBAR, true), &slots()), 0, "(나): the block takes no row, the window none");
+        assert_eq!(reserved(ask(160, 0, true), &slots()), 1, "(가1): one row");
+        assert_eq!(reserved(ask(160, 0, false), &slots()), 0, "off: none");
+        assert_eq!(reserved(Ask { side: Side::Left, ..ask(160, SIDEBAR, true) }, &slots()), 1, "left: (가1)");
+        let six = Slots::freeze(&input);
+        assert_eq!(reserved(Ask { cols: 40, rows: 24, on: true, side: Side::Right, sidebar: 0 }, &six), 2);
+        let short = Ask { rows: 3, ..ask(160, SIDEBAR, true) };
+        let p = place(Ask { rows: 3 + reserved(short, &slots()), ..short }, &slots());
+        assert_eq!(
+            (p.block(), p.body()),
+            (Some((118, 2)), 4),
+            "3 rows: no exact fit, the session gets one more, never less"
+        );
     }
 
     #[test]

@@ -94,19 +94,20 @@ impl Sysbar {
     }
 }
 
+fn ask(cfg: &Config, cols: u16, rows: u16, sidebar: u16) -> Ask {
+    let plan = sysusage::plan(cfg);
+    Ask { cols, rows, on: plan.is_some(), side: plan.map_or(Side::Right, |p| side_of(p.position)), sidebar }
+}
+
+impl Sysbar {
+    pub(super) fn reserved(&self, cfg: &Config, cols: u16, rows: u16, sidebar: u16) -> u16 {
+        sysbar_place::reserved(ask(cfg, cols, rows, sidebar), &self.slots)
+    }
+}
+
 impl Win {
     pub(super) fn sysbar_place(&self) -> Place {
-        let plan = sysusage::plan(&self.cfg);
-        sysbar_place::place(
-            Ask {
-                cols: self.grid.cols,
-                rows: self.grid.rows,
-                on: plan.is_some(),
-                side: plan.map_or(Side::Right, |p| side_of(p.position)),
-                sidebar: self.panel_cols(),
-            },
-            &self.sysbar.slots,
-        )
+        sysbar_place::place(ask(&self.cfg, self.grid.cols, self.grid.rows, self.panel_cols()), &self.sysbar.slots)
     }
 
     pub(super) fn sysbar_bar(&self) -> Option<Bar> {

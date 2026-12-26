@@ -404,14 +404,14 @@ Proposed for the approved commit, each in the three themes, composed from the re
 `sysbar-narrow` (120 × 36, the last row under the status row), `sysbar-left` (the narrow window with
 `sysbar-position = left`), `sysbar-hint` (the hint place). The existing frames are composed from `Compose` by hand, not
 by `recompose`, and the bar is painted by `Place::compose` after or around `build()`, so no existing frame changes
-pixels (`reftest::reference_frames` passes unchanged on `haetty/sysbar-ui`). The e2e checks that assert session sizes
-of a window without the docked sidebar change by one row (`SYSBAR_ROWS`, §23.16); with the docked sidebar they do not
-change.
+pixels (`reftest::reference_frames` passes unchanged on `haetty/sysbar-ui`). The e2e checks whose window geometry follows
+`--rows` count the (가1) row where the window starts without the docked sidebar (`SYSBAR_ROWS`, §23.16); where it starts
+docked the window adds no row (`start_rows`) and the first session keeps `--rows` in both cases.
 
 ## 23.16 The implementation stage after approval (SB1)
 
-1. `Frame.foot` from the settings only; `geo_with` subtracts it, `requested_grid` adds it (the first session keeps
-   `--rows`), `status_rows()` counts it so every overlay stays off it.
+1. `Frame.foot` from the settings only; `geo_with` subtracts it, `requested_grid` adds what the placement of the start's
+   grid takes (0 beside the docked sidebar, so the first session keeps `--rows` either way), `status_rows()` counts it so every overlay stays off it.
 2. The bar painted after `Compose::build()` in `recompose`; hints and link targets drawn into `Bar::place()` (a left or
    right bound in `ui::hint` and `ui::link_row`); `gear_place` unchanged.
 3. The card list on the main thread before the first frame (`Sampler::list`; changed on 2026-12-27 from "the first
@@ -429,8 +429,9 @@ change.
 Done on `haetty/sysbar-ui` ahead of the approval, at the person's requests of 2026-12-27 ("start putting the bar into
 the real screen now, without waiting for the picture approval", then the layout decision (나)):
 
-- Step 1: `Frame.foot` (0 beside the docked sidebar on the right, the bar's rows otherwise), `requested_grid`,
-  `status_rows()`, the sidebar's rows (`Place::panel_rows`), all through `sysbar_place.rs`.
+- Step 1: `Frame.foot` (0 beside the docked sidebar on the right, the bar's rows otherwise), `requested_grid`
+  (`sysbar_place::reserved` of the start's `Ask`: the sidebar's docking from `--cols` and the saved UI state, the
+  slots from the card list taken before the window), `status_rows()`, the sidebar's rows (`Place::panel_rows`), all through `sysbar_place.rs`.
 - Step 2: the bar, hints and link targets painted by `Place::compose`: (나)'s block appended to the sidebar's rows, the
   hint and link target bounded to the columns left of the sidebar; (가1)'s rows after the body's `Compose::build()`,
   `ui::hint` and `ui::link_row` taking their columns from `Bar::place()` (`hint_in`, `link_in`); `gear_place`
@@ -446,7 +447,8 @@ the real screen now, without waiting for the picture approval", then the layout 
 Still waiting for the person's approval of the real-window pictures: the DESIGN §2 text (§23.14), the reference
 frames of §23.15 (none was added; the existing frames are composed by hand and do not change) and the merge into
 `main`. The e2e scripts whose cell geometry, window grid or band count the (가1) row changes add `SYSBAR_ROWS`
-(`scripts/e2e/lib.sh`); they run windows without the docked sidebar. After `haetty/layout`: the left side in the git
+(`scripts/e2e/lib.sh`) where their windows start without the docked sidebar, and take `start_rows` (no row from 121
+columns on) where they start docked (`diff.sh`, `diff-dock.sh`, `inline-diff.sh`). After `haetty/layout`: the left side in the git
 strip (§23.20).
 
 ## 23.17 Questions for the person
@@ -490,7 +492,7 @@ The layout choice lives in one module, `crates/haetty-gui/src/sysbar_place.rs`, 
 hidden, undocked or collapsed) is non-zero and the window has the block's rows and 2 more; otherwise (가1)'s row
 (`At::Row`, as many rows as `sysbar::rows_for(Form::One, ..)` needs, normally 1); `At::Off` while off. The rows come
 only from the frozen slots and the widths. Every consumer asks the `Place` it returns: `Frame.foot` (`geo_with`, so
-every session size), `requested_grid` (`reserved`), `status_rows()` (every overlay), `recompose` (`body()` for the
+every session size), `requested_grid` (`reserved`, the `Place` of the start's grid), `status_rows()` (every overlay), `recompose` (`body()` for the
 overlays' rows, `panel_rows(area)` for the sidebar's rows, `above()` for the status rows' ⚙ columns, `compose()` for
 the frame, `link_row()`), the mouse routing (`owns()`), `dock_hit`; `sysbarshot.rs` draws the pictures through the
 same calls, and `sysbarlook.rs`'s `na-right` docked scenes use `sysbarshot::real`, so the candidate picture the person

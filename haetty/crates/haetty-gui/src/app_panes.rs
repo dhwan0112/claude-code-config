@@ -748,6 +748,40 @@ mod tests {
     }
 
     #[test]
+    fn the_start_asks_for_the_bar_rows_the_placement_takes_so_the_first_session_keeps_its_rows() {
+        let slots = crate::sysbar::Slots::freeze(&kdh02(None));
+        for (cols, rows) in [(80, 24), (120, 36), (121, 36), (160, 40), (170, 34), (250, 50), (40, 24)] {
+            for side in [0, 42].into_iter().filter(|&s| s == 0 || cols >= 121) {
+                for tabs in [&[false][..], &[true][..]] {
+                    let ask = crate::sysbar_place::Ask {
+                        cols,
+                        rows,
+                        on: true,
+                        side: crate::sysbar::Side::Right,
+                        sidebar: side,
+                    };
+                    let k = crate::sysbar_place::reserved(ask, &slots);
+                    let on = sizes_in(sysbar_frame_of(cols, rows + k, side, true, &slots), tabs);
+                    let off = sizes_in(sysbar_frame_of(cols, rows, side, false, &slots), tabs);
+                    assert_eq!(
+                        on, off,
+                        "{cols}x{rows} {side} {tabs:?}: --rows {rows} gives the session of sysbar = off"
+                    );
+                    assert_eq!(k, u16::from(side == 0), "{cols}x{rows} {side}: a row only without the docked sidebar");
+                }
+            }
+        }
+        let shell =
+            crate::sysbar_place::Ask { cols: 160, rows: 40, on: true, side: crate::sysbar::Side::Right, sidebar: 42 };
+        let k = crate::sysbar_place::reserved(shell, &slots);
+        assert_eq!(
+            sizes_in(sysbar_frame_of(160, 40 + k, 42, true, &slots), &[false]),
+            [(118, 40)],
+            "haetty --cols 160 --rows 40"
+        );
+    }
+
+    #[test]
     fn turning_the_system_bar_off_and_on_gives_back_the_same_sizes() {
         for (cols, rows) in [(80, 24), (120, 36), (121, 36), (160, 40), (250, 50), (70, 24), (48, 24)] {
             for side in [0, 42] {

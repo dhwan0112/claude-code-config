@@ -18,7 +18,8 @@ key() { xdotool key --clearmodifiers "$@"; sleep 0.4; }
 typ() { xdotool type --delay 15 "$1"; sleep 0.2; key Return; }
 shot() { [ -n "$OUT" ] && sleep 0.8 && pnmtopng $W/f.ppm > "$OUT/pd-real-$1.png" 2> /dev/null; }
 clip() { xclip -o -selection clipboard 2>/dev/null; }
-cells() { local r=$(( $2 + SYSBAR_ROWS )); CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / r )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - r*CH) / 2 )); }
+WR=$(start_rows 160 40)
+cells() { CW=$(( (WIDTH - 20) / $1 )); CH=$(( (HEIGHT - 12) / $2 )); OX=$(( (WIDTH - $1*CW) / 2 )); OY=$(( (HEIGHT - $2*CH) / 2 )); }
 cx() { echo $(( OX + $1*CW + CW/2 )); }; cy() { echo $(( OY + $1*CH + CH/2 )); }
 to() { xdotool mousemove --window $GW "$(cx $1)" "$(cy $2)"; sleep 0.15; }
 resizes() { grep -c "resize session" $W/gui.log; }
@@ -27,11 +28,11 @@ until_redrawn() { for i in $(seq 1 40); do [ "$(redrawn)" = "$1" ] && return 0; 
 sid() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print(json.load(sys.stdin)['sessions'][-1]['id'])"; }
 cols() { HAETTY_LOG=warn $BIN status --json | python3 -Ic "import json,sys; print(json.load(sys.stdin)['sessions'][-1]['cols'])"; }
 row_of() { HAETTY_LOG=warn $BIN screen --json "$(sid)" | python3 -Ic "import json,sys; l=json.load(sys.stdin)['lines']; print(next(i for i,t in enumerate(l) if sys.argv[1] in t))" "$1"; }
-grid_to() { xdotool windowsize --sync $GW $(( $1 * CW + 20 )) $HEIGHT; sleep 1.2; eval "$(xdotool getwindowgeometry --shell $GW)"; cells $1 40; }
+grid_to() { xdotool windowsize --sync $GW $(( $1 * CW + 20 )) $HEIGHT; sleep 1.2; eval "$(xdotool getwindowgeometry --shell $GW)"; cells $1 "$WR"; }
 setsid $BIN --cols 160 --rows 40 --restore-tabs false --start-folder launch > /dev/null 2>&1 < /dev/null & GP=$!
 GW=$(timeout 10 xdotool search --sync --onlyvisible --pid $GP | head -1); sleep 2
 for i in 1 2 3 4 5 6 7 8 9 10; do xdotool windowfocus --sync $GW 2>/dev/null; [ "$(xdotool getwindowfocus)" = "$GW" ] && break; sleep 0.3; done
-eval "$(xdotool getwindowgeometry --shell $GW)"; cells 160 40
+eval "$(xdotool getwindowgeometry --shell $GW)"; cells 160 "$WR"
 cd $W/work || exit 2
 typ "claude"; sleep 2
 grep -q "fake claude ready" <(HAETTY_LOG=warn $BIN screen "$(sid)") && ok "the fake claude runs in a Claude Code tab" || bad "start" "$(HAETTY_LOG=warn $BIN screen "$(sid)" | tail -3)"
