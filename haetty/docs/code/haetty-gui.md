@@ -46,7 +46,7 @@ The winit application: one window with tabs. Each tab is a session in the daemon
 - An exit never removes a tab (DESIGN.md §3.10): it stays, marked, until the user closes it. With one tab the window ends with its program. Closed tabs are kept for "Reopen a closed tab", except while shutting down or after the daemon was lost.
 - The bell gives no sound or pop-up (DESIGN.md §2.2): only a taskbar/urgency hint, and only when unfocused. `notify` runs `notify-send` when installed on Linux (no content from the session; elsewhere the taskbar hint is all) and reaps the child on a thread.
 - OSC 52 from the application (for example Claude Code copying a mouse selection) writes the clipboard.
-- Mouse: the settings button and panel, then the sidebar, take a left press first; Ctrl+click on a hyperlink (DESIGN.md §2.2) is not sent to the program, and its release is not sent either. Allowed schemes only (`link_click`).
+- Mouse: a tab's grip (`app_tabs.rs`, design/21 §21.6) takes a left press first, after the integrated title bar's window edges; then the title bar, the settings button and panel, then the sidebar; Ctrl+click on a hyperlink (DESIGN.md §2.2) is not sent to the program, and its release is not sent either. Allowed schemes only (`link_click`).
 - Keys: while an IME composition is shown, text keys belong to the IME (`Ime::Commit`); Ctrl/Super shortcuts still go out. Text without a key name (Windows `VK_PACKET`: SendInput Unicode, on-screen keyboards, AutoHotkey) goes into the palette like an IME commit and never past it into the program (Hangul typed into "Rename tab" once reached the shell, V6). Keys produced by the palette (`Origin::Program`) are made up by haetty, not typed into the program (DESIGN.md §3.7); orchestrator sends are always `Program` (`orch::send` has no origin to choose). Palette names have control characters removed.
 - `preedit_cursor`: workaround for winit#4746 (not fixed in winit 0.30.13): on Windows the Microsoft Korean IME never reports `GCS_CURSORPOS` and winit then claims the caret is at 0. Like egui-winit (emilk/egui#8083), an empty range at 0 is "unknown" and no caret is drawn; the composition stays visible and underlined.
 - Settings button (DESIGN.md §2.4): a single-colour gear, else the fallback; in the text colour instead of dim when a newer version is out. A key hides the button over a program's cell.
@@ -226,21 +226,36 @@ The window's side of the tab widths (design/21; the rules are `tabwidth.rs`).
 - `TabWidths`: one `tabwidth::Memo` for the window's tab row and one per pane (`Win.tab_widths`).
 - `measure_tabs` runs at the start of every `recompose`: it builds each row's `tabwidth::Shape` (tab uids in order,
   the person's names, observe flags, manual widths `Tab::width`, the row's span, `tab_max`) and the fresh natural
-  widths (told the row's active tab: `Win::active` for the window's row, the pane's `active` for a pane's row, the
-  index `ui::Bar` is drawn with), and updates that row's memo. The span is the integrated title bar's tab range, the window's columns, or a
-  pane's columns minus the folded `N/2` mark and a gap. A row that is not shown has its memo cleared.
+  widths (told the row's active tab: the position of `BarRow::active` among the row's uids, which is `Win::active`
+  for the window's row and the pane's `active` for a pane's row, the index `ui::Bar` is drawn with), and updates that
+  row's memo. The span is the integrated title bar's tab range, the window's columns, or a pane's columns minus the
+  folded `N/2` mark and a gap. A row that is not shown has its memo cleared.
 - `window_widths` (empty while split) and `pane_widths` are what the rows are drawn with and what `titlebar::hit` and
   `pane_press` test, so a press always lands on the tab drawn under it.
+- `bar_rows`: the shown rows (the window's, starting at the integrated title bar's tab range or column 0; each pane's
+  with its rectangle) with their span, tab uids and active tab; `measure_tabs` and the grip lookup share it.
 - `tab_max`: the setting `tab-max-width` (`Config::tab_max_width`) through `tabwidth::clamp_max`, read at each
   `measure_tabs`. Every way a setting changes (the settings panel's `change_setting`, the file read again on focus or
   by Reload, the command line at start) ends in `apply_config`, whose `recompose` measures again; the maximum is part
   of each row's `Shape`, so a new one measures every row afresh on that frame. One window per process: each holds its
   own `cfg` and reads the file again when it gets the focus.
-- `Tab::width`: a manual width (`None` = automatic), saved in tab sets (`SavedTab::width`). Only a restore sets it so
-  far: `restore_width(before, width)` gives it to the tab just opened (when `tabs` grew past `before`) and saves
-  `last`; `open_saved` calls it for a local row and `open_saved_remote` for a remote placeholder (the placeholder's
+- `Tab::width`: a manual width (`None` = automatic), set by the mouse and the palette below and saved in tab sets
+  (`SavedTab::width`). A restore sets it too: `restore_width(before, width)` gives it to the tab just opened (when
+  `tabs` grew past `before`) and saves `last`; `open_saved` calls it for a local row and `open_saved_remote` for a remote placeholder (the placeholder's
   `Tab` is kept when its session is attached). `restore_attached_widths(previous, live)` gives the widths of the
   `last` rows that `tabsets::matched` paired with running sessions to the tabs `start_tabs` reattached.
+- Mouse sizing (design/21 §21.6): `grip_under` is the tab whose grip (`tabwidth::grip` over the row's widths and span)
+  is under the pointer, none while an overlay is open (`Win::overlay`), at an integrated window edge, or on a window row
+  with fewer than two tabs. `tab_resize_press` (the first check of a left press after the edges) starts a `Resize::Drag`
+  from the width shown, or on a double press (`mouse_route::Clicks`, `Spot::Boundary(uid)`) sets the width to `None` and
+  holds the press (`Resize::Held`); it never selects, drags the window or moves the pane focus. `tab_resize_motion`
+  (every pointer move, before anything else) sets `Tab::width` to `tabwidth::dragged` and recomposes when it changed;
+  `tab_resize_end` on the left release (`Release::TabResize`) or a lost focus logs the result. `tab_resizing` arms the
+  router. `update_cursor`: `ColResize` over a grip and during a resize, else the window edge's cursor or the default.
+- `step_tab_width`: the palette's `TabWider` / `TabNarrower` / `TabWidthAuto` on the active tab, through
+  `width_after(action, shown, span)` (4 cells a step from the width shown, within 6 and the row; `None` for automatic).
+- Log lines (no names): `tab width: grip tab N at W`, `tab width: tab N manual W (mouse|palette)`, `tab width: tab N
+  automatic (double click|palette)`; `pointer: ColResize` and the like at debug.
 
 ### `crates/haetty-gui/src/app_sidebar.rs`
 
@@ -674,7 +689,7 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - Notable bindings: `ctrl+,` opens the settings (Claude Code binds no Ctrl+comma; a program that wants it: `keybind = ctrl+,=unbind`, README "Settings"). `ctrl+shift+d` `DiffView`, `ctrl+shift+a` `AllAgents`, `ctrl+shift+o` `Sessions`, `ctrl+shift+e` `FocusSidebar`, `ctrl+shift+r` `RenameTab`, `ctrl+shift+n` `NoteCorrection`, `ctrl+shift+c` `Copy` (Claude Code binds the plain Ctrl letters: exit, stash, line start, transcript view, line end, history search, next history line, interrupt). A keyboard's Paste key is bound to `Paste`; on Windows Ctrl+V pastes (Windows Terminal convention), while on Linux plain Ctrl+V reaches the application (Claude Code pastes images with it).
 - Pane actions (stage MV1, DESIGN §2.1): `SplitRight` `ctrl+shift+\`, `SplitDown` `ctrl+shift+-`, `FocusPaneLeft/Right/Up/Down` `ctrl+shift+arrow`, `MoveTabToPaneLeft/Right/Up/Down` `ctrl+shift+alt+arrow`, `ClosePane` `ctrl+shift+x`; names `split_right`, `split_down`, `focus_pane_left`…, `move_tab_to_pane_left`…, `close_pane`; they sit after the tab actions in `Action::all`. All eleven are handled in `Win::run` by one arm calling `Win::pane_action` (`app_panes.rs`). `chord_of` reads `key_without_modifiers`, so a layout whose unshifted key at the `\` or `-` position differs (German: `\` needs AltGr, `-` sits at the `/` key) does not match the default chord; a `keybind` line rebinds.
 - Closing a remote tab (`Tab.remote`: Ctrl+Shift+W, the tab's close, the window's close) only detaches (`close_ends_session`): the session keeps running on its host, the hint reads `detached · still runs on HOST`, and the tab is not put on the reopen list (a reopened remote tab would start a second session; the session list attaches the running one). A local tab is closed and listed as before.
-- Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `EndSession` (palette "End session on host", no chord) ends the active remote tab's session on its host and says so on a local tab; `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
+- Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `EndSession` (palette "End session on host", no chord) ends the active remote tab's session on its host and says so on a local tab; `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `TabWider`, `TabNarrower`, `TabWidthAuto` (`tab_wider`, `tab_narrower`, `tab_width_auto`; palette "Tab wider", "Tab narrower", "Tab width: automatic", no chord, like `StatusPanelWider`/`StatusPanelNarrower`) size the active tab (design/21 §21.6, `app_tabs.rs`); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
 
 ### `crates/haetty-gui/src/lessoncli.rs`
 
@@ -803,7 +818,12 @@ First start under the new name (haetty, formerly ccterm): when the old config fi
 
 ### `crates/haetty-gui/src/mouse_route.rs`
 
-Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
+Where a mouse button's release goes. The title bar's buttons come first, as their press does (`title_press` is the first check of a press after a tab grip, and a grip and a button are never armed together): an overlay open over the terminal (settings, diff, session browser, Hosts, Connections, Lessons, agent records, the palette) never keeps a title-bar button from acting.
+- `Armed.tab_resize` (a tab resize running, `app_tabs.rs`): the left release is `Release::TabResize` (the resize
+  ends), any other button's `Release::DuringResize` (ignored, as its press was).
+- `Clicks::press(at, pos, spot, slop)`: whether this press is the second of a double press: the same `Spot` (`Empty`,
+  the integrated title bar's free space; `Boundary(uid)`, a tab's grip), within `DOUBLE` (400 ms) and `slop` pixels.
+  The title bar (maximize) and the grips (automatic width) share one, so a double press across two spots is none.
 
 ### `crates/haetty-gui/src/msgcli.rs`
 
@@ -1120,7 +1140,11 @@ The widths of the tabs in a tab row (design/21). Pure functions, no window code.
   the capped tabs missing the fewest cells first (ties from the left), so the row is filled exactly; manual tabs shrink only when the automatic ones are at
   `MIN`; with every tab at `MIN` the row overflows and tabs past its end are cut off.
 - `tab_at(widths, col)`, `boundary_at(widths, col)`: the tab at a column; the tab whose right edge's two pad cells
-  (its last, the next one's first) hold the column (tests only until the mouse sizing uses it).
+  (its last, the next one's first; after the last tab the first free cell) hold the column. `grip(widths, span, col)`:
+  `boundary_at` for a column inside the row's span only.
+- `dragged(base, from_x, x, cell, span)`: the width of a tab dragged from pixel `from_x` to `x`, `base` plus the way in
+  whole cells (rounded), within `MIN` and the span (`manual`). `stepped(shown, wider, span)`: `STEP` (4) cells wider or
+  narrower, within the same limits.
 - `DEFAULT_MAX` (60), `MAX_LOW`..`MAX_HIGH` (12..120, `clamp_max`): the maximum's default and range.
 - `Memo::update(shape, active, fresh)`: the stability rule. A changed `Shape` (tabs, order, the person's names,
   observe flags, manual widths, span, maximum) takes the fresh needs; a changed active tab only widens the

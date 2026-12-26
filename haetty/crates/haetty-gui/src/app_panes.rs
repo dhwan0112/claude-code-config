@@ -141,6 +141,9 @@ pub(super) fn on_current_tab(a: Action) -> bool {
             | Action::FocusDiff
             | Action::Processes
             | Action::NoteCorrection
+            | Action::TabWider
+            | Action::TabNarrower
+            | Action::TabWidthAuto
     )
 }
 

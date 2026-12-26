@@ -18,6 +18,9 @@ pub enum Action {
     StatusPanel,
     StatusPanelWider,
     StatusPanelNarrower,
+    TabWider,
+    TabNarrower,
+    TabWidthAuto,
     AttachDetached,
     ReloadConfig,
     RenameTab,
@@ -81,6 +84,9 @@ impl Action {
             Action::StatusPanel => "status_panel".into(),
             Action::StatusPanelWider => "status_panel_wider".into(),
             Action::StatusPanelNarrower => "status_panel_narrower".into(),
+            Action::TabWider => "tab_wider".into(),
+            Action::TabNarrower => "tab_narrower".into(),
+            Action::TabWidthAuto => "tab_width_auto".into(),
             Action::AttachDetached => "attach_detached".into(),
             Action::ReloadConfig => "reload_config".into(),
             Action::RenameTab => "rename_tab".into(),
@@ -144,6 +150,9 @@ impl Action {
             Action::StatusPanel => "Sidebar: show or hide".into(),
             Action::StatusPanelWider => "Sidebar wider".into(),
             Action::StatusPanelNarrower => "Sidebar narrower".into(),
+            Action::TabWider => "Tab wider".into(),
+            Action::TabNarrower => "Tab narrower".into(),
+            Action::TabWidthAuto => "Tab width: automatic".into(),
             Action::AttachDetached => "Attach detached sessions".into(),
             Action::ReloadConfig => "Reload config (theme and colours)".into(),
             Action::RenameTab => "Rename tab".into(),
@@ -205,6 +214,9 @@ impl Action {
             "status_panel" => Action::StatusPanel,
             "status_panel_wider" => Action::StatusPanelWider,
             "status_panel_narrower" => Action::StatusPanelNarrower,
+            "tab_wider" => Action::TabWider,
+            "tab_narrower" => Action::TabNarrower,
+            "tab_width_auto" => Action::TabWidthAuto,
             "attach_detached" => Action::AttachDetached,
             "reload_config" => Action::ReloadConfig,
             "rename_tab" => Action::RenameTab,
@@ -288,6 +300,9 @@ impl Action {
             Action::MoveTabToPaneDown,
             Action::ClosePane,
             Action::ToggleObserve,
+            Action::TabWider,
+            Action::TabNarrower,
+            Action::TabWidthAuto,
         ];
         v.extend((1..=9).map(Action::GotoTab));
         v.extend((1..=9).map(Action::OpenProfile));
@@ -553,5 +568,27 @@ mod tests {
         for (c, _) in &k.binds {
             assert!(seen.insert(c.clone()), "duplicate default chord {c}");
         }
+    }
+
+    #[test]
+    fn tab_width_actions_are_palette_only_like_the_sidebar_s() {
+        let k = Keymap::default();
+        let all = Action::all();
+        let want = [
+            (Action::TabWider, "tab_wider", "Tab wider"),
+            (Action::TabNarrower, "tab_narrower", "Tab narrower"),
+            (Action::TabWidthAuto, "tab_width_auto", "Tab width: automatic"),
+            (Action::StatusPanelWider, "status_panel_wider", "Sidebar wider"),
+            (Action::StatusPanelNarrower, "status_panel_narrower", "Sidebar narrower"),
+        ];
+        for (a, name, label) in want {
+            assert_eq!((a.name(), a.label()), (name.to_string(), label.to_string()));
+            assert_eq!(Action::parse(name), Some(a));
+            assert!(all.contains(&a), "{name} is in the palette");
+            assert_eq!(k.chord_for(a), None, "{name} has no default chord");
+        }
+        let mut k = Keymap::default();
+        k.apply("ctrl+alt+right=tab_wider").unwrap();
+        assert_eq!(k.action(&Chord::parse("ctrl+alt+right").unwrap()), Some(Action::TabWider), "a keybind line");
     }
 }

@@ -16,9 +16,14 @@ change and waits for the person's approval of the scenes, so no reference frame 
 - New setting **`tab-max-width`**: the widest an automatic tab grows, 12–120 columns, default 60. In the settings
   panel (Window), the config file and on the command line (`--tab-max-width 80`), applied at once; a value outside
   12–120 is refused with the range.
-- Mouse: drag a tab's right edge to give it a width of its own, double-press the edge to make it automatic again; the
-  palette's "Tab wider", "Tab narrower" and "Tab width: automatic" do the same for the active tab. A width of your own
-  may pass the maximum and gives way last when the row is short.
+- Mouse: drag a tab's right edge (its last blank cell and the next tab's first; the pointer becomes a column-resize
+  arrow) to give the tab a width of its own, live while you drag, from 6 columns to the whole row; double-click the
+  edge to make it automatic again. In the integrated title bar, in each pane's tab row, for local and remote tabs
+  alike; not while the palette, the settings panel or another screen over the terminal is open. A press on the edge
+  does not select the tab or move the window; the window's edges and the free title space keep their resize, drag and
+  double-click. A width of your own may pass the maximum and gives way last when the row is short.
+- Palette: "Tab wider", "Tab narrower" (4 columns a step) and "Tab width: automatic" for the active tab (`tab_wider`,
+  `tab_narrower`, `tab_width_auto`; no default key, like "Sidebar wider").
 - Tab sets have a 13th column, the tab's width set by hand (empty: automatic), restored with the set. 0.12.3 and older
   read such a file as before and ignore the column; an older haetty that saves the set again drops the widths.
 

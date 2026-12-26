@@ -1,6 +1,12 @@
+use std::time::Instant;
+
 use haetty_proto::wire::SessionInfo;
+use winit::window::CursorIcon;
 
 use super::Win;
+use crate::keymap::Action;
+use crate::mouse_route::{Overlay, Spot};
+use crate::panes::TabId;
 use crate::tabsets::{self, SavedTab};
 use crate::tabwidth::{self, Memo, Shape};
 use crate::ui::{self, TabView};
@@ -9,6 +15,44 @@ use crate::ui::{self, TabView};
 pub(super) struct TabWidths {
     window: Memo,
     panes: [Memo; 2],
+    resize: Resize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Grip {
+    uid: TabId,
+    base: usize,
+    span: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Resize {
+    #[default]
+    Idle,
+    Drag {
+        grip: Grip,
+        from_x: f64,
+        moved: bool,
+    },
+    Held,
+}
+
+struct BarRow {
+    slot: Option<usize>,
+    y: u16,
+    x: u16,
+    span: usize,
+    uids: Vec<TabId>,
+    active: Option<TabId>,
+}
+
+pub(super) fn width_after(a: Action, shown: usize, span: usize) -> Option<Option<u16>> {
+    match a {
+        Action::TabWider => Some(Some(tabwidth::stepped(shown, true, span))),
+        Action::TabNarrower => Some(Some(tabwidth::stepped(shown, false, span))),
+        Action::TabWidthAuto => Some(None),
+        _ => None,
+    }
 }
 
 impl Win {
@@ -16,7 +60,8 @@ impl Win {
         tabwidth::clamp_max(self.cfg.tab_max_width)
     }
 
-    fn bar_shape(&self, idx: &[usize], active: usize, span: usize) -> (Shape, Vec<usize>) {
+    fn bar_shape(&self, uids: &[TabId], active: usize, span: usize) -> (Shape, Vec<usize>) {
+        let idx: Vec<usize> = uids.iter().filter_map(|u| self.index_of(*u)).collect();
         let names: Vec<String> = idx.iter().map(|&i| self.tabs[i].name()).collect();
         let views: Vec<TabView> = idx.iter().zip(&names).map(|(&i, n)| self.tab_view(i, n)).collect();
         let shape = Shape {
@@ -30,30 +75,56 @@ impl Win {
         (shape, tabwidth::needs(&views, active))
     }
 
-    pub(super) fn measure_tabs(&mut self) {
+    fn bar_rows(&self) -> Vec<BarRow> {
         if !self.panes.is_split() {
-            self.tab_widths.panes.iter_mut().for_each(Memo::clear);
-            let span = if self.integrated { self.title_layout().tabs.len() } else { self.grid.cols as usize };
-            let idx: Vec<usize> = (0..self.tabs.len()).collect();
+            let (x, span) = if self.integrated {
+                let t = self.title_layout().tabs;
+                (t.start as u16, t.len())
+            } else {
+                (0, self.grid.cols as usize)
+            };
+            let uids = self.tabs.iter().map(|t| t.uid).collect();
             let active = self.tabs.get(self.active).map(|t| t.uid);
-            let (shape, fresh) = self.bar_shape(&idx, self.active, span);
-            self.tab_widths.window.update(shape, active, &fresh);
-            return;
+            return vec![BarRow { slot: None, y: 0, x, span, uids, active }];
         }
-        self.tab_widths.window.clear();
         let geo = self.geo();
+        let mut rows = vec![];
         for slot in 0..self.tab_widths.panes.len() {
             let placed = geo.shown.panes.iter().find(|p| p.pane == slot).filter(|_| geo.bar(slot));
-            let (Some(placed), Some(pane)) = (placed, self.panes.pane(slot)) else {
-                self.tab_widths.panes[slot].clear();
-                continue;
-            };
+            let (Some(placed), Some(pane)) = (placed, self.panes.pane(slot)) else { continue };
             let reserve = if geo.shown.folded { ui::width(&self.fold_mark()) + 1 } else { 0 };
-            let span = (placed.rect.cols as usize).saturating_sub(reserve);
-            let idx: Vec<usize> = pane.tabs.iter().filter_map(|u| self.index_of(*u)).collect();
-            let active = pane.tabs.get(pane.active).copied();
-            let (shape, fresh) = self.bar_shape(&idx, pane.active, span);
-            self.tab_widths.panes[slot].update(shape, active, &fresh);
+            rows.push(BarRow {
+                slot: Some(slot),
+                y: placed.rect.y,
+                x: placed.rect.x,
+                span: (placed.rect.cols as usize).saturating_sub(reserve),
+                uids: pane.tabs.iter().copied().filter(|u| self.index_of(*u).is_some()).collect(),
+                active: pane.tabs.get(pane.active).copied(),
+            });
+        }
+        rows
+    }
+
+    pub(super) fn measure_tabs(&mut self) {
+        let rows = self.bar_rows();
+        let mut seen = [false; 3];
+        for r in &rows {
+            let at = r.active.and_then(|a| r.uids.iter().position(|u| *u == a)).unwrap_or(r.uids.len());
+            let (shape, fresh) = self.bar_shape(&r.uids, at, r.span);
+            let memo = match r.slot {
+                None => &mut self.tab_widths.window,
+                Some(s) => &mut self.tab_widths.panes[s],
+            };
+            memo.update(shape, r.active, &fresh);
+            seen[r.slot.map_or(0, |s| s + 1)] = true;
+        }
+        if !seen[0] {
+            self.tab_widths.window.clear();
+        }
+        for (s, memo) in self.tab_widths.panes.iter_mut().enumerate() {
+            if !seen[s + 1] {
+                memo.clear();
+            }
         }
     }
 
@@ -88,7 +159,131 @@ impl Win {
         }
     }
 
+    fn row_widths(&self, slot: Option<usize>) -> &[usize] {
+        match slot {
+            None => self.window_widths(),
+            Some(s) => self.pane_widths(s),
+        }
+    }
+
     pub(super) fn fold_mark(&self) -> String {
         format!("{}/2", self.panes.focus() + 1)
+    }
+
+    fn grip_under(&self) -> Option<Grip> {
+        if self.overlay() != Overlay::None || (self.integrated && self.edge.is_some()) {
+            return None;
+        }
+        let (col, row) = self.pointer();
+        let r = self.bar_rows().into_iter().find(|r| r.y == row && (r.slot.is_some() || self.tabs.len() >= 2))?;
+        let widths = self.row_widths(r.slot);
+        let i = tabwidth::grip(widths, r.span, col.checked_sub(r.x)? as usize)?;
+        Some(Grip { uid: *r.uids.get(i)?, base: widths[i], span: r.span })
+    }
+
+    fn shown_width(&self, uid: TabId) -> Option<(usize, usize)> {
+        self.bar_rows().into_iter().find_map(|r| {
+            let i = r.uids.iter().position(|u| *u == uid)?;
+            Some((*self.row_widths(r.slot).get(i)?, r.span))
+        })
+    }
+
+    fn set_tab_width(&mut self, uid: TabId, w: Option<u16>) -> Option<usize> {
+        let i = self.index_of(uid)?;
+        if self.tabs[i].width == w {
+            return None;
+        }
+        self.tabs[i].width = w;
+        self.recompose();
+        Some(i)
+    }
+
+    fn log_width(&self, i: usize, via: &str) {
+        match self.tabs.get(i).and_then(|t| t.width) {
+            Some(w) => log::info!("tab width: tab {} manual {w} ({via})", i + 1),
+            None => log::info!("tab width: tab {} automatic ({via})", i + 1),
+        }
+    }
+
+    pub(super) fn tab_resizing(&self) -> bool {
+        self.tab_widths.resize != Resize::Idle
+    }
+
+    pub(super) fn tab_resize_press(&mut self) -> bool {
+        let Some(grip) = self.grip_under() else { return false };
+        let slop = 4.0 * self.window.scale_factor();
+        let at = (self.mouse.x, self.mouse.y);
+        if self.clicks.press(Instant::now(), at, Spot::Boundary(grip.uid), slop) {
+            self.tab_widths.resize = Resize::Held;
+            if let Some(i) = self.set_tab_width(grip.uid, None) {
+                self.log_width(i, "double click");
+            }
+        } else {
+            self.tab_widths.resize = Resize::Drag { grip, from_x: self.mouse.x, moved: false };
+            if let Some(i) = self.index_of(grip.uid) {
+                log::info!("tab width: grip tab {} at {}", i + 1, grip.base);
+            }
+        }
+        self.update_cursor();
+        true
+    }
+
+    pub(super) fn tab_resize_motion(&mut self) -> bool {
+        let Resize::Drag { grip, from_x, moved } = self.tab_widths.resize else { return self.tab_resizing() };
+        let w = tabwidth::dragged(grip.base, from_x, self.mouse.x, self.layout.cell.width as f64, grip.span);
+        if moved || w as usize != grip.base {
+            self.tab_widths.resize = Resize::Drag { grip, from_x, moved: true };
+            self.set_tab_width(grip.uid, Some(w));
+        }
+        true
+    }
+
+    pub(super) fn tab_resize_end(&mut self) {
+        if let Resize::Drag { grip, moved: true, .. } = self.tab_widths.resize {
+            if let Some(i) = self.index_of(grip.uid) {
+                self.log_width(i, "mouse");
+            }
+        }
+        self.tab_widths.resize = Resize::Idle;
+        self.update_cursor();
+    }
+
+    pub(super) fn update_cursor(&mut self) {
+        let want = if self.tab_resizing() || self.grip_under().is_some() {
+            CursorIcon::ColResize
+        } else {
+            self.edge.map_or(CursorIcon::Default, Into::into)
+        };
+        if want != self.cursor {
+            log::debug!("pointer: {want:?}");
+            self.cursor = want;
+            self.window.set_cursor(want);
+        }
+    }
+
+    pub(super) fn step_tab_width(&mut self, a: Action) {
+        let Some(uid) = self.tabs.get(self.active).map(|t| t.uid) else { return };
+        let Some((shown, span)) = self.shown_width(uid) else { return };
+        let Some(w) = width_after(a, shown, span) else { return };
+        if let Some(i) = self.set_tab_width(uid, w) {
+            self.log_width(i, "palette");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_palette_actions_set_the_active_tab_s_width() {
+        assert_eq!(width_after(Action::TabWider, 9, 80), Some(Some(13)));
+        assert_eq!(width_after(Action::TabNarrower, 20, 80), Some(Some(16)));
+        assert_eq!(width_after(Action::TabNarrower, 9, 80), Some(Some(tabwidth::MIN as u16)), "not below 6");
+        assert_eq!(width_after(Action::TabWider, 78, 80), Some(Some(80)), "not past the row");
+        assert_eq!(width_after(Action::TabWidthAuto, 30, 80), Some(None), "automatic again");
+        assert_eq!(width_after(Action::StatusPanelWider, 30, 80), None, "the sidebar's own action");
+        let fixed = [width_after(Action::TabWider, 9, 120).flatten(), None, None];
+        assert_eq!(tabwidth::layout(&[9, 9, 11], 120, tabwidth::DEFAULT_MAX, &fixed), vec![13, 9, 11]);
     }
 }

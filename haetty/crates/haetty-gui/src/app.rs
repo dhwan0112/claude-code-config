@@ -431,8 +431,9 @@ struct Win {
     buttons: titlebar::ButtonLayout,
     hover: Option<titlebar::Button>,
     pressed_button: Option<titlebar::Button>,
-    last_title_press: Option<(Instant, PhysicalPosition<f64>)>,
+    clicks: crate::mouse_route::Clicks,
     edge: Option<winit::window::ResizeDirection>,
+    cursor: winit::window::CursorIcon,
     link_hover: Option<Arc<str>>,
     link_press: bool,
     link_note: Option<String>,
@@ -692,8 +693,9 @@ impl App {
             buttons,
             hover: None,
             pressed_button: None,
-            last_title_press: None,
+            clicks: Default::default(),
             edge: None,
+            cursor: winit::window::CursorIcon::Default,
             look,
             settings: self.opts.settings.clone(),
             config_mtime: crate::config::file_mtime(),
@@ -2213,6 +2215,7 @@ impl Win {
                     self.recompose();
                 }
             }
+            Action::TabWider | Action::TabNarrower | Action::TabWidthAuto => self.step_tab_width(a),
             Action::StatusPanelWider | Action::StatusPanelNarrower => {
                 let d: i32 = if a == Action::StatusPanelWider { 2 } else { -2 };
                 self.panel_width = (self.panel_width as i32 + d).clamp(24, 80) as u16;
@@ -2301,10 +2304,7 @@ impl Win {
             let border = (6.0 * self.window.scale_factor()).round().max(2.0);
             titlebar::edge_at(self.mouse.x, self.mouse.y, self.size.width, self.size.height, border)
         };
-        if edge != self.edge {
-            self.edge = edge;
-            self.window.set_cursor(edge.map_or(winit::window::CursorIcon::Default, |d| d.into()));
-        }
+        self.edge = edge;
         let hover = match self.title_col().filter(|_| edge.is_none()) {
             Some(c) => match titlebar::hit(&self.title_layout(), c, self.window_widths()) {
                 titlebar::Hit::Button(b) => Some(b),
@@ -2331,17 +2331,13 @@ impl Win {
             titlebar::Hit::Tab(i) => self.select(i),
             titlebar::Hit::Button(b) => self.pressed_button = Some(b),
             titlebar::Hit::Empty if self.integrated => {
-                let now = Instant::now();
-                let near = |p: PhysicalPosition<f64>| {
-                    let d = 4.0 * self.window.scale_factor();
-                    (p.x - self.mouse.x).abs() <= d && (p.y - self.mouse.y).abs() <= d
-                };
-                if self.last_title_press.take().is_some_and(|(t, p)| now - t < Duration::from_millis(400) && near(p)) {
+                let slop = 4.0 * self.window.scale_factor();
+                let at = (self.mouse.x, self.mouse.y);
+                if self.clicks.press(Instant::now(), at, crate::mouse_route::Spot::Empty, slop) {
                     let m = !self.window.is_maximized();
                     log::info!("title bar: double click -> maximized {m}");
                     self.window.set_maximized(m);
                 } else {
-                    self.last_title_press = Some((now, self.mouse));
                     log::info!("title bar: drag_window");
                     let _ = self.window.drag_window();
                 }
@@ -3607,6 +3603,11 @@ impl ApplicationHandler<UserEvent> for App {
             WindowEvent::CursorMoved { position, .. } => {
                 win.mouse = position;
                 win.title_hover();
+                let resizing = win.tab_resize_motion();
+                win.update_cursor();
+                if resizing {
+                    return;
+                }
                 win.update_link_hover();
                 win.gear_pointer();
                 if !win.select_motion() && win.mouse_tracking() {
@@ -3618,6 +3619,9 @@ impl ApplicationHandler<UserEvent> for App {
                 let action = match state {
                     ElementState::Pressed => {
                         win.forget_eaten();
+                        if win.tab_resizing() || (b == MouseButton::Left && win.tab_resize_press()) {
+                            return;
+                        }
                         if b == MouseButton::Left && win.title_press() {
                             return;
                         }
@@ -3672,6 +3676,7 @@ impl ApplicationHandler<UserEvent> for App {
                         }
                         let armed = Armed {
                             title_button: win.pressed_button.is_some(),
+                            tab_resize: win.tab_resizing(),
                             link: win.link_press,
                             gear: win.gear_press,
                             sidebar: win.sidebar_press,
@@ -3691,6 +3696,11 @@ impl ApplicationHandler<UserEvent> for App {
                                 }
                                 return;
                             }
+                            Release::TabResize => {
+                                win.tab_resize_end();
+                                return;
+                            }
+                            Release::DuringResize => return,
                             Release::Link | Release::Gear | Release::Sidebar => return,
                             Release::Selection => {
                                 win.select_release();
@@ -3745,6 +3755,9 @@ impl ApplicationHandler<UserEvent> for App {
                 win.focused = f;
                 if !f {
                     win.forget_eaten();
+                    if win.tab_resizing() {
+                        win.tab_resize_end();
+                    }
                 }
                 if !win.focused_empty() {
                     win.handle().focus(f);

@@ -1,8 +1,9 @@
 # 21. Tab widths: automatic, a maximum, the mouse
 
 **Status: proposal, 2026-12-26, branch `haetty/tabwidth` (stage TABW) from `main` `dfe581e`. The automatic width and
-its shared core are built on the branch; the look of the tab row is a DESIGN §2 change and waits for the person's
-approval of the scenes (§21.9), so no reference frame is updated.** The person's request, 2026-12-26 14:13 KST:
+its shared core are built on the branch, the mouse and palette sizing (§21.6) on `haetty/tabwidth-mouse`; the look of
+the tab row is a DESIGN §2 change and waits for the person's approval of the scenes (§21.9), so no reference frame is
+updated.** The person's request, 2026-12-26 14:13 KST:
 "탭 사이즈 조절 기능 없냐" (is there no way to size tabs), and 14:24: "세 가지 다 만들어줘" (build all three:
 automatic width, a maximum width setting, sizing by mouse). Record:
 [history/2026-12-26-tabwidth.md](../history/2026-12-26-tabwidth.md).
@@ -90,26 +91,52 @@ event.
 
 ## 21.6 Manual widths (feature 3)
 
-Each tab can carry a manual width (`Tab::width: Option<u16>`, `None` = automatic, nothing sets it yet). A manual width
-holds when the row has room, may exceed the maximum (the person chose it), never exceeds the row and never goes below
-6. When the row is short, automatic tabs give way first (§21.3, step 4).
+Each tab can carry a manual width (`Tab::width: Option<u16>`, `None` = automatic). A manual width holds when the row
+has room, may exceed the maximum (the person chose it), never exceeds the row and never goes below 6. When the row is
+short, automatic tabs give way first (§21.3, step 4). It is a property of the window's tab, so a remote or SSH tab
+behaves the same; tab sets save it (§21.7).
 
-Mouse: a press on a tab's right boundary and a drag sets that tab's manual width to the drag's column; a double press
-on the boundary clears it back to automatic. `tabwidth::boundary_at(widths, col)` returns the tab whose right edge is
-at `col`: the zone is the edge's two pad cells, the tab's last (trailing pad) and the next tab's first (leading pad;
-after the last tab, the first free cell). Both are blank cells, so no text is hidden under the zone. Proposed
-interplay, to be built with feature 3:
+**The mouse** (built on `haetty/tabwidth-mouse`). The grip of tab *i* is its right edge's two pad cells:
+`tabwidth::boundary_at(widths, col)` (the tab's last cell, its trailing pad, and the next tab's first, its leading
+pad; after the last tab the first free cell), limited to the row's span by `tabwidth::grip` (a cell past the span, such
+as the gap before the window buttons, is never a grip). Both cells are blank, so no text is hidden under the zone.
 
-- a press in the zone that is released without moving selects the tab as before; only a drag past one cell resizes;
-- the title bar's edge zones (`titlebar::edge_at`) come first, as now; the window drag and the double press to
-  maximize stay on the free part of the row after the zone of the last tab (one cell less of it);
-- while hovering the zone the cursor is the column-resize (`EwResize`) cursor, back to the default when it leaves;
-- in two panes each pane's row has its own zones; a press there does not move the focus to the other pane first.
+- **Press on a grip**: starts a resize of tab *i*. It does not select the tab, does not start the window drag and does
+  not move the focus to the other pane. Moving the pointer sets `Tab::width` to the width at the press plus the
+  pointer's way in whole cells (pixels over the layout's cell width, rounded: `tabwidth::dragged`), within 6 and the
+  row's span; each change is a new `Shape` (§21.5), so the row is laid out again while the button is held. The resize
+  follows the pointer outside the row and outside the window (the press's pointer grab) and ends on the release (or
+  when the window loses the focus). A press and release without moving changes nothing; once moved, the width stays
+  manual even when the pointer comes back to where it started.
+- **Double press on a grip** (the same tab's grip twice within 400 ms and 4 px, the title bar's double-press rule):
+  `Tab::width = None`, automatic again. The press and the release reach nothing else.
+- **Order of a left press**: the window-edge zones of the integrated title bar (`titlebar::edge_at`) first, then a grip,
+  then the title bar (a tab's body selects it, a button arms it, free space drags the window or, pressed twice,
+  maximizes), then the rest as before. A double press counts only on the same spot (`mouse_route::Clicks` with
+  `Spot::Empty` or `Spot::Boundary(tab)`): a grip and then free space within 400 ms is not a maximize, and free space
+  then a grip does not clear a width.
+- **Not while an overlay is open** (the palette, the settings panel, the session browser and the other screens over the
+  terminal: `Win::overlay` other than `None`): there the row selects as before and has no grip.
+- **Cursor**: the column-resize cursor (`CursorIcon::ColResize`) over a grip and for the whole resize; over the
+  integrated title bar's window edges their resize cursors, else the default (`Win::update_cursor`, one
+  `set_cursor` per change).
+- **Rows**: the window's row (the plain tab bar from two tabs, or the integrated title bar from two tabs, starting at
+  its tab range) and each pane's row (`Win::pane_widths`, over that pane's columns minus the folded `N/2` mark).
+- **Other buttons** pressed during a resize are ignored, their releases too (`mouse_route::Release::DuringResize`).
+- **Mouse tab reordering** does not exist (tabs move by the keyboard and palette actions only), so nothing else uses a
+  drag on the row.
+- **Overflow**: when the integrated title bar is full of tabs (the widths fill its tab range exactly, or tabs are cut
+  off past its end), the free space to drag the window is the one-cell gap between the tab range and the window
+  buttons (`titlebar::layout`), which is never a grip, plus the window edges; the last tab's grip is then only its last
+  pad. This is the limitation the row had before this stage (the old equal share also filled the row). Reserving a few
+  free cells for the drag would change the row's look and is offered to the person instead (§21.9 item 5).
 
-Keyboard: the palette gets `Tab wider`, `Tab narrower` and `Tab automatic`, acting on the active tab, as `Sidebar
-wider` / `Sidebar narrower` act on the sidebar (2 columns a step there; 4 cells a step here, since a tab is shorter
-than the sidebar and one step should show about one more word). No default chord, like the sidebar's entries:
-Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
+**The keyboard**: the palette has `Tab wider`, `Tab narrower` and `Tab width: automatic` (`tab_wider`,
+`tab_narrower`, `tab_width_auto` for a `keybind` line), acting on the active tab (the focused pane's), as
+`Sidebar wider` / `Sidebar narrower` act on the sidebar: 4 cells a step from the width the tab shows
+(`tabwidth::stepped`; the sidebar's step is 2 columns, but a tab is shorter than the sidebar and one step should show
+about one more word), within 6 and the row. No default chord, like the sidebar's entries: Ctrl+Shift chords are
+scarce (§3.11) and the mouse is the main way.
 
 ## 21.7 Two panes, remote tabs, tab sets, narrow windows
 
@@ -134,8 +161,9 @@ Ctrl+Shift chords are scarce (§3.11) and the mouse is the main way.
 ## 21.8 Code
 
 `crates/haetty-gui/src/tabwidth.rs` (pure, unit-tested): `cells`, `attention_shown`, `marks`, `natural`, `needs`
-(each told which tab is active), `host_cells`, `layout`, `tab_at`, `boundary_at` (built under `cfg(test)` until
-feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
+(each told which tab is active), `host_cells`, `layout`, `tab_at`, `boundary_at`, `grip`, `dragged`, `stepped`,
+`clamp_max`, `Shape`, `Memo`; the window side is `app_tabs.rs` (the rows, the resize state, the cursor) and
+`mouse_route.rs` (`Clicks`, the release of a resize). `ui::Bar { tabs, widths, active }` is what `ui::tab_bar`,
 `ui::tab_bar_dim` and `titlebar::row` draw; `titlebar::hit` and `app_panes::pane_press` take the same widths.
 `ui::tab_share` is gone. Usage: `docs/code/haetty-gui.md`, sections `tabwidth.rs`, `app_tabs.rs`, `ui.rs`,
 `titlebar.rs`, `app_panes.rs`.
@@ -152,3 +180,5 @@ feature 3 calls it), `clamp_max`, `Shape`, `Memo`. `ui::Bar { tabs, widths, acti
 3. Saving manual widths in tab sets as a 13th column (§21.7; built on `haetty/tabwidth-algo`, so declining it means
    dropping that commit).
 4. The stability rule of §21.5 (recommended) or a grow-only width that follows titles at once.
+5. A few free cells kept for the window drag when the integrated title bar is full of tabs (§21.6, overflow): today
+   only the one-cell gap before the window buttons stays free, as before this stage.
