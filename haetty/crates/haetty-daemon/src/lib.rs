@@ -1953,6 +1953,9 @@ fn msg_name(m: &ClientMsg) -> &'static str {
         ClientMsg::RelayResult { .. } => "RelayResult",
         ClientMsg::Query { .. } => "Query",
         ClientMsg::EndProcess { .. } => "EndProcess",
+        ClientMsg::DesktopOpen { .. } => "DesktopOpen",
+        ClientMsg::DesktopNext { .. } => "DesktopNext",
+        ClientMsg::DesktopClose { .. } => "DesktopClose",
     }
 }
 

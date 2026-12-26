@@ -9,6 +9,7 @@ description = "haetty daemon protocol: product constants, paths, wire types, fra
 
 [dependencies]
 haetty-core.workspace = true
+haetty-desktop.workspace = true
 crossbeam-channel.workspace = true
 log.workspace = true
 serde = { version = "1", default-features = false, features = ["derive", "std"] }

@@ -489,7 +489,9 @@ impl Win {
     }
 
     pub(super) fn saved_indices(&self) -> Vec<usize> {
-        (0..self.tabs.len()).filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain).collect()
+        (0..self.tabs.len())
+            .filter(|&i| self.tabs[i].exited.is_none() && !self.tabs[i].spec.plain && !self.tabs[i].is_desktop())
+            .collect()
     }
 
     fn this_window(&self, id: &str) -> SavedWindow {

@@ -158,7 +158,18 @@ impl Win {
                     }
                 }
             }
-            hostview::Key::Desktop { host } => log::info!("hosts: the desktop of {host} is not wired yet"),
+            hostview::Key::Desktop { host } => {
+                let row = self.host_view.as_ref().and_then(|v| v.hosts().iter().find(|h| h.name == host).cloned());
+                let opened = row.ok_or_else(|| "no such host".to_string()).and_then(|h| self.open_desktop(&h));
+                match opened {
+                    Ok(()) => self.host_view = None,
+                    Err(e) => {
+                        if let Some(v) = self.host_view.as_mut() {
+                            v.note = Some(format!("not opened: {e}"));
+                        }
+                    }
+                }
+            }
             hostview::Key::Close => self.host_view = None,
             hostview::Key::Connect { host, claude } => match self.connect(&host, claude) {
                 Ok(Started::Tab) => self.host_view = None,
