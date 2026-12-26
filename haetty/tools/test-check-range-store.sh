@@ -258,6 +258,113 @@ cf=$(line "$kf" | grep -o '(output: [^)]*)' | head -1 | sed 's/^(output: //; s/)
 ok "$(t "$(line "$kf" | grep -c 'FAIL — fmt: Diff in /w/crates/x.rs:1: (output: ')" = 1)" "a fmt failure names its saved output: $(line "$kf" | cut -c60-200)"
 ok "$([ -n "$cf" ] && grep -q 'Diff in /w/crates/x.rs:1:' "$cf" && echo 1 || echo 0)" "the named fmt log holds the whole output"
 ok "$(t "$(echo "$cl" | grep -c 'clippy-linux')" = 1)" "the clippy log is named for its step"
+gate_store() { newstore "$1"; cr --record-gate "$k5"; gfile=$(ls "$S"/gate/* 2> /dev/null | head -1); }
+gate_hit() { [ "$(tests_of "$k5")" = 0 ] && [ "$(line "$k5" | grep -c 'PASS (gate pass: checked ')" = 1 ] && echo 1 || echo 0; }
+gate_miss() { [ "$(tests_of "$k5")" = 1 ] && [ "$(line "$k5" | grep -c 'gate pass')" = 0 ] && echo 1 || echo 0; }
+
+gate_store 10
+ok "$(t $rc = 0 -a "$(ls "$S/gate" | wc -l)" = 1 -a "$(find "$S" -maxdepth 1 -type f | wc -l)" = 0 -a "$(wc -l < "$gfile")" = 5 -a "$(head -1 "$gfile")" = 'haetty-gate-pass 1' -a "$(sed -n 's/^key=//p' "$gfile")" = "$(basename "$gfile")" -a "$(sed -n 's/^commit=//p' "$gfile")" = "$(s "$k5")")" "--record-gate writes one 5-line file under gate/, none in the result store itself (rc $rc)"
+ok "$(t "$(sed -n 's/^date=//p' "$gfile")" = "$(date +%F)" -a "$(sed -n 's/^time=//p' "$gfile")" -ge "$(( $(date +%s) - 120 ))")" "the file holds today's date and the time of writing"
+cr --fresh "$k5" --tip-only "$k4..$k5"
+ok "$(gate_miss)" "without --accept-gate the tip is built though a gate pass is recorded (runs: $(tests_run))"
+gate_store 11
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_hit)" "--accept-gate: the tip takes the gate pass and is not built: $(line "$k5" | cut -c1-140)"
+ok "$(t $rc = 0 -a "$(grep -c 'TOTAL.*1 from the gate pass' "$out")" = 1 -a "$(tests_run)" = 0)" "the total counts it apart from the store (rc $rc, runs $(tests_run))"
+cr --fresh "$k5" --accept-gate "$k4..$k5"
+ok "$(gate_hit)" "--accept-gate in the every-commit mode: the --fresh commit takes it too"
+cr --accept-gate "$k4..$k5"
+ok "$(t "$(tests_of "$k5")" = 1 -a "$(line "$k5" | grep -c 'gate pass')" = 0)" "a commit that is neither the tip of --tip-only nor --fresh is not given the gate pass (runs: $(tests_run))"
+gate_store 12
+cr --fresh "$k6" --accept-gate --tip-only "$k4..$k6"
+ok "$(t "$(tests_of "$k5")" = 0 -a "$(tests_run)" = 0 -a "$(line "$k5" | grep -c 'gate pass')" = 1 -a "$(line "$k6" | grep -c 'same code as')" = 1)" "a documents-only tip after the gated commit: the gated code state is accepted, the tip is the same code (runs: $(tests_run))"
+gate_store 13
+cr --fresh "$k5" --accept-gate --tip-only "$k0..$k5"
+ok "$(t "$(line "$k3" | grep -c 'gate pass')" = 0 -a "$(line "$k1" | grep -c 'gate pass')" = 0)" "the commits before the tip never show a gate pass"
+
+gate_store 14
+cr --record-gate "$k3"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_hit)" "two gate passes of different code states in the store: the tip takes its own"
+gate_store 15
+sed -i "s/^time=.*/time=$(( $(date +%s) - 86401 ))/" "$gfile"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a gate pass older than a day is a miss: the tip is built"
+gate_store 16
+sed -i "s/^time=.*/time=$(( $(date +%s) - 82000 ))/" "$gfile"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_hit)" "a gate pass of 22 hours is still taken: $(line "$k5" | grep -o 'gate pass: [^)]*')"
+gate_store 17
+sed -i "s/^time=.*/time=$(( $(date +%s) + 7200 ))/" "$gfile"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a gate pass dated in the future is a miss"
+
+gate_store 18
+echo 'rustc 1.91.0' > "$bin/rustc.ver"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a changed rustc version is a miss for the gate pass"
+reset_tools
+gate_store 19
+echo otherhost > "$bin/hostname.txt"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "another machine's name is a miss for the gate pass"
+reset_tools
+gate_store 20
+echo '0.16.0' > "$bin/zig.ver"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a changed zig version is a miss for the gate pass"
+reset_tools
+gate_store 21
+cr --record-gate "$k7"
+rm "$gfile"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "the gate pass of another code state is a miss for this tip"
+gate_store 22
+sed -i 's/^result_version=1$/result_version=2/' "$R/haetty/tools/check-range.sh"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a raised result version is a miss for the gate pass"
+reset_tools
+gate_store 23
+cr --no-windows --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_miss)" "a run without the Windows clippy does not take a gate pass (it was made with it)"
+cr --no-test --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(t "$(line "$k5" | grep -c 'gate pass')" = 0)" "a run without the tests does not take a gate pass either"
+
+gate_store 24
+cp "$gfile" "$HAETTY_RUN/gate.bak"
+gdamaged() {
+  cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+  ok "$(gate_miss)" "a gate pass file that is $1: a miss"
+  rm -f "$gfile"; cp "$HAETTY_RUN/gate.bak" "$gfile"
+}
+printf 'garbage\000\377\n' > "$gfile"; gdamaged "binary garbage"
+: > "$gfile"; gdamaged "empty"
+sed -i '1s/.*/haetty-gate-pass 9/' "$gfile"; gdamaged "of another format version"
+sed -i '/^time=/d' "$gfile"; gdamaged "missing a line"
+echo extra >> "$gfile"; gdamaged "longer than its format"
+sed -i 's/^time=.*/time=soon/' "$gfile"; gdamaged "of a bad time"
+sed -i 's/^date=.*/date=yesterday/' "$gfile"; gdamaged "of a bad date"
+sed -i 's/^commit=.*/commit=zz/' "$gfile"; gdamaged "of a bad commit"
+sed -i 's/^key=.*/key=0000/' "$gfile"; gdamaged "holding a key that is not its name"
+rm "$gfile"; ln -s "$HAETTY_RUN/gate.bak" "$gfile"; gdamaged "a symbolic link"
+ok "$(t "$(find "$S" -type f -name '.tmp*' | wc -l)" = 0)" "no temporary file is left in the store"
+
+newstore 25
+cr --record-gate nosuchcommit
+ok "$(t $rc = 2 -a ! -e "$S/gate")" "--record-gate with an unknown commit is refused, nothing written (rc $rc)"
+rm "$bin/cargo.ver"
+cr --record-gate "$k5"
+ok "$(t $rc = 1 -a ! -e "$S/gate")" "--record-gate with a toolchain version that cannot be read writes nothing (rc $rc)"
+reset_tools
+echo "not a directory" > "$HAETTY_RUN/afile2"; S=$HAETTY_RUN/afile2
+cr --record-gate "$k5"
+ok "$(t $rc = 1)" "--record-gate into a store that cannot be written fails (rc $rc)"
+newstore 26
+( cd "$R/haetty" && env -u HAETTY_HEAVY_SLOT -u HAETTY_TEST_TMP -u HAETTY_RUN HOME="$HAETTY_RUN/home" HAETTY_WORK="$HAETTY_RUN/work" HAETTY_CHECK_STORE="$S" PATH="$bin:$PATH" bash tools/check-range.sh --record-gate "$k5" ) > "$HAETTY_RUN/orec" 2>&1
+rc=$?
+ok "$(t $rc = 0 -a "$(ls "$S/gate" | wc -l)" = 1)" "--record-gate needs no heavy slot and no test folder, so c.sh can call it at once (rc $rc)"
+cr --fresh "$k5" --accept-gate --tip-only "$k4..$k5"
+ok "$(gate_hit)" "the file written without the test environment is read by a later run"
 ok "$(foreign_intact)" "a foreign haetty-run folder and a foreign repository with its worktree are left as they were"
 foreign_end
 

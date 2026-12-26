@@ -2,10 +2,10 @@
 set -u
 for _v in $(git rev-parse --local-env-vars); do unset "$_v"; done
 here=$(cd "$(dirname "$0")" && pwd)
-[ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"
+[ "${1:-}" = --record-gate ] || [ -n "${HAETTY_HEAVY_SLOT:-}" ] || exec "$(dirname "$0")/heavy.sh" --label "check-range.sh $*" -- bash "$0" "$@"
 . "$here/../scripts/test-guard.sh"
-haetty_guard_init HAETTY_TEST_TMP || exit 3
-windows=1 test=1 keep=0 tip_only=0 range='' known_at='' fresh_rev=''
+[ "${1:-}" = --record-gate ] || haetty_guard_init HAETTY_TEST_TMP || exit 3
+windows=1 test=1 keep=0 tip_only=0 range='' known_at='' fresh_rev='' record_gate='' accept_gate=0
 while [ $# -gt 0 ]; do
   a=$1; shift
   case "$a" in
@@ -15,23 +15,26 @@ while [ $# -gt 0 ]; do
     --tip-only) tip_only=1 ;;
     --known-at) [ $# -gt 0 ] || { echo "check-range.sh: --known-at needs a commit" >&2; exit 2; }; known_at=$1; shift ;;
     --fresh) [ $# -gt 0 ] || { echo "check-range.sh: --fresh needs a commit" >&2; exit 2; }; fresh_rev=$1; shift ;;
-    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh [--tip-only] [--known-at COMMIT] [--fresh COMMIT] RANGE    (e.g. origin/main..HEAD)' 'details: docs/code/tools.md'; exit 0 ;;
+    --accept-gate) accept_gate=1 ;;
+    --record-gate) [ $# -gt 0 ] || { echo "check-range.sh: --record-gate needs a commit" >&2; exit 2; }; record_gate=$1; shift ;;
+    -h|--help) printf '%s\n' 'usage: HAETTY_TEST_TMP=DIR tools/check-range.sh [--tip-only] [--known-at COMMIT] [--fresh COMMIT [--accept-gate]] RANGE    (e.g. origin/main..HEAD)' '       tools/check-range.sh --record-gate COMMIT    (what the gate does after a pass)' 'details: docs/code/tools.md'; exit 0 ;;
     *) range=$a ;;
   esac
 done
-[ -n "$range" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] [--tip-only] [--known-at COMMIT] [--fresh COMMIT] RANGE" >&2; exit 2; }
+[ -n "$range" ] || [ -n "$record_gate" ] || { echo "usage: check-range.sh [--no-windows] [--no-test] [--keep] [--tip-only] [--known-at COMMIT] [--fresh COMMIT [--accept-gate]] RANGE | --record-gate COMMIT" >&2; exit 2; }
 top=$(git -C "$here" rev-parse --show-toplevel) || exit 2
 export CARGO_TARGET_DIR=${HAETTY_CHECK_TARGET:-${CARGO_TARGET_DIR:-$top/haetty/target}}
 . "$here/machine.sh"
 command -v zig > /dev/null || { echo "check-range.sh: zig is not on PATH (libghostty-vt-sys needs it)" >&2; exit 2; }
 command -v cargo > /dev/null || { echo "check-range.sh: cargo is not on PATH" >&2; exit 2; }
-[ $windows = 1 ] && ! rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-gnu && {
+[ -z "$record_gate" ] && [ $windows = 1 ] && ! rustup target list --installed 2>/dev/null | grep -qx x86_64-pc-windows-gnu && {
   echo "note: x86_64-pc-windows-gnu not installed: Windows clippy skipped"; windows=0; }
-commits=$(git -C "$top" rev-list --reverse "$range" -- haetty) || exit 2
+commits=''
+[ -n "$record_gate" ] || commits=$(git -C "$top" rev-list --reverse "$range" -- haetty) || exit 2
 for _v in $(env | grep -oE '^(CLAUDE_CODE_[A-Z_]*|CLAUDECODE|CLAUDE_[A-Z_]*SESSION[A-Z_]*|CLAUDE_PID|HAETTY_SESSION_ID|HAETTY_INSTANCE)='); do
   unset "${_v%=}"
 done
-if [ -x /usr/bin/gnucat ] && [ "$(readlink -f "$(command -v cat)")" != /usr/bin/gnucat ]; then
+if [ -z "$record_gate" ] && [ -x /usr/bin/gnucat ] && [ "$(readlink -f "$(command -v cat)")" != /usr/bin/gnucat ]; then
   gnubin=$HAETTY_RUN/gnubin; mkdir -p "$gnubin"
   for _f in /usr/bin/gnu*; do _n=${_f#/usr/bin/gnu}; [ -n "$_n" ] && ln -sf "$_f" "$gnubin/$_n"; done
   export PATH=$gnubin:$PATH
@@ -51,7 +54,7 @@ fi
 known_steps() { [ -f "$known_file" ] && awk -F'\t' -v c="$1" '!/^#/ && $1 == c { print $2 }' "$known_file" | paste -sd,; }
 . "$here/known-gate-judge.sh"
 known_fix() { awk -F'\t' -v c="$1" '!/^#/ && $1 == c { print substr($4, 1, 7) }' "$known_file"; }
-[ -n "$commits" ] || { echo "no commit in $range changes haetty/"; exit 0; }
+[ -n "$record_gate" ] || [ -n "$commits" ] || { echo "no commit in $range changes haetty/"; exit 0; }
 mapfile -t clist <<< "$commits"
 total=${#clist[@]}
 code_of() { git -C "$top" ls-tree -r "$1" -- haetty | grep -vE $'\t''haetty/(docs/|.*\.md$)' | sha1sum | cut -c1-12; }
@@ -71,6 +74,43 @@ store_tools=$(printf '%s\n' "$(rustc -V 2>&1 && echo ok)" "$(cargo -V 2>&1 && ec
 [ "$(printf '%s\n' "$store_tools" | grep -c '^ok$')" = 3 ] || { use_store=0; echo "note: a toolchain version could not be read: the result store is not used"; }
 store_base=$(printf '%s\n' "$store_tools" "result-version=$result_version" "windows=$windows test=$test" "host=$(hostname)")
 store_key() { printf '%s\ncode=%s\n' "$store_base" "$1" | sha256sum | cut -d' ' -f1; }
+gate_base=$(printf '%s\n' "$store_tools" "result-version=$result_version" "windows=1 test=1" "host=$(hostname)")
+gate_key() { printf '%s\ncode=%s\nkind=gate\n' "$gate_base" "$1" | sha256sum | cut -d' ' -f1; }
+gate_max_age=86400
+gate_load() {
+  local f=$store/gate/$1 line n=0 hdr=0 key='' gc='' gd='' gt='' now
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  while IFS= read -r line; do
+    n=$((n + 1))
+    case "$n:$line" in
+      1:"haetty-gate-pass 1") hdr=1 ;;
+      2:key=*) key=${line#key=} ;;
+      3:commit=*) gc=${line#commit=} ;;
+      4:date=*) gd=${line#date=} ;;
+      5:time=*) gt=${line#time=} ;;
+      *) return 1 ;;
+    esac
+  done < "$f"
+  [ "$n" = 5 ] && [ $hdr = 1 ] && [ "$key" = "$1" ] || return 1
+  [[ "$gc" =~ ^[0-9a-f]{7,40}$ ]] && [[ "$gd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ "$gt" =~ ^[0-9]{9,11}$ ]] || return 1
+  now=$(date +%s)
+  [ "$gt" -le "$now" ] && [ $((now - gt)) -lt $gate_max_age ] || return 1
+  g_commit=$gc g_date=$gd g_hours=$(((now - gt) / 3600))
+}
+gate_save() {
+  local tmp
+  mkdir -p "$store/gate" 2> /dev/null && tmp=$(mktemp "$store/gate/.tmp.XXXXXX" 2> /dev/null) || return 1
+  printf 'haetty-gate-pass 1\nkey=%s\ncommit=%s\ndate=%s\ntime=%s\n' "$1" "$2" "$(date +%F)" "$(date +%s)" > "$tmp" \
+    && mv -f "$tmp" "$store/gate/$1" || { rm -f "$tmp"; return 1; }
+}
+if [ -n "$record_gate" ]; then
+  gate_full=$(git -C "$top" rev-parse --verify -q "$record_gate^{commit}") || { echo "check-range.sh: --record-gate: no commit $record_gate" >&2; exit 2; }
+  [ $use_store = 1 ] || { echo "check-range.sh: --record-gate: a toolchain version could not be read, no gate pass recorded" >&2; exit 1; }
+  gate_code=$(code_of "$gate_full")
+  gate_save "$(gate_key "$gate_code")" "$(git -C "$top" rev-parse --short=7 "$gate_full")" || { echo "check-range.sh: --record-gate: $store cannot be written" >&2; exit 1; }
+  echo "gate pass recorded for $(git -C "$top" rev-parse --short=7 "$gate_full") (code state $gate_code)"
+  exit 0
+fi
 store_load() {
   local f=$store/$1 line n=0 hdr=0 key='' sc='' sd='' steps=x broken=x failed=x
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
@@ -246,7 +286,7 @@ bisect() {
   fi
   echo "bisect: FIRST FAILING for $bis_step: $short  $subj (passes at ${clist[$((lo - 1))]:0:7}, fails from there to the tip as far as the probes show)"
 }
-fails=0 knowns=0 reused=0 built=0 lights=0 sames=0 n=0 last_code='' last_result='' last_commit='' last_steps='' last_failed='' last_broken=0
+fails=0 knowns=0 reused=0 built=0 lights=0 sames=0 gated=0 n=0 last_code='' last_result='' last_commit='' last_steps='' last_failed='' last_broken=0
 tip=${clist[$((total - 1))]}
 tip_code=''
 [ $tip_only = 1 ] && tip_code=$(code_of "$tip")
@@ -270,6 +310,11 @@ for c in $commits; do
       why='' steps='' failed='' broken=0 same=" (stored: checked $s_date as $s_commit)"
       last_code=$code last_result='' last_commit=$short last_steps='' last_failed='' last_broken=0
       memo "$code" '' '' 0 ''
+    elif [ $accept_gate = 1 ] && [ -n "$key" ] && [ $windows = 1 ] && [ $test = 1 ] && { [ "$code" = "$code_fresh" ] || [ "$code" = "$tip_code" ]; } && gate_load "$(gate_key "$code")"; then
+      kind=gate
+      why='' steps='' failed='' broken=0 same=" (gate pass: checked $g_date as $g_commit, $g_hours h old)"
+      last_code=$code last_result='' last_commit=$short last_steps='' last_failed='' last_broken=0
+      memo "$code" '' '' 0 ''
     elif [ $mode = light ]; then
       kind=light why='' steps='' failed='' broken=0
       last_code=''
@@ -291,7 +336,7 @@ for c in $commits; do
     if [ -n "$lfail" ]; then verdict=FAIL result="FAIL — $lfail${why:+; $why}$same"; fi
   fi
   case $verdict in FAIL) fails=$((fails + 1)) ;; KNOWN) knowns=$((knowns + 1)) ;; esac
-  case $kind in built) built=$((built + 1)) ;; stored) reused=$((reused + 1)) ;; same) sames=$((sames + 1)) ;; light) lights=$((lights + 1)) ;; esac
+  case $kind in built) built=$((built + 1)) ;; stored) reused=$((reused + 1)) ;; gate) gated=$((gated + 1)) ;; same) sames=$((sames + 1)) ;; light) lights=$((lights + 1)) ;; esac
   printf '%s  %-72s %s\n' "$short" "$subj" "$result"
   [ $tip_only = 1 ] && [ $n = $total ] && [ "$verdict" = FAIL ] && bis_step=${unlisted%% *}
 done
@@ -300,6 +345,6 @@ git -C "$top" worktree prune
 [ $light_ready = 0 ] || git -C "$top" worktree remove --force "$light_wt"
 changed=$(git -C "$top" log --format=%h "$range" -- haetty/tools/known-gate-failures | paste -sd' ')
 [ -z "$changed" ] || echo "NOTE: tools/known-gate-failures changed in this range ($changed): every new entry needs the user's approval (CLAUDE.md)"
-echo "TOTAL check-range $range: $n commit(s) changing haetty/, $fails failing, $knowns known, $reused from the store, $built built, $lights light only, $sames same code as the one before$([ $probes = 0 ] || echo ", $probes bisection probe(s)")"
+echo "TOTAL check-range $range: $n commit(s) changing haetty/, $fails failing, $knowns known, $reused from the store,$([ $gated = 0 ] || echo " $gated from the gate pass,") $built built, $lights light only, $sames same code as the one before$([ $probes = 0 ] || echo ", $probes bisection probe(s)")"
 [ $fails -gt 125 ] && fails=125
 exit $fails

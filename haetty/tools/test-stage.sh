@@ -21,6 +21,7 @@ mkdir -p "$h/tools/stage" "$h/tools/hooks" "$h/scripts" "$h/docs" "$h/crates/hae
 cp "$here/stage/c.sh" "$here/stage/e.sh" "$here/stage/gatemark.sh" "$here/stage/msg-check.sh" "$here/stage/stage.sh" "$here/stage/doc-tests.tsv" "$h/tools/stage/"
 cp "$here/machine.sh" "$here/check-protected.sh" "$here/protected-paths" "$h/tools/"
 printf '#!/usr/bin/env bash\necho push >> "$FAKE_LOG"\n' > "$h/tools/stage/push.sh"
+printf '#!/usr/bin/env bash\necho "check-range $*" >> "$FAKE_LOG"\n' > "$h/tools/check-range.sh"
 printf '#!/usr/bin/env bash\necho pre-commit >> "$FAKE_LOG"\n' > "$h/tools/hooks/pre-commit.sh"
 printf '#!/usr/bin/env bash\necho check-exec >> "$FAKE_LOG"\n' > "$h/tools/check-exec.sh"
 printf '#!/usr/bin/env bash\necho check-comments >> "$FAKE_LOG"\n' > "$h/tools/check-comments.sh"
@@ -80,11 +81,13 @@ is "finish without a gate pass leaves main" "$(git -C "$r" rev-parse main)" "$be
 FAKE_GATE=1 stage gate
 logs "a failing gate is run" "^gate"
 is "a failing gate records no pass" "$(find "$HAETTY_WORK/gate-pass" -type f 2> /dev/null | wc -l)" 0
+nolog "...nor in check-range's store" "record-gate"
 stage finish
 is "finish after a failing gate leaves main" "$(git -C "$r" rev-parse main)" "$before"
 
 stage gate
 grep -q "gate pass recorded" "$HAETTY_RUN/out.txt" && ok "a passing gate records its pass" || bad "a passing gate records its pass"
+logs "...and hands it to check-range's store for the tip" "^check-range --record-gate $(git -C "$w" rev-parse HEAD)"
 tip=$(git -C "$w" rev-parse HEAD)
 stage finish
 is "finish after the gate fast-forwards main to the tip" "$(git -C "$r" rev-parse main)" "$tip"
@@ -123,6 +126,7 @@ cc "Code on main" "$h"
 logs "a code commit on main runs the whole gate" "^gate"
 nolog "...not the light tests" "^cargo"
 is "...and records its pass" "$(grep -l "commit=$(git -C "$r" rev-parse HEAD)" "$HAETTY_WORK"/gate-pass/* | wc -l)" 1
+logs "...and in check-range's store" "^check-range --record-gate $(git -C "$r" rev-parse HEAD)"
 
 change "$h" crates/haetty-cc/src/b.rs "fn h() {}"
 printf 'Co-Authored-By: someone\n' > "$msg.co"

@@ -3,10 +3,16 @@ gm_top() { git rev-parse --show-toplevel; }
 gm_code() { git -C "$(gm_top)" ls-tree -r "$1" -- haetty | grep -vE $'\t''haetty/(docs/|.*\.md$)' | sha1sum | cut -c1-12; }
 gm_tree() { git -C "$(gm_top)" rev-parse "$1:haetty"; }
 gm_dir() { echo "${HAETTY_GATE_MARKS:-$HAETTY_WORK/gate-pass}"; }
+gm_store_pass() {
+  local cr; cr=$(dirname "${BASH_SOURCE[0]}")/../check-range.sh
+  [ -f "$cr" ] || return 0
+  bash "$cr" --record-gate "$(git rev-parse "$1")" || echo "note: no gate pass recorded for check-range"
+}
 gm_mark() {
   local d t; d=$(gm_dir); t=$(gm_tree "$1" 2> /dev/null) || return 1
   mkdir -p "$d" || return 1
-  printf 'code=%s\ncommit=%s\ndate=%s\n' "$(gm_code "$1")" "$(git rev-parse "$1")" "$(date +%FT%T)" > "$d/$t"
+  printf 'code=%s\ncommit=%s\ndate=%s\n' "$(gm_code "$1")" "$(git rev-parse "$1")" "$(date +%FT%T)" > "$d/$t" || return 1
+  gm_store_pass "$1"
 }
 gm_passed_base() {
   local d f code c; d=$(gm_dir)

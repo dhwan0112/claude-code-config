@@ -83,7 +83,7 @@ step soak-native env E2E_ENGINE=native bash scripts/e2e/soak-short.sh "$O/soak-n
 step soak-verdict bash tools/test-soak-verdict.sh
 step install bash tools/test-install-stable.sh "$prev" "$commit"
 step release env -u HAETTY_TEST_TMP bash tools/release.sh "$commit" --out "$O/release"
-step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" $mode "$prev..$commit"
+step check-range bash tools/check-range.sh --known-at "$cfull" --fresh "$cfull" --accept-gate $mode "$prev..$commit"
 stable > "$O/stable-after.txt"
 if cmp -s "$O/stable-before.txt" "$O/stable-after.txt"; then
   say "stable: same PIDs and start times ($(wc -l < "$O/stable-before.txt"))"
