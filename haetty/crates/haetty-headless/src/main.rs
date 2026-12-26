@@ -401,6 +401,9 @@ fn grid_dump(s: &Snapshot) -> String {
 
 fn main() {
     let argv0 = std::env::args_os().next().unwrap_or_default();
+    if haetty_agy::proxy::is_proxy_argv0(&argv0) {
+        haetty_agy::proxy::main(std::env::args().skip(1).collect());
+    }
     match haetty_cc::proxy::Role::of(&argv0) {
         Some(haetty_cc::proxy::Role::Claude) => haetty_cc::proxy::main(std::env::args().skip(1).collect()),
         #[cfg(windows)]
@@ -409,6 +412,11 @@ fn main() {
     }
     match std::env::args().nth(1).as_deref() {
         Some(haetty_cc::proxy::SUBCOMMAND) => haetty_cc::proxy::main(std::env::args().skip(2).collect()),
+        Some(haetty_agy::proxy::SUBCOMMAND) => haetty_agy::proxy::main(std::env::args().skip(2).collect()),
+        Some("agy-hook") => {
+            haetty_agy::report::main(haetty_agy::report::Kind::Hook(std::env::args().nth(2).unwrap_or_default()))
+        }
+        Some("agy-statusline") => haetty_agy::report::main(haetty_agy::report::Kind::StatusLine),
         Some("--version") => {
             println!("haetty-headless {}", env!("CARGO_PKG_VERSION"));
             return;

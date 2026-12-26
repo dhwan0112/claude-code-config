@@ -585,7 +585,8 @@ impl Win {
             next = min(next, self.tokens_at.map(|t| t + super::app_query::TOKENS_EVERY));
         }
         let i = self.active;
-        let shell = self.tabs[i].claude.is_none() && !haetty_cc::settings::is_claude(&self.tabs[i].spec.program);
+        let shell =
+            self.tabs[i].claude.is_none() && !haetty_agy::settings::is_agent_program(&self.tabs[i].spec.program);
         if shell || self.tabs[i].remote.is_some() {
             let due = self.tabs[i].git_sum_at.is_none_or(|t| now.duration_since(t) >= GIT_EVERY);
             if due && !self.tabs[i].git_sum_busy {

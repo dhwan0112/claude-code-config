@@ -820,18 +820,39 @@ fn main() {
     if argv0.file_stem().is_some_and(|n| n == "claude") {
         haetty_cc::proxy::main(std::env::args().skip(1).collect());
     }
+    if haetty_agy::proxy::is_proxy_argv0(argv0.as_os_str()) {
+        haetty_agy::proxy::main(std::env::args().skip(1).collect());
+    }
     let mut argv = std::env::args().skip(1);
-    let help = std::env::args().nth(2).is_some_and(|a| a == "--help" || a == "-h");
+    let second = std::env::args().nth(2);
+    let help = second.as_deref().is_some_and(|a| a == "--help" || a == "-h");
     if std::env::args().nth(1).as_deref() == Some(haetty_cc::proxy::SUBCOMMAND) {
         haetty_cc::proxy::main(std::env::args().skip(2).collect());
+    }
+    if std::env::args().nth(1).as_deref() == Some(haetty_agy::proxy::SUBCOMMAND) {
+        haetty_agy::proxy::main(std::env::args().skip(2).collect());
     }
     match argv.next().as_deref() {
         Some(s @ ("hook" | "statusline")) if help => {
             init_log(None);
             exit_with(&help::sub_help(s).unwrap_or_default(), 0)
         }
-        Some("hook") => haetty_cc::report::main(haetty_cc::report::Kind::Hook(argv.next().unwrap_or_default())),
-        Some("statusline") => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
+        Some("hook") => match argv.next().as_deref() {
+            Some("--agy") => haetty_agy::report::main(haetty_agy::report::Kind::Hook(argv.next().unwrap_or_default())),
+            Some("--agy-hooks") => {
+                init_log(None);
+                let rest: Vec<String> = argv.collect();
+                match haetty_agy::setup::run(&rest) {
+                    Ok(m) => exit_with(&m, 0),
+                    Err(e) => exit_with(&format!("haetty hook --agy-hooks: {e}"), 2),
+                }
+            }
+            other => haetty_cc::report::main(haetty_cc::report::Kind::Hook(other.unwrap_or_default().to_string())),
+        },
+        Some("statusline") => match argv.next().as_deref() {
+            Some("--agy") => haetty_agy::report::main(haetty_agy::report::Kind::StatusLine),
+            _ => haetty_cc::report::main(haetty_cc::report::Kind::StatusLine),
+        },
         _ => {}
     }
     #[cfg(windows)]

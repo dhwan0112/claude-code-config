@@ -15,6 +15,7 @@ haetty-core.workspace = true
 haetty-proto.workspace = true
 haetty-daemon.workspace = true
 haetty-cc.workspace = true
+haetty-agy.workspace = true
 haetty-update.workspace = true
 log.workspace = true
 winit = { version = "0.30.13", default-features = false, features = [
@@ -49,5 +50,5 @@ haetty-testkit.workspace = true
 
 [features]
 default = ["ghostty"]
-ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-daemon/ghostty", "haetty-cc/ghostty"]
+ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-daemon/ghostty", "haetty-cc/ghostty", "haetty-agy/ghostty"]
 update-test = ["haetty-update/test-support"]

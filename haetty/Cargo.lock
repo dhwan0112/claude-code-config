@@ -729,6 +729,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "haetty-agy"
+version = "0.12.3"
+dependencies = [
+ "haetty-cc",
+ "haetty-json",
+ "haetty-proto",
+ "haetty-testkit",
+ "log",
+]
+
+[[package]]
 name = "haetty-cc"
 version = "0.12.3"
 dependencies = [
@@ -757,6 +768,7 @@ name = "haetty-daemon"
 version = "0.12.3"
 dependencies = [
  "crossbeam-channel",
+ "haetty-agy",
  "haetty-cc",
  "haetty-core",
  "haetty-proto",
@@ -774,6 +786,7 @@ version = "0.12.3"
 dependencies = [
  "copypasta",
  "fontdb",
+ "haetty-agy",
  "haetty-cc",
  "haetty-core",
  "haetty-daemon",
@@ -794,6 +807,7 @@ dependencies = [
 name = "haetty-headless"
 version = "0.12.3"
 dependencies = [
+ "haetty-agy",
  "haetty-cc",
  "haetty-core",
  "haetty-testkit",

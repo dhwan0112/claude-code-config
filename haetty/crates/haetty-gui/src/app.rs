@@ -249,7 +249,10 @@ impl Tab {
 
     fn learn_claude_folder(&mut self) {
         let Some(c) = self.claude.as_deref() else { return };
-        if self.remote.is_some() || c.transcript.is_empty() || haetty_cc::settings::is_claude(&self.spec.program) {
+        if self.remote.is_some()
+            || c.transcript.is_empty()
+            || haetty_agy::settings::is_agent_program(&self.spec.program)
+        {
             return;
         }
         let path = std::path::Path::new(&c.transcript);
@@ -260,7 +263,7 @@ impl Tab {
         if self.claude_folder.as_ref().is_some_and(settled) {
             return;
         }
-        let found = haetty_cc::resume::transcript_folder(path);
+        let found = haetty_cc::resume::transcript_folder(path).or_else(|| haetty_agy::resume::transcript_folder(path));
         self.claude_folder = Some((c.transcript.clone(), len, found));
     }
 
@@ -273,7 +276,7 @@ impl Tab {
     }
 
     fn refresh_git(&mut self) -> bool {
-        if !haetty_cc::settings::is_claude(&self.spec.program) {
+        if !haetty_agy::settings::is_agent_program(&self.spec.program) {
             return false;
         }
         let Some(dir) = self.folder() else { return false };
@@ -1180,7 +1183,7 @@ impl Win {
     }
 
     fn is_integrated(&self, program: &str) -> bool {
-        self.claude_integration && haetty_cc::settings::is_claude(program)
+        self.claude_integration && haetty_agy::settings::is_agent_program(program)
     }
 
     fn reattach(&mut self, s: &SessionInfo) -> Result<(), String> {
@@ -1272,7 +1275,9 @@ impl Win {
             let mut cwd = t.cwd.clone();
             let mut resume_in_shell: Option<String> = None;
             let claude_tab = haetty_cc::settings::is_claude(&t.program);
-            if !claude_tab
+            let agy_tab = haetty_agy::settings::is_agy(&t.program);
+            let agent_tab = claude_tab || agy_tab;
+            if !agent_tab
                 && !t.claude_session.is_empty()
                 && self.restore_claude
                 && haetty_cc::resume::valid_id(&t.claude_session)
@@ -1282,18 +1287,21 @@ impl Win {
                 })
             {
                 let projects = crate::convos::projects_dir();
-                if let Some((folder, line)) =
-                    projects.and_then(|p| tabsets::shell_resume(t, &p, self.restore_claude_args))
-                {
+                let found = projects
+                    .and_then(|p| tabsets::shell_resume(t, &p, self.restore_claude_args))
+                    .or_else(|| tabsets::agy_shell_resume(t, self.restore_claude_args));
+                if let Some((folder, line)) = found {
                     cwd = folder;
                     resume_in_shell = Some(line);
                 }
             }
-            if claude_tab && !t.claude_session.is_empty() {
+            if agent_tab && !t.claude_session.is_empty() {
                 let id = t.claude_session.as_str();
                 let resumes = |args: &[String]| {
-                    args.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r") && w[1] == id)
-                        || args.iter().any(|a| a.strip_prefix("--resume=") == Some(id))
+                    args.windows(2).any(|w| matches!(w[0].as_str(), "--resume" | "-r" | "--conversation") && w[1] == id)
+                        || args.iter().any(|a| {
+                            a.strip_prefix("--resume=") == Some(id) || a.strip_prefix("--conversation=") == Some(id)
+                        })
                 };
                 let running = live
                     .iter()
@@ -1307,7 +1315,13 @@ impl Win {
                     log::info!("tab set: conversation of {:?} is already open; skipped", t.name);
                     continue;
                 }
-                if haetty_cc::resume::transcript_exists(&t.cwd, &t.claude_session) {
+                if agy_tab {
+                    if haetty_agy::resume::transcript_exists(&t.claude_session) {
+                        args = haetty_agy::resume::resume_args(&args, &t.claude_session);
+                    } else {
+                        log::info!("tab set: no agy transcript for {:?}; starting a new conversation", t.name);
+                    }
+                } else if haetty_cc::resume::transcript_exists(&t.cwd, &t.claude_session) {
                     args = haetty_cc::resume::resume_args(&args, &t.claude_session);
                 } else {
                     log::info!("tab set: no transcript for {:?}; starting a new conversation", t.name);

@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "haetty daemon: owns sessions, serves frames and events to GUI, CLI and hook clients"
 
 [dependencies]
+haetty-agy.workspace = true
 haetty-cc.workspace = true
 haetty-core.workspace = true
 haetty-proto.workspace = true
@@ -35,4 +36,4 @@ postcard = { version = "1.1", default-features = false, features = ["use-std"] }
 
 [features]
 default = ["ghostty"]
-ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-cc/ghostty"]
+ghostty = ["haetty-core/ghostty", "haetty-proto/ghostty", "haetty-cc/ghostty", "haetty-agy/ghostty"]

@@ -76,7 +76,7 @@ function Set-HaettyBuildEnv {
 }
 
 function Get-HaettyLinuxCheckPackages {
-    "haetty-cc", "haetty-proto", "haetty-pty", "haetty-testkit", "haetty-update", "haetty-vt", "haetty-core", "haetty-daemon",
+    "haetty-cc", "haetty-agy", "haetty-proto", "haetty-pty", "haetty-testkit", "haetty-update", "haetty-vt", "haetty-core", "haetty-daemon",
     "haetty-headless", "haetty-gui"
 }
 

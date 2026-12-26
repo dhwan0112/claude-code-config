@@ -19,7 +19,14 @@ pub fn projects_dir() -> Option<PathBuf> {
 pub fn read_index() -> (Index, Refresh, Duration) {
     let t = Instant::now();
     let mut idx = Index::load(&index_file());
-    let st = projects_dir().map(|p| idx.refresh(&p)).unwrap_or_default();
+    let mut st = projects_dir().map(|p| idx.refresh(&p)).unwrap_or_default();
+    if let Some(brain) = haetty_agy::resume::brain_dir() {
+        let agy_st = haetty_agy::convo::refresh(&mut idx, &brain);
+        st.files += agy_st.files;
+        st.read += agy_st.read;
+        st.reread += agy_st.reread;
+        st.bytes += agy_st.bytes;
+    }
     if let Err(e) = idx.save(&index_file()) {
         log::warn!("sessions: the index was not saved: {e}");
     }
@@ -88,7 +95,7 @@ pub fn items(
 pub fn unintegrated_sessions(live: &[SessionInfo]) -> Vec<TabLook> {
     live.iter()
         .filter(|s| s.state == SessionState::Running && s.claude_session.is_empty())
-        .filter(|s| !haetty_cc::settings::is_claude(&s.program))
+        .filter(|s| !haetty_agy::settings::is_agent_program(&s.program))
         .filter(|s| s.pid.is_some_and(crate::fgproc::claude_in_foreground))
         .map(|s| TabLook {
             session: s.id.clone(),

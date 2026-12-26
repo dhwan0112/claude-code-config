@@ -211,6 +211,18 @@ pub fn shell_resume(t: &SavedTab, projects: &Path, with_args: bool) -> Option<(S
     Some((folder, haetty_cc::launch::resume_line_for(shell, args, &t.claude_session)))
 }
 
+pub fn agy_shell_resume(t: &SavedTab, with_args: bool) -> Option<(String, String)> {
+    let tp = haetty_agy::resume::transcript_path(&t.claude_session).filter(|p| p.is_file())?;
+    let folder = if !t.cwd.is_empty() && Path::new(&t.cwd).is_dir() {
+        t.cwd.clone()
+    } else {
+        haetty_agy::resume::transcript_folder(&tp)?
+    };
+    let args = if with_args { t.claude_args.as_slice() } else { &[] };
+    let shell = haetty_cc::launch::LineShell::of(&t.program);
+    Some((folder, haetty_agy::launch::resume_line_for(shell, args, &t.claude_session)))
+}
+
 pub fn rotate_last(dir: &Path) -> (Vec<SavedTab>, Option<String>) {
     let (tabs, layout) = load_with(dir, "last");
     if !tabs.is_empty() {

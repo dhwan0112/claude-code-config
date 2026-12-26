@@ -1,0 +1,21 @@
+[package]
+name = "haetty-agy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "haetty's Antigravity CLI (agy) integration: settings, hook/status-line reporters, transcript and toolset readers"
+
+[dependencies]
+haetty-cc.workspace = true
+haetty-json.workspace = true
+haetty-proto.workspace = true
+log.workspace = true
+
+[dev-dependencies]
+haetty-testkit.workspace = true
+
+[features]
+default = ["ghostty"]
+ghostty = ["haetty-proto/ghostty", "haetty-cc/ghostty"]

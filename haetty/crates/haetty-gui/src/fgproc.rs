@@ -9,7 +9,7 @@ pub fn is_claude_cmdline(cmdline: &[u8]) -> bool {
     let mut words = cmdline.split(|b| *b == 0).filter(|w| !w.is_empty()).map(String::from_utf8_lossy);
     let base = |w: &str| w.rsplit(['/', '\\']).next().unwrap_or(w).to_ascii_lowercase();
     let Some(first) = words.next() else { return false };
-    if matches!(base(&first).as_str(), "claude" | "claude.exe") {
+    if matches!(base(&first).as_str(), "claude" | "claude.exe" | "agy" | "agy.exe") {
         return true;
     }
     base(&first).starts_with("node") && words.next().is_some_and(|w| w.contains("@anthropic-ai/claude-code"))

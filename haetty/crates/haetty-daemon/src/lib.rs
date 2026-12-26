@@ -90,10 +90,17 @@ struct Held {
     by: String,
 }
 
+struct ProxyEnv {
+    env: Vec<(String, String)>,
+    cc_file: PathBuf,
+    agy_file: Option<PathBuf>,
+}
+
 struct Launched {
     session: Session,
     claude: Option<Claude>,
     settings_file: Option<PathBuf>,
+    agy_settings_file: Option<PathBuf>,
     proxy: bool,
     ide: Option<ide::Server>,
 }
@@ -121,6 +128,7 @@ struct Sess {
     latest: Option<Arc<Snapshot>>,
     claude: Option<Claude>,
     settings_file: Option<PathBuf>,
+    agy_settings_file: Option<PathBuf>,
     proxy: bool,
     launch_args: Vec<String>,
     ide: Option<ide::Server>,
@@ -253,16 +261,18 @@ impl Sess {
     }
 
     fn drop_settings_file(&mut self) {
-        if let Some(p) = self.settings_file.take() {
-            if let (Some(dir), Some(stem)) = (p.parent(), p.file_stem().and_then(|s| s.to_str())) {
-                let prefix = format!("{stem}-p");
-                for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-                    if e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json")) {
-                        let _ = std::fs::remove_file(e.path());
+        for slot in [&mut self.settings_file, &mut self.agy_settings_file] {
+            if let Some(p) = slot.take() {
+                if let (Some(dir), Some(stem)) = (p.parent(), p.file_stem().and_then(|s| s.to_str())) {
+                    let prefix = format!("{stem}-p");
+                    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                        if e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".json")) {
+                            let _ = std::fs::remove_file(e.path());
+                        }
                     }
                 }
+                let _ = std::fs::remove_file(p);
             }
-            let _ = std::fs::remove_file(p);
         }
     }
 }
@@ -297,7 +307,9 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
     if let Ok(rd) = std::fs::read_dir(&cfg.run_dir) {
         for e in rd.flatten() {
             let n = e.file_name().to_string_lossy().into_owned();
-            if n.starts_with("settings-") && n.ends_with(".json") {
+            if (n.starts_with("settings-") || n.starts_with("agy-settings-") || n.starts_with("agy-session-"))
+                && n.ends_with(".json")
+            {
                 let _ = std::fs::remove_file(e.path());
             }
         }
@@ -776,6 +788,7 @@ impl Daemon {
                 if let Some(s) = self.sessions.get_mut(&sid) {
                     s.info.state = SessionState::Exited { code: st.code };
                     s.drop_settings_file();
+                    let _ = std::fs::remove_file(haetty_agy::report::state_file(&self.run_dir, &sid));
                     had_ide = s.ide.take().is_some();
                     summary = s.lat.summary();
                 }
@@ -1431,19 +1444,53 @@ impl Daemon {
         Some((settings::ours_first(&path, rest), path))
     }
 
-    fn proxy_env(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<(String, String)>, PathBuf)> {
+    fn agy_args(&self, id: &str, spec: &CreateSpec) -> Option<(Vec<String>, PathBuf)> {
+        if !spec.claude_integration || !haetty_agy::settings::is_agy(&spec.program) {
+            return None;
+        }
+        let (rest, user) = haetty_agy::settings::split_user_settings(&spec.args);
+        let user = user.and_then(|v| {
+            haetty_agy::settings::load_user(&v, spec.cwd.as_deref().map(std::path::Path::new))
+                .map_err(|e| log::warn!("session {id}: {e}; haetty's agy settings only"))
+                .ok()
+        });
+        let exe_path = hook_exe(id)?;
+        let statusline_exe = settings::shell_safe_exe(&exe_path);
+        let (merged, warnings) = haetty_agy::settings::merge(haetty_agy::settings::ours(&statusline_exe), user);
+        for w in warnings {
+            log::warn!("session {id}: {w}");
+        }
+        let path = self.run_dir.join(format!("agy-settings-{id}.json"));
+        if let Err(e) = write_private(&path, merged.to_string().as_bytes()) {
+            log::error!("session {id}: {}: {e}", path.display());
+            return None;
+        }
+        Some((haetty_agy::settings::ours_first(&path, rest), path))
+    }
+
+    fn proxy_env(&self, id: &str, spec: &CreateSpec) -> Option<ProxyEnv> {
         let dir = self.proxy_dir.as_ref()?;
-        if !spec.claude_integration || settings::is_claude(&spec.program) {
+        if !spec.claude_integration || haetty_agy::settings::is_agent_program(&spec.program) {
             return None;
         }
         let exe_path = hook_exe(id)?;
         let exe = exe_path.to_string_lossy().into_owned();
-        let (ours, _) = settings::merge(settings::ours(&exe, &settings::shell_safe_exe(&exe_path)), None);
+        let safe_exe = settings::shell_safe_exe(&exe_path);
+        let (ours, _) = settings::merge(settings::ours(&exe, &safe_exe), None);
         let path = self.run_dir.join(format!("settings-{id}.json"));
         if let Err(e) = write_private(&path, ours.to_string().as_bytes()) {
             log::error!("session {id}: {}: {e}", path.display());
             return None;
         }
+        let agy_ours = haetty_agy::settings::ours(&safe_exe);
+        let agy_path = self.run_dir.join(format!("agy-settings-{id}.json"));
+        let agy_file = match write_private(&agy_path, agy_ours.to_string().as_bytes()) {
+            Ok(()) => Some(agy_path),
+            Err(e) => {
+                log::warn!("session {id}: {}: {e}", agy_path.display());
+                None
+            }
+        };
         let base = spec_path(&spec.env, cfg!(windows)).map(std::ffi::OsString::from);
         let base = base.or_else(|| std::env::var_os("PATH")).unwrap_or_default();
         let mut parts = vec![dir.clone()];
@@ -1454,6 +1501,9 @@ impl Daemon {
             (haetty_cc::proxy::DIR_ENV.to_string(), dir.to_string_lossy().into_owned()),
             (haetty_cc::proxy::SETTINGS_ENV.to_string(), path.to_string_lossy().into_owned()),
         ];
+        if let Some(ap) = &agy_file {
+            env.push((haetty_agy::proxy::SETTINGS_ENV.to_string(), ap.to_string_lossy().into_owned()));
+        }
         let own = |k: &str| {
             spec.env
                 .iter()
@@ -1470,7 +1520,7 @@ impl Daemon {
                 env.push((haetty_cc::shell::POSIX_DIR_ENV.to_string(), p));
             }
         }
-        Some((env, path))
+        Some(ProxyEnv { env, cc_file: path, agy_file })
     }
 
     fn ide_server(&self, id: &str, spec: &CreateSpec, integrated: bool) -> Option<ide::Server> {
@@ -1499,10 +1549,12 @@ impl Daemon {
     }
 
     fn launch(&mut self, id: &str, spec: &CreateSpec, announce: bool) -> Result<Launched, String> {
-        let claude = self.claude_args(id, spec);
-        let proxy = if claude.is_none() { self.proxy_env(id, spec) } else { None };
-        let args = claude.as_ref().map_or(&spec.args, |(a, _)| a);
-        let ide = self.ide_server(id, spec, claude.is_some() || proxy.is_some());
+        let direct_cc = self.claude_args(id, spec);
+        let direct_agy = if direct_cc.is_none() { self.agy_args(id, spec) } else { None };
+        let is_direct = direct_cc.is_some() || direct_agy.is_some();
+        let proxy = if !is_direct { self.proxy_env(id, spec) } else { None };
+        let args = direct_cc.as_ref().or(direct_agy.as_ref()).map_or(&spec.args, |(a, _)| a);
+        let ide = self.ide_server(id, spec, direct_cc.is_some() || proxy.is_some());
         let mut cmd = CommandSpec::new(&spec.program).args(args);
         if let Some(cwd) = &spec.cwd {
             cmd = cmd.cwd(cwd);
@@ -1510,11 +1562,11 @@ impl Daemon {
         for (k, v) in &spec.env {
             cmd = cmd.env(k, v);
         }
-        for (k, v) in proxy.iter().flat_map(|(e, _)| e) {
+        for (k, v) in proxy.iter().flat_map(|p| &p.env) {
             cmd = cmd.env(k, v);
         }
         if let Some(srv) = &ide {
-            let name = if claude.is_some() { haetty_cc::ide::SSE_PORT_ENV } else { haetty_cc::ide::PORT_ENV };
+            let name = if direct_cc.is_some() { haetty_cc::ide::SSE_PORT_ENV } else { haetty_cc::ide::PORT_ENV };
             cmd = cmd.env(name, srv.port.to_string());
         }
         cmd = cmd.env(product::SESSION_ENV, id);
@@ -1557,15 +1609,20 @@ impl Daemon {
                 if let Some(srv) = &ide {
                     self.event("ide_server", id, &[("port", &srv.port.to_string())]);
                 }
-                let (claude, settings_file) = match (claude, proxy) {
-                    (Some((_, p)), _) => (Some(Claude::default()), Some(p)),
-                    (None, Some((_, p))) => (None, Some(p)),
-                    (None, None) => (None, None),
+                let (claude, settings_file, agy_settings_file) = match (direct_cc, direct_agy, proxy) {
+                    (Some((_, p)), _, _) => (Some(Claude::default()), Some(p), None),
+                    (None, Some((_, ap)), _) => (Some(Claude::default()), None, Some(ap)),
+                    (None, None, Some(pe)) => (None, Some(pe.cc_file), pe.agy_file),
+                    (None, None, None) => (None, None, None),
                 };
-                Ok(Launched { session, claude, settings_file, proxy: is_proxy, ide })
+                Ok(Launched { session, claude, settings_file, agy_settings_file, proxy: is_proxy, ide })
             }
             Err(e) => {
-                for p in [claude.map(|(_, p)| p), proxy.map(|(_, p)| p)].into_iter().flatten() {
+                let (p_cc, p_agy) = match proxy {
+                    Some(pe) => (Some(pe.cc_file), pe.agy_file),
+                    None => (None, None),
+                };
+                for p in [direct_cc.map(|(_, p)| p), direct_agy.map(|(_, p)| p), p_cc, p_agy].into_iter().flatten() {
                     let _ = std::fs::remove_file(p);
                 }
                 self.event("error", id, &[("what", "create failed"), ("program", &spec.program)]);
@@ -1582,6 +1639,7 @@ impl Daemon {
             latest: None,
             claude: None,
             settings_file: None,
+            agy_settings_file: None,
             proxy: false,
             launch_args: vec![],
             ide: None,
@@ -1649,6 +1707,7 @@ impl Daemon {
                 sess.depth = depth;
                 sess.claude = l.claude;
                 sess.settings_file = l.settings_file;
+                sess.agy_settings_file = l.agy_settings_file;
                 sess.proxy = l.proxy;
                 sess.ide = l.ide;
                 self.sessions.insert(id.clone(), sess);
@@ -1691,6 +1750,7 @@ impl Daemon {
         }
         if let Some(mut s) = self.sessions.remove(session) {
             s.drop_settings_file();
+            let _ = std::fs::remove_file(haetty_agy::report::state_file(&self.run_dir, session));
             if let Some(f) = s.lat.summary() {
                 self.log_latency(session, f);
             }
@@ -1745,6 +1805,7 @@ impl Daemon {
                 s.session = Slot(Some(l.session));
                 s.claude = l.claude;
                 s.settings_file = l.settings_file;
+                s.agy_settings_file = l.agy_settings_file;
                 s.proxy = l.proxy;
                 s.ide = l.ide;
                 self.event("held_started", &session, &[("by", &held.by)]);
@@ -1873,7 +1934,7 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         let exe = product::exe_path();
         #[cfg(unix)]
         {
-            for name in ["claude", product::EXE] {
+            for name in ["claude", "agy", product::EXE] {
                 let link = dir.join(name);
                 let _ = std::fs::remove_file(&link);
                 std::os::unix::fs::symlink(&exe, &link)?;
@@ -1881,18 +1942,18 @@ fn proxy_folder(run_dir: &std::path::Path) -> Option<PathBuf> {
         }
         #[cfg(windows)]
         {
-            for stale in ["claude.cmd", "haetty.cmd", "claude", product::EXE] {
+            for stale in ["claude.cmd", "agy.cmd", "haetty.cmd", "claude", "agy", product::EXE] {
                 let _ = std::fs::remove_file(dir.join(stale));
             }
             let console = exe.with_file_name(haetty_cc::proxy::WINDOWS_CONSOLE_EXE);
             if !console.is_file() {
-                for stale in ["claude.exe", "haetty.exe", haetty_cc::proxy::WINDOWS_TARGET_FILE] {
+                for stale in ["claude.exe", "agy.exe", "haetty.exe", haetty_cc::proxy::WINDOWS_TARGET_FILE] {
                     let _ = std::fs::remove_file(dir.join(stale));
                 }
                 return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is missing", console.display())));
             }
             std::fs::write(dir.join(haetty_cc::proxy::WINDOWS_TARGET_FILE), exe.display().to_string())?;
-            for name in ["claude.exe", "haetty.exe"] {
+            for name in ["claude.exe", "agy.exe", "haetty.exe"] {
                 place_console(&console, &dir.join(name), |a, b| std::fs::hard_link(a, b))?;
             }
         }
