@@ -482,6 +482,22 @@ SSH tabs and the Hosts screen (stage P6) against an isolated sshd: a temporary p
 - the drop (the connection's sshd killed by PID): the tab stays and Enter reconnects; a saved tab set reconnects once;
 - `haetty ssh HOST` opens a window whose tab is that connection; ssh's arguments (no forwarding).
 
+### `scripts/e2e/start-folder.sh`
+
+```text
+start-folder.sh
+```
+
+`start-folder` and `new-tab-folder` through a fake shell (`$SHELL`) that appends its folder to `pwd.log` and, while the file `osc7` names a folder, reports it by OSC 7 as its own. Checks:
+
+- by default a window's first tab opens at home, not where haetty was started; a new tab in the active tab's folder;
+- `new-tab-folder = home`: a new tab opens at home;
+- Ctrl+Shift+Enter (`new_window`): a second GUI process, a child of the first (`pgrep -P`, its command line ends in `gui`) whose window is visible, shows a new session in the active tab's folder (the shell's folder in `pwd.log`; a `reattaching session` line in the shared GUI log after the key); the tab set "last" keeps the first window's one tab, also after both windows closed (a window for one session writes no tab set); with `new-tab-folder = home` the new window's tab opens at home. The second GUI is stopped by its PID; it is reaped once the first one exits;
+- `--start-folder launch` and the config file's values;
+- a saved tab set keeps each tab's folder and its tabs reopen there.
+
+The two GUIs share `HAETTY_LOG_FILE`.
+
 ### `scripts/e2e/tabs.sh`
 
 Stage S2 features end to end with a fake `claude` (logs its arguments) in a git repository. Claude Code's folder is `CLAUDE_CONFIG_DIR=$W/claude`, `HOME=$W/home`. Checks: branch names (a Claude Code tab in a repository is named `proj:feat/x`); rename (shortcut and palette; the name is not logged); diff views on tab 1 (an Edit hook pair, an untracked file made by "Bash", a credential-like file); closed tabs (close tab 2, a conversation with a transcript, and reopen it from the palette with `--resume`; before the new session reports its id a second closed entry for the conversation must not resume it again); detach tab 1 and attach it again.

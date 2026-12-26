@@ -54,6 +54,8 @@ mod app_inline;
 mod app_last;
 #[path = "app_lessons.rs"]
 mod app_lessons;
+#[path = "app_newwin.rs"]
+mod app_newwin;
 #[path = "app_panes.rs"]
 mod app_panes;
 #[path = "app_procs.rs"]
@@ -1102,8 +1104,13 @@ impl Win {
     }
 
     fn open_tab(&mut self, cwd: Option<String>) -> Result<(), String> {
+        let (shell, note) = self.new_tab_shell();
+        self.open_shell(shell, note, cwd)
+    }
+
+    fn new_tab_shell(&self) -> (crate::newtab::Shell, Option<String>) {
         let platform = crate::newtab::Shell { program: self.command.0.clone(), args: self.command.1.clone() };
-        let (shell, note) = if self.explicit_command {
+        if self.explicit_command {
             (platform, None)
         } else {
             let words = self.cfg.new_tab_words();
@@ -1121,8 +1128,7 @@ impl Win {
                 }
                 None => crate::newtab::choose(&words, &platform, crate::newtab::program_found),
             }
-        };
-        self.open_shell(shell, note, cwd)
+        }
     }
 
     fn open_shell(
@@ -1411,23 +1417,7 @@ impl Win {
         .map(|p| osc7_path(&p));
         let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.grid_for_new(integrated);
-        let create = CreateSpec {
-            program: spec.program.clone(),
-            args: spec.args.iter().chain(&spec.once).cloned().collect(),
-            cwd: cwd.clone(),
-            env: self.session_env(&spec.program),
-            size: size.into(),
-            scrollback_limit: self.scrollback_limit as u64,
-            default_fg: rgb(self.theme.foreground),
-            default_bg: rgb(self.theme.background),
-            palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
-            cursor_color: self.theme.cursor_color.map(rgb),
-            claude_integration: self.claude_integration && !spec.plain,
-            shell_integration: self.shell_integration,
-            ide_integration: self.ide_integration && !spec.plain,
-            engine: self.engine.name().into(),
-            program_status: self.program_status,
-        };
+        let create = self.create_spec(&spec, cwd.clone(), size);
         let id = self.client.create(create).map_err(|e| e.to_string())?;
         let spec = TabSpec { cwd, once: vec![], ..spec };
         self.add_tab(id.clone(), spec, size, integrated)?;
@@ -1441,6 +1431,26 @@ impl Win {
             self.set_observable(self.tabs.len() - 1, true);
         }
         Ok(())
+    }
+
+    fn create_spec(&self, spec: &TabSpec, cwd: Option<String>, size: GridSize) -> CreateSpec {
+        CreateSpec {
+            program: spec.program.clone(),
+            args: spec.args.iter().chain(&spec.once).cloned().collect(),
+            cwd,
+            env: self.session_env(&spec.program),
+            size: size.into(),
+            scrollback_limit: self.scrollback_limit as u64,
+            default_fg: rgb(self.theme.foreground),
+            default_bg: rgb(self.theme.background),
+            palette: self.theme.palette.iter().map(|c| rgb(*c)).collect(),
+            cursor_color: self.theme.cursor_color.map(rgb),
+            claude_integration: self.claude_integration && !spec.plain,
+            shell_integration: self.shell_integration,
+            ide_integration: self.ide_integration && !spec.plain,
+            engine: self.engine.name().into(),
+            program_status: self.program_status,
+        }
     }
 
     fn set_observable(&mut self, i: usize, on: bool) {
@@ -2093,6 +2103,7 @@ impl Win {
             Action::DetachTab => self.detach_tab(),
             Action::EndSession => self.end_remote_session(),
             Action::MoveTabToNewWindow => self.move_tab_to_window(),
+            Action::NewWindow => self.new_window(),
             Action::SplitRight
             | Action::SplitDown
             | Action::FocusPaneLeft

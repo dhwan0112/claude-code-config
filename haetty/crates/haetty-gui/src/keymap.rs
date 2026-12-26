@@ -3,6 +3,7 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     NewTab,
+    NewWindow,
     CloseTab,
     NextTab,
     PreviousTab,
@@ -66,6 +67,7 @@ impl Action {
     pub fn name(self) -> String {
         match self {
             Action::NewTab => "new_tab".into(),
+            Action::NewWindow => "new_window".into(),
             Action::CloseTab => "close_tab".into(),
             Action::NextTab => "next_tab".into(),
             Action::PreviousTab => "previous_tab".into(),
@@ -129,6 +131,7 @@ impl Action {
     pub fn label(self) -> String {
         match self {
             Action::NewTab => "New tab".into(),
+            Action::NewWindow => "New window".into(),
             Action::CloseTab => "Close tab".into(),
             Action::NextTab => "Next tab".into(),
             Action::PreviousTab => "Previous tab".into(),
@@ -192,6 +195,7 @@ impl Action {
     pub fn parse(s: &str) -> Option<Action> {
         Some(match s {
             "new_tab" => Action::NewTab,
+            "new_window" => Action::NewWindow,
             "close_tab" => Action::CloseTab,
             "next_tab" => Action::NextTab,
             "previous_tab" => Action::PreviousTab,
@@ -268,6 +272,7 @@ impl Action {
     pub fn all() -> Vec<Action> {
         let mut v = vec![
             Action::NewTab,
+            Action::NewWindow,
             Action::CloseTab,
             Action::NextTab,
             Action::PreviousTab,
@@ -398,6 +403,7 @@ impl Default for Keymap {
         let mut b = |s: &str, a| binds.push((Chord::parse(s).expect("default chord"), a));
         b("ctrl+shift+t", Action::NewTab);
         b("ctrl+shift+w", Action::CloseTab);
+        b("ctrl+shift+enter", Action::NewWindow);
         b("ctrl+tab", Action::NextTab);
         b("ctrl+shift+tab", Action::PreviousTab);
         b("ctrl+pagedown", Action::NextTab);
@@ -553,5 +559,28 @@ mod tests {
         for (c, _) in &k.binds {
             assert!(seen.insert(c.clone()), "duplicate default chord {c}");
         }
+    }
+
+    #[test]
+    fn ctrl_shift_enter_opens_a_new_window_and_other_enters_reach_the_program() {
+        let mut k = Keymap::default();
+        let ch = |s: &str| Chord::parse(s).unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+enter")), Some(Action::NewWindow));
+        assert_eq!(k.action(&ch("Ctrl+Shift+Enter")), Some(Action::NewWindow));
+        assert_eq!(k.chord_for(Action::NewWindow).unwrap().to_string(), "Ctrl+Shift+Enter");
+        assert_eq!(Action::NewWindow.name(), "new_window");
+        assert_eq!(Action::parse("new_window"), Some(Action::NewWindow));
+        assert_eq!(Action::NewWindow.label(), "New window");
+        let all = Action::all();
+        assert_eq!(all.iter().position(|a| *a == Action::NewWindow), Some(1), "right after New tab");
+        assert_eq!(k.binds.iter().filter(|(_, a)| *a == Action::NewWindow).count(), 1, "bound once");
+        for s in ["enter", "ctrl+enter", "shift+enter", "alt+enter", "ctrl+alt+enter"] {
+            assert_eq!(k.action(&ch(s)), None, "{s} must reach the application");
+        }
+        k.apply("ctrl+shift+enter=unbind").unwrap();
+        assert_eq!(k.action(&ch("ctrl+shift+enter")), None);
+        assert_eq!(k.chord_for(Action::NewWindow), None);
+        k.apply("ctrl+alt+n=new_window").unwrap();
+        assert_eq!(k.action(&ch("ctrl+alt+n")), Some(Action::NewWindow));
     }
 }

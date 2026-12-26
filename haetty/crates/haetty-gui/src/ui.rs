@@ -1326,6 +1326,8 @@ mod tests {
         assert_eq!(p.matches().len(), Action::all().len());
         p.query = "tab go 3".into();
         assert_eq!(p.matches(), vec![Action::GotoTab(3)]);
+        p.query = "new window".into();
+        assert_eq!(p.matches(), vec![Action::NewWindow, Action::MoveTabToNewWindow]);
         p.query = "message".into();
         assert_eq!(p.current(), Some(Pick::Action(Action::MessageWorker)));
         p.query = "TAB".into();

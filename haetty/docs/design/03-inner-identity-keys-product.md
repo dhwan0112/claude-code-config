@@ -192,6 +192,7 @@ Alt+M/P/T/O/Y/B/F/D/V.
 |---|---|---|
 | New tab | Ctrl+Shift+T | Claude Code: Ctrl+T (task list) only; distinct with the kitty protocol, legacy terminals cannot tell them apart but haetty consumes the chord before the program |
 | Close tab (press twice) | Ctrl+Shift+W | Claude Code: Ctrl+W (delete word); same remark |
+| New window (one tab where a new tab would start) | Ctrl+Shift+Enter | free in Claude Code (it binds Ctrl+Enter, not this); before, the program got `ESC[27;6;13~` (legacy encoding) or `ESC[13;6u` (kitty keyboard protocol), now haetty consumes the chord; Enter, Shift+Enter, Ctrl+Enter and Alt+Enter still reach it. With the palette or settings panel open it acts as their Enter. No GNOME (wm, mutter) or IBus (hangul included) default uses Enter (their schemas, checked 2026-12-26); kitty binds the same chord to a new kitty window, a split inside its tab (its OS window is Ctrl+Shift+N, which haetty gives to Note correction); `keybind = ctrl+shift+enter=unbind` gives it back |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp | free in Claude Code; Shift+Tab alone stays with the program |
 | Go to tab N | Alt+1 … Alt+9 | free in Claude Code; bash/readline uses Alt+digit as a numeric argument (rarely typed) — rebind if needed |
 | New tab with shell profile N (stage PROF) | Ctrl+Shift+1 … Ctrl+Shift+9 | free in Claude Code (it binds Ctrl+Shift+- only); with the kitty keyboard protocol the program no longer receives these chords; `keybind = ctrl+shift+1=unbind` gives one back |

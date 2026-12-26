@@ -22,6 +22,22 @@ begin() {
 }
 newtab() { key ctrl+shift+t; upto "$1"; sleep 0.3; }
 finish() { kill $GP 2>/dev/null; haetty_reap 20 $GP; haetty_stop_daemon "$BIN"; cd $W || exit 2; }
+child() {
+  local i p
+  for i in $(seq 50); do
+    for p in $(pgrep -P $GP); do
+      tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q ' gui $' && { echo $p; return 0; }
+    done
+    sleep 0.2
+  done
+  return 1
+}
+newwin() {
+  NL=$(wc -l < $W/gui.log)
+  key ctrl+shift+Return; upto "$1"; sleep 0.3
+  CP=$(child) && timeout 10 xdotool search --sync --onlyvisible --pid $CP > /dev/null
+}
+attached() { tail -n +$((NL + 1)) $W/gui.log | grep -c "reattaching session"; }
 
 : > $W/cfg/config
 echo $W/other > $W/osc7
@@ -36,6 +52,35 @@ begin --restore-tabs false
 newtab 2
 [ "$(nth 1)|$(nth 2)" = "home|home" ] && ok "new-tab-folder = home: a new tab opens at home though the active tab is elsewhere" || bad "new tab at home" "$(nth 1)|$(nth 2)"
 finish
+
+: > $W/cfg/config
+rm -f $W/state/tabs/last.tsv
+begin
+sleep 1
+CP=
+if newwin 2; then
+  [ "$(nth 2)" = other ] && [ "$(attached)" -ge 1 ] && ok "Ctrl+Shift+Enter: a second window (pid $CP) shows a new session in the active tab's folder" || bad "new window" "folder $(nth 2), attached $(attached)"
+  sleep 1
+  [ "$(saved)" = other ] && ok "the new window writes nothing to the tab set; the first window's set keeps its one tab" || bad "new window tab set" "$(saved)"
+else
+  bad "new window" "no second window (child '$CP', folder '$(nth 2)')"
+fi
+[ -n "$CP" ] && kill $CP 2>/dev/null
+finish
+[ -n "$CP" ] && haetty_reap 10 $CP
+[ "$(saved)" = other ] && ok "after both windows closed the tab set is still the first window's" || bad "tab set after close" "$(saved)"
+
+printf 'new-tab-folder = home\n' > $W/cfg/config
+begin --restore-tabs false
+CP=
+if newwin 2; then
+  [ "$(nth 1)|$(nth 2)" = "home|home" ] && ok "new-tab-folder = home: the new window's tab opens at home" || bad "new window at home" "$(nth 1)|$(nth 2)"
+else
+  bad "new window at home" "no second window (child '$CP', folder '$(nth 2)')"
+fi
+[ -n "$CP" ] && kill $CP 2>/dev/null
+finish
+[ -n "$CP" ] && haetty_reap 10 $CP
 
 : > $W/cfg/config
 rm -f $W/osc7
