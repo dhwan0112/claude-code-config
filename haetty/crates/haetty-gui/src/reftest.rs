@@ -3553,6 +3553,7 @@ const DESK_THEMES: [(&str, &str); 3] =
 const DESK_COLS: u16 = 60;
 const DESK_ROWS: u16 = 18;
 
+#[cfg(unix)]
 fn desktop_scene_names() -> Vec<String> {
     let scenes = ["tab", "tab-hint", "opening", "consent", "closed", "pane", "hosts"];
     DESK_THEMES.iter().flat_map(|(_, slug)| scenes.iter().map(move |s| format!("desk-{s}-{slug}"))).collect()
