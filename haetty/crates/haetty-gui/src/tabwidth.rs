@@ -10,6 +10,7 @@ pub const MAX_HIGH: usize = 120;
 pub const HINT: &str = " /clear";
 pub const MARK: usize = 2;
 pub const HOST_CUT: usize = 5;
+pub const STEP: usize = 4;
 
 pub fn cells(s: &str) -> usize {
     s.chars().map(|c| crate::text_width(c).max(1)).sum()
@@ -119,7 +120,6 @@ pub fn tab_at(widths: &[usize], col: usize) -> Option<usize> {
     None
 }
 
-#[cfg(test)]
 pub fn boundary_at(widths: &[usize], col: usize) -> Option<usize> {
     let mut end = 0;
     for (i, &w) in widths.iter().enumerate() {
@@ -129,6 +129,27 @@ pub fn boundary_at(widths: &[usize], col: usize) -> Option<usize> {
         }
     }
     None
+}
+
+pub fn grip(widths: &[usize], span: usize, col: usize) -> Option<usize> {
+    if col >= span {
+        return None;
+    }
+    boundary_at(widths, col)
+}
+
+pub fn manual(w: usize, span: usize) -> u16 {
+    w.clamp(MIN, span.max(MIN)).min(u16::MAX as usize) as u16
+}
+
+pub fn dragged(base: usize, from_x: f64, x: f64, cell: f64, span: usize) -> u16 {
+    let moved = if cell > 0.0 { ((x - from_x) / cell).round() } else { 0.0 };
+    let moved = moved.clamp(-(span.max(base) as f64), span as f64) as i64;
+    manual((base as i64 + moved).max(0) as usize, span)
+}
+
+pub fn stepped(shown: usize, wider: bool, span: usize) -> u16 {
+    manual(if wider { shown + STEP } else { shown.saturating_sub(STEP) }, span)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -395,6 +416,42 @@ mod tests {
                 assert!(t == Some(b) || t == Some(b + 1) || t.is_none(), "{col}");
             }
         }
+    }
+
+    #[test]
+    fn a_grip_is_a_boundary_inside_the_row() {
+        let w = [9, 9, 11];
+        assert_eq!((grip(&w, 50, 8), grip(&w, 50, 9), grip(&w, 50, 4)), (Some(0), Some(0), None));
+        assert_eq!((grip(&w, 50, 28), grip(&w, 50, 29), grip(&w, 50, 30)), (Some(2), Some(2), None));
+        assert_eq!(grip(&w, 29, 29), None, "a full row: the last tab's outer cell is past the span");
+        assert_eq!(grip(&w, 29, 28), Some(2), "its last pad still grips");
+        let full = [MIN; 12];
+        assert_eq!(grip(&full, 50, 47), Some(7));
+        assert_eq!(grip(&full, 50, 49), None, "a cut-off tab has no grip");
+        assert_eq!(grip(&[], 50, 0), None);
+    }
+
+    #[test]
+    fn a_drag_follows_the_pointer_in_whole_cells() {
+        assert_eq!(dragged(9, 100.0, 100.0, 8.0, 80), 9);
+        assert_eq!(dragged(9, 100.0, 148.0, 8.0, 80), 15, "six cells right");
+        assert_eq!(dragged(9, 100.0, 103.9, 8.0, 80), 9, "under half a cell");
+        assert_eq!(dragged(9, 100.0, 104.0, 8.0, 80), 10, "half a cell rounds up");
+        assert_eq!(dragged(9, 100.0, 76.0, 8.0, 80), MIN as u16, "never below the minimum");
+        assert_eq!(dragged(9, 100.0, 5000.0, 8.0, 80), 80, "never past the row");
+        assert_eq!(dragged(9, 100.0, -1e9, 8.0, 80), MIN as u16);
+        assert_eq!(dragged(9, 100.0, 1e12, 8.0, 80), 80);
+        assert_eq!(dragged(9, 100.0, 300.0, 0.0, 80), 9, "no cell size: no change");
+        assert_eq!(dragged(30, 0.0, 0.0, 8.0, 20), 20, "a row narrower than the base");
+        assert_eq!(dragged(9, 0.0, 0.0, 8.0, 3), MIN as u16, "a row narrower than the minimum");
+    }
+
+    #[test]
+    fn a_keyboard_step_is_four_cells_within_the_row() {
+        assert_eq!((stepped(9, true, 80), stepped(9, false, 80)), (13, MIN as u16));
+        assert_eq!((stepped(20, false, 80), stepped(78, true, 80)), (16, 80));
+        assert_eq!(stepped(2, false, 80), MIN as u16);
+        assert_eq!(manual(500, 100_000), 500);
     }
 
     #[test]

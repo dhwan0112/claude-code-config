@@ -157,7 +157,10 @@ everywhere.
 
 Each tab is a daemon session. The tab bar (one row, on the terminal's own
 background; the active tab in the text colour with a thin line under it,
-the others dim) appears from two tabs on; click a tab to select it. A new tab runs the program `new-tab-program` names (empty: your login shell,
+the others dim) appears from two tabs on; click a tab to select it. Drag a tab's right edge (the pointer turns
+into a column-resize arrow there) to give it a width of its own, live while you drag; double-click that edge to make
+the width automatic again (the palette's "Tab wider", "Tab narrower" and "Tab width: automatic" do the same for the
+active tab, 4 columns a step). A new tab runs the program `new-tab-program` names (empty: your login shell,
 `$SHELL`; on Windows Windows PowerShell (`powershell.exe -NoLogo`; `new-tab-program = cmd.exe` gives cmd back); a window started as `haetty -- PROGRAM` keeps opening PROGRAM),
 in the active tab's folder (`new-tab-folder = home`: always in your home folder); a window's first tab starts in your home folder, or in the terminal's folder when a terminal started haetty (`start-folder`). The setting applies to the next new tab; tabs that are open or come back from a
 tab set keep the program they had. A program that is not found opens the default shell and the status line
@@ -223,6 +226,8 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Sidebar: keyboard (↑/↓, ←/→, Enter, Esc; narrow window: over the terminal) | Ctrl+Shift+E | `focus_sidebar` |
 | Docked diff: keyboard (j/k, n/p, ]/[, v, m, r; Esc gives it back; never while Claude Code asks) | Ctrl+Shift+G | `focus_diff` |
 | Sidebar wider / narrower | — (palette) | `status_panel_wider` / `status_panel_narrower` |
+| Tab wider / narrower (the active tab, 4 columns a step; dragging a tab's right edge does the same) | — (palette) | `tab_wider` / `tab_narrower` |
+| Tab width: automatic (also a double click on the tab's right edge) | — (palette) | `tab_width_auto` |
 | All agents (every tab, the longest waiting first) | Ctrl+Shift+A | `all_agents` |
 | Sessions: every Claude Code conversation (open, continue, fork) | Ctrl+Shift+O | `sessions` |
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
