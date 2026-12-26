@@ -262,13 +262,14 @@ reopen && ok "opened for the merge" || bad "g3 reopen 4" "$(grep "git screen:" $
 B=$(count "git screen: branches,")
 key b
 waitlog "git screen: branches," $((B+1)) && ok "b: the branches read" || bad "g3 branches" "$(grep "git screen:" $W/gui.log | tail -3)"
-CF=$(count "git screen: conflicts, 1")
+CF=$(count "git screen: conflicts, 1"); LG=$(count "git screen: log of the selected")
 sel "$(bidx g3-c)"; key shift+m; shot g3-e2e-4-merge-ask; key y
 waitlog "git screen: conflicts, 1" $((CF+1)) && ok "M, y on g3-c: the merge stopped with one file in conflict" || bad "merge conflicts" "$(grep "git screen:" $W/gui.log | tail -3)"
+waitlog "git screen: log of the selected" $((LG+1)) || bad "merge reread" "$(grep "git screen:" $W/gui.log | tail -3)"
 g $R/alpha rev-parse -q --verify MERGE_HEAD > /dev/null && [ "$(g $R/alpha rev-parse HEAD)" = "$MH" ] && grep -q '^<<<<<<< ' $R/alpha/c.txt && ok "the merge is open: MERGE_HEAD exists, HEAD unmoved, the file holds markers" || bad "merge open" "$(g $R/alpha status --short)"
 shot g3-e2e-5-conflicts
 CC=$(count "git screen: conflict chosen")
-key Return; sleep 1
+key Return; sleep 2
 shot g3-e2e-6-conflict-view
 key t
 waitlog "git screen: conflict chosen" $((CC+1)) && ok "Enter on the file, t: theirs chosen" || bad "chosen" "$(grep "git screen:" $W/gui.log | tail -3)"

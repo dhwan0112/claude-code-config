@@ -1032,7 +1032,7 @@ pub const SETTINGS: &[Setting] = &[
         kind: Kind::Text { empty_ok: true },
         default: "",
         default_note: Some("empty: the Git screen lists the repositories of open tabs and tasks only"),
-        doc: "more folders the Git screen (palette \"Git\") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only)",
+        doc: "more folders the Git screen (palette \"Git\") lists, separated by commas: absolute folders inside git repositories; one that is not in a repository is counted on the screen's top line (file only); on a machine that others connect to, the same setting lists what its daemon offers the Git screen",
         line: "More repositories for the Git screen.",
         group: Group::Advanced,
         when: When::Live,

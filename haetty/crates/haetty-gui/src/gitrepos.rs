@@ -2,14 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use haetty_cc::gitargs;
 use haetty_cc::gitview::{find_top, has_commit, run_git, run_git_input};
 
-pub const LOG_COUNT: usize = 200;
 pub const AT_ONCE: usize = 4;
 const TIME: Duration = Duration::from_secs(3);
 const WRITE: Duration = Duration::from_secs(10);
 const COMMIT: Duration = Duration::from_secs(120);
-const LOG_FORMAT: &str = "--format=%H%x1f%h%x1f%P%x1f%as%x1f%an%x1f%D%x1f%s%x1e";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
@@ -62,11 +61,34 @@ impl Change {
     }
 }
 
+pub type Key = (Option<String>, PathBuf);
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Repo {
+    pub host: Option<String>,
     pub top: PathBuf,
     pub name: String,
     pub worktree_of: Option<PathBuf>,
+}
+
+impl Repo {
+    pub fn key(&self) -> Key {
+        (self.host.clone(), self.top.clone())
+    }
+
+    pub fn remote(host: &str, top: &str, worktree_of: Option<&str>) -> Repo {
+        Repo {
+            host: Some(host.to_string()),
+            top: PathBuf::from(top),
+            name: remote_name(top),
+            worktree_of: worktree_of.map(PathBuf::from),
+        }
+    }
+}
+
+pub fn remote_name(top: &str) -> String {
+    let trimmed = top.trim_end_matches(['/', '\\']);
+    trimmed.rsplit(['/', '\\']).next().filter(|n| !n.is_empty()).unwrap_or(trimmed).to_string()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -167,7 +189,7 @@ pub fn repos(folders: &[(PathBuf, Source)]) -> (Vec<Repo>, Vec<PathBuf>) {
     let mut not_repos = vec![];
     let add = |top: PathBuf, worktree_of: Option<PathBuf>, found: &mut Vec<Repo>| {
         if !found.iter().any(|r| same(&r.top, &top)) {
-            found.push(Repo { name: name_of(&top), top, worktree_of });
+            found.push(Repo { host: None, name: name_of(&top), top, worktree_of });
         }
     };
     for (dir, from) in folders {
@@ -198,22 +220,12 @@ pub fn repos(folders: &[(PathBuf, Source)]) -> (Vec<Repo>, Vec<PathBuf>) {
 }
 
 pub fn status(top: &Path) -> Result<Status, String> {
-    let args = [
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "-z",
-        "--no-renames",
-        "--untracked-files=normal",
-        "--ignore-submodules=all",
-    ];
-    run_git(top, &args, Instant::now() + TIME).map(|o| parse_status(&o))
+    run_git(top, &gitargs::STATUS, Instant::now() + TIME).map(|o| parse_status(&o))
 }
 
 pub fn log(top: &Path) -> Result<Vec<Commit>, String> {
-    let n = LOG_COUNT.to_string();
-    let args = ["log", "-n", n.as_str(), "--no-show-signature", "--no-color", LOG_FORMAT];
-    match run_git(top, &args, Instant::now() + TIME) {
+    let n = gitargs::LOG_COUNT.to_string();
+    match run_git(top, &gitargs::log(n.as_str()), Instant::now() + TIME) {
         Ok(o) => Ok(parse_log(&o)),
         Err(e) if e.contains("does not have any commits") => Ok(vec![]),
         Err(e) => Err(e),
@@ -259,8 +271,7 @@ pub fn parse_changes(out: &[u8]) -> Vec<Change> {
 }
 
 pub fn changes(top: &Path) -> Result<Vec<Change>, String> {
-    let args = ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"];
-    run_git(top, &args, Instant::now() + TIME).map(|o| parse_changes(&o))
+    run_git(top, &gitargs::CHANGES, Instant::now() + TIME).map(|o| parse_changes(&o))
 }
 
 fn literal(path: &str) -> String {
@@ -374,12 +385,7 @@ pub fn parse_branches(out: &[u8]) -> Vec<Branch> {
 }
 
 pub fn branches(top: &Path) -> Result<Vec<Branch>, String> {
-    let args = [
-        "for-each-ref",
-        "--format=%(HEAD)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)",
-        "refs/heads",
-    ];
-    run_git(top, &args, Instant::now() + TIME).map(|o| parse_branches(&o))
+    run_git(top, &gitargs::BRANCHES, Instant::now() + TIME).map(|o| parse_branches(&o))
 }
 
 pub fn check_name(top: &Path, name: &str) -> Result<(), String> {
@@ -460,7 +466,7 @@ pub fn parse_worktrees(out: &[u8]) -> Vec<Worktree> {
 }
 
 pub fn worktrees(top: &Path) -> Result<Vec<Worktree>, String> {
-    run_git(top, &["worktree", "list", "--porcelain"], Instant::now() + TIME).map(|o| parse_worktrees(&o))
+    run_git(top, &gitargs::WORKTREES, Instant::now() + TIME).map(|o| parse_worktrees(&o))
 }
 
 pub fn worktree_path(main: &Path, listed: &[PathBuf], name: &str) -> Result<PathBuf, String> {
@@ -498,9 +504,18 @@ pub fn remove_worktree(top: &Path, path: &Path) -> Result<(), String> {
 }
 
 pub fn read_each<T: Send>(tops: &[PathBuf], read: impl Fn(&Path) -> T + Sync, done: impl Fn(&Path, T) + Sync) {
+    read_at(AT_ONCE, tops, read, done);
+}
+
+pub fn read_at<T: Send>(
+    at_once: usize,
+    tops: &[PathBuf],
+    read: impl Fn(&Path) -> T + Sync,
+    done: impl Fn(&Path, T) + Sync,
+) {
     let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
-        for _ in 0..AT_ONCE.min(tops.len()) {
+        for _ in 0..at_once.min(tops.len()) {
             s.spawn(|| loop {
                 let i = next.fetch_add(1, Ordering::Relaxed);
                 let Some(top) = tops.get(i) else { break };

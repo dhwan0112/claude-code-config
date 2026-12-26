@@ -26,6 +26,19 @@ same column on `i`; hosts other than github.com and gitlab.com named in the file
 branch `hub-pr-N` or `hub-mr-N`; the list read on `H`, `i`, `s` and `r` only; no detail pane, so no `view`; create only
 pull and merge requests, in a tab. The Git screen's keys line names `H: hubs`.
 
+**G5 built** (2026-12-25, stage G5, [record](../history/2026-12-25-g5.md)): the person approved G5 as a DESIGN §2 change
+with its protocol change and the frames `git-remote` and `git-remote-down`, and waiting item 34 (b) and (c) as
+recommended. The query is `Query::GetGit { dir, op }` (protocol 34; G5 goes to `main` before TV2, so 33 stays
+reserved for TV2's unreleased branch and is never released), answered by the remote machine's
+daemon for the repositories listed there, to a `Control` link only; the window shows them under a header row of each
+host it is already connected to (the screen never starts a connection). Choices (item 34 (b), (c)): the protocol takes
+the next free number and one minor (0.13.0) carries it with TV2; remote Git is read only (a write would run the other
+machine's hooks from a network message); fetch and pull run in a new tab on that machine, push is not offered; with the
+link down the rows stay, dimmed with `as of`; `GetGit` is refused to any role but `Control`. Details:
+[code/haetty-daemon.md](../code/haetty-daemon.md) (`gitq.rs`), [code/haetty-gui.md](../code/haetty-gui.md)
+(`gitremote.rs`). Not part of G5: the writes on a remote, a file's staged or unstaged diff there (a note says to use the
+working-tree diff), hubs (G4).
+
 **Before that, not decided** (2026-12-23). The person's words of 2026-12-23, relayed from another session: "sublime merge같은 깃 관리
 시스템도 탑재되면 좋겠어", "한번에 여러 깃 관리 가능하게", "내말은 깃허브, 깃랩", "여러 저장소, 여러 헙" (a git manager like
 Sublime Merge inside haetty; several repositories at once; GitHub and GitLab; many repositories, many hubs).
@@ -136,7 +149,7 @@ repositories need no protocol change: the window can run `git` itself, as the le
 | G2 | Staging files and hunks, unstaging, commit and amend, the commit graph, branches (create, switch, rename, delete), worktrees | none | code only |
 | G3 | Pull and push in a tab, merge and rebase with `haetty merge`'s pattern, the conflict view (three texts, ours/theirs per hunk, resolved, abort) | none | code only |
 | G4 | Hubs: pull requests, merge requests and issues of the listed repositories through `gh` and `glab` (`--json`), checkout, open in the browser, create in a tab | none | code only |
-| G5 | Repositories on other machines through their daemon | new query, next minor | code only |
+| G5 | Repositories on other machines through their daemon | new query (protocol 34), next minor | code only (built 2026-12-25) |
 
 **G1 in short:** an overlay over the window like the Hosts and Fleet overlays (greys only, their frame and keys; opened
 from the palette and a key, Esc back to the tab), two columns: repositories on the left, the selected repository's log and the diff on the right. No accent

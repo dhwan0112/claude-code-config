@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use haetty_core::{MouseAction, MouseButton, MouseInput};
 use haetty_daemon::Config;
 use haetty_proto::paths::Endpoint;
-use haetty_proto::query::{GitScope, Query};
+use haetty_proto::query::{GitOp, GitScope, Query};
 use haetty_proto::wire::{Attention, ClientMsg, CreateSpec, DaemonMsg, Grid, Origin, Secret, SessionInfo, WireMouse};
 use haetty_proto::{Client, Role};
 
@@ -298,6 +298,7 @@ fn through_a_bridge_only_the_person_s_input_answers_and_an_observer_sends_none()
         Query::GetGitDiff { session: id.clone(), scope: GitScope::Summary },
         Query::GetLessons { session: id.clone(), known: 0 },
         Query::GetTokens { session: id.clone() },
+        Query::GetGit { dir: dir.display().to_string(), op: GitOp::Status },
     ] {
         for s in [&mut window, &mut observer] {
             taken_over(s, ClientMsg::Query { req: 1, query: query.clone() });

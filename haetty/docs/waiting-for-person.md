@@ -2,7 +2,7 @@
 
 What a session needs from the person, one question each: what is needed, and what follows from each answer. Work
 that is not blocked goes on meanwhile. An answered question moves, with the answer verbatim, into the record of its
-stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 35 in `history/2026-12-24-mv1.md`.
+stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-12-21-decisions.md`; 24 and 25 in `history/2026-12-21-decisions-24-25.md`; 28 in `history/2026-12-23-rel121.md`; 30 in `history/2026-12-24-windows-termfolder.md`; the earlier 33 (design 20) in `history/2026-12-24-design20-decisions.md`; 32 in `history/2026-12-24-g3.md`; the later 33 (G4) in `history/2026-12-25-g4.md`; 34 in `history/2026-12-25-g5.md`; 35 in `history/2026-12-24-mv1.md`.
 
 ## Open
 
@@ -112,21 +112,6 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      record after G2.
    - Follows: (c) G4's GitLab part was checked on pauli, where glab 1.141.0 was installed on the person's request of
      2026-12-24 (`history/2026-12-25-g4.md`, "Real checks").
-34. **G5 of the git screen (remote repositories): the approval of its protocol, frames and choices** (2026-12-24, the
-   same instruction, `design/19-git-screen.md` §19.6, §19.8; branch `haetty/G5` on top of `haetty/G3`).
-   - Built meanwhile on the branch: `Query::GetGit { dir, op }` answered by the remote machine's daemon for the
-     repositories listed on that machine (its `git-repos`, `mcp-task-repos`, task repositories and live session
-     folders; anything else one fixed refusal), six read-only git subcommands with the runner's limits and
-     `-c core.fsmonitor=false`; the remote rows under a host header on the Git screen.
-   - Needed: (a) G5 as a DESIGN §2 change with new frames `git-remote` and `git-remote-down` (existing Git frames stay
-     unchanged), and the protocol bump (recommended: yes). (b) The protocol number and release: G5 takes the next free
-     number when it merges (TV2 and MW2 may take 33 and 34 first); one minor release may carry them together
-     (recommended); the tag and release stay yours. (c) Open choices, built as recommended: remote Git read only (writes
-     run hooks on the other machine from a network message); fetch and pull in a tab on that machine, push not offered;
-     hosts shown only while already connected (the screen never connects); with the link down the rows stay dimmed with
-     `as of`; `GetGit` only for a `Control` link (a diff shows file contents).
-   - Follows: (a) yes: G5's approval commit and its merge after G3 (and after G4 if that is ready first); no: G5 stays
-     on its branch. (b), (c): each answer changes only that part.
 36. **`windows/2026-12-24-wincheck` after 0.12.2** (2026-12-25, stage REL122, record `history/2026-12-25-rel122.md`).
    - The branch (`0fdaeb9`, the Windows PC, 2026-12-24) fixes a Windows defect of the Git screen that 0.12.2 ships (a
      repository found through a worktree shows as `\\?\C:\...`), moves two daemon scripts to the quiet desktop and holds

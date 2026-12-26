@@ -9,24 +9,27 @@ use crate::gitconflict::{self, ConflictFile, ConflictKey, ConflictView};
 use crate::gitgraph;
 use crate::githubs::{self, Fail, Hub, Item, Kind};
 use crate::gitops::{Op, Outcome};
-use crate::gitrepos::{self, Branch, Change, Commit, Repo, Status, Worktree};
+use crate::gitrepos::{self, Branch, Change, Commit, Key as RepoKey, Repo, Status, Worktree};
 use crate::ui::{blank, fit, put, Greys};
 
 #[derive(Debug)]
 pub enum Event {
-    Status(u64, PathBuf, Result<Status, String>),
-    Log(u64, PathBuf, Result<Vec<Commit>, String>),
+    Status(u64, RepoKey, Result<Status, String>),
+    Log(u64, RepoKey, Result<Vec<Commit>, String>),
     Diff(u64, What, Result<Collected, String>),
     Done(u64),
-    Changes(u64, PathBuf, Result<Vec<Change>, String>),
+    Changes(u64, RepoKey, Result<Vec<Change>, String>),
     FileDiff(u64, Target, Result<Collected, String>, bool),
     Wrote(u64, Wrote, Result<(), String>),
     Hunk(u64, bool, Result<(), String>),
     Message(u64, Result<String, String>),
     Saved(bool, Result<String, String>),
-    Branches(u64, PathBuf, Result<Vec<Branch>, String>),
-    Worktrees(u64, PathBuf, Result<Vec<Worktree>, String>),
+    Branches(u64, RepoKey, Result<Vec<Branch>, String>),
+    Worktrees(u64, RepoKey, Result<Vec<Worktree>, String>),
     Repos(u64, Vec<Repo>),
+    RemoteRepos(u64, String, Result<Vec<Repo>, String>),
+    RemoteDone(u64, String, usize),
+    Linked(u64, String, Box<Event>),
     Did(Did, Result<(), String>),
     Ops(u64, PathBuf, Option<Op>),
     Unmerged(u64, PathBuf, Result<Vec<String>, String>),
@@ -125,6 +128,7 @@ fn file_rows(lines: &[Line]) -> Vec<usize> {
 }
 
 pub struct ChangeList {
+    pub host: Option<String>,
     pub top: PathBuf,
     pub items: Option<Result<Vec<Change>, String>>,
     pub at: usize,
@@ -164,6 +168,7 @@ impl ChangeList {
 }
 
 pub struct BranchList {
+    pub host: Option<String>,
     pub top: PathBuf,
     pub items: Option<Result<Vec<Branch>, String>>,
     pub at: usize,
@@ -171,6 +176,7 @@ pub struct BranchList {
 }
 
 pub struct WorktreeList {
+    pub host: Option<String>,
     pub top: PathBuf,
     pub items: Option<Result<Vec<Worktree>, String>>,
     pub at: usize,
@@ -301,6 +307,32 @@ pub enum Key {
     HubCheckout(PathBuf, Hub, u64),
     HubNew(PathBuf, githubs::Tool),
     HubLog(&'static str),
+    Remote(String, PathBuf, Go),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Go {
+    Log,
+    Changes,
+    Branches,
+    Worktrees,
+    Tree,
+    Commit(Commit),
+    Fetch,
+    Pull,
+    Tab,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostRow {
+    pub host: String,
+    pub line: Option<String>,
+    pub reading: bool,
+}
+
+enum Row {
+    Host(usize),
+    Repo(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -322,9 +354,10 @@ pub struct Look {
 
 pub struct GitScreen {
     pub repos: Vec<Repo>,
-    pub status: HashMap<PathBuf, Result<Status, String>>,
-    pub logs: HashMap<PathBuf, Result<Vec<Commit>, String>>,
-    pub graphs: HashMap<PathBuf, Vec<String>>,
+    pub hosts: Vec<HostRow>,
+    pub status: HashMap<RepoKey, Result<Status, String>>,
+    pub logs: HashMap<RepoKey, Result<Vec<Commit>, String>>,
+    pub graphs: HashMap<RepoKey, Vec<String>>,
     pub changes: Option<ChangeList>,
     pub typing: Option<Typing>,
     pub branches: Option<BranchList>,
@@ -424,13 +457,14 @@ pub fn branch_line(b: &Branch) -> String {
     t
 }
 
-pub fn worktree_line(w: &Worktree) -> String {
+fn worktree_text(w: &Worktree, remote: bool) -> String {
     let label = match (&w.branch, &w.detached) {
         (Some(b), _) => b.clone(),
         (None, Some(d)) => format!("detached {d}"),
         _ => "no branch".to_string(),
     };
-    let mut t = format!("{label}  {}", short(&w.path));
+    let place = if remote { w.path.to_string_lossy().into_owned() } else { short(&w.path) };
+    let mut t = format!("{label}  {place}");
     for (on, word) in [(w.main, "main"), (w.locked, "locked"), (w.prunable, "prunable")] {
         if on {
             t.push_str(&format!(" · {word}"));
@@ -465,6 +499,7 @@ impl GitScreen {
     pub fn new(repos: Vec<Repo>, not_repos: Vec<PathBuf>, look: Look) -> GitScreen {
         GitScreen {
             repos,
+            hosts: vec![],
             status: HashMap::new(),
             logs: HashMap::new(),
             graphs: HashMap::new(),
@@ -501,7 +536,7 @@ impl GitScreen {
     }
 
     fn log(&self) -> Option<&Result<Vec<Commit>, String>> {
-        self.logs.get(&self.current()?.top)
+        self.logs.get(&self.current()?.key())
     }
 
     fn commits(&self) -> &[Commit] {
@@ -519,9 +554,103 @@ impl GitScreen {
         self.status.len()
     }
 
-    pub fn needs_log(&self) -> Option<PathBuf> {
+    pub fn needs_log(&self) -> Option<RepoKey> {
         let r = self.current()?;
-        (!self.logs.contains_key(&r.top)).then(|| r.top.clone())
+        (!self.logs.contains_key(&r.key())).then(|| r.key())
+    }
+
+    pub fn log_action(&mut self, k: RepoKey) -> Key {
+        match k {
+            (None, top) => Key::Log(top),
+            (Some(host), top) => self.remote_go(host, top, Go::Log),
+        }
+    }
+
+    pub fn host_line(&self, host: &str) -> Option<&str> {
+        self.hosts.iter().find(|h| h.host == host).and_then(|h| h.line.as_deref())
+    }
+
+    fn remote_go(&mut self, host: String, top: PathBuf, go: Go) -> Key {
+        match self.host_line(&host).map(str::to_string) {
+            Some(line) => {
+                self.note = Some(line);
+                Key::Stay
+            }
+            None => Key::Remote(host, top, go),
+        }
+    }
+
+    fn current_remote(&self) -> Option<(String, PathBuf)> {
+        let r = self.current()?;
+        r.host.clone().map(|h| (h, r.top.clone()))
+    }
+
+    pub fn remote_repos(&self) -> Vec<Repo> {
+        self.repos.iter().filter(|r| r.host.is_some()).cloned().collect()
+    }
+
+    pub fn set_hosts(&mut self, mut hosts: Vec<HostRow>, repos: Vec<Repo>) {
+        hosts.sort_by(|a, b| a.host.cmp(&b.host));
+        let keep = self.current().map(Repo::key);
+        let mut remote: Vec<Repo> =
+            repos.into_iter().filter(|r| r.host.as_ref().is_some_and(|h| hosts.iter().any(|x| &x.host == h))).collect();
+        remote.sort_by(|a, b| a.host.cmp(&b.host));
+        self.repos.retain(|r| r.host.is_none());
+        self.repos.extend(remote);
+        self.hosts = hosts;
+        let listed: Vec<RepoKey> = self.repos.iter().map(Repo::key).collect();
+        let gone = |k: &RepoKey| k.0.is_some() && !listed.contains(k);
+        self.status.retain(|k, _| !gone(k));
+        self.logs.retain(|k, _| !gone(k));
+        self.graphs.retain(|k, _| !gone(k));
+        self.selected = keep.and_then(|k| listed.iter().position(|l| *l == k)).unwrap_or(self.selected);
+        self.selected = self.selected.min(self.repos.len().saturating_sub(1));
+    }
+
+    pub fn set_host_reading(&mut self, host: &str, reading: bool) {
+        if let Some(h) = self.hosts.iter_mut().find(|h| h.host == host) {
+            h.reading = reading;
+        }
+    }
+
+    fn rows_list(&self) -> Vec<Row> {
+        let mut rows: Vec<Row> =
+            (0..self.repos.len()).filter(|i| self.repos[*i].host.is_none()).map(Row::Repo).collect();
+        for (j, h) in self.hosts.iter().enumerate() {
+            rows.push(Row::Host(j));
+            rows.extend(
+                (0..self.repos.len())
+                    .filter(|i| self.repos[*i].host.as_deref() == Some(h.host.as_str()))
+                    .map(Row::Repo),
+            );
+        }
+        rows
+    }
+
+    fn selected_row(&self) -> usize {
+        self.rows_list().iter().position(|r| matches!(r, Row::Repo(i) if *i == self.selected)).unwrap_or(0)
+    }
+
+    fn host_head(&self, h: &HostRow) -> String {
+        let short = crate::hosts::short(&h.host);
+        match &h.line {
+            Some(l) if l.starts_with(short) => l.clone(),
+            Some(l) => format!("{short} · {l}"),
+            None if h.reading => format!("{short} · connected · reading"),
+            None => format!("{short} · connected"),
+        }
+    }
+
+    fn is_down(&self, r: &Repo) -> bool {
+        r.host.as_deref().is_some_and(|h| self.host_line(h).is_some())
+    }
+
+    fn place(&self, r: &Repo) -> String {
+        if r.host.is_some() {
+            r.top.to_string_lossy().into_owned()
+        } else {
+            short(&r.top)
+        }
     }
 
     pub fn head(&self) -> String {
@@ -542,6 +671,20 @@ impl GitScreen {
     pub fn keys_line(&self) -> &'static str {
         if self.diff.is_some() || self.typing.is_some() {
             return "";
+        }
+        if self.current().is_some_and(|r| r.host.is_some()) {
+            return match self.focus {
+                Focus::Repos => {
+                    "Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · Esc"
+                }
+                Focus::Log => {
+                    "Enter: diff · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · ←"
+                }
+                Focus::Changes => "↑↓ · b: branches · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · ←: back",
+                Focus::Branches => "↑↓ · c: changes · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · ←: back",
+                Focus::Worktrees => "↑↓ · t: tab there · c: changes · b: branches · d: tree · f: fetch · p: pull · ←: back",
+                Focus::Conflicts | Focus::Hubs => "",
+            };
         }
         match self.focus {
             Focus::Repos => {
@@ -585,7 +728,10 @@ impl GitScreen {
             self.conflicts = None;
             self.hub = None;
         }
-        self.needs_log().map_or(Key::Stay, Key::Log)
+        match self.needs_log() {
+            Some(k) => self.log_action(k),
+            None => Key::Stay,
+        }
     }
 
     fn move_commit(&mut self, to: isize) {
@@ -641,6 +787,10 @@ impl GitScreen {
         }
         if let Some(ask) = self.confirm.take() {
             return self.answer(ask, key);
+        }
+        if let Some(k) = self.remote_gate(key, shift) {
+            self.keep_in_view(h);
+            return k;
         }
         let own = match self.focus {
             Focus::Changes => self.changes_key(key, shift, h),
@@ -732,15 +882,56 @@ impl GitScreen {
         k
     }
 
+    fn remote_gate(&mut self, key: &str, shift: bool) -> Option<Key> {
+        let (host, top) = self.current_remote()?;
+        let read_only = |s: &mut GitScreen| {
+            s.note = Some(crate::gitremote::read_only_note(&host));
+            Key::Stay
+        };
+        let write = match self.focus {
+            Focus::Changes => matches!(key, "space" | "+" | "=" | "-" | "c" | "a"),
+            Focus::Branches => matches!(key, "enter" | "n" | "m") || (shift && matches!(key, "r" | "d")),
+            Focus::Worktrees => key == "n" || (shift && key == "d"),
+            _ => false,
+        };
+        if write || key == "x" || (shift && matches!(key, "p" | "h")) {
+            return Some(read_only(self));
+        }
+        match (self.focus, key, shift) {
+            (Focus::Changes, "enter", _) => {
+                self.note = Some(crate::gitremote::FILE_DIFF_NOTE.into());
+                Some(Key::Stay)
+            }
+            (Focus::Worktrees, "enter", _) => Some(Key::Stay),
+            (Focus::Log, "enter", _) => Some(match self.commits().get(self.commit).cloned() {
+                Some(c) => self.remote_go(host, top, Go::Commit(c)),
+                None => Key::Stay,
+            }),
+            (Focus::Worktrees, "t", false) => Some(match self.selected_worktree() {
+                Some(w) => self.remote_go(host, w.path, Go::Tab),
+                None => Key::Stay,
+            }),
+            (_, "p", false) => Some(self.remote_go(host, top, Go::Pull)),
+            (_, "f", false) => Some(self.remote_go(host, top, Go::Fetch)),
+            (_, "d", false) => Some(self.remote_go(host, top, Go::Tree)),
+            (_, "t", false) => Some(self.remote_go(host, top, Go::Tab)),
+            _ => None,
+        }
+    }
+
     fn open_changes(&mut self) -> Key {
         let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        let host = self.current().and_then(|r| r.host.clone());
         self.focus = Focus::Changes;
-        let keep = self.changes.take().filter(|c| c.top == top);
+        let keep = self.changes.take().filter(|c| c.host == host && c.top == top);
         self.changes = Some(match keep {
             Some(c) => c,
-            None => ChangeList { top: top.clone(), items: None, at: 0, scroll: 0 },
+            None => ChangeList { host: host.clone(), top: top.clone(), items: None, at: 0, scroll: 0 },
         });
-        Key::Changes(top)
+        match host {
+            Some(h) => self.remote_go(h, top, Go::Changes),
+            None => Key::Changes(top),
+        }
     }
 
     fn changes_key(&mut self, key: &str, shift: bool, h: usize) -> Option<Key> {
@@ -787,24 +978,32 @@ impl GitScreen {
 
     fn open_branches(&mut self) -> Key {
         let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        let host = self.current().and_then(|r| r.host.clone());
         self.focus = Focus::Branches;
-        let keep = self.branches.take().filter(|c| c.top == top);
+        let keep = self.branches.take().filter(|c| c.host == host && c.top == top);
         self.branches = Some(match keep {
             Some(c) => c,
-            None => BranchList { top: top.clone(), items: None, at: 0, scroll: 0 },
+            None => BranchList { host: host.clone(), top: top.clone(), items: None, at: 0, scroll: 0 },
         });
-        Key::Branches(top)
+        match host {
+            Some(h) => self.remote_go(h, top, Go::Branches),
+            None => Key::Branches(top),
+        }
     }
 
     fn open_worktrees(&mut self) -> Key {
         let Some(top) = self.current().map(|r| r.top.clone()) else { return Key::Stay };
+        let host = self.current().and_then(|r| r.host.clone());
         self.focus = Focus::Worktrees;
-        let keep = self.worktrees.take().filter(|c| c.top == top);
+        let keep = self.worktrees.take().filter(|c| c.host == host && c.top == top);
         self.worktrees = Some(match keep {
             Some(c) => c,
-            None => WorktreeList { top: top.clone(), items: None, at: 0, scroll: 0 },
+            None => WorktreeList { host: host.clone(), top: top.clone(), items: None, at: 0, scroll: 0 },
         });
-        Key::Worktrees(top)
+        match host {
+            Some(h) => self.remote_go(h, top, Go::Worktrees),
+            None => Key::Worktrees(top),
+        }
     }
 
     fn selected_branch(&self) -> Option<Branch> {
@@ -1154,7 +1353,7 @@ impl GitScreen {
                     self.note = Some("still working".into());
                     return Some(Key::Stay);
                 }
-                let dirty = matches!(self.status.get(&top), Some(Ok(s)) if s.dirty());
+                let dirty = matches!(self.status.get(&(None, top.clone())), Some(Ok(s)) if s.dirty());
                 if dirty {
                     self.note = Some("commit or stash your changes first".into());
                     return Some(Key::HubLog("hub, checkout refused"));
@@ -1467,7 +1666,7 @@ impl GitScreen {
         let same = |a: &Path, b: &Path| {
             a == b || std::fs::canonicalize(a).ok().zip(std::fs::canonicalize(b).ok()).is_some_and(|(x, y)| x == y)
         };
-        if let Some(i) = self.repos.iter().position(|r| same(&r.top, &path)) {
+        if let Some(i) = self.repos.iter().position(|r| r.host.is_none() && same(&r.top, &path)) {
             self.selected = i;
         } else {
             let main = self.worktrees.as_ref().and_then(|l| match &l.items {
@@ -1479,27 +1678,34 @@ impl GitScreen {
                 .map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
             let at = main
                 .as_ref()
-                .and_then(|m| self.repos.iter().position(|r| same(&r.top, m)))
+                .and_then(|m| self.repos.iter().position(|r| r.host.is_none() && same(&r.top, m)))
                 .map(|i| {
                     let mut end = i + 1;
-                    while self.repos.get(end).is_some_and(|r| r.worktree_of.as_deref() == main.as_deref()) {
+                    while self
+                        .repos
+                        .get(end)
+                        .is_some_and(|r| r.host.is_none() && r.worktree_of.as_deref() == main.as_deref())
+                    {
                         end += 1;
                     }
                     end
                 })
-                .unwrap_or(self.repos.len());
-            self.repos.insert(at, Repo { top: path.clone(), name, worktree_of: main });
+                .unwrap_or_else(|| self.repos.iter().filter(|r| r.host.is_none()).count());
+            self.repos.insert(at, Repo { host: None, top: path.clone(), name, worktree_of: main });
             self.extra.push(path.clone());
             self.selected = at;
         }
         self.commit = 0;
         self.log_scroll = 0;
         self.focus = Focus::Repos;
-        let missing = !self.status.contains_key(&path);
+        let missing = !self.status.contains_key(&(None, path.clone()));
         if missing {
             Key::Adopted(path)
         } else {
-            self.needs_log().map_or(Key::Stay, Key::Log)
+            match self.needs_log() {
+                Some(k) => self.log_action(k),
+                None => Key::Stay,
+            }
         }
     }
 
@@ -1567,8 +1773,8 @@ impl GitScreen {
         gitrepos::worktree_path(&main, &listed, name)
     }
 
-    pub fn set_branches(&mut self, top: &Path, r: Result<Vec<Branch>, String>) -> Option<usize> {
-        let l = self.branches.as_mut().filter(|l| l.top == top)?;
+    pub fn set_branches(&mut self, key: &RepoKey, r: Result<Vec<Branch>, String>) -> Option<usize> {
+        let l = self.branches.as_mut().filter(|l| l.host == key.0 && l.top == key.1)?;
         let old = match &l.items {
             Some(Ok(i)) => i.get(l.at).map(|b| b.name.clone()),
             _ => None,
@@ -1584,8 +1790,8 @@ impl GitScreen {
         Some(n)
     }
 
-    pub fn set_worktrees(&mut self, top: &Path, r: Result<Vec<Worktree>, String>) -> Option<usize> {
-        let l = self.worktrees.as_mut().filter(|l| l.top == top)?;
+    pub fn set_worktrees(&mut self, key: &RepoKey, r: Result<Vec<Worktree>, String>) -> Option<usize> {
+        let l = self.worktrees.as_mut().filter(|l| l.host == key.0 && l.top == key.1)?;
         let old = match &l.items {
             Some(Ok(i)) => i.get(l.at).map(|w| w.path.clone()),
             _ => None,
@@ -1601,11 +1807,12 @@ impl GitScreen {
         Some(n)
     }
 
-    pub fn set_repos(&mut self, repos: Vec<Repo>) {
-        let keep = self.current().map(|r| r.top.clone());
-        self.selected = keep.and_then(|t| repos.iter().position(|r| r.top == t)).unwrap_or(self.selected);
-        self.selected = self.selected.min(repos.len().saturating_sub(1));
+    pub fn set_repos(&mut self, mut repos: Vec<Repo>) {
+        let keep = self.current().map(Repo::key);
         self.extra.retain(|e| repos.iter().any(|r| &r.top == e));
+        repos.extend(self.remote_repos());
+        self.selected = keep.and_then(|k| repos.iter().position(|r| r.key() == k)).unwrap_or(self.selected);
+        self.selected = self.selected.min(repos.len().saturating_sub(1));
         self.repos = repos;
     }
 
@@ -1628,7 +1835,7 @@ impl GitScreen {
     }
 
     fn start_amend(&mut self, top: PathBuf) -> Key {
-        if matches!(self.status.get(&top), Some(Ok(s)) if s.no_commit) {
+        if matches!(self.status.get(&(None, top.clone())), Some(Ok(s)) if s.no_commit) {
             self.note = Some("no commit to amend".into());
             return Key::Stay;
         }
@@ -1741,25 +1948,27 @@ impl GitScreen {
         });
     }
 
-    pub fn set_log(&mut self, top: PathBuf, r: Result<Vec<Commit>, String>) {
+    pub fn set_log(&mut self, key: RepoKey, r: Result<Vec<Commit>, String>) {
         match &r {
             Ok(c) => {
-                self.graphs.insert(top.clone(), gitgraph::graph(c));
+                self.graphs.insert(key.clone(), gitgraph::graph(c));
             }
             Err(_) => {
-                self.graphs.remove(&top);
+                self.graphs.remove(&key);
             }
         }
-        self.logs.insert(top, r);
+        self.logs.insert(key, r);
     }
 
-    pub fn clear_logs(&mut self) {
-        self.logs.clear();
-        self.graphs.clear();
+    pub fn forget_reads(&mut self, rereading: &[String]) {
+        let keep = |k: &RepoKey| k.0.as_ref().is_some_and(|h| !rereading.contains(h));
+        self.status.retain(|k, _| keep(k));
+        self.logs.retain(|k, _| keep(k));
+        self.graphs.retain(|k, _| keep(k));
     }
 
-    pub fn set_changes(&mut self, top: &Path, r: Result<Vec<Change>, String>) {
-        let Some(c) = self.changes.as_mut().filter(|c| c.top == top) else { return };
+    pub fn set_changes(&mut self, key: &RepoKey, r: Result<Vec<Change>, String>) {
+        let Some(c) = self.changes.as_mut().filter(|c| c.host == key.0 && c.top == key.1) else { return };
         let old = c.selected();
         let old_at = c.at;
         c.items = Some(r);
@@ -1854,10 +2063,11 @@ impl GitScreen {
             }
         }
         let room = h.saturating_sub(LIST_TOP).max(1);
-        if self.selected < self.repo_scroll {
-            self.repo_scroll = self.selected;
-        } else if self.selected >= self.repo_scroll + room {
-            self.repo_scroll = self.selected + 1 - room;
+        let at = self.selected_row();
+        if at < self.repo_scroll {
+            self.repo_scroll = at;
+        } else if at >= self.repo_scroll + room {
+            self.repo_scroll = at + 1 - room;
         }
         let room = h.saturating_sub(LIST_TOP + 1).max(1);
         if self.commit < self.log_scroll {
@@ -1921,7 +2131,7 @@ impl GitScreen {
         if let Some(n) = note {
             text(&mut rows, 2, 2, &n, inner, g.normal, false);
         }
-        if self.repos.is_empty() {
+        if self.repos.is_empty() && self.hosts.is_empty() {
             let t = "No repository: open a tab in one, or list folders in the git-repos setting.";
             text(&mut rows, 2, LIST_TOP, t, inner, g.dim, false);
             return rows;
@@ -1932,19 +2142,32 @@ impl GitScreen {
         let show_right = !narrow || self.focus != Focus::Repos;
         if show_left {
             let room = h.saturating_sub(LIST_TOP);
-            for (i, r) in self.repos.iter().enumerate().skip(self.repo_scroll).take(room) {
-                let y = LIST_TOP + i - self.repo_scroll;
+            let list = self.rows_list();
+            for (k, row) in list.iter().enumerate().skip(self.repo_scroll).take(room) {
+                let y = LIST_TOP + k - self.repo_scroll;
+                let i = match row {
+                    Row::Host(j) => {
+                        let head = self.host_head(&self.hosts[*j]);
+                        text(&mut rows, 2, y, &head, left.saturating_sub(4), g.dim, true);
+                        continue;
+                    }
+                    Row::Repo(i) => *i,
+                };
+                let r = &self.repos[i];
                 let sel = i == self.selected;
                 let indent = if r.worktree_of.is_some() { "  " } else { "" };
-                let op = match self.op_of(&r.top) {
+                let op = match r.host.is_none().then(|| self.op_of(&r.top)).flatten() {
                     Some(Op::Merge) => "merging · ",
                     Some(Op::Rebase) => "rebasing · ",
                     None => "",
                 };
-                let line = format!("{indent}{}  {op}{}", r.name, status_text(self.status.get(&r.top)));
+                let read = self.status.get(&r.key());
+                let down = self.is_down(r) && matches!(read, Some(Ok(_)));
+                let when = if down { "as of " } else { "" };
+                let line = format!("{indent}{}  {op}{when}{}", r.name, status_text(read));
                 let fg = if sel {
                     g.strong
-                } else if r.worktree_of.is_some() {
+                } else if r.worktree_of.is_some() || self.is_down(r) {
                     g.dim
                 } else {
                     g.normal
@@ -1965,13 +2188,14 @@ impl GitScreen {
             let x = if narrow { 2 } else { left + 1 };
             let width = w.saturating_sub(x + 2);
             if let Some(r) = self.current() {
-                let head = format!("{} · {}", r.name, short(&r.top));
+                let when = if self.is_down(r) { " · as of the last read" } else { "" };
+                let head = format!("{} · {}{when}", r.name, self.place(r));
                 text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
             }
             let y0 = LIST_TOP + 1;
             if self.focus == Focus::Changes {
                 if let (Some(r), Some(c)) = (self.current(), self.changes.as_ref()) {
-                    let head = format!("{} · {} · changes", r.name, short(&r.top));
+                    let head = format!("{} · {} · changes", r.name, self.place(r));
                     text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
                     self.draw_changes(&mut rows, c, (x, y0, width, h), g);
                 }
@@ -1979,7 +2203,7 @@ impl GitScreen {
             }
             if self.focus == Focus::Conflicts {
                 if let Some(r) = self.current() {
-                    let head = format!("{} · {} · conflicts", r.name, short(&r.top));
+                    let head = format!("{} · {} · conflicts", r.name, self.place(r));
                     text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
                     self.draw_conflicts(&mut rows, (x, y0, width, h), g);
                 }
@@ -1996,10 +2220,13 @@ impl GitScreen {
             if self.focus == Focus::Branches || self.focus == Focus::Worktrees {
                 if let Some(r) = self.current() {
                     let kind = if self.focus == Focus::Branches { "branches" } else { "worktrees" };
-                    let head = format!("{} · {} · {kind}", r.name, short(&r.top));
+                    let head = format!("{} · {} · {kind}", r.name, self.place(r));
                     text(&mut rows, x, LIST_TOP, &head, width, g.dim, false);
                     self.draw_lists(&mut rows, (x, y0, width, h), g);
                 }
+                return rows;
+            }
+            if self.current().is_none() {
                 return rows;
             }
             match self.log() {
@@ -2008,7 +2235,7 @@ impl GitScreen {
                 Some(Ok(c)) if c.is_empty() => text(&mut rows, x, y0, "no commit yet", width, g.dim, false),
                 Some(Ok(c)) => {
                     let room = h.saturating_sub(y0);
-                    let graph = self.current().and_then(|r| self.graphs.get(&r.top));
+                    let graph = self.current().and_then(|r| self.graphs.get(&r.key()));
                     for (i, cm) in c.iter().enumerate().skip(self.log_scroll).take(room) {
                         let y = y0 + i - self.log_scroll;
                         let sel = self.focus == Focus::Log && i == self.commit;
@@ -2078,7 +2305,10 @@ impl GitScreen {
                 let lines = match &l.items {
                     None => Err("reading the worktrees…".into()),
                     Some(Err(e)) => Err(format!("worktrees not read: {e}")),
-                    Some(Ok(i)) => Ok(i.iter().map(worktree_line).collect()),
+                    Some(Ok(i)) => {
+                        let remote = self.current().is_some_and(|r| r.host.is_some());
+                        Ok(i.iter().map(|w| worktree_text(w, remote)).collect())
+                    }
                 };
                 (lines, l.at, l.scroll, "no worktree")
             };
@@ -2232,6 +2462,7 @@ pub(crate) mod tests {
 
     pub fn sample() -> GitScreen {
         let repo = |top: &str, of: Option<&str>| Repo {
+            host: None,
             top: PathBuf::from(top),
             name: Path::new(top).file_name().unwrap().to_string_lossy().into_owned(),
             worktree_of: of.map(PathBuf::from),
@@ -2253,12 +2484,12 @@ pub(crate) mod tests {
             untracked,
             ..Status::default()
         };
-        v.status.insert("/home/p/src/api".into(), Ok(st("main", true, 2, 0, 3, 1)));
-        v.status.insert("/home/p/src/api-wt/task-7".into(), Ok(st("task-7", false, 0, 0, 0, 0)));
-        v.status.insert("/home/p/src/notes".into(), Err("time limit".into()));
-        v.status.insert("/home/p/src/web".into(), Ok(st("dev", true, 0, 4, 0, 0)));
+        v.status.insert((None, "/home/p/src/api".into()), Ok(st("main", true, 2, 0, 3, 1)));
+        v.status.insert((None, "/home/p/src/api-wt/task-7".into()), Ok(st("task-7", false, 0, 0, 0, 0)));
+        v.status.insert((None, "/home/p/src/notes".into()), Err("time limit".into()));
+        v.status.insert((None, "/home/p/src/web".into()), Ok(st("dev", true, 0, 4, 0, 0)));
         v.set_log(
-            "/home/p/src/api".into(),
+            (None, "/home/p/src/api".into()),
             Ok(vec![
                 commit("a1", "2026-12-23", "HEAD -> main", "Parse the new header", &["b2"]),
                 commit("b2", "2026-12-22", "origin/main", "Merge branch 'task-6'", &["c3", "d4"]),
@@ -2270,12 +2501,57 @@ pub(crate) mod tests {
         v
     }
 
+    fn remote_key(top: &str) -> RepoKey {
+        (Some("pauli".to_string()), PathBuf::from(top))
+    }
+
+    pub fn remote_sample() -> GitScreen {
+        let mut v = sample();
+        let rows = vec![HostRow { host: "pauli".into(), line: None, reading: false }];
+        let repos = vec![
+            Repo::remote("pauli", "/srv/notes", None),
+            Repo::remote("pauli", "/srv/rapid", None),
+            Repo::remote("pauli", "/srv/rapid-wt/step-3", Some("/srv/rapid")),
+        ];
+        v.set_hosts(rows, repos);
+        let st = |branch: &str, changed, untracked| Status {
+            branch: branch.into(),
+            upstream: Some(format!("origin/{branch}")),
+            changed,
+            untracked,
+            ..Status::default()
+        };
+        v.status.insert(remote_key("/srv/notes"), Ok(st("main", 0, 0)));
+        v.status.insert(remote_key("/srv/rapid"), Ok(st("main", 2, 1)));
+        v.status.insert(remote_key("/srv/rapid-wt/step-3"), Ok(st("step-3", 0, 0)));
+        v.selected = 5;
+        v.set_log(
+            remote_key("/srv/rapid"),
+            Ok(vec![
+                commit("a1", "2026-12-24", "HEAD -> main", "Read the host list", &["b2"]),
+                commit("b2", "2026-12-22", "origin/main", "First commit", &[]),
+            ]),
+        );
+        v
+    }
+
+    pub fn remote_down_sample() -> GitScreen {
+        let mut v = remote_sample();
+        let repos = v.remote_repos();
+        let rows =
+            vec![HostRow {
+                host: "pauli".into(), line: Some("connection lost · reconnecting".into()), reading: false
+            }];
+        v.set_hosts(rows, repos);
+        v
+    }
+
     pub fn changes_sample() -> GitScreen {
         let mut v = sample();
         v.key("c", false, 120, 14);
         let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
         v.set_changes(
-            Path::new("/home/p/src/api"),
+            &(None, PathBuf::from("/home/p/src/api")),
             Ok(vec![
                 ch("README.md", ' ', 'M'),
                 ch("notes.txt", '?', '?'),
@@ -2337,7 +2613,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("c", false, 120, 30), Key::Changes("/home/p/src/api".into()));
         let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
         v.set_changes(
-            Path::new("/home/p/src/api"),
+            &(None, PathBuf::from("/home/p/src/api")),
             Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?'), ch("src/a.rs", 'M', 'M'), ch("z.rs", 'A', ' ')]),
         );
         v
@@ -2363,7 +2639,7 @@ pub(crate) mod tests {
         let cell = rows[5].iter().skip(48).find(|c| c.text == "M").unwrap();
         assert_eq!(cell.fg, Some(g.strong));
         assert!(rows[5].iter().any(|c| c.text == "›"));
-        assert_eq!(v.graphs.get(Path::new("/home/p/src/api")).map(Vec::len), Some(5));
+        assert_eq!(v.graphs.get(&(None, PathBuf::from("/home/p/src/api"))).map(Vec::len), Some(5));
     }
 
     #[test]
@@ -2537,11 +2813,14 @@ pub(crate) mod tests {
         v.key("end", false, 120, 30);
         let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
         let top = Path::new("/home/p/src/api");
-        v.set_changes(top, Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?'), ch("src/a.rs", ' ', 'M')]));
+        v.set_changes(
+            &(None, top.to_path_buf()),
+            Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?'), ch("src/a.rs", ' ', 'M')]),
+        );
         assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("src/a.rs".into(), false)));
-        v.set_changes(top, Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?')]));
+        v.set_changes(&(None, top.to_path_buf()), Ok(vec![ch("b.txt", ' ', 'M'), ch("new.txt", '?', '?')]));
         assert_eq!(v.changes.as_ref().unwrap().selected(), Some(("new.txt".into(), false)));
-        v.set_changes(top, Ok(vec![]));
+        v.set_changes(&(None, top.to_path_buf()), Ok(vec![]));
         assert_eq!(v.changes.as_ref().unwrap().selected(), None);
         let rows = v.draw(120, 12, greys());
         assert!(text_of(&rows, 4).contains("nothing to commit, the working tree is clean"), "{}", text_of(&rows, 4));
@@ -2610,7 +2889,7 @@ pub(crate) mod tests {
         let mut v = changed();
         let top = PathBuf::from("/home/p/src/api");
         let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
-        v.set_changes(&top, Ok(vec![ch("b.txt", ' ', 'M')]));
+        v.set_changes(&(None, top.clone()), Ok(vec![ch("b.txt", ' ', 'M')]));
         v.key("c", false, 120, 30);
         assert!(!v.typing_open());
         assert_eq!(v.note.as_deref(), Some("nothing staged"));
@@ -2625,7 +2904,7 @@ pub(crate) mod tests {
         assert_eq!(v.key("enter", false, 120, 30), Key::Amend(top.clone(), "Old subject!".into(), false));
         v.saved(true, Ok("def5678".into()));
         assert_eq!(v.note.as_deref(), Some("amended def5678"));
-        v.status.insert(top, Ok(Status { no_commit: true, ..Status::default() }));
+        v.status.insert((None, top), Ok(Status { no_commit: true, ..Status::default() }));
         v.key("a", false, 120, 30);
         assert_eq!(v.note.as_deref(), Some("no commit to amend"));
         assert!(!v.typing_open());
@@ -2819,7 +3098,7 @@ pub(crate) mod tests {
             gone,
         };
         v.set_branches(
-            Path::new("/home/p/src/api"),
+            &(None, PathBuf::from("/home/p/src/api")),
             Ok(vec![
                 br("main", true, Some("origin/main"), 2, 0, false),
                 br("old-fix", false, Some("origin/old-fix"), 0, 0, true),
@@ -2843,7 +3122,7 @@ pub(crate) mod tests {
             main,
         };
         v.set_worktrees(
-            Path::new("/home/p/src/api"),
+            &(None, PathBuf::from("/home/p/src/api")),
             Ok(vec![
                 wt("/home/p/src/api", Some("main"), false, true),
                 wt("/home/p/src/api-wt/task-7", Some("task-7"), false, false),
@@ -2979,10 +3258,13 @@ pub(crate) mod tests {
     #[test]
     fn the_repository_rows_name_branch_distance_and_counts() {
         let v = sample();
-        assert_eq!(status_text(v.status.get(Path::new("/home/p/src/api"))), "main ↑2 · 3 changed · 1 untracked");
-        assert_eq!(status_text(v.status.get(Path::new("/home/p/src/api-wt/task-7"))), "task-7 · clean");
-        assert_eq!(status_text(v.status.get(Path::new("/home/p/src/notes"))), "not read: time limit");
-        assert_eq!(status_text(v.status.get(Path::new("/home/p/src/web"))), "dev ↓4 · clean");
+        assert_eq!(
+            status_text(v.status.get(&(None, PathBuf::from("/home/p/src/api")))),
+            "main ↑2 · 3 changed · 1 untracked"
+        );
+        assert_eq!(status_text(v.status.get(&(None, PathBuf::from("/home/p/src/api-wt/task-7")))), "task-7 · clean");
+        assert_eq!(status_text(v.status.get(&(None, PathBuf::from("/home/p/src/notes")))), "not read: time limit");
+        assert_eq!(status_text(v.status.get(&(None, PathBuf::from("/home/p/src/web")))), "dev ↓4 · clean");
         assert_eq!(status_text(None), "…");
         let d = Status { detached: true, branch: "abc1234".into(), no_commit: false, ..Status::default() };
         assert_eq!(status_text(Some(&Ok(d))), "detached abc1234 · clean");
@@ -3250,7 +3532,7 @@ pub(crate) mod tests {
     #[test]
     fn shift_c_asks_and_y_checks_out_while_any_other_key_cancels() {
         let mut v = hubs_sample();
-        v.status.insert(api(), Ok(Status { branch: "main".into(), ..Status::default() }));
+        v.status.insert((None, api()), Ok(Status { branch: "main".into(), ..Status::default() }));
         v.key("down", false, 120, 14);
         assert_eq!(v.key("c", true, 120, 14), Key::Stay);
         assert_eq!(v.confirm, Some(Ask::Checkout(gh(), 9)));
@@ -3276,7 +3558,7 @@ pub(crate) mod tests {
     #[test]
     fn a_glab_checkout_names_the_merge_request_and_its_branch() {
         let mut v = two_hubs();
-        v.status.insert(api(), Ok(Status::default()));
+        v.status.insert((None, api()), Ok(Status::default()));
         v.key("s", false, 120, 14);
         v.set_hubs(&api(), vec![gh(), gl()], 1, Kind::Pulls, Ok(vec![pull(5, "Mr", "ana", "x", false)]));
         v.key("c", true, 120, 14);
@@ -3289,13 +3571,13 @@ pub(crate) mod tests {
     #[test]
     fn a_dirty_repository_refuses_the_checkout_before_asking() {
         let mut v = hubs_sample();
-        assert!(v.status.get(&api()).is_some_and(|s| matches!(s, Ok(s) if s.dirty())));
+        assert!(v.status.get(&(None, api())).is_some_and(|s| matches!(s, Ok(s) if s.dirty())));
         assert_eq!(v.key("c", true, 120, 14), Key::HubLog("hub, checkout refused"));
         assert!(v.confirm.is_none());
         assert_eq!(v.note.as_deref(), Some("commit or stash your changes first"));
         for (changed, unmerged, untracked) in [(1, 0, 0), (0, 1, 0), (0, 0, 2)] {
             let mut v = hubs_sample();
-            v.status.insert(api(), Ok(Status { changed, unmerged, untracked, ..Status::default() }));
+            v.status.insert((None, api()), Ok(Status { changed, unmerged, untracked, ..Status::default() }));
             assert_eq!(
                 v.key("c", true, 120, 14),
                 Key::HubLog("hub, checkout refused"),
@@ -3303,7 +3585,7 @@ pub(crate) mod tests {
             );
             assert!(v.confirm.is_none());
         }
-        v.status.insert(api(), Ok(Status::default()));
+        v.status.insert((None, api()), Ok(Status::default()));
         assert_eq!(v.key("c", true, 120, 14), Key::Stay);
         assert!(v.confirm.is_some());
     }
@@ -3801,5 +4083,264 @@ pub(crate) mod tests {
         assert_eq!(v.conflict_resolve(), Ok(()));
         assert!(v.open.is_none());
         assert_eq!(crate::gitops::unmerged(&top), Ok(vec![]));
+    }
+
+    fn all_grey(rows: &[Vec<Cell>], g: Greys) {
+        let greys = [g.bg, g.bar, g.dim, g.normal, g.strong];
+        for c in rows.iter().flatten() {
+            assert!(c.fg.is_none_or(|f| greys.contains(&f)) && c.bg.is_none_or(|b| greys.contains(&b)), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn without_a_host_the_rows_are_the_local_repositories_alone() {
+        let v = sample();
+        assert!(v.hosts.is_empty());
+        assert_eq!(v.rows_list().len(), v.repos.len());
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 3).contains("api  main ↑2"), "{}", text_of(&rows, 3));
+        assert!(text_of(&rows, 6).contains("web  dev ↓4"), "{}", text_of(&rows, 6));
+        assert!(!text_of(&rows, 7).contains("connected"));
+        let mut v = sample();
+        v.set_hosts(vec![], vec![]);
+        assert_eq!(text_of(&v.draw(120, 14, greys()), 7), text_of(&rows, 7));
+        assert!(v.keys_line().contains("p/P: pull/push"));
+    }
+
+    #[test]
+    fn a_connected_host_has_a_header_row_and_its_repositories_below_like_worktrees_in_greys_only() {
+        let g = greys();
+        let v = remote_sample();
+        let rows = v.draw(120, 14, g);
+        assert!(text_of(&rows, 7).contains("pauli · connected"), "{}", text_of(&rows, 7));
+        assert!(text_of(&rows, 8).contains("notes  main · clean"), "{}", text_of(&rows, 8));
+        assert!(text_of(&rows, 9).contains("rapid  main · 2 changed · 1 untracked"), "{}", text_of(&rows, 9));
+        assert!(text_of(&rows, 10).contains("  step-3  step-3 · clean"), "{}", text_of(&rows, 10));
+        let head = rows[7].iter().find(|c| c.text == "p").unwrap();
+        assert_eq!(head.fg, Some(g.dim));
+        assert!(text_of(&rows, 3).contains("rapid · /srv/rapid"), "{}", text_of(&rows, 3));
+        assert!(text_of(&rows, 4).contains("Read the host list"), "{}", text_of(&rows, 4));
+        assert!(!text_of(&rows, 3).contains("as of"));
+        all_grey(&rows, g);
+        assert_eq!(v.current().map(|r| r.key()), Some(remote_key("/srv/rapid")));
+        assert!(v.keys_line().contains("t: tab there") && !v.keys_line().contains("P"));
+    }
+
+    #[test]
+    fn the_narrow_screen_shows_the_host_list_then_the_log_in_greys_only() {
+        let g = greys();
+        let mut v = remote_sample();
+        let rows = v.draw(60, 14, g);
+        assert!(text_of(&rows, 7).contains("pauli · connected"), "{}", text_of(&rows, 7));
+        all_grey(&rows, g);
+        v.key("enter", false, 60, 14);
+        let rows = v.draw(60, 14, g);
+        assert!(text_of(&rows, 4).contains("Read the host list"), "{}", text_of(&rows, 4));
+        all_grey(&rows, g);
+    }
+
+    #[test]
+    fn a_host_header_is_not_selectable_and_the_selection_walks_over_it() {
+        let mut v = remote_sample();
+        v.selected = 3;
+        assert_eq!(v.key("down", false, 120, 14), Key::Remote("pauli".into(), PathBuf::from("/srv/notes"), Go::Log));
+        assert_eq!(v.current().map(|r| r.name.clone()), Some("notes".to_string()));
+        assert_eq!(v.key("up", false, 120, 14), Key::Log(PathBuf::from("/home/p/src/web")));
+        assert_eq!(v.current().map(|r| r.name.clone()), Some("web".to_string()));
+    }
+
+    #[test]
+    fn a_remote_repository_answers_every_write_key_with_the_read_only_note() {
+        let mut v = remote_sample();
+        let note = crate::gitremote::read_only_note("pauli");
+        assert_eq!(note, "pauli: read only here · t: open a tab there");
+        for (key, shift) in [("p", true), ("x", false), ("h", true)] {
+            v.note = None;
+            assert_eq!(v.key(key, shift, 120, 14), Key::Stay, "{key}");
+            assert_eq!(v.note.as_deref(), Some(note.as_str()), "{key}");
+            assert_eq!(v.focus, Focus::Repos, "{key}");
+            assert!(v.hub.is_none(), "{key}");
+        }
+        assert_eq!(v.key("c", false, 120, 14), Key::Remote("pauli".into(), PathBuf::from("/srv/rapid"), Go::Changes));
+        let ch = |path: &str, index, worktree| Change { path: path.into(), index, worktree };
+        v.set_changes(&remote_key("/srv/rapid"), Ok(vec![ch("a.rs", ' ', 'M'), ch("b.rs", 'M', ' ')]));
+        v.key("down", false, 120, 14);
+        for (key, shift) in [("space", false), ("+", false), ("-", false), ("c", false), ("a", false)] {
+            v.note = None;
+            assert_eq!(v.key(key, shift, 120, 14), Key::Stay, "{key}");
+            assert_eq!(v.note.as_deref(), Some(note.as_str()), "{key}");
+        }
+        v.note = None;
+        assert_eq!(v.key("enter", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("file diffs: use the working-tree diff"));
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 2).contains("file diffs: use the working-tree diff"));
+        v.key("escape", false, 120, 14);
+        assert_eq!(v.key("b", false, 120, 14), Key::Remote("pauli".into(), PathBuf::from("/srv/rapid"), Go::Branches));
+        let br = |name: &str, current| Branch {
+            name: name.into(),
+            current,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        };
+        v.set_branches(&remote_key("/srv/rapid"), Ok(vec![br("main", true), br("topic", false)]));
+        v.key("down", false, 120, 14);
+        for (key, shift) in [("enter", false), ("n", false), ("m", false), ("m", true), ("r", true), ("d", true)] {
+            v.note = None;
+            assert_eq!(v.key(key, shift, 120, 14), Key::Stay, "{key} {shift}");
+            assert_eq!(v.note.as_deref(), Some(note.as_str()), "{key} {shift}");
+        }
+        assert!(v.typing.is_none() && v.confirm.is_none());
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 2).contains("pauli: read only here · t: open a tab there"));
+        v.key("escape", false, 120, 14);
+        assert_eq!(v.key("w", false, 120, 14), Key::Remote("pauli".into(), PathBuf::from("/srv/rapid"), Go::Worktrees));
+        for (key, shift) in [("n", false), ("d", true)] {
+            v.note = None;
+            assert_eq!(v.key(key, shift, 120, 14), Key::Stay, "{key}");
+            assert_eq!(v.note.as_deref(), Some(note.as_str()), "{key}");
+        }
+    }
+
+    #[test]
+    fn the_read_keys_of_a_remote_repository_go_to_its_host() {
+        let mut v = remote_sample();
+        let top = PathBuf::from("/srv/rapid");
+        let go = |g: Go| Key::Remote("pauli".into(), top.clone(), g);
+        assert_eq!(v.key("f", false, 120, 14), go(Go::Fetch));
+        assert_eq!(v.key("p", false, 120, 14), go(Go::Pull));
+        assert_eq!(v.key("d", false, 120, 14), go(Go::Tree));
+        assert_eq!(v.key("t", false, 120, 14), go(Go::Tab));
+        assert_eq!(v.key("r", false, 120, 14), Key::Refresh);
+        v.key("enter", false, 120, 14);
+        assert_eq!(v.focus, Focus::Log);
+        let first = v.commits()[0].clone();
+        assert_eq!(v.key("enter", false, 120, 14), go(Go::Commit(first)));
+    }
+
+    #[test]
+    fn a_remote_worktree_opens_a_tab_there_and_cannot_be_adopted_or_changed() {
+        let mut v = remote_sample();
+        v.key("w", false, 120, 14);
+        let w = |path: &str, main| Worktree {
+            path: PathBuf::from(path),
+            branch: Some("main".into()),
+            detached: None,
+            locked: false,
+            prunable: false,
+            main,
+        };
+        v.set_worktrees(&remote_key("/srv/rapid"), Ok(vec![w("/srv/rapid", true), w("/srv/rapid-wt/step-3", false)]));
+        v.key("down", false, 120, 14);
+        assert_eq!(
+            v.key("t", false, 120, 14),
+            Key::Remote("pauli".into(), PathBuf::from("/srv/rapid-wt/step-3"), Go::Tab)
+        );
+        assert_eq!(v.key("enter", false, 120, 14), Key::Stay);
+        assert_eq!(v.repos.len(), 7);
+        assert!(v.extra.is_empty());
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 5).contains("/srv/rapid-wt/step-3"), "{}", text_of(&rows, 5));
+    }
+
+    #[test]
+    fn a_host_whose_link_is_down_keeps_its_rows_dimmed_with_as_of_and_asks_nothing() {
+        let g = greys();
+        let mut v = remote_down_sample();
+        let rows = v.draw(120, 14, g);
+        assert!(text_of(&rows, 7).contains("pauli · connection lost · reconnecting"), "{}", text_of(&rows, 7));
+        assert!(text_of(&rows, 8).contains("notes  as of main · clean"), "{}", text_of(&rows, 8));
+        assert!(text_of(&rows, 9).contains("as of main"), "{}", text_of(&rows, 9));
+        assert!(text_of(&rows, 3).contains("rapid · /srv/rapid · as of the last read"), "{}", text_of(&rows, 3));
+        let dim = rows[8].iter().find(|c| c.text == "n").unwrap();
+        assert_eq!(dim.fg, Some(g.dim));
+        assert!(text_of(&rows, 3).contains("api"));
+        all_grey(&rows, g);
+        for k in ["f", "p", "d", "t", "c", "b", "w"] {
+            v.focus = Focus::Repos;
+            v.note = None;
+            assert_eq!(v.key(k, false, 120, 14), Key::Stay, "{k}");
+            assert_eq!(v.note.as_deref(), Some("connection lost · reconnecting"), "{k}");
+        }
+        v.focus = Focus::Repos;
+        v.selected = 3;
+        v.note = None;
+        assert_eq!(v.key("down", false, 120, 14), Key::Stay);
+        assert_eq!(v.note.as_deref(), Some("connection lost · reconnecting"));
+        let rows = v.draw(60, 14, g);
+        all_grey(&rows, g);
+        assert!(text_of(&rows, 7).contains("connection lost"), "{}", text_of(&rows, 7));
+    }
+
+    #[test]
+    fn the_same_path_on_two_hosts_and_here_are_three_repositories() {
+        let a: RepoKey = (None, PathBuf::from("/srv/x"));
+        let b: RepoKey = (Some("pauli".into()), PathBuf::from("/srv/x"));
+        let c: RepoKey = (Some("web".into()), PathBuf::from("/srv/x"));
+        assert!(a != b && b != c && a != c);
+        let mut v = remote_sample();
+        let rows = vec![
+            HostRow { host: "pauli".into(), line: None, reading: false },
+            HostRow { host: "web".into(), line: None, reading: false },
+        ];
+        v.set_hosts(rows, vec![Repo::remote("pauli", "/srv/x", None), Repo::remote("web", "/srv/x", None)]);
+        v.status.insert(b.clone(), Ok(Status { branch: "main".into(), ..Status::default() }));
+        v.status.insert(c.clone(), Ok(Status { branch: "dev".into(), ..Status::default() }));
+        assert_eq!(status_text(v.status.get(&b)), "main · clean");
+        assert_eq!(status_text(v.status.get(&c)), "dev · clean");
+        assert_eq!(status_text(v.status.get(&a)), "…");
+        assert_eq!(v.repos.iter().filter(|r| r.top == Path::new("/srv/x")).count(), 2);
+    }
+
+    #[test]
+    fn relisting_a_host_drops_the_rows_and_reads_of_repositories_it_no_longer_lists() {
+        let mut v = remote_sample();
+        let rows = v.hosts.clone();
+        v.set_hosts(rows.clone(), vec![Repo::remote("pauli", "/srv/rapid", None)]);
+        assert_eq!(v.remote_repos().len(), 1);
+        assert_eq!(v.current().map(|r| r.key()), Some(remote_key("/srv/rapid")));
+        assert!(!v.status.contains_key(&remote_key("/srv/notes")));
+        assert!(v.status.contains_key(&remote_key("/srv/rapid")));
+        assert!(v.logs.contains_key(&remote_key("/srv/rapid")));
+        v.set_hosts(vec![], v.remote_repos());
+        assert!(v.remote_repos().is_empty());
+        assert_eq!(v.repos.len(), 4);
+        assert!(v.selected < 4);
+        assert!(v.status.keys().all(|k| k.0.is_none()));
+    }
+
+    #[test]
+    fn a_new_read_forgets_the_reads_of_hosts_it_asks_again_and_keeps_those_of_a_host_that_is_down() {
+        let mut v = remote_sample();
+        v.forget_reads(&["other".to_string()]);
+        assert!(v.status.keys().all(|k| k.0.is_some()));
+        assert_eq!(v.status.len(), 3);
+        assert!(v.logs.contains_key(&remote_key("/srv/rapid")));
+        v.forget_reads(&["pauli".to_string()]);
+        assert!(v.status.is_empty() && v.logs.is_empty() && v.graphs.is_empty());
+    }
+
+    #[test]
+    fn a_remote_set_relisted_by_the_local_list_keeps_its_rows_and_selection() {
+        let mut v = remote_sample();
+        let local: Vec<Repo> = v.repos.iter().filter(|r| r.host.is_none()).cloned().collect();
+        v.set_repos(local[..2].to_vec());
+        assert_eq!(v.repos.len(), 5);
+        assert_eq!(v.current().map(|r| r.key()), Some(remote_key("/srv/rapid")));
+    }
+
+    #[test]
+    fn a_windows_style_path_on_a_host_keeps_its_name_and_is_shown_as_it_is() {
+        let mut v = remote_sample();
+        let rows = v.hosts.clone();
+        v.set_hosts(rows, vec![Repo::remote("pauli", "C:\\work\\api", None)]);
+        v.selected = 4;
+        assert_eq!(v.current().map(|r| r.name.clone()), Some("api".to_string()));
+        let rows = v.draw(120, 14, greys());
+        assert!(text_of(&rows, 3).contains("api · C:\\work\\api"), "{}", text_of(&rows, 3));
+        assert_eq!(crate::gitrepos::remote_name("/srv/rapid/"), "rapid");
+        assert_eq!(crate::gitrepos::remote_name("C:\\work\\"), "work");
     }
 }

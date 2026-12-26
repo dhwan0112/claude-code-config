@@ -367,6 +367,26 @@ away. Functions stay; what changes is when they are visible.
   browser · C: checkout · n: new in a tab · i: pulls/issues · s: next remote · r: read again · ←: back`). Reference
   frames `git-hub` (new) and `git-list` changed (the repositories' keys line); `git-narrow`, approved too,
   shows the log column's keys and stays unchanged.
+  G5 (stage G5, the person 2026-12-25, waiting item 34 (a)–(c): design/19 §19.6 and §19.8's G5 scope, protocol 34;
+  DESIGN §2 change approved for that scope): after the local repositories, a dim header row for each host whose
+  daemon link (`ssh-host.NAME.daemon = yes`) is up or was up in this run (`pauli · connected`, `· reading` while its
+  states are read), not selectable, with that host's listed repositories below it, a worktree indented under its main,
+  each with its branch and counts as a local row, in the same greys. The rows are the repositories the person listed on
+  that machine (`git-repos`, `mcp-task-repos`, its task records and live sessions), read through its daemon
+  (`GetGit`, Control links only); the screen never starts a connection. Read only: Enter shows the log, `c` the changes
+  (names and states), `b` the branches, `w` the worktrees, `d` the working-tree diff, Enter on a commit its diff; the
+  keys line reads `Enter: log · c: changes · b: branches · w: worktrees · d: tree · f: fetch · p: pull · t: tab there · Esc`.
+  `f` and `p` open a new tab on that machine in the repository's folder that runs `git fetch --all --prune` or
+  `git pull --ff-only` and close the screen, so every prompt is the person's, in a terminal; `t` opens a shell there;
+  push is not offered. A write key (staging, commit, branches, merge, rebase, abort, `P`) shows on the reserved line
+  `HOST: read only here · t: open a tab there`. With the link down the host's header shows the link's line
+  (`connection lost · reconnecting`, or the version line `remote haetty X (protocol N), here haetty Y (protocol M) ·
+  update haetty on HOST` for an older daemon), its rows stay dimmed with `as of` before their state and `as of the last
+  read` over the log, nothing is asked, and a key that needs the link shows the header's line; when the link is up
+  again the host is read once more. The daemon runs only the installed `git`'s read subcommands (`status`, `log`,
+  `for-each-ref`, `worktree list`, `diff-tree`, `cat-file`, `rev-parse` for the HEAD check) with the runner's limits,
+  and no network command. Reference frames `git-remote`, `git-remote-down` (new); the existing Git frames are
+  unchanged, and a window with no connected host draws the screen as before.
 
 ### 2.2 Visual rules
 - Colours come from one theme (Ghostty's theme format, §3.14); the default

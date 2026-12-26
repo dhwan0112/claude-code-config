@@ -98,16 +98,25 @@ fn git_env(
     if over {
         let _ = child.kill();
     }
+    let word = subcommand(args);
     let status = child.wait().map_err(|e| format!("git: {e}"))?;
     let why = if over { String::new() } else { err_reader.and_then(|t| t.join().ok()).unwrap_or_default() };
     match r {
         Err(_) => Err("time limit".into()),
         Ok(Err(e)) => Err(format!("git: {e}")),
         Ok(Ok(b)) if b.len() as u64 > cap => Err("size limit".into()),
-        Ok(Ok(_)) if !status.success() && !why.is_empty() => Err(format!("git {}: {why}", args[0])),
-        Ok(Ok(_)) if !status.success() => Err(format!("git {} failed ({status})", args[0])),
+        Ok(Ok(_)) if !status.success() && !why.is_empty() => Err(format!("git {word}: {why}")),
+        Ok(Ok(_)) if !status.success() => Err(format!("git {word} failed ({status})")),
         Ok(Ok(b)) => Ok(b),
     }
+}
+
+fn subcommand<'a>(args: &[&'a str]) -> &'a str {
+    let mut i = 0;
+    while args.get(i) == Some(&"-c") {
+        i += 2;
+    }
+    args.get(i).copied().unwrap_or_default()
 }
 
 fn text_of(bytes: Vec<u8>) -> Result<String, &'static str> {
@@ -248,7 +257,16 @@ pub fn tree(dir: &str, l: &Limits) -> Result<Collected, String> {
     let (top, _) = find_top(Path::new(dir)).ok_or("not in a git repository")?;
     let status = git(
         &top,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"],
+        &[
+            "-c",
+            "core.fsmonitor=false",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--no-renames",
+            "--ignore-submodules=all",
+        ],
         None,
         deadline,
         16 << 20,
@@ -653,5 +671,27 @@ mod tests {
         if find_top(Path::new("/")).is_none() {
             assert!(tree("/", &l).is_err());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_tree_view_never_runs_the_repositorys_fsmonitor_program() {
+        let Some(r) = repo("gitview-fsmonitor") else { return };
+        write(&r.join("a.txt"), "one\n");
+        assert!(sh(&r, &["add", "."]) && sh(&r, &["commit", "-qm", "root"]));
+        let marker = r.parent().unwrap().join("fsmonitor-ran");
+        let hook = r.parent().unwrap().join("hook.sh");
+        haetty_testkit::executable_script(
+            &hook,
+            format!("#!/bin/sh\necho ran >> '{}'\nprintf '\\0'\n", marker.display()),
+        );
+        assert!(sh(&r, &["config", "core.fsmonitor", hook.to_str().unwrap()]));
+        write(&r.join("a.txt"), "two\n");
+        let _ = run_git(&r, &["status", "--porcelain=v1"], Instant::now() + Duration::from_secs(5));
+        assert!(marker.exists(), "the repository's own setting does start the program");
+        std::fs::remove_file(&marker).unwrap();
+        let t = tree(r.to_str().unwrap(), &Limits::default()).unwrap();
+        assert_eq!(t.changed, 1);
+        assert!(!marker.exists(), "the tree view started the repository's fsmonitor program");
     }
 }

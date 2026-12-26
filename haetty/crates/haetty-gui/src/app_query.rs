@@ -164,6 +164,7 @@ impl Win {
                 self.fleet_procs(&host, &session, Some(rows.len() as u32));
             }
             Answer::Processes { session, top, rows } => self.procs_answered(host, session, top, rows),
+            Answer::Git { .. } => log::info!("git screen: unexpected answer dropped"),
             Answer::Refused { query, why } => {
                 log::info!("query {}: refused ({why})", query.name());
                 if let (Query::ListTasks, Some(h)) = (&query, host.as_deref()) {
@@ -199,5 +200,6 @@ fn answer_name(a: &Answer) -> &'static str {
         Answer::Tokens { .. } => "Tokens",
         Answer::Processes { .. } => "Processes",
         Answer::Refused { .. } => "Refused",
+        Answer::Git { .. } => "Git",
     }
 }

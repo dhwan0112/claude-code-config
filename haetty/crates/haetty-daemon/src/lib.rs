@@ -1,4 +1,5 @@
 mod corrections;
+mod gitq;
 mod health;
 mod ide;
 mod log_file;
@@ -338,6 +339,7 @@ pub fn run_full(cfg: Config, settings: Option<tailnet::Provider>, policy: Option
         next_health: Instant::now() + cfg.health_every,
         book: messages::Book::default(),
         queries: queries::Pool::new(cfg.state_dir.clone()),
+        git_folders: gitq::Folders::default(),
         ending: procs::Escalation::default(),
         tailnet,
         policy,
@@ -488,6 +490,13 @@ fn process_folder(pid: u32) -> Option<String> {
     }
 }
 
+fn session_folder(s: &Sess) -> String {
+    Some(haetty_proto::paths::osc7_folder(&s.info.cwd))
+        .filter(|f| !f.is_empty())
+        .or_else(|| s.info.pid.and_then(process_folder))
+        .unwrap_or_default()
+}
+
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
 }
@@ -509,6 +518,7 @@ struct Daemon {
     next_health: Instant,
     book: messages::Book,
     queries: queries::Pool,
+    git_folders: gitq::Folders,
     ending: procs::Escalation,
     tailnet: Option<tailnet::Handle>,
     policy: Option<Policy>,
@@ -824,14 +834,15 @@ impl Daemon {
         let claude = s.claude.as_ref();
         Some(queries::Seen {
             id: id.to_string(),
-            folder: Some(haetty_proto::paths::osc7_folder(&s.info.cwd))
-                .filter(|f| !f.is_empty())
-                .or_else(|| s.info.pid.and_then(process_folder))
-                .unwrap_or_default(),
+            folder: session_folder(s),
             claude_session: claude.map(|c| c.info.claude_session.clone()).unwrap_or_default(),
             edited: claude.map(|c| c.patches().1.into_iter().map(|p| p.path).collect()).unwrap_or_default(),
             pid: s.info.pid,
         })
+    }
+
+    fn session_folders(&self) -> Vec<String> {
+        self.sessions.values().map(session_folder).filter(|f| !f.is_empty()).collect()
     }
 
     fn query(&mut self, c: ClientId, role: Role, req: u32, query: haetty_proto::query::Query) {
@@ -858,7 +869,16 @@ impl Daemon {
             ids.iter().filter_map(|id| self.seen(id)).collect()
         });
         let commands = role == Role::Control;
-        self.queries.ask(queries::Job { req, query, session, visible, commands, reply });
+        let folders = match (&query, commands) {
+            (haetty_proto::query::Query::GetGit { .. }, true) => {
+                let mut cache = std::mem::take(&mut self.git_folders);
+                let folders = cache.get(Instant::now(), gitq::FOLDERS_FOR, || self.session_folders());
+                self.git_folders = cache;
+                folders
+            }
+            _ => vec![],
+        };
+        self.queries.ask(queries::Job { req, query, session, visible, commands, folders, reply });
     }
 
     fn end_process(&mut self, c: ClientId, req: u32, session: SessionId, origin: Origin, pid: u32, start: u64) {

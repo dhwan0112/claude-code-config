@@ -13,7 +13,7 @@ use haetty_proto::query::{
 };
 use haetty_proto::wire::{DaemonMsg, Secret};
 
-use crate::procs;
+use crate::{gitq, procs};
 
 pub const WORKERS: usize = 2;
 const QUEUE: usize = 32;
@@ -37,6 +37,7 @@ pub struct Job {
     pub session: Option<Seen>,
     pub visible: Option<Vec<Seen>>,
     pub commands: bool,
+    pub folders: Vec<String>,
     pub reply: Sender<DaemonMsg>,
 }
 
@@ -45,6 +46,7 @@ struct Shared {
     index: Mutex<Option<Index>>,
     trackers: Mutex<HashMap<String, Tracker>>,
     proc_reads: AtomicU64,
+    git: gitq::Cache,
 }
 
 pub struct Pool {
@@ -59,6 +61,7 @@ impl Pool {
             index: Mutex::new(None),
             trackers: Mutex::new(HashMap::new()),
             proc_reads: AtomicU64::new(0),
+            git: gitq::Cache::default(),
         };
         Pool { shared: Arc::new(shared), tx: None }
     }
@@ -134,6 +137,9 @@ fn answer(shared: &Shared, job: &Job) -> Answer {
             let top = s.pid.unwrap_or(0);
             let rows = s.pid.map_or_else(Vec::new, |root| processes(root, &s.id, job.commands));
             Answer::Processes { session: session.clone(), top, rows }
+        }
+        (Query::GetGit { dir, op }, _) => {
+            gitq::answer(&shared.git, &shared.state_dir, &haetty_proto::paths::config_dir(), job, dir, op)
         }
         (_, None) => refused(q, "no session"),
     }
@@ -370,7 +376,7 @@ mod tests {
 
     fn ask(pool: &mut Pool, query: Query, session: Option<Seen>, commands: bool) -> Answer {
         let (reply, rx) = crossbeam_channel::unbounded();
-        pool.ask(Job { req: 1, query, session, visible: None, commands, reply });
+        pool.ask(Job { req: 1, query, session, visible: None, commands, folders: vec![], reply });
         match rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap() {
             DaemonMsg::Answer { answer, .. } => answer,
             other => panic!("{other:?}"),
