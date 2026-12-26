@@ -941,7 +941,21 @@ fn joint(up: bool, down: bool, left: bool, right: bool) -> Option<&'static str> 
     })
 }
 
-pub fn draw_seps(grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], seps: &[crate::panes::Sep], g: Greys) {
+fn around(r: crate::panes::Rect, x: usize, y: usize) -> bool {
+    let (x0, y0) = (r.x as usize, r.y as usize);
+    let (x1, y1) = (x0 + r.cols as usize, y0 + r.rows as usize);
+    let on_col = (x + 1 == x0 || x == x1) && y + 1 >= y0 && y <= y1;
+    let on_row = (y + 1 == y0 || y == y1) && x + 1 >= x0 && x <= x1;
+    on_col || on_row
+}
+
+pub fn draw_seps(
+    grid: &mut [Vec<Cell>],
+    program: &mut [Vec<bool>],
+    seps: &[crate::panes::Sep],
+    focused: Option<crate::panes::Rect>,
+    g: Greys,
+) {
     let rows = grid.len();
     let cols = grid.first().map_or(0, Vec::len);
     let mut on = vec![vec![false; cols]; rows];
@@ -955,7 +969,8 @@ pub fn draw_seps(grid: &mut [Vec<Cell>], program: &mut [Vec<bool>], seps: &[crat
     };
     for (x, y, own) in cells {
         let glyph = joint(at(x, y, 0, -1), at(x, y, 0, 1), at(x, y, -1, 0), at(x, y, 1, 0)).unwrap_or(own);
-        grid[y][x] = Cell { text: glyph.into(), ..blank(g.dim, g.bg) };
+        let fg = if focused.is_some_and(|r| around(r, x, y)) { g.normal } else { g.dim };
+        grid[y][x] = Cell { text: glyph.into(), ..blank(fg, g.bg) };
         program[y][x] = false;
     }
 }
@@ -1080,7 +1095,9 @@ impl Compose<'_> {
                 grid[ry + top + cy][rx + cx].flags.0 |= CellFlags::HOLLOW_CURSOR;
             }
         }
-        draw_seps(grid, program, &self.seps, g);
+        let lit = self.panes.len() > 1 && self.outline.is_none();
+        let focused = if lit { self.panes.iter().find(|p| p.focused).map(|p| p.rect) } else { None };
+        draw_seps(grid, program, &self.seps, focused, g);
         out
     }
 }
@@ -1711,7 +1728,7 @@ mod tests {
         assert_eq!((at(&out, 11, 1).text.as_str(), at(&out, 20, 5).text.as_str()), ("R", "R"));
         for y in 0..6 {
             let c = at(&out, 10, y);
-            assert_eq!((c.text.as_str(), c.fg), ("│", Some(Greys::from(FG, BG).dim)));
+            assert_eq!((c.text.as_str(), c.fg), ("│", Some(Greys::from(FG, BG).normal)), "it borders the focused pane");
             assert!(c.flags.has(CellFlags::HAETTY_UI));
         }
         assert!(!at(&out, 0, 1).flags.has(CellFlags::HAETTY_UI) && !at(&out, 11, 1).flags.has(CellFlags::HAETTY_UI));
@@ -1786,8 +1803,37 @@ mod tests {
     fn seps_grid(cols: usize, rows: usize, seps: &[crate::panes::Sep]) -> (Vec<Vec<Cell>>, Vec<Vec<bool>>) {
         let mut grid = vec![vec![Cell::default(); cols]; rows];
         let mut program = vec![vec![true; cols]; rows];
-        draw_seps(&mut grid, &mut program, seps, Greys::from(FG, BG));
+        draw_seps(&mut grid, &mut program, seps, None, Greys::from(FG, BG));
         (grid, program)
+    }
+
+    #[test]
+    fn only_the_separator_cells_around_the_focused_pane_are_drawn_brighter() {
+        use crate::panes::{Rect, Sep};
+        let g = Greys::from(FG, BG);
+        let mut grid = vec![vec![Cell::default(); 21]; 6];
+        let mut program = vec![vec![true; 21]; 6];
+        let seps = [Sep::Col { x: 10, y: 0, rows: 6 }, Sep::Row { x: 11, y: 3, cols: 10 }];
+        let focused = Rect { x: 11, y: 0, cols: 10, rows: 3 };
+        draw_seps(&mut grid, &mut program, &seps, Some(focused), g);
+        let fg = |x: usize, y: usize| grid[y][x].fg;
+        for y in 0..=3 {
+            assert_eq!(fg(10, y), Some(g.normal), "the column beside the focused pane, row {y}");
+        }
+        for y in 4..6 {
+            assert_eq!(fg(10, y), Some(g.dim), "the column beside another pane, row {y}");
+        }
+        for x in 11..21 {
+            assert_eq!(fg(x, 3), Some(g.normal), "the row under the focused pane, column {x}");
+        }
+        assert_eq!(grid[3][10].text.as_str(), "├");
+        let mut plain = vec![vec![Cell::default(); 21]; 6];
+        draw_seps(&mut plain, &mut program, &seps, None, g);
+        assert!(plain
+            .iter()
+            .flatten()
+            .filter(|c| c.text.as_str() != " " && !c.text.is_empty())
+            .all(|c| c.fg == Some(g.dim)));
     }
 
     #[test]

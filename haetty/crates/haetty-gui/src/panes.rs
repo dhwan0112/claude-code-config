@@ -1,6 +1,6 @@
 pub type TabId = u64;
 
-pub const MIN_COLS_DEFAULT: u16 = 80;
+pub const MIN_COLS_DEFAULT: u16 = 55;
 pub const MAX_PANES: usize = 4;
 pub const MIN_ROWS: u16 = 5;
 pub const STEP_BP: u16 = 500;
@@ -1887,6 +1887,16 @@ mod tests {
         assert!(sidebar_docks(250, 0, need));
         assert!(!sidebar_docks(250, 42, need));
         assert!(sidebar_docks(5, 42, 0));
+    }
+
+    #[test]
+    fn a_full_hd_window_of_211_columns_shows_three_columns_with_the_default_minimum() {
+        let three = filled(Preset::Columns(3));
+        assert_eq!(three.need_cols(MIN_COLS_DEFAULT), 167);
+        assert!(!three.folds(211, MIN_COLS_DEFAULT));
+        assert!(sidebar_docks(211, 42, three.need_cols(MIN_COLS_DEFAULT)));
+        assert!(filled(Preset::Columns(4)).folds(211, MIN_COLS_DEFAULT));
+        assert!(three.folds(211, 80), "the old default folded three columns at full HD");
     }
 
     #[test]

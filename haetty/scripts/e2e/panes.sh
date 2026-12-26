@@ -64,7 +64,7 @@ printf 'restore-tabs = false\nsidebar = hide\nobserve-new-tabs = true\n' > $W/cf
 start --cols 200 --rows 30 --restore-tabs false --start-folder launch
 S1=$(sid 1); g0=$(grid "$S1"); CC=${g0%x*}; RR=${g0#*x}
 LC=$(( (CC - 1) / 2 )); RC=$(( CC - 1 - LC ))
-[ -n "$S1" ] && [ "$CC" -ge 161 ] && ok "one tab, no sidebar: the program grid is the pane area ($g0)" || bad "start" "grid '$g0'"
+[ -n "$S1" ] && [ "$CC" -ge 111 ] && ok "one tab, no sidebar: the program grid is the pane area ($g0)" || bad "start" "grid '$g0'"
 echo "INFO window $CC x $RR cells, left pane $LC, right pane $RC columns"
 
 r0=$(rz); a0=$(rzs "$S1")
@@ -135,9 +135,9 @@ sizes_are "$S5=${RC}x$RR" "$S1=${LC}x$(( RR - 1 ))" "$S4=${LC}x$(( RR - 1 ))" &&
 f0=$(rzs "$S5"); GRID0=$(grid "$S5"); h0=$(rzsum "$S1" "$S2" "$S3" "$S4")
 W0=$WIDTH; H0=$HEIGHT
 CW=$(( (WIDTH - 20) / CC ))
-xdotool windowsize --sync $GW $(( 140 * CW + 20 )) $HEIGHT; sleep 1.5
+xdotool windowsize --sync $GW $(( 105 * CW + 20 )) $HEIGHT; sleep 1.5
 fc=$(field "$S5" cols)
-{ [ "$fc" -lt 161 ] && [ "$fc" -ge 100 ] && [ "$(field "$S5" rows)" = $(( RR - 1 )) ]; } && ok "(7) narrow window: the focused pane alone is full width ($(grid "$S5"), tab row shown)" || bad "fold grid" "$(grid "$S5")"
+{ [ "$fc" -lt 111 ] && [ "$fc" -ge 100 ] && [ "$(field "$S5" rows)" = $(( RR - 1 )) ]; } && ok "(7) narrow window: the focused pane alone is full width ($(grid "$S5"), tab row shown)" || bad "fold grid" "$(grid "$S5")"
 [ $(( $(rzs "$S5") - f0 )) = 1 ] && ok "(7) the focused session: one resize" || bad "fold resize" "$(( $(rzs "$S5") - f0 ))"
 sizes_are "$S1=${LC}x$(( RR - 1 ))" "$S2=${LC}x$(( RR - 1 ))" "$S3=${LC}x$(( RR - 1 ))" "$S4=${LC}x$(( RR - 1 ))" && [ "$(rzsum "$S1" "$S2" "$S3" "$S4")" = "$h0" ] && ok "(7) the hidden pane's sessions keep their size and get no resize" || bad "hidden resized" "$(grid "$S1") $(grid "$S4")"
 shot folded
@@ -194,13 +194,13 @@ shot restored
 stop
 
 rm -f $W/state/tabs/last.tsv; printf 'restore-tabs = false\nsidebar = auto\n' > $W/cfg/config
-start --cols 175 --rows 30 --restore-tabs false --start-folder launch
+start --cols 150 --rows 30 --restore-tabs false --start-folder launch
 S1=$(sid 1); g1=$(grid "$S1")
-if [ "${g1%x*}" -lt 175 ]; then
+if [ "${g1%x*}" -lt 150 ]; then
   key ctrl+shift+backslash
-  [ "$(field "$S1" cols)" = 87 ] && ok "(1) sidebar docked at 175 columns: the split undocks it, the left pane is 87 columns (was $g1)" || bad "sidebar undock" "$g1 -> $(grid "$S1")"
+  [ "$(field "$S1" cols)" = 74 ] && ok "(1) sidebar docked at 150 columns: the split undocks it, the left pane is 74 columns (was $g1)" || bad "sidebar undock" "$g1 -> $(grid "$S1")"
 else
-  echo "INFO the sidebar is not docked at 175 columns on this build; undock case skipped"
+  echo "INFO the sidebar is not docked at 150 columns on this build; undock case skipped"
 fi
 stop
 

@@ -6,6 +6,15 @@ Protocol 34 (`VERSION` in `crates/haetty-proto/src/wire.rs`): G5 changes the pro
 is 0.13.0 (33 stays reserved for TV2's unreleased branch and is never released). Neither G4 nor G5 is in the 0.12.3
 candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merged.
 
+**New: up to four panes** (stage MV2, the person 2026-12-24 and 2026-12-27, waiting items 37–39; DESIGN §2.1 "Up to
+four panes"; record `docs/history/2026-12-24-mv2.md`). The focused pane splits until there are four; Alt+Shift+1 … 4
+give one to four columns, Alt+Shift+5 a 2x2 grid, Alt+Shift+8 / 9 two or three rows (also in the palette, bound on
+every OS); Ctrl+Shift+Alt+= / - / 0 widen, narrow and even the panes; separators and tab labels can be dragged;
+Ctrl+Shift+M shows the focused pane alone; the diff docks inside a pane wide enough for it. **`pane-min-cols` now
+defaults to 55** (was 80), so a full-HD window (about 211 columns) shows three columns; a config file that sets it
+keeps its value. The separator cells around the focused pane are drawn in the normal grey, so the focused pane shows
+with more than two panes. No protocol change.
+
 **New: pull requests, merge requests and issues on the Git screen** (stage G4, the person 2026-12-25, the later waiting item 33).
 - `H` in the repository list opens the Hubs column: the open pull requests of the repository's GitHub remote (through
   your `gh`) or merge requests of its GitLab remote (through your `glab`), at most 30, drafts marked; `i` switches to

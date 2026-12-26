@@ -178,6 +178,9 @@ The window's side of the panes: two since stage MV1, up to four since MV2 (the m
 - `pane_areas` builds `ui::PaneArea`s and the separators (`Shown::seps`) for `recompose`: the focused pane's bar
   `ui::tab_bar`, the others `tab_bar_dim`, `N/M` (the focused pane's number from 1, the number of panes) while folded
   or maximized, the pane's status row, and `dock` for the focused pane.
+- `ui::draw_seps` takes the focused pane's rect (from `Compose.panes`, only with two or more): the separator cells on the
+  border of that rect, joints included, get `Greys::normal`, the rest `Greys::dim` (`ui::around`); while a drag shows its
+  outline (`Compose.outline`, `draw_outline`, the normal grey) no separator is lit, so the outline is the one bright line.
 - `pane_action` runs every pane action (`Action::SplitRight` … `ClosePane`, `Layout(Preset)`, `MaximizePane`,
   `WidenPane`, `NarrowPane`, `EqualPanes`, `MoveTabToPane(n)`), then, when something changed, logs
   `panes: NAME -> N pane(s), focus F` (F from 1), calls `focus_moved` (clears the selection, closes the diff, moves

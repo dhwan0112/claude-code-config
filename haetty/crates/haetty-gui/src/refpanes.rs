@@ -364,7 +364,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 250,
             rows: 12,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: preset(Preset::Columns(3), 1),
             specs: vec![&LEFT, &RIGHT, &SINGLE],
@@ -374,7 +374,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 170,
             rows: 21,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: preset(Preset::Grid, 3),
             specs: vec![&LEFT, &RIGHT, &SINGLE, &WATCH],
@@ -384,7 +384,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 170,
             rows: 21,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: tee,
             specs: vec![&LEFT, &RIGHT, &SINGLE],
@@ -394,7 +394,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 170,
             rows: 12,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: max,
             specs: vec![&LEFT, &RIGHT, &SINGLE, &WATCH],
@@ -414,7 +414,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 170,
             rows: 12,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: preset(Preset::Columns(2), 0),
             specs: vec![&LEFT, &RIGHT],
@@ -424,7 +424,7 @@ fn mv2_plans() -> Vec<Mv2> {
         Mv2 {
             window: 200,
             rows: 21,
-            min: 80,
+            min: crate::panes::MIN_COLS_DEFAULT,
             sidebar: false,
             model: preset(Preset::Rows(2), 1),
             specs: vec![&LEFT, &CLAUDE],

@@ -60,13 +60,15 @@ away. Functions stay; what changes is when they are visible.
   into two panes side by side (Ctrl+Shift+\\) or one above the other (Ctrl+Shift+-). Each pane has its own tabs and its
   own active tab, and its own tab row only from two tabs in it; the separator is the existing dim line, one cell wide,
   no accent colour. One pane has the focus: its active tab's title drawn as the active tab is today and its cursor
-  solid, the other pane's title dim and its cursor hollow; nothing else marks it. Only the person moves the focus
+  solid, the other pane's title dim and its cursor hollow, and the separator cells that border the focused pane
+  drawn in the normal grey instead of the dim one (still no accent colour; not while a drag shows its outline);
+  nothing else marks it. Only the person moves the focus
   (Ctrl+Shift+arrows, or a click, which only focuses and is not sent to that pane's program); the wheel scrolls
   the pane under the pointer.
   Ctrl+Shift+Alt+arrows moves the active tab to the pane in that direction, Ctrl+Shift+X closes the focused pane and its tabs join
   a neighbouring pane (nothing closes). A pane whose last tab ends stays, showing `empty · Ctrl+Shift+T new tab ·
   Ctrl+Shift+X close pane` in the dim grey. The sidebar shows the focused pane's tab. When the window cannot give both
-  panes `pane-min-cols` (80) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
+  panes `pane-min-cols` (55; 80 until 2026-12-27) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
   over the panes, with the narrow mark of §2.4); below `2 × pane-min-cols + 1` columns only the focused pane is shown,
   at full width, with its tab row and a dim `1/2` (`N/M` with more panes) at the row's right end, and the other pane's programs keep their size
   until it is shown again. While two panes are shown the diff key opens the overlay over the focused pane, not the
