@@ -1,6 +1,6 @@
 ## haetty-desktop
 
-The remote desktop's picture codec (stage RD1): the wire types a daemon and a window share, the encoder that turns captured frames into updates, and the decoder that applies updates to a canvas. Pure Rust, no unsafe code, no platform code: it builds the same on Linux and Windows. It is also re-exported as `haetty_proto::desktop`. Design: `docs/design/22-remote-desktops.md`.
+The remote desktop's picture codec (stage RD1): the wire types a daemon and a window share, the encoder that turns captured frames into updates, and the decoder that applies updates to a canvas. Pure Rust, no unsafe code, no platform code: it builds the same on Linux and Windows. It is also re-exported as `haetty_proto::desktop`. Design: `docs/design/28-remote-desktops.md`.
 
 Pixels are shown content (RULES #11): `Pixels` prints only its length and `Canvas` only its size in `Debug`, nothing here logs or writes a picture, and the tests use synthetic pictures only.
 

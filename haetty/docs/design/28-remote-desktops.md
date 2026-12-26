@@ -1,4 +1,4 @@
-# 22. The desktops of the person's Linux machines in a tab (RD0: survey and measurements, design only)
+# 28. The desktops of the person's Linux machines in a tab (RD0: survey and measurements, design only)
 
 **Status: proposal, 2026-12-26, branch `haetty/rd0` (stage RD0) from `haetty/rcproxy` `288b7ad` (which adds stage RD
 to STAGES.md), not on `main`. Documents only: no code, protocol, setting, test or reference frame changed, and nothing
@@ -9,7 +9,7 @@ The person's text, 2026-12-26: from the Windows PC (KDH02) the remote desktops o
 machine needs a different program, and each opens a window of its own. The goal: a haetty tab or pane shows the
 desktop of kramers or pauli and lets the person work on it, opened from the Hosts screen.
 
-Numbering: 21 is taken by `haetty/tabwidth` (design/21, tab widths, not on `main` yet), so this is 22.
+Numbering: written as 22; renumbered 28 on 2026-12-27 by the person's numbering table (relayed by the coordinating session: "설계 번호표: 22 키체인, 23 시스템 바, 24 탭 폭, 25·26 배치, 27 orch, 28·29 원격 데스크톱과 입력, 30 기기 목록, 31 agy."), because the keychain's approved CLAUDE.md line names design/22.
 
 ## 22.1 What the two machines run (read 2026-12-26, read only)
 
@@ -24,7 +24,7 @@ Numbering: 21 is taken by `haetty/tabwidth` (design/21, tab widths, not on `main
 | CPU, memory | Core i5-8250U, 8 threads, 30 GiB | Ryzen 5 7530U, 12 threads, 38 GiB |
 
 What GNOME Remote Desktop 50.x does with that (its source, `src/grd-rdp-render-context.c` and `grd-rdp-renderer.c` at
-50.1, and its NEWS; §22.8): the hardware path (H.264 AVC420 or AVC444v2 through Vulkan and VA-API, zero-copy) needs
+50.1, and its NEWS; §28.8): the hardware path (H.264 AVC420 or AVC444v2 through Vulkan and VA-API, zero-copy) needs
 VA-API and a GPU that is not AMD; otherwise every frame is encoded in software as **RemoteFX Progressive** on the CPU.
 On kramers the log shows the Vulkan part starting and VA-API failing, and the client (KDH02) offered AVC444 and AVC420,
 so today's sessions are Progressive, encoded on the i5-8250U.
@@ -51,15 +51,15 @@ those 57 ms are spent in the tunnel's ends, the encoder and the viewer.
 |---|---|---|---|
 | Network path | direct LAN, 1 ms; not the cause | direct LAN, 1 ms; not the cause | measured |
 | SSH tunnel | TCP in TCP, its own encryption on top of WireGuard; adds the ssh process's CPU and a second congestion window | the same | estimated: not measured separately |
-| Encoding | software RemoteFX Progressive on a 4-core 2017 laptop CPU, because VA-API is missing; Progressive refines in passes, so motion looks soft then sharpens | Tight + JPEG Q92 on every changed rectangle, full 1920×1200 at 24 bits | estimated from the code paths and the logs; §22.5 measures the same kinds of work on kramers' CPU |
+| Encoding | software RemoteFX Progressive on a 4-core 2017 laptop CPU, because VA-API is missing; Progressive refines in passes, so motion looks soft then sharpens | Tight + JPEG Q92 on every changed rectangle, full 1920×1200 at 24 bits | estimated from the code paths and the logs; §28.5 measures the same kinds of work on kramers' CPU |
 | Screen capture | Mutter's screen cast through PipeWire with damage; cheap | **`-noxdamage`**: x11vnc polls the whole frame by scanlines instead of using X DAMAGE hints (its man page: DAMAGE "greatly reduces the system load when not much is changing"), so a change is found only at the next poll and an idle desktop still costs CPU | x11vnc CPU 1.9 % averaged over 35 min with a client; the latency effect is estimated |
 | The panel off | — | lid closed and eDP off: X keeps a 1920×1200 root, but whether Xfce's compositor or the driver throttles drawing with the panel off was not measured | unknown |
 | Fractional scale | 1.25: the client gets a 1920×1080 frame that the Windows viewer scales again to its window, blurring text | — | estimated |
-| The viewer | not identified (not visible from kramers); `mstsc` or another RDP client | not identified; a VNC viewer with Tight/JPEG | needs KDH02 (§22.7) |
+| The viewer | not identified (not visible from kramers); `mstsc` or another RDP client | not identified; a VNC viewer with Tight/JPEG | needs KDH02 (§28.7) |
 | Two programs, two windows | yes, by design of the tools | | the person's report |
 
 Ranking, as estimated: on kramers the software Progressive encoder is the first suspect (fix: a VA-API driver, see
-§22.7's list), then the double scaling; on pauli the `-noxdamage` polling and the JPEG of large rectangles, then the
+§28.7's list), then the double scaling; on pauli the `-noxdamage` polling and the JPEG of large rectangles, then the
 viewer. The network is not the cause on either.
 
 ## 22.4 The two ways
@@ -73,12 +73,12 @@ bridge, `Role::Control`), as a new kind of session; the window decodes and draws
 
 | | (a) RDP/VNC client | (b) daemon capture |
 |---|---|---|
-| Latency | the server's encoder decides: kramers today Progressive in software; with VA-API, H.264. VNC: x11vnc's polling and Tight | haetty chooses: damage-driven capture, tiles of 64 px; estimated under 10 ms for a text change on a quiet machine (diff 1–1.5 ms, lz4 under 1.5 ms, the link 1 ms, decode and draw a few ms, §22.5); not measured end to end |
-| Bandwidth (1920×1200, from §22.5) | the server's codec: RemoteFX Progressive or H.264 on kramers; on pauli Tight JPEG Q92, for which a full frame measured 354 KiB and 104 ms to encode on kramers' CPU | lossless tiles for text (typing under 1 KiB, a scroll 102 KiB, or almost nothing with a copy-rectangle message); JPEG tiles for a moving region (106 KiB a frame for 640×360), or H.264 (10–21 KiB a frame at 10 Mbit/s, at the CPU cost of §22.5) |
-| CPU on the machine shown | the server's (today: software Progressive on kramers, polling x11vnc on pauli) | capture + diff + compress: §22.5 per frame on kramers' CPU |
-| CPU on the viewer | RDP: RemoteFX/Progressive decode in Rust, H.264 decode (OpenH264 or Media Foundation); VNC: JPEG decode | lz4 or deflate decode, JPEG or H.264 decode: §22.5 |
-| Executable size added | IronRDP with TLS (rustls) and EGFX, plus a VNC client: not published (§22.8); estimated a few MB | capture (x11rb, ashpd, pipewire), lz4, optionally OpenH264: +660 KiB for OpenH264's encoder and decoder (measured); the rest estimated under 1 MB |
-| Dependencies | IronRDP (MIT/Apache, active), its TLS backend; VNC: `vnc-rs` ≤ 0.6.1 only (its `main` moved to a source-available licence, MITNC-1.1, §22.8), or an RFB client of our own (RFC 6143 is small) | x11rb (MIT/Apache), ashpd (MIT), pipewire-rs (MIT; links the system's libpipewire, MIT); OpenH264 (BSD-2) only if H.264 is used |
+| Latency | the server's encoder decides: kramers today Progressive in software; with VA-API, H.264. VNC: x11vnc's polling and Tight | haetty chooses: damage-driven capture, tiles of 64 px; estimated under 10 ms for a text change on a quiet machine (diff 1–1.5 ms, lz4 under 1.5 ms, the link 1 ms, decode and draw a few ms, §28.5); not measured end to end |
+| Bandwidth (1920×1200, from §28.5) | the server's codec: RemoteFX Progressive or H.264 on kramers; on pauli Tight JPEG Q92, for which a full frame measured 354 KiB and 104 ms to encode on kramers' CPU | lossless tiles for text (typing under 1 KiB, a scroll 102 KiB, or almost nothing with a copy-rectangle message); JPEG tiles for a moving region (106 KiB a frame for 640×360), or H.264 (10–21 KiB a frame at 10 Mbit/s, at the CPU cost of §28.5) |
+| CPU on the machine shown | the server's (today: software Progressive on kramers, polling x11vnc on pauli) | capture + diff + compress: §28.5 per frame on kramers' CPU |
+| CPU on the viewer | RDP: RemoteFX/Progressive decode in Rust, H.264 decode (OpenH264 or Media Foundation); VNC: JPEG decode | lz4 or deflate decode, JPEG or H.264 decode: §28.5 |
+| Executable size added | IronRDP with TLS (rustls) and EGFX, plus a VNC client: not published (§28.8); estimated a few MB | capture (x11rb, ashpd, pipewire), lz4, optionally OpenH264: +660 KiB for OpenH264's encoder and decoder (measured); the rest estimated under 1 MB |
+| Dependencies | IronRDP (MIT/Apache, active), its TLS backend; VNC: `vnc-rs` ≤ 0.6.1 only (its `main` moved to a source-available licence, MITNC-1.1, §28.8), or an RFB client of our own (RFC 6143 is small) | x11rb (MIT/Apache), ashpd (MIT), pipewire-rs (MIT; links the system's libpipewire, MIT); OpenH264 (BSD-2) only if H.264 is used |
 | RULES #5 (no webview, wgpu, UI framework) | met: decoded framebuffers drawn by softbuffer | met |
 | RULES #3 (both platforms) | viewing from Linux and Windows alike: the client is in the window | viewing from both alike; capturing is Linux only, which is what the stage needs (the machines shown are Linux) |
 | One executable | yes | yes, on both ends (the daemon is the same executable) |
@@ -94,7 +94,7 @@ credentials (RDP and VNC both need a password that haetty must not handle) and "
 video codec only where the screen moves. The cost is a protocol change, the Wayland portal's consent, and that the
 machines shown need haetty's daemon running in the desktop session (both run one today; pauli's is 0.4.1 and needs the new version).
 
-**Quick wins without haetty** (each needs the person's word, §22.7): a VA-API driver on kramers so GNOME Remote
+**Quick wins without haetty** (each needs the person's word, §28.7): a VA-API driver on kramers so GNOME Remote
 Desktop encodes H.264 in hardware; x11vnc on pauli without `-noxdamage`; the Windows viewer at 100 % scale.
 
 ## 22.5 Measurements on kramers' CPU (a small program outside the repository)
@@ -125,7 +125,7 @@ region of changing pixels; synthetic, so H.264 finds it easier than real video).
 What follows:
 - **Software H.264 of the whole screen is too slow on kramers' CPU**: 60–260 ms a frame is 4–15 frames a second at
   best. That is the same kind of work GNOME Remote Desktop's software path does today (RemoteFX Progressive rather
-  than H.264), which supports §22.3's first suspect.
+  than H.264), which supports §28.3's first suspect.
 - **Changed tiles, compressed losslessly, are cheap and small for desktop work**: typing costs about 1.5 ms and under
   1 KiB; a scroll 2.5 ms and about 100 KiB (3 MB/s at 30 scrolls a second, well inside the 20–28 MiB/s link), and a
   copy-rectangle message would make it almost free.
@@ -139,8 +139,8 @@ What follows:
   through the ScreenCast portal (`persist_mode = 2`) and PipeWire, cursor as metadata.
 - A new session kind on the existing link (`Role::Control` only; Observe gets nothing): tiles of 64 px, lz4 for
   changed tiles, a copy-rectangle message for scrolls and moved windows, JPEG for tiles that change in many frames in a
-  row (moving pictures). No H.264 in RD1: in software it is too slow on kramers (§22.5); a hardware encoder
-  (VA-API) or OpenH264 for a small moving region is a later choice, with OpenH264's patent question (§22.8) the
+  row (moving pictures). No H.264 in RD1: in software it is too slow on kramers (§28.5); a hardware encoder
+  (VA-API) or OpenH264 for a small moving region is a later choice, with OpenH264's patent question (§28.8) the
   person's.
 - A tab or pane that draws the frames scaled to fit, opened from the Hosts screen (`Enter` on a machine with a
   `desktop` line); nothing opens on an event.
@@ -224,7 +224,7 @@ Time' -SampleInterval 1 -MaxSamples 30` for the viewer's CPU, and the viewer's o
    hardware encoder, or OpenH264 built from source with its patent fees the person's to judge.
 5. **pauli's haetty**: its daemon is 0.4.1; RD1 needs the new version there (`haetty remote install` or the person's
    update).
-6. **Quick wins now, without haetty** (§22.7): the VA-API driver on kramers and x11vnc without `-noxdamage` on
+6. **Quick wins now, without haetty** (§28.7): the VA-API driver on kramers and x11vnc without `-noxdamage` on
    pauli; each changes a machine and is the person's.
 7. **Order**: RD stays after the PV stages, as written, or comes earlier.
 

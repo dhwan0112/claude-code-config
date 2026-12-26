@@ -358,3 +358,10 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - Also asked (no answer needed before RD1, design/22 §22.9 items 5–7): pauli's haetty daemon is 0.4.1 and needs
      the new version; the quick wins on the machines (a VA-API driver on kramers, x11vnc without `-noxdamage` on
      pauli), each a change the person makes; RD's place after the PV stages or earlier.
+89. **May a View connection watch a desktop?** (2026-12-27; asked as 68 in the conversation).
+   - Needed: yes or no. RD1 lets only Control open, receive and close desktops (the approved `roles.rs` arms).
+   - Follows: no (recommended) keeps it so; yes needs another `roles.rs` change, approved separately.
+90. **`scripts/e2e/desktop.sh` in `run-all.sh`** (2026-12-27; asked as 69).
+   - Needed: whether the RD1 window test (Xvfb, a fake desktop, latency from the frame's stamp) joins the full window
+     tests; it takes about a minute.
+   - Follows: yes, and you add the line (run-all is yours); no, and it runs by hand before the merge.
