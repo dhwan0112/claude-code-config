@@ -149,3 +149,15 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - (d) A re-read that finds tailscaled not ready leaves open connections as they are. Recommended: keep it so
      (the list cannot be judged without the status; a stopped tailscaled ends the links anyway).
    - Follows: "권고대로" makes (a)–(c) one small part of TV2 or the stage after it, and (d) stays.
+40. **TV2's merge into main: four commits fail check-range** (2026-12-26, record `history/2026-12-24-tv2.md`, "The
+   merge into main stopped"). The tip `484bc2f` passed the gate, `check-range --tip-only` and `run-all`; push.sh's
+   check-range of every commit refused `main`'s push. `350be02` and the documents commit `8f9b41a` fail the README
+   config table test (the README fix is `9e04663`, two commits later); `653e819` failed the timing test
+   `friction_reaches_the_event_log`.
+   - Needed: how TV2 reaches `main`.
+   - (a) Fold `9e04663` into `350be02` on a new branch `haetty/tv2-r3` (the tip's tree the same; PW3 and PW4 did this
+     for commits not yet on `main`), then push.sh again. The session's permission check refused the fold; it needs
+     your word in the session.
+   - (b) Entries for `350be02` and `8f9b41a` in `tools/known-gate-failures` (your approval), history unchanged.
+   - Follows: either way, push.sh again (`653e819`'s timing test runs again there), then MW1, the tab widths and the
+     drawn marks in that order. Until then all three wait.
