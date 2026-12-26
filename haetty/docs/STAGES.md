@@ -1514,7 +1514,7 @@ lets the person work on it. Choosing a machine on the Hosts screen opens it; not
 - Input to another machine's desktop (keyboard, mouse, clipboard) is a **new protected area**: nothing of it is built
   before the person approves its rules (who may send input, from which role and link, how it is seen and stopped).
 
-**RD0. Survey and measurements (documents only).** A record in `docs/history/` and a design file in `docs/design/`;
+**RD0. Survey and measurements (documents only; done 2026-12-27 on `haetty/rd0`: [design/22](design/22-remote-desktops.md), waiting items 62–65).** A record in `docs/history/` and a design file in `docs/design/`;
 no code, nothing installed or turned on on either machine without the person's word, the measurements read only.
 - For each of kramers and pauli: the session type (Wayland or X11, the desktop and its version), the remote desktop
   servers present and on, and why today's remote desktop is slow (codec, resolution, scaling, the path: tailnet

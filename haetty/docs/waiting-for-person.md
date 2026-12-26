@@ -124,3 +124,27 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
    - 2026-12-26 (stage REL123): the 0.12.3 candidate is `main` `2bde57b` without this branch, as its request named, so
      the first answer now means a later 0.12.x; the branch also holds the first-tabs start fix and the dispatch lock fix
      for Windows (CHANGELOG 0.12.3, "Known problems").
+62. **Remote desktops: which way** (2026-12-27, stage RD0, `design/22-remote-desktops.md` §22.4, §22.9 item 1, record
+   `history/2026-12-26-rd0.md`; branch `haetty/rd0`, not on `main`; numbered after 61, which another branch uses).
+   - Needed: (b) the haetty daemon on kramers and pauli captures the screen and sends it over the existing tailnet or
+     bridge link (recommended: no RDP or VNC password in haetty, one protocol for both machines, no SSH tunnel), or
+     (a) an RDP client (IronRDP) and a VNC client in haetty, attached to GNOME Remote Desktop and x11vnc, which need
+     those servers' passwords.
+   - Follows: (b): RD1 is designed as a new session kind on the link (items 63–65). (a): NORTH-STAR's "no
+     credentials" condition needs an exception the person words, then RD1 adds the two clients.
+63. **Remote desktops: a protocol change for RD1** (2026-12-27, stage RD0, design/22 §22.9 item 2).
+   - Needed: yes to a new session kind on the link in RD1, taking the next free protocol number when it merges.
+   - Follows: yes: RD1 brings its messages for review with its scope. No: (b) cannot be built.
+64. **Remote desktops: the Wayland consent on kramers** (2026-12-27, stage RD0, design/22 §22.9 item 3).
+   - Needed: haetty keeps the ScreenCast portal's restore token in its state directory, so the portal asks once
+     (recommended), or the portal asks at every opening.
+   - Follows: either way the person answers the portal's dialog on kramers once in RD1's first test.
+65. **Remote desktops: codecs in RD1** (2026-12-27, stage RD0, design/22 §22.5, §22.9 item 4).
+   - Needed: lossless changed tiles, a copy-rectangle message and JPEG for moving tiles, no H.264 (recommended:
+     software H.264 of the whole screen took 60–260 ms a frame on kramers' CPU); or OpenH264 built from source
+     (+660 KiB, BSD-2; Cisco's patent cover applies only to its own separately downloaded binary).
+   - Follows: the first: RD1 without H.264, a hardware encoder later. The second: the person judges the patent
+     question first.
+   - Also asked (no answer needed before RD1, design/22 §22.9 items 5–7): pauli's haetty daemon is 0.4.1 and needs
+     the new version; the quick wins on the machines (a VA-API driver on kramers, x11vnc without `-noxdamage` on
+     pauli), each a change the person makes; RD's place after the PV stages or earlier.
