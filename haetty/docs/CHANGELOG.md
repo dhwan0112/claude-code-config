@@ -110,7 +110,9 @@ change; waiting item 72), the drawn marks and IBM Plex as the default font (`hae
 check's own files).
 
 **Linux: verified** (kramers): each stage's checks in its record (G4, G5, TV1, TV2, MW1: the gate, check-range and
-run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-27-rel130.md`).
+run-all on each merged tip); the candidate check follows (record `docs/history/2026-12-27-rel130.md`). **No one-hour
+soak** for this `0.n.0` candidate: the person skipped it for 0.13.0 only (2026-12-27; OPERATING asks for one); the
+10-minute soaks of the candidate check run.
 
 **Windows: unverified:** no Windows run of this version's code: a Windows build and test run of the candidate commit;
 G4's hubs column with `gh.exe` and `glab.exe`; G5's repositories of another machine from a Windows window; TV1's
