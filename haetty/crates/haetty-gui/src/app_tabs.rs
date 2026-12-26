@@ -13,7 +13,7 @@ pub(super) struct TabWidths {
 
 impl Win {
     pub(super) fn tab_max(&self) -> usize {
-        tabwidth::clamp_max(tabwidth::DEFAULT_MAX)
+        tabwidth::clamp_max(self.cfg.tab_max_width)
     }
 
     fn bar_shape(&self, idx: &[usize], active: usize, span: usize) -> (Shape, Vec<usize>) {
