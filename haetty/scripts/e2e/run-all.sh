@@ -5,6 +5,12 @@ cd "$here/../.." || exit 2
 . "$HOME/.cargo/env" 2>/dev/null
 command -v zig > /dev/null || PATH=$HOME/.local/bin:$PATH
 export HAETTY_TEST_TMP=${HAETTY_TEST_TMP:-/tmp/haetty-test}
+. "$here/reuse.sh"
+what=run-all-${E2E_ENGINE:-default}
+if reuse_wanted && reuse_hit "$what"; then
+  reuse_say run-all "$what"
+  exit 0
+fi
 [ "${1:-}" = --no-build ] || cargo build -q --release -p haetty-gui -p haetty-headless 2>&1 | tail -3
 echo "binary: $(${CARGO_TARGET_DIR:-target}/release/haetty --version)"
 . "$here/engine.sh"
@@ -71,4 +77,5 @@ run bash "$here/panes.sh"
 bash "$here/leftovers.sh" after "$LEFT" "$bad" || bad=$((bad + 1))
 rm -rf "$LEFT"
 echo "E2E scripts with a failure: $bad"
+[ "$bad" != 0 ] || [ "${1:-}" = --no-build ] || ! reuse_binary_current || reuse_record "$what" || true
 exit $bad

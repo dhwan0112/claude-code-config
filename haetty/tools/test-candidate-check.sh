@@ -48,6 +48,8 @@ cat > "$F.src" <<EOF
 #!/usr/bin/env bash
 "$here/heavy.sh" --status > /dev/null
 echo "\$1 \$?" >> "$HAETTY_RUN/seen"
+echo "\$*" >> "$HAETTY_RUN/step-args"
+[ "\$1" = run-all ] && [ -e "$HAETTY_RUN/reuse-run-all" ] && echo "run-all: reused the pass of 2026-12-27 at abcdef123456 (same code state 0123456789ab, same machine and toolchain, run-all-default); nothing ran"
 [ "\$1" = run-all ] && sleep 4
 [ "\$1" = soak-native ] && [ -e "$HAETTY_RUN/fail-native" ] && exit 1
 exit 0
@@ -68,6 +70,14 @@ ok "$(t "$beside" -ge 3)" "a job started during run-all waited for the check to 
 ok "$(t $rc = 0 -a "$(tail -1 "$HAETTY_RUN/c1/steps.txt")" = "CANDIDATE HEAD: PASS")" "exit 0 and PASS: $(tail -1 "$HAETTY_RUN/c1/steps.txt")"
 "$here/heavy.sh" --status > /dev/null; ok "$(t $? = 0)" "both slots free afterwards"
 
+ok "$(t "$(grep -c 'E2E_REUSE_PASS=same-day' "$HAETTY_RUN/step-args")" = 3 -a "$(grep -E '^(run-all|soak-ghostty|soak-native) ' "$HAETTY_RUN/step-args" | grep -c 'E2E_REUSE_PASS=same-day')" = 3)" "run-all and both soaks are asked to reuse a same-day pass; no other step is"
+ok "$(t "$(grep -c 'E2E_ENGINE=ghostty E2E_REUSE_PASS=same-day' "$HAETTY_RUN/step-args")" = 1 -a "$(grep -c 'E2E_ENGINE=native E2E_REUSE_PASS=same-day' "$HAETTY_RUN/step-args")" = 1)" "each soak keeps its engine beside the reuse variable"
+ok "$(t "$(grep -c ': reused the pass of ' "$HAETTY_RUN/c1/steps.txt")" = 0)" "a run that reused nothing says nothing about reuse in steps.txt"
+: > "$HAETTY_RUN/reuse-run-all"
+CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c1r" > "$HAETTY_RUN/c1r.out" 2>&1
+rc=$?
+ok "$(t $rc = 0 -a "$(grep -c '^   run-all: reused the pass of 2026-12-27 at abcdef123456' "$HAETTY_RUN/c1r/steps.txt")" = 1)" "a reused step is named in steps.txt with the pass it took (rc $rc)"
+rm -f "$HAETTY_RUN/reuse-run-all"
 rm -f "$HAETTY_RUN/seen"; : > "$HAETTY_RUN/fail-native"
 CANDIDATE_CHECK_STEPS=$F bash "$CC" haetty-v0.0.0 HEAD "$HAETTY_RUN/c2" > "$HAETTY_RUN/c2.out" 2>&1
 rc=$?

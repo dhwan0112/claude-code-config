@@ -34,6 +34,7 @@ tools/candidate-check.sh [--every-commit] PREVIOUS-TAG COMMIT OUTDIR      e.g. h
 - The scripts beside it are the candidate's (RULES #173): `tools/known-gate-failures`, `tools/known-gate-judge.sh` and `tools/check-range.sh` must be byte-identical to `COMMIT`'s, or the script exits 2 before it holds a slot or runs a step ("refusing: … check out COMMIT and run its script"). This is checked in the fake-step mode too. check-range then gets `--known-at COMMIT` (the list is read from the commit itself), `--fresh COMMIT` (the candidate's code state is built, never read from the result store) and `--accept-gate` (unless the commit's own gate left a pass of that code state, same machine and toolchain, under a day old: then that pass is taken; waiting item 27's T2).
 - Every step runs in the checked-out tree. `tools/stage/e.sh`, which it sources, changes into `$HAETTY_PROJ` (the `current-wt` file, else the main checkout); the script sets `HAETTY_PROJ` to its own tree first and changes back after, so a check started in a stage or release worktree no longer runs the main checkout's scripts and list. This is the likely cause of the 2026-12-16 mistake (history/2026-12-16-rel7-rejudge.md); the launch command was not recovered.
 - Git's own variables (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, … from `git rev-parse --local-env-vars`) are unset first, so a check started from a git hook or with a stray `GIT_DIR` still checks its own tree; `check-range.sh` does the same.
+- Same-day reuse (waiting item 27's T3, approved 2026-12-24 13:00 KST, restated 2026-12-27; RULES #45, #145): run-all and both soaks run with `E2E_REUSE_PASS=same-day`, so a step whose pass is recorded for the same code state, machine and toolchain the same day is skipped by `scripts/e2e/reuse.sh` (see `scripts/e2e/run-all.sh`); `steps.txt` then holds the step's `… reused the pass of DATE at COMMIT …` line, indented under its exit line. Install, release and check-range always run. A candidate that follows a checked merge with a documents commit (CHANGELOG) therefore runs only those three; a version bump changes Cargo.toml and Cargo.lock, which are code, and so reuses nothing. What is lost: a rerun's chance to see a flaky failure, and the full run-all and soaks of the tagged commit itself.
 - Tests: `CANDIDATE_CHECK_STEPS=CMD` runs `CMD STEP-NAME ARGS…` instead of each step (`tools/test-candidate-check.sh`).
 
 ### `tools/check-build-shape.sh`
@@ -851,6 +852,14 @@ $env:HAETTY_TEST_TMP = "$env:PUBLIC\haetty-test"; pwsh -File tools\test-install-
   default cache (`target-win\stable-install`) runs, so no build of the test writes over a file in use.
 
 - Takes a heavy slot (`Enter-HaettyHeavy`): at most two heavy jobs, Linux and Windows together.
+
+### `tools/test-e2e-reuse.sh`
+
+Self-test of the same-day reuse of `scripts/e2e/run-all.sh` and `scripts/e2e/soak-short.sh` (`scripts/e2e/reuse.sh`; waiting item 27's T3; RULES #45, #145) in a scratch repository with fake `cargo`, `rustc`, `zig`, `hostname` and `xvfb.sh`. Checks: a plain run builds, runs everything and records its pass; the same code state the same day is reused only with `E2E_REUSE_PASS=same-day` (nothing runs, nothing builds, the line names the checked commit); a CHANGELOG commit after it is the same state, a change of `docs/RULES.md` or of a source file is not; the engine and the check (run-all, each soak) are part of the identity; a failing run, `--no-build`, a binary that names another commit, a tree with uncommitted changes and an unwritable folder record nothing; a pass of yesterday and each changed key part (rustc, zig, host name) are misses; ten kinds of damaged file are misses; a run with failing scripts exits with their number; a soak that is to run builds the binary first, one that fails keeps its exit code, and a soak without the variable neither reads nor builds.
+
+```text
+HAETTY_TEST_TMP=/tmp/haetty-test tools/test-e2e-reuse.sh
+```
 
 ### `tools/test-install-stable.sh`
 

@@ -75,11 +75,12 @@ step() {
   if [ -n "$fake" ]; then "$fake" "$name" "$@" > "$O/$name.log" 2>&1; else "$@" > "$O/$name.log" 2>&1; fi
   rc=$?
   say "== $name exit $rc $(date +%T)"
+  grep -m1 ': reused the pass of ' "$O/$name.log" 2> /dev/null | sed 's/^/   /' | tee -a "$O/steps.txt"
   [ $rc = 0 ] || failed="$failed $name"
 }
-step run-all bash scripts/e2e/run-all.sh
-step soak-ghostty env E2E_ENGINE=ghostty bash scripts/e2e/soak-short.sh "$O/soak-ghostty.csv"
-step soak-native env E2E_ENGINE=native bash scripts/e2e/soak-short.sh "$O/soak-native.csv"
+step run-all env E2E_REUSE_PASS=same-day bash scripts/e2e/run-all.sh
+step soak-ghostty env E2E_ENGINE=ghostty E2E_REUSE_PASS=same-day bash scripts/e2e/soak-short.sh "$O/soak-ghostty.csv"
+step soak-native env E2E_ENGINE=native E2E_REUSE_PASS=same-day bash scripts/e2e/soak-short.sh "$O/soak-native.csv"
 step soak-verdict bash tools/test-soak-verdict.sh
 step install bash tools/test-install-stable.sh "$prev" "$commit"
 step release env -u HAETTY_TEST_TMP bash tools/release.sh "$commit" --out "$O/release"
