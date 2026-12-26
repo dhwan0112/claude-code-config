@@ -25,7 +25,7 @@ impl Win {
                     cwd: t.folder().unwrap_or_default(),
                     unintegrated: t.exited.is_none()
                         && t.claude.is_none()
-                        && !haetty_cc::settings::is_claude(&t.spec.program)
+                        && !haetty_agy::settings::is_agent_program(&t.spec.program)
                         && live
                             .iter()
                             .find(|s| s.id == t.session.id)
@@ -184,6 +184,7 @@ impl Win {
     }
 
     fn open_host_conversation(&mut self, host: &str, item: &Item) {
+        let agy = haetty_agy::resume::is_agy_transcript(&item.conv.path);
         let r = match &item.place {
             Place::Open(Some(i)) | Place::Unintegrated(Some(i)) if *i < self.tabs.len() => {
                 self.select(*i);
@@ -195,7 +196,7 @@ impl Win {
                     name: item.mark.name.clone(),
                     custom: !item.mark.name.is_empty(),
                     cwd: item.conv.cwd.clone(),
-                    program: "claude".into(),
+                    program: if agy { "agy".into() } else { "claude".into() },
                     args: vec![],
                     claude_session: item.conv.id.clone(),
                     active: false,
@@ -211,7 +212,7 @@ impl Win {
                     Err("not attached (log)".into())
                 }
             }
-            Place::Closed => self.resume_remote(host, &item.conv.cwd, &item.conv.id, false),
+            Place::Closed => self.resume_remote_program(host, &item.conv.cwd, &item.conv.id, false, agy),
         };
         match r {
             Ok(()) => self.session_view = None,
@@ -264,31 +265,7 @@ impl Win {
     fn saved_for(&self, item: &Item) -> SavedTab {
         let closed = crate::tabsets::load(&crate::tabsets::dir(), crate::tabsets::CLOSED).unwrap_or_default();
         let saved = closed.into_iter().find(|t| t.claude_session == item.conv.id);
-        let args = match &saved {
-            Some(t) if haetty_cc::settings::is_claude(&t.program) => t.args.clone(),
-            Some(t) if self.restore_claude_args => t.claude_args.clone(),
-            _ => vec![],
-        };
-        let program = saved
-            .as_ref()
-            .map(|t| t.program.clone())
-            .filter(|p| haetty_cc::settings::is_claude(p))
-            .or_else(|| self.worker_command.first().cloned())
-            .unwrap_or_else(|| "claude".into());
-        SavedTab {
-            name: item.mark.name.clone(),
-            custom: !item.mark.name.is_empty(),
-            cwd: item.conv.cwd.clone(),
-            program,
-            args,
-            claude_session: item.conv.id.clone(),
-            active: false,
-            claude_args: vec![],
-            host: String::new(),
-            remote_id: String::new(),
-            ts: String::new(),
-            pane: 0,
-        }
+        saved_tab_for(item, saved.as_ref(), &self.worker_command, self.restore_claude_args)
     }
 
     fn conversation_change(&mut self, id: &str) {
@@ -299,7 +276,11 @@ impl Win {
             self.sessions_note(format!("its transcript is on {}: not read from here", crate::hosts::short(h)));
             return;
         }
-        let change = haetty_cc::convo::last_change(&item.conv.path);
+        let change = if haetty_agy::resume::is_agy_transcript(&item.conv.path) {
+            haetty_agy::convo::last_change(&item.conv.path)
+        } else {
+            haetty_cc::convo::last_change(&item.conv.path)
+        };
         let Some(c) = change else {
             self.sessions_note("no file change in its transcript".into());
             return;
@@ -326,6 +307,10 @@ impl Win {
         let Some(item) = self.picked(id) else {
             return;
         };
+        if haetty_agy::resume::is_agy_transcript(&item.conv.path) {
+            self.sessions_note("agy has no --fork-session flag: press Enter to continue it".into());
+            return;
+        }
         if let Some(h) = item.host.clone() {
             match self.resume_remote(&h, &item.conv.cwd, id, true) {
                 Ok(()) => self.session_view = None,
@@ -368,4 +353,78 @@ pub(super) fn pick_name(w: &mut Win, p: &Pick) -> bool {
         return true;
     }
     false
+}
+
+fn saved_tab_for(item: &Item, saved: Option<&SavedTab>, worker_command: &[String], restore_args: bool) -> SavedTab {
+    let agy = haetty_agy::resume::is_agy_transcript(&item.conv.path);
+    let matches_kind = |p: &str| {
+        if agy {
+            haetty_agy::settings::is_agy(p)
+        } else {
+            haetty_cc::settings::is_claude(p)
+        }
+    };
+    let args = match saved {
+        Some(t) if matches_kind(&t.program) => t.args.clone(),
+        Some(t) if restore_args => t.claude_args.clone(),
+        _ => vec![],
+    };
+    let program = saved
+        .map(|t| t.program.clone())
+        .filter(|p| matches_kind(p))
+        .or_else(|| worker_command.first().filter(|p| matches_kind(p)).cloned())
+        .unwrap_or_else(|| if agy { "agy".into() } else { "claude".into() });
+    SavedTab {
+        name: item.mark.name.clone(),
+        custom: !item.mark.name.is_empty(),
+        cwd: item.conv.cwd.clone(),
+        program,
+        args,
+        claude_session: item.conv.id.clone(),
+        active: false,
+        claude_args: vec![],
+        host: String::new(),
+        remote_id: String::new(),
+        ts: String::new(),
+        pane: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use haetty_cc::convo::{Conversation, Mark};
+    use std::path::PathBuf;
+
+    fn sample_item(path: &str) -> Item {
+        Item {
+            conv: Conversation {
+                id: "c5d87e54-3006-41f0-9c6e-23e9f12a4379".into(),
+                cwd: "/w/haetty".into(),
+                path: PathBuf::from(path),
+                ..Default::default()
+            },
+            mark: Mark::default(),
+            place: Place::Closed,
+            parent: None,
+            host: None,
+            as_of: None,
+        }
+    }
+
+    #[test]
+    fn saved_tab_for_matches_agy_vs_claude_transcript_family() {
+        let agy_item =
+            sample_item("/home/u/.gemini/antigravity-cli/brain/c5d87e54-3006-41f0-9c6e-23e9f12a4379/.system_generated/logs/transcript.jsonl");
+        let cc_item = sample_item("/home/u/.claude/projects/-w-haetty/c5d87e54-3006-41f0-9c6e-23e9f12a4379.jsonl");
+
+        let t_agy = saved_tab_for(&agy_item, None, &["claude".into()], true);
+        assert_eq!(t_agy.program, "agy");
+
+        let t_agy_custom = saved_tab_for(&agy_item, None, &["/opt/bin/agy".into()], true);
+        assert_eq!(t_agy_custom.program, "/opt/bin/agy");
+
+        let t_cc_with_agy_worker = saved_tab_for(&cc_item, None, &["agy".into()], true);
+        assert_eq!(t_cc_with_agy_worker.program, "claude");
+    }
 }

@@ -614,10 +614,7 @@ pub fn tokens(top: usize, paths: &[std::path::PathBuf]) -> (String, i32) {
     }
     let mut reports = Vec::with_capacity(files.len());
     for f in &files {
-        let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let read = std::fs::File::open(f)
-            .and_then(|file| haetty_cc::transcript::analyze_reader(&name, std::io::BufReader::new(file)));
-        match read {
+        match analyze_transcript_file(f) {
             Ok(r) => reports.push(r),
             Err(e) => return (format!("haetty tokens: {}: {e}", f.display()), 2),
         }
@@ -634,6 +631,45 @@ pub fn tokens(top: usize, paths: &[std::path::PathBuf]) -> (String, i32) {
     (text.trim_end().to_string(), 0)
 }
 
+fn analyze_transcript_file(f: &std::path::Path) -> std::io::Result<haetty_cc::transcript::Report> {
+    use std::io::{BufRead as _, Seek as _, SeekFrom};
+    let name = if haetty_agy::resume::is_agy_transcript(f) {
+        f.parent()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "transcript.jsonl".into())
+    } else {
+        f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let mut file = std::fs::File::open(f)?;
+    let agy = if haetty_agy::resume::is_agy_transcript(f) {
+        true
+    } else {
+        let mut head = String::new();
+        let mut peek = std::io::BufReader::new(&mut file);
+        for _ in 0..5 {
+            let mut line = String::new();
+            if peek.read_line(&mut line)? == 0 {
+                break;
+            }
+            if !line.trim().is_empty() {
+                head = line;
+                break;
+            }
+        }
+        file.seek(SeekFrom::Start(0))?;
+        haetty_agy::transcript::is_agy_jsonl(&head)
+    };
+    let reader = std::io::BufReader::new(file);
+    if agy {
+        haetty_agy::transcript::analyze_reader(&name, reader)
+    } else {
+        haetty_cc::transcript::analyze_reader(&name, reader)
+    }
+}
+
 fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathBuf>, String> {
     if paths.is_empty() {
         let var = std::env::var_os;
@@ -641,7 +677,16 @@ fn transcript_files(paths: &[std::path::PathBuf]) -> Result<Vec<std::path::PathB
             return Err("no home folder (HOME or USERPROFILE)".into());
         };
         let mut all = Vec::new();
-        collect_jsonl(&dir, 0, &mut all).map_err(|e| format!("{}: {e}", dir.display()))?;
+        if dir.is_dir() {
+            collect_jsonl(&dir, 0, &mut all).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        if let Some(brain) = haetty_agy::resume::brain_dir().filter(|b| b.is_dir()) {
+            let _ = collect_jsonl(&brain, 0, &mut all);
+        }
+        if all.is_empty() && !dir.exists() {
+            let err = std::fs::read_dir(&dir).unwrap_err();
+            return Err(format!("{}: {err}", dir.display()));
+        }
         return Ok(newest(all).into_iter().collect());
     }
     let mut out = Vec::new();
@@ -708,5 +753,32 @@ mod tokens_tests {
             vec![(PathBuf::from("a.jsonl"), t(5)), (PathBuf::from("b.jsonl"), t(9)), (PathBuf::from("c.jsonl"), t(7))];
         assert_eq!(newest(files), Some(PathBuf::from("b.jsonl")));
         assert_eq!(newest(Vec::new()), None);
+    }
+
+    #[test]
+    fn tokens_analyzes_an_agy_transcript_file() {
+        let dir = haetty_testkit::run_dir("tokens-agy");
+        let id = "c5d87e54-3006-41f0-9c6e-23e9f12a4379";
+        let logs = dir.join("brain").join(id).join(".system_generated").join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let tp = logs.join("transcript.jsonl");
+        std::fs::write(
+            &tp,
+            concat!(
+                r#"{"step_index":0,"type":"USER_INPUT","created_at":"2026-12-26T18:00:00Z","content":"<USER_REQUEST>Check tokens</USER_REQUEST>"}"#,
+                "\n",
+                r#"{"step_index":1,"type":"PLANNER_RESPONSE","created_at":"2026-12-26T18:00:02Z","model":"gemini-4-carbon-medium","input_tokens":1200,"cache_read_tokens":3800,"output_tokens":150,"tool_calls":[{"name":"read_file","args":{"Path":"Cargo.toml"}}]}"#,
+                "\n",
+                r#"{"step_index":2,"type":"GENERIC","created_at":"2026-12-26T18:00:03Z","content":"[package]\nname = \"haetty\""}"#,
+                "\n",
+                r#"{"step_index":3,"type":"PLANNER_RESPONSE","created_at":"2026-12-26T18:00:05Z","model":"gemini-4-carbon-medium","input_tokens":400,"cache_read_tokens":4600,"output_tokens":90,"content":"Checked."}"#,
+                "\n"
+            ),
+        )
+        .unwrap();
+        let (out, code) = tokens(5, std::slice::from_ref(&tp));
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains(id) && out.contains("read_file"), "{out}");
+        haetty_testkit::remove_dir_all(&dir);
     }
 }

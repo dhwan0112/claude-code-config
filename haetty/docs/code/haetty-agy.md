@@ -1,6 +1,6 @@
 ## haetty-agy
 
-Antigravity CLI (`agy`) integration (`docs/design/23-antigravity.md`): `--settings` `statusLine` injection, the
+Antigravity CLI (`agy`) integration (`docs/design/28-antigravity.md`): `--settings` `statusLine` injection, the
 `hook --agy` and `statusline --agy` reporters, canonical event translation into `haetty-cc`'s session state, transcript
 token and subagent readers, conversation indexing and `.agents` toolset scanning. No GUI code; used by the daemon,
 `haetty-headless` and `haetty-gui`.
@@ -18,6 +18,8 @@ entry per `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcrip
   `<USER_REQUEST>` block (80 characters at most), `cwd` from workspace headers when present, `model` and summed tokens
   (`input_tokens + output_tokens + cache_read_tokens`) once per `step_index` on `PLANNER_RESPONSE`, and `agents` from
   `invoke_subagent` tool calls.
+- `last_change(transcript)`: reads the last 32 MiB of an `agy` `transcript.jsonl` to reconstruct the latest
+  `write_file` or `edit_file` (`Target`/`Replacement` or `Edits`) change for the session browser's `d` diff view.
 
 ### `crates/haetty-agy/src/launch.rs`
 
@@ -72,8 +74,8 @@ Paths and `--resume` helpers for `agy` conversations.
 - `transcript_path(id)`: `<agy_dir>/brain/<id>/.system_generated/logs/transcript.jsonl` for a valid ID.
 - `subagent_transcript_of(transcript, id)`: resolves a child subagent's `transcript.jsonl` in the same `brain/` root as
   its parent transcript, feeding `AgentView`.
-- `resume_args`: strips prior `--resume`, `-r`, `--conversation`, `--continue` and `-c` options and appends
-  `--resume ID`.
+- `without_resume` and `resume_args`: strip prior `--resume`, `-r`, `--conversation`, `--continue` and `-c` options, and
+  `resume_args` appends `--resume ID`.
 
 ### `crates/haetty-agy/src/settings.rs`
 
@@ -108,7 +110,8 @@ reads command lines, URLs, headers or environment values.
 
 ### `crates/haetty-agy/src/transcript.rs`
 
-Token usage (`Tracker`, `analyze_str`) and `AgentView` records (`parse_agent_record`) from `agy`'s `transcript.jsonl`.
+Token usage (`Tracker`, `analyze_str`, `analyze_reader`) and `AgentView` records (`parse_agent_record`) from `agy`'s
+`transcript.jsonl`.
 
 - Counts `input_tokens`, `output_tokens` and `cache_read_tokens` once per `step_index` on `PLANNER_RESPONSE`,
   attributes responses to the preceding tool call, records `GENERIC` step byte sizes, and sets `context` to the latest

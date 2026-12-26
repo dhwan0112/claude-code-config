@@ -164,6 +164,20 @@ pub fn analyze_str(name: &str, text: &str) -> Report {
     r.report
 }
 
+pub fn analyze_reader(name: &str, mut input: impl BufRead) -> std::io::Result<Report> {
+    let mut r = Reader::default();
+    r.report.name = name.to_string();
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        if input.read_until(b'\n', &mut buf)? == 0 {
+            break;
+        }
+        r.push(String::from_utf8_lossy(&buf).trim_end());
+    }
+    Ok(r.report)
+}
+
 pub struct Tracker {
     path: PathBuf,
     offset: u64,

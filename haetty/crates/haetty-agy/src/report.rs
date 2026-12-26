@@ -84,8 +84,30 @@ fn run(kind: Kind, session: String, ts_ms: u64, end: Instant) -> Option<()> {
             let track = SessionTrack::load(&track_path);
             let tp = (!track.transcript_path.is_empty()).then(|| std::path::Path::new(&track.transcript_path));
             let mapped = translate::statusline(&parsed, tp);
-            let msg = ClientMsg::StatusLine { session: Some(session), json: Secret(mapped.to_string()), ts_ms };
+            let msg = ClientMsg::StatusLine { session: Some(session.clone()), json: Secret(mapped.to_string()), ts_ms };
             client.send(&msg).ok()?;
+            let asking = parsed
+                .get("tool_confirmation_pending")
+                .or_else(|| parsed.get("toolConfirmationPending"))
+                .and_then(Json::bool)
+                .unwrap_or(false);
+            if asking {
+                let sid = if !track.root_id.is_empty() {
+                    track.root_id
+                } else {
+                    parsed.get("session_id").and_then(Json::str).unwrap_or_default().to_string()
+                };
+                let ask_payload =
+                    crate::json::obj([("session_id", crate::json::s(sid)), ("tool_name", crate::json::s("agy"))]);
+                let ask_msg = ClientMsg::Hook {
+                    session: Some(session),
+                    event: "PermissionRequest".into(),
+                    json: Secret(ask_payload.to_string()),
+                    ts_ms: ts_ms.saturating_add(1),
+                    snapshot: None,
+                };
+                client.send(&ask_msg).ok()?;
+            }
         }
         Kind::Hook(event) => {
             let snapshot = if event == "PreToolUse" { timed_snapshot(&input) } else { None };

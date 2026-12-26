@@ -1370,7 +1370,11 @@ impl Win {
             }),
             cwd: if self.restore_claude { t.saved_folder() } else { t.place().unwrap_or_default() },
             program: t.spec.program.clone(),
-            args: haetty_cc::resume::without_resume(&t.spec.args),
+            args: if haetty_agy::settings::is_agy(&t.spec.program) {
+                haetty_agy::resume::without_resume(&t.spec.args)
+            } else {
+                haetty_cc::resume::without_resume(&t.spec.args)
+            },
             claude_session: t.claude.as_ref().map(|c| c.claude_session.clone()).unwrap_or_default(),
             active: self.pane_active(i),
             custom: t.custom_name.is_some(),

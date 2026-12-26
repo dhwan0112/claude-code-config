@@ -1,11 +1,11 @@
-# 23. Antigravity CLI (`agy`) integration: `haetty-agy`
+# 28. Antigravity CLI (`agy`) integration: `haetty-agy`
 
 Extends [18-other-agent-programs.md](18-other-agent-programs.md) on the person's request of 2026-12-27 ("just like
 `haetty-cc`, let's build `haetty-agy` so the sidebar shows the same information as with Claude"). Moves NORTH-STAR
 points 1 (the sidebar and diffs beside the chat), 3 (many agent jobs at once) and 4 (working with other tools), while
 leaving every protected file in `tools/protected-paths` and wire protocol 34 untouched.
 
-## 23.1 Verified surfaces of `agy` (`agy.exe`)
+## 28.1 Verified surfaces of `agy` (`agy.exe`)
 
 Measured directly against the installed `agy` CLI and its built-in customization contracts on 2026-12-27:
 
@@ -68,7 +68,7 @@ Measured directly against the installed `agy` CLI and its built-in customization
    - Customizations: `.agents/skills/*/SKILL.md`, `~/.agents/skills/*/SKILL.md`, `GEMINI.md`, `AGENTS.md`,
      `.agents/plugins/*/plugin.json`, `.agents/hooks.json`, `~/.gemini/config/hooks.json`, `mcp_config.json`.
 
-## 23.2 Architecture: canonical translation in `crates/haetty-agy`
+## 28.2 Architecture: canonical translation in `crates/haetty-agy`
 
 Rather than duplicating `ClaudeInfo`, wire messages, or GUI views—or touching protected files (`roles.rs`,
 `haetty-cc/src/{report,state,settings,proxy}.rs`)—`haetty-agy` translates `agy`'s surfaces into the daemon's existing
@@ -106,7 +106,7 @@ queries:
     list, the **Diff overlay (`d`)**, the **Docked diff (`Ctrl+Shift+D`)**, **Inline diff**, and **Lessons**
     (`PersonEdit`).
 
-## 23.3 Stages (split between `agy` and Claude Code)
+## 28.3 Stages
 
 - **Stage AGY1 (built on `windows/agy-haetty-agy`)**:
   - `crates/haetty-agy`: `settings`, `translate`, `report`, `proxy`, `launch`, `resume`, `transcript`, `convo`,
@@ -114,22 +114,23 @@ queries:
   - Daemon (`haetty-daemon`), headless (`haetty-headless`) and GUI (`haetty-gui`) wiring for direct `haetty agy` tabs,
     shell-tab `agy` proxy (`<run_dir>/bin/agy` and `agy.exe`), `hook --agy`, `statusline --agy`, `AgentView` on `agy`
     subagent transcripts, `GetTokens`, `GetToolset`, `ListConversations`, and tab-set `--resume` restore.
-  - Code docs (`docs/code/haetty-agy.md`), design doc, CHANGELOG and Windows history record.
-- **Stage AGY2 (for Claude Code)**:
-  - Session browser (`app_sessions.rs`) opening/resuming `agy` rows directly with `agy --resume <ID>` (detecting `agy`
-    transcripts under `brain/` vs Claude Code transcripts under `projects/`; disabling `--fork-session` hint on `agy`
-    rows where `agy` has no `--fork-session` flag).
-  - Orchestrator `worker-command = agy ...` support in `tasks.rs` and `coord.rs` (relaxing `is_claude(program)` to
-    `is_claude || is_agy`, mapping model/effort flags `--model` and `--effort`).
-- **Stage AGY3 (for Claude Code)**:
-  - End-to-end daemon/CLI integration test `crates/haetty-gui/tests/agy.rs` (fake `agy` exercising proxy `--settings`
-    injection, `hook --agy` `{}` stdout, `statusline --agy`, `edit_file` diff view, `invoke_subagent` sidebar tree, and
-    `--resume` restore on Linux and Windows).
-  - Windowed E2E scripts `scripts/e2e/agy.sh` (registered in `run-all.sh` on `kramers`) and
-    `scripts/e2e/windows/agy.ps1` (quiet desktop).
-  - Optional: probe whether `agy` exposes a live permission-wait field in `statusLine` or local server state to drive
-    `Attention::Ask` and `input_held` without scraping.
-- **Stage AGY4 (for Claude Code / `kramers` + person's review)**:
+- **Stage AGY2 (built on `windows/agy-haetty-agy`)**:
+  - Session browser (`app_sessions.rs` and `app_remote.rs`) opening/resuming `agy` rows directly with `agy --resume <ID>`
+    (matching transcript family against saved tabs and `worker-command`), showing the last `write_file`/`edit_file`
+    change on `d` (`haetty_agy::convo::last_change`), and showing a polite hint on `f` (`--fork-session` is Claude
+    Code-only).
+  - Orchestrator `worker-command = agy ...` support in `tasks.rs` and `coord.rs` (`at_once_allowed` accepts `agy` while
+    refusing `--yolo`, `--no-sandbox`, `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, and
+    `--sandbox=false`; `worker_env` strips `HAETTY_AGY_SETTINGS` and `HAETTY_AGY_PROXIED`).
+  - `haetty tokens` (`cli.rs`) reading `agy` `transcript.jsonl` files (`haetty_agy::transcript::analyze_reader`) and
+    including `brain/` in its newest-transcript lookup.
+- **Stage AGY3 (built on `windows/agy-haetty-agy`)**:
+  - End-to-end daemon and CLI integration suite `crates/haetty-gui/tests/agy.rs`: verifies `--agy-hooks`
+    print/install/uninstall in an isolated home, daemon `--settings` injection, `hook --agy` `{}\n` stdout and exit 0,
+    `statusline --agy` updating context and cost, `edit_file` diff and patch hunks, `invoke_subagent` sidebar tree,
+    root `Stop` `STATUS: verified` worker reports, `GetTokens`, `GetToolset`, `ListConversations`, `haetty tokens`, and
+    shell-tab `agy` proxy gating.
+- **Stage AGY4 (for `kramers` + person's review before merging into `main`)**:
   - With the person's approval, add `crates/haetty-agy/src/report.rs`, `crates/haetty-agy/src/settings.rs` and
     `crates/haetty-agy/src/proxy.rs` to `tools/protected-paths` in a standalone `"protected area, approved (...)"`
     commit.

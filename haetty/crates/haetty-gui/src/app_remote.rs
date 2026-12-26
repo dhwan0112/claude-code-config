@@ -117,6 +117,17 @@ impl Win {
     }
 
     pub(super) fn resume_remote(&mut self, host: &str, cwd: &str, id: &str, fork: bool) -> Result<(), String> {
+        self.resume_remote_program(host, cwd, id, fork, false)
+    }
+
+    pub(super) fn resume_remote_program(
+        &mut self,
+        host: &str,
+        cwd: &str,
+        id: &str,
+        fork: bool,
+        agy: bool,
+    ) -> Result<(), String> {
         let set = self.cfg.ssh_host(host);
         if !set.daemon {
             return Err(format!("{} has no ssh-host.NAME.daemon = yes", crate::hosts::short(host)));
@@ -124,7 +135,17 @@ impl Win {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
             return Err("not a conversation id".into());
         }
-        let program = if set.command.is_empty() { "claude" } else { set.command.as_str() };
+        let program = if agy {
+            if haetty_agy::settings::is_agy(&set.command) {
+                set.command.as_str()
+            } else {
+                "agy"
+            }
+        } else if set.command.is_empty() || haetty_agy::settings::is_agy(&set.command) {
+            "claude"
+        } else {
+            set.command.as_str()
+        };
         let fork = if fork { " --fork-session" } else { "" };
         let command = format!("{program} --resume {id}{fork}");
         let spec = TabSpec {

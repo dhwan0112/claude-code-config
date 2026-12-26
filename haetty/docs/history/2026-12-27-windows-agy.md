@@ -1,7 +1,7 @@
-# Stage AGY1 on Windows: `haetty-agy` crate and sidebar integration (2026-12-27)
+# Stages AGY1–AGY3 on Windows: `haetty-agy` crate and full `agy` integration (2026-12-27)
 
 Moves NORTH-STAR points 1 (the sidebar and side-by-side diffs beside the chat), 3 (many agent jobs at once) and 4
-(working with other tools). Design: [../design/23-antigravity.md](../design/23-antigravity.md). Branch:
+(working with other tools). Design: [../design/28-antigravity.md](../design/28-antigravity.md). Branch:
 `windows/agy-haetty-agy` in dedicated worktree `wt-agy`, branched from `origin/main` `bec3449`.
 
 ## Request and scope
@@ -13,12 +13,13 @@ handing off heavy follow-up stages to Claude Code (`cc`).
 
 ## What was built (AGY1)
 
-1. **`docs/design/23-antigravity.md` and `docs/DESIGN.md` (§23)**:
+1. **`docs/design/28-antigravity.md` and `docs/DESIGN.md` (§28)**:
+   - Numbered §28 (`28-antigravity.md`) so it does not collide with `21`–`27` reserved across `kramers`'s `0.14.0`
+     branch table (`tabwidth`, `layout`, `orch`, `rd1`, `sysbar`, and `keychain`).
    - Documented `agy`'s verified CLI flags (`--settings`, `--resume`, `-p`/`--print`, subcommands), `statusLine`
      `stdin` JSON (`session_id`, `model`, `context_window`, `cost.estimated`), `hooks.json` protojson contract (`{}`
      required on `stdout`), subagent `conversationId` inheritance, and `brain/<id>/.system_generated/logs/transcript.jsonl`
      records.
-   - Split the work into stages AGY1 (built here) and AGY2–AGY4 (handed off below).
 2. **`crates/haetty-agy` (`docs/code/haetty-agy.md`)**:
    - `settings`: `is_agy`, `is_agent_program`, `statusLine` `--settings` JSON builder and merger, `hooks.json`
      `"haetty"` block builder/merger/remover, Windows `haetty-headless.exe` preference for hook commands.
@@ -60,29 +61,28 @@ handing off heavy follow-up stages to Claude Code (`cc`).
   anchors `.gemini` and `.agents` under `CLAUDE_CONFIG_DIR`'s parent folder rather than `USERPROFILE`/`HOME`, so
   existing tests see deterministic empty directories unless they populate them.
 
-## Hand-off for Claude Code / `kramers` (Stages AGY2–AGY4)
+## What was built (AGY2 & AGY3)
 
-1. **AGY2 — Session Browser open & Orchestrator `worker-command = agy`**:
-   - In `crates/haetty-gui/src/app_sessions.rs`, detect conversations whose `conv.path` satisfies
-     `haetty_agy::resume::is_agy_transcript(&conv.path)` when pressing `Enter` to open/resume: launch `agy --resume ID`
-     (with saved `agy` flags) instead of `claude --resume ID`, and show a polite hint on `f` (`--fork-session` is
-     Claude Code-only).
-   - In `crates/haetty-gui/src/tasks.rs` and `coord.rs`, allow `worker-command = agy ...` (`haetty_agy::settings::is_agent_program`),
-     passing `--model` and `--effort` flags (`agy` uses the same two flag names).
-   - In `crates/haetty-gui/src/cli.rs` (`haetty tokens`), fall back to `haetty_agy::transcript::analyze_str` when
-     `haetty_agy::transcript::is_agy_jsonl` holds on an explicit path.
-2. **AGY3 — Integration & Windowed E2E tests**:
-   - Add `crates/haetty-gui/tests/agy.rs` testing a fake `agy` binary end to end through `haetty daemon`: shell-tab
-     proxy `--settings` injection, `haetty hook --agy` `{}` stdout output and exit 0, `statusline --agy` updating model
-     / effort / context / cost, `edit_file` populating `GetClaude` files + `GetEdit` + `GetPatches`, and
-     `invoke_subagent` + child `conversationId` populating the `Agents` tree.
-   - Add `scripts/e2e/agy.sh` (Xvfb, wired into `scripts/e2e/run-all.sh`) and `scripts/e2e/windows/agy.ps1` (quiet
-     desktop).
-   - Check whether `agy` exposes a live permission-prompt field in `statusLine` or local server state to set
-     `Attention::Ask` and `input_held` without scraping.
-3. **AGY4 — Protected-paths review & Linux merge on `kramers`**:
-   - Ask the person to approve adding `crates/haetty-agy/src/report.rs`, `crates/haetty-agy/src/settings.rs` and
-     `crates/haetty-agy/src/proxy.rs` to `tools/protected-paths` in a dedicated `"protected area, approved (...)"`
-     commit.
-   - On `kramers`: fetch `windows/agy-haetty-agy`, run `scripts/gate.sh`, `tools/check-range.sh --tip-only`, and
-     `scripts/e2e/run-all.sh`, and merge into `main`.
+4. **AGY2 — Session Browser, `worker-command = agy`, and `haetty tokens`**:
+   - `app_sessions.rs` and `app_remote.rs`: pressing `Enter` on an `agy` conversation opens `agy --resume <ID>` (matching
+     the transcript's agent family against closed tabs and `worker-command` so Claude Code conversations still open
+     `claude` even when `worker-command = agy`, and vice versa); `d` reconstructs the last `write_file` / `edit_file`
+     diff via `haetty_agy::convo::last_change`; `f` explains that `agy` has no `--fork-session` flag.
+   - `tasks.rs` and `coord.rs`: `at_once_allowed` accepts `agy` while refusing `--yolo`, `--no-sandbox`,
+     `--bypass-sandbox`, `--approval-mode` other than `default`/`plan`, and `--sandbox=false`; `worker_env` strips
+     `HAETTY_AGY_SETTINGS` and `HAETTY_AGY_PROXIED`.
+   - `cli.rs` and `haetty_agy::transcript::analyze_reader`: `haetty tokens` analyzes `agy` `transcript.jsonl` files and
+     includes `brain/` in its newest-transcript lookup.
+5. **AGY3 — End-to-end integration tests (`crates/haetty-gui/tests/agy.rs`)**:
+   - Exercises `--agy-hooks` (`--print`, `--install`, `--uninstall`), daemon `--settings` injection, `hook --agy`
+     exiting `0` with `{}\n` on `stdout`, `statusline --agy`, `edit_file` diff and patch hunks, `invoke_subagent` +
+     child `conversationId` sidebar tree, root `Stop` `STATUS: verified` worker reports, `GetTokens`, `GetToolset`,
+     `ListConversations`, `haetty tokens`, and shell-tab `agy` proxy gating against a real `haetty daemon`.
+
+## Remaining before merge (`AGY4`, for `kramers` + person's review)
+
+- Ask the person to approve adding `crates/haetty-agy/src/report.rs`, `crates/haetty-agy/src/settings.rs` and
+  `crates/haetty-agy/src/proxy.rs` to `tools/protected-paths` in a standalone `"protected area, approved (...)"`
+  commit.
+- On `kramers`: fetch `windows/agy-haetty-agy`, run `scripts/gate.sh`, `tools/check-range.sh --tip-only`, and
+  `scripts/e2e/run-all.sh`, and merge into `main`.

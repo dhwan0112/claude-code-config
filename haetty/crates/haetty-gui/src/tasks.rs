@@ -268,7 +268,7 @@ pub fn plain(s: &str) -> String {
 }
 
 pub fn at_once_allowed(program: &str, args: &[String]) -> bool {
-    let plain = Path::new(program).file_stem().is_some_and(|n| n == "claude");
+    let plain = Path::new(program).file_stem().is_some_and(|n| n == "claude" || n == "agy");
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let (name, value) = match a.split_once('=') {
@@ -278,12 +278,21 @@ pub fn at_once_allowed(program: &str, args: &[String]) -> bool {
         match name {
             "--dangerously-skip-permissions"
             | "--allow-dangerously-skip-permissions"
+            | "--yolo"
+            | "--no-sandbox"
+            | "--bypass-sandbox"
             | "--settings"
             | "--allowedTools"
             | "--allowed-tools" => return false,
-            "--permission-mode" => {
+            "--permission-mode" | "--approval-mode" => {
                 let v = value.or_else(|| it.next().cloned());
                 if !v.is_some_and(|v| v == "default" || v == "plan") {
+                    return false;
+                }
+            }
+            "--sandbox" => {
+                let v = value.or_else(|| it.next().cloned());
+                if v.is_none_or(|v| matches!(v.as_str(), "false" | "off" | "none" | "0")) {
                     return false;
                 }
             }
@@ -354,6 +363,11 @@ mod tests {
     fn at_once_only_for_the_plain_claude_with_no_permission_flags() {
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(at_once_allowed("claude", &a(&["--model", "opus"])));
+        assert!(at_once_allowed("agy", &a(&["--model", "carbon", "--effort", "high"])));
+        assert!(at_once_allowed("/usr/local/bin/agy", &a(&["--approval-mode", "default"])));
+        assert!(!at_once_allowed("agy", &a(&["--yolo"])));
+        assert!(!at_once_allowed("agy", &a(&["--approval-mode=yolo"])));
+        assert!(!at_once_allowed("agy", &a(&["--sandbox=false"])));
         assert!(at_once_allowed("/usr/bin/claude", &a(&["--permission-mode", "plan"])));
         assert!(at_once_allowed("claude", &a(&["--permission-mode=default"])));
         for bad in [

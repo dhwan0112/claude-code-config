@@ -32,16 +32,20 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
-**New: Antigravity CLI (`agy`) sidebar, status row and diff integration — stage AGY1** (branch
-`windows/agy-haetty-agy`, `docs/design/23-antigravity.md`, record `docs/history/2026-12-27-windows-agy.md`).
-- `crates/haetty-agy` brings `agy` tabs (`haetty agy` and `agy` typed in a shell tab) onto the same sidebar, status
-  row, diff overlay/dock, `AgentView`, token counter, `Tools` section, session browser index and `--resume` tab
-  restoration as Claude Code tabs, without changing wire protocol 34 or touching any file in `tools/protected-paths`.
+**New: Antigravity CLI (`agy`) sidebar, status row, diff, session browser and worker integration — stages AGY1–AGY3**
+(branch `windows/agy-haetty-agy`, `docs/design/28-antigravity.md`, record `docs/history/2026-12-27-windows-agy.md`).
+- `crates/haetty-agy` brings `agy` tabs (`haetty agy`, `agy` typed in a shell tab, `worker-command = agy`, and `agy`
+  conversations opened from the session browser) onto the same sidebar, status row, diff overlay/dock, `AgentView`,
+  token counter (`GetTokens` and `haetty tokens`), `Tools` section (`GetToolset`), session browser (`ListConversations`,
+  `Enter` resume and `d` last-change diff) and `--resume` tab restoration as Claude Code tabs, without changing wire
+  protocol 34 or touching any file in `tools/protected-paths`.
 - `haetty hook --agy EVENT` (`haetty-headless agy-hook EVENT` on Windows) always answers `{}` on `stdout` as `agy`'s
   protojson hook contract requires and translates `agy` lifecycle, `invoke_subagent` and `edit_file`/`write_file`
   events into `Role::Report` messages; `haetty hook --agy-hooks [--print | --install | --uninstall]` prints or
   installs (with a `.bak` backup) the `"haetty"` block in `~/.gemini/config/hooks.json`.
-- Windows: unit and library tests verified; Linux gate, E2E scripts and AGY2–AGY4 remain for `kramers` / Claude Code.
+- Windows: `haetty-agy` unit tests, `haetty-daemon` tests, `haetty-gui` unit tests and `tests/agy.rs` end-to-end
+  daemon/proxy integration tests verified; stage AGY4 (`protected-paths` review + Linux gate/merge on `kramers`)
+  remains before merging into `main`.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 

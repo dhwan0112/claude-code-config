@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Seek, SeekFrom};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use haetty_cc::convo::{rfc3339_ms, Conversation, Index, Refresh};
+use haetty_cc::convo::{rfc3339_ms, Change, Conversation, Index, Refresh};
 
 use crate::json::Json;
 use crate::resume::{extract_workspace_cwd, valid_id};
@@ -170,6 +170,141 @@ pub fn refresh(idx: &mut Index, brain_dir: &Path) -> Refresh {
     st
 }
 
+const CHANGE_TAIL: u64 = 32 << 20;
+
+fn arg_text(v: Option<&Json>) -> Option<String> {
+    let s = v?.str()?;
+    if s.starts_with('"') && s.ends_with('"') && s.len() >= 2 {
+        if let Ok(inner) = Json::parse(s) {
+            if let Some(decoded) = inner.str() {
+                return Some(decoded.to_string());
+            }
+        }
+    }
+    Some(s.to_string())
+}
+
+fn arg_bool(v: Option<&Json>) -> bool {
+    match v {
+        Some(j) => j.bool().unwrap_or_else(|| j.str().is_some_and(|s| s == "true")),
+        None => false,
+    }
+}
+
+fn apply_edit_pairs(base: &str, pairs: &[(String, String)]) -> Option<String> {
+    let mut cur = base.to_string();
+    for (t, r) in pairs {
+        if t.is_empty() || !cur.contains(t.as_str()) {
+            return None;
+        }
+        cur = cur.replace(t.as_str(), r.as_str());
+    }
+    Some(cur)
+}
+
+fn reverse_from_disk(path: &str, pairs: &[(String, String)]) -> Option<(String, String)> {
+    if haetty_cc::edit::looks_secret(path) {
+        return None;
+    }
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > (2 << 20) {
+        return None;
+    }
+    let after = std::fs::read_to_string(path).ok()?;
+    let mut before = after.clone();
+    for (t, r) in pairs.iter().rev() {
+        if r.is_empty() || t == r || before.contains(t.as_str()) || before.matches(r.as_str()).count() != 1 {
+            return None;
+        }
+        before = before.replacen(r.as_str(), t.as_str(), 1);
+    }
+    Some((before, after))
+}
+
+pub fn last_change(transcript: &Path) -> Option<Change> {
+    let mut f = std::fs::File::open(transcript).ok()?;
+    let size = f.metadata().ok()?.len();
+    let start = size.saturating_sub(CHANGE_TAIL);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut r = BufReader::new(f);
+    let mut buf = Vec::new();
+    if start > 0 {
+        r.read_until(b'\n', &mut buf).ok()?;
+    }
+    let mut known: HashMap<String, String> = HashMap::new();
+    let mut last: Option<Change> = None;
+    loop {
+        buf.clear();
+        if r.read_until(b'\n', &mut buf).ok()? == 0 {
+            break;
+        }
+        if buf.len() > BIG_LINE {
+            continue;
+        }
+        let line = String::from_utf8_lossy(&buf);
+        if !line.contains("\"write_file\"") && !line.contains("\"edit_file\"") {
+            continue;
+        }
+        let Ok(j) = Json::parse(line.trim()) else { continue };
+        let at_ms = j.get("created_at").and_then(Json::str).and_then(rfc3339_ms).unwrap_or(0);
+        let Some(calls) = j.get("tool_calls").and_then(Json::arr) else { continue };
+        for call in calls {
+            let name = call.get("name").and_then(Json::str).unwrap_or("");
+            let Some(args) = call.get("args") else { continue };
+            let Some(path) = arg_text(args.get("Path")).filter(|p| !p.is_empty()) else { continue };
+            match name {
+                "write_file" => {
+                    let Some(content) = arg_text(args.get("Content")) else { continue };
+                    let before = known.get(&path).cloned().unwrap_or_default();
+                    let after = if arg_bool(args.get("Append")) { format!("{before}{content}") } else { content };
+                    known.insert(path.clone(), after.clone());
+                    last = Some(Change { path, before, after, at_ms });
+                }
+                "edit_file" => {
+                    let mut pairs = Vec::new();
+                    if let Some(edits) = args.get("Edits").and_then(Json::arr) {
+                        for e in edits {
+                            if let (Some(t), Some(rep)) = (arg_text(e.get("Target")), arg_text(e.get("Replacement"))) {
+                                if !t.is_empty() {
+                                    pairs.push((t, rep));
+                                }
+                            }
+                        }
+                    } else if let (Some(t), Some(rep)) =
+                        (arg_text(args.get("Target")), arg_text(args.get("Replacement")))
+                    {
+                        if !t.is_empty() {
+                            pairs.push((t, rep));
+                        }
+                    }
+                    if pairs.is_empty() {
+                        continue;
+                    }
+                    let (before, after) = if let Some(prev) = known.get(&path) {
+                        if let Some(next) = apply_edit_pairs(prev, &pairs) {
+                            (prev.clone(), next)
+                        } else {
+                            let b = pairs.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n…\n");
+                            let a = pairs.iter().map(|(_, r)| r.as_str()).collect::<Vec<_>>().join("\n…\n");
+                            (b, a)
+                        }
+                    } else if let Some((b, a)) = reverse_from_disk(&path, &pairs) {
+                        (b, a)
+                    } else {
+                        let b = pairs.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join("\n…\n");
+                        let a = pairs.iter().map(|(_, r)| r.as_str()).collect::<Vec<_>>().join("\n…\n");
+                        (b, a)
+                    };
+                    known.insert(path.clone(), after.clone());
+                    last = Some(Change { path, before, after, at_ms });
+                }
+                _ => {}
+            }
+        }
+    }
+    last
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,6 +340,28 @@ mod tests {
 
         let st2 = refresh(&mut idx, &dir.join("brain"));
         assert_eq!((st2.read, st2.reread, idx.items.len()), (0, 0, 1));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_last_change_from_agy_write_and_edit_calls() {
+        let dir = haetty_testkit::run_dir("agy-last-change");
+        let target_file = dir.join("lib.rs");
+        let tp = dir.join("transcript.jsonl");
+        let p_str = target_file.to_string_lossy().replace('\\', "\\\\");
+        std::fs::write(
+            &tp,
+            format!(
+                "{{\"step_index\":1,\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-26T18:00:01Z\",\"tool_calls\":[{{\"name\":\"write_file\",\"args\":{{\"Path\":\"{p_str}\",\"Content\":\"fn a() -> i32 {{ 1 }}\\n\"}}}}]}}\n\
+                 {{\"step_index\":2,\"type\":\"PLANNER_RESPONSE\",\"created_at\":\"2026-12-26T18:00:05Z\",\"tool_calls\":[{{\"name\":\"edit_file\",\"args\":{{\"Path\":\"{p_str}\",\"Target\":\"1\",\"Replacement\":\"42\"}}}}]}}\n"
+            ),
+        )
+        .unwrap();
+        let ch = last_change(&tp).expect("last change");
+        assert_eq!(ch.path, target_file.to_string_lossy());
+        assert_eq!(ch.before, "fn a() -> i32 { 1 }\n");
+        assert_eq!(ch.after, "fn a() -> i32 { 42 }\n");
+        assert!(ch.at_ms > 0);
         haetty_testkit::remove_dir_all(&dir);
     }
 }

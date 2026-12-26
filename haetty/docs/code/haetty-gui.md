@@ -206,7 +206,7 @@ The session browser (stage P4): opened from the palette, Ctrl+Shift+O or the sid
 
 - This machine's conversations come first, then each host's last list (stage R4, design/14 §14.7): live for a host whose link is up, `as of` the time it came for the others.
 - Enter opens the conversation's tab or continues it in a new tab, never a second tab for it. A closed conversation continues as a Claude Code tab with the closed tab's `claude` and start arguments when haetty kept them (PK), else the configured `worker-command`'s program and no arguments.
-- `d` shows the conversation's last file change (Claude Code's own record in the transcript) in the diff screen. `f` is Claude Code's own fork (`--resume ID --fork-session`, documented in `claude --help`): a new conversation with the old history in a new tab; the old one is left as it is.
+- `d` shows the conversation's last file change (Claude Code's own record in the transcript, or `haetty_agy::convo::last_change` for `agy` transcripts) in the diff screen. `Enter` continues `agy` rows with `agy --resume ID` (matching the transcript family against closed tabs and `worker-command`), and `f` is Claude Code's own fork (`--resume ID --fork-session`, documented in `claude --help`; on `agy` rows it shows a note that `agy` has no `--fork-session` flag).
 - While it is shown nothing reaches the program.
 
 ### `crates/haetty-gui/src/app_settings.rs`
@@ -1242,6 +1242,13 @@ haetty wait worker ID|any [--until STATES]
 - File, process and screen waits look again every 200 ms (`POLL`). Event waits are streamed by the daemon as events are written, so they never read the event log again; `watch_events` uses cursor `u64::MAX` so nothing written before now is sent.
 - `Cond::parse`: the command line has no `--timeout` in it (the caller takes it out).
 - `FileText`: reads the file piece by piece as it grows; keeps the last `text` bytes as `tail` because a match may start there; a file replaced or truncated is read again from the start; `complete_len` holds back bytes of a UTF-8 character the writer has not finished.
+
+### `crates/haetty-gui/tests/agy.rs`
+
+Antigravity CLI (`agy`) integration end to end (stages AGY1–AGY3, design/28):
+
+- `agy_hooks_statusline_diffs_subagents_tokens_toolset_and_conversations_work_end_to_end`: isolated `haetty daemon` and `CLAUDE_CONFIG_DIR` (anchoring `.gemini` and `.agents` inside the test run directory); `--agy-hooks` `--print`, `--install` and `--uninstall`; daemon `--settings` injection into `agy`; `haetty hook --agy` exiting `0` with `{}\n` on `stdout` across `SessionStart`, `PreInvocation`, `PreToolUse`, `PostToolUse` (`edit_file` diff and patch hunks, `invoke_subagent` and child subagent `conversationId` tree) and `Stop` (`STATUS: verified` worker report); `statusline --agy` updating context and cost; `GetTokens`, `GetToolset`, `ListConversations`, and `haetty tokens` on an `agy` transcript.
+- `shell_proxy_for_agy_injects_settings_only_on_interactive_conversations`: `<run_dir>/bin/agy` (`agy.exe` on Windows) injects `--settings` into interactive TTY conversations and passes `--version`, `models`, `-p` and non-TTY runs unchanged.
 
 ### `crates/haetty-gui/tests/bridge.rs`
 

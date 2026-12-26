@@ -779,5 +779,14 @@ mod tests {
             edit_bases: vec![EditBase { call_id: "e1".into(), path: "/a.rs".into(), before: "hi".into() }],
         };
         assert_eq!(SessionTrack::from_json(&t.to_json()), t);
+        let dir = haetty_testkit::run_dir("agy-track-save");
+        let p = dir.join("agy-session-s1.json");
+        t.save(&p).expect("first save");
+        let mut t2 = SessionTrack::load(&p);
+        assert_eq!(t2, t);
+        t2.edit_bases.push(EditBase { call_id: "e2".into(), path: "/b.rs".into(), before: "line1\nline2\n".into() });
+        t2.save(&p).expect("second save overwriting existing file");
+        assert_eq!(SessionTrack::load(&p), t2);
+        haetty_testkit::remove_dir_all(&dir);
     }
 }
