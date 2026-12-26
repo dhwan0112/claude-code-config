@@ -87,6 +87,19 @@ The X11 source: pure Rust `x11rb` `RustConnection`, MIT-SHM for the picture, DAM
 - The first frame has damage `None`; a cursor move alone returns the current frame with empty damage.
 - Tests: coalescing and clipping run everywhere; the Xvfb tests (`xvfb_capture`, `xvfb_refuses_missing_display`) are ignored and run only under `scripts/e2e/xvfb.sh`; `xvfb_capture` returns at once with a message unless `HAETTY_XVFB` equals `DISPLAY`, so it never reads a real screen.
 
+### `crates/haetty-daemon/src/desktop/input.rs`
+
+The one gate every desktop input message passes (stage RD2, design/23 sections 23.2, 23.3, 23.5, 23.8; protected area, approved: the file is listed in `tools/protected-paths`). No other module calls the injector: `no_module_but_input_calls_the_injector` reads every other source file and fails on any line that names `xtest` or `Inject` (the single `pub(crate) mod xtest;` line of `desktop.rs` excepted).
+
+- `Gate<I: Inject>` owns an injector and one record per armed desk (the arming client, the keys and buttons it holds, a one-second message count). `handle(&Ctx, &Msg) -> Verdict` is the only way in. `Ctx` carries the client id, its role, whether the machine's `desktop-input` is on, a `Holding` and the time. Nothing is cached: the setting and the hold are read at every message.
+- Order of checks for a message: the role must be `Control` (else `Denied`); `Arm` is handled on its own; any other message needs a desk armed by this same client (else `Denied`, so another window cannot type into or disarm a desk); the rate (more than `MAX_PER_SECOND`, 2000, in one second refuses with `Refusal::Rate`, reason "too many"); the setting; the hold; then the payload's own `valid()` and, for a position, the picture size against the injector's `screen()`; a malformed or stale event is `Dropped` and the desk stays armed. A refusal releases every key and button the desk holds and ends the desk, so the next message is `Denied` until the client arms again (R3: nothing re-arms by itself).
+- `Arm { on: true }` is `Granted` only with the setting on and no hold; `Arm { on: false }` releases and is `Done`. `Verdict::Refused(Refusal)` carries what the daemon must answer: `Refusal::reason()` is the text for `DesktopInputState::Refused`, `Refusal::denied()` the `Denied` wording for a permission question (design/23 section 23.5) or for Claude working; the other refusals have no `Denied`.
+- R1 (design/23 section 23.5): `Holding::hold()` returns `Some(Hold::Asking)` while any session of this daemon has an open permission question or was answered and its turn has not ended, and `Some(Hold::Working)` while a Claude Code turn has not ended. It is a trait with a blanket impl for closures so the check is tested without a daemon. `hold_changed(&dyn Holding)` is for the moment a session starts asking: it releases and ends every desk and returns one `Notice { desk, client, refusal }` per desk to answer. `setting_changed(false)`, `client_gone(client)` and `close_desk(desk)` do the same for the setting turning off, a client leaving and a desk closing.
+- Key state: a key down is remembered by `(keysym, code)` (a second down is a repeat and passes), a key up is passed only for a key held (otherwise `Dropped`), at most `MAX_HELD` (64) keys and 64 buttons are held, and a button press for a button already held is `Dropped`. Release order is keys, latest first, then buttons.
+- `Inject` is what an injector offers: `key` (returns `Ok(false)` when no keycode could be made for the keysym, counted as dropped), `motion`, `button`, `wheel` and `screen`. An injector error refuses with `Refusal::Injector` and ends the desk.
+- `take_counts()` returns and clears the number of events passed, refusals and dropped keys: counts only, never a keysym or a coordinate (RULES #11). `Msg` and `Verdict` print no keysym or coordinate in `Debug`.
+- Not here yet (phase B): the `lib.rs` hookup (`any_session_input_held()` reading `Sess::input_held()` and the busy flag of Claude Code's state), the `roles.rs` arms, the answers on the wire and the event-log lines.
+
 ### `crates/haetty-daemon/src/gitq.rs`
 
 `Query::GetGit` (stage G5, protocol 34; design/19 §19.6): the git questions of a window about repositories of this machine, by folder. Everything is read only and the window never chooses a git argument.
@@ -122,6 +135,8 @@ The editor server of one session (DESIGN.md §13.5, §13.9): a WebSocket listene
 ### `crates/haetty-daemon/src/lib.rs`
 
 The haetty daemon (DESIGN.md §3.1, §3.6-3.8): owns the sessions, serves frames and events to clients over the local socket, enforces roles.
+
+Stage RD2 (phase A): `mod desktop` is declared under `#[cfg(test)]` (a cfg, not a lint suppression) until the dispatch and the window use it; it holds the input gate and the X11 injector of desktop input, see `desktop/input.rs`. Nothing here reads or changes `Sess::input_held`; the hookup to it is a later phase.
 
 Threads and ordering:
 - One thread owns all state and handles every event in order (connections, client messages, session events). Each client has a reader thread and a writer thread, each session a thread forwarding its events. No lock is held across a socket write.
