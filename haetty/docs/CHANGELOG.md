@@ -32,6 +32,19 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
 - The daemon answers only for the repositories listed there and runs only git's read subcommands, with `-c
   core.fsmonitor=false` (RULES #179); no setting is new.
 
+**Fixed: bold Hangul rendering and IBM Plex Sans KR fallback pairing** (`windows/agy-hangul-render`, 2026-12-27; record
+`docs/history/2026-12-27-windows-hangul-render.md`).
+- Fallback font families (`Malgun Gothic`, `IBM Plex Sans KR`, `Noto Sans CJK KR`, `NanumGothic`, and faces discovered
+  lazily) now open their installed Bold and Italic faces on demand instead of synthesizing bold from the regular outline
+  (for bold+italic, a family with a Bold face and no Italic face skews the real Bold face). Single-weight faces that
+  still need synthetic bold check 3×3-aligned stroke loss (`embolden_collapsed`) in addition to total ink, catching
+  partial-Jamo contour collapse (such as `소`, `느`, `폴`, `줄`, `말`, `만`, `내`, `인`, `키`, `니`, `거` in
+  `malgun.ttf`), and `wide_fallback_fit` fits and centres bold glyphs on their drawn ink so bold Hangul stays inside its
+  two-cell span.
+- Choosing `IBM Plex Mono` (`font-family = IBM Plex Mono` or `--font "IBM Plex Mono"`) places `IBM Plex Sans KR` ahead
+  of the platform fallback list while keeping `Fonts::load(None)` and the committed reference frames unchanged. No
+  protocol, setting or state-file change.
+
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 
 **Protocol 32, the same as 0.12.2** (`VERSION` in `crates/haetty-proto/src/wire.rs` is 32 at `haetty-v0.12.2` and
