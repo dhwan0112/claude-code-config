@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Tab widths** (stage TABW, design/21, record `docs/history/2026-12-26-tabwidth.md`; not on `main` yet).
+- Tab sets keep a tab's width set by hand (empty: automatic) as a 14th column, restored with the set; the 13th is the
+  window file's `session` column (MW1), empty in the other files. A tab without a manual width writes the same
+  columns as before. 0.12.3 and older read such a file as before and ignore both; an older haetty that saves the set
+  again drops the widths.
+
 ## 0.13.0 (2026-12-27, candidate): several windows, the Git screen's G4 and G5, TV1's discovery, TV2's View role
 
 **Protocol 34** (`VERSION` in `crates/haetty-proto/src/wire.rs`; 0.12.3 speaks 32). **The number is the rule's**

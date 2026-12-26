@@ -878,6 +878,7 @@ impl Win {
                 log::warn!("reattach {}: {e}", s.id);
             }
         }
+        self.restore_attached_widths(&plan.tabs, &plan.live);
         let reopened = self.open_saved(&missing);
         if self.tabs.is_empty() {
             self.open_tab(None)?;
@@ -1333,6 +1334,7 @@ impl Win {
                 n += usize::from(self.open_saved_remote(t));
                 continue;
             }
+            let before = self.tabs.len();
             if !t.cwd.is_empty() && !std::path::Path::new(&t.cwd).is_dir() {
                 log::warn!("tab set: folder {:?} is gone; tab {:?} skipped", t.cwd, t.name);
                 continue;
@@ -1394,6 +1396,7 @@ impl Win {
             match self.open_spec(spec) {
                 Ok(()) => {
                     n += 1;
+                    self.restore_width(before, t.width);
                     if let Some(line) = resume_in_shell {
                         self.tab().session.handle.write(Origin::Program, format!("{line}\r"));
                     }
@@ -1438,6 +1441,7 @@ impl Win {
                 .map(|t| t.addr.to_string())
                 .unwrap_or_default(),
             pane: self.pane_column(i),
+            width: t.width,
         }
     }
 
