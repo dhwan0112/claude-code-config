@@ -236,10 +236,17 @@ stage in `docs/history/`; 2026-12-21: items 18, 20, 21, 22 are in `history/2026-
      are re-recorded again under the same font-only checks.
    - 2026-12-26: the person chose (가), the drawn marks (`e1abb4b`, record `history/2026-12-26-fp-draw.md`), for ○ ◌ ● □ ▸ ▾ ⚙
      and ✓; the other details listed here (Hangul size, plain text in Plex) have no answer yet.
-81. **FP: the 33 Windows frames the drawn marks change** (2026-12-27, the merge of FP onto MW1, record
+81. **FP: the Windows frames the drawn marks change (34, not 33)** (2026-12-27, the merge of FP onto MW1, record
    `history/2026-12-26-fp-draw.md`, "Windows items").
-   - Seen: the drawn marks change 33 Windows reference frames; Windows frames are recorded on the Windows PC. The
-     person said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item.
+   - Seen: the drawn marks change Windows reference frames; Windows frames are recorded on the Windows PC. The person
+     said on 2026-12-26 not to re-record them in this merge and to keep them as a waiting item. The Windows PC's check
+     of `haetty/fp` `a8309ac` (2026-12-27, relayed by the Windows coordinating session; its record goes to
+     `windows/2026-12-27-fp`) counts 34, not the record's 33: the Windows-only scene `tabs-console-host` changes too
+     (one cell). Seven `git-*` Windows frames are not committed on Windows at all yet.
+   - Also seen there: with IBM Plex installed per user (`%LOCALAPPDATA%\Microsoft\Windows\Fonts`), `tools\gate.ps1`
+     does not see it, because the test environment redirects `LOCALAPPDATA`; frames recorded in Plex would then be
+     skipped there unless Plex is installed for all users or `HAETTY_FONT_DIR` is given, and frames kept in Cascadia
+     Mono need the 34 re-recorded. Which font the Windows frames use goes with this question.
    - Needed: when and where they are re-recorded (the Windows PC, under FP's font-only procedure), or that they stay.
    - Follows: until then `reftest::reference_frames` on Windows fails in those scenes once FP is on `main`; the
      CHANGELOG says "Windows: unverified".
