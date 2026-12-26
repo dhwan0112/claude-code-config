@@ -1,4 +1,7 @@
+use haetty_proto::wire::SessionInfo;
+
 use super::Win;
+use crate::tabsets::{self, SavedTab};
 use crate::tabwidth::{self, Memo, Shape};
 use crate::ui::{self, TabView};
 
@@ -64,6 +67,25 @@ impl Win {
 
     pub(super) fn pane_widths(&self, pane: usize) -> &[usize] {
         self.tab_widths.panes.get(pane).map_or(&[], Memo::widths)
+    }
+
+    pub(super) fn restore_width(&mut self, before: usize, width: Option<u16>) {
+        if width.is_none() || self.tabs.len() <= before {
+            return;
+        }
+        if let Some(t) = self.tabs.last_mut() {
+            t.width = width;
+        }
+        self.save_last();
+    }
+
+    pub(super) fn restore_attached_widths(&mut self, previous: &[SavedTab], live: &[SessionInfo]) {
+        for (t, m) in previous.iter().zip(tabsets::matched(previous, live)) {
+            let (Some(id), Some(w)) = (m, t.width) else { continue };
+            if let Some(x) = self.tabs.iter_mut().find(|x| x.session.id == id) {
+                x.width = Some(w);
+            }
+        }
     }
 
     pub(super) fn fold_mark(&self) -> String {
