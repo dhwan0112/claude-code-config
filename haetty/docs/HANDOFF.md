@@ -28,6 +28,7 @@ person, 2026-12-02; OPERATING "Windows": a Linux stage does no Windows-only work
 `/clear` the person says "next stage".
 
 Stages:
+- **First** (2026-12-27): RD before all stages, first on heavy slots; RD1 on `haetty/rd1`, [decisions](history/2026-12-27-rd-decisions.md).
 - **Next:** the person's order. Git screen G1–G5 done ([G3](history/2026-12-24-g3.md) links G1, G2; [G4](history/2026-12-25-g4.md),
   [G5](history/2026-12-25-g5.md), both merged 2026-12-26). `main` is protocol 34 (G5; 33 kept for TV2's branch, never
   released), so its next version is 0.13.0; 0.12.x fixes go on a branch `rel/0.12` from `haetty-v0.12.3` (or the
