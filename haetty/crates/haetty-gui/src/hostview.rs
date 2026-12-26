@@ -14,6 +14,7 @@ pub enum Key {
     Ping(String),
     Run(Change),
     Forward { host: String, forward: crate::forward::Forward },
+    Pin(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -229,13 +230,13 @@ impl HostView {
             }
             Row::Keys if self.typing => (format!("/{}▏ · Enter: keep · Esc: clear", self.filter), true, false),
             Row::Keys if self.tailnet.is_some() => (
-                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · /: filter · Esc"
+                "Enter: connect · c: connect and run claude · f: forward a port · p: ping · u: up/down · x: exit node · *: pin · /: filter · Esc"
                     .into(),
                 true,
                 false,
             ),
             Row::Keys => {
-                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · /: filter · Esc".into(), true, false)
+                ("Enter: connect in a new tab · c: connect and run claude · f: forward a port · *: pin · /: filter · Esc".into(), true, false)
             }
             Row::Gap => (String::new(), false, false),
             Row::Text(t) => (format!("  {t}"), true, false),
@@ -442,6 +443,10 @@ impl HostView {
                     Key::Stay
                 }
             },
+            "*" => match self.host() {
+                Some(h) => Key::Pin(h.name.clone()),
+                None => Key::Stay,
+            },
             "enter" | "c" => match self.host() {
                 Some(h) => Key::Connect { host: h.clone(), claude: key == "c" },
                 None => Key::Stay,
@@ -549,6 +554,16 @@ mod tests {
         let mut none = HostView::new("~/.ssh/config".into(), false);
         none.set_hosts(vec![], false);
         assert_eq!(&texts(&none)[3..], ["  no host in ~/.ssh/config", "  tailscale is not installed"]);
+    }
+
+    #[test]
+    fn star_pins_or_unpins_the_chosen_host_as_a_device_and_the_keys_line_says_so() {
+        let mut v = view();
+        assert!(texts(&v)[1].contains("*: pin"), "{:?}", texts(&v)[1]);
+        assert_eq!(v.key("*", Some("*"), 20), Key::Pin("pauli".into()));
+        v.key("/", Some("/"), 20);
+        assert_eq!(v.key("*", Some("*"), 20), Key::Stay, "typing a filter takes the star as text");
+        assert_eq!(v.filter, "*");
     }
 
     #[test]

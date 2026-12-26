@@ -228,6 +228,7 @@ Ctrl+Shift+digit goes to haetty and not to the program in the tab (with the kitt
 | Processes of this tab's session (`x` ends the selected one) | Ctrl+Shift+K | `processes` |
 | Fleet: every machine's sessions and workers, and who waits for you | Ctrl+Shift+F | `fleet` |
 | Git: repositories, their state, log and diffs (read only) | — (palette) | `git` |
+| Devices: pin or unpin the active tab's device in the sidebar's Devices section (`p` on a device row, `*` on the Hosts screen) | — (palette) | `devices_pin` |
 | Save tabs as the set "saved" | — (palette) | `save_tabs` |
 | Open saved tabs | — (palette) | `open_saved_tabs` |
 | Open the previous run's tabs | — (palette) | `open_previous_tabs` |
@@ -391,6 +392,9 @@ keybind = ctrl+shift+n=new_tab
 | `sidebar-files` | `true` / `false` — the Files section (files changed in the conversation; a shell tab: git changes) | `true` |
 | `sidebar-workers` | `true` / `false` — the Workers section (orchestrator tasks) | `true` |
 | `sidebar-log` | `true` / `false` — the Log section (the tab's recent events) | `true` |
+| `sidebar-devices` | `true` / `false` — the Devices section under Log (favourite, connected and recent devices; a click goes to the device's tab or connects) | `true` |
+| `sidebar-devices-recent` | `0`–`10` — how many devices connected in the last 14 days the Devices section shows besides the favourites (0: none) | `3` |
+| `sidebar-devices-colors` | `color` / `grey` — the Devices section's dots: color: green connected, red dropped or asking; grey: grey but a question's red | `color` |
 | `diff-view` | `auto` / `split` / `stacked` — the diff overlay's layout: auto: side by side from `diff-split-cols` columns on, else stacked; split: side by side; stacked: one column | `auto` |
 | `diff-split-cols` | columns (40–400): the width from which `diff-view = auto` shows the diff side by side | `100` |
 | `diff-dock` | `auto` / `off` — auto: the diff key docks the diff beside the program when the window leaves the program at least 80 columns and the panel at least `diff-split-cols`; the program's grid narrows by the panel's width, once on opening and once on closing, and keys stay with the program; else, and with off, the overlay as before | `off` |

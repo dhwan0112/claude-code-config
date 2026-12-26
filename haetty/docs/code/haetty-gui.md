@@ -66,12 +66,26 @@ The Connections screen and the sidebar's Tools section (stage P5). Claude Code's
 - While the screen is shown nothing reaches the program.
 - `run_connection`: Claude Code's command runs with its own integration off (`claude mcp ...` takes no `--settings`), or a shell tab gets the text typed and not run.
 
+### `crates/haetty-gui/src/app_devices.rs`
+
+The window's side of the sidebar's Devices section (stage DV1, design/24 §24.2, §24.6): it gathers the facts the window already has, keeps the cached host read, acts on a device row and pins. The rules and the table are in `crate::devices`, the drawing in `sidebar_devices.rs`.
+
+- Facts come only from memory: `Win.links` (up, `by_ts`, `asks()`, lost or stopped after `was_up`), the tabs (`remote.host` or the ssh program's host, live, `dropped()`, `attention()`), `host_sessions` (`Attention::Ask`), and the cached host list `Devices::hosts`. No ssh connection, tailnet dial or ping is made for the section.
+- The cache: a thread `haetty-devices` reads the ssh config's host names and `tailscale status --json` and merges them (`hosts::merge`); `ssh -G` runs on the window's first read only (`resolve_with`; later reads reuse its answers, a host added later matches by its name until the next start). It runs from `devices_tick` (the head of `sidebar_tick`, so after every batch of events): once the sidebar shows a non-empty section, again after the window gained focus, and at most every 60 s while the sidebar shows and the section is unfolded (the only deadline it returns; none while a read runs). The Hosts screen's read replaces the list too (`devices_hosts_read` from `hosts_read`). The answer is `SidebarEvent::Devices(resolved, hosts)`.
+- Names: `Aliases` maps a tab's, a link's or a favourite's host name to the cached host it is (the ssh config name, `hosts::short` and lower case; a Tailscale device's DNS name and its first label), so a config host that is a Tailscale device is one device; a Tailscale-only host shows its first DNS label.
+- `device_rows`: `devices::select` over the favourites and recent entries of the store, the `sidebar-devices-colors` table (`LOOK` or `LOOK_GREY`) and `sidebar-devices-recent`; a transfer's word (`transfer_word`, DV2) replaces the right-hand text.
+- Recent: each tick compares the devices that are connected now (a link up or a live tab) with the last tick's; a new one is written as `recent NAME UNIX_SECONDS` (`devicestore::update_at`), entries older than 14 days are dropped when the window starts.
+- `device_go(key, claude)`: a click or Enter goes to the device's tab (the active one when it is the device's, else the one left most recently: `Devices::left`, called by `Win::select`, else the newest), through `Win::select`, so the panes rule applies; without a tab, or with Shift+click and `c` (`claude`), `connect_named` connects as the Hosts screen's Enter or `c` does. `device_key`: `p` pins or unpins (`device_pin_note`, the hint says which), `c`, `s` and `g` (`transfer_open`, DV2).
+- `devices_pin_active` (palette `Devices: pin or unpin…`, action `devices_pin`): pins or unpins the active tab's host; a tab on no other device gets a hint naming `p` and `*` (the simpler of the two choices in the brief; no list).
+- `transfer_open` and `transfer_word` are stubs on this branch (a hint, `None`); DV2's `app_transfer.rs` provides them at the merge.
+
 ### `crates/haetty-gui/src/app_hosts.rs`
 
 The Hosts screen and SSH tabs (stage P6). The list is read off the UI thread (`hosts::read_all`). A connection is the system's `ssh` in a new tab. A tab whose `ssh` ended with its connection error (255) stays with "connection lost - Enter to reconnect", and Enter starts the same connection again in its place (`reconnect`).
 
 - Stage T1: Tailscale's state is shown; a change (`tailscale up`, `down`, `set --exit-node=...`) runs only by Enter, in a new tab where a `sudo` password is the person's to type. `status` is read again when that tab's command ends (`tailscale_change_ended`).
 - `ts_tried` (stage TS, decision 33b): after the tailnet way of Enter ends, the result is a tab of that daemon over the tailnet when it welcomed us; else the ssh bridge when the host has one; else the plain ssh tab of before when nothing answered; else the daemon's refusal on a tab's line.
+- `connect_named(name, claude)` (stage DV1): the Hosts screen's connection by a host's name without the screen open, for the sidebar's Devices rows: the row of the cached list (`Devices::hosts`) or a plain ssh-config host; a refusal or a failed tailnet try goes to the hint place when the Hosts screen is closed (`ts_tried` too). `*` on a host row pins or unpins it as a device (`hostview::Key::Pin`), the reserved line says which.
 
 ### `crates/haetty-gui/src/app_inline.rs`
 
@@ -228,6 +242,7 @@ The window's side of the sidebar (DESIGN.md §13.3, stage PH H2): what it shows 
 - A left press on the sidebar is the sidebar's (a fold, an agent's record, a worker's tab, a file's diff) and never reaches the program.
 - Workers rows come from the orchestrator's tasks. For other machines the state comes from that daemon's sessions as last read; an unreachable host keeps it, marked. Ids and state words are logged when a task's state changes, never titles.
 - "All agents" (stage PH, H3): every tab's agents in one palette list, tabs waiting for the person first (longest-waiting at the top), then the others in tab order; Enter goes to the line's tab.
+- Devices (stage DV1): `sidebar_rows` passes `device_rows()` to `sidebar::draw_with`; `sidebar-devices = false` hides the section like the other switches; `Hit::Device` acts through `device_go` (Shift held: connect and run), and `p`, `c`, `s`, `g` on a selected device row go to `device_key`; `sidebar_tick` starts with `devices_tick`.
 
 ### `crates/haetty-gui/src/bridges.rs`
 
@@ -326,6 +341,7 @@ Tests check:
 - `CCTERM_*` is not read (since K3b): `CCTERM_CONFIG_DIR` does not move the config file, `HAETTY_CONFIG_DIR` does.
 - Themes: a file in `<config>/themes` by name (its bad line reported), by relative path, unknown falls back with a message; colour lines before `theme =` still override.
 - A window started inside tmux does not give its tabs that terminal's variables (R2's candidate check: an SSH tab got `tmux-256color`).
+- `sidebar-devices` (Bool, default true), `sidebar-devices-recent` (0–10, default 3: recent devices shown besides the favourites, 0 none) and `sidebar-devices-colors` (`color` / `grey`, default color: `devices::LOOK` or `LOOK_GREY`; field `sidebar_devices_grey`), stage DV1, all `Live`, in the panel's Sidebar group.
 
 ### `crates/haetty-gui/src/config_edit.rs`
 
@@ -381,6 +397,23 @@ Which rows changed between two snapshots.
 
 - `dirty_rows`: per-row dirty flags for `next` relative to `prev`. Everything is dirty when there is no previous frame or the grid size or default colours changed. Rows holding the old or new cursor are dirty when the cursor moved or changed shape.
 - `merge` ORs `more` into `acc` (frames merged before a redraw happens).
+
+### `crates/haetty-gui/src/devices.rs`
+
+The rules of the sidebar's Devices section (stage DV1, design/24 §24.2, §24.6), pure, no I/O.
+
+- `DeviceState`: `Asks`, `Dropped`, `Connected`, `Online`, `Offline`, `Unknown`; `DeviceState::of(&Facts)` takes the first that holds in `ORDER` (a question there, a link or ssh tab lost after it was up, a link up or a live tab, Tailscale online, offline, nothing known).
+- `LOOK` (state → glyph, `Tone`, word) is today's table: `●` red (palette 9, the permission `?`'s colour) for asks and dropped, green (palette 2) connected, normal grey online, dim offline and unknown. `LOOK_GREY` is DESIGN §2.2's grey-only variant: `●` normal connected, `●` palette 9 for asks only, `✗` normal dropped, `·` dim off. `sidebar-devices-colors` picks one; changing a colour or a word is a change of a table only. `Tone::Palette(n)` holds the palette index (1, 2, 3, 6, 9 map to `Greys`).
+- `Facts`: what is known of one device (`key` lower case and `hosts::short`, the `name` to connect, the shown `label`, live tabs, an up link and whether over the tailnet, questions, the dropped reason, Tailscale's online and last seen). `right` gives the right-hand texts, longest first: `2 tabs` (`· ts`), `asks · 1 tab`, `lost` or the stop reason, `online`, `offline · seen 12-24`, nothing for unknown.
+- `select(&Input, table)`: the favourites in their order (always, known or not), then devices with a tab, a link or a question now (by label), then up to `recent_max` (at most `RECENT_MAX` 10) devices from the recent list of the last `RECENT_DAYS` (14), newest first; each device once.
+- `fit(devices, room, folded)` (the space steps): `room` counts the gap and title rows; recent rows go from the end first, then rows that are neither favourites, connected nor asking; when favourites and connected rows still do not fit, `Fit::Title` (the title with `counts`: `5 · 2 connected · 1 asks`); below 2 rows `Fit::Nothing`. A folded section is `Fit::Title`. `fit_row`: the right-hand text goes (the shorter one first) before the name is cut with `…`.
+
+### `crates/haetty-gui/src/devicestore.rs`
+
+The state file `devices` (`haetty_proto::paths::state_dir()`, stage DV1): one favourite name per line in the person's order, and `recent NAME UNIX_SECONDS` lines (newest first, at most 20 kept). Names are stored as `devices::key` (lower case, without `user@`); unknown lines are skipped.
+
+- `Store::toggle` pins or unpins (true: pinned now), `note_recent` keeps one, the newest, time per device, `forget_old(now)` drops entries older than 14 days.
+- `save_at` writes a temporary file beside it (`.tmpPID`) and renames it over the old one; `update_at(path, change)` reads the file afresh, applies the change and writes only when it says something changed, so two windows lose at most a change made at the same moment. Tests use `*_at` with a run directory only.
 
 ### `crates/haetty-gui/src/diffview.rs`
 
@@ -599,6 +632,7 @@ The Hosts screen (stage P6, DESIGN.md §2.1): the hosts of `~/.ssh/config` and t
 - Enter connects in a new tab (the system's `ssh`); `c` connects and runs Claude Code there (`ssh-host.NAME.command` when set). Hosts with `ssh-host.NAME.daemon = yes` open a tab of their haetty on Enter (stage R2, `daemon_hosts`). `ts_hosts` are hosts whose last connection in this window went through the tailnet (stage TS): a dim `ts` in their row.
 - With `tailscale` installed (stage T1, design/14 §14.11): a dim line with this machine's Tailscale state, when an offline device was last seen; `p` pings a device (`Ping`, a read off the UI thread; the answer goes to `HostView::pinged`, in its row); `u` arms `tailscale up` or `down`; `x` lists the exit nodes (`exits`; `back` is the host row selected when it opened). The armed command stands on the last row and only Enter runs it (`armed`). `sudo`: the last change said it needs root, so the next one is shown and run with `sudo` (Linux).
 - `set_tailnet(None)` means `tailscale` is not installed.
+- `*` on a host row (stage DV1) is `Key::Pin(name)`: the window pins or unpins it as a favourite of the sidebar's Devices section; the keys line names `*: pin` after `f: forward a port`.
 
 ### `crates/haetty-gui/src/icon.rs`
 
@@ -650,6 +684,7 @@ Application shortcuts (DESIGN.md §3.11): actions, key chords, the default bindi
 - Pane actions (stage MV1, DESIGN §2.1): `SplitRight` `ctrl+shift+\`, `SplitDown` `ctrl+shift+-`, `FocusPaneLeft/Right/Up/Down` `ctrl+shift+arrow`, `MoveTabToPaneLeft/Right/Up/Down` `ctrl+shift+alt+arrow`, `ClosePane` `ctrl+shift+x`; names `split_right`, `split_down`, `focus_pane_left`…, `move_tab_to_pane_left`…, `close_pane`; they sit after the tab actions in `Action::all`. All eleven are handled in `Win::run` by one arm calling `Win::pane_action` (`app_panes.rs`). `chord_of` reads `key_without_modifiers`, so a layout whose unshifted key at the `\` or `-` position differs (German: `\` needs AltGr, `-` sits at the `/` key) does not match the default chord; a `keybind` line rebinds.
 - Closing a remote tab (`Tab.remote`: Ctrl+Shift+W, the tab's close, the window's close) only detaches (`close_ends_session`): the session keeps running on its host, the hint reads `detached · still runs on HOST`, and the tab is not put on the reopen list (a reopened remote tab would start a second session; the session list attaches the running one). A local tab is closed and listed as before.
 - Action notes: `GotoTab(u8)` is a 1-based tab number; `Copy` copies the selection (nothing without one); `SaveTabs`/`OpenSavedTabs` use the tab set "saved", `OpenPreviousTabs` the set "previous" (previous run); `DiffView` and `StatusPanel` are for Claude Code tabs; `AttachDetached` attaches the daemon's sessions that no window shows (a crashed GUI); `ReloadConfig` rereads the config and applies theme and colours to every tab (also done when the window gets focus and the file changed); `RenameTab` empty means the automatic name; `ReopenClosedTab` picks one of the last 20 closed tabs; `DetachTab` takes the tab out of the window, its session keeps running; `EndSession` (palette "End session on host", no chord) ends the active remote tab's session on its host, says so on a local tab, and on a view tab (`Tab::view_only`, whose `Close` the host denies) keeps the tab and shows `view_hint` (`ends_on_host`); `MoveTabToNewWindow` and `StopMessages` (empties the active tab's message queue and refuses further messages) are stage PT; `NewTask` is a task to a worker tab in a worktree (DESIGN.md §8); `NewTaskOnHost` asks for a host, then a title, and the tab that opens runs `haetty task new --host` (stage R7); `MessageWorker` sends a message to the active worker as a program when it is ready; `RemoveTaskWorktree` is `git worktree remove` for a task whose worker is closed; `NoteCorrection` and `Lessons` are stage PL; `ToggleObserve` allows or stops observe-only readers (`haetty screen`, `haetty events`) for the active tab (DESIGN.md §6.1); `ToggleInlineDiff` switches `inline-diff` (stage PD); `Updates` opens the settings at its Updates group (stage PU); `AllAgents` lists every tab's agents, the tab that waited longest first, Enter goes to its tab (stage PH, H3); `Sessions` is the session browser (stage P4); `Connections` (stage P5); `Hosts` (stage P6); `Processes` (stage TM) lists the active tab's session's processes, `x` ends the selected one; `FocusSidebar` gives the docked sidebar the keyboard (up/down, left/right, Enter, Esc) and over a narrow window opens it over the terminal (stage PI, I2).
+- `DevicesPin` (`devices_pin`, palette `Devices: pin or unpin…`, after `Hosts`, no chord; stage DV1): pins or unpins the active tab's host in the sidebar's Devices section (`app_devices.rs`).
 
 ### `crates/haetty-gui/src/lessoncli.rs`
 
@@ -1041,6 +1076,14 @@ The sidebar (DESIGN.md §13.3, stage PH H2; replaces the status panel): on the r
 - Model fields: `root` is the folder as given (file paths under it are shown relative to it); `unintegrated` means `claude` runs in the tab without haetty's integration (stage PH, H1); `proxy_missing` (Windows, stage PW, W4): the daemon's proxy folder (`<run dir>\bin`, `haetty_daemon::Config::default_for_user`) has no `claude.exe`, so shell tabs have no `claude` proxy (`proxy_missing_in`; judged by what the daemon made, not by the window's own folder: a window started from a build's `deps` copy has no `haetty-headless.exe` beside it while the daemon's has; `ProxySeen` keeps only "found", so a folder the daemon makes after the window's first draw is seen, and once found the window does not look again); shown only while the tab has no `claude` (`proxy_warning`); `host`, `bridged`, `status_only` (stages P6, R2, T1·P-R1) describe SSH and bridged tabs, the last meaning marks come from OSC 7501; `selected` is the keyboard selection, an index into the returned hits, drawn as `›` before the row.
 - The footer takes the last rows when the height allows; its last part keeps its room and earlier parts are cut on the left. In the Agents section a detail is cut from the left, so a file name's end stays; the tool's name stays.
 - `short_model`: `claude-haiku-5-5` becomes `haiku`. `inbox` is the inbox line of a Claude Code tab (stage PT). `git_line` shows a shell tab's git changes only inside a repository.
+- Devices (stage DV1): `Section::Devices` is the last section, under Log and above the footer; `draw_with(m, devices, w, h, g)` draws it from `&[devices::Device]` and `draw(m, w, h, g)` (test builds only: the reference scenes and tests) is `draw_with` with none, byte for byte the drawing before (every reference scene and `Model` literal unchanged); the window calls `draw_with`. Its rows are taken out of Log's room first (`devices::fit` before Log; Log keeps its last lines that fit). `Hit::Device(key)` is a device row. The keyboard selection keeps a device row's dot (column 2) in its colour and turns the rest normal grey as on every row.
+
+### `crates/haetty-gui/src/sidebar_devices.rs`
+
+The Devices section's drawing, a child module of `sidebar.rs` (`#[path]`), so it uses `Out::line`, `gap` and `section_title` (stage DV1).
+
+- `draw(o, devices, fit)`: nothing, the title with its counts (folded: `▸ Devices  5 · 2 connected · 1 asks`, cut from the right), or the title with the count and one line per device: the table's glyph in its tone (`tone`), a space, the label in normal grey, the right-hand text dim and right-aligned (`devices::fit_row`), hit `Hit::Device(key)`.
+- Tests draw through `sidebar::draw_with`: no device gives `sidebar::draw`'s output exactly, rows sit under Log above the footer, the dots of both tables, a selected row keeps its dot, the space steps and folding, the width rule.
 
 ### `crates/haetty-gui/src/syntax.rs`
 

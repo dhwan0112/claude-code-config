@@ -42,6 +42,8 @@ use haetty_cc::orch::{self, WorkerState};
 
 #[path = "app_conn.rs"]
 mod app_conn;
+#[path = "app_devices.rs"]
+mod app_devices;
 #[path = "app_fleet.rs"]
 mod app_fleet;
 #[path = "app_git.rs"]
@@ -130,6 +132,7 @@ pub enum SidebarEvent {
     Ping(String, String),
     Tailnet(Option<crate::tailnet::Tailnet>),
     TsTried(crate::hosts::Host, bool, crate::tsway::Target, crate::tsway::Tried),
+    Devices(Vec<(String, crate::hosts::Resolved)>, Vec<crate::hosts::Host>),
 }
 
 pub struct App {
@@ -489,6 +492,7 @@ struct Win {
     fleet_local: Vec<SessionInfo>,
     fleet_last: std::collections::HashMap<String, app_fleet::Kept>,
     host_view: Option<crate::hostview::HostView>,
+    devices: app_devices::Devices,
     tailscale_change: Option<String>,
     tailscale_sudo: bool,
     sessions_index: haetty_cc::convo::Index,
@@ -735,6 +739,7 @@ impl App {
             fleet_local: Vec::new(),
             fleet_last: std::collections::HashMap::new(),
             host_view: None,
+            devices: app_devices::Devices::load(),
             tailscale_change: None,
             tailscale_sudo: false,
             sessions_index: haetty_cc::convo::Index::default(),
@@ -1517,6 +1522,8 @@ impl Win {
             return;
         }
         self.tab().session.handle.focus(false);
+        let left = self.tab().uid;
+        self.devices.left(left);
         self.panes.select(self.tabs[i].uid);
         self.active = i;
         self.sel = None;
@@ -2248,6 +2255,7 @@ impl Win {
             Action::Sessions => self.open_sessions(),
             Action::Connections => self.open_connections(),
             Action::Hosts => self.open_hosts(),
+            Action::DevicesPin => self.devices_pin_active(),
             Action::Processes => self.open_processes(),
             Action::Fleet => self.open_fleet(),
             Action::Git => self.open_git(),
