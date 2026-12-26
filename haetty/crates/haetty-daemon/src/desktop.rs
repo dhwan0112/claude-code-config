@@ -1,5 +1,7 @@
 #[cfg(target_os = "linux")]
 mod dbus;
+#[cfg(test)]
+pub(crate) mod input;
 #[cfg(target_os = "linux")]
 mod pipewire;
 #[cfg(target_os = "linux")]
