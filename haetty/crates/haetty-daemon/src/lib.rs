@@ -681,6 +681,7 @@ impl Daemon {
             text: Secret(snap.text()),
             cursor: snap.cursor.map(|k| (k.x, k.y)),
             claude,
+            program_mark: None,
         };
         self.reply(c, DaemonMsg::Screen(Box::new(view)));
     }
@@ -1622,6 +1623,7 @@ impl Daemon {
             scrollback: 0,
             messages: MessageMarks::default(),
             pty,
+            program_mark: None,
         }
     }
 

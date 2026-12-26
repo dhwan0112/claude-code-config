@@ -11,6 +11,7 @@ pub mod lessons;
 pub mod msg;
 pub mod orch;
 pub mod patch;
+pub mod programs;
 pub mod proxy;
 pub mod report;
 pub mod resume;

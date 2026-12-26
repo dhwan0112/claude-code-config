@@ -4182,7 +4182,7 @@ mod tests {
     #[test]
     fn an_osc_7501_record_is_a_mark_only() {
         use haetty_core::{ProgramStatus, StatusKind, StatusState};
-        let p = |state, kind| Some(ProgramStatus { state, kind });
+        let p = |state, kind| Some(ProgramStatus { state, kind, app: None });
         assert_eq!(status_mark(None), Attention::None);
         assert_eq!(status_mark(p(StatusState::Blocked, Some(StatusKind::Permission))), Attention::Ask);
         assert_eq!(status_mark(p(StatusState::Done, None)), Attention::Wait);

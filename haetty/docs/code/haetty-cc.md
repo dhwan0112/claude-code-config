@@ -167,6 +167,28 @@ A session's edits in the shape Claude Code draws them, for the inline diff (stag
 - `Span` is a range of characters, end excluded. `changed_words` gives the ranges of both texts, in characters, that a word diff marks as changed (the deeper tint of a changed line).
 - `WirePatch.turn` (stage DF3): the count of `Stop` and `StopFailure` events `Patches` has seen when the edit first arrived, the same count as `ClaudeInfo.turns` (a test feeds both through `state::Claude`). A turn's edits are those with `turn` equal to `turns` while Claude Code is busy, `turns - 1` once it stopped.
 
+### `crates/haetty-cc/src/programs.rs`
+
+The pure tables that turn what agy, OpenCode and Codex report into a `ProgramState` (stage programs; the shared model, `docs/code/haetty-proto.md` protocol 35). No I/O, no Claude state: the daemon feeds it events and applies the `Step`.
+
+- `Step` is `Set(ProgramState)`, `Clear` or `Keep`. `next(kind, source, prev, event, json)` dispatches: source `Osc` reads `event` as OSC 7501's state name (`json` may carry `kind`) for any program; `Hooks` goes to `agy::step` or `codex::step`; `Events` goes to `opencode::step`; any other pair is `Keep`.
+- `osc_step(ProgramStatus)`: idle is Waiting, working is Working, blocked (any kind) is Asking, done is Done, error is Error, clear is Clear. `OSC_ROWS` prints it.
+- `event_name(json)` reads `hook_event_name` (Codex) or `hookEventName` (agy); an empty or non-string value is `None`.
+- Each program file has `ROWS`, a table of (event, condition, result) rows for the docs and a completeness test (`rows(kind, source)` picks the table). In the skeleton the three `step` functions return `Keep`; the tracks fill them.
+- Tests: the OSC mapping, the event name spellings, non-empty tables, the stubs.
+
+### `crates/haetty-cc/src/programs/agy.rs`
+
+Antigravity CLI hooks (camelCase stdin, `hookEventName`). `ROWS`: SessionStart is Waiting; PreInvocation, PreToolUse, PostToolUse and PostInvocation are Working; Stop is Error when `error` is a non-empty value, else Done when `fullyIdle` is true, else Working (`continuationActive`). agy has no hook for a permission question, so Asking never comes from agy. No ended event: the tab's exit clears the mark. `step` is a stub (`Keep`) in the skeleton.
+
+### `crates/haetty-cc/src/programs/codex.rs`
+
+Codex hooks (`hook_event_name`). `ROWS` as decided: SessionStart is Waiting; UserPromptSubmit, PreToolUse, PostToolUse, PreModelRequest, PreCompact and PostCompact are Working; PermissionRequest is Asking; PostModelRequest with `status = failed` marks the turn failed and stays Working; Stop is Error after a failed request in that turn, else Done; Interrupt is Waiting; SessionEnd clears; SubagentStart and SubagentStop keep the state. `step` is a stub (`Keep`) in the skeleton.
+
+### `crates/haetty-cc/src/programs/opencode.rs`
+
+OpenCode's event stream. `ROWS`: session.status busy or retry is Working, idle is Waiting; session.idle is Waiting; session.execution.started is Working, succeeded Done, failed Error, interrupted Waiting; permission.asked and form.created are Asking; permission.replied, form.replied and form.cancelled are Working. `step` is a stub (`Keep`) in the skeleton. OpenCode's OSC 7501 (`app=opencode`) goes through `programs::osc_step`.
+
 ### `crates/haetty-cc/src/proxy.rs`
 
 The `claude` proxy (stage PH, H1; `docs/DESIGN.md` §3.13): `claude` typed in a shell tab becomes a Claude Code tab.

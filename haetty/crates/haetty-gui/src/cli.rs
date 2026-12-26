@@ -534,6 +534,7 @@ mod tests {
             scrollback: 0,
             messages: Default::default(),
             pty: "unix-pty".into(),
+            program_mark: None,
         };
         let j = status_json(7, std::slice::from_ref(&s));
         assert!(j.starts_with(r#"{"daemon_pid":7,"sessions":[{"id":"x-1","title":"✳ Claude Code","cwd":"/tmp/p","state":"exited","exit_code":3,"#), "{j}");
@@ -596,6 +597,7 @@ mod tests {
 
             messages: Default::default(),
             pty: String::new(),
+            program_mark: None,
         };
         let j = workers_json(&[t], &[s]);
         assert!(j.starts_with(r#"[{"id":"t1","title":"Fix \"it\"","repository":"/r""#), "{j}");

@@ -103,7 +103,7 @@ A side-channel scanner for OSC sequences that libghostty-vt parses but does not 
 
 - The scanner only observes the byte stream; the same bytes still go to the terminal. It is streaming: sequences split across reads are reassembled.
 - OSC 9;4 progress: `9;4;0` clear, `9;4;1;N` normal (N percent), `9;4;2;N` error, `9;4;3` indeterminate, `9;4;4;N` paused/warning.
-- `ProgramStatus::from_names` takes the protocol's names of `state` and `kind`; `None` for a state it does not define. A record is the program's top-level one (without an `id`).
+- `ProgramStatus::from_names(state, kind, app)` takes the protocol's names of `state`, `kind` and `app`; `None` for a state it does not define. A record is the program's top-level one (without an `id`). `ProgramStatus.app` is `Option<StatusApp>`: `app=opencode` is `StatusApp::OpenCode`, any other non-empty `app` is `StatusApp::Other` (the name is not kept), no `app` is `None`. The value is matched exactly (`OpenCode` is `Other`).
 - C1 OSC is ignored: it is only valid outside UTF-8 text and libghostty treats input as UTF-8. CAN and SUB abort a sequence. An ESC ] inside an unterminated OSC starts a new one.
 - Other ConEmu 9;N subcommands are numeric; a notification body is never a bare small number followed by `;`.
 - Kitty OSC 99 (`metadata ; payload`): only the simple, unchunked form is handled, `p=title` or `p=body` (default body). Base64 payloads (`e=1`) are not handled yet.

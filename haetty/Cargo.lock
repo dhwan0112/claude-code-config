@@ -732,6 +732,7 @@ dependencies = [
 name = "haetty-cc"
 version = "0.12.3"
 dependencies = [
+ "haetty-core",
  "haetty-json",
  "haetty-proto",
  "haetty-testkit",
