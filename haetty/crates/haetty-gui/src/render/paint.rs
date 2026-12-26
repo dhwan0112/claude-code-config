@@ -94,7 +94,7 @@ impl Painter {
             glyphs: HashMap::new(),
             fits: HashMap::new(),
             face_scales: HashMap::new(),
-            symbols: Symbols::FONT,
+            symbols: Symbols::DRAW,
             ceil_width: false,
             m: zero(),
         };
@@ -106,6 +106,7 @@ impl Painter {
         self.look = look;
     }
 
+    #[cfg(test)]
     pub fn set_symbols(&mut self, symbols: Symbols) {
         if symbols != self.symbols {
             self.symbols = symbols;
