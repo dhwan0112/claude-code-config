@@ -1071,11 +1071,17 @@ The syntax scanner of the diff overlay (stage DF1, design/17 §17.2.3 way (i)); 
 The system bar's text layout (design/23 §23.3; `#[cfg(test)] mod` until the screen uses it, stage SB1); pure, no
 measurement, no drawing beyond cells.
 
-- `BarInput { cpu, ram, gpus: [(name, percent)] }`: the bar's own input (`None` = unreadable); the measurement module's
-  sample converts to it.
-- `Slots::freeze(&input)`: the card names in input order, duplicates once; taken only at the person's acts (first
-  frame, resize, setting change, Ctrl+Shift+S, restart). Between acts a removed card keeps its cell (`--`) and a new
-  card is not shown; `unshown(&input)` counts the new ones, `cells()` is 2 + the cards.
+- `BarInput { cpu, ram, gpus: [Card { key, name, percent }] }`: the bar's own input (`None` = unreadable); the
+  measurement module's `Sample` converts to it (`key` is `Gpu.key`, the PCI address or adapter key, stable while the
+  card stays; `name` may change when a card of the same model comes or goes). `Card::new(key, name, percent)`.
+- `Slots::freeze(&input)`: each card's key and its name at that moment, in input order, one slot per key (two cards
+  of one name keep two slots); taken at the person's acts (resize, setting change, Ctrl+Shift+S, restart). A value is
+  found by key and shown under the frozen name, so a card renamed by a plug or an unplug keeps its value. Between acts
+  a removed card keeps its cell (`--`) and a new card is not shown; `unshown(&input)` counts the new ones, `cells()`
+  is 2 + the cards, `names()` the frozen labels.
+- `Slots::default()` is unsettled (CPU and RAM only); `settle(&input)` freezes it from the window's first sample and
+  returns `true` once, then always `false` (later samples wait for an act); `settled()` says which. design/23 §23.9:
+  the first sample is taken on the main thread before the first frame.
 - `Room { cols, keep, tail }`: the row's width, the neighbour's minimum (the hint place or the status items; 0 = none)
   and the columns kept at the row's right end (the ⚙: `GEAR_TAIL` 2). `Room::row(cols)` is (가1)'s row (`HINT_MIN` 24,
   tail 2), `Room::alone(cols)` a region of its own.
@@ -1091,7 +1097,8 @@ measurement, no drawing beyond cells.
 - `paint(row, cells, greys, bg)` writes only `span()`: labels, `--` and separators dim, values normal
   (`tone_colour`); never an accent colour.
 - Tests: `cargo test -p haetty-gui --bin haetty sysbar::` (widths constant across values on every form, side and width,
-  the ladder thresholds, both sides' places, a plug and an unplug, greys only at 100 %).
+  the ladder thresholds, both sides' places, a plug and an unplug, a rename by a plug or an unplug, two cards of one
+  model, the first sample settling the slots once, greys only at 100 %).
 
 ### `crates/haetty-gui/src/sysbarlook.rs`
 

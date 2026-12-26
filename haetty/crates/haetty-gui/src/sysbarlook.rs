@@ -12,7 +12,7 @@ use crate::panes::{Rect, Sep};
 use crate::render::canvas::{pack, Canvas};
 use crate::render::paint::{Look, Painter};
 use crate::render::{PaddingStyle, Scene};
-use crate::sysbar::{self, Bar, BarInput, Form, Room, Side, Slots};
+use crate::sysbar::{self, Bar, BarInput, Card, Form, Room, Side, Slots};
 use crate::ui::{self, Compose, Greys, PaneArea, TabView};
 
 const PX: f32 = 13.0 * 96.0 / 72.0;
@@ -147,12 +147,16 @@ fn kdh02() -> BarInput {
     BarInput {
         cpu: Some(12),
         ram: Some(48),
-        gpus: vec![("780M".into(), Some(3)), ("B580".into(), Some(71)), ("7800".into(), Some(9))],
+        gpus: vec![
+            Card::new("0000:c5:00.0", "780M", Some(3)),
+            Card::new("0000:03:00.0", "B580", Some(71)),
+            Card::new("0000:07:00.0", "7800", Some(9)),
+        ],
     }
 }
 
 fn kramers() -> BarInput {
-    BarInput { cpu: Some(7), ram: Some(41), gpus: vec![("620".into(), Some(2))] }
+    BarInput { cpu: Some(7), ram: Some(41), gpus: vec![Card::new("0000:00:02.0", "620", Some(2))] }
 }
 
 fn shot(cand: Cand, side: Side, scene: &'static str, cols: u16, rows: u16, kind: Kind) -> Shot {
@@ -195,11 +199,11 @@ fn base(cand: Cand, side: Side) -> Vec<Shot> {
 fn recommended(side: Side) -> Vec<Shot> {
     let s = |scene, cols, rows, kind| shot(Cand::Ga1, side, scene, cols, rows, kind);
     let mut plugged = kdh02();
-    plugged.gpus.insert(1, ("A770".into(), Some(30)));
+    plugged.gpus.insert(1, Card::new("0000:02:00.0", "A770", Some(30)));
     let mut removed = kdh02();
-    removed.gpus.retain(|(n, _)| n != "B580");
+    removed.gpus.retain(|c| c.name != "B580");
     let mut unreadable = kdh02();
-    unreadable.gpus[2].1 = None;
+    unreadable.gpus[2].percent = None;
     let hot = |scene, input: BarInput, slots: Slots| Shot { input, slots, ..s(scene, 120, 30, Kind::Shell) };
     let one = kramers();
     let lost = Some(crate::hosts::LOST_LINE);

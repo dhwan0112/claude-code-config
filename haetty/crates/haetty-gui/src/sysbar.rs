@@ -9,11 +9,24 @@ pub const GEAR_TAIL: usize = 2;
 pub const BARE_SEP: &str = "│";
 pub const CLIP_MARK: &str = "…";
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Card {
+    pub key: String,
+    pub name: String,
+    pub percent: Option<u8>,
+}
+
+impl Card {
+    pub fn new(key: &str, name: &str, percent: Option<u8>) -> Card {
+        Card { key: key.into(), name: name.into(), percent }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BarInput {
     pub cpu: Option<u8>,
     pub ram: Option<u8>,
-    pub gpus: Vec<(String, Option<u8>)>,
+    pub gpus: Vec<Card>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,24 +103,43 @@ pub struct Bar {
     pub room: Room,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Slot {
+    key: String,
+    name: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slots {
-    gpus: Vec<String>,
+    gpus: Vec<Slot>,
+    settled: bool,
 }
 
 impl Slots {
     pub fn freeze(input: &BarInput) -> Slots {
-        let mut gpus: Vec<String> = vec![];
-        for (name, _) in &input.gpus {
-            if !gpus.contains(name) {
-                gpus.push(name.clone());
+        let mut gpus: Vec<Slot> = vec![];
+        for card in &input.gpus {
+            if !gpus.iter().any(|s| s.key == card.key) {
+                gpus.push(Slot { key: card.key.clone(), name: card.name.clone() });
             }
         }
-        Slots { gpus }
+        Slots { gpus, settled: true }
     }
 
-    pub fn gpus(&self) -> &[String] {
-        &self.gpus
+    pub fn settle(&mut self, input: &BarInput) -> bool {
+        if self.settled {
+            return false;
+        }
+        *self = Slots::freeze(input);
+        true
+    }
+
+    pub fn settled(&self) -> bool {
+        self.settled
+    }
+
+    pub fn names(&self) -> Vec<&str> {
+        self.gpus.iter().map(|s| s.name.as_str()).collect()
     }
 
     pub fn cells(&self) -> usize {
@@ -115,7 +147,7 @@ impl Slots {
     }
 
     pub fn unshown(&self, input: &BarInput) -> usize {
-        input.gpus.iter().filter(|(n, _)| !self.gpus.contains(n)).count()
+        input.gpus.iter().filter(|c| !self.gpus.iter().any(|s| s.key == c.key)).count()
     }
 }
 
@@ -130,9 +162,9 @@ fn items(input: &BarInput, slots: &Slots) -> Vec<Item> {
         Item { label: "CPU".into(), short: "C".into(), value: input.cpu },
         Item { label: "RAM".into(), short: "R".into(), value: input.ram },
     ];
-    for name in &slots.gpus {
-        let value = input.gpus.iter().find(|(n, _)| n == name).and_then(|(_, v)| *v);
-        out.push(Item { label: name.clone(), short: short_label(name), value });
+    for slot in &slots.gpus {
+        let value = input.gpus.iter().find(|c| c.key == slot.key).and_then(|c| c.percent);
+        out.push(Item { label: slot.name.clone(), short: short_label(&slot.name), value });
     }
     out
 }
@@ -337,8 +369,17 @@ mod tests {
 
     const SIDES: [Side; 2] = [Side::Right, Side::Left];
 
+    const IGPU: &str = "0000:c5:00.0";
+    const ARC: &str = "0000:03:00.0";
+    const RADEON: &str = "0000:07:00.0";
+    const SECOND: &str = "0000:08:00.0";
+
     fn kdh02(cpu: Option<u8>, ram: Option<u8>, a: Option<u8>, b: Option<u8>, c: Option<u8>) -> BarInput {
-        BarInput { cpu, ram, gpus: vec![("780M".into(), a), ("B580".into(), b), ("7800".into(), c)] }
+        BarInput {
+            cpu,
+            ram,
+            gpus: vec![Card::new(IGPU, "780M", a), Card::new(ARC, "B580", b), Card::new(RADEON, "7800", c)],
+        }
     }
 
     fn sample() -> BarInput {
@@ -433,7 +474,7 @@ mod tests {
         assert_eq!(b.row_text(0), "  CPU   RAM  780M  B580  7800");
         assert_eq!(b.row_text(1), "  12%   48%    3%   71%    --");
         assert_eq!(b.width, 29);
-        let long = BarInput { gpus: vec![("7800#2".into(), Some(5))], ..sample() };
+        let long = BarInput { gpus: vec![Card::new(SECOND, "7800#2", Some(5))], ..sample() };
         let b = lay(&long, &Slots::freeze(&long), Room::row(200), Form::Two, Side::Left);
         assert_eq!(b.row_text(0), "  CPU   RAM  7800#2");
         assert_eq!(b.row_text(1), "  12%   48%      5%");
@@ -533,7 +574,8 @@ mod tests {
         assert_eq!(b.row_text(4), "7800   --");
         let floor = lay(&input, &slots, Room::alone(9), Form::Stack, Side::Left);
         assert_eq!((floor.rung, floor.width, floor.clipped), (Rung::Wide, 9, false));
-        let short = BarInput { gpus: vec![("A770".into(), Some(1)), ("140V".into(), Some(2))], ..sample() };
+        let short =
+            BarInput { gpus: vec![Card::new("a", "A770", Some(1)), Card::new("b", "140V", Some(2))], ..sample() };
         let b = lay(&short, &Slots::freeze(&short), Room::alone(8), Form::Stack, Side::Left);
         assert_eq!((b.rung, b.width, b.values()), (Rung::Short, 8, 4));
         let bare = lay(&input, &slots, Room::alone(8), Form::Stack, Side::Left);
@@ -573,7 +615,10 @@ mod tests {
         let slots = Slots::freeze(&before);
         for side in SIDES {
             let was = lay(&before, &slots, Room::row(120), Form::One, side);
-            let after = BarInput { gpus: vec![("780M".into(), Some(4)), ("7800".into(), Some(8))], ..before.clone() };
+            let after = BarInput {
+                gpus: vec![Card::new(IGPU, "780M", Some(4)), Card::new(RADEON, "7800", Some(8))],
+                ..before.clone()
+            };
             let now = lay(&after, &slots, Room::row(120), Form::One, side);
             assert_eq!(shape(&now), shape(&was));
             assert_eq!(frame(&now), frame(&was));
@@ -593,14 +638,14 @@ mod tests {
         for side in SIDES {
             let was = lay(&before, &slots, Room::row(120), Form::One, side);
             let mut after = before.clone();
-            after.gpus.insert(1, ("A770".into(), Some(30)));
+            after.gpus.insert(1, Card::new("0000:02:00.0", "A770", Some(30)));
             let now = lay(&after, &slots, Room::row(120), Form::One, side);
             assert_eq!(shape(&now), shape(&was));
             assert_eq!(frame(&now), frame(&was));
             assert!(!now.row_text(0).contains("A770"));
             assert_eq!(slots.unshown(&after), 1);
             let acted = Slots::freeze(&after);
-            assert_eq!(acted.gpus(), ["780M", "A770", "B580", "7800"]);
+            assert_eq!(acted.names(), ["780M", "A770", "B580", "7800"]);
             let next = lay(&after, &acted, Room::row(120), Form::One, side);
             assert_eq!(next.row_text(0), " CPU  12%  RAM  48%  780M   3%  A770  30%  B580  71%  7800   --");
             assert_eq!(next.values(), 6);
@@ -612,7 +657,12 @@ mod tests {
     fn the_rung_depends_on_the_frozen_slots_not_on_the_input() {
         let slots = Slots::freeze(&sample());
         let more = BarInput {
-            gpus: vec![("780M".into(), None), ("A770".into(), None), ("B580".into(), None), ("7800".into(), None)],
+            gpus: vec![
+                Card::new(IGPU, "780M", None),
+                Card::new("0000:02:00.0", "A770", None),
+                Card::new(ARC, "B580", None),
+                Card::new(RADEON, "7800", None),
+            ],
             ..sample()
         };
         for side in SIDES {
@@ -625,8 +675,73 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_names_freeze_once() {
-        let input = BarInput { gpus: vec![("7800".into(), Some(1)), ("7800".into(), Some(2))], ..sample() };
-        assert_eq!(Slots::freeze(&input).cells(), 3);
+    fn two_cards_of_one_model_keep_their_own_cells() {
+        let numbered = BarInput {
+            gpus: vec![Card::new(RADEON, "7800#1", Some(1)), Card::new(SECOND, "7800#2", Some(2))],
+            ..sample()
+        };
+        let slots = Slots::freeze(&numbered);
+        assert_eq!((slots.cells(), slots.names()), (4, vec!["7800#1", "7800#2"]));
+        let same =
+            BarInput { gpus: vec![Card::new(RADEON, "7800", Some(1)), Card::new(SECOND, "7800", Some(2))], ..sample() };
+        let slots = Slots::freeze(&same);
+        assert_eq!(slots.cells(), 4);
+        let b = lay(&same, &slots, Room::row(120), Form::One, Side::Right);
+        assert_eq!(b.row_text(0), " CPU  12%  RAM  48%  7800   1%  7800   2%");
+        let twice =
+            BarInput { gpus: vec![Card::new(RADEON, "7800", Some(1)), Card::new(RADEON, "7800", Some(2))], ..sample() };
+        assert_eq!(Slots::freeze(&twice).cells(), 3);
+    }
+
+    #[test]
+    fn a_card_renamed_by_a_plug_or_an_unplug_keeps_its_value() {
+        let before = sample();
+        let slots = Slots::freeze(&before);
+        let mut plugged = before.clone();
+        plugged.gpus[2].name = "7800#1".into();
+        plugged.gpus.push(Card::new(SECOND, "7800#2", Some(40)));
+        for side in SIDES {
+            let was = lay(&before, &slots, Room::row(120), Form::One, side);
+            let now = lay(&plugged, &slots, Room::row(120), Form::One, side);
+            assert_eq!((frame(&now), shape(&now)), (frame(&was), shape(&was)));
+            let mut readable = plugged.clone();
+            readable.gpus[2].percent = Some(9);
+            let read = lay(&readable, &slots, Room::row(120), Form::One, side);
+            assert_eq!(read.row_text(0), " CPU  12%  RAM  48%  780M   3%  B580  71%  7800   9%");
+        }
+        assert_eq!(slots.unshown(&plugged), 1);
+        let pair = BarInput {
+            gpus: vec![Card::new(RADEON, "7800#1", Some(5)), Card::new(SECOND, "7800#2", Some(6))],
+            ..sample()
+        };
+        let slots = Slots::freeze(&pair);
+        let left = BarInput { gpus: vec![Card::new(SECOND, "7800", Some(6))], ..sample() };
+        for side in SIDES {
+            let was = lay(&pair, &slots, Room::row(120), Form::One, side);
+            let now = lay(&left, &slots, Room::row(120), Form::One, side);
+            assert_eq!((frame(&now), shape(&now)), (frame(&was), shape(&was)));
+            assert_eq!(now.row_text(0), " CPU  12%  RAM  48%  7800#1   --  7800#2   6%");
+        }
+        assert_eq!(slots.unshown(&left), 0);
+        let acted = Slots::freeze(&left);
+        assert_eq!(acted.names(), ["7800"]);
+    }
+
+    #[test]
+    fn the_first_sample_settles_the_slots_and_later_ones_wait_for_an_act() {
+        let mut slots = Slots::default();
+        assert!(!slots.settled());
+        assert_eq!(slots.cells(), 2);
+        assert!(slots.settle(&sample()));
+        assert!(slots.settled());
+        assert_eq!(slots.names(), ["780M", "B580", "7800"]);
+        let mut more = sample();
+        more.gpus.push(Card::new(SECOND, "A770", Some(1)));
+        assert!(!slots.settle(&more));
+        assert_eq!((slots.cells(), slots.unshown(&more)), (5, 1));
+        let mut none = Slots::default();
+        assert!(none.settle(&BarInput { gpus: vec![], ..sample() }));
+        assert!(!none.settle(&sample()));
+        assert_eq!((none.cells(), none.unshown(&sample())), (2, 3));
     }
 }

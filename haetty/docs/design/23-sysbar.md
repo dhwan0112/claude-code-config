@@ -34,9 +34,10 @@ instead of pixels (§23.3).
 
 ## 23.3 The bar (`sysbar.rs`)
 
-- One pure function, `lay(input, slots, room, form, side) -> Bar`. `BarInput { cpu, ram, gpus: [(name, percent)] }`
-  is the bar's own input; the measurement module's `Sample` converts to it. `Slots` is the card list frozen at the
-  person's last act (§23.9). `Room { cols, keep, tail }` is the row the bar shares: its width, the columns its
+- One pure function, `lay(input, slots, room, form, side) -> Bar`. `BarInput { cpu, ram, gpus: [Card { key, name,
+  percent }] }` is the bar's own input; the measurement module's `Sample` converts to it (`Gpu { key, name, percent }`,
+  the key being the card's PCI address or adapter key). `Slots` is the card list frozen at the person's last act
+  (§23.9), by key. `Room { cols, keep, tail }` is the row the bar shares: its width, the columns its
   neighbour (the hint place, or the status row's items) keeps at least (24), and the columns at the row's right end
   kept for others (2: the ⚙). `Side` is `right` (default) or `left`.
 - Cells: `CPU`, `RAM`, then each card in slot order. A value is always 4 columns, right-aligned: `100%`, ` 12%`,
@@ -212,11 +213,27 @@ every narrow window).
 
 ## 23.9 Graphics cards plugged in or removed
 
-Recommended (implemented in `Slots`, tested both ways): the slots are frozen at the person's acts: the window's first
-frame, a resize, a setting change, Ctrl+Shift+S, a restart. A removed card keeps its cell, showing `--`, until the next
-act; a card plugged in meanwhile is not shown until the next act, then it takes its place in the card order and the
-hint place gets narrower (`hot-*`). Nothing moves on the event itself, which is §2.1's rule read strictly. The
-measurement module's `generation()` tells the window that the list changed, so it can freeze anew at the next act.
+Recommended (implemented in `Slots`, tested both ways): the slots are frozen at the person's acts: a resize, a setting
+change, Ctrl+Shift+S, a restart. A removed card keeps its cell, showing `--`, until the next act; a card plugged in
+meanwhile is not shown until the next act, then it takes its place in the card order and the hint place gets narrower
+(`hot-*`). Nothing moves on the event itself, which is §2.1's rule read strictly.
+
+- The slots hold each card's key (`Gpu.key`, the PCI address or adapter key) with the name it had when frozen, and a
+  value is found by key. The measurement module numbers cards of one model (`7800#1`, `7800#2`) only while there are
+  two, so a plug or an unplug renames the card that stays; matched by key it keeps its value under its frozen label
+  until the next act takes the new name (`a_card_renamed_by_a_plug_or_an_unplug_keeps_its_value`). Two cards are never
+  merged into one cell, even with the same name (`two_cards_of_one_model_keep_their_own_cells`).
+- The first freeze is part of the window's start, not an act and not an event. Recommended: the window takes one
+  `Sampler::sample` on the main thread before its first frame and settles the slots from it (`Slots::settle`), then
+  hands the sampler to `Runner::start`; the first sample already lists every card on both systems (Linux reads the DRM
+  nodes in `sample`, Windows enumerates the adapters on its first read), with values `--` until the second reading,
+  so the first frame has every card's cell. Fallback, if that sample proves too slow on Windows (unmeasured): the
+  slots stay unsettled (`Slots::default()`, CPU and RAM only) until the first `UserEvent::Sysbar`, which settles them
+  once (`settle` returns `true` and the window relays out that one time); every later Sample only waits for an act.
+  `the_first_sample_settles_the_slots_and_later_ones_wait_for_an_act` tests both.
+- No change counter is needed: the window keeps the latest Sample, and at an act freezes from it; the new `Slots`
+  differ from the old ones exactly when a card came or went, so an act with an unchanged list relays out nothing new.
+  `Slots::unshown(&input)` counts the cards waiting for an act (for the log's count, never a name).
 Alternative: a new card appears at once at the bar's outer end (for the right side, its left end, moving only the
 hint place's bound); it shows the card sooner, but an event then changes the place of the hint and, in (가2), of the
 status items.
@@ -290,8 +307,9 @@ the same commit updates them.
    `--rows`), `status_rows()` counts it so every overlay stays off it.
 2. The bar painted after `Compose::build()` in `recompose`; hints and link targets drawn into `Bar::place()` (a left or
    right bound in `ui::hint` and `ui::link_row`); `gear_place` unchanged.
-3. The sampler thread with `UserEvent::Sysbar(Sample)`, the visibility gate, `Slots::freeze` at the acts of §23.9,
-   `recompose` only when the text changed.
+3. The first sample on the main thread before the first frame and `Slots::settle` from it (§23.9), then the sampler
+   thread with `UserEvent::Sysbar(Sample)` (a Sample that finds the slots unsettled settles them once), the visibility
+   gate, `Slots::freeze` from the latest Sample at the acts of §23.9, `recompose` only when the text changed.
 4. Mouse routing of the bar row like the status row.
 5. Settings applied live; the README table regenerated; the reference frames of §23.15; the e2e size checks.
 6. Merge order: after the measurement module and the new-window key (`haetty/sysbar`); MW1 (several windows, branch
