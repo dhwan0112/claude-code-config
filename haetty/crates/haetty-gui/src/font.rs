@@ -73,12 +73,27 @@ pub struct Resolved {
     pub synth_italic: bool,
 }
 
+struct Fallback {
+    faces: [Option<usize>; 4],
+    tried: [bool; 4],
+}
+
+impl Fallback {
+    fn new(regular: usize) -> Self {
+        Self { faces: [Some(regular), None, None, None], tried: [true, false, false, false] }
+    }
+
+    fn regular(&self) -> usize {
+        self.faces[0].expect("fallback regular face")
+    }
+}
+
 pub struct Fonts {
     db: Database,
     faces: Vec<Face>,
     by_id: HashMap<fontdb::ID, usize>,
     primary: [Option<usize>; 4],
-    fallback: Vec<usize>,
+    fallback: Vec<Fallback>,
     lookup: HashMap<(char, Style, Presentation), Option<Resolved>>,
     unscanned: Option<Vec<fontdb::ID>>,
 }
@@ -159,9 +174,7 @@ impl Fonts {
         for name in fallback {
             if let Some(id) = f.query(name, Weight::NORMAL, FdStyle::Normal) {
                 if let Some(idx) = f.open(id) {
-                    if !f.fallback.contains(&idx) && Some(idx) != f.primary[0] {
-                        f.fallback.push(idx);
-                    }
+                    f.push_fallback(idx);
                 }
             }
         }
@@ -170,7 +183,7 @@ impl Fonts {
             f.faces[regular].name,
             f.primary[1].is_some(),
             f.primary[2].is_some(),
-            f.fallback.iter().map(|&i| f.faces[i].name.as_str()).collect::<Vec<_>>().join(", ")
+            f.fallback.iter().map(|fb| f.faces[fb.regular()].name.as_str()).collect::<Vec<_>>().join(", ")
         );
         Ok(f)
     }
@@ -183,7 +196,7 @@ impl Fonts {
             regular,
             self.primary[1].is_some(),
             self.primary[2].is_some(),
-            self.fallback.iter().map(|&i| self.faces[i].name.as_str()).collect::<Vec<_>>().join(", ")
+            self.fallback.iter().map(|fb| self.faces[fb.regular()].name.as_str()).collect::<Vec<_>>().join(", ")
         )
     }
 
@@ -231,7 +244,65 @@ impl Fonts {
         self.faces.push(Face { data, offset, key, name, color });
         let i = self.faces.len() - 1;
         self.by_id.insert(id, i);
+        if let Some(list) = self.unscanned.as_mut() {
+            list.retain(|&x| x != id);
+        }
         Some(i)
+    }
+
+    fn push_fallback(&mut self, regular: usize) -> bool {
+        if self.is_primary(regular) || self.fallback.iter().any(|fb| fb.regular() == regular) {
+            return false;
+        }
+        self.fallback.push(Fallback::new(regular));
+        true
+    }
+
+    fn fallback_face(&mut self, k: usize, want: Style) -> Option<usize> {
+        let slot = want.index();
+        if !self.fallback[k].tried[slot] {
+            self.fallback[k].tried[slot] = true;
+            let reg = self.fallback[k].regular();
+            let fam = self.faces[reg].name.clone();
+            let w = if want.bold { Weight::BOLD } else { Weight::NORMAL };
+            let s = if want.italic { FdStyle::Italic } else { FdStyle::Normal };
+            if let Some(id) = self.query(&fam, w, s) {
+                let ok = self.db.face(id).is_some_and(|info| {
+                    (!want.bold || info.weight.0 >= 600) && (!want.italic || info.style != FdStyle::Normal)
+                });
+                if ok {
+                    if let Some(idx) = self.open(id) {
+                        if idx != reg && !self.is_primary(idx) {
+                            self.fallback[k].faces[slot] = Some(idx);
+                        }
+                    }
+                }
+            }
+        }
+        self.fallback[k].faces[slot]
+    }
+
+    fn push_fallback_candidates(&mut self, k: usize, style: Style, out: &mut Vec<(usize, bool, bool)>) {
+        if style.bold && style.italic {
+            if let Some(f) = self.fallback_face(k, Style { bold: true, italic: true }) {
+                out.push((f, false, false));
+            }
+            if let Some(f) = self.fallback_face(k, Style { bold: true, italic: false }) {
+                out.push((f, false, true));
+            }
+            if let Some(f) = self.fallback_face(k, Style { bold: false, italic: true }) {
+                out.push((f, true, false));
+            }
+        } else if style.bold {
+            if let Some(f) = self.fallback_face(k, Style { bold: true, italic: false }) {
+                out.push((f, false, false));
+            }
+        } else if style.italic {
+            if let Some(f) = self.fallback_face(k, Style { bold: false, italic: true }) {
+                out.push((f, false, false));
+            }
+        }
+        out.push((self.fallback[k].regular(), style.bold, style.italic));
     }
 
     pub fn memory(&self) -> String {
@@ -280,13 +351,26 @@ impl Fonts {
 
     fn resolve_uncached(&mut self, c: char, style: Style, pres: Presentation) -> Option<Resolved> {
         let regular = self.primary[0].expect("primary face");
-        let mut fixed: Vec<(usize, bool)> = self.primary[style.index()].map(|f| (f, false)).into_iter().collect();
-        fixed.push((regular, true));
-        fixed.extend(self.fallback.iter().map(|&f| (f, true)));
+        let mut fixed: Vec<(usize, bool, bool)> = Vec::new();
+        if let Some(f) = self.primary[style.index()] {
+            fixed.push((f, false, false));
+        } else if style.bold && style.italic {
+            if let Some(f) = self.primary[1] {
+                fixed.push((f, false, true));
+            } else if let Some(f) = self.primary[2] {
+                fixed.push((f, true, false));
+            }
+        }
+        if style.bold || style.italic || fixed.is_empty() {
+            fixed.push((regular, style.bold, style.italic));
+        }
+        for k in 0..self.fallback.len() {
+            self.push_fallback_candidates(k, style, &mut fixed);
+        }
         let (mut i, mut j) = (0, 0);
         let mut scan: Option<Vec<fontdb::ID>> = None;
         let cands = std::iter::from_fn(|| loop {
-            let (face, synth) = if i < fixed.len() {
+            let (face, synth_bold, synth_italic) = if i < fixed.len() {
                 i += 1;
                 fixed[i - 1]
             } else {
@@ -298,19 +382,32 @@ impl Fonts {
                 let id = *ids.get(j)?;
                 j += 1;
                 let Some(face) = self.open(id) else { continue };
-                if self.glyph_in(face, c) != 0 {
-                    if !self.fallback.contains(&face) && Some(face) != self.primary[0] {
-                        log::debug!("font: {:?} added as fallback for U+{:04X}", self.faces[face].name, c as u32);
-                        self.fallback.push(face);
-                    }
-                    if let Some(list) = self.unscanned.as_mut() {
-                        list.retain(|x| *x != id);
-                    }
+                if self.glyph_in(face, c) == 0 {
+                    continue;
                 }
-                (face, true)
+                let fam = self.faces[face].name.clone();
+                let reg = self
+                    .query(&fam, Weight::NORMAL, FdStyle::Normal)
+                    .and_then(|rid| self.open(rid))
+                    .filter(|&r| self.glyph_in(r, c) != 0)
+                    .unwrap_or(face);
+                if self.push_fallback(reg) {
+                    log::debug!("font: {:?} added as fallback for U+{:04X}", self.faces[reg].name, c as u32);
+                }
+                if let Some(k) = self.fallback.iter().position(|fb| fb.regular() == reg) {
+                    let mut extra = Vec::new();
+                    self.push_fallback_candidates(k, style, &mut extra);
+                    extra.into_iter().find(|&(f, _, _)| self.glyph_in(f, c) != 0).unwrap_or((
+                        face,
+                        style.bold,
+                        style.italic,
+                    ))
+                } else {
+                    (face, style.bold, style.italic)
+                }
             };
             let glyph = self.glyph_in(face, c);
-            let r = Resolved { face, glyph, synth_bold: synth && style.bold, synth_italic: synth && style.italic };
+            let r = Resolved { face, glyph, synth_bold, synth_italic };
             return Some((r, self.faces[face].color, glyph != 0));
         });
         pick(pres, cands)
@@ -474,7 +571,13 @@ mod tests {
         assert_eq!(f.face(r.face).name, "IBM Plex Sans KR");
         assert!(!r.synth_bold);
         let b = f.resolve('한', Style { bold: true, italic: false }, Presentation::Text).expect("bold hangul");
-        assert_eq!((b.face, b.glyph, b.synth_bold), (r.face, r.glyph, true));
+        let kr_bold = f.query("IBM Plex Sans KR", Weight::BOLD, FdStyle::Normal);
+        if kr_bold.and_then(|id| f.db.face(id)).is_some_and(|fi| fi.weight.0 >= 600) {
+            assert_eq!(f.face(b.face).name, "IBM Plex Sans KR");
+            assert!(b.face != r.face && !b.synth_bold && info(&f, b.face).weight.0 >= 600);
+        } else {
+            assert_eq!((b.face, b.glyph, b.synth_bold), (r.face, r.glyph, true));
+        }
 
         let mut g = Fonts::from_db(without(system(), &["IBM Plex Sans KR"]), None).expect("fonts");
         let want = FALLBACK_DEFAULTS[1..].iter().find_map(|n| {
@@ -488,5 +591,69 @@ mod tests {
         };
         let r = g.resolve('한', Style::default(), Presentation::Text).expect("hangul");
         assert_eq!(g.face(r.face).name, want);
+    }
+
+    #[test]
+    fn bold_fallback_uses_installed_bold_face_without_changing_regular() {
+        let Ok(mut f) = Fonts::load(None) else { return };
+        let Some(reg) = f.resolve('소', Style::default(), Presentation::Text) else {
+            eprintln!("no Hangul fallback installed; skipped");
+            return;
+        };
+        if f.is_primary(reg.face) {
+            eprintln!("primary font covers Hangul; skipped");
+            return;
+        }
+        let fam = f.face(reg.face).name.clone();
+        let has_bold_file = f
+            .query(&fam, Weight::BOLD, FdStyle::Normal)
+            .and_then(|id| f.db.face(id))
+            .is_some_and(|fi| fi.weight.0 >= 600);
+        let bold = f.resolve('소', Style { bold: true, italic: false }, Presentation::Text).expect("bold Hangul");
+        let bold_italic =
+            f.resolve('소', Style { bold: true, italic: true }, Presentation::Text).expect("bold-italic Hangul");
+        if has_bold_file {
+            assert_ne!(bold.face, reg.face, "{fam} has a Bold face; bold Hangul must open it");
+            assert!(!bold.synth_bold, "{fam} Bold face must not be synthetically emboldened");
+            assert!(info(&f, bold.face).weight.0 >= 600);
+            assert!(!bold_italic.synth_bold, "{fam} Bold face must be reused for bold-italic Hangul");
+        } else {
+            assert_eq!(bold.face, reg.face);
+            assert!(bold.synth_bold);
+        }
+    }
+
+    #[test]
+    fn ibm_plex_primary_pairs_with_ibm_plex_sans_kr_when_installed() {
+        let mut db = Database::new();
+        db.load_system_fonts();
+        if let Some(dir) = haetty_proto::product::env("FONT_DIR") {
+            db.load_fonts_dir(dir);
+        }
+        let Ok(default_fonts) = Fonts::from_db(db, None) else { return };
+        if !default_fonts.has_family("IBM Plex Mono") || !default_fonts.has_family("IBM Plex Sans KR") {
+            eprintln!("IBM Plex Mono or IBM Plex Sans KR not installed; skipped");
+            return;
+        }
+        let mut f = Fonts::load(Some("IBM Plex Mono")).expect("IBM Plex Mono");
+        assert_eq!(f.primary().name, "IBM Plex Mono");
+        assert!(
+            f.fingerprint().contains("fallback [IBM Plex Sans KR"),
+            "IBM Plex Mono should pair with IBM Plex Sans KR first: {}",
+            f.fingerprint()
+        );
+        let reg = f.resolve('소', Style::default(), Presentation::Text).expect("regular Hangul");
+        assert_eq!(f.face(reg.face).name, "IBM Plex Sans KR");
+        assert!(!reg.synth_bold);
+        let has_kr_bold = f
+            .query("IBM Plex Sans KR", Weight::BOLD, FdStyle::Normal)
+            .and_then(|id| f.db.face(id))
+            .is_some_and(|fi| fi.weight.0 >= 600);
+        if has_kr_bold {
+            let bold = f.resolve('소', Style { bold: true, italic: false }, Presentation::Text).expect("bold Hangul");
+            assert_eq!(f.face(bold.face).name, "IBM Plex Sans KR");
+            assert_ne!(bold.face, reg.face);
+            assert!(!bold.synth_bold);
+        }
     }
 }
