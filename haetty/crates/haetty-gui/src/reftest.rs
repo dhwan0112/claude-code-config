@@ -1110,6 +1110,7 @@ fn scenes() -> Vec<(&'static str, Snapshot, Option<Preedit>, Option<&'static str
         None,
     ));
     out.extend(refpanes::scenes().into_iter().map(|(n, s)| (n, s, None, None)));
+    out.extend(refpanes::mv2_scenes().into_iter().map(|(n, s)| (n, s, None, None)));
     out
 }
 

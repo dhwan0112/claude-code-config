@@ -63,16 +63,32 @@ away. Functions stay; what changes is when they are visible.
   solid, the other pane's title dim and its cursor hollow; nothing else marks it. Only the person moves the focus
   (Ctrl+Shift+arrows, or a click, which only focuses and is not sent to that pane's program); the wheel scrolls
   the pane under the pointer.
-  Ctrl+Shift+Alt+arrows moves the active tab to the other pane, Ctrl+Shift+X closes the focused pane and its tabs join
-  the other one (nothing closes). A pane whose last tab ends stays, showing `empty · Ctrl+Shift+T new tab ·
+  Ctrl+Shift+Alt+arrows moves the active tab to the pane in that direction, Ctrl+Shift+X closes the focused pane and its tabs join
+  a neighbouring pane (nothing closes). A pane whose last tab ends stays, showing `empty · Ctrl+Shift+T new tab ·
   Ctrl+Shift+X close pane` in the dim grey. The sidebar shows the focused pane's tab. When the window cannot give both
   panes `pane-min-cols` (80) columns and the docked sidebar its width, the sidebar undocks first (Ctrl+Shift+S shows it
   over the panes, with the narrow mark of §2.4); below `2 × pane-min-cols + 1` columns only the focused pane is shown,
-  at full width, with its tab row and a dim `1/2` at the row's right end, and the other pane's programs keep their size
+  at full width, with its tab row and a dim `1/2` (`N/M` with more panes) at the row's right end, and the other pane's programs keep their size
   until it is shown again. While two panes are shown the diff key opens the overlay over the focused pane, not the
   dock. Each session whose area changes gets one resize per act of the person (a split, a close, a move, a window
   resize, Ctrl+Shift+S), none on an event; the layout is saved in tab sets. Reference frames `panes-two`, `panes-rows`,
   `panes-narrow`, `panes-empty` (each in the three themes).
+  **Up to four panes** (stage MV2, 2026-12-24; the person's Q6–Q8, design/20 §20.4): the focused pane splits in half
+  (Ctrl+Shift+\\ beside, Ctrl+Shift+- below) until there are four, the new empty pane taking the focus, and fixed
+  layouts rearrange the panes: Alt+Shift+1 … 4 one to four columns, Alt+Shift+5 a 2x2 grid, Alt+Shift+8 / 9 two or
+  three rows, each also in the palette. A layout with fewer panes moves the tabs of the panes it drops into its last
+  pane; nothing closes. Where separators meet they join (`┼`, `├`, `┬` …) in the same dim grey. Ctrl+Shift+Alt+= / -
+  widens or narrows the focused pane by 5 % of the panes' area, never below `pane-min-cols` columns or five rows;
+  Ctrl+Shift+Alt+0 makes the sizes equal. A separator can be dragged: while the button is held its new place shows as
+  a line in the normal grey, and the panes change, each session whose area changes getting its one resize, when the
+  button is released (Escape cancels). A tab label dragged onto another pane moves the tab there; dragged onto one of a
+  pane's halves it splits that pane there, the tab in the new half; a frame in the normal grey shows where it will go.
+  Ctrl+Shift+M shows the focused pane alone at the panes' full size, with its tab row and a dim `N/M`, and back; the
+  other panes' programs keep their size. With k columns, below `k × pane-min-cols + k − 1` columns only the focused
+  pane is shown (`N/M`), as with two. The diff key docks the diff inside the focused pane when the pane leaves the
+  program 80 columns and the panel `diff-split-cols`, narrowing only that pane's programs, else the overlay over the
+  pane. Reference frames `panes-three`, `panes-grid`, `panes-tee`, `panes-max`, `panes-drag-sep`, `panes-drag-tab`,
+  `panes-dock` (each in the three themes).
 - Events never change the layout. An edit, a finished worker or a pending
   permission shows an indicator in the status line or on the tab
   ("3 files changed · Ctrl+Shift+D"; plain Ctrl+D belongs to Claude Code, §3.10); only the user opens panes. Reason: every
