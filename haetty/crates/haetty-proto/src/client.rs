@@ -585,6 +585,7 @@ fn reader_loop(mut r: Stream, sh: Arc<Shared>, replies: Sender<DaemonMsg>) {
             DaemonMsg::DesktopOpened { req, opened } => sh.desks.opened(req, opened),
             DaemonMsg::DesktopUpdate(u) => sh.desks.update(u),
             DaemonMsg::DesktopClosed { desk, reason } => sh.desks.closed(&desk, reason),
+            DaemonMsg::DesktopInputState { desk, state } => sh.desks.input_state(&desk, state),
             DaemonMsg::Outgoing(m) => {
                 let f = sh.outgoing.lock().unwrap_or_else(|p| p.into_inner());
                 if let Some(f) = f.as_ref() {

@@ -42,6 +42,8 @@ A daemon client. `RemoteSession` has the shape of `haetty_core::Session` (the sa
 
 ### `crates/haetty-proto/src/deskclient.rs`
 
+RD2 (design/29) adds two methods to `Desktop`: `send_input(msg)` sends one of the five desktop input messages on the desk's link and says whether it was sent (any other message is refused, so the handle is no general sender); `take_input_state()` returns the daemon's latest `InputState` for the desk once. The window's `deskinput.rs` is the only builder of the messages. `Client`'s reader hands `DesktopInputState` to the desk.
+
 The window's side of a remote desktop (stage RD1, design/28; protocol 35). `Client::open_desktop(source, wake)` is non-blocking: it sends `DesktopOpen` and returns a `Desktop` in state `Opening` at once, so a UI thread never waits for the portal's dialog (the daemon may wait up to 120 s for the person). `wake` (`Arc<dyn Fn() + Send + Sync>`) is called from the client's reader thread on every state change and every completed picture; it must only wake the UI.
 
 - `Desktop::state()` is `DesktopState::Opening`, `Open` or `Closed(reason)`; a refusal, the daemon's `DesktopClosed`, a decode error and a lost connection all end as `Closed` with a reason. `id()` is `None` until the daemon opened it; `size()` is the canvas size.
@@ -128,6 +130,8 @@ Local transport (DESIGN.md §3.5): a Unix socket on Linux, a per-user named pipe
 - `Stream::program` is for a program somebody else started (the PTY layer, on a console of its own).
 
 ### `crates/haetty-proto/src/wire.rs`
+
+Protocol 36 (stage RD2, design/29 section 29.10): `ClientMsg::DesktopInput(Arm)`, `DesktopKey(Key)`, `DesktopPointer(Pointer)`, `DesktopButton(Button)`, `DesktopWheel(Wheel)` and `DaemonMsg::DesktopInputState { desk, state }`, appended after the RD1 variants (the payload types are `haetty_desktop::input`). All five are for Control clients only. Protocol 35 is RD1's view and 36 is RD2's input, so a daemon of one refuses the other's Hello.
 
 Protocol 35 (stage RD1, design/28): `ClientMsg::DesktopOpen { req, source }`, `DesktopNext { desk, seq }`, `DesktopClose { desk }` and `DaemonMsg::DesktopOpened { req, opened }`, `DesktopUpdate(Update)`, `DesktopClosed { desk, reason }`, appended at the end of their enums (the types are `haetty_desktop::wire`, re-exported as `haetty_proto::desktop`). Only a Control client may send the three client messages; 34 and older refuse each other in `Hello`.
 
