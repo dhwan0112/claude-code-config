@@ -15,7 +15,8 @@ pub fn daemon() -> i32 {
         let h = crate::config::reread(&[]).0.ssh_host(host);
         haetty_daemon::HostPolicy { mode: h.messages, bypass: h.messages_bypass }
     });
-    match haetty_daemon::run_full(cfg, Some(settings), Some(policy)) {
+    let events: haetty_daemon::opencode::Provider = Box::new(|| crate::config::reread(&[]).0.opencode);
+    match haetty_daemon::run_programs(cfg, Some(settings), Some(policy), Some(events)) {
         Ok(()) => 0,
         Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
             log::info!("daemon: {e}; exiting");

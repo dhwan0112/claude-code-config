@@ -141,6 +141,7 @@ pub struct Config {
     pub inline_split: bool,
     pub inline_min_cols: u16,
     pub tailnet: haetty_daemon::tailnet::Settings,
+    pub opencode: haetty_daemon::opencode::Settings,
 }
 
 impl Default for Config {
@@ -211,6 +212,7 @@ impl Default for Config {
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
+            opencode: haetty_daemon::opencode::Settings::default(),
         }
     }
 }
@@ -994,6 +996,30 @@ pub const SETTINGS: &[Setting] = &[
         cli: false,
     },
     Setting {
+        key: "opencode-events",
+        kind: Kind::Choice(&["off", "on"]),
+        default: "off",
+        default_note: None,
+        doc: "`off` / `on` — on a machine that runs the daemon: read OpenCode's event stream on 127.0.0.1 (`GET /api/event`, never another address) to mark the tab that runs OpenCode in the folder the event names. haetty sends no password: OpenCode's server answers 401 when it wants one, and the stream then stays off until the daemon starts again (file only)",
+        line: "Whether the daemon reads OpenCode's local event stream.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
+        key: "opencode-port",
+        kind: num(1.0, 65535.0, 1.0, true, false),
+        default: if cfg!(windows) { "28894" } else { "49374" },
+        default_note: None,
+        doc: "the port of OpenCode's local server on 127.0.0.1: 49374 on Linux and macOS, 28894 on Windows (file only)",
+        line: "The port of OpenCode's local server.",
+        group: Group::Advanced,
+        when: When::NextStart,
+        panel: false,
+        cli: false,
+    },
+    Setting {
         key: "tailnet-allow",
         kind: Kind::Text { empty_ok: true },
         default: "",
@@ -1651,6 +1677,8 @@ impl Config {
                 }
             }
             "tailnet-port" => self.tailnet.port = int() as u16,
+            "opencode-events" => self.opencode.on = text() == "on",
+            "opencode-port" => self.opencode.port = int() as u16,
             "tailnet-allow" => self.tailnet.allow = haetty_daemon::tailnet::parse_allow(&text()),
             "notifications" => self.notifications = flag(),
             "window-padding-balance" => self.padding_balance = flag(),
@@ -1818,6 +1846,8 @@ impl Config {
             }
             .into(),
             "tailnet-port" => self.tailnet.port.to_string(),
+            "opencode-events" => if self.opencode.on { "on" } else { "off" }.into(),
+            "opencode-port" => self.opencode.port.to_string(),
             "tailnet-allow" => self.tailnet.allow.join(", "),
             "notifications" => b(self.notifications),
             "observe-new-tabs" => b(self.observe_new_tabs),
@@ -2489,6 +2519,7 @@ mod tests {
             inline_split: true,
             inline_min_cols: 110,
             tailnet: haetty_daemon::tailnet::Settings::default(),
+            opencode: haetty_daemon::opencode::Settings::default(),
         };
         assert_eq!(Config::default(), defaults);
         let read = |text: &str| {
@@ -2775,6 +2806,29 @@ mod tests {
         assert_eq!(c.value("mcp-task-repos").unwrap(), "/a/one, /b/two with space");
         assert!(c.set("mcp-task-start", "sometimes").is_err());
         assert!(!is_cli_key("mcp-task-repos") && !is_cli_key("mcp-task-start"), "file only");
+    }
+
+    #[test]
+    fn the_opencode_keys_default_to_off_and_the_local_port_and_read_back_as_written() {
+        let mut c = Config::default();
+        assert_eq!((c.opencode.on, c.opencode.port), (false, if cfg!(windows) { 28894 } else { 49374 }));
+        assert_eq!(c.value("opencode-events").unwrap(), "off");
+        c.set("opencode-events", "on").unwrap();
+        c.set("opencode-port", "4096").unwrap();
+        assert_eq!((c.opencode.on, c.opencode.port), (true, 4096));
+        assert_eq!(c.value("opencode-events").unwrap(), "on");
+        assert_eq!(c.value("opencode-port").unwrap(), "4096");
+        let kept = c.opencode;
+        for bad in ["opencode-events = yes", "opencode-port = 0", "opencode-port = 70000", "opencode-port = x"] {
+            let mut t = Config::default();
+            t.apply_file(bad, &mut crate::keymap::Keymap::default());
+            assert_eq!(t.opencode, haetty_daemon::opencode::Settings::default(), "{bad}");
+        }
+        for host in ["10.0.0.5:49374", "localhost", "0.0.0.0", "::1", "http://host:1"] {
+            assert!(c.set("opencode-port", host).is_err(), "{host}");
+        }
+        assert_eq!(c.opencode, kept);
+        assert!(!is_cli_key("opencode-events") && !is_cli_key("opencode-port"), "file only");
     }
 
     #[test]

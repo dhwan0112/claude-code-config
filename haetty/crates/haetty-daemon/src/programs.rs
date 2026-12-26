@@ -1,3 +1,4 @@
+use haetty_cc::programs::codex::codex_step;
 use haetty_cc::programs::{self, Step};
 use haetty_cc::Json;
 use haetty_core::{ProgramStatus, StatusApp};
@@ -34,9 +35,12 @@ impl Daemon {
             }
         };
         let event = if named.is_empty() { programs::event_name(&j).unwrap_or_default() } else { named };
-        let Some(s) = self.sessions.get(sid) else { return };
+        let Some(s) = self.sessions.get_mut(sid) else { return };
         let prev = s.info.program_mark.filter(|m| m.program == kind).map(|m| m.state);
-        let step = programs::next(kind, ProgramSource::Hooks, prev, event, &j);
+        let step = match kind {
+            ProgramKind::Codex => codex_step(&mut s.codex_turn, prev, event, &j),
+            _ => programs::next(kind, ProgramSource::Hooks, prev, event, &j),
+        };
         self.apply_program(sid, kind, ProgramSource::Hooks, step, now);
     }
 
@@ -63,7 +67,7 @@ impl Daemon {
         self.sessions.get(sid).and_then(|s| s.info.program_mark)
     }
 
-    fn apply_program(&mut self, sid: &str, kind: ProgramKind, source: ProgramSource, step: Step, now: u64) {
+    pub(crate) fn apply_program(&mut self, sid: &str, kind: ProgramKind, source: ProgramSource, step: Step, now: u64) {
         let old = self.mark_of(sid);
         let new = match step {
             Step::Keep => return,

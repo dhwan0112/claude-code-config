@@ -48,8 +48,13 @@ candidate (`dfe581e`), which was cut from `main` `2bde57b` before they were merg
   never touches Claude Code's state, its attention, its input hold or the delivery of messages (a program's
   `permission_mode` is not the tab's). Nothing is answered, sent or relayed to another program, and no login, token or
   password is read.
-- Not in this step: Codex's and OpenCode's event tables (the daemon keeps their state unchanged until they are
-  filled), and notifications for these tabs (the taskbar flash and `notify-send` stay for Claude Code tabs).
+- Codex: `haetty program-hook codex` is the command for Codex's hooks (SessionStart to SessionEnd, 14 events), added
+  by you to `~/.codex/hooks.json` (README). A permission request is `asks`; a failed model request in a turn makes that
+  turn's Stop `error`, else `done`; Interrupt is `waits`; SessionEnd clears the state.
+- OpenCode: with `opencode-events = on` (file only, default off; `opencode-port`, 49374 or 28894 on Windows) the daemon
+  reads OpenCode's event stream on 127.0.0.1 only, sends no password (a 401 stops it until the next start) and marks the
+  one tab that runs `opencode` in the folder the event names. OSC 7501 keeps working without it.
+- Notifications for these tabs (the taskbar flash and `notify-send`) stay for Claude Code tabs only.
 
 ## 0.12.3 (2026-12-26, candidate): two panes, the Git screen's G3, detached remote tabs; a 0.12.x by the person's decision
 

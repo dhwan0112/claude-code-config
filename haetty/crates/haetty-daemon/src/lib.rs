@@ -138,6 +138,7 @@ struct Sess {
     spawn_args: Vec<String>,
     signals: haetty_cc::correct::Signals,
     mark_turns: u32,
+    codex_turn: haetty_cc::programs::codex::CodexTurn,
 }
 
 #[derive(Default)]
@@ -758,8 +759,8 @@ impl Daemon {
         let owned: Vec<(SessionId, String, Vec<procs::Proc>)> = self
             .sessions
             .iter()
-            .filter(|(_, s)| s.claude.is_none() && opencode::same_folder(&s.info.cwd, dir))
-            .filter_map(|(id, s)| Some((id.clone(), s.info.cwd.clone(), procs::list(s.info.pid?, id, false))))
+            .filter(|(_, s)| s.claude.is_none() && opencode::same_folder(&session_folder(s), dir))
+            .filter_map(|(id, s)| Some((id.clone(), session_folder(s), procs::list(s.info.pid?, id, false))))
             .collect();
         let candidates: Vec<opencode::Candidate> =
             owned.iter().map(|(id, cwd, procs)| opencode::Candidate { id, cwd, procs }).collect();
@@ -770,17 +771,7 @@ impl Daemon {
     }
 
     fn opencode_mark(&mut self, sid: &str, step: haetty_cc::programs::Step) {
-        use haetty_cc::programs::Step;
-        let state = match step {
-            Step::Set(state) => state.word(),
-            Step::Clear => "clear",
-            Step::Keep => return,
-        };
-        self.event(
-            "program",
-            sid,
-            &[("program", ProgramKind::OpenCode.name()), ("state", state), ("source", ProgramSource::Events.name())],
-        );
+        self.apply_program(sid, ProgramKind::OpenCode, ProgramSource::Events, step, now_ms());
     }
 
     fn ide_event(&mut self, sid: SessionId, e: ide::IdeEv) {
@@ -1664,6 +1655,7 @@ impl Daemon {
             depth: 0,
             arriving: 0,
             hook_mode: None,
+            codex_turn: haetty_cc::programs::codex::CodexTurn::default(),
             spawn_args: spec.args.clone(),
             signals: Default::default(),
             mark_turns: 0,

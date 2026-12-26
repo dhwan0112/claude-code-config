@@ -385,3 +385,161 @@ fn a_claude_tab_keeps_its_own_state_and_stores_no_program_mark() {
     assert!(gui.sync(Duration::from_secs(5)));
     haetty_testkit::remove_dir_all(&dir);
 }
+
+const CODEX: ProgramKind = ProgramKind::Codex;
+
+fn codex_payload(event: &str, extra: &str) -> String {
+    format!(
+        r#"{{"session_id":"019a0000","transcript_path":null,"cwd":"/w","hook_event_name":"{event}","model":"m"{extra}}}"#
+    )
+}
+
+#[test]
+fn a_codex_sequence_through_fake_hooks_reaches_the_list_with_the_right_states_and_the_failed_turn_ends_in_error() {
+    let dir = tmp("codex");
+    let ep = start(&dir);
+    let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+    let id = gui.create(sleeper()).unwrap();
+    let rep = Client::connect(&ep, Role::Report, "hook").unwrap();
+
+    let turn: [(&str, &str, Option<ProgramState>); 9] = [
+        ("SessionStart", "", Some(ProgramState::Waiting)),
+        ("UserPromptSubmit", r#","prompt":"x""#, Some(ProgramState::Working)),
+        ("PreToolUse", r#","tool_name":"Bash""#, Some(ProgramState::Working)),
+        ("PermissionRequest", r#","tool_name":"Bash""#, Some(ProgramState::Asking)),
+        ("PostToolUse", r#","tool_name":"Bash""#, Some(ProgramState::Working)),
+        ("SubagentStop", r#","agent_id":"a1""#, Some(ProgramState::Working)),
+        ("PostModelRequest", r#","status":"failed""#, Some(ProgramState::Working)),
+        ("Stop", "", Some(ProgramState::Error)),
+        ("UserPromptSubmit", r#","prompt":"y""#, Some(ProgramState::Working)),
+    ];
+    for (event, extra, want) in turn {
+        report(&rep, &id, &format!("codex:{event}"), &codex_payload(event, extra));
+        assert_eq!(mark_of(&gui, &id), want.map(|s| (CODEX, s, HOOKS)), "{event}");
+    }
+    report(&rep, &id, "codex:Stop", &codex_payload("Stop", ""));
+    assert_eq!(mark_of(&gui, &id), Some((CODEX, ProgramState::Done, HOOKS)), "the failure was spent by the last Stop");
+    report(&rep, &id, "codex:", &codex_payload("Interrupt", ""));
+    assert_eq!(mark_of(&gui, &id), Some((CODEX, ProgramState::Waiting, HOOKS)), "the event name read from the JSON");
+    report(&rep, &id, "codex:SessionEnd", &codex_payload("SessionEnd", ""));
+    assert_eq!(mark_of(&gui, &id), None, "SessionEnd clears the mark");
+
+    let lines = program_lines(&dir);
+    assert!(lines.iter().all(|l| l.contains("program=codex") && l.contains("source=hooks")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("state=asks")) && lines.iter().any(|l| l.contains("state=error")));
+    assert!(lines.last().is_some_and(|l| l.contains("state=clear")), "{lines:?}");
+    gui.close(&id).unwrap();
+    assert!(gui.sync(Duration::from_secs(5)));
+    haetty_testkit::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+mod opencode_stream {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::{Ipv4Addr, TcpListener};
+    use std::sync::mpsc;
+
+    fn fake_server(l: TcpListener, frames: mpsc::Receiver<String>) {
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = l.accept() else { return };
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if r.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            let _ = s
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n");
+            while let Ok(text) = frames.recv() {
+                let _ = s.write_all(format!("{:x}\r\n{text}\r\n", text.len()).as_bytes());
+                let _ = s.flush();
+            }
+        });
+    }
+
+    fn frame(kind: &str, folder: &str, data: &str) -> String {
+        format!(
+            "event: {kind}\ndata: {{\"id\":\"e\",\"created\":1,\"type\":\"{kind}\",\"location\":{{\"directory\":\"{folder}\"}},\"data\":{data}}}\n\n"
+        )
+    }
+
+    #[test]
+    fn an_event_from_the_fake_server_marks_the_tab_that_runs_opencode_in_that_folder_and_no_other() {
+        let dir = tmp("oc-events");
+        let folder = dir.join("proj");
+        let other = dir.join("elsewhere");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        let bin = dir.join("bin/opencode");
+        std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        haetty_testkit::executable_script(&bin, "#!/bin/sh\nsleep 60\n");
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (ftx, frx) = mpsc::channel::<String>();
+        fake_server(listener, frx);
+
+        let ep = Endpoint(haetty_testkit::platform::endpoint_path(&dir));
+        let cfg = Config {
+            endpoint: ep.clone(),
+            state_dir: dir.join("state"),
+            run_dir: dir.join("rt"),
+            idle_exit: Some(Duration::from_secs(60)),
+            health_every: haetty_daemon::HEALTH_EVERY,
+        };
+        let provider: haetty_daemon::opencode::Provider =
+            Box::new(move || haetty_daemon::opencode::Settings { on: true, port });
+        let _ = std::thread::spawn(move || haetty_daemon::run_programs(cfg, None, None, Some(provider)));
+        let end = Instant::now() + Duration::from_secs(30);
+        while Client::connect(&ep, Role::Observe, "probe").is_err() {
+            assert!(Instant::now() < end, "daemon did not come up");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+
+        let gui = Client::connect(&ep, Role::Control, "gui").unwrap();
+        let tab = |at: &Path, run: &str| {
+            let script = format!("printf '\\033]7;file://localhost%s\\033\\\\' '{}'; {run}; sleep 60", at.display());
+            let mut sp = spec("");
+            sp.args = vec!["-c".into(), script];
+            sp.program = "/bin/sh".into();
+            sp
+        };
+        let running = gui.create(tab(&folder, &bin.display().to_string())).unwrap();
+        let idle_same_folder = gui.create(tab(&folder, "echo plain")).unwrap();
+        let elsewhere = gui.create(tab(&other, &bin.display().to_string())).unwrap();
+        haetty_testkit::wait_until("the tabs' folders", Duration::from_secs(20), || {
+            [&running, &idle_same_folder, &elsewhere].iter().all(|id| !info(&gui, id).cwd.is_empty())
+        });
+        haetty_testkit::wait_until("opencode to be running", Duration::from_secs(20), || {
+            gui.list_sessions().map(|l| l.len() == 3).unwrap_or(false)
+        });
+        std::thread::sleep(Duration::from_millis(500));
+
+        let here = folder.display().to_string();
+        let working = r#"{"sessionID":"ses_1","status":{"type":"busy"}}"#;
+        let oc = |state| Some((ProgramKind::OpenCode, state, ProgramSource::Events));
+        let started = Instant::now();
+        while mark_of(&gui, &running) != oc(ProgramState::Working) {
+            assert!(started.elapsed() < Duration::from_secs(30), "no mark: {:?}", info(&gui, &running));
+            ftx.send(frame("session.status", &here, working)).unwrap();
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        ftx.send(frame("permission.asked", &here, r#"{"sessionID":"ses_1","action":"bash"}"#)).unwrap();
+        until_mark(&gui, &running, oc(ProgramState::Asking));
+        ftx.send(frame("session.execution.succeeded", &here, r#"{"sessionID":"ses_1"}"#)).unwrap();
+        until_mark(&gui, &running, oc(ProgramState::Done));
+        assert_eq!(mark_of(&gui, &idle_same_folder), None, "no opencode process in that tab");
+        assert_eq!(mark_of(&gui, &elsewhere), None, "another folder");
+
+        let lines = program_lines(&dir);
+        assert!(lines.iter().all(|l| l.contains("program=opencode") && l.contains("source=events")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("state=asks")), "{lines:?}");
+        for id in [running, idle_same_folder, elsewhere] {
+            gui.close(&id).unwrap();
+        }
+        assert!(gui.sync(Duration::from_secs(5)));
+        haetty_testkit::remove_dir_all(&dir);
+    }
+}
