@@ -66,6 +66,10 @@ The copyright/license for each individual theme belongs to the author of that th
   its BoringSSL-derived parts under the ISC licence, the rest under Apache-2.0 — the licence texts are in the ring
   repository's `LICENSE`, https://github.com/briansmith/ring). Windows: `native-tls` (MIT / Apache-2.0),
   `schannel` (MIT), `der`, `pem-rfc7468` (Apache-2.0 / MIT); TLS itself is the system's Schannel.
+- Remote desktop (stage RD1): `lz4_flex` (MIT), `zune-jpeg` and `zune-core` (MIT OR Apache-2.0 OR Zlib), and
+  `jpeg-encoder` ((MIT OR Apache-2.0) AND IJG). This software is based in part on the work of the Independent JPEG
+  Group. The IJG terms for the parts of `jpeg-encoder` derived from the IJG's software are in that crate's
+  `LICENSE-IJG`, https://github.com/vstroebel/jpeg-encoder.
 - Microsoft.Windows.Console.ConPTY `conpty.dll` / `OpenConsole.exe` (MIT,
   Microsoft) via `conpty-bin-vendored` (MIT) on Windows; Microsoft's licence
   is written next to them when they are unpacked.

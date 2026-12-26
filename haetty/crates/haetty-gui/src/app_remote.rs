@@ -90,7 +90,7 @@ impl Tab {
 }
 
 impl Win {
-    fn link_at(&mut self, host: &str) -> usize {
+    pub(super) fn link_at(&mut self, host: &str) -> usize {
         if let Some(k) = self.links.iter().position(|l| l.host == host) {
             return k;
         }
@@ -208,7 +208,7 @@ impl Win {
         self.recompose();
     }
 
-    fn connect_link(&mut self, k: usize) {
+    pub(super) fn connect_link(&mut self, k: usize) {
         let host = self.links[k].host.clone();
         self.links[k].ssh = self.cfg.ssh_host(&host).daemon;
         match self.links[k].ts.clone() {
@@ -336,7 +336,7 @@ impl Win {
         let short = crate::hosts::short(host).to_string();
         for i in 0..self.tabs.len() {
             let Some(r) = self.tabs[i].remote.clone() else { continue };
-            if r.host != host || r.live {
+            if r.host != host || r.live || self.tabs[i].is_desktop() {
                 continue;
             }
             let ts = self.link_of(host).is_some_and(Link::by_ts);
@@ -368,6 +368,7 @@ impl Win {
                 t.session.handle.focus(true);
             }
         }
+        self.start_desktops(host);
         self.relayout();
         self.save_last();
     }
@@ -415,7 +416,7 @@ impl Win {
                 );
             }
         }
-        for t in self.tabs.iter_mut() {
+        for t in self.tabs.iter_mut().filter(|t| !t.is_desktop()) {
             if let Some(r) = t.remote.as_mut().filter(|r| r.host == host) {
                 r.live = false;
             }

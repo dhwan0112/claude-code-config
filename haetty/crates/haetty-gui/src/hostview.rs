@@ -124,7 +124,6 @@ impl HostView {
         rows
     }
 
-    #[cfg(test)]
     pub fn hosts(&self) -> &[Host] {
         self.list()
     }

@@ -110,6 +110,9 @@ fn every_message() -> Vec<ClientMsg> {
         ClientMsg::Query { req: 1, query: Query::ListTasks },
         ClientMsg::Query { req: 2, query: Query::GetGitDiff { session: s(), scope: GitScope::Summary } },
         ClientMsg::EndProcess { req: 1, session: s(), origin: human, pid: 1, start: 1 },
+        ClientMsg::DesktopOpen { req: 1, source: haetty_proto::desktop::Source::Auto },
+        ClientMsg::DesktopNext { desk: "d1".into(), seq: 1 },
+        ClientMsg::DesktopClose { desk: "d1".into() },
     ]
 }
 

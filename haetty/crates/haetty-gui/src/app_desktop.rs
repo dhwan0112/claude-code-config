@@ -1,0 +1,484 @@
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use haetty_core::Snapshot;
+use haetty_proto::desktop::{Rect as SourceRect, Source};
+use haetty_proto::{Desktop, DesktopState, Taken};
+
+use super::{now_ms, Tab, TabSpec, UserEvent, Win};
+use crate::bridges::{Link, State};
+use crate::deskview::{DeskView, State as ViewState};
+use crate::hosts::{self, Host};
+use crate::panes;
+use crate::render::canvas::Rect;
+use crate::render::image::Image;
+use crate::tsway::{self, First};
+use crate::ui::Greys;
+
+const CONSENT_AFTER: Duration = Duration::from_secs(4);
+const LOG_EVERY: Duration = Duration::from_secs(10);
+const MAX_DIRTY: usize = 512;
+
+pub(super) struct DeskTab {
+    pub view: DeskView,
+    pub handle: Option<Desktop>,
+    started: bool,
+    since: Instant,
+    shown: bool,
+    pending: Option<(u64, u64)>,
+    dirty: Vec<SourceRect>,
+    full: bool,
+    latency: Vec<u64>,
+    logged: Instant,
+    snapped: Option<DeskView>,
+}
+
+impl DeskTab {
+    pub fn new(host: &str) -> DeskTab {
+        let now = Instant::now();
+        DeskTab {
+            view: DeskView::new(host),
+            handle: None,
+            started: false,
+            since: now,
+            shown: false,
+            pending: None,
+            dirty: Vec::new(),
+            full: true,
+            latency: Vec::new(),
+            logged: now,
+            snapped: None,
+        }
+    }
+
+    fn arrived(&mut self, t: Taken) {
+        self.pending = Some((t.seq, t.stamp_ms));
+        self.full |= t.full;
+        if !self.full {
+            self.dirty.extend(t.dirty);
+            if self.dirty.len() > MAX_DIRTY {
+                self.full = true;
+            }
+        }
+        if self.full {
+            self.dirty.clear();
+        }
+        self.view.state = ViewState::Showing;
+    }
+
+    fn finish_frame(&mut self, now: u64) {
+        self.dirty.clear();
+        self.full = false;
+        self.shown = true;
+        if let Some((seq, stamp)) = self.pending.take() {
+            self.latency.push(now.saturating_sub(stamp));
+            if let Some(h) = &self.handle {
+                h.drawn(seq);
+            }
+        }
+    }
+
+    fn report(&mut self, now: Instant) {
+        self.logged = now;
+        if self.latency.is_empty() {
+            return;
+        }
+        log::info!("{}", latency_line(std::mem::take(&mut self.latency)));
+    }
+
+    pub fn dirty(&self) -> &[SourceRect] {
+        &self.dirty
+    }
+
+    pub fn full(&self) -> bool {
+        self.full
+    }
+
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
+
+    fn live(&self) -> bool {
+        self.handle.is_some()
+    }
+}
+
+fn latency_line(mut v: Vec<u64>) -> String {
+    v.sort_unstable();
+    let last = v.len().saturating_sub(1);
+    let at = |p: usize| v.get((v.len() * p / 100).min(last)).copied().unwrap_or(0);
+    format!(
+        "desktop latency n={} p50_ms={} p95_ms={} max_ms={}",
+        v.len(),
+        at(50),
+        at(95),
+        v.last().copied().unwrap_or(0)
+    )
+}
+
+pub(super) struct Placed<'a> {
+    pub desk: &'a Desktop,
+    pub rect: Rect,
+    pub dirty: &'a [SourceRect],
+    pub full: bool,
+}
+
+pub(super) fn nest(list: &[Placed<'_>], built: Vec<Image<'_>>, run: &mut dyn FnMut(&[Image<'_>])) {
+    match list.split_first() {
+        None => run(&built),
+        Some((p, rest)) => p.desk.with_canvas(|picture| {
+            let mut next: Vec<Image<'_>> = built;
+            next.push(Image { rect: p.rect, picture, dirty: p.dirty, full: p.full });
+            nest(rest, next, run);
+        }),
+    }
+}
+
+impl Tab {
+    pub(super) fn is_desktop(&self) -> bool {
+        self.desktop.is_some()
+    }
+
+    pub(super) fn input_handle(&self) -> Option<&haetty_proto::RemoteHandle> {
+        if self.is_desktop() {
+            None
+        } else {
+            Some(&self.session.handle)
+        }
+    }
+}
+
+impl Win {
+    pub(super) fn open_desktop(&mut self, host: &Host) -> Result<(), String> {
+        let set = self.cfg.ssh_host(&host.name);
+        let short = hosts::short(&host.name).to_string();
+        let addr = host.ts_ip.as_deref().and_then(|a| a.parse().ok());
+        let first = tsway::first(host.online, addr, self.cfg.tailnet.port, set.daemon);
+        if first == First::Plain {
+            return Err(format!("{short} needs ssh-host.{short}.daemon = yes for its desktop"));
+        }
+        let there = self
+            .tabs
+            .iter()
+            .position(|t| t.desktop.is_some() && t.remote.as_ref().is_some_and(|r| r.host == host.name));
+        if let Some(i) = there {
+            self.select(i);
+            return Ok(());
+        }
+        self.remote_seq += 1;
+        let id = format!("desktop-{}", self.remote_seq);
+        let size = self.grid_for_new(false);
+        let spec = TabSpec { program: "desktop".into(), plain: true, ..TabSpec::default() };
+        let remote =
+            super::app_remote::Remote { host: host.name.clone(), live: false, known: false, ts: false, view: false };
+        self.push_tab(haetty_proto::RemoteSession::unreachable(&id), spec, size, false, Some(remote))?;
+        if let Some(t) = self.tabs.last_mut() {
+            t.desktop = Some(DeskTab::new(&host.name));
+        }
+        log::info!("desktop {short}: a new tab");
+        let k = self.link_at(&host.name);
+        if let First::Ts(target) = first {
+            self.links[k].ts = Some(target);
+        }
+        self.links[k].ssh = set.daemon;
+        if self.links[k].up().is_some() {
+            self.start_desktops(&host.name);
+        } else if !matches!(self.links[k].state, State::Connecting) {
+            self.connect_link(k);
+        }
+        self.full = true;
+        self.recompose();
+        Ok(())
+    }
+
+    pub(super) fn start_desktops(&mut self, host: &str) {
+        let wake = self.desk_wake();
+        for i in 0..self.tabs.len() {
+            let t = &self.tabs[i];
+            let mine = t.remote.as_ref().is_some_and(|r| r.host == host);
+            if !mine || !t.desktop.as_ref().is_some_and(|d| !d.started) {
+                continue;
+            }
+            let opened = match self.link_of(host).and_then(Link::up) {
+                Some(c) => c.open_desktop(Source::Auto, wake.clone()),
+                None => continue,
+            };
+            let short = hosts::short(host).to_string();
+            let t = &mut self.tabs[i];
+            if let Some(r) = t.remote.as_mut() {
+                r.live = true;
+            }
+            let Some(d) = t.desktop.as_mut() else { continue };
+            d.started = true;
+            d.since = Instant::now();
+            d.logged = d.since;
+            match opened {
+                Ok(h) => {
+                    log::info!("desktop {short}: asked the daemon for the desktop");
+                    d.handle = Some(h);
+                }
+                Err(e) => {
+                    log::info!("desktop {short}: refused: {e}");
+                    d.view.state = ViewState::Closed(e);
+                }
+            }
+        }
+    }
+
+    fn desk_wake(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let proxy = Mutex::new(self.proxy.clone());
+        Arc::new(move || {
+            if let Ok(p) = proxy.lock() {
+                let _ = p.send_event(UserEvent::Desktop);
+            }
+        })
+    }
+
+    fn desk_covered(&self) -> bool {
+        self.settings_panel.is_some()
+            || self.palette.is_some()
+            || self.host_view.is_some()
+            || self.fleet_view.is_some()
+            || self.proc_view.is_some()
+            || self.conn_view.is_some()
+            || self.session_view.is_some()
+            || self.lesson_view.is_some()
+            || self.agent_view.is_some()
+            || self.git_view.is_some()
+            || (self.diff.is_some() && !self.dock_open())
+            || self.overlay_cols() > 0
+    }
+
+    fn desk_slots(&self) -> Vec<(usize, panes::Rect)> {
+        if self.desk_covered() {
+            return vec![];
+        }
+        let geo = self.geo();
+        let mut out = vec![];
+        for placed in &geo.shown.panes {
+            let Some(i) = self.panes.active_of(placed.pane).and_then(|u| self.index_of(u)) else { continue };
+            let Some(d) = self.tabs[i].desktop.as_ref() else { continue };
+            let Some(mut body) = self.body_in(&geo, placed.pane) else { continue };
+            body.rows = body.rows.saturating_sub(d.view.reserved_rows());
+            if self.hint.is_some() && body.y + body.rows >= self.grid.rows {
+                body.rows = body.rows.saturating_sub(1);
+            }
+            if body.cols > 0 && body.rows > 0 {
+                out.push((i, body));
+            }
+        }
+        out
+    }
+
+    pub(super) fn desk_places(&self) -> Vec<(usize, Rect)> {
+        let origin = self.origin();
+        let cell = self.layout.cell;
+        self.desk_slots()
+            .into_iter()
+            .filter(|(i, _)| self.tabs[*i].desktop.as_ref().is_some_and(|d| d.view.status().is_none()))
+            .map(|(i, b)| {
+                let (x, y) = self.layout.cell_origin(origin, b.x, b.y);
+                let rect = Rect::new(
+                    x as i32,
+                    y as i32,
+                    (u32::from(b.cols) * cell.width) as i32,
+                    (u32::from(b.rows) * cell.height) as i32,
+                );
+                (i, rect)
+            })
+            .collect()
+    }
+
+    pub(super) fn desk_poll(&mut self) -> bool {
+        let visible: Vec<usize> = self.desk_slots().into_iter().map(|(i, _)| i).collect();
+        let mut changed = false;
+        for i in 0..self.tabs.len() {
+            let shown = visible.contains(&i);
+            let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+            let Some(d) = self.tabs[i].desktop.as_mut() else { continue };
+            let Some(h) = d.handle.as_ref() else { continue };
+            match h.state() {
+                DesktopState::Opening => {}
+                DesktopState::Closed(reason) => {
+                    d.report(Instant::now());
+                    log::info!(
+                        "desktop {}: closed: {}",
+                        hosts::short(&host),
+                        reason.chars().take(200).collect::<String>()
+                    );
+                    d.handle = None;
+                    d.pending = None;
+                    d.shown = false;
+                    d.view.state = ViewState::Closed(reason);
+                    changed = true;
+                }
+                DesktopState::Open if shown => {
+                    if let Some(t) = h.take() {
+                        let first = !matches!(d.view.state, ViewState::Showing);
+                        d.arrived(t);
+                        changed |= first;
+                        self.asked_redraw = true;
+                        self.window.request_redraw();
+                    }
+                }
+                DesktopState::Open => d.shown = false,
+            }
+        }
+        changed
+    }
+
+    pub(super) fn desk_snaps(&mut self) {
+        let (fg, bg) = (self.theme.foreground, self.theme.background);
+        for i in 0..self.tabs.len() {
+            if self.tabs[i].desktop.is_none() {
+                continue;
+            }
+            let grid = self.grid_for_tab(i);
+            let g = Greys::new(fg, bg, &self.theme.palette);
+            let cursor_color = self.theme.cursor_color;
+            let t = &mut self.tabs[i];
+            let Some(d) = t.desktop.as_mut() else { continue };
+            let fresh = t.snap.as_ref().is_some_and(|s| {
+                s.cols == grid.cols && s.rows == grid.rows && s.default_fg == fg && s.default_bg == bg
+            }) && d.snapped.as_ref() == Some(&d.view);
+            if fresh {
+                continue;
+            }
+            let cells = d.view.draw(usize::from(grid.cols), usize::from(grid.rows), g).into_iter().flatten().collect();
+            d.snapped = Some(d.view.clone());
+            t.snap = Some(Snapshot {
+                cols: grid.cols,
+                rows: grid.rows,
+                cells,
+                default_fg: fg,
+                default_bg: bg,
+                cursor_color,
+                ..Default::default()
+            });
+        }
+    }
+
+    pub(super) fn desk_key(&mut self) -> bool {
+        let Some(d) = self.tabs.get_mut(self.active).and_then(|t| t.desktop.as_mut()) else { return false };
+        if d.view.key_pressed() {
+            self.recompose();
+        }
+        true
+    }
+
+    pub(super) fn desk_after_draw(&mut self, drawn: &[usize]) {
+        let now = now_ms();
+        for (i, t) in self.tabs.iter_mut().enumerate() {
+            let Some(d) = t.desktop.as_mut() else { continue };
+            if drawn.contains(&i) {
+                d.finish_frame(now);
+            } else {
+                d.shown = false;
+            }
+        }
+    }
+
+    pub(super) fn desk_tick(&mut self, now: Instant) -> Option<Instant> {
+        let mut next: Option<Instant> = None;
+        let mut redo = false;
+        for i in 0..self.tabs.len() {
+            let Some(d) = self.tabs[i].desktop.as_mut() else { continue };
+            if !d.live() {
+                continue;
+            }
+            if d.view.state == ViewState::Opening && now.duration_since(d.since) >= CONSENT_AFTER {
+                d.view.state = ViewState::Consent;
+                redo = true;
+            } else if d.view.state == ViewState::Opening {
+                next = next.min_or(d.since + CONSENT_AFTER);
+            }
+            if now.duration_since(d.logged) >= LOG_EVERY {
+                d.report(now);
+            }
+            next = next.min_or(d.logged + LOG_EVERY);
+        }
+        if redo {
+            self.recompose();
+        }
+        next
+    }
+
+    pub(super) fn desk_close(&mut self, i: usize) {
+        let host = self.tabs[i].remote.as_ref().map(|r| r.host.clone()).unwrap_or_default();
+        if let Some(d) = self.tabs[i].desktop.as_mut() {
+            d.report(Instant::now());
+            log::info!("desktop {}: the tab was closed", hosts::short(&host));
+            d.handle = None;
+        }
+    }
+}
+
+trait MinOr {
+    fn min_or(self, other: Instant) -> Option<Instant>;
+}
+
+impl MinOr for Option<Instant> {
+    fn min_or(self, other: Instant) -> Option<Instant> {
+        Some(self.map_or(other, |t| t.min(other)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use haetty_core::GridSize;
+    use haetty_proto::RemoteSession;
+
+    fn tab(desktop: bool) -> Tab {
+        let size = GridSize { cols: 80, rows: 24, cell_width: 8, cell_height: 16 };
+        let mut t = Tab::new(RemoteSession::unreachable("x"), TabSpec::default(), size, false, None);
+        t.desktop = desktop.then(|| DeskTab::new("pauli"));
+        t
+    }
+
+    fn taken(seq: u64, stamp_ms: u64, full: bool, dirty: Vec<SourceRect>) -> Taken {
+        Taken { seq, stamp_ms, width: 128, height: 64, full, dirty, cursor: None }
+    }
+
+    #[test]
+    fn a_desktop_tab_has_no_input_target_and_a_terminal_tab_has_one() {
+        assert!(tab(true).input_handle().is_none());
+        assert!(tab(false).input_handle().is_some());
+        assert!(tab(true).is_desktop() && !tab(false).is_desktop());
+        assert_eq!(tab(true).name(), "pauli desktop");
+        assert_eq!(tab(true).bar_host(), None);
+    }
+
+    #[test]
+    fn arriving_frames_merge_their_damage_until_one_is_drawn() {
+        let mut d = DeskTab::new("pauli");
+        d.finish_frame(10);
+        assert!(!d.full() && d.dirty().is_empty() && d.shown());
+        let r = |x| SourceRect { x, y: 0, w: 64, h: 64 };
+        d.arrived(taken(1, 100, false, vec![r(0)]));
+        d.arrived(taken(2, 110, false, vec![r(64)]));
+        assert_eq!((d.pending, d.dirty().len(), d.full()), (Some((2, 110)), 2, false));
+        assert_eq!(d.view.state, ViewState::Showing);
+        d.arrived(taken(3, 120, true, vec![]));
+        assert!(d.full() && d.dirty().is_empty());
+        d.finish_frame(150);
+        assert_eq!((d.pending, d.latency.clone(), d.full()), (None, vec![30], false));
+    }
+
+    #[test]
+    fn too_much_damage_means_a_full_redraw() {
+        let mut d = DeskTab::new("pauli");
+        d.finish_frame(0);
+        let many = vec![SourceRect { x: 0, y: 0, w: 1, h: 1 }; MAX_DIRTY + 1];
+        d.arrived(taken(1, 0, false, many));
+        assert!(d.full() && d.dirty().is_empty());
+    }
+
+    #[test]
+    fn the_latency_line_has_the_count_the_median_the_95th_and_the_maximum() {
+        let line = latency_line((1..=100).rev().collect());
+        assert_eq!(line, "desktop latency n=100 p50_ms=51 p95_ms=96 max_ms=100");
+        assert_eq!(latency_line(vec![]), "desktop latency n=0 p50_ms=0 p95_ms=0 max_ms=0");
+        assert_eq!(latency_line(vec![7]), "desktop latency n=1 p50_ms=7 p95_ms=7 max_ms=7");
+    }
+}

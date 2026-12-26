@@ -12,7 +12,6 @@ mod connview;
 mod convos;
 mod coord;
 mod damage;
-#[cfg(test)]
 mod deskview;
 mod diffview;
 mod dispatch;

@@ -8,7 +8,7 @@ use haetty_core::{
 use serde::{Deserialize, Serialize};
 
 pub const MAGIC: [u8; 4] = *b"CCTM";
-pub const VERSION: u32 = 34;
+pub const VERSION: u32 = 35;
 pub const MAX_FRAME: usize = 32 << 20;
 
 pub type SessionId = String;
@@ -409,6 +409,17 @@ pub enum ClientMsg {
         origin: Origin,
         pid: u32,
         start: u64,
+    },
+    DesktopOpen {
+        req: u64,
+        source: crate::desktop::Source,
+    },
+    DesktopNext {
+        desk: crate::desktop::DeskId,
+        seq: u64,
+    },
+    DesktopClose {
+        desk: crate::desktop::DeskId,
     },
 }
 
@@ -812,6 +823,9 @@ pub enum DaemonMsg {
     Outgoing(Box<WireMessage>),
     Answer { req: u32, answer: crate::query::Answer },
     ProcessEnd { req: u32, result: Result<EndSignal, String> },
+    DesktopOpened { req: u64, opened: crate::desktop::Opened },
+    DesktopUpdate(crate::desktop::Update),
+    DesktopClosed { desk: crate::desktop::DeskId, reason: String },
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1279,7 +1293,7 @@ mod tests {
         let HelloOf24::Hello { version, .. } = read_msg::<HelloOf24>(&mut &buf[..]).unwrap();
         assert_eq!(version, VERSION, "a daemon of version 24 reads the version of a new Hello and refuses it");
 
-        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33] {
+        for older in [25, 26, 27, 28, 29, 30, 31, 32, 33, 34] {
             let mut buf = vec![];
             let hello = ClientMsg::Hello {
                 magic: MAGIC,
@@ -1292,7 +1306,7 @@ mod tests {
             assert_eq!(
                 read_hello(&mut &buf[..]).unwrap(),
                 HelloRead::Version(older),
-                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33) and G5 with TV2 ({VERSION}) refuse each other"
+                "0.8.0 (25), T1·P-R1 (26), R3 (27), TS (28), FL (29), R8 (30), D1 (31), DF3 (32), TV2's branch before main (33), G5 with TV2 (34) and the remote desktops ({VERSION}) refuse each other"
             );
         }
 
@@ -1308,8 +1322,8 @@ mod tests {
     }
 
     #[test]
-    fn the_protocol_of_g5_and_tv2_is_34() {
-        assert_eq!(VERSION, 34);
+    fn the_protocol_of_the_remote_desktops_is_35() {
+        assert_eq!(VERSION, 35);
     }
 
     #[test]

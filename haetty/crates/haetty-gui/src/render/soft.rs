@@ -24,6 +24,7 @@ pub struct SoftRenderer {
     history: VecDeque<Option<Bands>>,
     images: ImageState,
     dump: Option<std::path::PathBuf>,
+    dump_desktops: bool,
 }
 
 impl SoftRenderer {
@@ -41,7 +42,21 @@ impl SoftRenderer {
             history: VecDeque::new(),
             images: ImageState::default(),
             dump: haetty_proto::product::env_os("DUMP_FRAME").map(Into::into),
+            dump_desktops: haetty_proto::product::env_os("DUMP_DESKTOP_PRIVATE_XVFB").is_some(),
         })
+    }
+}
+
+fn blank_rect(ppm: &mut [u8], w: u32, h: u32, r: super::canvas::Rect, bg: haetty_core::Rgb) {
+    let Some(head) = ppm.len().checked_sub(w as usize * h as usize * 3) else { return };
+    let (x0, y0) = (r.x.max(0) as usize, r.y.max(0) as usize);
+    let x1 = (i64::from(r.x) + i64::from(r.w)).clamp(0, i64::from(w)) as usize;
+    let y1 = (i64::from(r.y) + i64::from(r.h)).clamp(0, i64::from(h)) as usize;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let at = head + (y * w as usize + x) * 3;
+            ppm[at..at + 3].copy_from_slice(&[bg.r, bg.g, bg.b]);
+        }
     }
 }
 
@@ -218,7 +233,13 @@ impl Renderer for SoftRenderer {
         self.history.truncate(HISTORY);
         if let Some(p) = &self.dump {
             let tmp = p.with_extension("tmp");
-            if let Err(e) = std::fs::write(&tmp, self.canvas.to_ppm()).and_then(|_| std::fs::rename(&tmp, p)) {
+            let mut ppm = self.canvas.to_ppm();
+            if !self.dump_desktops {
+                for image in scene.images {
+                    blank_rect(&mut ppm, w, h, image.rect, snap.default_bg);
+                }
+            }
+            if let Err(e) = std::fs::write(&tmp, ppm).and_then(|_| std::fs::rename(&tmp, p)) {
                 log::warn!("frame dump {}: {e}", p.display());
             }
         }
@@ -229,6 +250,23 @@ impl Renderer for SoftRenderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dump_blanks_the_image_rectangles_and_nothing_else() {
+        let (w, h) = (4u32, 3u32);
+        let mut ppm = b"P6\n4 3\n255\n".to_vec();
+        let head = ppm.len();
+        ppm.extend(std::iter::repeat_n(9u8, 36));
+        let bg = haetty_core::Rgb { r: 1, g: 2, b: 3 };
+        blank_rect(&mut ppm, w, h, super::super::canvas::Rect::new(1, 1, 2, 5), bg);
+        let px = |x: usize, y: usize| ppm[head + (y * 4 + x) * 3..head + (y * 4 + x) * 3 + 3].to_vec();
+        assert_eq!(px(1, 1), vec![1, 2, 3]);
+        assert_eq!(px(2, 2), vec![1, 2, 3]);
+        assert_eq!(px(0, 1), vec![9, 9, 9]);
+        assert_eq!(px(3, 2), vec![9, 9, 9]);
+        assert_eq!(px(1, 0), vec![9, 9, 9]);
+        assert_eq!(&ppm[..head], b"P6\n4 3\n255\n");
+    }
 
     fn hist(frames: &[Option<Bands>]) -> VecDeque<Option<Bands>> {
         frames.iter().cloned().collect()
