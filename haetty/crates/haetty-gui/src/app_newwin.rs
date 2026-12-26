@@ -1,20 +1,9 @@
-use super::{osc7_path, Tab, TabSpec, Win};
-
-pub(super) fn window_folder(
-    active: Option<String>,
-    new_tab_home: bool,
-    start: Option<String>,
-    home: Option<String>,
-) -> Option<String> {
-    crate::config::tab_folder(None, false, new_tab_home, active, start, home)
-}
+use super::{TabSpec, Win};
 
 impl Win {
     pub(super) fn new_window(&mut self) {
         let (shell, note) = self.new_tab_shell();
-        let active = if self.focused_empty() { None } else { self.tabs.get(self.active).and_then(Tab::folder) };
-        let cwd = window_folder(active, self.cfg.new_tab_home, self.start_cwd(), crate::config::home_folder())
-            .map(|p| osc7_path(&p));
+        let cwd = self.new_tab_folder(None, false);
         let spec = TabSpec {
             program: shell.program,
             args: shell.args,
@@ -57,20 +46,5 @@ impl Win {
                 self.show_hint(e);
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::window_folder;
-
-    #[test]
-    fn a_new_window_starts_where_a_new_tab_would() {
-        let s = |p: &str| Some(p.to_string());
-        assert_eq!(window_folder(s("/work/a"), false, s("/start"), s("/home/u")), s("/work/a"));
-        assert_eq!(window_folder(None, false, s("/start"), s("/home/u")), s("/start"), "remote tab or empty pane");
-        assert_eq!(window_folder(s("/work/a"), true, s("/start"), s("/home/u")), s("/home/u"));
-        assert_eq!(window_folder(s("/work/a"), true, s("/start"), None), s("/start"));
-        assert_eq!(window_folder(None, false, None, s("/home/u")), None);
     }
 }

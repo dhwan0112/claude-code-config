@@ -70,6 +70,23 @@ finish
 [ -n "$CP" ] && haetty_reap 10 $CP
 [ "$(saved)" = other ] && ok "after both windows closed the tab set is still the first window's" || bad "tab set after close" "$(saved)"
 
+: > $W/cfg/config
+begin --restore-tabs false
+sleep 1
+key ctrl+shift+backslash
+CP=
+if newwin 2; then
+  kill $CP 2>/dev/null
+  xdotool windowfocus --sync $GW; sleep 0.3
+  newtab 3
+  [ "$(nth 1)|$(nth 2)|$(nth 3)" = "home|other|other" ] && ok "from an empty pane the new window and a new tab both open in the last active tab's folder" || bad "empty pane" "first $(nth 1), window $(nth 2), tab $(nth 3)"
+else
+  bad "new window from an empty pane" "no second window (child '$CP', folder '$(nth 2)')"
+fi
+[ -n "$CP" ] && kill $CP 2>/dev/null
+finish
+[ -n "$CP" ] && haetty_reap 10 $CP
+
 printf 'new-tab-folder = home\n' > $W/cfg/config
 begin --restore-tabs false
 CP=

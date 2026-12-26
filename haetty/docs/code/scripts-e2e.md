@@ -492,7 +492,7 @@ start-folder.sh
 
 - by default a window's first tab opens at home, not where haetty was started; a new tab in the active tab's folder;
 - `new-tab-folder = home`: a new tab opens at home;
-- Ctrl+Shift+Enter (`new_window`): a second GUI process, a child of the first (`pgrep -P`, its command line ends in `gui`) whose window is visible, shows a new session in the active tab's folder (the shell's folder in `pwd.log`; a `reattaching session` line in the shared GUI log after the key); the tab set "last" keeps the first window's one tab, also after both windows closed (a window for one session writes no tab set); with `new-tab-folder = home` the new window's tab opens at home. The second GUI is stopped by its PID; it is reaped once the first one exits;
+- Ctrl+Shift+Enter (`new_window`): a second GUI process, a child of the first (`pgrep -P`, its command line ends in `gui`) whose window is visible, shows a new session in the active tab's folder (the shell's folder in `pwd.log`; a `reattaching session` line in the shared GUI log after the key); the tab set "last" keeps the first window's one tab, also after both windows closed (a window for one session writes no tab set); from an empty pane (Ctrl+Shift+\ after the first tab) the new window and then a new tab both open in the last active tab's folder, not the start folder; with `new-tab-folder = home` the new window's tab opens at home. The second GUI is stopped by its PID; it is reaped once the first one exits;
 - `--start-folder launch` and the config file's values;
 - a saved tab set keeps each tab's folder and its tabs reopen there.
 

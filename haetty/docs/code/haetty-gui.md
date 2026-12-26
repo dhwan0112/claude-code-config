@@ -120,12 +120,12 @@ The Fleet overlay (stage FL, design/16 §16.3): opened by the palette's "Fleet" 
 The `new_window` action (Ctrl+Shift+Enter, the palette's "New window"): one more haetty window whose one tab is the tab Ctrl+Shift+T would open here.
 
 - Program: `Win::new_tab_shell`, the choice `open_tab` makes (a window started as `haetty -- PROGRAM` opens PROGRAM, else `new-tab-program`, a profile name included, else the platform shell). A fallback note is logged and joins the hint.
-- Folder: `window_folder` is `config::tab_folder` for a tab that is not a window's first: the active tab's folder (`new-tab-folder = active`), or home (`home`); with no folder (a remote tab, an empty pane) the window's start folder (`Win::start_cwd`, `start-folder`). It is computed here, in the window the key was pressed in: the child would apply `start-folder` to its own first tab, and a GUI-started child counts as not started from a terminal.
+- Folder: `Win::new_tab_folder(None, false)`, the one `open_spec` uses for a new tab (`config::tab_folder` for a tab that is not a window's first): the active tab's folder (`new-tab-folder = active`), or home (`home`); with no folder (a remote tab) the window's start folder (`Win::start_cwd`, `start-folder`). In an empty pane the active tab is the one last focused (`sync_active` keeps it), so the new window opens in its folder, as Ctrl+Shift+T there does. It is computed here, in the window the key was pressed in: the child would apply `start-folder` to its own first tab, and a GUI-started child counts as not started from a terminal.
 - The session is made here through the daemon (`Win::create_spec`, the spec `open_spec` sends: theme, scrollback, engine, integrations, the session environment, this window's grid size; the child resizes it on attach) and is not attached here; with `observe-new-tabs` it is made observable. Then `coord::open_window(sid)` starts the child with `HAETTY_ATTACH`, so it attaches that one session as a moved tab's window does: it neither rotates nor reads nor writes the tab sets (`secondary`, design/20 F7). If the child does not start, the session is closed and the error is the hint; else the hint is `opened a new window`.
 - Not refused in an empty pane (not in `app_panes::on_current_tab`), as New tab is not.
 - Focus: on Wayland the child gets no activation token, so the compositor may open it unfocused (as Move tab to new window); on X11 and Windows the child is a newly started window and takes the focus as one does, not checked for this action on Windows.
 
-Tests check: `window_folder` gives the active folder, the start folder without one, home with `new-tab-folder = home` (the start folder without a home).
+No unit test here: the folder rule is `config::tab_folder`'s (tested in `config.rs`); `scripts/e2e/start-folder.sh` checks the new window's folder, from an empty pane too.
 
 ### `crates/haetty-gui/src/app_panes.rs`
 

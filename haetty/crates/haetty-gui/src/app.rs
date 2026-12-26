@@ -1405,16 +1405,20 @@ impl Win {
         )
     }
 
-    fn open_spec(&mut self, spec: TabSpec) -> Result<(), String> {
-        let cwd = crate::config::tab_folder(
-            spec.cwd.clone(),
-            self.tabs.is_empty(),
+    fn new_tab_folder(&self, own: Option<String>, first: bool) -> Option<String> {
+        crate::config::tab_folder(
+            own,
+            first,
             self.cfg.new_tab_home,
             self.tabs.get(self.active).and_then(Tab::folder),
             self.start_cwd(),
             crate::config::home_folder(),
         )
-        .map(|p| osc7_path(&p));
+        .map(|p| osc7_path(&p))
+    }
+
+    fn open_spec(&mut self, spec: TabSpec) -> Result<(), String> {
+        let cwd = self.new_tab_folder(spec.cwd.clone(), self.tabs.is_empty());
         let integrated = !spec.plain && self.is_integrated(&spec.program);
         let size = self.grid_for_new(integrated);
         let create = self.create_spec(&spec, cwd.clone(), size);
